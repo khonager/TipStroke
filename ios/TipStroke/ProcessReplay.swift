@@ -36,7 +36,7 @@ enum ReplayFiles {
             throw DrawingError.message("Invalid drawing progress index.")
         }
         let value = try JSONDecoder().decode(ReplayIndex.self, from: Data(contentsOf: url))
-        guard value.version == 1, (16...4096).contains(value.width), (16...4096).contains(value.height),
+        guard value.version == 1, (16...8192).contains(value.width), (16...8192).contains(value.height),
               (0...maxSteps).contains(value.count), (0...limit).contains(value.bytes) else {
             throw DrawingError.message("Unsupported drawing progress recording.")
         }
@@ -211,7 +211,7 @@ final class ProcessReplay {
             guard length > 0, length <= ReplayFiles.limit - bytes else { throw DrawingError.message("Invalid recording step size.") }
             bytes += length
             let step = try PropertyListDecoder().decode(ReplayStep.self, from: Data(contentsOf: file))
-            guard step.opacity.isFinite, (0...1).contains(step.opacity), step.patches.count <= 256,
+            guard step.opacity.isFinite, (0...1).contains(step.opacity), step.patches.count <= 1024,
                   step.patches.allSatisfy({ patch in
                       patch.tile.x >= 0 && patch.tile.y >= 0 && patch.tile.x < (index.width + 255) / 256 && patch.tile.y < (index.height + 255) / 256
                   }) else { throw DrawingError.message("Invalid recording tile.") }
