@@ -239,7 +239,11 @@ final class EditorController: UIViewController, UIPencilInteractionDelegate, UID
         view.addSubview(palette)
         palette.anchor = anchor
         palette.onClose = { [weak self] in self?.palette?.removeFromSuperview(); self?.palette = nil }
-        palette.add("Eraser", "eraser") { [weak self] in self?.toggleEraser() }
+        palette.add("Eraser", "eraser") { [weak self] in
+            guard let self else { return }
+            if self.viewport.canvas.tool != .eraser { self.toggleEraser() }
+            else { self.viewport.canvas.mode = .paint }
+        }
         let modes: [(CanvasMode, String)] = [(.lasso, "lasso"), (.smudge, "drop"), (.lassoFill, "paintbrush.fill"),
             (.ribbon, "scribble.variable"), (.colorPush, "arrow.up.and.down.and.arrow.left.and.right"),
             (.pixel, "pencil"), (.pixelLine, "line.diagonal"), (.dither, "circle.grid.3x3.fill"), (.fill, "paintbrush")]
@@ -398,22 +402,22 @@ final class EditorController: UIViewController, UIPencilInteractionDelegate, UID
         if let grain = importingBrushTexture { importingBrushTexture = nil; importBrushTexture(url, grain: grain); return }
         // Decode and downsample off the input thread. Editing pauses while the new layer is prepared.
         view.isUserInteractionEnabled = false
-        let width = document.record.width, height = document.record.height
         store.queue.async {
             let scoped = url.startAccessingSecurityScopedResource()
             defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-            let result = Result { () -> [TileKey: CGImage] in
+            let result = Result { () -> PhotoSource in
                 guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
                     let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
                         kCGImageSourceCreateThumbnailFromImageAlways: true,
                         kCGImageSourceCreateThumbnailWithTransform: true,
-                        kCGImageSourceThumbnailMaxPixelSize: max(width, height)
+                        kCGImageSourceShouldCacheImmediately: true,
+                        kCGImageSourceThumbnailMaxPixelSize: 4096
                     ] as CFDictionary) else { throw DrawingError.message("This image could not be opened.") }
-                return try RasterDocument.imageTiles(image, width: width, height: height)
+                return try PhotoSource(image: image)
             }
             DispatchQueue.main.async {
                 self.view.isUserInteractionEnabled = true
-                do { try self.document.importTiles(result.get(), name: url.deletingPathExtension().lastPathComponent); self.changed() }
+                do { try self.document.importPhoto(result.get(), name: url.deletingPathExtension().lastPathComponent); self.changed() }
                 catch { self.showError(error) }
             }
         }
