@@ -4,22 +4,21 @@ import android.app.ActivityManager
 import android.content.Context
 import android.os.Build
 import android.view.WindowManager
+import dev.tipstroke.core.canvas.interactiveSquareSide
+import dev.tipstroke.core.geometry.TileGrid
 import org.json.JSONArray
 import java.util.UUID
-import kotlin.math.floor
-import kotlin.math.sqrt
 
 internal typealias CanvasPreset = dev.tipstroke.core.canvas.CanvasPreset
 
 internal const val MIN_CANVAS_SIDE = 16
 internal const val MAX_CANVAS_SIDE = 8192
 
-/** The maximum square whose fully painted tile grid uses at most half the app heap class. */
+/** Reserve half the heap for other allocations and bound whole-layer edit work. */
 internal fun maximumOneLayerSquare(memoryClassMb: Int): Int {
-    val bytesPerTile = 256L * 256L * 4L
-    val tileBudget = (memoryClassMb.coerceAtLeast(1).toLong() * 1024L * 1024L / 2L) / bytesPerTile
-    val tilesPerSide = floor(sqrt(tileBudget.toDouble())).toInt().coerceAtLeast(1)
-    return (tilesPerSide * 256).coerceIn(MIN_CANVAS_SIDE, MAX_CANVAS_SIDE)
+    val bytesPerTile = TileGrid.DEFAULT_TILE_SIZE * TileGrid.DEFAULT_TILE_SIZE * 4L
+    val layerBytes = memoryClassMb.coerceAtLeast(1).toLong() * 1024 * 1024 / 2
+    return interactiveSquareSide((layerBytes / bytesPerTile).coerceAtMost(Int.MAX_VALUE.toLong()).toInt())
 }
 
 internal fun builtInCanvasPresets(context: Context): List<CanvasPreset> {

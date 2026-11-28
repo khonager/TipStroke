@@ -30,8 +30,8 @@ class CanvasPresetPreferencesTest {
     }
 
     @Test fun maximumSquareFitsOneLayerBudgetAndCanvasLimit() {
-        assertEquals(5632, maximumOneLayerSquare(256))
-        assertEquals(8192, maximumOneLayerSquare(1024))
-        assertTrue(maximumOneLayerSquare(64) > 2048)
+        assertEquals(1536, maximumOneLayerSquare(256))
+        assertEquals(1536, maximumOneLayerSquare(1024))
+        assertEquals(1024, maximumOneLayerSquare(8))
     }
 }

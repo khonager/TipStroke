@@ -25,7 +25,7 @@ class AppleNewDrawingBridge(private val actions: AppleNewDrawingActions) {
     fun controller(screenWidth: Int, screenHeight: Int, tileBudget: Int): UIViewController = ComposeUIViewController {
         MaterialTheme {
             val defaults = remember { NSUserDefaults.standardUserDefaults }
-            val square = (kotlin.math.sqrt(tileBudget.coerceAtLeast(1).toDouble()).toInt() * 256).coerceIn(16, 8192)
+            val square = interactiveSquareSide(tileBudget)
             val builtIns = remember { listOf(CanvasPreset("screen", "Screen size", screenWidth.coerceIn(16, 8192),
                 screenHeight.coerceIn(16, 8192), "Everyday"), CanvasPreset("max-square", "Max one-layer square", square, square, "Everyday")) + standardCanvasPresets() }
             var saved by remember { mutableStateOf(CanvasPresetCodec.decode(defaults.stringForKey("canvas.saved").orEmpty(), 8192)) }

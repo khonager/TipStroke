@@ -1,7 +1,16 @@
 package dev.tipstroke.core.canvas
 
+import dev.tipstroke.core.geometry.TileGrid
+import kotlin.math.sqrt
+
 /** Pixel dimensions, independent of display density or platform rendering. */
 data class CanvasPreset(val id: String, val name: String, val widthPx: Int, val heightPx: Int, val category: String)
+
+/** Keep whole-layer edits near the tile workload of Full HD (8 × 5 tiles). */
+fun interactiveSquareSide(tileBudget: Int): Int {
+    val tilesPerSide = sqrt(tileBudget.coerceIn(1, 36).toDouble()).toInt()
+    return tilesPerSide * TileGrid.DEFAULT_TILE_SIZE
+}
 
 /** One non-scrolling row; hidden pins remain stored when the window shrinks. */
 fun resolutionFavoriteCapacity(availableWidth: Float): Int =
