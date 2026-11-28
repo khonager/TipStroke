@@ -14,7 +14,7 @@ The long-term differentiator is a hybrid document that can contain true raster a
 
 ## Current slice
 
-- Local gallery with named custom-size documents, generated thumbnails, drag ordering, named stacks, duplication, deletion, and reopening. New drawings offer screen-size and device-budgeted maximum square presets, Full HD and 4K, manga page and panel sizes, icon sizes, and 16–128 px pixel-art sizes. Custom sizes from 16 to 8192 px per side can be saved as named presets; any preset can be the default for future drawings. The initial default is the Max one-layer square preset. It caps a fully painted layer at 36 tiles (1536 × 1536 px, 9 MiB of RGBA pixels), or less if the device’s tile budget requires it.
+- Local gallery with named custom-size documents, generated thumbnails, drag ordering, named stacks, duplication, deletion, and reopening. New drawings offer screen-size and device-budgeted maximum square presets, Full HD and 4K, manga page and panel sizes, icon sizes, and 16–128 px pixel-art sizes. Custom sizes from 16 to 8192 px per side can be saved as named presets; any preset can be the default for future drawings. The initial default is the Max one-layer square preset. Each device sizes this preset from a short native paint-and-move timing sample and a memory allowance for a fully painted layer.
 - Versioned local project directories containing manifests, sparse paint tiles, and copied original image assets.
 - Multiple named paint/image layers with content previews, long-press drag ordering, preview-only drag grouping, duplication, visibility, opacity, direct non-destructive image move/resize/rotation, and original-resolution image masks for erasing without flattening.
 - PNG, JPEG, and WebP export through the layer compositor.

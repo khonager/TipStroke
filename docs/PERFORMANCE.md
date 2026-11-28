@@ -467,3 +467,18 @@ uses display-frame sampling rather than replaying every historical pen sample.
 On iOS, undo and redo exchange the current tile with the retained tile state. A stroke can touch up to 128 distinct layer tiles within the 32 MiB history budget. Repeated samples in the same tile reuse that slot. Swept brushes retain coverage masks only for tiles receiving coverage. Exceeding the limit rolls back the stroke.
 
 iOS composites unmasked affine photos directly into the destination, including small previews. Stroke completion invalidates its touched bounds and autosaves can hard-link immutable photos from the preceding revision.
+
+## New drawing size
+
+Opening the size picker for the first time in a process measures a brush dab and a
+filtered, rotated tile draw on a worker. Both platforms discard the warm-up and
+use the sixth fastest of eight samples. The Max one-layer square fits as many
+whole tiles as that timing predicts can be processed in 8 ms (about half a 60 Hz
+frame), rounded down to a square. This estimates interactive raster cost. Brush
+complexity, GPU presentation, thermal throttling and undo commits can change
+actual frame times.
+
+Android also limits the painted layer to one eighth of its heap class. iOS uses
+the smaller of one third of its resident artwork limit and 1/128 of physical RAM.
+The remaining memory accommodates the source layer, transformed pixels, history
+and other app allocations. Reopening the picker reuses the process-local timing.

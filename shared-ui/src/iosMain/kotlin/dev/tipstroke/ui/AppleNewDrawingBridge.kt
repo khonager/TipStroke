@@ -11,10 +11,13 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.ComposeUIViewController
 import dev.tipstroke.core.canvas.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import platform.Foundation.NSUserDefaults
 import platform.UIKit.UIViewController
 
 interface AppleNewDrawingActions {
+    fun measuredTileNanos(): Long
     fun createDrawing(name: String, width: Int, height: Int)
     fun createFromImage()
     fun cancelNewDrawing()
@@ -25,7 +28,10 @@ class AppleNewDrawingBridge(private val actions: AppleNewDrawingActions) {
     fun controller(screenWidth: Int, screenHeight: Int, tileBudget: Int): UIViewController = ComposeUIViewController {
         MaterialTheme {
             val defaults = remember { NSUserDefaults.standardUserDefaults }
-            val square = interactiveSquareSide(tileBudget)
+            val measured by produceState<Long?>(null) {
+                value = withContext(Dispatchers.Default) { actions.measuredTileNanos() }
+            }
+            val square = interactiveSquareSide(tileBudget, measured ?: return@MaterialTheme)
             val builtIns = remember { listOf(CanvasPreset("screen", "Screen size", screenWidth.coerceIn(16, 8192),
                 screenHeight.coerceIn(16, 8192), "Everyday"), CanvasPreset("max-square", "Max one-layer square", square, square, "Everyday")) + standardCanvasPresets() }
             var saved by remember { mutableStateOf(CanvasPresetCodec.decode(defaults.stringForKey("canvas.saved").orEmpty(), 8192)) }

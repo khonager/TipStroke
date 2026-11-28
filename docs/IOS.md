@@ -94,7 +94,7 @@ The gallery presents the shared Compose paper-stack browser via
 custom presets, a default size, and width-limited favorite shortcuts persisted in
 `NSUserDefaults`. Android uses the same browser with SharedPreferences adapters.
 Portable presets and preference serialization live in `:core`; native canvas
-input and rendering are unchanged. Both platforms support up to 8192 px per side. The Max one-layer square preset caps the grid at 6 × 6 tiles on both platforms. A smaller iOS resident tile budget or Android heap allowance can lower the preset further.
+input and rendering are unchanged. Both platforms support up to 8192 px per side. The Max one-layer square preset uses a Core Graphics tile timing on iOS and a bitmap Canvas timing on Android. The shared sizing rule is described in [Performance](PERFORMANCE.md#new-drawing-size).
 
 ## Android workflows on iPhone and iPad
 

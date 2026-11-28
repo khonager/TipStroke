@@ -138,9 +138,9 @@ private fun PaperStack(presets: List<CanvasPreset>, selected: Int, modifier: Mod
             val turn by animateFloatAsState(if (active) 0f else (distance * 2f).coerceIn(-12f, 12f))
             val lift by animateFloatAsState(if (active) 0f else (distance * 5f).coerceIn(-28f, 28f))
             val shortestSide = minOf(preset.widthPx, preset.heightPx) * factor
-            Surface(Modifier.align(Alignment.Center).offset(y = lift.dp)
+            Surface(Modifier.align(Alignment.Center)
                 .zIndex(if (active) 1000f else -abs(distance).toFloat())
-                .graphicsLayer { rotationZ = turn }
+                .graphicsLayer { rotationZ = turn; translationY = lift.dp.toPx() }
                 .size((preset.widthPx * factor).dp, (preset.heightPx * factor).dp)
                 .shadow(minOf(if (active) 8f else 2f, shortestSide / 8f).dp),
                 color = if (active) Color(0xFFFFFDF7) else Color(0xFFD9D5CB),

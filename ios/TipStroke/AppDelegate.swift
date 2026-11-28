@@ -286,12 +286,15 @@ final class GalleryController: UICollectionViewController, UICollectionViewDeleg
         let controller = AppleNewDrawingBridge(actions: self).controller(
             screenWidth: Int32(screen.bounds.width * screen.scale),
             screenHeight: Int32(screen.bounds.height * screen.scale),
-            tileBudget: Int32(RasterDocument.maximumTiles))
+            tileBudget: Int32(min(UInt64(RasterDocument.maximumTiles / 3),
+                                  ProcessInfo.processInfo.physicalMemory / 128 / (256 * 256 * 4))))
         controller.modalPresentationStyle = .pageSheet
         controller.sheetPresentationController?.detents = [.large()]
+        controller.sheetPresentationController?.prefersScrollingExpandsWhenScrolledToEdge = false
         controller.sheetPresentationController?.prefersGrabberVisible = true
         present(controller, animated: true)
     }
+    nonisolated func measuredTileNanos() -> Int64 { CanvasTileTiming.nanosPerTile }
     func cancelNewDrawing() { dismiss(animated: true) }
     func createDrawing(name: String, width: Int32, height: Int32) {
         guard !loading, (16...8192).contains(Int(width)), (16...8192).contains(Int(height)) else { return }

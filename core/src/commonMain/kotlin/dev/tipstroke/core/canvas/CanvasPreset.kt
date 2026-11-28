@@ -6,9 +6,11 @@ import kotlin.math.sqrt
 /** Pixel dimensions, independent of display density or platform rendering. */
 data class CanvasPreset(val id: String, val name: String, val widthPx: Int, val heightPx: Int, val category: String)
 
-/** Keep whole-layer edits near the tile workload of Full HD (8 × 5 tiles). */
-fun interactiveSquareSide(tileBudget: Int): Int {
-    val tilesPerSide = sqrt(tileBudget.coerceIn(1, 36).toDouble()).toInt()
+/** Allow half a 60 Hz frame for raster work, leaving time for input, compositing and presentation. */
+fun interactiveSquareSide(tileBudget: Int, nanosPerTile: Long): Int {
+    val frameTiles = if (nanosPerTile > 0) 8_000_000L / nanosPerTile else 1L
+    val tiles = minOf(frameTiles, tileBudget.toLong(), 32L * 32).coerceAtLeast(1)
+    val tilesPerSide = sqrt(tiles.toDouble()).toInt()
     return tilesPerSide * TileGrid.DEFAULT_TILE_SIZE
 }
 

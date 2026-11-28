@@ -2,6 +2,10 @@ package dev.tipstroke.app
 
 import android.app.ActivityManager
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
 import android.os.Build
 import android.view.WindowManager
 import dev.tipstroke.core.canvas.interactiveSquareSide
@@ -14,11 +18,36 @@ internal typealias CanvasPreset = dev.tipstroke.core.canvas.CanvasPreset
 internal const val MIN_CANVAS_SIDE = 16
 internal const val MAX_CANVAS_SIDE = 8192
 
-/** Reserve half the heap for other allocations and bound whole-layer edit work. */
-internal fun maximumOneLayerSquare(memoryClassMb: Int): Int {
+// Lazy initialization runs on the picker worker, once per process.
+private val measuredTileNanos: Long by lazy {
+    val side = TileGrid.DEFAULT_TILE_SIZE
+    val source = Bitmap.createBitmap(side, side, Bitmap.Config.ARGB_8888)
+    val target = Bitmap.createBitmap(side, side, Bitmap.Config.ARGB_8888)
+    try {
+        val brush = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+        val paintCanvas = Canvas(source)
+        val moveCanvas = Canvas(target)
+        moveCanvas.rotate(7f, side / 2f, side / 2f)
+        source.eraseColor(Color.GRAY)
+        brush.color = Color.DKGRAY
+        val samples = LongArray(9) { index ->
+            val start = System.nanoTime()
+            paintCanvas.drawCircle(120f + index, 128f, 80f, brush)
+            moveCanvas.drawBitmap(source, 0f, 0f, brush)
+            System.nanoTime() - start
+        }
+        samples.drop(1).sorted()[5]
+    } finally {
+        source.recycle()
+        target.recycle()
+    }
+}
+
+internal fun maximumOneLayerSquare(memoryClassMb: Int, nanosPerTile: Long): Int {
+    // One eighth of the heap for painted pixels leaves room for moves, undo and the app.
     val bytesPerTile = TileGrid.DEFAULT_TILE_SIZE * TileGrid.DEFAULT_TILE_SIZE * 4L
-    val layerBytes = memoryClassMb.coerceAtLeast(1).toLong() * 1024 * 1024 / 2
-    return interactiveSquareSide((layerBytes / bytesPerTile).coerceAtMost(Int.MAX_VALUE.toLong()).toInt())
+    val layerBytes = memoryClassMb.coerceAtLeast(1).toLong() * 1024 * 1024 / 8
+    return interactiveSquareSide((layerBytes / bytesPerTile).toInt(), nanosPerTile)
 }
 
 internal fun builtInCanvasPresets(context: Context): List<CanvasPreset> {
@@ -29,7 +58,7 @@ internal fun builtInCanvasPresets(context: Context): List<CanvasPreset> {
     val screenWidth = (bounds?.width() ?: metrics.widthPixels).coerceIn(MIN_CANVAS_SIDE, MAX_CANVAS_SIDE)
     val screenHeight = (bounds?.height() ?: metrics.heightPixels).coerceIn(MIN_CANVAS_SIDE, MAX_CANVAS_SIDE)
     val memoryClass = context.getSystemService(ActivityManager::class.java)?.memoryClass ?: 256
-    val square = maximumOneLayerSquare(memoryClass)
+    val square = maximumOneLayerSquare(memoryClass, measuredTileNanos)
     return listOf(
         CanvasPreset("screen", "Screen size", screenWidth, screenHeight, "Everyday"),
         CanvasPreset("max-square", "Max one-layer square", square, square, "Everyday"),
