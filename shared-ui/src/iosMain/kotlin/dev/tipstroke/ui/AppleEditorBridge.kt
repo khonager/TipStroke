@@ -59,6 +59,8 @@ import platform.Foundation.NSUserDefaults
 
 /** Commands/settings only. UIKit owns touches, wet paint, tiles and viewport transforms. */
 interface AppleBrushLibraryActions {
+    fun createTestPad(): UIView
+    fun setTestBrush(pad: UIView, brush: NativeBrush)
     fun openTipSlot(slot: Int)
     fun librarySaved(data: String)
     fun pickedTip(id: String, eraser: Boolean)
@@ -96,8 +98,6 @@ interface AppleLayerBlendActions {
 }
 
 interface AppleEditorActions {
-    fun createTestPad(): UIView
-    fun setTestBrush(pad: UIView, brush: NativeBrush)
     fun strokePreview(brush: NativeBrush, eraser: Boolean): NSData?
     fun eraserChanged()
     fun brushChanged(brush: NativeBrush)
@@ -405,7 +405,7 @@ class AppleEditorBridge(private val actions: AppleEditorActions) {
                     } } }, confirmButton = {}, dismissButton = { TextButton(onClick = { creator = false }) { Text("Cancel") } })
                 draft?.let { item ->
                     val p = item.preset
-                    TipStudio(item, { draft = it }, { draft = null },
+                    TipStudio(callbacks, item, { draft = it }, { draft = null },
                         p.displayName.isNotBlank() && (library.size < 200 || library.any { it.preset.id == p.id })) {
                         val next = if (library.any { it.preset.id == p.id }) library.map { if (it.preset.id == p.id) item else it } else library + item
                         val data = runCatching { BrushCollection.encode(next) }.getOrNull()
@@ -504,7 +504,7 @@ class AppleEditorBridge(private val actions: AppleEditorActions) {
     }
     @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
     @Composable
-    private fun TipStudio(item: LibraryBrush, update: (LibraryBrush) -> Unit, cancel: () -> Unit, canSave: Boolean, save: () -> Unit) {
+    private fun TipStudio(callbacks: AppleBrushLibraryActions, item: LibraryBrush, update: (LibraryBrush) -> Unit, cancel: () -> Unit, canSave: Boolean, save: () -> Unit) {
         val preset = item.preset
         var about by remember { mutableStateOf(true) }
         var padVersion by remember { mutableIntStateOf(0) }
@@ -523,7 +523,7 @@ class AppleEditorBridge(private val actions: AppleEditorActions) {
                         }
                         Box(Modifier.fillMaxWidth().height(height)) {
                             key(padVersion) {
-                                UIKitView(factory = actions::createTestPad, update = { actions.setTestBrush(it, native) },
+                                UIKitView(factory = callbacks::createTestPad, update = { callbacks.setTestBrush(it, native) },
                                     modifier = Modifier.fillMaxSize().semantics { contentDescription = "Draw to test" },
                                     properties = UIKitInteropProperties(interactionMode = UIKitInteropInteractionMode.NonCooperative))
                             }

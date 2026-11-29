@@ -1097,8 +1097,6 @@ private extension NSLayoutConstraint {
 private final class EditorActions: NSObject, AppleEditorActions {
     weak var editor: EditorController?
     init(_ editor: EditorController) { self.editor = editor }
-    func createTestPad() -> UIView { BrushTestPad(frame: .zero) }
-    func setTestBrush(pad: UIView, brush: NativeBrush) { (pad as? BrushTestPad)?.setBrush(brush) }
     func strokePreview(brush: NativeBrush, eraser: Bool) -> Data? { try? BrushSpecimen.image(brush, eraser: eraser) }
     func eraserChanged() { editor?.activateEraserBrush() }
     func brushChanged(brush: NativeBrush) { editor?.applyBrush(brush) }

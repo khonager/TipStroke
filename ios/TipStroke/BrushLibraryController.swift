@@ -4,6 +4,8 @@ import UniformTypeIdentifiers
 import ImageIO
 
 extension EditorController: AppleBrushLibraryActions {
+    func createTestPad() -> UIView { BrushTestPad(frame: .zero) }
+    func setTestBrush(pad: UIView, brush: NativeBrush) { (pad as? BrushTestPad)?.setBrush(brush) }
     func openTipSlot(slot: Int32) { showTipPicker(eraser: false, slot: slot) }
 
     func tipFolder(tips: [NativeBrush], label: String, title: String) -> UIView {
