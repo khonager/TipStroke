@@ -23,6 +23,7 @@ final class EditorController: UIViewController, UIPencilInteractionDelegate, UID
     private let dock = UIStackView()
     private weak var adjustmentPanel: UIView?
     private weak var quickPanel: UIView?
+    private var shelfWidth: NSLayoutConstraint?
     private let fingerMode = UIButton(type: .system)
     private var gridSize: CGFloat = 1
     private let sizeControl = BrushAdjustmentView(title: "Size", isSize: true)
@@ -144,7 +145,11 @@ final class EditorController: UIViewController, UIPencilInteractionDelegate, UID
         updateToolValue()
         let pinned = sharedControls.pinsController(callbacks: self)
         addChild(pinned)
-        let quickColors = sharedControls.quickColorsController()
+        let quickColors = sharedControls.quickColorsController { [weak self] count in
+            let columns = (count.intValue + 1) / 2
+            self?.shelfWidth?.constant = CGFloat(max(1, 20 * columns - 3)) + 16
+            self?.quickPanel?.isHidden = columns == 0
+        }
         quickShelf = quickColors.view
         addChild(quickColors)
         quickColors.view.heightAnchor.constraint(equalToConstant: 44).isActive = true
@@ -161,7 +166,7 @@ final class EditorController: UIViewController, UIPencilInteractionDelegate, UID
         let animate = button("Animate", symbol: "film") { [weak self] in self?.showTimeline() }
         wideActions = [export, resize, animate]
         let history = [back, undoButton, redoButton, fit]
-        let actions = [fingerMode, color, layers, export, resize, animate, share]
+        let actions = [color, fingerMode, layers, export, resize, animate, share]
         for item in history + actions {
             let width = item.widthAnchor.constraint(equalToConstant: 44)
             width.priority = .defaultHigh
@@ -253,7 +258,9 @@ final class EditorController: UIViewController, UIPencilInteractionDelegate, UID
             quickPanel.centerYAnchor.constraint(equalTo: actionsPanel.centerYAnchor),
         ]
         popupShelfLayout = [
-            quickPanel.trailingAnchor.constraint(equalTo: actionsPanel.trailingAnchor),
+            quickPanel.centerXAnchor.constraint(equalTo: color.centerXAnchor).withPriority(.defaultHigh),
+            quickPanel.trailingAnchor.constraint(lessThanOrEqualTo: safe.trailingAnchor),
+            quickPanel.leadingAnchor.constraint(greaterThanOrEqualTo: safe.leadingAnchor),
             quickPanel.topAnchor.constraint(equalTo: actionsPanel.bottomAnchor, constant: 4),
         ]
         NSLayoutConstraint.activate(popupShelfLayout)
@@ -307,7 +314,8 @@ final class EditorController: UIViewController, UIPencilInteractionDelegate, UID
         }
         view.bringSubviewToFront(quickPanel)
         NSLayoutConstraint.activate(portraitLayout)
-        quickPanel.widthAnchor.constraint(equalToConstant: 208).isActive = true
+        shelfWidth = quickPanel.widthAnchor.constraint(equalToConstant: 17)
+        shelfWidth?.isActive = true
         saveStatus.translatesAutoresizingMaskIntoConstraints = false
         saveStatus.configuration = .filled()
         saveStatus.setTitle("Unsaved changes · Retry", for: .normal)
@@ -393,7 +401,6 @@ final class EditorController: UIViewController, UIPencilInteractionDelegate, UID
             NSLayoutConstraint.deactivate(inlineShelf ? inlineShelfLayout : popupShelfLayout)
             inlineShelf = inline
             NSLayoutConstraint.activate(inline ? inlineShelfLayout : popupShelfLayout)
-            quickPanel?.isHidden = !inline
         }
         let useSideDock = safe.width > safe.height
         let useTabletControls = min(safe.width, safe.height) >= 600
@@ -444,7 +451,7 @@ final class EditorController: UIViewController, UIPencilInteractionDelegate, UID
                 landscapeEdges += [
                     leftTips ? quickPanel.trailingAnchor.constraint(equalTo: history.leadingAnchor, constant: -4)
                              : quickPanel.leadingAnchor.constraint(equalTo: history.trailingAnchor, constant: 4),
-                    quickPanel.centerYAnchor.constraint(equalTo: guide.centerYAnchor),
+                    quickPanel.centerYAnchor.constraint(equalTo: colorButton!.centerYAnchor),
                 ]
             }
             NSLayoutConstraint.activate(verticalCommands + landscapeEdges)
@@ -704,7 +711,6 @@ final class EditorController: UIViewController, UIPencilInteractionDelegate, UID
     private func openCanvasActions() {
         let panel = actionPanel("Canvas actions", anchor: moreButton)
         panel.add(navigator == nil ? "Canvas preview" : "Hide preview", "picture.in.picture") { [weak self] in self?.toggleCanvasPreview() }
-        panel.add("Quick colors", "paintpalette") { [weak self] in self?.quickPanel?.isHidden.toggle() }
         panel.add("Replay drawing progress", "play.rectangle") { [weak self] in
             guard let self else { return }
             self.finishCanvasInteraction()

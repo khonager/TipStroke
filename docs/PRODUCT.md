@@ -76,3 +76,5 @@ Actions are icons with delayed hover labels and accessible action names; the
 separate branded top bar has been removed.
 
 Tablet brush size and opacity use equal-length vertical tracks stacked along the edge in both orientations.
+
+Quick colors appear beside the color control in two compact rows. The shelf grows with its contents. The color picker switches between recent and most-used drawing colors.

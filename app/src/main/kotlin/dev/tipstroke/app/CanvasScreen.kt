@@ -728,7 +728,7 @@ fun CanvasScreen(
                 onUndo = { surface?.undo() }, onRedo = { surface?.redo() },
                 onReset = { surface?.resetView(animated = true) }, onDebug = { debug = !debug },
                 layersOpen = layersOpen, onLayers = { colorPickerOpen = false; layersOpen = !layersOpen },
-                showTopColorSwitcher = !portrait,
+                showTopColorSwitcher = true,
                 color = color,
                 frequentColors = if (colorShelf.recent) colorHistory else drawingPalette,
                 onColor = { color = it },
@@ -749,6 +749,8 @@ fun CanvasScreen(
                 touchDrawing = touchDrawing,
                 layersOpen = layersOpen,
                 color = color,
+                frequentColors = if (colorShelf.recent) colorHistory else drawingPalette,
+                onColor = { color = it },
                 menuOpen = phoneMenuOpen,
                 onMenuOpenChange = { phoneMenuOpen = it },
                 onBack = if (onBackToGallery != null) leaveEditor else null,
@@ -1602,6 +1604,7 @@ private fun PhoneEditorChrome(
     touchDrawing: Boolean,
     layersOpen: Boolean,
     color: RgbaColor,
+    frequentColors: List<RgbaColor>, onColor: (RgbaColor) -> Unit,
     menuOpen: Boolean,
     onMenuOpenChange: (Boolean) -> Unit,
     onBack: (() -> Unit)?,
@@ -1638,14 +1641,15 @@ private fun PhoneEditorChrome(
                     if (touchDrawing) Icons.Outlined.Draw else Icons.Outlined.PanTool,
                 ) { onTouchDrawing(!touchDrawing) }
             }
-            Box(
-                Modifier.size(30.dp).clip(CircleShape)
-                    .background(Color(color.red, color.green, color.blue, color.alpha))
-                    .border(2.dp, Color.White, CircleShape)
-                    .colorDrop(color)
-                    .clickable(onClick = onColorPicker)
-                    .semantics { contentDescription = "Open color picker" },
-            )
+            if (vertical) {
+                Box(Modifier.size(30.dp).clip(CircleShape).background(Color(color.red, color.green, color.blue, color.alpha))
+                    .border(2.dp, Color.White, CircleShape).colorDrop(color).clickable(onClick = onColorPicker)
+                    .semantics { contentDescription = "Open color picker" })
+                val shelf = LocalColorShelf.current
+                Box(Modifier.widthIn(max = 48.dp).horizontalScroll(rememberScrollState())) {
+                    dev.tipstroke.ui.QuickColorGrid((shelf?.saved.orEmpty() + frequentColors).distinct().take(shelf?.slots ?: 4), onColor) { Modifier.colorDrop(it) }
+                }
+            } else ColorSwitcher(color, frequentColors, onColor, onColorPicker, compact = true, embedded = true)
             TipHint("Layers") { IconButton(onClick = onLayers, modifier = Modifier.size(38.dp).semantics { contentDescription = "Layers" }) {
                 LayersIcon(if (layersOpen) Color(0xFFED6A5A) else Color.White)
             } }

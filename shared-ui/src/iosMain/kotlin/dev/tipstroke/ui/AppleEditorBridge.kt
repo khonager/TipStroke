@@ -577,14 +577,14 @@ class AppleEditorBridge(private val actions: AppleEditorActions) {
             }
         }
     }
-    fun quickColorsController(): UIViewController = ComposeUIViewController {
-        TipStrokeTheme {
-            Surface(Modifier.fillMaxSize()) {
-                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    val quick = (listOf(color) + shelf.saved + if (shelf.recent) history else drawingColors).distinct().take(shelf.slots)
-                    quick.forEachIndexed { index, value ->
+    fun quickColorsController(onCount: (Int) -> Unit): UIViewController = ComposeUIViewController {
+        BrushTheme {
+            val quick = (shelf.saved + if (shelf.recent) history else drawingColors).distinct().take(shelf.slots)
+            LaunchedEffect(quick.size) { onCount(quick.size) }
+            Box(Modifier.fillMaxSize(), contentAlignment = androidx.compose.ui.Alignment.Center) {
+                QuickColorGrid(quick, { value -> color = value; actions.colorChanged(value.red, value.green, value.blue) }) { value ->
                         var origin by remember { mutableStateOf(Offset.Zero) }
-                        Box(Modifier.size(32.dp).onGloballyPositioned { origin = it.positionInRoot() }
+                        Modifier.onGloballyPositioned { origin = it.positionInRoot() }
                             .pointerInput(value) {
                                 var position = Offset.Zero
                                 fun send(ended: Boolean = false, cancelled: Boolean = false) {
@@ -595,10 +595,7 @@ class AppleEditorBridge(private val actions: AppleEditorActions) {
                                     onDragStart = { position = it; send() },
                                     onDrag = { change, _ -> change.consume(); position = change.position; send() },
                                     onDragEnd = { send(ended = true) }, onDragCancel = { send(cancelled = true) })
-                            }.background(Color(value.red, value.green, value.blue, value.alpha), CircleShape)
-                            .semantics { contentDescription = "Quick color ${index + 1}" }
-                            .clickable { color = value; actions.colorChanged(value.red, value.green, value.blue) })
-                    }
+                            }
                 }
             }
         }
