@@ -107,6 +107,7 @@ fun ColorPickerPanel(
             .heightIn(max = if (compact) 540.dp else 720.dp)
             .clickable(interactionSource = panelInteraction, indication = null) {},
         color = Color(0xF51C1D20),
+        contentColor = Color.White,
         shape = RoundedCornerShape(24.dp),
         border = BorderStroke(1.dp, Color(0xFF45474D)),
         shadowElevation = 8.dp,
