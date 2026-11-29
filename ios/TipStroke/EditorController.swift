@@ -283,9 +283,9 @@ final class EditorController: UIViewController, UIPencilInteractionDelegate, UID
             bottomPanel.widthAnchor.constraint(equalTo: safe.widthAnchor, multiplier: 0.47).withPriority(.defaultHigh),
             bottomPanel.widthAnchor.constraint(lessThanOrEqualToConstant: 440),
             adjustmentPanel.trailingAnchor.constraint(equalTo: safe.trailingAnchor, constant: -12),
-            adjustmentPanel.bottomAnchor.constraint(equalTo: bottomPanel.bottomAnchor),
+            adjustmentPanel.centerYAnchor.constraint(equalTo: safe.centerYAnchor),
             adjustmentPanel.leadingAnchor.constraint(greaterThanOrEqualTo: bottomPanel.trailingAnchor, constant: 8),
-            adjustmentPanel.widthAnchor.constraint(equalToConstant: 380).withPriority(.defaultHigh),
+            adjustmentPanel.widthAnchor.constraint(equalToConstant: 88),
             dock.heightAnchor.constraint(equalToConstant: 48),
         ]
         tabletLandscapeLayout = [
@@ -295,7 +295,7 @@ final class EditorController: UIViewController, UIPencilInteractionDelegate, UID
             dock.widthAnchor.constraint(equalToConstant: 48),
             adjustmentPanel.trailingAnchor.constraint(equalTo: safe.trailingAnchor, constant: -20),
             adjustmentPanel.centerYAnchor.constraint(equalTo: bottomPanel.centerYAnchor),
-            adjustmentPanel.widthAnchor.constraint(equalToConstant: 178),
+            adjustmentPanel.widthAnchor.constraint(equalToConstant: 88),
         ]
         for action in [tools, movingTools, adjustButton] {
             let width = action.widthAnchor.constraint(equalToConstant: 48)
@@ -397,8 +397,8 @@ final class EditorController: UIViewController, UIPencilInteractionDelegate, UID
         }
         let useSideDock = safe.width > safe.height
         let useTabletControls = min(safe.width, safe.height) >= 600
-        if useSideDock {
-            let height = min(205, max(50, safe.height - 170))
+        if useSideDock || useTabletControls {
+            let height = useTabletControls ? min(205, max(72, (safe.height - 364) / 2)) : min(205, max(50, safe.height - 170))
             sizeControl.setTrackLength(height); opacityControl.setTrackLength(height)
         }
         if phoneSide {
@@ -457,8 +457,9 @@ final class EditorController: UIViewController, UIPencilInteractionDelegate, UID
         adjustmentPanel?.isHidden = !tabletControls && !phoneAdjustmentsOpen
         adjustButton.isSelected = !tabletControls && phoneAdjustmentsOpen
         adjustButton.accessibilityLabel = tabletControls ? "Adjust tip" : (phoneAdjustmentsOpen ? "Hide size and opacity" : "Show size and opacity")
-        sizeControl.useVerticalTrack(useSideDock)
-        opacityControl.useVerticalTrack(useSideDock)
+        adjustments.axis = useTabletControls ? .vertical : .horizontal
+        sizeControl.useVerticalTrack(useSideDock || useTabletControls)
+        opacityControl.useVerticalTrack(useSideDock || useTabletControls)
         sideDock = useSideDock
         dock.axis = useSideDock ? .vertical : .horizontal
         sharedControls.updateDockAxis(vertical: useSideDock, reverse: reverse)

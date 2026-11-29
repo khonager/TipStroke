@@ -35,7 +35,8 @@ final class EditorFlowTests: XCTestCase {
         for label in ["Size", "Opacity"] {
             let slider = app.sliders[label]
             XCTAssertTrue(slider.isHittable)
-            XCTAssertGreaterThan(slider.frame.width, 100)
+            if tablet { XCTAssertGreaterThan(slider.frame.height, 100) }
+            else { XCTAssertGreaterThan(slider.frame.width, 100) }
             let readout = app.buttons[label + " readout"]
             slider.adjust(toNormalizedSliderPosition: 0.25)
             let low = try XCTUnwrap(readout.value as? String)
@@ -165,7 +166,9 @@ final class EditorFlowTests: XCTestCase {
         XCTAssertEqual(XCTWaiter.wait(for: [topRow], timeout: 10), .completed, app.debugDescription)
         if tablet {
             XCTAssertLessThan(app.buttons["Fit canvas"].frame.maxX, app.buttons["Brush color"].frame.minX)
-            XCTAssertGreaterThan(app.sliders["Size"].frame.height, 150)
+            let size = app.sliders["Size"].frame, opacity = app.sliders["Opacity"].frame
+            XCTAssertLessThan(size.maxY, opacity.minY)
+            XCTAssertEqual(size.height, opacity.height, accuracy: 2)
             XCTAssertLessThan(tools.frame.midX, app.frame.midX)
             XCTAssertGreaterThan(app.sliders["Opacity"].frame.midX, app.frame.midX)
         }

@@ -14,6 +14,7 @@ final class BrushAdjustmentView: UIStackView {
     private let header = UIStackView()
     private let steps = UIStackView()
     private lazy var trackHeight = track.heightAnchor.constraint(equalToConstant: 44)
+    private lazy var verticalHeaderHeight = header.heightAnchor.constraint(equalToConstant: 52)
     private var verticalTrack = false
     private let minus = UIButton(type: .system)
     private let plus = UIButton(type: .system)
@@ -81,6 +82,7 @@ final class BrushAdjustmentView: UIStackView {
         guard vertical != verticalTrack else { return }
         verticalTrack = vertical
         alignment = vertical ? .center : .fill
+        verticalHeaderHeight.isActive = vertical
         header.axis = vertical ? .vertical : .horizontal
         header.alignment = vertical ? .center : .fill
         header.arrangedSubviews[1].isHidden = vertical

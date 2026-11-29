@@ -839,18 +839,12 @@ fun CanvasScreen(
                     surface?.showBrushAdjustmentPreview()
                 },
                 onAdjustmentEnd = { surface?.hideBrushAdjustmentPreview() },
-                horizontal = portrait,
-                pairedVertical = !portrait,
-                compactVertical = compactLandscape,
-                verticalTrackHeight = when {
-                    viewportHeight < 440.dp -> 44.dp
-                    compactLandscape -> 154.dp
-                    else -> 205.dp
-                },
-                showColorSwitcher = portrait,
-                modifier = Modifier.align(if (portrait) Alignment.BottomEnd else Alignment.CenterEnd)
-                    .onSizeChanged { tipControlsHeight = it.height }
-                    .then(if (portrait) Modifier.padding(12.dp) else Modifier.padding(end = 20.dp)),
+                horizontal = false,
+                compactVertical = true,
+                verticalTrackHeight = ((viewportHeight - 300.dp) / 2).coerceIn(72.dp, 205.dp),
+                showColorSwitcher = false,
+                modifier = Modifier.align(Alignment.CenterEnd).padding(end = 12.dp)
+                    .onSizeChanged { tipControlsHeight = it.height },
             )
         } else if (!resizeOpen && phoneChromeVisible) {
             Column(

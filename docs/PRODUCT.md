@@ -74,3 +74,5 @@ The Android gallery uses one TipStroke headline and a single scrollable action
 row for new drawing, settings, media/project import, reorder, and selection.
 Actions are icons with delayed hover labels and accessible action names; the
 separate branded top bar has been removed.
+
+Tablet brush size and opacity use equal-length vertical tracks stacked along the edge in both orientations.
