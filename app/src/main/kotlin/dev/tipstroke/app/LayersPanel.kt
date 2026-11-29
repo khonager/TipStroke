@@ -526,9 +526,10 @@ private fun LayerRow(
                 if (trimmed.isNotEmpty() && trimmed != layer.name) onRename(trimmed)
                 else name = layer.name
             }
+            val nameStyle = androidx.compose.ui.text.TextStyle(color = Color(0xFFF1F1EF), fontSize = 13.sp, fontWeight = FontWeight.Medium)
             if (nameEnabled) androidx.compose.foundation.text.BasicTextField(
                 value = name, onValueChange = { name = it.take(80) }, singleLine = true,
-                textStyle = androidx.compose.ui.text.TextStyle(color = Color(0xFFF1F1EF), fontSize = 13.sp, fontWeight = FontWeight.Medium),
+                textStyle = nameStyle,
                 cursorBrush = SolidColor(Color(0xFFED6A5A)),
                 keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Done),
                 keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { focus.clearFocus() }),
@@ -538,8 +539,8 @@ private fun LayerRow(
                         if (editing && !state.isFocused) commitName()
                         editing = state.isFocused
                     },
-            ) else Text(layer.name, Modifier.fillMaxWidth().padding(vertical = 8.dp),
-                color = Color(0xFFF1F1EF), fontSize = 13.sp, fontWeight = FontWeight.Medium)
+            ) else androidx.compose.foundation.text.BasicText(layer.name, Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                style = nameStyle, maxLines = 1)
             Text(
                 if (layer.clipSourceId != null) "Clipped layer" else if (layer.kind == LayerKind.IMAGE) "Image · original linked" else "Paint layer",
                 color = Color(0xFF9EA0A6), fontSize = 10.sp,
