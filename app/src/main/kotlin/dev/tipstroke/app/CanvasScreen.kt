@@ -1687,7 +1687,7 @@ private fun PhoneEditorChrome(
                     .semantics { contentDescription = "Open color picker" })
                 val shelf = LocalColorShelf.current
                 Box(Modifier.widthIn(max = 48.dp).horizontalScroll(rememberScrollState())) {
-                    dev.tipstroke.ui.QuickColorGrid((shelf?.saved.orEmpty() + frequentColors).distinct().take(shelf?.slots ?: 4), onColor) { Modifier.colorDrop(it) }
+                    dev.tipstroke.ui.QuickColorGrid((shelf?.saved.orEmpty() + frequentColors).distinct().take(shelf?.slots ?: 4), onColor)
                 }
             } else ColorSwitcher(color, frequentColors, onColor, onColorPicker, compact = true, embedded = true)
             TipHint("Layers") { IconButton(onClick = onLayers, modifier = Modifier.size(38.dp).semantics { contentDescription = "Layers" }) {

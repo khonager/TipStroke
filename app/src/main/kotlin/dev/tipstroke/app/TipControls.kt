@@ -145,7 +145,7 @@ internal fun ColorSwitcher(
             modifier = Modifier.clickable { shelf.toggleSource() }.semantics {
                 contentDescription = if (shelf.recent) "Recent colors; switch to drawing colors" else "Drawing colors; switch to recent colors"
             })
-        dev.tipstroke.ui.QuickColorGrid(choices, onColor) { Modifier.colorDrop(it) }
+        dev.tipstroke.ui.QuickColorGrid(choices, onColor)
     }
 }
 

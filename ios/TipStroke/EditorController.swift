@@ -148,10 +148,9 @@ final class EditorController: UIViewController, UIPencilInteractionDelegate, UID
         addChild(pinned)
         let quickColors = sharedControls.quickColorsController { [weak self] count in
             let columns = (count.intValue + 1) / 2
-            self?.shelfWidth?.constant = CGFloat(max(1, 20 * columns - 3)) + 16
+            self?.shelfWidth?.constant = CGFloat(max(1, 20 * min(columns, 4) - 3)) + 16
             self?.quickPanel?.isHidden = columns == 0
         }
-        quickShelf = quickColors.view
         addChild(quickColors)
         quickColors.view.heightAnchor.constraint(equalToConstant: 44).isActive = true
         configure(fingerMode, label: "Finger mode", symbol: "hand.draw") { [weak self] in
@@ -669,11 +668,6 @@ final class EditorController: UIViewController, UIPencilInteractionDelegate, UID
         refreshAdjustments()
     }
     private let dropSwatch = UIView()
-    private weak var quickShelf: UIView?
-    func dragSwatch(_ point: CGPoint, color: UIColor, ended: Bool, cancelled: Bool) {
-        guard let quickShelf else { return }
-        showDrop(at: quickShelf.convert(point, to: view), color: color, ended: ended, cancelled: cancelled)
-    }
     private func showDrop(at point: CGPoint, color: UIColor, ended: Bool, cancelled: Bool) {
         if cancelled || ended {
             dropSwatch.removeFromSuperview()
@@ -1135,10 +1129,6 @@ private final class EditorActions: NSObject, AppleEditorActions {
         let color = UIColor(red: CGFloat(red), green: CGFloat(green), blue: CGFloat(blue), alpha: 1)
         editor?.viewport.canvas.brushColor = color
         editor?.updateColorSwatch(color)
-    }
-    func swatchDrag(x: Float, y: Float, red: Float, green: Float, blue: Float, ended: Bool, cancelled: Bool) {
-        let color = UIColor(red: CGFloat(red), green: CGFloat(green), blue: CGFloat(blue), alpha: 1)
-        editor?.dragSwatch(CGPoint(x: CGFloat(x), y: CGFloat(y)), color: color, ended: ended, cancelled: cancelled)
     }
     func fingerDrawingChanged(enabled: Bool) {
         editor?.viewport.canvas.fingerDrawing = enabled

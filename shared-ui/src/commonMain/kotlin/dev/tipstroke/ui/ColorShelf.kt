@@ -61,13 +61,12 @@ fun ColorShelfEditor(shelf: ColorShelf, selected: RgbaColor, onChoose: (RgbaColo
 
 /** Fill columns top-to-bottom so the toolbar grows only when two slots are occupied. */
 @Composable
-fun QuickColorGrid(colors: List<RgbaColor>, onChoose: (RgbaColor) -> Unit,
-                  swatchModifier: @Composable (RgbaColor) -> Modifier = { Modifier }) {
+fun QuickColorGrid(colors: List<RgbaColor>, onChoose: (RgbaColor) -> Unit) {
     Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
         colors.chunked(2).forEachIndexed { column, pair ->
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 pair.forEachIndexed { row, color ->
-                    Box(swatchModifier(color).size(17.dp)
+                    Box(Modifier.size(17.dp)
                         .background(Color(color.red, color.green, color.blue, color.alpha), CircleShape)
                         .border(1.dp, Color.White.copy(alpha = .65f), CircleShape)
                         .semantics { contentDescription = "Quick color ${column * 2 + row + 1}" }

@@ -11,7 +11,6 @@ final class SharedControlsTests: XCTestCase {
         func eraserChanged() {}
         func brushChanged(brush: NativeBrush) { self.brush = brush }
         func colorChanged(red: Float, green: Float, blue: Float) {}
-        func swatchDrag(x: Float, y: Float, red: Float, green: Float, blue: Float, ended: Bool, cancelled: Bool) {}
         func fingerDrawingChanged(enabled: Bool) { finger = enabled }
     }
 
