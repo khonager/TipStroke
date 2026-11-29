@@ -1,6 +1,36 @@
 import UIKit
 
 private final class AdjustmentSlider: UISlider {
+    var followsVerticalTouch = false
+
+    // The vertical control is rotated. Its local x axis runs from the bottom to
+    // the top of the screen. Let artists start a drag anywhere on the track.
+    private func trackTouch(_ touch: UITouch) {
+        let track = trackRect(forBounds: bounds)
+        let low = thumbRect(forBounds: bounds, trackRect: track, value: minimumValue).midX
+        let high = thumbRect(forBounds: bounds, trackRect: track, value: maximumValue).midX
+        guard high != low else { return }
+        let fraction = min(1, max(0, (touch.location(in: self).x - low) / (high - low)))
+        let next = minimumValue + Float(fraction) * (maximumValue - minimumValue)
+        if next != value {
+            setValue(next, animated: false)
+            sendActions(for: .valueChanged)
+        }
+    }
+
+    override func beginTracking(_ touch: UITouch, with event: UIEvent?) -> Bool {
+        guard followsVerticalTouch else { return super.beginTracking(touch, with: event) }
+        trackTouch(touch)
+        return true
+    }
+
+    override func continueTracking(_ touch: UITouch, with event: UIEvent?) -> Bool {
+        guard followsVerticalTouch else { return super.continueTracking(touch, with: event) }
+        trackTouch(touch)
+        return true
+    }
+
+
     override func trackRect(forBounds bounds: CGRect) -> CGRect {
         let rect = super.trackRect(forBounds: bounds)
         return CGRect(x: rect.minX, y: bounds.midY - 6, width: rect.width, height: 12)
@@ -81,6 +111,7 @@ final class BrushAdjustmentView: UIStackView {
     func useVerticalTrack(_ vertical: Bool) {
         guard vertical != verticalTrack else { return }
         verticalTrack = vertical
+        slider.followsVerticalTouch = vertical
         alignment = vertical ? .center : .fill
         verticalHeaderHeight.isActive = vertical
         header.axis = vertical ? .vertical : .horizontal

@@ -38,9 +38,18 @@ final class EditorFlowTests: XCTestCase {
             if tablet { XCTAssertGreaterThan(slider.frame.height, 100) }
             else { XCTAssertGreaterThan(slider.frame.width, 100) }
             let readout = app.buttons[label + " readout"]
-            slider.adjust(toNormalizedSliderPosition: 0.25)
+            func adjust(_ position: CGFloat) {
+                if tablet {
+                    let start = slider.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+                    let end = slider.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 1 - position))
+                    start.press(forDuration: 0.12, thenDragTo: end)
+                } else {
+                    slider.adjust(toNormalizedSliderPosition: position)
+                }
+            }
+            adjust(0.25)
             let low = try XCTUnwrap(readout.value as? String)
-            slider.adjust(toNormalizedSliderPosition: 0.75)
+            adjust(0.75)
             let high = try XCTUnwrap(readout.value as? String)
             XCTAssertNotEqual(low, high, "\(label) readout should follow the slider")
         }
