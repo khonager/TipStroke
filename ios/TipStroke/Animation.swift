@@ -61,10 +61,10 @@ extension RasterDocument {
             self.installFrame(destination); completion(); self.onCelReady?()
         }
     }
-    func selectTimelineFrame(_ index: Int) {
+    func selectTimelineFrame(_ index: Int, completion: @escaping () -> Void = {}) {
         guard let animation = record.animation, animation.frames.indices.contains(index) else { return }
         if let start = animation.frames[index].sourceTimeUs { record.media?.positionUs = start }
-        selectFrame(index)
+        selectFrame(index, completion: completion)
     }
 
     func retimeDrawing(id: UUID, start: Int64, duration: Int64) throws {
@@ -224,7 +224,7 @@ extension ProjectStore {
         guard let image = context.makeImage() else { throw DrawingError.message("Could not render the drawing.") }
         return image
     }
-    func exportPNGSequence(_ snapshot: DocumentSnapshot, smooth: Bool = false) throws -> URL {
+    func exportPNGSequence(_ snapshot: DocumentSnapshot, smooth: Bool = false, scale: CGFloat = 1) throws -> URL {
         guard let animation = snapshot.record.animation else { throw DrawingError.message("Create an animation first.") }
         let plan = try AnimationRenderPlan(snapshot, smooth: smooth)
         let segments = plan.samples
@@ -240,7 +240,7 @@ extension ProjectStore {
         var tick = 1
         for segment in segments {
             try autoreleasepool {
-                let image = try plan.image(segment)
+                let image = try plan.image(segment, scale: scale)
                 var first: URL?
                 for _ in 0..<Int(segment.ticks) {
                     let url = folder.appendingPathComponent(String(format: "frame_%05d.png", tick))
@@ -266,7 +266,7 @@ extension ProjectStore {
             throw error
         }
     }
-    func exportGIF(_ snapshot: DocumentSnapshot, smooth: Bool = false) throws -> URL {
+    func exportGIF(_ snapshot: DocumentSnapshot, smooth: Bool = false, scale: CGFloat = 1) throws -> URL {
         guard let animation = snapshot.record.animation else { throw DrawingError.message("Create an animation first.") }
         let plan = try AnimationRenderPlan(snapshot, smooth: smooth)
         let order = plan.samples
@@ -281,7 +281,7 @@ extension ProjectStore {
         }
         for segment in order {
             try autoreleasepool {
-                let image = try plan.image(segment)
+                let image = try plan.image(segment, scale: scale)
                 let delay = Double(segment.durationUs) / 1e6
                 CGImageDestinationAddImage(destination, image, [kCGImagePropertyGIFDictionary: [kCGImagePropertyGIFDelayTime: delay, kCGImagePropertyGIFUnclampedDelayTime: delay]] as CFDictionary)
             }
@@ -588,7 +588,15 @@ final class TimelineController: UICollectionViewController {
             let elapsed = ProcessInfo.processInfo.systemUptime - self.playbackStart
             let tick = self.playbackTick + Int64(elapsed * Double(animation.fps))
             let next = Int(timeline.frameAt(tick: tick))
-            if !self.document.loadingCel, self.document.record.animation?.selectedIndex != next { self.document.selectTimelineFrame(next); self.changed() }
+            if !self.document.loadingCel, self.document.record.animation?.selectedIndex != next {
+                self.document.selectTimelineFrame(next) { [weak self] in
+                    guard let self else { return }
+                    for cell in self.collectionView.visibleCells {
+                        cell.backgroundColor = self.collectionView.indexPath(for: cell)?.item == next ? .systemIndigo : .secondarySystemBackground
+                    }
+                    self.scrubber.value = Float(animation.frames.prefix(next).reduce(0) { $0 + $1.exposure })
+                }
+            }
             if animation.playbackMode == "ONCE" && tick >= Int64(timeline.totalTicks) { self.stopPlayback() }
         }
     }

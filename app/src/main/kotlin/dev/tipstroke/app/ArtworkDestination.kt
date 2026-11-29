@@ -14,7 +14,7 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.UUID
 
-enum class ArtworkDestination { PHOTOS, SHARE, FILE }
+typealias ArtworkDestination = dev.tipstroke.core.model.ArtworkDestination
 
 internal fun deliverArtwork(
     context: Context, destination: ArtworkDestination, name: String, mime: String,

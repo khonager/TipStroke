@@ -514,8 +514,10 @@ struct AnimationRenderPlan {
         try reader?.draw(time: sample.startUs, canvas: rect, in: context)
         try RasterDocument.composite(drawing, in: context, visible: rect, drawingGap: sample.frame == nil)
     }
-    func image(_ sample: ExportSample) throws -> CGImage {
-        let context = try RasterDocument.context(width: snapshot.record.width, height: snapshot.record.height)
+    func image(_ sample: ExportSample, scale: CGFloat = 1) throws -> CGImage {
+        let context = try RasterDocument.context(width: max(1, Int((CGFloat(snapshot.record.width) * scale).rounded())),
+                                                 height: max(1, Int((CGFloat(snapshot.record.height) * scale).rounded())))
+        context.scaleBy(x: CGFloat(context.width) / CGFloat(snapshot.record.width), y: CGFloat(context.height) / CGFloat(snapshot.record.height))
         let rect = CGRect(x: 0, y: 0, width: snapshot.record.width, height: snapshot.record.height)
         context.setFillColor(snapshot.record.paperColor.cgColor); context.fill(rect)
         try draw(sample, in: context)

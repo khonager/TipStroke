@@ -1,4 +1,5 @@
 import UIKit
+import TipStrokeShared
 
 extension EditorController {
     func refreshDrawingColors() {
@@ -96,40 +97,36 @@ extension EditorController {
         }
         menu.addAction(UIAlertAction(title: "Cancel", style: .cancel)); anchor(menu); present(menu, animated: true)
     }
-    func chooseExportTiming(_ action: @escaping (Bool) -> Void) {
-        guard document.record.media != nil else { action(false); return }
-        let menu = UIAlertController(title: "Export frame rate", message: nil, preferredStyle: .actionSheet)
-        menu.addAction(UIAlertAction(title: "Drawing FPS", style: .default) { _ in action(false) })
-        menu.addAction(UIAlertAction(title: "Smooth video", style: .default) { _ in action(true) })
-        menu.addAction(UIAlertAction(title: "Cancel", style: .cancel)); anchor(menu); present(menu, animated: true)
-    }
-    func chooseMediaDestination(_ perform: @escaping (Bool) -> Void) {
-        let menu = UIAlertController(title: "Export animation", message: nil, preferredStyle: .actionSheet)
-        menu.addAction(UIAlertAction(title: "Save to Photos", style: .default) { _ in perform(true) })
-        menu.addAction(UIAlertAction(title: "Share", style: .default) { _ in perform(false) })
-        menu.addAction(UIAlertAction(title: "Cancel", style: .cancel))
-        anchor(menu); present(menu, animated: true)
-    }
-    func exportAnimationVideo(smooth: Bool = false, photos: Bool = false) {
-        guard !exporting else { return }; exporting = true
-        viewport.canvas.cancelStroke()
-        ProjectStore.shared.exportMP4(document.snapshot(), smooth: smooth) { result in
-            DispatchQueue.main.async {
-                self.exporting = false
-                do { self.deliverArtwork([try result.get()], photos: photos) } catch { self.showError(error) }
+    func exportAnimation(format: String, scale: Float, fileName: String, smooth: Bool, destination: String) {
+        guard !exporting else { return }
+        dismiss(animated: true) {
+            self.exporting = true
+            self.finishCanvasInteraction()
+            let snapshot = self.document.snapshot()
+            let store = ProjectStore.shared
+            func finish(_ result: Result<URL, Error>) {
+                DispatchQueue.main.async {
+                    self.exporting = false
+                    do {
+                        let source = try result.get()
+                        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+                        let stem = (fileName as NSString).deletingPathExtension
+                            .components(separatedBy: CharacterSet(charactersIn: "/:\\").union(.controlCharacters)).joined(separator: "-")
+                        let url = folder.appendingPathComponent(String(stem.prefix(80)) + "." + format, isDirectory: false)
+                        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                        try FileManager.default.moveItem(at: source, to: url)
+                        if destination == "FILE" {
+                            self.present(UIDocumentPickerViewController(forExporting: [url], asCopy: true), animated: true)
+                        } else { self.deliverArtwork([url], photos: destination == "PHOTOS") }
+                    } catch { self.showError(error) }
+                }
             }
-        }
-    }
-    func exportAnimation(pngSequence: Bool = false, smooth: Bool = false, photos: Bool = false) {
-        guard !exporting else { return }; exporting = true
-        viewport.canvas.cancelStroke(); let snapshot = document.snapshot()
-        ProjectStore.shared.queue.async {
-            let result = Result {
-                try pngSequence ? ProjectStore.shared.exportPNGSequence(snapshot, smooth: smooth) : ProjectStore.shared.exportGIF(snapshot, smooth: smooth)
-            }
-            DispatchQueue.main.async {
-                self.exporting = false
-                do { self.deliverArtwork([try result.get()], photos: photos) } catch { self.showError(error) }
+            if format == "mp4" { store.exportMP4(snapshot, smooth: smooth, scale: CGFloat(scale), completion: finish) }
+            else {
+                store.queue.async {
+                    finish(Result { try format == "zip" ? store.exportPNGSequence(snapshot, smooth: smooth, scale: CGFloat(scale))
+                                                       : store.exportGIF(snapshot, smooth: smooth, scale: CGFloat(scale)) })
+                }
             }
         }
     }
@@ -266,47 +263,27 @@ extension EditorController {
 extension EditorController {
     func brushAids() {
         viewport.canvas.cancelStroke()
-        let menu = UIAlertController(title: "Brush aids", message: "Temporary aids stay active until switched off. Paint inside preserves the active layer’s existing transparency.", preferredStyle: .actionSheet)
-        menu.addAction(UIAlertAction(title: viewport.rotationLocked ? "Unlock canvas rotation" : "Lock canvas rotation", style: .default) { [weak self] _ in
-            guard let self else { return }
-            self.viewport.rotationLocked.toggle()
-            UserDefaults.standard.set(self.viewport.rotationLocked, forKey: "canvas.rotationLocked")
-        })
-        menu.addAction(UIAlertAction(title: "Perspective rulers", style: .default) { [weak self] _ in self?.perspectiveSettings() })
-        menu.addAction(UIAlertAction(title: "Mirror wheel", style: .default) { [weak self] _ in self?.mirrorSettings() })
-        menu.addAction(UIAlertAction(title: "Elastic line" + (viewport.canvas.elasticLine ? " ✓" : ""), style: .default) { [weak self] _ in self?.viewport.canvas.elasticLine.toggle() })
-        menu.addAction(UIAlertAction(title: "Paint inside" + (document.paintInside ? " ✓" : ""), style: .default) { [weak self] _ in self?.document.paintInside.toggle() })
-        menu.addAction(UIAlertAction(title: "Cancel", style: .cancel)); anchor(menu); present(menu, animated: true)
+        let canvas = viewport.canvas
+        showShared(sharedControls.assistsController(inside: document.paintInside, elastic: canvas.elasticLine,
+            copies: Int32(document.mirrorCopies), perspective: Int32(canvas.perspectiveMode), callbacks: self), title: "Brush aids")
     }
 }
 
-extension EditorController {
-    func mirrorSettings() {
-        let menu = UIAlertController(title: "Mirror wheel", message: "Two copies reflect; higher counts repeat around the center. All copies undo together.", preferredStyle: .actionSheet)
-        for count in [0, 2, 4, 6, 8, 12] {
-            menu.addAction(UIAlertAction(title: (count == 0 ? "Off" : "\(count) copies") + (document.mirrorCopies == count ? " ✓" : ""), style: .default) { [weak self] _ in
-                self?.document.mirrorCopies = count; self?.viewport.canvas.refreshSelection()
-            })
-        }
-        menu.addAction(UIAlertAction(title: "Place center with next touch", style: .default) { [weak self] _ in self?.viewport.canvas.placingMirrorCenter = true })
-        menu.addAction(UIAlertAction(title: "Cancel", style: .cancel)); anchor(menu); present(menu, animated: true)
+extension EditorController: AppleAssistActions {
+    func changeAssists(inside: Bool, elastic: Bool, copies: Int32, perspective: Int32) {
+        document.paintInside = inside
+        viewport.canvas.elasticLine = elastic
+        document.mirrorCopies = copies == 1 ? 0 : Int(copies)
+        viewport.canvas.perspectiveMode = Int(perspective)
+        viewport.canvas.refreshSelection()
     }
-}
-
-extension EditorController {
-    func perspectiveSettings() {
-        let menu = UIAlertController(title: "Magnetic perspective", message: "Brush strokes lock to the closest ruler direction. Rulers take priority over Elastic line. Place each vanishing point with the next touch.", preferredStyle: .actionSheet)
-        for (index, title) in ["Off", "One point", "Two points"].enumerated() {
-            menu.addAction(UIAlertAction(title: title + (viewport.canvas.perspectiveMode == index ? " ✓" : ""), style: .default) { [weak self] _ in
-                self?.viewport.canvas.perspectiveMode = index; self?.viewport.canvas.refreshSelection()
-            })
+    func placeGuide(index: Int32) {
+        dismiss(animated: true) {
+            if index < 0 { self.viewport.canvas.placingMirrorCenter = true }
+            else { self.viewport.canvas.placingVanishingPoint = Int(index) + 1 }
         }
-        menu.addAction(UIAlertAction(title: "Enter coordinates · including off canvas", style: .default) { [weak self] _ in self?.vanishingPointCoordinates() })
-        for index in 1...2 {
-            menu.addAction(UIAlertAction(title: "Place vanishing point \(index)", style: .default) { [weak self] _ in self?.viewport.canvas.placingVanishingPoint = index })
-        }
-        menu.addAction(UIAlertAction(title: "Cancel", style: .cancel)); anchor(menu); present(menu, animated: true)
     }
+    func editGuideCoordinates() { dismiss(animated: true) { self.vanishingPointCoordinates() } }
 }
 
 extension EditorController {

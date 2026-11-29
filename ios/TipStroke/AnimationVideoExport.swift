@@ -4,13 +4,15 @@ import TipStrokeShared
 
 extension ProjectStore {
     /// AVFoundation requests frames on a worker queue. Retains one export buffer at a time.
-    func exportMP4(_ snapshot: DocumentSnapshot, smooth: Bool = false, completion: @escaping (Result<URL, Error>) -> Void) {
+    func exportMP4(_ snapshot: DocumentSnapshot, smooth: Bool = false, scale: CGFloat = 1, completion: @escaping (Result<URL, Error>) -> Void) {
         queue.async {
             do {
                 let plan = try AnimationRenderPlan(snapshot, smooth: smooth)
                 let url = FileManager.default.temporaryDirectory.appendingPathComponent("TipStroke-\(UUID().uuidString).mp4")
                 let writer = try AVAssetWriter(outputURL: url, fileType: .mp4)
-                let width = (snapshot.record.width + 1) / 2 * 2, height = (snapshot.record.height + 1) / 2 * 2
+                let scaledWidth = max(1, Int((CGFloat(snapshot.record.width) * scale).rounded()))
+                let scaledHeight = max(1, Int((CGFloat(snapshot.record.height) * scale).rounded()))
+                let width = (scaledWidth + 1) / 2 * 2, height = (scaledHeight + 1) / 2 * 2
                 let input = AVAssetWriterInput(mediaType: .video, outputSettings: [
                     AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: width, AVVideoHeightKey: height
                 ])
@@ -52,6 +54,7 @@ extension ProjectStore {
                                 context.setFillColor(UIColor.white.cgColor); context.fill(bounds)
                                 context.setFillColor(snapshot.record.paperColor.cgColor); context.fill(bounds)
                                 let segment = segments[index]
+                                context.scaleBy(x: CGFloat(scaledWidth) / CGFloat(snapshot.record.width), y: CGFloat(scaledHeight) / CGFloat(snapshot.record.height))
                                 try plan.draw(segment, in: context)
                                 guard adaptor.append(buffer, withPresentationTime: CMTime(value: segment.startUs, timescale: 1_000_000)) else {
                                     throw writer.error ?? DrawingError.message("Video encoding failed.")

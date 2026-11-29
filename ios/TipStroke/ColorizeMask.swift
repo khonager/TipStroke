@@ -120,18 +120,12 @@ extension EditorController {
     private func colorizeSettings(_ output: UUID) {
         do {
             let recipe = try document.colorizeRecipe(output)
-            let alert = UIAlertController(title: "Generate colors", message: "Gap closing: 0–4 analysis pixels\nInk threshold: 0.02–1", preferredStyle: .alert)
-            alert.addTextField { $0.text = String(recipe.gap); $0.placeholder = "Gap closing"; $0.accessibilityLabel = "Gap closing"; $0.keyboardType = .numberPad }
-            alert.addTextField { $0.text = String(recipe.threshold); $0.placeholder = "Ink threshold"; $0.accessibilityLabel = "Ink threshold"; $0.keyboardType = .decimalPad }
-            alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))
-            alert.addAction(UIAlertAction(title: "Preview", style: .default) { [weak self, weak alert] _ in
-                guard let self, let fields = alert?.textFields, let gap = Int32(fields[0].text ?? ""), let threshold = Float(fields[1].text ?? ""),
-                    (0...4).contains(gap), threshold.isFinite, (0.02...1).contains(threshold) else { return }
-                let updated = NativeColorizeRecipe(lineArtId: recipe.lineArtId, hintsId: recipe.hintsId, gap: gap, threshold: threshold)
-                self.previewColorize(output, recipe: updated)
-            })
-            present(alert, animated: true)
+            present(sharedControls.maskController(output: output.uuidString, recipe: recipe, callbacks: self), animated: true)
         } catch { showError(error) }
+    }
+    func previewMask(output: String, recipe: NativeColorizeRecipe) {
+        guard let id = UUID(uuidString: output) else { return }
+        dismiss(animated: true) { self.previewColorize(id, recipe: recipe) }
     }
     private func previewColorize(_ output: UUID, recipe: NativeColorizeRecipe) {
         let revision = document.revision

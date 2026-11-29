@@ -76,19 +76,29 @@ final class GallerySettingsController: UITableViewController {
         title = "Settings"
         overrideUserInterfaceStyle = .dark
     }
-    override func numberOfSections(in tableView: UITableView) -> Int { 3 }
+    override func numberOfSections(in tableView: UITableView) -> Int { 4 }
     override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
-        section == 1 ? FingerBinding.allCases.count + 1 : 1
+        section == 1 ? FingerBinding.allCases.count + 1 : section == 3 ? 3 : 1
     }
     override func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? {
-        section == 0 ? "Image import picker" : section == 1 ? "Finger actions" : "Fill animation"
+        section == 0 ? "Image import picker" : section == 1 ? "Finger actions" : section == 2 ? "Fill animation" : "Canvas"
     }
     override func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? {
         section == 0 ? "Used when starting a drawing from an image and adding an image layer." : nil
     }
     override func tableView(_ tableView: UITableView, cellForRowAt path: IndexPath) -> UITableViewCell {
         let cell = UITableViewCell(style: .value1, reuseIdentifier: nil)
-        if path.section == 2 {
+        if path.section == 3 {
+            let settings = [("Rotation lock", "canvas.rotationLocked", false),
+                            ("Focused drawing mode", "canvas.focused", false),
+                            ("Tip preview while hovering", "canvas.hoverPreview", true)]
+            let (label, key, fallback) = settings[path.row]
+            let toggle = UISwitch()
+            toggle.isOn = UserDefaults.standard.object(forKey: key) as? Bool ?? fallback
+            toggle.addAction(UIAction { [weak toggle] _ in UserDefaults.standard.set(toggle?.isOn == true, forKey: key) }, for: .valueChanged)
+            cell.textLabel?.text = label
+            cell.accessoryView = toggle
+        } else if path.section == 2 {
             let duration = UISlider(frame: CGRect(x: 0, y: 0, width: 140, height: 32))
             duration.minimumValue = 0.25; duration.maximumValue = 5
             duration.value = Float(UserDefaults.standard.fillSeconds)

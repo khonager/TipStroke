@@ -681,6 +681,7 @@ final class EditorController: UIViewController, UIPencilInteractionDelegate, UID
         showDrop(at: gesture.location(in: view), color: viewport.canvas.brushColor, ended: gesture.state == .ended,
             cancelled: gesture.state == .cancelled || gesture.state == .failed)
     }
+    override var prefersHomeIndicatorAutoHidden: Bool { UserDefaults.standard.bool(forKey: "canvas.focused") }
     private weak var moreButton: UIButton?
 
     private func actionPanel(_ title: String, anchor: UIView?) -> ToolPalette {
@@ -710,12 +711,7 @@ final class EditorController: UIViewController, UIPencilInteractionDelegate, UID
         }
     }
     private func openExportActions() {
-        let panel = actionPanel("Export", anchor: compactCommands ? moreButton : wideActions.first)
-        panel.add("Image…", "photo") { [weak self] in self?.showImageExport() }
-        panel.add("Animation MP4", "film") { [weak self] in self?.chooseMediaDestination { photos in self?.chooseExportTiming { self?.exportAnimationVideo(smooth: $0, photos: photos) } } }
-        panel.add("PNG sequence", "square.stack") { [weak self] in self?.chooseExportTiming { self?.exportAnimation(pngSequence: true, smooth: $0) } }
-        panel.add("Animation GIF", "film.stack") { [weak self] in self?.chooseMediaDestination { photos in self?.chooseExportTiming { self?.exportAnimation(smooth: $0, photos: photos) } } }
-
+        showImageExport(animated: document.record.animation != nil || document.record.media != nil)
     }
     private weak var toolsButton: UIButton?
     private weak var movingToolsButton: UIButton?
@@ -907,13 +903,23 @@ final class EditorController: UIViewController, UIPencilInteractionDelegate, UID
         }
         present(alert, animated: true)
     }
-    private func showImageExport() {
+    private func showImageExport(animated: Bool = false) {
         finishCanvasInteraction()
-        let options = StillExportController(record: document.record)
-        options.onExport = { [weak self] options, photos in self?.export(options: options, photos: photos) }
-        present(EditorSheetNavigationController(rootViewController: options), animated: true)
+        let sheet = sharedControls.exportController(name: document.record.name, width: Int32(document.record.width),
+                                                    height: Int32(document.record.height), animated: animated,
+                                                    hasMedia: document.record.media != nil, callbacks: self)
+        present(sheet, animated: true)
     }
-    private func export(options: StillExport, photos: Bool) {
+    func showStillExport() { dismiss(animated: true) { self.showImageExport() } }
+    func cancelExport() { dismiss(animated: true) }
+    func exportDrawing(format: String, quality: Int32, scale: Float, transparent: Bool, fileName: String, destination: String) {
+        guard let format = StillExport.Format(rawValue: format) else { return }
+        let name = fileName.lowercased().hasSuffix("." + format.rawValue) ? String(fileName.dropLast(format.rawValue.count + 1)) : fileName
+        let options = StillExport(format: format, scale: CGFloat(scale), quality: Double(quality) / 100,
+                                  transparent: transparent, name: name)
+        dismiss(animated: true) { self.export(options: options, destination: destination) }
+    }
+    private func export(options: StillExport, destination: String) {
         finishCanvasInteraction()
         let snapshot = document.snapshot()
         store.queue.async {
@@ -922,7 +928,9 @@ final class EditorController: UIViewController, UIPencilInteractionDelegate, UID
                 switch result {
                 case .failure(let error): self.showError(error)
                 case .success(let url):
-                    self.deliverArtwork([url], photos: photos)
+                    if destination == "FILE" {
+                        self.present(UIDocumentPickerViewController(forExporting: [url], asCopy: true), animated: true)
+                    } else { self.deliverArtwork([url], photos: destination == "PHOTOS") }
                 }
             }
         }
@@ -1106,3 +1114,5 @@ private final class EditorActions: NSObject, AppleEditorActions {
         UserDefaults.standard.set(enabled, forKey: "fingerDrawing")
     }
 }
+
+extension EditorController: AppleExportActions {}

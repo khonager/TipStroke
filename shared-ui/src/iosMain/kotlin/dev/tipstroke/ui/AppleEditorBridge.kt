@@ -64,6 +64,25 @@ interface AppleBrushLibraryActions {
     fun exportToFile(data: String, name: String, share: Boolean)
 }
 
+interface AppleAssistActions {
+    fun changeAssists(inside: Boolean, elastic: Boolean, copies: Int, perspective: Int)
+    fun placeGuide(index: Int)
+    fun editGuideCoordinates()
+}
+
+interface AppleAdjustmentActions {
+    fun cancelAdjustment()
+    fun previewEffect(value: dev.tipstroke.core.effects.RasterEffectSettings)
+    fun previewMask(output: String, recipe: dev.tipstroke.core.editor.NativeColorizeRecipe)
+}
+
+interface AppleExportActions {
+    fun showStillExport()
+    fun exportAnimation(format: String, scale: Float, fileName: String, smooth: Boolean, destination: String)
+    fun cancelExport()
+    fun exportDrawing(format: String, quality: Int, scale: Float, transparent: Boolean, fileName: String, destination: String)
+}
+
 interface AppleLayerBlendActions {
     fun blendChanged(mode: String)
 }
@@ -244,6 +263,64 @@ class AppleEditorBridge(private val actions: AppleEditorActions) {
                 image?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
             }
         }) { TipStrokeTheme(content) }
+    }
+
+    fun assistsController(inside: Boolean, elastic: Boolean, copies: Int, perspective: Int, callbacks: AppleAssistActions): UIViewController = ComposeUIViewController {
+        var assists by remember { mutableStateOf(dev.tipstroke.core.drawing.BrushAssists(inside, elastic)) }
+        var mirrors by remember { mutableIntStateOf(copies.coerceAtLeast(1)) }
+        var ruler by remember { mutableStateOf(dev.tipstroke.core.geometry.PerspectiveMode.entries[perspective]) }
+        fun apply() = callbacks.changeAssists(assists.paintInside, assists.elasticLine, mirrors, ruler.ordinal)
+        TipStrokeTheme {
+            Surface {
+                Column(Modifier.verticalScroll(rememberScrollState()).padding(12.dp)) {
+                    DrawingAssistsMenu(assists, { assists = it; apply() }, mirrors, { mirrors = it; apply() },
+                        { callbacks.placeGuide(-1) }, ruler, { ruler = it; apply() }, callbacks::placeGuide)
+                    if (ruler.ordinal > 0) TextButton(onClick = callbacks::editGuideCoordinates) { Text("Vanishing point coordinates") }
+                }
+            }
+        }
+    }
+
+    fun effectController(callbacks: AppleAdjustmentActions): UIViewController = ComposeUIViewController {
+        var value by remember { mutableStateOf(dev.tipstroke.core.effects.RasterEffectSettings()) }
+        AdjustmentSheet("Blur & bloom", callbacks::cancelAdjustment, { callbacks.previewEffect(value) }) {
+            RasterEffectControls(value, true) { value = it }
+        }
+    }
+
+    fun maskController(output: String, recipe: dev.tipstroke.core.editor.NativeColorizeRecipe, callbacks: AppleAdjustmentActions): UIViewController = ComposeUIViewController {
+        var mask by remember { mutableStateOf(dev.tipstroke.core.effects.ColorizeMaskCodec.decode(recipe.encode())) }
+        AdjustmentSheet("Colorize mask", callbacks::cancelAdjustment, {
+            callbacks.previewMask(output, dev.tipstroke.core.editor.NativeColorizeRecipe(recipe.lineArtId, recipe.hintsId, mask.gap, mask.threshold))
+        }) { ColorizeMaskControls(mask, true) { mask = it } }
+    }
+
+    @Composable
+    private fun AdjustmentSheet(title: String, cancel: () -> Unit, preview: () -> Unit, content: @Composable () -> Unit) {
+        TipStrokeTheme {
+            Surface {
+                Column(Modifier.safeDrawingPadding().verticalScroll(rememberScrollState()).padding(16.dp)) {
+                    Text(title, style = MaterialTheme.typography.titleLarge)
+                    content()
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                        TextButton(onClick = cancel) { Text("Cancel") }
+                        Button(onClick = preview) { Text("Preview") }
+                    }
+                }
+            }
+        }
+    }
+
+    fun exportController(name: String, width: Int, height: Int, animated: Boolean, hasMedia: Boolean, callbacks: AppleExportActions): UIViewController = ComposeUIViewController {
+        TipStrokeTheme {
+            Box(Modifier.fillMaxSize().safeDrawingPadding(), contentAlignment = androidx.compose.ui.Alignment.Center) {
+                if (animated) AnimationExportSheet(name, width, height, callbacks::cancelExport, callbacks::showStillExport, hasMedia) {
+                    callbacks.exportAnimation(it.format.extension, it.scale, it.fileName, it.timing == MediaExportTiming.SMOOTH_VIDEO, it.destination.name)
+                } else ExportDrawingSheet(name, width, height, callbacks::cancelExport) {
+                    callbacks.exportDrawing(it.format.extension, it.quality, it.scale, it.transparent, it.fileName, it.destination.name)
+                }
+            }
+        }
     }
 
     fun libraryController(callbacks: AppleBrushLibraryActions, openGroups: Boolean, slot: Int): UIViewController = ComposeUIViewController {

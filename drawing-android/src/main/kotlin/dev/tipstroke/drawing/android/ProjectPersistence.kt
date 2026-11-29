@@ -305,13 +305,9 @@ class DrawingLibrary(context: Context) {
     }
 }
 
-enum class ExportFormat(val extension: String, val mimeType: String) {
-    PNG("png", "image/png"), JPEG("jpg", "image/jpeg"), WEBP("webp", "image/webp")
-}
+typealias ExportFormat = dev.tipstroke.core.model.ExportFormat
 
-enum class AnimationExportFormat(val extension: String, val mimeType: String) {
-    MP4("mp4", "video/mp4"), GIF("gif", "image/gif"), PNG_SEQUENCE("zip", "application/zip"),
-}
+typealias AnimationExportFormat = dev.tipstroke.core.model.AnimationExportFormat
 
 internal sealed interface SavedLayerSnapshot {
     val id: LayerId

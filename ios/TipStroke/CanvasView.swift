@@ -48,6 +48,7 @@ final class CanvasView: UIView, UIGestureRecognizerDelegate {
     private var elasticShape: NativeShape?
     private var bendAnchor = CGPoint.zero
     var onFill: ((CGPoint) -> Void)?
+    private let showHoverPreview = UserDefaults.standard.object(forKey: "canvas.hoverPreview") as? Bool ?? true
     private let hoverLayer = CAShapeLayer()
     private let outlineLayer = CAShapeLayer()
     private var gesturePoints: [CGPoint] = []
@@ -239,7 +240,7 @@ final class CanvasView: UIView, UIGestureRecognizerDelegate {
     required init?(coder: NSCoder) { fatalError("Use init(document:)") }
     @objc private func hoverPencil(_ gesture: UIHoverGestureRecognizer) {
         let point = gesture.location(in: self)
-        guard pointer == nil, bounds.contains(point), gesture.state == .began || gesture.state == .changed else {
+        guard showHoverPreview, pointer == nil, bounds.contains(point), gesture.state == .began || gesture.state == .changed else {
             hoverLayer.path = nil
             return
         }

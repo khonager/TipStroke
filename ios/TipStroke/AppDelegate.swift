@@ -10,11 +10,15 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options connectionOptions: UIScene.ConnectionOptions) {
         guard let windowScene = scene as? UIWindowScene else { return }
         let window = UIWindow(windowScene: windowScene)
-        window.rootViewController = UINavigationController(rootViewController: GalleryController())
+        window.rootViewController = GalleryNavigationController(rootViewController: GalleryController())
         window.tintColor = .systemOrange
         self.window = window
         window.makeKeyAndVisible()
     }
+}
+
+private final class GalleryNavigationController: UINavigationController {
+    override var childForHomeIndicatorAutoHidden: UIViewController? { topViewController }
 }
 
 /// Editor sheets reserve a solid header above both UIKit and Compose content.

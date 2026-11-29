@@ -21,8 +21,7 @@ and the editor saves the current drawing when that scene deactivates.
   brushes, create/tune tips, save copies, delete tips and share individual packages.
   The tip library saves per-tip tuning, named categories and favorites. Favorite
   tips are available in the editor’s quick shelf.
-  The common settings/library panels are available to platform hosts; Android's
-  existing Tip Studio/library screen has not been replaced by those panels.
+  The Android and iOS libraries use the same gallery grid and group manager.
 - Native `NativeBrush`, `NativeStampPath`, `NativeShapeTracker` and `NativeTimeline`
   adapters expose common rules to Swift. Samples may enter a core algorithm but
   never Compose state. Core Graphics and Jetpack Ink remain different renderers.
@@ -106,7 +105,7 @@ input and rendering are unchanged. Both platforms support up to 8192 px per side
 | Animation and video | Work with disk-backed cels, change resolution, record motion, scrub GIF and video sources, edit clips and crossfades, and navigate drawing coverage. Photo motion uses keyframes. |
 | Process recording | Preview, scrub and export saved replay. Older v1 Android brush commands are decoded into local replay tiles, including selection, erasing and pixel tools. Jetpack Ink inputs use the native Apple brush approximation. Portable raster companions retain Android-rendered pixels and take precedence when present. |
 | Project exchange | Import and export Android project archives. Native metadata preserves iOS-specific locks and frame masks through an Android save. The local gallery also keeps its versioned native format. |
-| Gallery and editor | Named stacks, batch sharing, adaptive controls and quick-color drag-to-fill. Both platforms separate Drawing tools from Moving tools and support holding and sliding to select a tool. Both hosts use the shared visual tip picker, independent favorites, and ordered dock swatches that open their own picker on hold or a second tap. Slots remember previous tips across window sizes. The picker supports searchable groups and an independent eraser tip. Both editors offer a canvas Deselect shortcut while a selection exists. |
+| Gallery and editor | Named stacks, batch sharing, adaptive controls and quick-color drag-to-fill. Both platforms separate Drawing tools from Moving tools and support holding and sliding to select a tool. Both hosts use the shared visual tip picker, independent favorites, and ordered dock swatches that open their own picker on hold or a second tap. Slots remember previous tips across window sizes. The picker supports searchable groups and an independent eraser tip. Both editors offer a canvas Deselect shortcut while a selection exists. The image and animation export forms, brush aids, raster effect controls and colorize parameter sliders are shared. |
 
 ### Android features and design differences
 
