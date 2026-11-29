@@ -61,12 +61,8 @@ internal fun BrushLibraryDialog(
         val array = org.json.JSONArray(orderPreferences.getString("ids", "[]"))
         List(array.length()) { array.getString(it) }
     }.getOrDefault(emptyList())) }
-    var draggedId by remember { mutableStateOf<String?>(null) }
-    var dragPoint by remember { mutableStateOf(Offset.Zero) }
-    var searchOpen by remember { mutableStateOf(false) }
     val library = remember { BrushLibrary(context) }
     val scope = rememberCoroutineScope()
-    val gridState = rememberLazyGridState()
     var brushes by remember { mutableStateOf<List<LibraryBrush>>(emptyList()) }
     var ready by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
@@ -75,7 +71,6 @@ internal fun BrushLibraryDialog(
     var editing by remember { mutableStateOf<LibraryBrush?>(null) }
     var deleting by remember { mutableStateOf<LibraryBrush?>(null) }
     var pendingExport by remember { mutableStateOf<LibraryBrush?>(null) }
-    var query by remember { mutableStateOf("") }
     var section by remember { mutableStateOf("All tips") }
     val categoryStore = remember { BrushCategories(context) }
     var categories by remember { mutableStateOf(categoryStore.load()) }
@@ -84,7 +79,6 @@ internal fun BrushLibraryDialog(
     var categorizing by remember { mutableStateOf<LibraryBrush?>(null) }
     var pendingPack by remember { mutableStateOf<ImportedBrushPack?>(null) }
     fun updateCategories(next: List<BrushCategory>) { categoryStore.save(next); categories = next; onCategoriesChanged(next) }
-    val selectedCategory = categories.firstOrNull { it.id == section }
     LaunchedEffect(library) {
         val result = withContext(Dispatchers.IO) { runCatching { library.load() } }
         result.onSuccess {
@@ -164,208 +158,46 @@ internal fun BrushLibraryDialog(
     }
     Dialog(onDismissRequest = { if (!busy) onDismiss() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.widthIn(max = 1040.dp).fillMaxWidth().fillMaxHeight(.98f), shape = MaterialTheme.shapes.large) {
-            Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Tip library", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-                    TipAction("Create tip", Icons.Outlined.Add, enabled = ready && !busy, onClick = {
-                        choosingCreator = true
-                    })
-                    TipAction("Search", Icons.Outlined.Search, onClick = {
-                        searchOpen = !searchOpen
-                        scope.launch { gridState.animateScrollToItem(0) }
-                    })
-                    TipAction("Back to canvas", Icons.Outlined.Close, enabled = !busy, onClick = onDismiss)
-                }
-                val all = ((BrushPreset.libraryBuiltIns + PixelTool.presets).map { LibraryBrush(it, "TipStroke") } + brushes)
-                    .sortedBy { libraryOrder.indexOf(it.preset.id.value).takeIf { index -> index >= 0 } ?: Int.MAX_VALUE }
-                val shown = (when (section) {
-                    "My tips" -> all.filter { entry -> brushes.any { it.preset.id == entry.preset.id } }
-                    "Favorites" -> favoriteIds.mapNotNull { id -> all.firstOrNull { it.preset.id.value == id } }
-                    else -> selectedCategory?.brushIds?.mapNotNull { id -> all.firstOrNull { it.preset.id.value == id } } ?: all
-                }).filter { it.preset.displayName.contains(query, true) || it.author.contains(query, true) }
-                val dragTarget = if (draggedId == null) null else gridState.layoutInfo.visibleItemsInfo.filter { info -> shown.any { it.preset.id.value == info.key } }
-                    .minByOrNull { info ->
-                        val center = Offset(info.offset.x + info.size.width / 2f, info.offset.y + info.size.height / 2f)
-                        (center - dragPoint).getDistanceSquared()
-                    }?.key as? String
-                val currentShown by rememberUpdatedState(shown)
-                val currentAll by rememberUpdatedState(all)
-                val commitMove by rememberUpdatedState(newValue = { source: String, target: String ->
-                    val ids = when {
-                        section == "Favorites" -> favoriteIds
-                        selectedCategory != null -> selectedCategory.brushIds
-                        else -> currentAll.map { it.preset.id.value }
-                    }.toMutableList()
-                    val from = ids.indexOf(source)
-                    val to = ids.indexOf(target)
-                    if (from >= 0 && to >= 0 && from != to) {
-                        ids.add(to, ids.removeAt(from))
-                        when {
-                            section == "Favorites" -> onFavorites(ids)
-                            selectedCategory != null -> updateCategories(categories.map { if (it.id == selectedCategory.id) it.copy(brushIds = ids) else it })
-                            else -> {
-                                libraryOrder = ids
-                                orderPreferences.edit().putString("ids", org.json.JSONArray(ids).toString()).apply()
-                            }
-                        }
+            dev.tipstroke.ui.LibraryGallery(brushes, current, categories, favoriteIds, libraryOrder, section, { section = it },
+                ready, busy, message, android.os.Build.VERSION.SDK_INT >= 34, true,
+                onOrder = { ids -> libraryOrder = ids; orderPreferences.edit().putString("ids", org.json.JSONArray(ids).toString()).apply() },
+                onFavorites = onFavorites, updateCategories = ::updateCategories, onUse = onUse, onDismiss = onDismiss,
+                onImport = { importer.launch(arrayOf("*/*")) }, onCreate = { choosingCreator = true }, onManage = { managingCategories = true },
+                onExportGroup = { name, tips ->
+                    pendingPack = ImportedBrushPack(name, tips)
+                    packExporter.launch("${name.replace(Regex("[^a-zA-Z0-9 _-]"), "_")}.tipbrushpack")
+                }, onEdit = { item, featured -> editing = if (featured) BrushLibrary.copyOf(item) else item },
+                onCategorize = { categorizing = it }, onExport = { item ->
+                    pendingExport = item
+                    exporter.launch("${item.preset.displayName.replace(Regex("[^a-zA-Z0-9 _-]"), "_")}.tipbrush")
+                }, onShare = { item ->
+                    busy = true
+                    scope.launch {
+                        val result = withContext(Dispatchers.IO) { runCatching {
+                            val directory = File(context.cacheDir, "shared-brushes").apply { mkdirs() }
+                            // Keep a bounded cache without revoking recent shares immediately.
+                            directory.listFiles()?.sortedByDescending { it.lastModified() }?.drop(19)?.forEach { it.delete() }
+                            val file = File.createTempFile("brush-", ".tipbrush", directory)
+                            file.writeText(BrushPackage.encode(item))
+                            FileProvider.getUriForFile(context, "${context.packageName}.brush-files", file)
+                        } }
+                        busy = false
+                        result.onSuccess { uri ->
+                            runCatching {
+                                context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
+                                    type = "application/json"
+                                    putExtra(Intent.EXTRA_STREAM, uri)
+                                    putExtra(Intent.EXTRA_SUBJECT, item.preset.displayName)
+                                    clipData = ClipData.newRawUri("TipStroke tip", uri)
+                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                }, "Share tip"))
+                            }.onFailure { message = "No sharing app is available. Use Export instead." }
+                        }.onFailure { message = "Could not prepare tip for sharing." }
                     }
-                })
-                LaunchedEffect(draggedId) {
-                    while (draggedId != null) {
-                        val layout = gridState.layoutInfo
-                        val edge = 80f
-                        val scroll = when {
-                            dragPoint.y < layout.viewportStartOffset + edge -> -18f
-                            dragPoint.y > layout.viewportEndOffset - edge -> 18f
-                            else -> 0f
-                        }
-                        if (scroll != 0f) gridState.scrollBy(scroll)
-                        delay(16)
-                    }
-                }
-                Box(Modifier.weight(1f).pointerInput(section, query, busy) {
-                    if (!busy) detectDragGesturesAfterLongPress(
-                        onDragStart = { point ->
-                            gridState.layoutInfo.visibleItemsInfo.firstOrNull { info ->
-                                point.x >= info.offset.x && point.x < info.offset.x + info.size.width &&
-                                    point.y >= info.offset.y && point.y < info.offset.y + info.size.height &&
-                                    currentShown.any { it.preset.id.value == info.key }
-                            }?.let { draggedId = it.key as String; dragPoint = point }
-                        },
-                        onDrag = { change, amount -> if (draggedId != null) { dragPoint += amount; change.consume() } },
-                        onDragEnd = {
-                            draggedId?.let { source ->
-                                // Resolve from the final pointer, even if release precedes the next composition.
-                                val target = gridState.layoutInfo.visibleItemsInfo
-                                    .filter { info -> currentShown.any { it.preset.id.value == info.key } }
-                                    .minByOrNull { info ->
-                                        (Offset(info.offset.x + info.size.width / 2f, info.offset.y + info.size.height / 2f) - dragPoint).getDistanceSquared()
-                                    }?.key as? String
-                                target?.let { commitMove(source, it) }
-                            }
-                            draggedId = null
-                        },
-                        onDragCancel = { draggedId = null },
-                    )
-                }) {
-                LazyVerticalGrid(
-                    columns = GridCells.Adaptive(320.dp), state = gridState, modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(vertical = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(16.dp),
-                ) {
-                    item(span = { GridItemSpan(maxLineSpan) }) {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                TipAction("Import", Icons.Outlined.FileOpen, enabled = ready && !busy, onClick = { importer.launch(arrayOf("*/*")) })
-                                ActionIconButton(enabled = ready && !busy, onClick = { managingCategories = true }, label = "Manage tip groups", icon = Icons.Outlined.Folder)
-                                val sections = listOf("All tips" to "All tips") + categories.map { it.id to it.name } +
-                                    listOf("My tips" to "My tips", "Favorites" to "Favorites")
-                                sections.forEach { (id, name) ->
-                                    FilterChip(section == id, { section = id }, label = { Text(name) })
-                                }
-                            }
-                            selectedCategory?.let { category ->
-                                ActionIconButton(enabled = !busy && ready && category.brushIds.any { id -> all.any { it.preset.id.value == id } }, onClick = {
-                                    pendingPack = ImportedBrushPack(category.name, category.brushIds.mapNotNull { id -> all.firstOrNull { it.preset.id.value == id } })
-                                    packExporter.launch("${category.name.replace(Regex("[^a-zA-Z0-9 _-]"), "_")}.tipbrushpack")
-                                }, label = "Export ${category.name} pack", icon = Icons.Outlined.IosShare)
-                            }
-                            if (searchOpen) OutlinedTextField(query, { query = it }, label = { Text("Search tips") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                            if (section == "builtin-ink") Text(
-                                if (android.os.Build.VERSION.SDK_INT < 34) "Jetpack Ink drawing requires Android 14 or newer. Existing custom tips are still available."
-                                else "Compare native Ink tips with your existing brushes. Soft is a spray-style brush; eraser tips use native raster masks.",
-                                style = MaterialTheme.typography.bodySmall)
-                            if (section == "builtin-manga") Text("Use a selection or Paint inside to shade cleanly. Size changes the painted area; Grain scale changes pattern spacing. Keep opacity at 100% for crisp tones.", style = MaterialTheme.typography.bodySmall)
-                            if (busy || !ready && message == null) LinearProgressIndicator(Modifier.fillMaxWidth())
-                            message?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-                        }
-                    }
-                    if (shown.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) { Text(if (query.isBlank()) "Your tips will appear here. Create a new shape-and-grain tip or import a shared file." else "No matching tips.") }
-                    items(shown, key = { it.preset.id.value }) { item ->
-                        val pixel = PixelTool.fromTipId(item.preset.id.value) != null
-                        val featured = pixel || item.preset.id in BrushPreset.libraryBuiltIns.map { it.id }
-                        val favorite = item.preset.id.value in favoriteIds
-                        val usable = item.preset.ink == null || android.os.Build.VERSION.SDK_INT >= 34
-                        OutlinedCard(Modifier.fillMaxWidth().animateItem()
-                            .graphicsLayer { alpha = if (draggedId == item.preset.id.value) .3f else 1f }
-                            .drawWithContent {
-                                drawContent()
-                                if (draggedId != null && dragTarget == item.preset.id.value && draggedId != dragTarget) {
-                                    val after = shown.indexOfFirst { it.preset.id.value == draggedId } < shown.indexOf(item)
-                                    val x = if (after) size.width - 2.dp.toPx() else 2.dp.toPx()
-                                    drawLine(Color(0xFFED6A5A), Offset(x, 0f), Offset(x, size.height), 4.dp.toPx())
-                                }
-                            }.semantics { contentDescription = "${item.preset.displayName}. Hold to reorder" }) {
-                            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Column(Modifier.weight(1f)) {
-                                        Text(item.preset.displayName, style = MaterialTheme.typography.titleMedium,
-                                            color = if (item.preset.id == current.id) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
-                                        Text(if (item.author.isNotBlank()) item.author else if (item.preset.ink != null) "Jetpack Ink" else "Custom tip",
-                                            style = MaterialTheme.typography.bodySmall)
-                                    }
-                                    TipAction(if (favorite) "Remove from favorites" else if (favoriteIds.size >= 200) "Favorites full" else "Add to favorites", if (favorite) Icons.Outlined.Star else Icons.Outlined.StarBorder, enabled = !busy && (favorite || favoriteIds.size < 200), onClick = {
-                                        onFavorites(if (favorite) favoriteIds - item.preset.id.value else favoriteIds + item.preset.id.value)
-                                    })
-                                }
-                                TipStrokeThumbnail(item.preset, Modifier.fillMaxWidth().height(80.dp).background(Color(0xFF303238))
-                                    .clickable(enabled = !busy && usable, onClickLabel = "Use tip") { onUse(item.preset); onDismiss() }
-                                    .semantics { contentDescription = "Select ${item.preset.displayName}" })
-                                FlowRow {
-                                    if (!pixel) TipAction(if (featured) "Customize" else "Edit", Icons.Outlined.Edit, enabled = ready && !busy, onClick = { editing = if (featured) BrushLibrary.copyOf(item) else item })
-                                    TipAction("Categories", Icons.Outlined.Folder, enabled = !busy, onClick = { categorizing = item })
-                                        if (!pixel) TipAction("Export", Icons.Outlined.FileDownload, enabled = !busy, onClick = {
-                                            pendingExport = item
-                                            exporter.launch("${item.preset.displayName.replace(Regex("[^a-zA-Z0-9 _-]"), "_")}.tipbrush")
-                                        })
-                                        if (!pixel) TipAction("Share", Icons.Outlined.Share, enabled = !busy, onClick = {
-                                            busy = true
-                                            scope.launch {
-                                                val result = withContext(Dispatchers.IO) { runCatching {
-                                                    val directory = File(context.cacheDir, "shared-brushes").apply { mkdirs() }
-                                                    // Keep a bounded cache without revoking recent shares immediately.
-                                                    directory.listFiles()?.sortedByDescending { it.lastModified() }?.drop(19)?.forEach { it.delete() }
-                                                    val file = File.createTempFile("brush-", ".tipbrush", directory)
-                                                    file.writeText(BrushPackage.encode(item))
-                                                    FileProvider.getUriForFile(context, "${context.packageName}.brush-files", file)
-                                                } }
-                                                busy = false
-                                                result.onSuccess { uri ->
-                                                    runCatching {
-                                                        context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
-                                                            type = "application/json"
-                                                            putExtra(Intent.EXTRA_STREAM, uri)
-                                                            putExtra(Intent.EXTRA_SUBJECT, item.preset.displayName)
-                                                            clipData = ClipData.newRawUri("TipStroke tip", uri)
-                                                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                                                        }, "Share tip"))
-                                                    }.onFailure { message = "No sharing app is available. Use Export instead." }
-                                                }.onFailure { message = "Could not prepare tip for sharing." }
-                                            }
-                                        })
-                                    if (!featured) {
-                                        TipAction("Duplicate", Icons.Outlined.ContentCopy, enabled = ready && !busy, onClick = {
-                                            editing = BrushLibrary.copyOf(item).let { it.copy(preset = it.preset.copy(displayName = "${it.preset.displayName} copy".take(60))) }
-                                        })
-                                        TipAction("Delete", Icons.Outlined.DeleteOutline, enabled = ready && !busy, onClick = { deleting = item })
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-                currentShown.firstOrNull { it.preset.id.value == draggedId }?.let { dragged ->
-                    Surface(Modifier.offset { IntOffset((dragPoint.x - 90.dp.toPx()).roundToInt(), (dragPoint.y - 40.dp.toPx()).roundToInt()) }
-                        .width(180.dp), shape = MaterialTheme.shapes.medium, shadowElevation = 8.dp) {
-                        Column(Modifier.padding(8.dp)) {
-                            Text(dragged.preset.displayName, style = MaterialTheme.typography.labelMedium)
-                            TipStrokeThumbnail(dragged.preset, Modifier.fillMaxWidth().height(64.dp))
-                        }
-                    }
-                }
-                }
-            }
+                }, onDuplicate = { item -> editing = BrushLibrary.copyOf(item).let { it.copy(preset = it.preset.copy(displayName = "${it.preset.displayName} copy".take(60))) } },
+                onDelete = { deleting = it }, preview = { tip, modifier -> TipStrokeThumbnail(tip, modifier) },
+                TipAction = { label, icon, enabled, click -> TipAction(label, icon, enabled, click) })
+
         }
     }
     if (managingCategories && ready) {

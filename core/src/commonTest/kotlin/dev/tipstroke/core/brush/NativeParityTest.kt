@@ -36,6 +36,9 @@ class NativeParityTest {
         val brushes = listOf(LibraryBrush(BrushPreset.Pencil), LibraryBrush(BrushPreset.Blank))
         val library = BrushCollection.encode(brushes)
         assertEquals(brushes, BrushCollection.decode(library))
+        val pack = BrushCollection.decodeImport(BrushCollection.encodePack("My tips", brushes))
+        assertEquals("My tips", pack.group)
+        assertEquals(brushes, pack.brushes)
         assertEquals(brushes.take(1), BrushCollection.decode(BrushPackage.encode(brushes.first())))
         assertEquals(brushes, BrushCollection.decode("""{"format":"tipstroke-brush-pack","version":1,"brushes":$library}"""))
         assertFails { BrushCollection.encode(listOf(brushes.first(), brushes.first())) }

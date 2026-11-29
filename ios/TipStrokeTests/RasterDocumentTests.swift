@@ -421,6 +421,21 @@ final class RasterDocumentTests: XCTestCase {
         XCTAssertEqual(try reopened.record.media?.plan().durationUs, asset.durationUs)
         XCTAssertTrue(FileManager.default.fileExists(atPath: try XCTUnwrap(reopened.record.media?.assets.first?.source?.url).path))
     }
+    func testSmallPaintedAnimationLoopsWithoutArchiving() throws {
+        let doc = RasterDocument(name: "Playback", width: 256, height: 256)
+        doc.enableAnimation()
+        XCTAssertTrue(doc.beginStroke())
+        try paint(doc, from: .init(x: 10, y: 20), to: .init(x: 20, y: 20))
+        doc.endStroke(cancelled: false)
+        for _ in 0..<4 { try doc.addFrame(copy: true) }
+        for index in 0..<15 {
+            doc.selectFrame(index % 5)
+            XCTAssertFalse(doc.archivingCel)
+            XCTAssertFalse(doc.pixels.isEmpty)
+        }
+        XCTAssertTrue(doc.coldFrames.isEmpty)
+    }
+
     func testColdCelSavesAndReturnsThroughWorkerSelection() throws {
         let doc = RasterDocument(name: "Cold frames", width: 256, height: 256)
         doc.enableAnimation()

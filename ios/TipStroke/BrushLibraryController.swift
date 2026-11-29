@@ -127,14 +127,17 @@ extension EditorController: AppleBrushLibraryActions {
     func showBrushLibrary(openGroups: Bool = false, slot: Int32 = -1) {
         brushLibrarySlot = slot
         viewport.canvas.cancelStroke()
-        showShared(sharedControls.libraryController(callbacks: self, openGroups: openGroups, slot: slot), title: "Tip library")
+        let library = sharedControls.libraryController(callbacks: self, openGroups: openGroups, slot: slot)
+        library.modalPresentationStyle = .pageSheet
+        library.sheetPresentationController?.detents = [.large()]
+        present(library, animated: true)
     }
     func librarySaved(data: String) { saveBrushLibrary(data) }
-    func exportToFile(data: String) { shareBrush(data) }
+    func exportToFile(data: String, name: String, share: Bool) { shareBrush(data, name: name, share: share) }
     func importFromFile() {
         dismiss(animated: true) { [weak self] in
             guard let self else { return }
-            let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.json, .data], asCopy: true)
+            let picker = UIDocumentPickerViewController(forOpeningContentTypes: [UTType(exportedAs: "dev.tipstroke.brush"), UTType(exportedAs: "dev.tipstroke.brush-pack"), .json, .item], asCopy: true)
             picker.delegate = self
             self.present(picker, animated: true)
         }
@@ -165,13 +168,16 @@ extension EditorController: AppleBrushLibraryActions {
             }
         }
     }
-    private func shareBrush(_ data: String) {
+    private func shareBrush(_ data: String, name: String, share: Bool) {
         ProjectStore.shared.queue.async {
-            let url = FileManager.default.temporaryDirectory.appendingPathComponent("TipStroke-tip-\(UUID().uuidString).tipbrush")
+            let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            let filename = name.replacingOccurrences(of: "[^a-zA-Z0-9 ._-]", with: "_", options: .regularExpression)
+            let url = folder.appendingPathComponent(filename)
             do {
+                try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
                 try Data(data.utf8).write(to: url, options: .atomic)
                 DispatchQueue.main.async {
-                    let sheet = UIActivityViewController(activityItems: [url], applicationActivities: nil)
+                    let sheet: UIViewController = share ? UIActivityViewController(activityItems: [url], applicationActivities: nil) : UIDocumentPickerViewController(forExporting: [url], asCopy: true)
                     let host = self.presentedViewController ?? self
                     sheet.popoverPresentationController?.sourceView = host.view
                     sheet.popoverPresentationController?.sourceRect = CGRect(x: host.view.bounds.midX, y: host.view.bounds.midY, width: 1, height: 1)

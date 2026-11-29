@@ -2,6 +2,8 @@
 
 package dev.tipstroke.ui
 
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.*
 import androidx.compose.foundation.Image
 import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -59,7 +61,7 @@ interface AppleBrushLibraryActions {
     fun closePicker()
     fun openLibrary(slot: Int)
     fun importFromFile()
-    fun exportToFile(data: String)
+    fun exportToFile(data: String, name: String, share: Boolean)
 }
 
 interface AppleLayerBlendActions {
@@ -199,12 +201,19 @@ class AppleEditorBridge(private val actions: AppleEditorActions) {
         if (decoded.any { item -> BrushPreset.libraryBuiltIns.any { it.id == item.preset.id } }) return false
         library = decoded; return true
     }
-    fun importBrushes(data: String): Boolean {
-        val decoded = runCatching { BrushCollection.decode(data) }.getOrNull() ?: return false
-        if (library.size + decoded.size > 200) return false
-        library = library + decoded.map { it.copy(preset = it.preset.copy(id = BrushId("custom-${Uuid.random()}"))) }
-        library.lastOrNull()?.let { updateBrush(it.preset) }; return true
-    }
+    fun importBrushes(data: String): Boolean = runCatching {
+        val pack = BrushCollection.decodeImport(data)
+        require(pack.group == null || groups.size < 64)
+        val imported = pack.brushes.map { item ->
+            PixelTool.fromTipId(item.preset.id.value)?.let { LibraryBrush(it.preset) }
+                ?: item.copy(preset = item.preset.copy(id = BrushId("custom-${Uuid.random()}")))
+        }
+        val next = library + imported.filter { PixelTool.fromTipId(it.preset.id.value) == null }
+        BrushCollection.encode(next)
+        pack.group?.let { saveGroups(groups + BrushCategory(name = it, brushIds = imported.map { tip -> tip.preset.id.value })) }
+        library = next
+        true
+    }.getOrDefault(false)
     fun setTexture(encoded: String, width: Int, height: Int, grain: Boolean): Boolean = runCatching {
         require(encoded.length <= 90000)
         val texture = BrushTexture(width, height, Base64.decode(encoded))
@@ -245,8 +254,15 @@ class AppleEditorBridge(private val actions: AppleEditorActions) {
                 if (manage) {
                     val group = groups.find { it.id == editing }
                     if (group == null) {
-                        BrushCategoryManager(groups, ::saveGroups, { editing = it }, { manage = false }) { _, label, enabled, click ->
-                            TextButton(onClick = click, enabled = enabled) { Text(label) }
+                        BrushCategoryManager(groups, ::saveGroups, { editing = it }, { manage = false }) { action, label, enabled, click ->
+                            val icon = when (action) {
+                                GroupAction.MEMBERS -> Icons.Outlined.Checklist
+                                GroupAction.RENAME -> Icons.Outlined.Edit
+                                GroupAction.EARLIER -> Icons.Outlined.KeyboardArrowUp
+                                GroupAction.LATER -> Icons.Outlined.KeyboardArrowDown
+                                GroupAction.REMOVE -> Icons.Outlined.Delete
+                            }
+                            IconButton(onClick = click, enabled = enabled) { Icon(icon, label) }
                         }
                     } else {
                         BrushGroupMembers(group, BrushPreset.libraryBuiltIns + PixelTool.presets + library.map { it.preset }, { updated ->
@@ -254,20 +270,63 @@ class AppleEditorBridge(private val actions: AppleEditorActions) {
                         }) { editing = null }
                     }
                 }
-                else BrushCollectionPanel(library, brush, { preset ->
-                    replaceSlot(slot, preset.id.value)
-                    if (PixelTool.fromTipId(preset.id.value) != null) {
-                        callbacks.pickedTip(preset.id.value, false)
-                        callbacks.closePicker()
-                    } else selectPreset(preset)
-                },
-                    onSave = { preset, name ->
-                        if (library.size >= 200) return@BrushCollectionPanel
-                        val saved = preset.copy(id = BrushId("custom-${Uuid.random()}"), displayName = name)
-                        library = library + LibraryBrush(saved)
-                        replaceSlot(slot, saved.id.value)
-                        updateBrush(saved); callbacks.librarySaved(libraryData())
-                    }, onDelete = { preset ->
+                var section by remember { mutableStateOf("All tips") }
+                var order by remember { mutableStateOf(defaults.stringArrayForKey("tip.libraryOrder")?.filterIsInstance<String>().orEmpty()) }
+                var creator by remember { mutableStateOf(false) }
+                var draft by remember { mutableStateOf<LibraryBrush?>(null) }
+                var membership by remember { mutableStateOf<LibraryBrush?>(null) }
+                var deleting by remember { mutableStateOf<LibraryBrush?>(null) }
+                var message by remember { mutableStateOf<String?>(null) }
+                fun copy(item: LibraryBrush) = item.copy(preset = item.preset.copy(id = BrushId("custom-${Uuid.random()}")))
+                fun export(item: LibraryBrush, share: Boolean) {
+                    callbacks.exportToFile(BrushPackage.encode(item), item.preset.displayName + ".tipbrush", share)
+                }
+                LibraryGallery(library, brush, groups, pins, order, section, { section = it }, true, false, message, true, false,
+                    onOrder = { order = it; defaults.setObject(it, forKey = "tip.libraryOrder") },
+                    onFavorites = { pins = it; defaults.setObject(it, forKey = "tip.pins") }, updateCategories = ::saveGroups,
+                    onUse = { replaceSlot(slot, it.id.value); callbacks.pickedTip(it.id.value, false) },
+                    onDismiss = callbacks::closePicker, onImport = callbacks::importFromFile, onCreate = { creator = true },
+                    onManage = { manage = true }, onExportGroup = { name, tips ->
+                        runCatching { BrushCollection.encodePack(name, tips) }.onSuccess {
+                            callbacks.exportToFile(it, "$name.tipbrushpack", false)
+                        }.onFailure { message = "This tip pack is too large." }
+                    }, onEdit = { item, builtIn -> draft = if (builtIn) copy(item) else item },
+                    onCategorize = { membership = it }, onExport = { export(it, false) }, onShare = { export(it, true) },
+                    onDuplicate = { item -> draft = copy(item).let { it.copy(preset = it.preset.copy(displayName = "${item.preset.displayName} copy".take(60))) } },
+                    onDelete = { deleting = it }, preview = { tip, modifier -> TipSwatch(tip, modifier) },
+                    TipAction = { label, icon, enabled, click -> IconButton(onClick = click, enabled = enabled) { Icon(icon, label) } })
+                if (creator) AlertDialog(onDismissRequest = { creator = false }, title = { Text("Create a tip") },
+                    text = { Column { listOf("Custom tip" to BrushPreset.Blank, "Jetpack Ink tip" to BrushPreset.BlankInk).forEach { (title, preset) ->
+                        TextButton(onClick = { creator = false; draft = copy(LibraryBrush(preset)) }) { Text(title) }
+                    } } }, confirmButton = {}, dismissButton = { TextButton(onClick = { creator = false }) { Text("Cancel") } })
+                draft?.let { item ->
+                    val p = item.preset
+                    AlertDialog(onDismissRequest = { draft = null }, title = { Text("Edit tip") }, text = {
+                        Column {
+                            OutlinedTextField(p.displayName, { draft = item.copy(preset = p.copy(displayName = it.take(60))) }, label = { Text("Tip name") })
+                            BrushSettingsPanel(p, { draft = item.copy(preset = it.copy(id = p.id, displayName = p.displayName)) }, fingerDrawing, ::setFingerDrawing)
+                        }
+                    }, confirmButton = { TextButton(enabled = p.displayName.isNotBlank() && (library.size < 200 || library.any { it.preset.id == p.id }), onClick = {
+                        val next = if (library.any { it.preset.id == p.id }) library.map { if (it.preset.id == p.id) item else it } else library + item
+                        val data = runCatching { BrushCollection.encode(next) }.getOrNull()
+                        if (data == null) { message = "Your tip library is full."; draft = null }
+                        else { library = next; callbacks.librarySaved(data); replaceSlot(slot, p.id.value); updateBrush(p); draft = null; section = "My tips" }
+                    }) { Text("Save and use") } }, dismissButton = { TextButton(onClick = { draft = null }) { Text("Cancel") } })
+                }
+                membership?.let { item ->
+                    val id = item.preset.id.value
+                    AlertDialog(onDismissRequest = { membership = null }, title = { Text("Categories for ${item.preset.displayName}") },
+                        text = { Column(Modifier.verticalScroll(rememberScrollState())) { groups.forEach { group ->
+                            val checked = id in group.brushIds
+                            GroupToggle(group.name, checked, checked || group.brushIds.size < 200) { include ->
+                                saveGroups(groups.map { if (it.id == group.id) it.copy(brushIds = if (include) it.brushIds + id else it.brushIds - id) else it })
+                            }
+                        } } }, confirmButton = { TextButton(onClick = { membership = null }) { Text("Done") } })
+                }
+                deleting?.let { item ->
+                    AlertDialog(onDismissRequest = { deleting = null }, title = { Text("Delete ${item.preset.displayName}?") },
+                        confirmButton = { TextButton(onClick = {
+                        val preset = item.preset
                         val id = preset.id.value
                         library = library.filterNot { it.preset.id == preset.id }
                         if (brush.id == preset.id) selectBrush(BrushPreset.Ink.id.value)
@@ -277,14 +336,9 @@ class AppleEditorBridge(private val actions: AppleEditorActions) {
                         defaults.setObject(pins, forKey = "tip.pins")
                         saveGroups(groups.map { it.copy(brushIds = it.brushIds - id) })
                         callbacks.librarySaved(libraryData())
-                    },
-                    onImport = callbacks::importFromFile, onExport = { callbacks.exportToFile(BrushPackage.encode(LibraryBrush(it))) },
-                    pins = pins, onPins = { pins = it; defaults.setObject(it, forKey = "tip.pins") },
-                    groups = groups.associate { it.name to it.brushIds }, onGroups = { updated ->
-                        saveGroups(updated.map { (name, ids) ->
-                            groups.find { it.name == name }?.copy(brushIds = ids) ?: BrushCategory(name = name, brushIds = ids)
-                        })
-                    }, onManageGroups = { manage = true })
+                        deleting = null
+                    }) { Text("Delete") } }, dismissButton = { TextButton(onClick = { deleting = null }) { Text("Cancel") } })
+                }
             }
         }
     }

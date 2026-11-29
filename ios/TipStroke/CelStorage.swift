@@ -22,9 +22,9 @@ enum CelStorage {
     static func encode(_ layers: CelPixels) throws -> CelFiles {
         try layers.mapValues { tiles in try tiles.mapValues { image in
             try autoreleasepool {
-                let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).appendingPathExtension("png")
+                let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".png", isDirectory: false)
                 defer { try? FileManager.default.removeItem(at: url) }
-                try ProjectStore.writePNG(image, to: url)
+                try ReplayFiles.png(image).write(to: url, options: .atomic)
                 return try LocalMediaFile(url)
             }
         } }
@@ -48,7 +48,7 @@ extension RasterDocument {
     /// A single worker evicts immutable inactive cels. Compare identity before publishing so
     /// revisiting or editing a cel during compression cannot replace newer paint.
     func archiveInactiveCels() {
-        guard !archivingCel, !loadingCel, let animation = record.animation, framePixels.count > 2 else { return }
+        guard !archivingCel, !loadingCel, let animation = record.animation, framePixels.count > 2, residentTileCount > 64 else { return }
         let keep = Set([animation.selectedIndex - 1, animation.selectedIndex, animation.selectedIndex + 1]
             .filter { animation.frames.indices.contains($0) }.map { animation.frames[$0].id })
         guard let (id, pixels) = framePixels.first(where: { !keep.contains($0.key) && !$0.value.values.allSatisfy(\.isEmpty) }) else { return }

@@ -470,15 +470,8 @@ iOS composites unmasked affine photos directly into the destination, including s
 
 ## New drawing size
 
-Opening the size picker for the first time in a process measures a brush dab and a
-filtered, rotated tile draw on a worker. Both platforms discard the warm-up and
-use the sixth fastest of eight samples. The Max one-layer square fits as many
-whole tiles as that timing predicts can be processed in 8 ms (about half a 60 Hz
-frame), rounded down to a square. This estimates interactive raster cost. Brush
-complexity, GPU presentation, thermal throttling and undo commits can change
-actual frame times.
-
-Android also limits the painted layer to one eighth of its heap class. iOS uses
-the smaller of one third of its resident artwork limit and 1/128 of physical RAM.
-The remaining memory accommodates the source layer, transformed pixels, history
-and other app allocations. Reopening the picker reuses the process-local timing.
+The Max one-layer square uses up to two viewport areas of pixels, rounded down to
+a square of whole tiles. Android caps the painted layer at one eighth of the heap
+class. iOS caps it at the smaller of one third of the resident artwork limit and
+1/128 of physical memory. The estimate accommodates normal sparse drawing and
+viewport transforms. It does not measure a worst-case full-layer filter or stroke.

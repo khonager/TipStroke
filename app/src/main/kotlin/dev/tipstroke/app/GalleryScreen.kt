@@ -501,10 +501,7 @@ private fun NewDrawingCard(thumbnailHeight: Dp = 180.dp, onClick: () -> Unit) {
 private fun NewDrawingDialog(onDismiss: () -> Unit, onCreate: (String, Int, Int) -> Unit) {
     val context = LocalContext.current
     val preferences = remember(context) { CanvasPresetPreferences(context) }
-    val loadedPresets by produceState<List<CanvasPreset>?>(null, context) {
-        value = withContext(Dispatchers.Default) { builtInCanvasPresets(context) }
-    }
-    val builtIns = loadedPresets ?: return
+    val builtIns = remember(context) { builtInCanvasPresets(context) }
     var saved by remember { mutableStateOf(preferences.saved()) }
     var defaultId by remember { mutableStateOf(preferences.defaultId()) }
     var favorites by remember { mutableStateOf(preferences.favoriteIds()) }

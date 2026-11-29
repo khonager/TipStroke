@@ -17,7 +17,6 @@ import platform.Foundation.NSUserDefaults
 import platform.UIKit.UIViewController
 
 interface AppleNewDrawingActions {
-    fun measuredTileNanos(): Long
     fun createDrawing(name: String, width: Int, height: Int)
     fun createFromImage()
     fun cancelNewDrawing()
@@ -26,12 +25,9 @@ interface AppleNewDrawingActions {
 /** Host persists documents; this bridge persists only local picker preferences. */
 class AppleNewDrawingBridge(private val actions: AppleNewDrawingActions) {
     fun controller(screenWidth: Int, screenHeight: Int, tileBudget: Int): UIViewController = ComposeUIViewController {
-        MaterialTheme {
+        TipStrokeTheme {
             val defaults = remember { NSUserDefaults.standardUserDefaults }
-            val measured by produceState<Long?>(null) {
-                value = withContext(Dispatchers.Default) { actions.measuredTileNanos() }
-            }
-            val square = interactiveSquareSide(tileBudget, measured ?: return@MaterialTheme)
+            val square = interactiveSquareSide(tileBudget, screenWidth, screenHeight)
             val builtIns = remember { listOf(CanvasPreset("screen", "Screen size", screenWidth.coerceIn(16, 8192),
                 screenHeight.coerceIn(16, 8192), "Everyday"), CanvasPreset("max-square", "Max one-layer square", square, square, "Everyday")) + standardCanvasPresets() }
             var saved by remember { mutableStateOf(CanvasPresetCodec.decode(defaults.stringForKey("canvas.saved").orEmpty(), 8192)) }

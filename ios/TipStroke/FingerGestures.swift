@@ -63,25 +63,45 @@ extension EditorController {
     }
 }
 
+extension UserDefaults {
+    var fillSeconds: Double {
+        guard object(forKey: "fillSeconds") != nil else { return 0.5 }
+        return min(5, max(0.25, double(forKey: "fillSeconds")))
+    }
+}
+
 final class GallerySettingsController: UITableViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
         title = "Settings"
         overrideUserInterfaceStyle = .dark
     }
-    override func numberOfSections(in tableView: UITableView) -> Int { 2 }
+    override func numberOfSections(in tableView: UITableView) -> Int { 3 }
     override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
-        section == 0 ? 1 : FingerBinding.allCases.count + 1
+        section == 1 ? FingerBinding.allCases.count + 1 : 1
     }
     override func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? {
-        section == 0 ? "Image import picker" : "Finger actions"
+        section == 0 ? "Image import picker" : section == 1 ? "Finger actions" : "Fill animation"
     }
     override func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? {
         section == 0 ? "Used when starting a drawing from an image and adding an image layer." : nil
     }
     override func tableView(_ tableView: UITableView, cellForRowAt path: IndexPath) -> UITableViewCell {
         let cell = UITableViewCell(style: .value1, reuseIdentifier: nil)
-        if path.section == 0 {
+        if path.section == 2 {
+            let duration = UISlider(frame: CGRect(x: 0, y: 0, width: 140, height: 32))
+            duration.minimumValue = 0.25; duration.maximumValue = 5
+            duration.value = Float(UserDefaults.standard.fillSeconds)
+            duration.accessibilityLabel = "Fill animation duration"
+            cell.textLabel?.text = "Duration · " + String(format: "%.2f s", duration.value)
+            duration.addAction(UIAction { [weak duration, weak cell] _ in
+                guard let duration else { return }
+                let value = (duration.value * 4).rounded() / 4
+                UserDefaults.standard.set(Double(value), forKey: "fillSeconds")
+                cell?.textLabel?.text = "Duration · " + String(format: "%.2f s", value)
+            }, for: .valueChanged)
+            cell.accessoryView = duration
+        } else if path.section == 0 {
             cell.textLabel?.text = "Open images from"
             let picker = UISegmentedControl(items: ["Photos", "Files"])
             picker.selectedSegmentIndex = UserDefaults.standard.useFilesForImages ? 1 : 0

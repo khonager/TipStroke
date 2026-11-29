@@ -294,7 +294,6 @@ final class GalleryController: UICollectionViewController, UICollectionViewDeleg
         controller.sheetPresentationController?.prefersGrabberVisible = true
         present(controller, animated: true)
     }
-    nonisolated func measuredTileNanos() -> Int64 { CanvasTileTiming.nanosPerTile }
     func cancelNewDrawing() { dismiss(animated: true) }
     func createDrawing(name: String, width: Int32, height: Int32) {
         guard !loading, (16...8192).contains(Int(width)), (16...8192).contains(Int(height)) else { return }

@@ -392,6 +392,7 @@ final class CanvasView: UIView, UIGestureRecognizerDelegate {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         CATransaction.setCompletionBlock { [weak self] in if self?.fillRevealID == id { self?.finishFillReveal() } }
+        let duration = UserDefaults.standard.fillSeconds
         for (key, current) in visible {
             let old = CALayer(); old.frame = current.frame; old.contents = previous[key]; old.magnificationFilter = .nearest
             layer.insertSublayer(old, below: current)
@@ -408,7 +409,7 @@ final class CanvasView: UIView, UIGestureRecognizerDelegate {
                 mask.path = path(radius); target.mask = mask
                 let animation = CABasicAnimation(keyPath: "path")
                 animation.fromValue = path(0.01); animation.toValue = mask.path
-                animation.duration = 0.5
+                animation.duration = duration
                 mask.add(animation, forKey: "fill")
             }
         }

@@ -81,7 +81,7 @@ The editor shares the Android color theme for brush, palette and blend panels. P
 track to preview the colored footprint at the current zoom. Use the visible minus and plus buttons for single-unit adjustments. Each readout sits above a full-width horizontal track, with the step buttons underneath. On phones the panel opens above the bottom dock or beside the landscape dock. Tablet windows show the adjustments by default. In portrait they sit to the right of the bottom tip dock. In landscape the tips sit on the left and 205-point vertical tracks sit on the right. The tip strip has a transparent host so the dock surface shows between swatches. The default editor uses dark solid panels and a coral accent. Size can use document pixels or screen
 points for regular brushes and erasers. The eraser keeps its own tuning. Hold a swatch to open its tip picker. The picker, library, dock and brush settings show
 pressure-sweep samples rendered into small, isolated native raster documents.
-Editor sheets reserve an opaque navigation header for the title and Done action.
+The tip library shares the Android card grid, category bar, search, drag ordering and stroke actions. Its own header closes the sheet. Files recognizes .tipbrush and .tipbrushpack documents. Small animation timelines stay resident up to 64 tiles.
 Brush settings keep the current sample visible above the scrolling controls, with
 minimum and maximum specimens beside the parameter tracks. Eraser samples cut
 through a gray strip so you can see how much each tip removes.
@@ -94,7 +94,7 @@ The gallery presents the shared Compose paper-stack browser via
 custom presets, a default size, and width-limited favorite shortcuts persisted in
 `NSUserDefaults`. Android uses the same browser with SharedPreferences adapters.
 Portable presets and preference serialization live in `:core`; native canvas
-input and rendering are unchanged. Both platforms support up to 8192 px per side. The Max one-layer square preset uses a Core Graphics tile timing on iOS and a bitmap Canvas timing on Android. The shared sizing rule is described in [Performance](PERFORMANCE.md#new-drawing-size).
+input and rendering are unchanged. Both platforms support up to 8192 px per side. The Max one-layer square preset uses viewport pixels and a platform memory allowance. The shared sizing rule is described in [Performance](PERFORMANCE.md#new-drawing-size).
 
 ## Android workflows on iPhone and iPad
 
@@ -112,9 +112,9 @@ input and rendering are unchanged. Both platforms support up to 8192 px per side
 
 | Area | Android | iPhone and iPad |
 | --- | --- | --- |
-| Gallery layout | An adaptive grid fits more drawing thumbnails across a wide window. | A single-column UIKit list shows drawings and stacks, with swipe actions. |
-| Settings layout | Gallery Settings places gesture choices beside their bindings on wide screens. | Finger gestures are configured in the editor using successive action sheets, including on iPad. |
-| Fill animation | Settings includes a fill-duration control. | The radial reveal lasts 0.5 seconds and respects Reduce Motion. |
+| Gallery layout | An adaptive grid fits more drawing thumbnails across a wide window. | An adaptive UIKit grid shows drawings and stacks at the selected preview size. |
+| Settings layout | Gallery Settings places gesture choices beside their bindings on wide screens. | Gallery Settings lists gesture bindings and opens their action choices. |
+| Fill animation | Settings includes a fill-duration control. | Settings offers the same 0.25–5 second duration range. The reveal respects Reduce Motion. |
 | Brush calibration | Tip Studio includes a live stylus hover tilt calibration pad. | Brush settings provide tilt parameters and stroke specimens. Live Pencil hover feedback is on the canvas. |
 | Troubleshooting | Settings provides a local crash and debug log that can be copied for a bug report. | The editor reports operation errors in alerts. There is no in-app log viewer. |
 

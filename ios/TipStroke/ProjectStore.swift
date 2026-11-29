@@ -272,6 +272,11 @@ final class ProjectStore {
         return url
     }
     static func writePNG(_ image: CGImage, to url: URL) throws {
+        // Keep tile/thumbnail encoding separate from filesystem writes so write errors retain their cause.
+        if image.width <= 256 && image.height <= 256 {
+            try ReplayFiles.png(image).write(to: url, options: .atomic)
+            return
+        }
         guard let target = CGImageDestinationCreateWithURL(url as CFURL, UTType.png.identifier as CFString, 1, nil) else {
             throw DrawingError.message("Could not create the PNG file.")
         }

@@ -34,5 +34,5 @@ Update the relevant document in `docs/` whenever architecture, input behavior, b
 ## Shared feature development
 
 - Put portable feature rules/serialization in `:core` and reusable controls in `:shared-ui`; Android and iOS hosts should supply platform adapters. Moving Kotlin targets alone does not provide feature parity.
-- Preserve native input/rendering. Add an Apple adapter or explicitly update the parity table in `docs/IOS.md` when introducing Android-only behavior.
+- Preserve native input/rendering. Ship each mobile feature and user-facing fix on Android and iOS together unless the user explicitly requests a platform exception. Use one shared menu implementation for matching controls and compare entry points, actions, visuals and persistence on both hosts before calling the feature complete.
 - Apple CI uses JDK 17, Xcode 27.0 on Codemagic and GitHub Actions, and `-Ptipstroke.appleOnly=true`; no Android SDK is needed for that build path.
