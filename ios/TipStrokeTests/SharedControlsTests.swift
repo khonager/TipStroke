@@ -138,7 +138,8 @@ final class SharedControlsTests: XCTestCase {
     @MainActor
     func testSharedPanelsCreateRealUIKitControllers() {
         let bridge = AppleEditorBridge(actions: Actions())
-        let brush = bridge.brushController()
+        let host = EditorController(document: RasterDocument(name: "Brush settings", width: 256, height: 256))
+        let brush = bridge.settingsController(eraser: false, callbacks: host)
         let color = bridge.colorController()
         brush.loadViewIfNeeded(); color.loadViewIfNeeded()
         XCTAssertNotNil(brush.view)

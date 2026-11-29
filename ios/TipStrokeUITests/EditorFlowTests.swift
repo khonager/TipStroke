@@ -91,7 +91,7 @@ final class EditorFlowTests: XCTestCase {
         // Smudge is the second cell in the first row, below the palette caption.
         let cellSize: CGFloat = 48
         let captionHeight: CGFloat = 24
-        let gridHeight = 3 * cellSize + captionHeight
+        let gridHeight = 5 * cellSize + captionHeight
         let smudge = origin.withOffset(CGVector(dx: anchor.midX - cellSize / 2 - app.frame.minX,
             dy: anchor.minY - gridHeight + captionHeight + cellSize / 2 - app.frame.minY))
         let toolCenter = tools.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
@@ -122,15 +122,16 @@ final class EditorFlowTests: XCTestCase {
             action.tap()
         }
         // These elements come from Kotlin Compose panels, exercising the framework in the real app.
-        // Adjust tip is in the drawing palette, first column of its final row.
+        // Adjust tip is in the drawing palette, first column of its third row.
         let adjust = origin.withOffset(CGVector(dx: anchor.midX - 3 * cellSize / 2 - app.frame.minX,
-            dy: anchor.minY - cellSize / 2 - app.frame.minY))
+            dy: anchor.minY - gridHeight + captionHeight + 2.5 * cellSize - app.frame.minY))
         toolCenter.press(forDuration: 0.8, thenDragTo: adjust)
         XCTAssertTrue(app.navigationBars["Brush settings"].waitForExistence(timeout: 10))
-        let pressure = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Pressure")).firstMatch
-        XCTAssertTrue(pressure.waitForExistence(timeout: 10))
-        XCTAssertGreaterThanOrEqual(pressure.frame.minY, app.navigationBars["Brush settings"].frame.maxY - 1)
-        app.navigationBars.buttons["Done"].tap()
+        for action in ["Reset", "Cancel", "Done"] {
+            XCTAssertTrue(element(action).waitForExistence(timeout: 10))
+        }
+        element("Reset").tap()
+        element("Cancel").tap()
         app.buttons["Brush color"].tap()
         XCTAssertTrue(app.navigationBars["Colors"].waitForExistence(timeout: 10))
         let wheel = app.descendants(matching: .any).matching(NSPredicate(

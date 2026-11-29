@@ -549,29 +549,37 @@ class AppleEditorBridge(private val actions: AppleEditorActions) {
         }
     }
 
-    fun brushController(): UIViewController = settingsController(false)
-    fun settingsController(eraser: Boolean): UIViewController = ComposeUIViewController {
+    fun settingsController(eraser: Boolean, callbacks: AppleBrushLibraryActions): UIViewController = ComposeUIViewController {
         BrushTheme(eraser) {
             Surface(Modifier.fillMaxSize()) {
-                Column {
-                    var eraserPreset by remember { mutableStateOf(if (eraser) eraserSource() else brush) }
-                    val active = if (eraser) eraserPreset else brush
-                    TipSwatch(active, Modifier.fillMaxWidth().height(56.dp))
-                    var hold by remember { mutableStateOf(defaults.objectForKey("holdDrawingTools") == null || defaults.boolForKey("holdDrawingTools")) }
-                    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                        Text("Hold for drawing tools", Modifier.weight(1f))
-                        Switch(hold, { hold = it; defaults.setBool(it, forKey = "holdDrawingTools") })
+                val active = if (eraser) eraserSource() else brush
+                val entry = library.find { it.preset.id == active.id }
+                val baseline = entry?.defaultPreset ?: BrushPreset.libraryBuiltIns.find { it.id == active.id } ?: active
+                var hold by remember { mutableStateOf(defaults.objectForKey("holdDrawingTools") == null || defaults.boolForKey("holdDrawingTools")) }
+                var error by remember { mutableStateOf<String?>(null) }
+                BrushAdjustmentPanel(active, baseline, !eraser && entry?.ownsDefault == true, fingerDrawing, callbacks::closePicker,
+                    done = { next, finger, replaceDefault ->
+                        val writeLibrary = !eraser && entry != null && (entry.preset != next || replaceDefault)
+                        val updated = if (writeLibrary) library.map {
+                            if (it != entry) it else it.edited(next).let { edited ->
+                                if (replaceDefault && it.ownsDefault) edited.copy(resetPreset = next) else edited
+                            }
+                        } else library
+                        val saved = if (writeLibrary) runCatching { BrushCollection.encodeLocal(updated) } else Result.success("")
+                        saved.onSuccess { data ->
+                            if (writeLibrary) { library = updated; callbacks.librarySaved(data) }
+                            if (eraser) { saveEraser(next); actions.eraserChanged() }
+                            else { updateBrush(next); defaults.setObject(brushData(), forKey = "tip.tuning." + next.id.value) }
+                            setFingerDrawing(finger)
+                            defaults.setBool(hold, forKey = "holdDrawingTools")
+                            callbacks.closePicker()
+                        }.onFailure { error = "Could not save this brush default." }
+                    }) {
+                    Row(Modifier.padding(horizontal = 14.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                        Text("Hold for drawing tools", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                        Switch(hold, { hold = it })
                     }
-                    BrushSettingsPanel(active, { next ->
-                        if (eraser) {
-                            if (next.id != eraserPreset.id) defaults.setObject(next.id.value, forKey = "tip.eraser")
-                            eraserPreset = if (next.id == eraserPreset.id) next else eraserSource()
-                            saveEraser(eraserPreset)
-                            actions.eraserChanged()
-                        } else if (next.id == brush.id) updateBrush(next) else selectPreset(next)
-                    }, fingerDrawing) {
-                        setFingerDrawing(it)
-                    }
+                    error?.let { Text(it) }
                 }
             }
         }

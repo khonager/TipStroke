@@ -30,6 +30,18 @@ internal data class BrushTuning(
 internal class BrushPreferences(context: Context) {
     private val preferences = context.getSharedPreferences("brush-settings", Context.MODE_PRIVATE)
 
+    fun hasTuning(brush: BrushPreset) = preferences.contains("brush_${brush.id.value}_size")
+
+    fun workingPreset(brush: BrushPreset): BrushPreset {
+        if (BrushPreset.libraryBuiltIns.none { it.id == brush.id }) return brush
+        val data = preferences.getString("preset_${brush.id.value}", null) ?: return brush
+        return runCatching { BrushPackage.decode(data).preset }.getOrNull()?.takeIf { it.id == brush.id } ?: brush
+    }
+
+    fun saveWorkingPreset(brush: BrushPreset) {
+        preferences.edit().putString("preset_${brush.id.value}", BrushPackage.encode(LibraryBrush(brush))).apply()
+    }
+
     fun loadSizeUnit(): BrushSizeUnit = runCatching {
         BrushSizeUnit.valueOf(preferences.getString("size_unit", null) ?: BrushSizeUnit.CANVAS_PIXELS.name)
     }.getOrDefault(BrushSizeUnit.CANVAS_PIXELS)

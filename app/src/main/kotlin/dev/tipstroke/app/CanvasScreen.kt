@@ -134,7 +134,7 @@ fun CanvasScreen(
     var resizePreviewWidth by remember { mutableIntStateOf(canvasWidthPx) }
     var resizePreviewHeight by remember { mutableIntStateOf(canvasHeightPx) }
     var resizeChanged by remember { mutableStateOf(false) }
-    var brush by remember { mutableStateOf(BrushPreset.Ink) }
+    var brush by remember { mutableStateOf(brushPreferences.workingPreset(BrushPreset.Ink)) }
     var erasing by remember { mutableStateOf(false) }
     var smudgeSize by remember { mutableFloatStateOf(40f) }
     var perspectiveMode by remember { mutableStateOf(dev.tipstroke.core.geometry.PerspectiveMode.OFF) }
@@ -406,7 +406,7 @@ fun CanvasScreen(
         imageTransforming = false
         selectToolActive = false; selectionMode = false; movingSelection = false
         pixelTool = null
-        brush = preset
+        brush = brushPreferences.workingPreset(preset)
         erasing = false
         applyTuning(brushPreferences.load(preset))
     }
@@ -490,7 +490,7 @@ fun CanvasScreen(
     LaunchedEffect(movingSelection, selectionTransformOpen, surface) {
         if (!selectionTransformOpen) surface?.setSelectionMoveMode(movingSelection)
     }
-    LaunchedEffect(brush.id, erasing, smudging, pixelTool, size, opacity, brushHardness, pressureSize, pressureOpacity, speedTaper, pressureSizeStart, pressureSizeExponent, pressureOpacityStart, pressureOpacityExponent, speedTaperAmount, pencilPointSize, pencilTiltSensitivity, pencilShadeSize, pencilShadeOpacity, pencilGrain, pencilTiltMode, pencilShadeStartRadians, pencilShadeTransitionRadians) {
+    LaunchedEffect(brushStudioOpen, brush.id, erasing, smudging, pixelTool, size, opacity, brushHardness, pressureSize, pressureOpacity, speedTaper, pressureSizeStart, pressureSizeExponent, pressureOpacityStart, pressureOpacityExponent, speedTaperAmount, pencilPointSize, pencilTiltSensitivity, pencilShadeSize, pencilShadeOpacity, pencilGrain, pencilTiltMode, pencilShadeStartRadians, pencilShadeTransitionRadians) {
         val tuning = BrushTuning(
             size, opacity, brushHardness, pressureSize, pressureOpacity, speedTaper,
             pencilPointSize, pencilTiltSensitivity, pencilShadeSize, pencilShadeOpacity, pencilGrain,
@@ -498,7 +498,7 @@ fun CanvasScreen(
             pressureSizeStart, pressureSizeExponent, pressureOpacityStart, pressureOpacityExponent,
             speedTaperAmount,
         )
-        if (pixelTool == null && !smudging && !lassoFill && !colorPushing) {
+        if (!brushStudioOpen && pixelTool == null && !smudging && !lassoFill && !colorPushing) {
             if (erasing) brushPreferences.saveEraser(tuning) else brushPreferences.save(brush, tuning)
         }
     }
@@ -1290,15 +1290,7 @@ fun CanvasScreen(
             }
         }
     }
-    if (brushLibraryOpen) BrushLibraryDialog(
-        favoriteIds = favoriteIds, onCategoriesChanged = { categories = it }, editBrushId = brushToEdit,
-        onFavorites = { favoriteIds = it; shelfPreferences.save(it) },
-        onLibraryChanged = { updated ->
-            val removed = libraryBrushes.map { it.preset.id.value }.toSet() - updated.map { it.preset.id.value }.toSet()
-            if (removed.isNotEmpty()) saveDock(dock.without(removed))
-            libraryBrushes = updated
-        },
-        current = pixelTool?.preset ?: brush.copy(
+    fun currentTip() = brush.copy(
             baseSizePx = size.coerceIn(2f, 65536f), opacity = opacity.coerceIn(.05f, 1f), hardness = brushHardness,
             pressureToSize = if (pressureSize) PressureCurve(pressureSizeStart, 1f, pressureSizeExponent) else PressureCurve(1f, 1f, 1f),
             pressureToOpacity = if (pressureOpacity) PressureCurve(pressureOpacityStart, 1f, pressureOpacityExponent) else PressureCurve(1f, 1f, 1f),
@@ -1307,88 +1299,136 @@ fun CanvasScreen(
             pencilShadeSize = pencilShadeSize, pencilShadeOpacity = pencilShadeOpacity, pencilGrain = pencilGrain,
             pencilTiltMode = pencilTiltMode, pencilShadeStartRadians = pencilShadeStartRadians,
             pencilShadeTransitionRadians = pencilShadeTransitionRadians,
-        ),
+        )
+    if (brushLibraryOpen) BrushLibraryDialog(
+        favoriteIds = favoriteIds, onCategoriesChanged = { categories = it }, editBrushId = brushToEdit,
+        onFavorites = { favoriteIds = it; shelfPreferences.save(it) },
+        onLibraryChanged = { updated ->
+            val removed = libraryBrushes.map { it.preset.id.value }.toSet() - updated.map { it.preset.id.value }.toSet()
+            if (removed.isNotEmpty()) saveDock(dock.without(removed))
+            libraryBrushes = updated
+        },
+        current = pixelTool?.preset ?: currentTip(),
         onUse = { preset ->
-            if (PixelTool.fromTipId(preset.id.value) == null) brushPreferences.save(preset, preset.creatorTuning())
+            if (PixelTool.fromTipId(preset.id.value) == null && !brushPreferences.hasTuning(preset)) brushPreferences.save(preset, preset.creatorTuning())
             librarySlot?.let { saveDock(dock.replace(it, preset.id.value, availableDockTips.keys + preset.id.value)) }
             selectDrawingTip(preset)
         },
         onDismiss = { librarySlot = null; brushLibraryOpen = false; brushToEdit = null },
     )
 
-    LaunchedEffect(brushStudioOpen, brush.stamp, brush.ink) {
-        if (brushStudioOpen && (brush.stamp != null || brush.ink != null) && !erasing) { brushStudioOpen = false; brushToEdit = brush.id; brushLibraryOpen = true }
+    if (brushStudioOpen) {
+        val entry = libraryBrushes.find { it.preset.id == brush.id }
+        val baseline = entry?.defaultPreset ?: BrushPreset.libraryBuiltIns.find { it.id == brush.id } ?: brush
+        var savingBrush by remember { mutableStateOf(false) }
+        var brushError by remember { mutableStateOf<String?>(null) }
+        fun finish(value: BrushPreset, replaceDefault: Boolean, afterSave: () -> Unit) {
+            if (savingBrush) return
+            if (entry == null) {
+                brushPreferences.saveWorkingPreset(value)
+                afterSave()
+                return
+            }
+            savingBrush = true
+            val next = libraryBrushes.map {
+                if (it != entry) it else it.edited(value).let { edited ->
+                    if (replaceDefault && entry.ownsDefault) edited.copy(resetPreset = value) else edited
+                }
+            }
+            pickerScope.launch {
+                val result = withContext(Dispatchers.IO) { runCatching { BrushLibrary(context).save(next) } }
+                savingBrush = false
+                result.onSuccess { libraryBrushes = next; afterSave() }
+                    .onFailure { brushError = it.message ?: "Could not save this brush." }
+            }
+        }
+        if ((brush.stamp != null || brush.ink != null) && !erasing) {
+            androidx.compose.ui.window.Dialog(onDismissRequest = { if (!savingBrush) brushStudioOpen = false }) {
+                Surface(Modifier.widthIn(max = 352.dp).heightIn(max = 540.dp).fillMaxHeight(.8f), shape = MaterialTheme.shapes.large) {
+                    dev.tipstroke.ui.BrushAdjustmentPanel(currentTip(), baseline, entry?.ownsDefault == true, touchDrawing,
+                        cancel = { brushStudioOpen = false }, done = { value, finger, replace ->
+                            finish(value, replace) {
+                                brush = value
+                                applyTuning(value.creatorTuning())
+                                touchDrawing = finger
+                                onGestureSettingsChange?.invoke(gestureSettings.copy(oneFingerDrag = if (finger) FingerAction.DRAW else FingerAction.NAVIGATE))
+                                brushStudioOpen = false
+                            }
+                        }, enabled = !savingBrush) {
+                            Text(brushError ?: brush.displayName, Modifier.padding(horizontal = 14.dp))
+                        }
+                }
+            }
+        } else {
+            val original = remember { BrushTuning(size, opacity, brushHardness, pressureSize, pressureOpacity, speedTaper,
+                pencilPointSize, pencilTiltSensitivity, pencilShadeSize, pencilShadeOpacity, pencilGrain, pencilTiltMode,
+                pencilShadeStartRadians, pencilShadeTransitionRadians, pressureSizeStart, pressureSizeExponent,
+                pressureOpacityStart, pressureOpacityExponent, speedTaperAmount) }
+            val originalEraserHardness = remember { eraserHardness }
+            fun cancel() {
+                applyTuning(original)
+                eraserHardness = originalEraserHardness
+                brushStudioOpen = false
+            }
+            BrushStudioDialog(
+                toolName = if (erasing) "Eraser" else brush.displayName,
+                brush = brush,
+                erasing = erasing,
+                opacity = opacity,
+                supportsHardness = erasing || brush.engine == BrushEngine.AIRBRUSH,
+                hardness = if (erasing) eraserHardness else brushHardness,
+                pressureSize = pressureSize,
+                pressureOpacity = pressureOpacity,
+                speedTaper = speedTaper,
+                pressureSizeStart = pressureSizeStart,
+                pressureSizeExponent = pressureSizeExponent,
+                pressureOpacityStart = pressureOpacityStart,
+                pressureOpacityExponent = pressureOpacityExponent,
+                speedTaperAmount = speedTaperAmount,
+                supportsPencilTilt = !erasing && brush.engine == BrushEngine.PENCIL,
+                pencilPointSize = pencilPointSize,
+                pencilTiltSensitivity = pencilTiltSensitivity,
+                pencilShadeSize = pencilShadeSize,
+                pencilShadeOpacity = pencilShadeOpacity,
+                pencilGrain = pencilGrain,
+                pencilTiltMode = pencilTiltMode,
+                pencilShadeStartRadians = pencilShadeStartRadians,
+                pencilShadeTransitionRadians = pencilShadeTransitionRadians,
+                onHardness = { if (erasing) eraserHardness = it else brushHardness = it },
+                onPressureSize = { pressureSize = it },
+                onPressureOpacity = { pressureOpacity = it },
+                onSpeedTaper = { speedTaper = it },
+                onPressureSizeStart = { pressureSizeStart = it },
+                onPressureSizeExponent = { pressureSizeExponent = it },
+                onPressureOpacityStart = { pressureOpacityStart = it },
+                onPressureOpacityExponent = { pressureOpacityExponent = it },
+                onSpeedTaperAmount = { speedTaperAmount = it },
+                onPencilPointSize = { pencilPointSize = it },
+                onPencilTiltSensitivity = { pencilTiltSensitivity = it },
+                onPencilShadeSize = { pencilShadeSize = it },
+                onPencilShadeOpacity = { pencilShadeOpacity = it },
+                onPencilGrain = { pencilGrain = it },
+                onPencilTiltMode = { pencilTiltMode = it },
+                onPencilShadeStartRadians = { pencilShadeStartRadians = it },
+                onPencilShadeTransitionRadians = { pencilShadeTransitionRadians = it },
+                onReset = {
+                    if (erasing) {
+                        val factory = BrushTuning(32f, 1f, .35f, true, true, false)
+                        applyTuning(factory)
+                        eraserHardness = factory.hardness
+                    } else applyTuning(baseline.creatorTuning())
+                },
+                canSetDefault = !erasing && entry?.ownsDefault == true,
+                busy = savingBrush, error = brushError,
+                onDone = { replace ->
+                    if (erasing) brushStudioOpen = false
+                    else finish(currentTip(), replace) { brushStudioOpen = false }
+                },
+                onDismiss = ::cancel,
+                onLibrary = { cancel(); brushLibraryOpen = true },
+            )
+        }
     }
-
-    if (brushStudioOpen && ((brush.stamp == null && brush.ink == null) || erasing)) BrushStudioDialog(
-        toolName = if (erasing) "Eraser" else brush.displayName,
-        brush = brush,
-        erasing = erasing,
-        opacity = opacity,
-        supportsHardness = erasing || brush.engine == BrushEngine.AIRBRUSH,
-        hardness = if (erasing) eraserHardness else brushHardness,
-        pressureSize = pressureSize,
-        pressureOpacity = pressureOpacity,
-        speedTaper = speedTaper,
-        pressureSizeStart = pressureSizeStart,
-        pressureSizeExponent = pressureSizeExponent,
-        pressureOpacityStart = pressureOpacityStart,
-        pressureOpacityExponent = pressureOpacityExponent,
-        speedTaperAmount = speedTaperAmount,
-        supportsPencilTilt = !erasing && brush.engine == BrushEngine.PENCIL,
-        pencilPointSize = pencilPointSize,
-        pencilTiltSensitivity = pencilTiltSensitivity,
-        pencilShadeSize = pencilShadeSize,
-        pencilShadeOpacity = pencilShadeOpacity,
-        pencilGrain = pencilGrain,
-        pencilTiltMode = pencilTiltMode,
-        pencilShadeStartRadians = pencilShadeStartRadians,
-        pencilShadeTransitionRadians = pencilShadeTransitionRadians,
-        onHardness = { if (erasing) eraserHardness = it else brushHardness = it },
-        onPressureSize = { pressureSize = it },
-        onPressureOpacity = { pressureOpacity = it },
-        onSpeedTaper = { speedTaper = it },
-        onPressureSizeStart = { pressureSizeStart = it },
-        onPressureSizeExponent = { pressureSizeExponent = it },
-        onPressureOpacityStart = { pressureOpacityStart = it },
-        onPressureOpacityExponent = { pressureOpacityExponent = it },
-        onSpeedTaperAmount = { speedTaperAmount = it },
-        onPencilPointSize = { pencilPointSize = it },
-        onPencilTiltSensitivity = { pencilTiltSensitivity = it },
-        onPencilShadeSize = { pencilShadeSize = it },
-        onPencilShadeOpacity = { pencilShadeOpacity = it },
-        onPencilGrain = { pencilGrain = it },
-        onPencilTiltMode = { pencilTiltMode = it },
-        onPencilShadeStartRadians = { pencilShadeStartRadians = it },
-        onPencilShadeTransitionRadians = { pencilShadeTransitionRadians = it },
-        onReset = {
-            applyTuning(if (erasing) BrushTuning(32f, 1f, .35f, true, true, false)
-                else if (brush.id.value.startsWith("custom-")) brush.creatorTuning()
-                else BrushTuning(
-                    brush.baseSizePx,
-                    brush.opacity,
-                    brush.hardness,
-                    true,
-                    true,
-                    brush.speedTaper > 0f,
-                    brush.pencilPointSize,
-                    brush.pencilTiltSensitivity,
-                    brush.pencilShadeSize,
-                    brush.pencilShadeOpacity,
-                    brush.pencilGrain,
-                    brush.pencilTiltMode,
-                    brush.pencilShadeStartRadians,
-                    brush.pencilShadeTransitionRadians,
-                    brush.pressureToSize.start,
-                    brush.pressureToSize.exponent,
-                    brush.pressureToOpacity.start,
-                    brush.pressureToOpacity.exponent,
-                    .55f,
-                ))
-        },
-        onDismiss = { brushStudioOpen = false },
-        onLibrary = { brushStudioOpen = false; brushLibraryOpen = true },
-    )
 
     if (projectExportOpen && library != null && documentId != null) {
         GalleryTransfer(library, listOf(documentId), { projectExportOpen = false }, {})

@@ -8,7 +8,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -28,19 +28,11 @@ fun BrushSettingsPanel(
                              presetAt: (Float) -> BrushPreset) {
         item(key = label) {
             PrecisionSlider(label, valueLabel, value, range, step, { onBrush(presetAt(it)) }, {}, {},
-                endpoint = { TipSwatch(presetAt(it), Modifier.size(48.dp, 32.dp)) })
+                endpoint = { TipSwatch(presetAt(it), Modifier.size(32.dp, 24.dp)) })
         }
     }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(20.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        item {
-            Text("Brush", style = MaterialTheme.typography.headlineSmall)
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(BrushPreset.libraryBuiltIns, key = { it.id.value }) { preset ->
-                    FilterChip(brush.id == preset.id, onClick = { onBrush(preset) }, leadingIcon = { TipSwatch(preset, Modifier.size(36.dp)) }, label = { Text(preset.displayName) })
-                }
-            }
-        }
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)) {
         adjust("Size", "${brush.baseSizePx.roundToInt()} px", brush.baseSizePx, 2f..512f, 1f,
             { brush.copy(baseSizePx = it) })
         adjust("Opacity", "${(brush.opacity * 100).roundToInt()}%", brush.opacity, .05f..1f, .01f,
@@ -136,9 +128,40 @@ fun BrushSettingsPanel(
             adjust("Aspect ratio", "${ink.aspectRatio}", ink.aspectRatio, .1f..1f, .01f, { brush.copy(ink = ink.copy(aspectRatio = it)) })
             adjust("Flow", "${ink.flow}", ink.flow, .01f..1f, .01f, { brush.copy(ink = ink.copy(flow = it)) })
         }
-        item {
-            TextButton(onClick = { onBrush(BrushPreset.libraryBuiltIns.firstOrNull { it.id == brush.id }
-                ?: BrushPreset.Blank.copy(id = brush.id, displayName = brush.displayName)) }) { Text("Reset brush") }
+    }
+}
+
+/** A single draft owns every slider change until Done. Reset can be cancelled too. */
+@Composable
+fun BrushAdjustmentPanel(
+    current: BrushPreset,
+    baseline: BrushPreset,
+    ownsDefault: Boolean,
+    fingerDrawing: Boolean,
+    cancel: () -> Unit,
+    done: (BrushPreset, Boolean, Boolean) -> Unit,
+    enabled: Boolean = true,
+    extra: @Composable () -> Unit = {},
+) {
+    var draft by remember { mutableStateOf(current) }
+    var finger by remember { mutableStateOf(fingerDrawing) }
+    var replaceDefault by remember { mutableStateOf(false) }
+    Column(Modifier.fillMaxSize()) {
+        TipSwatch(draft, Modifier.fillMaxWidth().height(38.dp))
+        extra()
+        Box(Modifier.weight(1f)) {
+            BrushSettingsPanel(draft, { draft = it }, finger, { finger = it })
+        }
+        if (ownsDefault) Row(verticalAlignment = Alignment.CenterVertically) {
+            Checkbox(replaceDefault, { replaceDefault = it }, enabled = enabled)
+            Text("Use these settings as my default", style = MaterialTheme.typography.bodySmall)
+        }
+        HorizontalDivider()
+        Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            TextButton({ draft = baseline; replaceDefault = false }, enabled = enabled) { Text("Reset") }
+            Spacer(Modifier.weight(1f))
+            TextButton(cancel, enabled = enabled) { Text("Cancel") }
+            Button({ done(draft, finger, replaceDefault) }, enabled = enabled) { Text("Done") }
         }
     }
 }

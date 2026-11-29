@@ -102,7 +102,7 @@ extension EditorController: AppleBrushLibraryActions {
             guard sharedControls.setTexture(encoded: try result.get(), width: 256, height: 256, grain: grain) else {
                 throw DrawingError.message("Could not apply this brush source.")
             }
-            showShared(sharedControls.brushController(), title: "Brush settings")
+            brushSettings()
         } catch { showError(error) }
     }
     func showTipPicker(eraser: Bool, slot: Int32 = -1) {

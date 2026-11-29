@@ -983,9 +983,11 @@ final class EditorController: UIViewController, UIPencilInteractionDelegate, UID
                                 source: UIViewController) -> UIPresentationController? {
         CanvasPanelPresentation(presentedViewController: presented, presenting: presenting)
     }
-    private func brushSettings() {
+    func brushSettings() {
         finishCanvasInteraction()
-        showShared(sharedControls.settingsController(eraser: viewport.canvas.tool == .eraser), title: "Brush settings")
+        let controller = sharedControls.settingsController(eraser: viewport.canvas.tool == .eraser, callbacks: self)
+        controller.title = "Brush settings"
+        presentCanvasPanel(controller)
     }
     fileprivate func updateColorSwatch(_ color: UIColor) {
         let image = UIGraphicsImageRenderer(size: CGSize(width: 30, height: 30)).image { _ in

@@ -250,6 +250,7 @@ internal fun BrushLibraryDialog(
                     section = inkGroup.id
                 } else section = "My tips"
                 if (item.preset.ink == null || android.os.Build.VERSION.SDK_INT >= 34) {
+                    BrushPreferences(context).save(item.preset, item.preset.creatorTuning())
                     onUse(item.preset); message = "Tip saved and selected."
                 } else message = "Tip saved. Drawing with it requires Android 14 or newer."
             }

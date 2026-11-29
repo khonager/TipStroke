@@ -79,9 +79,14 @@ internal fun BrushStudioDialog(
     onPencilShadeStartRadians: (Float) -> Unit,
     onPencilShadeTransitionRadians: (Float) -> Unit,
     onReset: () -> Unit,
+    canSetDefault: Boolean,
+    busy: Boolean,
+    error: String?,
+    onDone: (Boolean) -> Unit,
     onDismiss: () -> Unit,
     onLibrary: (() -> Unit)? = null,
 ) {
+    var replaceDefault by remember { mutableStateOf(false) }
     val previewPreset = brush.copy(
         opacity = opacity,
         hardness = hardness,
@@ -102,11 +107,12 @@ internal fun BrushStudioDialog(
         TipPreviewSlider(label, value, range, previewAt, valueLabel = valueLabel, erasing = erasing, onValue = onValue)
     }
     AlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { if (!busy) onDismiss() },
+        modifier = Modifier.widthIn(max = 352.dp),
         title = { Text("Adjust $toolName") },
         text = {
             Column(
-                Modifier.heightIn(max = 590.dp),
+                Modifier.heightIn(max = 380.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 BrushTipPreview(
@@ -134,6 +140,11 @@ internal fun BrushStudioDialog(
                 )
                 onLibrary?.let { open ->
                     TipAction("Tip library · Create and share", Icons.Outlined.GridView, onClick = open)
+                }
+                error?.let { Text(it) }
+                if (canSetDefault) Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(replaceDefault, { replaceDefault = it }, enabled = !busy)
+                    Text("Use these settings as my default", style = MaterialTheme.typography.bodySmall)
                 }
                 HorizontalDivider()
                 Column(
@@ -306,8 +317,8 @@ internal fun BrushStudioDialog(
                 }
             }
         },
-        confirmButton = { TipAction("Done", Icons.Outlined.Check, onClick = onDismiss) },
-        dismissButton = { TipAction("Reset", Icons.Outlined.RestartAlt, onClick = onReset) },
+        confirmButton = { TextButton({ onDone(replaceDefault) }, enabled = !busy) { Text("Done") } },
+        dismissButton = { Row { TextButton({ replaceDefault = false; onReset() }, enabled = !busy) { Text("Reset") }; TextButton(onDismiss, enabled = !busy) { Text("Cancel") } } },
     )
 }
 

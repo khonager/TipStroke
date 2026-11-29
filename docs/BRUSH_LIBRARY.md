@@ -225,3 +225,10 @@ moiré; choose tone spacing at the intended output resolution.
 iOS **Drawing tools → More tools → Manga tips** exposes all six shared presets with usage guidance. The
 native stamp adapter uses nearest-neighbor pattern sampling for crisp tones;
 canvas-anchored grain keeps separate strokes registered.
+
+
+## Brush settings and defaults
+
+Open Adjust tip to tune the selected brush. Reset loads its saved default into the editor. Cancel discards the session, including a reset. Done keeps the settings. Built-in tips use their factory settings. Imported tips retain their imported definition. Tips created or duplicated in the library have a “Use these settings as my default” option when adjusting them. A duplicate starts with its own independent default.
+
+Libraries from earlier versions have no ownership or original-import record. Their last saved library definition becomes their reset point. Duplicate one of these tips to choose a new default. Exported tips and packs contain the current library definition and omit local ownership and reset history.
