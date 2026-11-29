@@ -64,6 +64,10 @@ interface AppleBrushLibraryActions {
     fun exportToFile(data: String, name: String, share: Boolean)
 }
 
+interface ApplePaperActions {
+    fun applyPaper(red: Float, green: Float, blue: Float, opacity: Float)
+}
+
 interface AppleAssistActions {
     fun changeAssists(inside: Boolean, elastic: Boolean, copies: Int, perspective: Int)
     fun placeGuide(index: Int)
@@ -263,6 +267,23 @@ class AppleEditorBridge(private val actions: AppleEditorActions) {
                 image?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
             }
         }) { TipStrokeTheme(content) }
+    }
+
+    fun paperController(red: Float, green: Float, blue: Float, alpha: Float, callbacks: ApplePaperActions): UIViewController = ComposeUIViewController {
+        TipStrokeTheme {
+            var selected by remember { mutableStateOf(RgbaColor(red, green, blue)) }
+            var opacity by remember { mutableFloatStateOf(alpha) }
+            var picker by remember { mutableStateOf(ColorPickerMode.HSV_WHEEL) }
+            BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding(), contentAlignment = androidx.compose.ui.Alignment.Center) {
+                ColorPickerPanel(selected, picker, emptyList(), 0, colorHistory = emptyList(), onColorSelected = { selected = it },
+                    onModeChanged = { picker = it }, onPaletteColorCountChanged = {}, onClearHistory = {}, compact = maxHeight < 620.dp,
+                    title = "Canvas background", showOriginalImageColors = false, showPaletteAndHistory = false, footer = {
+                        Text("Background opacity · ${(opacity * 100).toInt()}%")
+                        Slider(opacity, { opacity = it })
+                        TextButton(onClick = { callbacks.applyPaper(selected.red, selected.green, selected.blue, opacity) }) { Text("Done") }
+                    })
+            }
+        }
     }
 
     fun assistsController(inside: Boolean, elastic: Boolean, copies: Int, perspective: Int, callbacks: AppleAssistActions): UIViewController = ComposeUIViewController {

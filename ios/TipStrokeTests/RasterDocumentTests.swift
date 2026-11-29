@@ -421,6 +421,15 @@ final class RasterDocumentTests: XCTestCase {
         XCTAssertEqual(try reopened.record.media?.plan().durationUs, asset.durationUs)
         XCTAssertTrue(FileManager.default.fileExists(atPath: try XCTUnwrap(reopened.record.media?.assets.first?.source?.url).path))
     }
+    func testScaledAnimationFramesRetainAspectAndRoundOddDimensions() throws {
+        let doc = RasterDocument(name: "Scaled frames", width: 257, height: 127)
+        doc.enableAnimation()
+        let plan = try AnimationRenderPlan(doc.snapshot(), smooth: false)
+        let sample = try XCTUnwrap(plan.samples.first)
+        let image = try plan.image(sample, scale: 0.5)
+        XCTAssertEqual(image.width, 129)
+        XCTAssertEqual(image.height, 64)
+    }
     func testSmallPaintedAnimationLoopsWithoutArchiving() throws {
         let doc = RasterDocument(name: "Playback", width: 256, height: 256)
         doc.enableAnimation()

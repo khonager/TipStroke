@@ -938,6 +938,7 @@ final class EditorController: UIViewController, UIPencilInteractionDelegate, UID
     private func showLayers() {
         finishCanvasInteraction()
         let layers = LayersController(document: document, sharedControls: sharedControls)
+        layers.onPaper = { [weak self] in self?.setPaperColor() }
         layers.onImportImage = { [weak self] in self?.importImage() }
         layers.onChange = { [weak self] in self?.changed() }
         presentCanvasPanel(layers)

@@ -36,29 +36,29 @@ internal fun builtInCanvasPresets(context: Context): List<CanvasPreset> {
     ) + dev.tipstroke.core.canvas.standardCanvasPresets()
 }
 
-internal class CanvasPresetPreferences(context: Context) {
+internal class CanvasPresetPreferences(context: Context) : dev.tipstroke.ui.CanvasPresetPreferences {
     private val preferences = context.getSharedPreferences("canvas-presets", Context.MODE_PRIVATE)
 
-    fun favoriteIds(): List<String> = runCatching {
+    override fun favoriteIds(): List<String> = runCatching {
         val array = JSONArray(preferences.getString("favorites", "[]"))
         (0 until array.length()).map { array.getString(it) }.distinct().take(8)
     }.getOrDefault(emptyList())
 
-    fun setFavorites(ids: List<String>) {
+    override fun setFavorites(ids: List<String>) {
         preferences.edit().putString("favorites", JSONArray(ids.distinct().take(8)).toString()).apply()
     }
 
-    fun defaultId(): String = preferences.getString("default-id", "max-square") ?: "max-square"
+    override fun defaultId(): String = preferences.getString("default-id", "max-square") ?: "max-square"
 
-    fun setDefault(id: String) {
+    override fun setDefault(id: String) {
         preferences.edit().putString("default-id", id).apply()
     }
 
-    fun saved(): List<CanvasPreset> = dev.tipstroke.core.canvas.CanvasPresetCodec.decode(
+    override fun saved(): List<CanvasPreset> = dev.tipstroke.core.canvas.CanvasPresetCodec.decode(
         preferences.getString("saved", "[]").orEmpty(), MAX_CANVAS_SIDE,
     )
 
-    fun add(name: String, width: Int, height: Int): CanvasPreset {
+    override fun add(name: String, width: Int, height: Int): CanvasPreset {
         require(width in MIN_CANVAS_SIDE..MAX_CANVAS_SIDE && height in MIN_CANVAS_SIDE..MAX_CANVAS_SIDE)
         val preset = CanvasPreset(UUID.randomUUID().toString(), name.trim(), width, height, "Saved")
         require(preset.name.isNotEmpty())
@@ -66,7 +66,7 @@ internal class CanvasPresetPreferences(context: Context) {
         return preset
     }
 
-    fun remove(id: String) {
+    override fun remove(id: String) {
         write(saved().filterNot { it.id == id })
         setFavorites(favoriteIds().filterNot { it == id })
         if (defaultId() == id) setDefault("max-square")

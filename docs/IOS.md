@@ -117,6 +117,21 @@ input and rendering are unchanged. Both platforms support up to 8192 px per side
 | Brush calibration | Tip Studio includes a live stylus hover tilt calibration pad. | Brush settings provide tilt parameters and stroke specimens. Live Pencil hover feedback is on the canvas. |
 | Troubleshooting | Settings provides a local crash and debug log that can be copied for a bug report. | The editor reports operation errors in alerts. There is no in-app log viewer. |
 
+### Menu implementation audit
+
+| Mobile surface | Implementation |
+| --- | --- |
+| New drawing | Common dialog, size browser, favorites and preset actions. Each host supplies local storage and capacity. |
+| Tip library and group management | Common searchable and reorderable card grid, categories, favorites, membership and group controls. Each host renders the preview and opens its file picker. |
+| Drawing and eraser tip pickers | Shared picker and dock ordering. The native hosts anchor the palettes. |
+| Color, paper and brush aids | Shared color picker, paper opacity, paint-inside, elastic line, mirrors and perspective choices. UIKit handles guide placement. |
+| Drawing effects | Shared blur, bloom and colorize parameter controls. The preview and commit run in the native editor. |
+| Still and animation export | Shared format, scale, timing, filename and destination forms. UIKit handles Photos, Files and Share. |
+| Layers | Native list and gestures on iOS. Visibility and settings are available from each row. The blend picker and background color controls are shared. |
+| Gallery and settings | Adaptive thumbnail grids on both platforms. The iOS settings host is a table with native switches, gesture choices and fill-duration slider. |
+| Drawing tools, selection, transform and resize | Native palettes, handles and editing surfaces. UIKit also uses action sheets for some selection and transform options. |
+| Tip Studio, timeline, media editing and process replay | These have separate host implementations. The iOS tip editor uses the shared settings panel and stroke specimen. Android also has a live test pad. |
+
 Adding a feature only to `app/` or `drawing-android/` still does not port it to iOS.
 Keep portable rules in `core`, reusable controls in `shared-ui`, and provide both
 native adapters. Do not silently flatten unsupported Android project data.

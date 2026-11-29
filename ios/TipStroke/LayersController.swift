@@ -7,6 +7,7 @@ final class LayersController: UITableViewController, UITableViewDragDelegate, UI
     let document: RasterDocument
     var onChange: (() -> Void)?
     var onImportImage: (() -> Void)?
+    var onPaper: (() -> Void)?
     let sharedControls: AppleEditorBridge
     init(document: RasterDocument, sharedControls: AppleEditorBridge) {
         self.document = document; self.sharedControls = sharedControls; super.init(style: .insetGrouped)
@@ -72,6 +73,17 @@ final class LayersController: UITableViewController, UITableViewDragDelegate, UI
         ]))
         multi.accessibilityLabel = "Select multiple layers"
         if let add = navigationItem.leftBarButtonItem { navigationItem.leftBarButtonItems = [add,multi] }
+        let paper = UIButton(type: .system)
+        paper.setTitle("Canvas background", for: .normal)
+        paper.setImage(UIImage(systemName: "square.fill"), for: .normal)
+        paper.setTitleColor(.label, for: .normal)
+        paper.tintColor = document.record.paperColor
+        paper.frame.size = CGSize(width: tableView.bounds.width, height: 48)
+        paper.addAction(UIAction { [weak self] _ in
+            guard let self else { return }
+            self.dismiss(animated: true, completion: self.onPaper)
+        }, for: .touchUpInside)
+        tableView.tableFooterView = paper
         tableView.register(UITableViewCell.self, forCellReuseIdentifier: "layer")
         tableView.allowsSelectionDuringEditing = true
         tableView.dragInteractionEnabled = true
@@ -102,10 +114,24 @@ final class LayersController: UITableViewController, UITableViewDragDelegate, UI
         content.image = previews[layer.id] ?? UIImage(systemName: "photo")
         content.imageProperties.reservedLayoutSize = CGSize(width: 40, height: 36)
         content.imageProperties.maximumSize = CGSize(width: 40, height: 36)
-        cell.accessoryType = document.editingLayerIDs.contains(layer.id) ? .checkmark : .none
+        cell.accessoryView = nil
+        var background = UIBackgroundConfiguration.listGroupedCell()
+        background.cornerRadius = 15
+        background.strokeWidth = 1
+        background.strokeColor = document.activeLayer == layer.id ? .systemOrange :
+            (document.editingLayerIDs.contains(layer.id) ? .systemBlue : .darkGray)
+        cell.backgroundConfiguration = background
         if previews[layer.id] == nil && expanded != layer.id { loadPreview(layer, path: path) }
         if layer.editGroup != nil { content.secondaryText = (content.secondaryText ?? "") + " · Group" }
         cell.contentView.viewWithTag(104)?.removeFromSuperview()
+        let visibility = UIButton(type: .system)
+        visibility.setImage(UIImage(systemName: layer.visible ? "eye" : "eye.slash"), for: .normal)
+        visibility.accessibilityLabel = (layer.visible ? "Hide " : "Show ") + layer.name
+        visibility.addAction(UIAction { [weak self] _ in
+            guard let self, let i = self.document.record.layers.firstIndex(where: { $0.id == layer.id }) else { return }
+            self.document.beginMetadataEdit(); self.document.record.layers[i].visible.toggle()
+            self.document.endMetadataEdit(); self.changed()
+        }, for: .touchUpInside)
         if expanded == layer.id {
             cell.contentConfiguration = nil
             let name = UITextField()
@@ -121,14 +147,6 @@ final class LayersController: UITableViewController, UITableViewDragDelegate, UI
                 self.document.beginMetadataEdit(); self.document.record.layers[i].name = text
                 self.document.endMetadataEdit(); self.onChange?()
             }, for: .editingDidEnd)
-            let visibility = UIButton(type: .system)
-            visibility.setImage(UIImage(systemName: layer.visible ? "eye" : "eye.slash"), for: .normal)
-            visibility.accessibilityLabel = layer.visible ? "Hide layer" : "Show layer"
-            visibility.addAction(UIAction { [weak self] _ in
-                guard let self, let i = self.document.record.layers.firstIndex(where: { $0.id == layer.id }) else { return }
-                self.document.beginMetadataEdit(); self.document.record.layers[i].visible.toggle()
-                self.document.endMetadataEdit(); self.changed()
-            }, for: .touchUpInside)
             let more = UIButton(type: .system)
             more.setImage(UIImage(systemName: "slider.horizontal.3"), for: .normal); more.accessibilityLabel = "Layer settings"
             more.addAction(UIAction { [weak self] _ in self?.openSettings(layer.id) }, for: .touchUpInside)
@@ -138,13 +156,29 @@ final class LayersController: UITableViewController, UITableViewDragDelegate, UI
             NSLayoutConstraint.activate([row.leadingAnchor.constraint(equalTo: margins.leadingAnchor),
                 row.trailingAnchor.constraint(equalTo: margins.trailingAnchor), row.centerYAnchor.constraint(equalTo: margins.centerYAnchor),
                 visibility.widthAnchor.constraint(equalToConstant: 44), more.widthAnchor.constraint(equalToConstant: 44)])
-        } else { cell.contentConfiguration = content }
+        } else {
+            cell.contentConfiguration = content
+            let expand = UIButton(type: .system)
+            expand.setImage(UIImage(systemName: "chevron.down"), for: .normal)
+            expand.accessibilityLabel = "Expand settings for " + layer.name
+            expand.addAction(UIAction { [weak self] _ in
+                guard let self else { return }
+                self.document.record.selectedLayer = layer.id
+                self.document.chooseLayers([])
+                self.expanded = layer.id
+                self.changed()
+            }, for: .touchUpInside)
+            let controls = UIStackView(arrangedSubviews: [expand, visibility])
+            controls.distribution = .fillEqually
+            controls.frame = CGRect(x: 0, y: 0, width: 88, height: 44)
+            cell.accessoryView = controls
+        }
         return cell
     }
     override func tableView(_ tableView: UITableView, didSelectRowAt path: IndexPath) {
         let offset = index(path)
         document.record.selectedLayer = document.record.layers[offset].id
-        expanded = expanded == document.activeLayer ? nil : document.activeLayer
+        expanded = nil
         document.chooseLayers([])
         changed()
     }

@@ -291,11 +291,9 @@ final class GalleryController: UICollectionViewController, UICollectionViewDeleg
             screenWidth: Int32(screen.bounds.width * screen.scale),
             screenHeight: Int32(screen.bounds.height * screen.scale),
             tileBudget: Int32(min(UInt64(RasterDocument.maximumTiles / 3),
-                                  ProcessInfo.processInfo.physicalMemory / 128 / (256 * 256 * 4))))
-        controller.modalPresentationStyle = .pageSheet
-        controller.sheetPresentationController?.detents = [.large()]
-        controller.sheetPresentationController?.prefersScrollingExpandsWhenScrolledToEdge = false
-        controller.sheetPresentationController?.prefersGrabberVisible = true
+                                  ProcessInfo.processInfo.physicalMemory / 128 / (256 * 256 * 4))),
+            residentTiles: Int32(RasterDocument.maximumTiles))
+        controller.modalPresentationStyle = .overFullScreen
         present(controller, animated: true)
     }
     func cancelNewDrawing() { dismiss(animated: true) }

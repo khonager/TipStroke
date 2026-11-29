@@ -84,18 +84,9 @@ extension EditorController {
         timelinePanel = nil
     }
     func setPaperColor() {
-        let menu = UIAlertController(title: "Paper color", message: nil, preferredStyle: .actionSheet)
-        for (name, color) in [("Current brush color", viewport.canvas.brushColor), ("White", UIColor.white), ("Transparent", UIColor.clear)] {
-            menu.addAction(UIAlertAction(title: name, style: .default) { [weak self] _ in
-                guard let self else { return }
-                var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
-                color.getRed(&r, green: &g, blue: &b, alpha: &a)
-                self.document.beginMetadataEdit()
-                self.document.record.backgroundARGB = 0xff000000 | UInt32(r * 255) << 16 | UInt32(g * 255) << 8 | UInt32(b * 255)
-                self.document.record.backgroundOpacity = Double(a); self.document.endMetadataEdit(); self.changed()
-            })
-        }
-        menu.addAction(UIAlertAction(title: "Cancel", style: .cancel)); anchor(menu); present(menu, animated: true)
+        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+        document.record.paperColor.getRed(&r, green: &g, blue: &b, alpha: &a)
+        present(sharedControls.paperController(red: Float(r), green: Float(g), blue: Float(b), alpha: Float(a), callbacks: self), animated: true)
     }
     func exportAnimation(format: String, scale: Float, fileName: String, smooth: Bool, destination: String) {
         guard !exporting else { return }
@@ -311,5 +302,16 @@ extension EditorController {
             canvas.vanishingPoint1 = CGPoint(x: values[0], y: values[1]); canvas.vanishingPoint2 = CGPoint(x: values[2], y: values[3]); canvas.refreshSelection()
         })
         present(alert, animated: true)
+    }
+}
+
+extension EditorController: ApplePaperActions {
+    func applyPaper(red: Float, green: Float, blue: Float, opacity: Float) {
+        document.beginMetadataEdit()
+        document.record.backgroundARGB = 0xff000000 | UInt32((red * 255).rounded()) << 16 |
+            UInt32((green * 255).rounded()) << 8 | UInt32((blue * 255).rounded())
+        document.record.backgroundOpacity = Double(opacity)
+        document.endMetadataEdit()
+        dismiss(animated: true) { self.changed() }
     }
 }
