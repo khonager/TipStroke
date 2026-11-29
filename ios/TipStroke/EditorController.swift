@@ -104,7 +104,7 @@ final class EditorController: UIViewController, UIPencilInteractionDelegate, UID
             guard let self else { return }; self.finishCanvasInteraction(); self.document.redo(); self.changed()
         }
         let layers = button("Layers", symbol: "square.3.layers.3d") { [weak self] in self?.showLayers() }
-        let share = button("More canvas actions", symbol: "ellipsis") { [weak self] in self?.openCanvasActions() }
+        let share = button("Canvas actions", symbol: "square.grid.2x2") { [weak self] in self?.openCanvasActions() }
         moreButton = share
         let color = button("Brush color", symbol: "circle.lefthalf.filled") { [weak self] in
             guard let self else { return }; self.finishCanvasInteraction()
@@ -692,7 +692,7 @@ final class EditorController: UIViewController, UIPencilInteractionDelegate, UID
 
     private func actionPanel(_ title: String, anchor: UIView?) -> ToolPalette {
         palette?.removeFromSuperview()
-        let panel = ToolPalette(frame: view.bounds, title: title, list: true)
+        let panel = ToolPalette(frame: view.bounds, title: title)
         panel.anchor = anchor
         panel.beside = sideDock
         panel.autoresizingMask = [.flexibleWidth, .flexibleHeight]
@@ -710,6 +710,12 @@ final class EditorController: UIViewController, UIPencilInteractionDelegate, UID
             self.finishCanvasInteraction()
             self.present(EditorSheetNavigationController(rootViewController: ProcessReplayController(folder: self.store.replayFolder(self.document.record.id))), animated: true)
         }
+        panel.add("Import media clip", "photo.badge.plus") { [weak self] in self?.importMedia() }
+        if document.record.media != nil {
+            panel.add("Media timeline", "film.stack") { [weak self] in self?.showMediaTimeline() }
+        }
+        panel.add("Finger gestures", "hand.tap") { [weak self] in self?.fingerSettings() }
+        panel.add("Paper color", "square.fill") { [weak self] in self?.setPaperColor() }
         if compactCommands {
             panel.add("Export", "square.and.arrow.down") { [weak self] in self?.openExportActions() }
             panel.add("Resize canvas", "crop") { [weak self] in self?.resizeCanvas() }
@@ -768,7 +774,17 @@ final class EditorController: UIViewController, UIPencilInteractionDelegate, UID
         palette.add("Blur & bloom", "sun.max") { [weak self] in self?.effectMenu() }
         palette.add("Brush aids", "ruler") { [weak self] in self?.brushAids() }
         palette.add("Adjust tip", "slider.horizontal.3") { [weak self] in self?.brushSettings() }
-        palette.add("More tools", "ellipsis") { [weak self] in self?.showTools() }
+        palette.add("Brush", "paintbrush.pointed") { [weak self] in self?.activateMode(.paint) }
+        for (mode, symbol) in [(CanvasMode.line, "line.diagonal"), (.rectangle, "rectangle"), (.ellipse, "oval"),
+                               (.triangle, "triangle"), (.arrow, "arrow.up.right")] {
+            palette.add(mode.rawValue, symbol) { [weak self] in self?.activateMode(mode) }
+        }
+        palette.add(viewport.canvas.filledShapes ? "Outline shapes" : "Filled shapes", "square.on.circle") { [weak self] in
+            self?.viewport.canvas.filledShapes.toggle()
+        }
+        palette.add("Tip library", "square.grid.2x2") { [weak self] in self?.showBrushLibrary() }
+        palette.add("Manga tips", "circle.grid.cross") { [weak self] in self?.mangaTips() }
+        palette.add("Brush shape and grain sources", "photo.on.rectangle") { [weak self] in self?.brushSources() }
     }
 
     private func addMovingTools(to palette: ToolPalette) {
@@ -792,7 +808,7 @@ final class EditorController: UIViewController, UIPencilInteractionDelegate, UID
                 } catch { self.showError(error) }
             }
         }
-        palette.add("Selection actions", "ellipsis") { [weak self] in self?.selectionActions() }
+        palette.add("Selection actions", "selection.pin.in.out") { [weak self] in self?.selectionActions() }
         palette.add(navigator == nil ? "Canvas preview" : "Hide canvas preview", "picture.in.picture") { [weak self] in self?.toggleCanvasPreview() }
         palette.add("Fit canvas", "arrow.up.left.and.arrow.down.right") { [weak self] in self?.viewport.fit(animated: true) }
     }

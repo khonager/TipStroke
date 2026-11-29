@@ -25,32 +25,6 @@ extension EditorController {
             } catch { DispatchQueue.main.async { self.showError(error) } }
         }
     }
-    func showTools() {
-        viewport.canvas.cancelStroke()
-        let menu = UIAlertController(title: "Canvas tools", message: nil, preferredStyle: .actionSheet)
-        menu.addAction(UIAlertAction(title: "Tip library · Create and share", style: .default) { [weak self] _ in self?.showBrushLibrary() })
-        menu.addAction(UIAlertAction(title: "Manga tips · Screentone & hatching", style: .default) { [weak self] _ in self?.mangaTips() })
-        menu.addAction(UIAlertAction(title: "Brush shape / grain sources", style: .default) { [weak self] _ in self?.brushSources() })
-        let groups: [(String, [CanvasMode])] = [
-            ("Paint tools", [.paint, .fill, .lassoFill, .smudge, .colorPush]),
-            ("Shapes", [.line, .rectangle, .ellipse, .triangle, .arrow])
-        ]
-        for (title, modes) in groups {
-            menu.addAction(UIAlertAction(title: title, style: .default) { [weak self] _ in self?.chooseCanvasMode(modes, title: title) })
-        }
-        menu.addAction(UIAlertAction(title: viewport.canvas.filledShapes ? "Outline shapes" : "Filled shapes", style: .default) { [weak self] _ in self?.viewport.canvas.filledShapes.toggle() })
-        menu.addAction(UIAlertAction(title: "Colorize mask", style: .default) { [weak self] _ in self?.colorizeMenu() })
-        menu.addAction(UIAlertAction(title: "Blur & bloom", style: .default) { [weak self] _ in self?.effectMenu() })
-        menu.addAction(UIAlertAction(title: "Brush aids", style: .default) { [weak self] _ in self?.brushAids() })
-        if document.record.media != nil { menu.addAction(UIAlertAction(title: "Media timeline", style: .default) { [weak self] _ in self?.showMediaTimeline() }) }
-        menu.addAction(UIAlertAction(title: "Animation timeline", style: .default) { [weak self] _ in self?.showTimeline() })
-        menu.addAction(UIAlertAction(title: "Import media clip", style: .default) { [weak self] _ in self?.importMedia() })
-        menu.addAction(UIAlertAction(title: "Finger gestures", style: .default) { [weak self] _ in self?.fingerSettings() })
-        menu.addAction(UIAlertAction(title: "Paper color", style: .default) { [weak self] _ in self?.setPaperColor() })
-        menu.addAction(UIAlertAction(title: "Resize canvas", style: .default) { [weak self] _ in self?.resizeCanvas() })
-        menu.addAction(UIAlertAction(title: "Cancel", style: .cancel))
-        anchor(menu); present(menu, animated: true)
-    }
     func showTimeline() {
         if timelinePanel != nil { closeTimeline(); return }
         finishCanvasInteraction()
@@ -278,15 +252,6 @@ extension EditorController: AppleAssistActions {
 }
 
 extension EditorController {
-    private func chooseCanvasMode(_ modes: [CanvasMode], title: String) {
-        let menu = UIAlertController(title: title, message: modes.contains(.colorPush) ? "Color push uses size as diameter (up to 192 px) and opacity as strength." : nil, preferredStyle: .actionSheet)
-        for mode in modes {
-            menu.addAction(UIAlertAction(title: mode.rawValue + (viewport.canvas.mode == mode ? " ✓" : ""), style: .default) { [weak self] _ in
-                self?.activateMode(mode)
-            })
-        }
-        menu.addAction(UIAlertAction(title: "Cancel", style: .cancel)); anchor(menu); present(menu, animated: true)
-    }
     private func vanishingPointCoordinates() {
         let canvas = viewport.canvas
         let p = canvas.vanishingPoint1 ?? CGPoint(x: canvas.bounds.width * 0.25, y: canvas.bounds.height * 0.35)

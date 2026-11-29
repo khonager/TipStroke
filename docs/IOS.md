@@ -255,7 +255,7 @@ The editor shows tool and control names on pointer dwell.
 
 ## Creative tools on iOS
 
-- **Drawing tools → More tools → Paint tools**: live Lasso fill and Color push alongside Brush,
+- **Drawing tools**: live Lasso fill and Color push alongside Brush,
   Fill and Smudge. Lasso fill uses native display-link previews; Color push uses
   a bounded local inverse warp, with size as diameter and opacity as strength.
 - **Tip library → Calligraphy** uses the shared angled nib and pressure curve with native stamp rendering.
@@ -277,7 +277,7 @@ The editor shows tool and control names on pointer dwell.
   1024-pixel analysis limit and sparse native-resolution output. Schema 4 retains
   recipe links; generation and hints visibility undo together. Missing inputs
   preserve existing generated paint and report an error when regenerating.
-- **Drawing tools → More tools → Manga tips**: six shared dot/hatching presets, native canvas-anchored
+- **Drawing tools → Manga tips**: six shared dot/hatching presets, native canvas-anchored
   grain, nearest-neighbor pattern sampling and inline usage guidance.
 
 These additions preserve native UIKit sample routing, 256 px sparse tiles, the
@@ -289,7 +289,7 @@ parsing only, not UIKit type checking or simulator/device behavior.
 
 Tap **Drawing tools** to toggle the eraser. Hold the icon, slide to a tool, and
 release to select it. Pausing over an icon shows its name. Release outside the grid
-to cancel. **More tools** opens the editor menu. Turn off **Hold for drawing tools**
+to cancel. Shapes, brush sources and tip libraries have individual icons in the drawing palette. Canvas actions groups media, gestures, replay and paper controls. Turn off **Hold for drawing tools**
 in Brush settings to open the drawing palette with a tap. Tap or hold **Moving
 tools** for selection, selection recall, transform, selection actions, and Fit canvas.
 

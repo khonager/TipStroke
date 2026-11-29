@@ -139,7 +139,7 @@ final class EditorFlowTests: XCTestCase {
         XCTAssertTrue(wheel.waitForExistence(timeout: 10), app.debugDescription)
         app.navigationBars.buttons["Done"].tap()
         XCUIDevice.shared.orientation = .landscapeLeft
-        let topLabels = ["Gallery", "Undo", "Redo", "Fit canvas", "Brush color", "Layers", "More canvas actions"]
+        let topLabels = ["Gallery", "Undo", "Redo", "Fit canvas", "Brush color", "Layers", "Canvas actions"]
         // XCUIDevice returns while UIKit is still rotating. Compare all command
         // frames from one accessibility snapshot after the landscape layout arrives.
         let topRow = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
