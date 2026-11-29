@@ -36,6 +36,7 @@ import androidx.compose.ui.unit.*
 import androidx.compose.ui.viewinterop.AndroidView
 import dev.tipstroke.core.drawing.PixelTool
 import dev.tipstroke.core.model.*
+import dev.tipstroke.core.model.AnimationExportFormat
 import dev.tipstroke.drawing.android.*
 import kotlinx.coroutines.launch
 import dev.tipstroke.ui.TipPicker
