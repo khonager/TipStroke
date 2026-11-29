@@ -123,6 +123,8 @@ final class GalleryController: UICollectionViewController, UICollectionViewDeleg
     override func viewDidLoad() {
         super.viewDidLoad()
         title = "TipStroke"
+        overrideUserInterfaceStyle = .dark
+        collectionView.backgroundColor = UIColor(red: 0x17/255, green: 0x18/255, blue: 0x1b/255, alpha: 1)
         thumbnails.countLimit = 80
         collectionView.addGestureRecognizer(UIPinchGestureRecognizer(target: self, action: #selector(pinchCard(_:))))
         collectionView.alwaysBounceVertical = true
@@ -137,13 +139,10 @@ final class GalleryController: UICollectionViewController, UICollectionViewDeleg
         updateGalleryActions()
 
         collectionView.register(GalleryTile.self, forCellWithReuseIdentifier: "drawing")
+        collectionView.register(GalleryTile.self, forCellWithReuseIdentifier: "newDrawing")
         collectionView.refreshControl = UIRefreshControl()
         collectionView.refreshControl?.addTarget(self, action: #selector(reload), for: .valueChanged)
-        let empty = UILabel()
-        empty.text = "Your drawings stay on this device.\nTap + to open a new canvas."
-        empty.numberOfLines = 0; empty.textAlignment = .center; empty.textColor = .secondaryLabel
-        empty.isHidden = true
-        collectionView.backgroundView = empty
+
     }
     private func updateGalleryActions() {
         title = openStack.flatMap { layout.stacks[$0]?.name } ?? "TipStroke"
@@ -212,6 +211,7 @@ final class GalleryController: UICollectionViewController, UICollectionViewDeleg
     }
     private var selectedDrawingIDs: [UUID] {
         (collectionView.indexPathsForSelectedItems ?? []).sorted().flatMap { path -> [UUID] in
+            guard displayed.indices.contains(path.row) else { return [] }
             let id = displayed[path.row]
             return layout.stacks[id]?.members ?? [id]
         }
@@ -287,7 +287,6 @@ final class GalleryController: UICollectionViewController, UICollectionViewDeleg
                     self.thumbnails.removeAllObjects()
                     self.records = Dictionary(uniqueKeysWithValues: drawings.map { ($0.id, $0) })
                     self.layout.reconcile(drawings.map(\.id)); self.saveLayout()
-                    self.collectionView.backgroundView?.isHidden = !drawings.isEmpty
                 case .failure(let error): self.showError(error)
                 }
             }
@@ -333,7 +332,7 @@ final class GalleryController: UICollectionViewController, UICollectionViewDeleg
             guard !pickingExports, galleryPreview == nil, let host = navigationController?.view,
                   let path = collectionView.indexPathForItem(at: gesture.location(in: collectionView)),
                   let tile = collectionView.cellForItem(at: path) as? GalleryTile,
-                  records[displayed[path.item]] != nil, let image = tile.picture.image else { return }
+                  displayed.indices.contains(path.item), records[displayed[path.item]] != nil, let image = tile.picture.image else { return }
             let id = displayed[path.item]
             let preview = GalleryArtworkPreview(frame: host.bounds, image: image, anchor: tile.picture.convert(tile.picture.bounds, to: host))
             preview.onExpand = { [weak preview] in
@@ -352,36 +351,60 @@ final class GalleryController: UICollectionViewController, UICollectionViewDeleg
         let available = collectionView.bounds.width - insets.left - insets.right - 16
         let columns = max(1, floor((available + 8) / (minimumWidth + 8)))
         let width = max(1, floor((available + 8) / columns) - 8)
-        return CGSize(width: width, height: min(260, minimumWidth * 0.78) + 62)
+        let windowHeight = collectionView.bounds.height - insets.top - insets.bottom
+        return CGSize(width: width, height: min(windowHeight < 500 ? windowHeight * 0.32 : 280, minimumWidth * 0.78) + 62)
     }
-    override func collectionView(_ collectionView: UICollectionView, numberOfItemsInSection section: Int) -> Int { displayed.count }
+    override func collectionView(_ collectionView: UICollectionView, numberOfItemsInSection section: Int) -> Int {
+        displayed.count + (openStack == nil && !pickingExports ? 1 : 0)
+    }
     override func collectionView(_ collectionView: UICollectionView, cellForItemAt path: IndexPath) -> UICollectionViewCell {
+        guard displayed.indices.contains(path.item) else {
+            let cell = collectionView.dequeueReusableCell(withReuseIdentifier: "newDrawing", for: path) as! GalleryTile
+            cell.name.text = "New drawing"
+            cell.accessibilityLabel = "New drawing"
+            cell.picture.layer.borderWidth = 1
+            cell.picture.layer.borderColor = UIColor.systemGray.cgColor
+            cell.picture.contentMode = .center
+            cell.picture.tintColor = .white
+            cell.picture.image = UIImage(systemName: "plus", withConfiguration: UIImage.SymbolConfiguration(pointSize: 32, weight: .light))
+            cell.menuButton.isHidden = true
+            return cell
+        }
         let cell = collectionView.dequeueReusableCell(withReuseIdentifier: "drawing", for: path) as! GalleryTile
         let id = displayed[path.item]
         cell.accessibilityIdentifier = "gallery-\(id.uuidString)"
         let drawing = records[id], stack = layout.stacks[id]
         cell.name.text = drawing?.name ?? stack?.name
-        cell.details.text = drawing.map { "\($0.width) × \($0.height) · " + $0.modified.formatted(date: .numeric, time: .omitted) } ?? "\(stack?.members.count ?? 0) drawings"
+        cell.details.text = drawing.map { $0.modified.formatted(date: .numeric, time: .shortened) + "  •  \($0.width) × \($0.height)" } ?? "\(stack?.members.count ?? 0) drawings"
         cell.accessibilityLabel = cell.name.text
         cell.menuButton.isHidden = pickingExports
         cell.menuButton.menu = UIMenu(children: galleryActions(id))
-        cell.picture.image = stack == nil ? thumbnails.object(forKey: id as NSUUID) : UIImage(systemName: "square.stack.3d.up")
-        if stack == nil && cell.picture.image == nil {
+        cell.picture.image = nil
+        cell.showStack(stack != nil)
+        func load(_ member: UUID, into picture: UIImageView) {
+            picture.image = thumbnails.object(forKey: member as NSUUID)
+            guard picture.image == nil else { return }
             store.queue.async {
-                let image = try? self.store.thumbnail(id)
+                let image = try? self.store.thumbnail(member)
                 DispatchQueue.main.async {
                     guard let image else { return }
-                    self.thumbnails.setObject(image, forKey: id as NSUUID)
-                    if cell.accessibilityIdentifier == "gallery-\(id.uuidString)" { cell.picture.image = image }
+                    self.thumbnails.setObject(image, forKey: member as NSUUID)
+                    guard cell.accessibilityIdentifier == "gallery-\(id.uuidString)",
+                          self.layout.stacks[id]?.members == stack?.members else { return }
+                    picture.image = image
                 }
             }
         }
+        if let stack {
+            for (member, slot) in zip(stack.members, cell.stackPreviews) { load(member, into: slot) }
+        } else { load(id, into: cell.picture) }
         return cell
     }
     override func collectionView(_ collectionView: UICollectionView, didSelectItemAt indexPath: IndexPath) {
         if pickingExports { updateGalleryActions(); return }
         collectionView.deselectItem(at: indexPath, animated: true)
         guard !loading else { return }
+        guard displayed.indices.contains(indexPath.row) else { newDrawing(); return }
         let id = displayed[indexPath.row]
         if layout.stacks[id] != nil { openStack = id; saveLayout(); return }
         loading = true
@@ -438,13 +461,25 @@ final class GalleryController: UICollectionViewController, UICollectionViewDeleg
 
 final class GalleryTile: UICollectionViewCell {
     let picture = UIImageView(), name = UILabel(), details = UILabel(), menuButton = UIButton(type: .system)
+    let stackPreviews = (0..<4).map { _ in UIImageView() }
+    func showStack(_ visible: Bool) {
+        for preview in stackPreviews { preview.isHidden = !visible; preview.image = nil }
+    }
     override var isSelected: Bool { didSet { contentView.layer.borderWidth = isSelected ? 2 : 0 } }
     override init(frame: CGRect) {
         super.init(frame: frame)
         picture.contentMode = .scaleAspectFill
         picture.clipsToBounds = true
-        picture.layer.cornerRadius = 8
-        picture.backgroundColor = .secondarySystemBackground
+        picture.layer.cornerRadius = 12
+        picture.backgroundColor = UIColor(red: 0x29/255, green: 0x2b/255, blue: 0x30/255, alpha: 1)
+        for preview in stackPreviews {
+            preview.contentMode = .scaleAspectFill
+            preview.layer.cornerRadius = 7
+            preview.clipsToBounds = true
+            preview.backgroundColor = UIColor(white: 0.21, alpha: 1)
+            preview.isHidden = true
+            picture.addSubview(preview)
+        }
         name.font = .preferredFont(forTextStyle: .subheadline)
         details.font = .preferredFont(forTextStyle: .caption2)
         details.textColor = .secondaryLabel
@@ -460,7 +495,12 @@ final class GalleryTile: UICollectionViewCell {
         super.layoutSubviews()
         let width = contentView.bounds.width, height = max(0, contentView.bounds.height - 62)
         picture.frame = CGRect(x: 0, y: 0, width: width, height: height)
-        name.frame = CGRect(x: 2, y: height + 3, width: width - 44, height: 22)
+        let cellWidth = max(0, (width - 22) / 2), cellHeight = max(0, (height - 22) / 2)
+        for (i, preview) in stackPreviews.enumerated() {
+            preview.frame = CGRect(x: 8 + CGFloat(i / 2) * (cellWidth + 6), y: 8 + CGFloat(i % 2) * (cellHeight + 6),
+                                   width: cellWidth, height: cellHeight)
+        }
+        name.frame = CGRect(x: 2, y: height + 6, width: width - 44, height: 22)
         details.frame = CGRect(x: 2, y: height + 25, width: width - 44, height: 34)
         menuButton.frame = CGRect(x: width - 44, y: height, width: 44, height: 48)
     }

@@ -111,7 +111,7 @@ input and rendering are unchanged. Both platforms support up to 8192 px per side
 
 | Area | Android | iPhone and iPad |
 | --- | --- | --- |
-| Gallery layout | An adaptive grid fits more drawing thumbnails across a wide window. | An adaptive UIKit grid shows drawings and stacks at the selected preview size. |
+| Gallery layout | An adaptive grid fits more drawing thumbnails across a wide window. | An adaptive UIKit grid shows drawings, four-thumbnail stacks and a New drawing card at the selected preview size. |
 | Settings layout | Gallery Settings places gesture choices beside their bindings on wide screens. | Gallery Settings uses the same controls and two-column layout on wide windows. |
 | Fill animation | Settings includes a fill-duration control. | Settings offers the same 0.25–5 second duration range. The reveal respects Reduce Motion. |
 | Brush calibration | Tip Studio includes a live stylus hover tilt calibration pad. | Brush settings provide tilt parameters and stroke specimens. Live Pencil hover feedback is on the canvas. |
