@@ -1055,7 +1055,7 @@ fun CanvasScreen(
                 onBlendModeAdjustmentEnd = { surface?.finishBlendModeAdjustment() },
                 onOpacity = { surface?.apply { beginOpacityAdjustment(); setSelectedLayerOpacity(it) } },
                 onOpacityFinished = { surface?.finishOpacityAdjustment() },
-                onRename = { surface?.renameSelectedLayer(it) },
+                onRename = { id, name -> surface?.renameLayer(id, name) },
                 onImageScale = { surface?.setSelectedImageScale(it) },
                 onFitImage = { surface?.fitSelectedImage() },
                 onOriginalImageSize = { surface?.originalSizeSelectedImage() },

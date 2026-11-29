@@ -178,7 +178,7 @@ final class LayersController: UITableViewController, UITableViewDragDelegate, UI
     override func tableView(_ tableView: UITableView, didSelectRowAt path: IndexPath) {
         let offset = index(path)
         document.record.selectedLayer = document.record.layers[offset].id
-        expanded = nil
+        expanded = document.record.layers[offset].id
         document.chooseLayers([])
         changed()
     }

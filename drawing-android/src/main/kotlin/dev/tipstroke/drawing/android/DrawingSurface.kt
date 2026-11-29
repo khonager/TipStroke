@@ -1083,7 +1083,7 @@ class DrawingSurface @JvmOverloads constructor(context: Context, attrs: android.
     fun setSelectedLayerOpacity(value: Float) { layerStack.setOpacity(value); notifyLayers() }
     fun setCanvasBackgroundColor(color: Int) { layerStack.setBackground(color = color); notifyLayers() }
     fun setCanvasBackgroundOpacity(opacity: Float) { layerStack.setBackground(opacity = opacity); notifyLayers() }
-    fun renameSelectedLayer(name: String) { layerStack.renameSelected(name); notifyLayers() }
+    fun renameLayer(id: LayerId, name: String) { layerStack.renameSelected(name, id); notifyLayers() }
     fun toggleLayerVisibility(id: LayerId) { layerStack.toggleVisible(id); notifyLayers() }
     fun setPaletteColorCount(count: Int) {
         val safeCount = count.coerceIn(1, 8)

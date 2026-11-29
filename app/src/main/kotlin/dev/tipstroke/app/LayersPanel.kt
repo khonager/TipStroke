@@ -70,7 +70,7 @@ internal fun LayersPanel(
     onBlendModeAdjustmentEnd: () -> Unit = {},
     onOpacity: (Float) -> Unit,
     onOpacityFinished: () -> Unit,
-    onRename: (String) -> Unit,
+    onRename: (LayerId, String) -> Unit,
     onImageScale: (Float) -> Unit,
     onFitImage: () -> Unit,
     onOriginalImageSize: () -> Unit,
@@ -94,6 +94,7 @@ internal fun LayersPanel(
             latestOpacityFinished()
         }
     }
+    var tappedLayer by remember { mutableStateOf<LayerId?>(null) }
     var settingsLayerId by remember { mutableStateOf<LayerId?>(null) }
     var backgroundPickerOpen by remember { mutableStateOf(false) }
     var backgroundPickerMode by remember { mutableStateOf(ColorPickerMode.HSV_WHEEL) }
@@ -259,15 +260,16 @@ internal fun LayersPanel(
                             preview = previews[layer.id],
                             primary = layer.id == selectedId,
                             selected = layer.id in selectedIds,
-                            onSelect = { onOpacityFinished(); settingsLayerId = null; onSelect(layer.id) },
+                            onSelect = { onOpacityFinished(); settingsLayerId = null; tappedLayer = layer.id; onSelect(layer.id) },
+                            nameEnabled = layer.id == selectedId && layer.id == tappedLayer,
                             onToggleSelection = { onToggleSelection(layer.id) },
                             onVisibility = { onToggleVisibility(layer.id) },
-                            onRename = { name -> onSelect(layer.id); onRename(name) },
+                            onRename = { name -> onRename(layer.id, name) },
                             expanded = settingsLayerId == layer.id && selectedId == layer.id,
                             onSettings = {
                                 onOpacityFinished()
                                 if (settingsLayerId == layer.id) settingsLayerId = null
-                                else { onSelect(layer.id); settingsLayerId = layer.id }
+                                else { tappedLayer = layer.id; onSelect(layer.id); settingsLayerId = layer.id }
                             },
                             modifier = Modifier.graphicsLayer {
                                 alpha = if (draggedId == layer.id) .35f else 1f
@@ -470,6 +472,7 @@ private fun LayerRow(
     layer: LayerSummary,
     preview: Bitmap?,
     primary: Boolean,
+    nameEnabled: Boolean,
     selected: Boolean,
     onSelect: () -> Unit,
     onToggleSelection: () -> Unit,
@@ -523,7 +526,7 @@ private fun LayerRow(
                 if (trimmed.isNotEmpty() && trimmed != layer.name) onRename(trimmed)
                 else name = layer.name
             }
-            androidx.compose.foundation.text.BasicTextField(
+            if (nameEnabled) androidx.compose.foundation.text.BasicTextField(
                 value = name, onValueChange = { name = it.take(80) }, singleLine = true,
                 textStyle = androidx.compose.ui.text.TextStyle(color = Color(0xFFF1F1EF), fontSize = 13.sp, fontWeight = FontWeight.Medium),
                 cursorBrush = SolidColor(Color(0xFFED6A5A)),
@@ -535,7 +538,8 @@ private fun LayerRow(
                         if (editing && !state.isFocused) commitName()
                         editing = state.isFocused
                     },
-            )
+            ) else Text(layer.name, Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                color = Color(0xFFF1F1EF), fontSize = 13.sp, fontWeight = FontWeight.Medium)
             Text(
                 if (layer.clipSourceId != null) "Clipped layer" else if (layer.kind == LayerKind.IMAGE) "Image · original linked" else "Paint layer",
                 color = Color(0xFF9EA0A6), fontSize = 10.sp,

@@ -38,18 +38,19 @@ class LayerDragLifecycleTest {
 
     private fun showNativeLayers(count: Int = 5): List<LayerSummary> {
         val host = Robolectric.buildActivity(ComponentActivity::class.java).also { activity = it }.setup().get()
+        var selected by mutableStateOf<dev.tipstroke.core.model.LayerId?>(null)
         surface = dev.tipstroke.drawing.android.DrawingSurface(host).apply {
             configureBlank(32, 32)
-            layersListener = { layers, _, _, _, _, _ -> currentLayers = layers }
+            layersListener = { layers, id, _, _, _, _ -> currentLayers = layers; selected = id }
             repeat(count - 1) { addPaintLayer() }
             publishLayers()
         }
         host.setContent {
             MaterialTheme {
-                LayersPanel(currentLayers, emptyMap(), currentLayers.first().id, setOf(currentLayers.first().id),
+                LayersPanel(currentLayers, emptyMap(), selected!!, setOf(selected!!),
                     onBackgroundOpacityFinished = {}, imageTransforming = false,
                     onSelect = { surface.selectLayer(it) }, onToggleSelection = {}, onToggleVisibility = {}, onOpacity = {},
-                    onOpacityFinished = {}, onRename = { surface.renameSelectedLayer(it) }, onImageScale = {}, onFitImage = {},
+                    onOpacityFinished = {}, onRename = surface::renameLayer, onImageScale = {}, onFitImage = {},
                     onOriginalImageSize = {}, onImageTransforming = {}, onAddPaint = {}, onImportImage = {},
                     onDuplicate = {}, onDelete = {},
                     // Identical direction conversion to CanvasScreen, through the real native stack.
@@ -83,7 +84,9 @@ class LayerDragLifecycleTest {
     @Test fun collapsedLayerNameCommitsToTheCorrectLayerAndRejectsBlankNames() {
         val original = showNativeLayers(2)
         compose.onNodeWithContentDescription("Duplicate layer").assertDoesNotExist()
-        val name = compose.onAllNodesWithContentDescription("Rename layer")[1]
+        row(original[1]).performClick()
+        val name = compose.onNodeWithContentDescription("Rename layer")
+        name.assertIsNotFocused().performClick()
         name.performTextReplacement("Background sketch")
         name.performImeAction()
         compose.runOnIdle {
@@ -345,7 +348,7 @@ class LayerDragLifecycleTest {
                     backgroundColor = background, onBackgroundColor = { background = it },
                     onBackgroundOpacityFinished = {}, imageTransforming = false,
                     onSelect = {}, onToggleSelection = {}, onToggleVisibility = {}, onOpacity = {},
-                    onOpacityFinished = {}, onRename = {}, onImageScale = {}, onFitImage = {},
+                    onOpacityFinished = {}, onRename = { _, _ -> }, onImageScale = {}, onFitImage = {},
                     onOriginalImageSize = {}, onImageTransforming = {}, onAddPaint = {}, onImportImage = {},
                     onDuplicate = {}, onDelete = {})
             }

@@ -363,10 +363,11 @@ internal class LayerStack(
         invalidate()
     }
 
-    fun renameSelected(name: String) {
+    fun renameSelected(name: String, id: LayerId = selectedId) {
+        val layer = layers.firstOrNull { it.id == id } ?: return
         val cleaned = name.trim().take(80)
-        if (cleaned.isNotEmpty() && cleaned != selected().name) {
-            selected().name = cleaned
+        if (cleaned.isNotEmpty() && cleaned != layer.name) {
+            layer.name = cleaned
             invalidate()
         }
     }

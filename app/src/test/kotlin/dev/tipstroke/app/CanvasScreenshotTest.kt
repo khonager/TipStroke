@@ -181,7 +181,7 @@ class CanvasScreenshotTest {
                 selectedIds = setOf(imageId),
                 imageTransforming = true,
                 onSelect = {}, onToggleSelection = {}, onToggleVisibility = {}, onOpacity = {}, onOpacityFinished = {},
-                onBackgroundOpacityFinished = {}, onRename = {}, onImageScale = {},
+                onBackgroundOpacityFinished = {}, onRename = { _, _ -> }, onImageScale = {},
                 onFitImage = {}, onOriginalImageSize = {}, onImageTransforming = {},
                 onAddPaint = {}, onImportImage = {}, onDuplicate = {}, onDelete = {},
             )
