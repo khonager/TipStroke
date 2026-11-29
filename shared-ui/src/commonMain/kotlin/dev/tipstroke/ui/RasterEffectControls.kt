@@ -47,13 +47,11 @@ fun RasterEffectControls(
     var param by remember(settings.effect) { mutableStateOf("Radius") }
     val range = when (param) {
         "Radius" -> if (settings.effect == RasterEffect.MOTION) 1f..128f else 1f..32f
-        "Direction" -> -180f..180f
         "Intensity" -> 0f..3f
         else -> 0f..1f
     }
     val value = when (param) {
         "Radius" -> settings.radius.toFloat()
-        "Direction" -> settings.angle
         "Center X" -> settings.centerX
         "Center Y" -> settings.centerY
         "Threshold" -> settings.threshold
@@ -61,7 +59,6 @@ fun RasterEffectControls(
     }
     val readout = when (param) {
         "Radius" -> "${value.roundToInt()} px"
-        "Direction" -> "${value.roundToInt()}°"
         else -> "${(value * 100).roundToInt()}%"
     }
     Box(Modifier.fillMaxSize().safeDrawingPadding(), contentAlignment = Alignment.BottomCenter) {
@@ -94,7 +91,6 @@ fun RasterEffectControls(
                 Slider(value, { next ->
                     settings = when (param) {
                         "Radius" -> settings.copy(radius = next.roundToInt())
-                        "Direction" -> settings.copy(angle = next)
                         "Center X" -> settings.copy(centerX = next)
                         "Center Y" -> settings.copy(centerY = next)
                         "Threshold" -> settings.copy(threshold = next)
@@ -103,6 +99,13 @@ fun RasterEffectControls(
                 }, Modifier.fillMaxWidth().padding(horizontal = 10.dp), valueRange = range, enabled = !applying)
                 if (settings.effect == RasterEffect.MOTION) {
                     Row(Modifier.padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        val axisColor = MaterialTheme.colorScheme.primary
+                        androidx.compose.foundation.Canvas(Modifier.size(26.dp).padding(3.dp)) {
+                            val radians = settings.angle * kotlin.math.PI / 180
+                            val offset = androidx.compose.ui.geometry.Offset(kotlin.math.cos(radians).toFloat(),
+                                kotlin.math.sin(radians).toFloat()) * (size.minDimension / 2)
+                            drawLine(axisColor, center - offset, center + offset, strokeWidth = 2.dp.toPx())
+                        }
                         Text("Direction ${settings.angle.roundToInt()}°", style = MaterialTheme.typography.labelMedium)
                         Slider(settings.angle, { settings = settings.copy(angle = it) }, Modifier.weight(1f),
                             valueRange = 0f..180f, enabled = !applying)

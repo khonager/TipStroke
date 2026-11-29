@@ -174,6 +174,36 @@ final class CreativeToolsTests: XCTestCase {
         XCTAssertEqual(try rgba(doc, 261, 30), try TilePixels(tiles).rgba(261, 30))
         doc.undo(); XCTAssertEqual(try rgba(doc, 264, 30), before)
     }
+    func testImageMotionPreviewAndApplyKeepOriginalForUndo() throws {
+        let doc = RasterDocument(name: "Image blur", width: 96, height: 96)
+        let input = try RasterDocument.context(width: 96, height: 96)
+        input.setFillColor(UIColor.red.cgColor)
+        input.fill(CGRect(x: 40, y: 40, width: 10, height: 10))
+        try doc.importPhoto(PhotoSource(image: XCTUnwrap(input.makeImage())), name: "Photo")
+        let original = try XCTUnwrap(doc.record.layers.last)
+        let session = LiveEffectSession(doc, layer: original)
+        var settings = EffectSettings(); settings.kind = 1; settings.radius = 24
+        let key = TileKey(x: 0, y: 0)
+        func alpha(_ image: CGImage, _ x: Int, _ y: Int) throws -> UInt32 {
+            try TilePixels([key: image]).rgba(x, y) & 255
+        }
+        let horizontal = try session.preview(settings.shared)
+        XCTAssertGreaterThan(try alpha(horizontal, 57, 44), 0)
+        settings.angle = 90
+        let vertical = try session.preview(settings.shared)
+        XCTAssertEqual(try alpha(vertical, 57, 44), 0)
+        XCTAssertGreaterThan(try alpha(vertical, 44, 57), 0)
+        XCTAssertEqual(doc.activeLayer, original.id)
+        let tiles = try RasterDocument.effectTiles(session.snapshot, layer: original.id, selection: nil, settings: settings)
+        try doc.installFilteredImage(tiles, original: original)
+        XCTAssertFalse(try XCTUnwrap(doc.record.layers.first { $0.id == original.id }).visible)
+        XCTAssertGreaterThan(try rgba(doc, 44, 57) & 255, 0)
+        doc.undo()
+        XCTAssertEqual(doc.activeLayer, original.id)
+        XCTAssertTrue(try XCTUnwrap(doc.record.layers.first { $0.id == original.id }).visible)
+        XCTAssertNotNil(doc.activePhoto)
+    }
+
     func testColorizeHintsRecipeSaveReopenAndCompoundUndo() throws {
         let doc = RasterDocument(name: "Colorize", width: 64, height: 64)
         let source = doc.activeLayer

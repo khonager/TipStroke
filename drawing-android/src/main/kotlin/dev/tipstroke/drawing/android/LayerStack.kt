@@ -785,9 +785,7 @@ internal class OriginalImageSource(
             loading = true
             decodeExecutor.execute {
                 val decoded = runCatching {
-                    ImageDecoder.decodeBitmap(decoderSource(resolver, uri)) { decoder, _, _ ->
-                        decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
-                    }
+                    decodeBitmap()
                 }.getOrNull()
                 mainHandler.post {
                     if (closed) decoded?.recycle() else bitmap = decoded
@@ -834,7 +832,13 @@ internal class OriginalImageSource(
 
     fun cachedBitmapBytes(): Long = bitmap?.allocationByteCount?.toLong() ?: 0L
 
-    fun close() { closed = true; bitmap?.recycle(); bitmap = null }
+    // An effect worker may still hold the immutable decoded source after the layer closes.
+    fun close() { closed = true; bitmap = null }
+
+    fun readForEffect(): Bitmap = bitmap ?: decodeBitmap()
+    private fun decodeBitmap(): Bitmap = ImageDecoder.decodeBitmap(decoderSource(resolver, uri)) { decoder, _, _ ->
+        decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+    }
 
     companion object {
         private val decodeExecutor = Executors.newSingleThreadExecutor { task -> Thread(task, "TipStroke-image-decode").apply { isDaemon = true } }
@@ -853,8 +857,11 @@ internal class OriginalImageSource(
         }
 
         private fun decoderSource(resolver: ContentResolver, uri: Uri): ImageDecoder.Source =
-            if (uri.scheme == ContentResolver.SCHEME_FILE) ImageDecoder.createSource(File(requireNotNull(uri.path)))
-            else ImageDecoder.createSource(resolver, uri)
+            if (uri.scheme == ContentResolver.SCHEME_FILE) {
+                File(requireNotNull(uri.path)).inputStream().channel.use { channel ->
+                    ImageDecoder.createSource(channel.map(java.nio.channels.FileChannel.MapMode.READ_ONLY, 0, channel.size()))
+                }
+            } else ImageDecoder.createSource(resolver, uri)
     }
 }
 

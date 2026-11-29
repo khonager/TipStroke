@@ -2028,6 +2028,10 @@ class DrawingSurface @JvmOverloads constructor(context: Context, attrs: android.
     private var adjustmentJob: AdjustmentJob? = null
     private var effectSource: EffectSource? = null
     fun cancelRasterAdjustment() {
+        effectSource?.let { source ->
+            // Release the COW lease on its owner thread after any in-flight reader exits.
+            FillPreparation.executor.execute { gestureHandler.post { source.release() } }
+        }
         effectSource = null
         rasterView.effectPreview = null
         adjustmentJob?.cancelled=true; adjustmentJob=null
@@ -2038,6 +2042,10 @@ class DrawingSurface @JvmOverloads constructor(context: Context, attrs: android.
         cancelFill()
         val layer = layerStack.selected()
         val source = runCatching {
+            if (effectSource == null) {
+                stopAnimationPlayback()
+                check(activeDrawingPointerId == null && pendingAnimationFrame == null && mediaCelLoading == null) { "Finish the current edit first." }
+            }
             effectSource ?: EffectSource(layer, canvasWidthPx, canvasHeightPx, selectionRegion).also { effectSource = it }
         }.getOrElse { finished(it.message ?: "Could not read this layer."); return }
         val job = AdjustmentJob()
@@ -2046,11 +2054,11 @@ class DrawingSurface @JvmOverloads constructor(context: Context, attrs: android.
             var bitmap: android.graphics.Bitmap? = null
             var tiles: Pair<TileStore, Set<dev.tipstroke.core.geometry.TileCoordinate>>? = null
             val result = runCatching {
-                if (commit) tiles = source.render(settings, gestureHandler) { job.cancelled }
+                if (commit) tiles = source.render(settings) { job.cancelled }
                 else bitmap = source.preview(settings) { job.cancelled }
             }
             gestureHandler.post {
-                if (adjustmentJob !== job || job.cancelled || !source.valid(layerStack.selected())) {
+                if (adjustmentJob !== job || job.cancelled || !source.valid(layerStack.selected()) || source.width != canvasWidthPx || source.height != canvasHeightPx || source.selection !== selectionRegion) {
                     bitmap?.recycle(); tiles?.first?.discard()
                     if (adjustmentJob === job) adjustmentJob = null
                     finished("The drawing changed or the effect was closed.")
@@ -2144,7 +2152,7 @@ class DrawingSurface @JvmOverloads constructor(context: Context, attrs: android.
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
         if (event.actionMasked == MotionEvent.ACTION_DOWN) rasterView.stopFitting()
-        if (adjustmentJob != null || rasterView.adjustmentPreview != null) return true
+        if (effectSource != null || adjustmentJob != null || rasterView.adjustmentPreview != null) return true
         if (!isEnabled || importingClip || pendingAnimationFrame != null) return true
         if (event.actionMasked == MotionEvent.ACTION_DOWN && !mediaSeeking && mediaCelLoading == null &&
             !selectionMode && !selectionMoveMode && transformSelectionOriginal == null && !isTransformingImage() && !settings.erasing && !settings.smudging &&

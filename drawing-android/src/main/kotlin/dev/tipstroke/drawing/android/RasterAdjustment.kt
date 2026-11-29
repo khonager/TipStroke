@@ -19,10 +19,11 @@ internal object RasterAdjustment {
     fun render(source: TileStore, coordinates: Set<TileCoordinate>, settings: RasterEffectSettings,
         selection: SelectionRegion?, cancelled: () -> Boolean): Pair<TileStore,Set<TileCoordinate>> {
         val halo=settings.radius+2
+        val selectionTiles = selection?.let { TileGrid.intersecting(it.bounds, source.canvasWidth, source.canvasHeight) }
         val dirty=coordinates.flatMapTo(mutableSetOf()) { c ->
             TileGrid.intersecting(dev.tipstroke.core.geometry.Rect(c.x*256f,c.y*256f,(c.x+1)*256f,(c.y+1)*256f).expanded(halo.toFloat()),
                 source.canvasWidth,source.canvasHeight)
-        }.filterTo(mutableSetOf()) { c -> selection==null || c in TileGrid.intersecting(selection.bounds,source.canvasWidth,source.canvasHeight) }
+        }.filterTo(mutableSetOf()) { c -> selectionTiles == null || c in selectionTiles }
         val output=TileStore(source.canvasWidth,source.canvasHeight)
         try {
             dirty.forEach { c ->
@@ -54,22 +55,25 @@ internal class EffectSource(val layer: CanvasLayerRuntime, val width: Int, val h
     }
     private val revision = store.revision
     private val transform = (layer as? ImageLayerRuntime)?.transform
-    private val photo = (layer as? ImageLayerRuntime)?.let {
-        requireNotNull(it.source.bitmapOrRequest()) { "The image is still loading. Reopen Blur & bloom when it appears." }
+    init {
+        require(layer.visible && layer.activeAtFrame && store.isResident) { "Select a visible, loaded layer on this frame." }
     }
+    // Take tile ownership on the surface thread. Capture and filter the pixels on the worker.
+    private val frozen = store.duplicate()
+    private val photo by lazy { (layer as? ImageLayerRuntime)?.source?.readForEffect() }
     private val scale = minOf(1f, 448f / maxOf(width, height))
     private val w = kotlin.math.ceil(width * scale).toInt()
     private val h = kotlin.math.ceil(height * scale).toInt()
-    private val pixels = IntArray(w * h)
-    init {
-        require(layer.visible && layer.activeAtFrame) { "Select a visible layer on this frame." }
+    private val pixels by lazy {
         val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(bitmap)
-        canvas.scale(w.toFloat() / width, h.toFloat() / height)
-        drawSource(canvas)
-        bitmap.getPixels(pixels, 0, w, 0, 0, w, h)
-        bitmap.recycle()
+        try {
+            val canvas = Canvas(bitmap)
+            canvas.scale(w.toFloat() / width, h.toFloat() / height)
+            drawSource(canvas)
+            IntArray(w * h).also { bitmap.getPixels(it, 0, w, 0, 0, w, h) }
+        } finally { bitmap.recycle() }
     }
+    fun release() = frozen.discard()
     fun valid(current: CanvasLayerRuntime) = current === layer && store.revision == revision &&
         layer.visible && layer.activeAtFrame && when (layer) {
             is RasterLayerRuntime -> layer.tiles === store
@@ -78,9 +82,9 @@ internal class EffectSource(val layer: CanvasLayerRuntime, val width: Int, val h
     private fun drawSource(canvas: Canvas) {
         val paint = Paint(Paint.FILTER_BITMAP_FLAG)
         when (layer) {
-            is RasterLayerRuntime -> layer.tiles.draw(canvas, paint)
+            is RasterLayerRuntime -> frozen.draw(canvas, paint)
             is ImageLayerRuntime -> canvas.drawPhoto(requireNotNull(photo), layer.source.width, layer.source.height,
-                requireNotNull(transform), paint, layer.mask.photoMaskTiles())
+                requireNotNull(transform), paint, frozen.photoMaskTiles())
         }
     }
     fun preview(settings: RasterEffectSettings, cancelled: () -> Boolean): Bitmap {
@@ -91,13 +95,13 @@ internal class EffectSource(val layer: CanvasLayerRuntime, val width: Int, val h
         }
         return Bitmap.createBitmap(result, w, h, Bitmap.Config.ARGB_8888)
     }
-    fun render(settings: RasterEffectSettings, handler: android.os.Handler, cancelled: () -> Boolean): Pair<TileStore, Set<TileCoordinate>> {
+    fun render(settings: RasterEffectSettings, cancelled: () -> Boolean): Pair<TileStore, Set<TileCoordinate>> {
         val raster = layer as? RasterLayerRuntime
-        val input = raster?.tiles?.fillSnapshot(handler) ?: TileStore(width, height)
+        val input = if (raster != null) frozen else TileStore(width, height)
         try {
-            val coordinates = if (raster != null) raster.tiles.residentCoordinates() else {
+            val coordinates = if (raster != null) frozen.residentCoordinates() else {
                 val image = layer as ImageLayerRuntime
-                val bounds = image.transform.photoBounds(image.source.width, image.source.height)
+                val bounds = requireNotNull(transform).photoBounds(image.source.width, image.source.height)
                 val keys = TileGrid.intersecting(dev.tipstroke.core.geometry.Rect(bounds.left, bounds.top, bounds.right, bounds.bottom), width, height)
                 require(keys.size.toLong() * 256 * 256 * 8 <= TileStore.defaultHistoryBudget(width, height)) {
                     "The filtered image exceeds this device's editing memory budget."
@@ -115,6 +119,6 @@ internal class EffectSource(val layer: CanvasLayerRuntime, val width: Int, val h
                 if (key !in result.second) result.first.putPreparedTile(key, tile.copy(Bitmap.Config.ARGB_8888, true))
             }
             return result
-        } finally { input.discard() }
+        } finally { if (raster == null) input.discard() }
     }
 }
