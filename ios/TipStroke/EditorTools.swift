@@ -229,8 +229,11 @@ extension EditorController {
     func brushAids() {
         viewport.canvas.cancelStroke()
         let canvas = viewport.canvas
-        showShared(sharedControls.assistsController(inside: document.paintInside, elastic: canvas.elasticLine,
-            copies: Int32(document.mirrorCopies), perspective: Int32(canvas.perspectiveMode), callbacks: self), title: "Brush aids")
+        let controller = sharedControls.assistsController(inside: document.paintInside, elastic: canvas.elasticLine,
+            copies: Int32(document.mirrorCopies), perspective: Int32(canvas.perspectiveMode), callbacks: self)
+        controller.title = "Brush aids"
+        controller.navigationItem.rightBarButtonItem = controller.sheetDoneButton()
+        presentCanvasPanel(controller)
     }
 }
 
