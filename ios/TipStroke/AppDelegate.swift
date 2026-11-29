@@ -114,6 +114,7 @@ final class GalleryController: UICollectionViewController, UICollectionViewDeleg
         return openStack.flatMap { layout.stacks[$0]?.members } ?? layout.order
     }
     private var records: [UUID: DocumentRecord] = [:]
+    private var loadedGallery = false
     func saveLayout() {
         if let data = try? JSONEncoder().encode(layout) { UserDefaults.standard.set(data, forKey: "gallery.stacks") }
         if let openStack, layout.stacks[openStack] == nil { self.openStack = nil }
@@ -285,6 +286,7 @@ final class GalleryController: UICollectionViewController, UICollectionViewDeleg
                 switch result {
                 case .success(let drawings):
                     self.thumbnails.removeAllObjects()
+                    self.loadedGallery = true
                     self.records = Dictionary(uniqueKeysWithValues: drawings.map { ($0.id, $0) })
                     self.layout.reconcile(drawings.map(\.id)); self.saveLayout()
                 case .failure(let error): self.showError(error)
@@ -355,7 +357,7 @@ final class GalleryController: UICollectionViewController, UICollectionViewDeleg
         return CGSize(width: width, height: min(windowHeight < 500 ? windowHeight * 0.32 : 280, minimumWidth * 0.78) + 62)
     }
     override func collectionView(_ collectionView: UICollectionView, numberOfItemsInSection section: Int) -> Int {
-        displayed.count + (openStack == nil && !pickingExports ? 1 : 0)
+        loadedGallery ? displayed.count + (openStack == nil && !pickingExports ? 1 : 0) : 0
     }
     override func collectionView(_ collectionView: UICollectionView, cellForItemAt path: IndexPath) -> UICollectionViewCell {
         guard displayed.indices.contains(path.item) else {
