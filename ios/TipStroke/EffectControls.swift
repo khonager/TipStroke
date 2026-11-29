@@ -1,45 +1,67 @@
 import UIKit
 import TipStrokeShared
 
+final class LiveEffectSession {
+    let snapshot: DocumentSnapshot
+    let layer: UUID
+    let revision: UInt64
+    let selection: CanvasSelection?
+    var tiles: [TileKey: CGImage]?
+    init(_ document: RasterDocument) {
+        snapshot = document.snapshot(); layer = document.activeLayer
+        revision = document.revision; selection = document.selection
+    }
+}
+
 extension EditorController: AppleAdjustmentActions {
     func effectMenu() {
-        guard document.activePhoto == nil else { showError(DrawingError.message("Select a paint layer for Blur & bloom.")); return }
-        present(sharedControls.effectController(callbacks: self), animated: true)
+        finishCanvasInteraction()
+        guard document.activePhoto == nil,
+              let layer = document.record.layers.first(where: { $0.id == document.activeLayer }),
+              layer.visible, !layer.locked else { showError(DrawingError.message("Select a visible, unlocked paint layer.")); return }
+        (timelinePanel?.topViewController as? TimelineController)?.pausePlayback()
+        effectSession = LiveEffectSession(document)
+        let bar = sharedControls.effectController(callbacks: self)
+        bar.modalPresentationStyle = .overFullScreen
+        present(bar, animated: false)
     }
-    func cancelAdjustment() { dismiss(animated: true) }
-    func previewEffect(value: RasterEffectSettings) {
+    func cancelAdjustment() {
+        if effectSession != nil {
+            effectSession = nil
+            viewport.canvas.previewSnapshot = nil
+            viewport.canvas.refresh()
+        }
+        dismiss(animated: false)
+    }
+    func previewEffect(value: RasterEffectSettings, finished: @escaping (String?) -> Void) {
+        guard let session = effectSession else { finished("The effect was closed."); return }
         let settings = EffectSettings(kind: Int(value.effect.ordinal), radius: Int(value.radius), angle: value.angle,
                                       centerX: value.centerX, centerY: value.centerY, threshold: value.threshold, intensity: value.intensity)
-        dismiss(animated: true) { self.previewEffect(settings, title: "Blur & bloom") }
-    }
-    private func previewEffect(_ settings: EffectSettings, title: String) {
-        viewport.canvas.cancelStroke()
-        let revision = document.revision
-        let snapshot = document.snapshot(), layer = document.activeLayer, selection = document.selection
-        guard let target = snapshot.record.layers.first(where: { $0.id == layer }), target.visible, !target.locked else { showError(DrawingError.message("Select a visible, unlocked paint layer.")); return }
-        view.isUserInteractionEnabled = false
-        ProjectStore.shared.queue.async {
-            let result = Result { try RasterDocument.effectTiles(snapshot, layer: layer, selection: selection, settings: settings) }
+        DispatchQueue.global(qos: .userInitiated).async {
+            let result = Result { try RasterDocument.effectTiles(session.snapshot, layer: session.layer, selection: session.selection, settings: settings) }
             DispatchQueue.main.async {
-                self.view.isUserInteractionEnabled = true
+                guard self.effectSession === session, self.document.revision == session.revision, self.document.activeLayer == session.layer else {
+                    finished("The drawing changed. Reopen the effect."); return
+                }
                 do {
-                    guard self.document.revision == revision, self.document.activeLayer == layer else { throw DrawingError.message("The drawing changed. Preview the effect again.") }
                     let tiles = try result.get()
-                    var preview = snapshot
-                    for (key, image) in tiles { preview.pixels[layer, default: [:]][key] = image }
+                    var preview = session.snapshot
+                    for (key, image) in tiles { preview.pixels[session.layer, default: [:]][key] = image }
+                    session.tiles = tiles
                     self.viewport.canvas.previewSnapshot = preview; self.viewport.canvas.refresh()
-                    let alert = UIAlertController(title: title, message: "Apply this preview to the active layer?", preferredStyle: .alert)
-                    alert.addAction(UIAlertAction(title: "Cancel", style: .cancel) { _ in self.viewport.canvas.previewSnapshot = nil; self.viewport.canvas.refresh() })
-                    alert.addAction(UIAlertAction(title: "Apply", style: .default) { _ in
-                        self.viewport.canvas.previewSnapshot = nil
-                        do {
-                            guard self.document.revision == revision, self.document.activeLayer == layer else { throw DrawingError.message("The drawing changed. Preview the effect again.") }
-                            try self.document.replacePreparedTiles(tiles); self.changed()
-                        } catch { self.viewport.canvas.refresh(); self.showError(error) }
-                    })
-                    self.present(alert, animated: true)
-                } catch { self.showError(error) }
+                    finished(nil)
+                } catch { session.tiles = nil; finished(error.localizedDescription) }
             }
+        }
+    }
+    func applyEffect() {
+        guard let session = effectSession, let tiles = session.tiles,
+              document.revision == session.revision, document.activeLayer == session.layer else { cancelAdjustment(); return }
+        effectSession = nil
+        viewport.canvas.previewSnapshot = nil
+        dismiss(animated: false) {
+            do { try self.document.replacePreparedTiles(tiles); self.changed() }
+            catch { self.viewport.canvas.refresh(); self.showError(error) }
         }
     }
 }

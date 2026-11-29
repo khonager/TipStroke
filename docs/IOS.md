@@ -269,8 +269,7 @@ The editor shows tool and control names on pointer dwell.
   be cancelled; opaque paint on that layer naturally hides the shadow.
 - **Drawing tools → Blur & bloom**: Gaussian, Motion, Perspective and Bloom with relevant
   radius/angle/center/threshold/intensity controls. Worker-owned tile halos reuse
-  core filter math. Preview does not mutate the source; Apply commits exactly
-  that preview as one undo transaction.
+  core filter math. The bottom slider updates the canvas live. The checkmark commits one undoable edit and the X discards the preview.
 - **Drawing tools → Colorize mask**: creates saved editable hints above line art and
   generated output beneath it. Reopen hints, use magenta for transparent regions,
   tune gap/threshold, Preview, then Apply. Shared codec/solver, still drawings,

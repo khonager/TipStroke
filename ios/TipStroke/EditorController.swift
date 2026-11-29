@@ -58,6 +58,7 @@ final class EditorController: UIViewController, UIPencilInteractionDelegate, UID
     private var inlineShelfLayout: [NSLayoutConstraint] = []
     private var popupShelfLayout: [NSLayoutConstraint] = []
     private var wideActions: [UIButton] = []
+    var effectSession: LiveEffectSession?
     var timelinePanel: UINavigationController?
     private var navigator: CanvasNavigator?
     private var panels: [UIVisualEffectView] = []

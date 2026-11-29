@@ -82,7 +82,8 @@ interface AppleAssistActions {
 
 interface AppleAdjustmentActions {
     fun cancelAdjustment()
-    fun previewEffect(value: dev.tipstroke.core.effects.RasterEffectSettings)
+    fun previewEffect(value: dev.tipstroke.core.effects.RasterEffectSettings, finished: (String?) -> Unit)
+    fun applyEffect()
     fun previewMask(output: String, recipe: dev.tipstroke.core.editor.NativeColorizeRecipe)
 }
 
@@ -308,11 +309,9 @@ class AppleEditorBridge(private val actions: AppleEditorActions) {
         }
     }
 
-    fun effectController(callbacks: AppleAdjustmentActions): UIViewController = ComposeUIViewController {
-        var value by remember { mutableStateOf(dev.tipstroke.core.effects.RasterEffectSettings()) }
-        AdjustmentSheet("Blur & bloom", callbacks::cancelAdjustment, { callbacks.previewEffect(value) }) {
-            RasterEffectControls(value, true) { value = it }
-        }
+    @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+    fun effectController(callbacks: AppleAdjustmentActions): UIViewController = ComposeUIViewController(configure = { opaque = false }) {
+        TipStrokeTheme { RasterEffectControls(callbacks::previewEffect, callbacks::applyEffect, callbacks::cancelAdjustment) }
     }
 
     fun maskController(output: String, recipe: dev.tipstroke.core.editor.NativeColorizeRecipe, callbacks: AppleAdjustmentActions): UIViewController = ComposeUIViewController {

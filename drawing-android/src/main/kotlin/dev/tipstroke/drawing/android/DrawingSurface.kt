@@ -2031,7 +2031,8 @@ class DrawingSurface @JvmOverloads constructor(context: Context, attrs: android.
         rasterView.adjustmentPreview?.discard(); rasterView.adjustmentPreview=null; rasterView.invalidate()
     }
     fun previewRasterAdjustment(settings: dev.tipstroke.core.effects.RasterEffectSettings, onComplete: (Result<Unit>) -> Unit) {
-        cancelRasterAdjustment(); cancelFill()
+        adjustmentJob?.cancelled = true
+        cancelFill()
         val target=layerStack.selectedRaster()
         if(target==null || activeDrawingPointerId!=null) { onComplete(Result.failure(IllegalStateException("Select an idle paint layer first."))); return }
         val store=target.tiles; val revision=store.revision; val coordinates=store.residentCoordinates()
@@ -2047,7 +2048,11 @@ class DrawingSurface @JvmOverloads constructor(context: Context, attrs: android.
                     onComplete(Result.failure(IllegalStateException("Layer changed; preview again.")))
                 } else {
                     adjustmentJob=null
-                    result.onSuccess { (output,dirty) -> rasterView.adjustmentPreview=RasterAdjustmentPreview(target,revision,output,dirty); rasterView.invalidate() }
+                    result.onSuccess { (output, dirty) ->
+                        rasterView.adjustmentPreview?.discard()
+                        rasterView.adjustmentPreview = RasterAdjustmentPreview(target, revision, output, dirty)
+                        rasterView.invalidate()
+                    }
                     onComplete(result.map { Unit })
                 }
             }
