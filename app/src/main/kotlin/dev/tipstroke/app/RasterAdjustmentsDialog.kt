@@ -11,6 +11,8 @@ internal fun RasterAdjustmentsDialog(surface: DrawingSurface?, onDismiss: () -> 
     DisposableEffect(surface) { onDispose { surface?.cancelRasterAdjustment() } }
     RasterEffectControls(render = { settings, finished ->
         if (surface == null) finished("Open a drawing first.")
-        else surface.previewRasterAdjustment(settings) { finished(it.exceptionOrNull()?.message) }
-    }, apply = { surface?.applyRasterAdjustment(); onDismiss() }, cancel = onDismiss)
+        else surface.renderEffect(settings, commit = false, finished)
+    }, apply = { settings, finished ->
+        surface?.renderEffect(settings, commit = true) { error -> finished(error); if (error == null) onDismiss() }
+    }, cancel = onDismiss)
 }

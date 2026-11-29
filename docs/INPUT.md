@@ -174,7 +174,7 @@ shows an explanation instead of filling outside the reference. Feathering and se
 
 ### Select tool controls and layer clipping
 
-Select lives under **Moving tools** in the canvas dock. Selecting it
+Select is a dedicated button in the canvas dock. Selecting it
 replaces size/opacity controls with an icon palette in the same area. Lasso,
 rectangle and ellipse sit above New/Add/Subtract/Intersect; active choices are
 highlighted. Each icon has an accessibility label and a hover/hold explanation. Choosing a drawing tool restores tip controls without
@@ -292,7 +292,7 @@ Tap a swatch to equip it. Tap the active swatch or hold any swatch to open the t
 picker for its slot. A selection updates the preview in place. The dock shows as
 many slots as fit along its measured axis and remembers hidden slots across layout
 changes. The picker opens the full library for creation, import and editing.
-Tap Moving tools for Select or Fit canvas. Inside Select, Move selected pixels opens the transform controls for a paint selection. An image layer offers Transform image. Drawing tools contains erasing,
+Tap Select to start a selection. Inside Select, Move selected pixels opens the transform controls for a paint selection. An image layer offers Transform image. Drawing tools contains erasing,
 smudging, eligible pixel tools, and Tip Studio. Adjust retains the compact phone's
 size/opacity toggle; custom-tip studio adjustment opens its saved definition.
 
@@ -540,15 +540,18 @@ Elastic line and do not constrain lasso fill, Color push, or Smudge.
 
 ### Blur and bloom
 
-Drawing tools → Blur & bloom adjusts the active paint layer, clipped to the active selection.
-Gaussian uses a normalized separable kernel; Motion uses a directional kernel;
-Perspective spreads along rays from the chosen normalized center; Bloom extracts
-highlights, blurs them, and adds their light. All math is premultiplied-alpha in core.
-Radius is bounded to 32 document pixels. Preview runs on a worker using sparse tiles
-with halos; it does not modify the layer. Apply is one undoable replacement and exact
-recording patch; Cancel releases the preview. Editing is blocked during the modal
-preview, and revision checks reject a result if its source changed. No permanent
-filter layer or document-schema change is introduced.
+Drawing tools → Blur & bloom adjusts a visible paint or imported image layer. Drag the
+bottom slider to see the effect on the canvas. Motion has a separate orientation
+slider and a reach of up to 128 document pixels. Gaussian, Perspective and Bloom
+reach up to 32 pixels. Slider feedback uses a bounded copy of the original layer.
+Apply processes full-resolution tiles with neighboring pixels at their edges.
+The current selection limits which pixels change. On images, Apply creates a paint
+layer above the original and hides the original image or its current cel.
+Cancel discards the preview. Both platforms keep the edit undoable.
+
+Tap a quick color to select it. Swipe across the quick colors to scroll, or drag
+the current brush-color button onto a region to fill it. In Layers, tap a name
+once to select the layer and again to rename it.
 
 ### Colorize mask
 

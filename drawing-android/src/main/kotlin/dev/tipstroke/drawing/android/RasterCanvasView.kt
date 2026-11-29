@@ -62,6 +62,7 @@ internal class RasterCanvasView(context: Context, var layerStack: LayerStack) : 
     var showImageTransformBounds = false
         set(value) { field = value; invalidate() }
     private val airbrushPreview = AirbrushPreview()
+    internal var effectPreview: Pair<CanvasLayerRuntime, Bitmap>? = null
     internal var adjustmentPreview: RasterAdjustmentPreview? = null
     internal var shadowPreview: ShadowPullPreview? = null
     var perspective: dev.tipstroke.core.geometry.PerspectiveRuler? = null
@@ -275,6 +276,12 @@ internal class RasterCanvasView(context: Context, var layerStack: LayerStack) : 
             if (layer.id in adjustmentPreview?.hiddenLayers.orEmpty()) return@forEach
             if ((!layer.visible && adjustmentPreview?.layer?.id != layer.id) || !layer.activeAtFrame || layer.opacity <= 0f) return@forEach
             layerStack.withClip(canvas, layer, blend = true) {
+                val proxy = effectPreview
+                if (proxy?.first === layer && proxy != null) {
+                    bitmapPaint.alpha = (layer.opacity * 255).toInt()
+                    canvas.drawBitmap(proxy.second, null, RectF(0f, 0f, layerStack.canvasWidth.toFloat(), layerStack.canvasHeight.toFloat()), bitmapPaint)
+                    return@withClip
+                }
                 when (layer) {
                     is RasterLayerRuntime -> {
                         val preview = pencilPreviewStore?.takeIf { layer.id == pencilPreviewLayerId }

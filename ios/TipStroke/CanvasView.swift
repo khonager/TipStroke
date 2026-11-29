@@ -178,6 +178,17 @@ final class CanvasView: UIView, UIGestureRecognizerDelegate {
     var onError: ((Error) -> Void)?
     var isDrawing: Bool { pointer != nil }
     private var displayError: String?
+    private let effectImage = CALayer()
+    func setEffectImage(_ image: CGImage?, opacity: Float = 1) {
+        CATransaction.begin(); CATransaction.setDisableActions(true)
+        defer { CATransaction.commit() }
+        for tile in displayTiles.values { tile.isHidden = image != nil }
+        effectImage.contents = image
+        if image != nil {
+            effectImage.frame = bounds; effectImage.opacity = opacity
+            if effectImage.superlayer == nil { layer.addSublayer(effectImage) }
+        } else { effectImage.removeFromSuperlayer() }
+    }
     private var displayTiles: [TileKey: CALayer] = [:]
     private var pointer: UITouch?
     private var previous: CGPoint?
@@ -255,6 +266,7 @@ final class CanvasView: UIView, UIGestureRecognizerDelegate {
     }
     // One native layer per visible tile; never allocate a document-sized UIView backing bitmap.
     func refresh(_ dirty: CGRect? = nil) {
+        if effectImage.contents != nil { return }
         mediaBackdrop.update(document.record.media, bounds: bounds)
         if dirty?.isNull != true { finishFillReveal() }
         let snapshot = previewSnapshot ?? DocumentSnapshot(record: document.record, pixels: document.pixels)

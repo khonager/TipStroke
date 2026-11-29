@@ -12,6 +12,11 @@ final class PhotoSource {
     let image: CGImage
     let encoded: Data
 
+    /// An ephemeral canvas preview never enters the project or undo history.
+    init(preview: CGImage) {
+        image = preview; width = preview.width; height = preview.height; encoded = Data()
+    }
+
     init(image: CGImage) throws {
         let buffer = NSMutableData()
         guard let writer = CGImageDestinationCreateWithData(buffer as CFMutableData, UTType.png.identifier as CFString, 1, nil) else {

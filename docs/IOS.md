@@ -55,7 +55,7 @@ and the editor saves the current drawing when that scene deactivates.
 - Eyedropper, shared saved palettes, persistent recent colors and a quick-color row.
   Drawing colors are sampled from a bounded thumbnail after saves and on opening
   the color picker. **Layers → Import image** places the full source-backed layer directly on the canvas.
-  Moving tools → Crop image trims the selected photo to a rectangle. In the gallery, **Settings → Image import picker**
+  Select → Crop image trims the selected photo to a rectangle. In the gallery, **Settings → Image import picker**
   selects Photos (default) or Files for layer images and brush shape/grain imports. Project packages,
   brush packages and timeline media clips use Files.
 - Animation supports per-frame holds, loop/ping-pong/once playback, onion skins,
@@ -76,7 +76,7 @@ into permanent tiles. On supported iPads, Pencil hover outlines the brush footpr
 roll rotates the stamp tip. Squeeze can open drawing tools, show colors or toggle
 the eraser according to the system Pencil preference.
 
-The editor shares the Android color theme for brush, palette and blend panels. Phone command and tip rails follow the same physical short edges in both landscape orientations. Wide windows show export, resize and animation shortcuts. Fit uses the same canvas margins as Android. The bottom dock holds tip previews, drawing tools, moving tools and the size/opacity toggle. On compact windows the sliders start closed. Moving tools includes Fit canvas. Drawing tools includes Adjust tip. Drag either
+The editor shares the Android color theme for brush, palette and blend panels. Phone command and tip rails follow the same physical short edges in both landscape orientations. Wide windows show export, resize and animation shortcuts. Fit uses the same canvas margins as Android. The bottom dock holds tip previews, drawing tools, Select and the size/opacity toggle. On compact windows the sliders start closed. Drawing tools includes Adjust tip. Drag either
 track to preview the colored footprint at the current zoom. Use the visible minus and plus buttons for single-unit adjustments. Each readout sits above a full-width horizontal track, with the step buttons underneath. On phones the panel opens above the bottom dock or beside the landscape dock. Tablet windows show the adjustments by default. In portrait they sit to the right of the bottom tip dock. In landscape the tips sit on the left and 205-point vertical tracks sit on the right. The tip strip has a transparent host so the dock surface shows between swatches. The default editor uses dark solid panels and a coral accent. Size can use document pixels or screen
 points for regular brushes and erasers. The eraser keeps its own tuning. Hold a swatch to open its tip picker. The picker, library, dock and brush settings show
 pressure-sweep samples rendered into small, isolated native raster documents.
@@ -99,13 +99,13 @@ input and rendering are unchanged. Both platforms support up to 8192 px per side
 
 | Workflow | iOS behavior |
 | --- | --- |
-| Floating canvas preview | Moving tools → Canvas preview opens an overview of the whole drawing. Drag to reposition, pinch to resize, drag to either edge to tuck, and tap to expand. Hide it from Moving tools. |
+| Floating canvas preview | Canvas actions → Canvas preview opens an overview of the whole drawing. Drag to reposition, pinch to resize, drag to either edge to tuck, and tap to expand. Hide it from Canvas actions. |
 | Brush input | Core Graphics uses shared contact, grain and stamp rules for graphite, airbrush and imported tips. Jetpack Ink brushes use native approximations. Wet-stroke appearance, latency and Pencil sensor behavior need physical-device comparison. |
 | Selection and images | Preview and apply or cancel transforms, edit source-backed photos and masks, and use freeform, perspective, mesh and local deformation. PNG export samples the original within a bounded decode budget. |
 | Animation and video | Work with disk-backed cels, change resolution, record motion, scrub GIF and video sources, edit clips and crossfades, and navigate drawing coverage. Photo motion uses keyframes. |
 | Process recording | Preview, scrub and export saved replay. Older v1 Android brush commands are decoded into local replay tiles, including selection, erasing and pixel tools. Jetpack Ink inputs use the native Apple brush approximation. Portable raster companions retain Android-rendered pixels and take precedence when present. |
 | Project exchange | Import and export Android project archives. Native metadata preserves iOS-specific locks and frame masks through an Android save. The local gallery also keeps its versioned native format. |
-| Gallery and editor | Named stacks, batch sharing, adaptive controls and quick-color drag-to-fill. Both platforms separate Drawing tools from Moving tools and support holding and sliding to select a tool. Both hosts use the shared visual tip picker, independent favorites, and ordered dock swatches that open their own picker on hold or a second tap. Slots remember previous tips across window sizes. The picker supports searchable groups and an independent eraser tip. Both editors offer a canvas Deselect shortcut while a selection exists. The image and animation export forms, brush aids, raster effect controls and colorize parameter sliders are shared. |
+| Gallery and editor | Named stacks, batch sharing, adaptive controls and current-color drag-to-fill. Both platforms provide a direct Select button and support holding and sliding to select a tool. Both hosts use the shared visual tip picker, independent favorites, and ordered dock swatches that open their own picker on hold or a second tap. Slots remember previous tips across window sizes. The picker supports searchable groups and an independent eraser tip. Both editors offer a canvas Deselect shortcut while a selection exists. The image and animation export forms, brush aids, raster effect controls and colorize parameter sliders are shared. |
 
 ### Android features and design differences
 
@@ -266,7 +266,7 @@ The editor shows tool and control names on pointer dwell.
   Paint inside preserves existing soft alpha and overrides reference constraints.
   Rulers take priority over Elastic line. Numeric vanishing-point entry supports
   off-canvas points. Placement prompts offer a visible Cancel button.
-- **Moving tools → Selection actions → Shadow pull**: select, arm, drag, release. A
+- **Select → Selection actions → Shadow pull**: select, arm, drag, release. A
   current-color shadow is composited behind paint on the same layer. Preview can
   be cancelled; opaque paint on that layer naturally hides the shadow.
 - **Drawing tools → Blur & bloom**: Gaussian, Motion, Perspective and Bloom with relevant
@@ -291,8 +291,7 @@ parsing only, not UIKit type checking or simulator/device behavior.
 Tap **Drawing tools** to toggle the eraser. Hold the icon, slide to a tool, and
 release to select it. Pausing over an icon shows its name. Release outside the grid
 to cancel. Shapes, brush sources and tip libraries have individual icons in the drawing palette. Canvas actions groups media, gestures, replay and paper controls. Turn off **Hold for drawing tools**
-in Brush settings to open the drawing palette with a tap. Tap or hold **Moving
-tools** for selection, selection recall, transform, selection actions, and Fit canvas.
+in Brush settings to open the drawing palette with a tap. Tap **Select** for a freehand selection. Tap it again or hold it for selection options. Brush aids opens in a compact canvas panel.
 
 Drag the iOS brush-color button onto a canvas region to fill it. The worker keeps
 the editor responsive and discards a stale result if the destination has changed.

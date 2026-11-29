@@ -20,10 +20,11 @@ import kotlin.math.roundToInt
 @Composable
 fun RasterEffectControls(
     render: (RasterEffectSettings, (String?) -> Unit) -> Unit,
-    apply: () -> Unit, cancel: () -> Unit,
+    apply: (RasterEffectSettings, (String?) -> Unit) -> Unit, cancel: () -> Unit,
 ) {
     var settings by remember { mutableStateOf(RasterEffectSettings()) }
     var ready by remember { mutableStateOf<RasterEffectSettings?>(null) }
+    var applying by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val request by rememberUpdatedState(render)
     LaunchedEffect(Unit) {
@@ -39,13 +40,13 @@ fun RasterEffectControls(
     var paramsOpen by remember { mutableStateOf(false) }
     val params = when (settings.effect) {
         RasterEffect.GAUSSIAN -> listOf("Radius")
-        RasterEffect.MOTION -> listOf("Radius", "Direction")
+        RasterEffect.MOTION -> listOf("Radius")
         RasterEffect.PERSPECTIVE -> listOf("Radius", "Center X", "Center Y")
         RasterEffect.BLOOM -> listOf("Radius", "Threshold", "Intensity")
     }
     var param by remember(settings.effect) { mutableStateOf("Radius") }
     val range = when (param) {
-        "Radius" -> 1f..32f
+        "Radius" -> if (settings.effect == RasterEffect.MOTION) 1f..128f else 1f..32f
         "Direction" -> -180f..180f
         "Intensity" -> 0f..3f
         else -> 0f..1f
@@ -71,11 +72,11 @@ fun RasterEffectControls(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     IconButton(cancel) { Icon(Icons.Outlined.Close, "Cancel effect") }
                     Box {
-                        TextButton({ typesOpen = true }) { Text(settings.effect.name.lowercase().replaceFirstChar { it.uppercase() } + " ▾") }
+                        TextButton({ typesOpen = true }, enabled = !applying) { Text(settings.effect.name.lowercase().replaceFirstChar { it.uppercase() } + " ▾") }
                         DropdownMenu(typesOpen, { typesOpen = false }) {
                             RasterEffect.entries.forEach { type -> DropdownMenuItem(
                                 text = { Text(type.name.lowercase().replaceFirstChar { it.uppercase() }) },
-                                onClick = { typesOpen = false; settings = settings.copy(effect = type) }) }
+                                onClick = { typesOpen = false; settings = settings.copy(effect = type, radius = if (type == RasterEffect.MOTION) maxOf(32, settings.radius) else settings.radius.coerceAtMost(32)) }) }
                         }
                     }
                     Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
@@ -85,7 +86,10 @@ fun RasterEffectControls(
                             params.forEach { p -> DropdownMenuItem(text = { Text(p) }, onClick = { param = p; paramsOpen = false }) }
                         }
                     }
-                    IconButton(apply, enabled = ready == settings) { Icon(Icons.Outlined.Check, "Apply effect") }
+                    IconButton({
+                        applying = true
+                        apply(settings) { message -> applying = false; error = message }
+                    }, enabled = !applying && ready == settings) { Icon(Icons.Outlined.Check, "Apply effect") }
                 }
                 Slider(value, { next ->
                     settings = when (param) {
@@ -96,7 +100,15 @@ fun RasterEffectControls(
                         "Threshold" -> settings.copy(threshold = next)
                         else -> settings.copy(intensity = next)
                     }
-                }, Modifier.fillMaxWidth().padding(horizontal = 10.dp), valueRange = range)
+                }, Modifier.fillMaxWidth().padding(horizontal = 10.dp), valueRange = range, enabled = !applying)
+                if (settings.effect == RasterEffect.MOTION) {
+                    Row(Modifier.padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("Direction ${settings.angle.roundToInt()}°", style = MaterialTheme.typography.labelMedium)
+                        Slider(settings.angle, { settings = settings.copy(angle = it) }, Modifier.weight(1f),
+                            valueRange = 0f..180f, enabled = !applying)
+                    }
+                }
+                if (applying) LinearProgressIndicator(Modifier.fillMaxWidth())
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             }
         }

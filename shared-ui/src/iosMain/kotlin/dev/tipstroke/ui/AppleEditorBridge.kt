@@ -78,7 +78,7 @@ interface AppleAssistActions {
 interface AppleAdjustmentActions {
     fun cancelAdjustment()
     fun previewEffect(value: dev.tipstroke.core.effects.RasterEffectSettings, finished: (String?) -> Unit)
-    fun applyEffect()
+    fun applyEffect(value: dev.tipstroke.core.effects.RasterEffectSettings, finished: (String?) -> Unit)
     fun previewMask(output: String, recipe: dev.tipstroke.core.editor.NativeColorizeRecipe)
 }
 

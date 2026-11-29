@@ -2026,38 +2026,90 @@ class DrawingSurface @JvmOverloads constructor(context: Context, attrs: android.
 
     private class AdjustmentJob { @Volatile var cancelled=false }
     private var adjustmentJob: AdjustmentJob? = null
+    private var effectSource: EffectSource? = null
     fun cancelRasterAdjustment() {
+        effectSource = null
+        rasterView.effectPreview = null
         adjustmentJob?.cancelled=true; adjustmentJob=null
         rasterView.adjustmentPreview?.discard(); rasterView.adjustmentPreview=null; rasterView.invalidate()
     }
-    fun previewRasterAdjustment(settings: dev.tipstroke.core.effects.RasterEffectSettings, onComplete: (Result<Unit>) -> Unit) {
+    fun renderEffect(settings: dev.tipstroke.core.effects.RasterEffectSettings, commit: Boolean, finished: (String?) -> Unit) {
         adjustmentJob?.cancelled = true
         cancelFill()
-        val target=layerStack.selectedRaster()
-        if(target==null || activeDrawingPointerId!=null) { onComplete(Result.failure(IllegalStateException("Select an idle paint layer first."))); return }
-        val store=target.tiles; val revision=store.revision; val coordinates=store.residentCoordinates()
-        val source=store.fillSnapshot(gestureHandler); val selection=selectionRegion
-        val job=AdjustmentJob(); adjustmentJob=job
+        val layer = layerStack.selected()
+        val source = runCatching {
+            effectSource ?: EffectSource(layer, canvasWidthPx, canvasHeightPx, selectionRegion).also { effectSource = it }
+        }.getOrElse { finished(it.message ?: "Could not read this layer."); return }
+        val job = AdjustmentJob()
+        adjustmentJob = job
         FillPreparation.executor.execute {
-            val result=runCatching { RasterAdjustment.render(source,coordinates,settings,selection) { job.cancelled } }
-            source.discard()
+            var bitmap: android.graphics.Bitmap? = null
+            var tiles: Pair<TileStore, Set<dev.tipstroke.core.geometry.TileCoordinate>>? = null
+            val result = runCatching {
+                if (commit) tiles = source.render(settings, gestureHandler) { job.cancelled }
+                else bitmap = source.preview(settings) { job.cancelled }
+            }
             gestureHandler.post {
-                if(job.cancelled || adjustmentJob!==job) { result.getOrNull()?.first?.discard() }
-                else if(store.revision!=revision || target !in layerStack.layers) {
-                    result.getOrNull()?.first?.discard(); adjustmentJob=null
-                    onComplete(Result.failure(IllegalStateException("Layer changed; preview again.")))
-                } else {
-                    adjustmentJob=null
-                    result.onSuccess { (output, dirty) ->
-                        rasterView.adjustmentPreview?.discard()
-                        rasterView.adjustmentPreview = RasterAdjustmentPreview(target, revision, output, dirty)
-                        rasterView.invalidate()
-                    }
-                    onComplete(result.map { Unit })
+                if (adjustmentJob !== job || job.cancelled || !source.valid(layerStack.selected())) {
+                    bitmap?.recycle(); tiles?.first?.discard()
+                    if (adjustmentJob === job) adjustmentJob = null
+                    finished("The drawing changed or the effect was closed.")
+                    return@post
                 }
+                adjustmentJob = null
+                val published = result.mapCatching {
+                    if (commit) {
+                        val (output, dirty) = requireNotNull(tiles)
+                        if (layer is ImageLayerRuntime) installFilteredImage(layer, output)
+                        else try { (layer as RasterLayerRuntime).tiles.commitReplacement(output, dirty) }
+                             finally { output.discard() }
+                        cancelRasterAdjustment()
+                        notifyLayers(); notifyHistory(); notifyVisiblePalette(); publishAnimation()
+                    } else rasterView.effectPreview = layer to requireNotNull(bitmap)
+                    rasterView.invalidate()
+                }
+                finished(published.exceptionOrNull()?.let { it.message ?: "Could not apply the effect." })
             }
         }
     }
+
+    private fun installFilteredImage(image: ImageLayerRuntime, output: TileStore) {
+        if (layerStack.layers.size >= maximumLayers) {
+            output.discard()
+            error("A free layer is needed to keep the original image.")
+        }
+        val copy = RasterLayerRuntime(LayerId(java.util.UUID.randomUUID().toString()), "${image.name} · filtered",
+            opacity = image.opacity, tiles = output)
+        copy.groupId = image.groupId
+        copy.clipSourceId = image.clipSourceId
+        copy.blendMode = image.blendMode
+        layerStack.layers.add(layerStack.layers.indexOf(image) + 1, copy)
+        layerStack.select(copy.id)
+        val timeline = animation
+        val perFrame = timeline != null && !timeline.isBackground(image.id)
+        val frame = timeline?.currentFrame?.id
+        if (timeline != null) {
+            timeline.register(copy)
+            if (!perFrame) timeline.setBackground(copy.id, true)
+        }
+        val dependents = layerStack.layers.filter { it.clipSourceId == image.id }
+        fun showFiltered(enabled: Boolean) {
+            if (perFrame && timeline != null && frame != null) {
+                val cels = timeline.imageCels.getOrPut(image.id) { linkedMapOf() }
+                if (enabled) cels.remove(frame) else cels[frame] = image.transform
+                image.activeAtFrame = !enabled
+            } else image.visible = !enabled
+            copy.visible = enabled
+            if (!perFrame) dependents.forEach { it.clipSourceId = if (enabled) copy.id else image.id }
+        }
+        showFiltered(true)
+        output.history.push(object : UndoTransaction {
+            override val estimatedBytes = 128L
+            override fun undo() = showFiltered(false)
+            override fun redo() = showFiltered(true)
+        })
+    }
+
     fun applyRasterAdjustment(): Boolean {
         val preview=rasterView.adjustmentPreview ?: return false
         if(!preview.valid() || preview.layer.tiles.revision!=preview.revision || preview.layer !in layerStack.layers) { cancelRasterAdjustment(); return false }

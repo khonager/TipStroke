@@ -44,3 +44,77 @@ internal object RasterAdjustment {
         } catch(error: Throwable) { output.discard(); throw error }
     }
 }
+
+/** A bounded source for slider feedback. Full-resolution work starts only on Apply. */
+internal class EffectSource(val layer: CanvasLayerRuntime, val width: Int, val height: Int,
+    val selection: SelectionRegion?) {
+    private val store = when (layer) {
+        is RasterLayerRuntime -> layer.tiles
+        is ImageLayerRuntime -> layer.mask
+    }
+    private val revision = store.revision
+    private val transform = (layer as? ImageLayerRuntime)?.transform
+    private val photo = (layer as? ImageLayerRuntime)?.let {
+        requireNotNull(it.source.bitmapOrRequest()) { "The image is still loading. Reopen Blur & bloom when it appears." }
+    }
+    private val scale = minOf(1f, 448f / maxOf(width, height))
+    private val w = kotlin.math.ceil(width * scale).toInt()
+    private val h = kotlin.math.ceil(height * scale).toInt()
+    private val pixels = IntArray(w * h)
+    init {
+        require(layer.visible && layer.activeAtFrame) { "Select a visible layer on this frame." }
+        val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        canvas.scale(w.toFloat() / width, h.toFloat() / height)
+        drawSource(canvas)
+        bitmap.getPixels(pixels, 0, w, 0, 0, w, h)
+        bitmap.recycle()
+    }
+    fun valid(current: CanvasLayerRuntime) = current === layer && store.revision == revision &&
+        layer.visible && layer.activeAtFrame && when (layer) {
+            is RasterLayerRuntime -> layer.tiles === store
+            is ImageLayerRuntime -> layer.transform == transform
+        }
+    private fun drawSource(canvas: Canvas) {
+        val paint = Paint(Paint.FILTER_BITMAP_FLAG)
+        when (layer) {
+            is RasterLayerRuntime -> layer.tiles.draw(canvas, paint)
+            is ImageLayerRuntime -> canvas.drawPhoto(requireNotNull(photo), layer.source.width, layer.source.height,
+                requireNotNull(transform), paint, layer.mask.photoMaskTiles())
+        }
+    }
+    fun preview(settings: RasterEffectSettings, cancelled: () -> Boolean): Bitmap {
+        val scaled = settings.copy(radius = (settings.radius * scale + .5f).toInt().coerceAtLeast(1))
+        val result = RasterEffects.apply(pixels, w, h, scaled, cancelled = cancelled)
+        if (selection != null) for (y in 0 until h) for (x in 0 until w) {
+            if (!selection.contains(Point((x + .5f) * width / w, (y + .5f) * height / h))) result[y*w+x] = pixels[y*w+x]
+        }
+        return Bitmap.createBitmap(result, w, h, Bitmap.Config.ARGB_8888)
+    }
+    fun render(settings: RasterEffectSettings, handler: android.os.Handler, cancelled: () -> Boolean): Pair<TileStore, Set<TileCoordinate>> {
+        val raster = layer as? RasterLayerRuntime
+        val input = raster?.tiles?.fillSnapshot(handler) ?: TileStore(width, height)
+        try {
+            val coordinates = if (raster != null) raster.tiles.residentCoordinates() else {
+                val image = layer as ImageLayerRuntime
+                val bounds = image.transform.photoBounds(image.source.width, image.source.height)
+                val keys = TileGrid.intersecting(dev.tipstroke.core.geometry.Rect(bounds.left, bounds.top, bounds.right, bounds.bottom), width, height)
+                require(keys.size.toLong() * 256 * 256 * 8 <= TileStore.defaultHistoryBudget(width, height)) {
+                    "The filtered image exceeds this device's editing memory budget."
+                }
+                for (key in keys) {
+                    check(!cancelled()) { "Cancelled" }
+                    val tile = Bitmap.createBitmap(256, 256, Bitmap.Config.ARGB_8888)
+                    Canvas(tile).apply { translate(-key.x * 256f, -key.y * 256f); drawSource(this) }
+                    input.putPreparedTile(key, tile)
+                }
+                keys.toSet()
+            }
+            val result = RasterAdjustment.render(input, coordinates, settings, selection, cancelled)
+            if (raster == null) for ((key, tile) in input.residentTiles()) {
+                if (key !in result.second) result.first.putPreparedTile(key, tile.copy(Bitmap.Config.ARGB_8888, true))
+            }
+            return result
+        } finally { input.discard() }
+    }
+}
