@@ -468,6 +468,10 @@ final class CanvasView: UIView, UIGestureRecognizerDelegate {
         roundStroke.reset(); graphite.begin()
         strokeBrush = brush
         strokeTool = tool; strokeColor = brushColor; strokeSize = resolvedBrushSize; strokeOpacity = brushOpacity
+        if mode == .smudge {
+            let strength = UserDefaults.standard.object(forKey: "finger.smudgeStrength") as? NSNumber
+            strokeOpacity *= CGFloat(strength?.doubleValue ?? 0.45)
+        }
         if liveFill || shadowPull || mode == .colorPush {
             previewLink = CADisplayLink(target: self, selector: #selector(renderLivePreview))
             previewLink?.add(to: .main, forMode: .common)

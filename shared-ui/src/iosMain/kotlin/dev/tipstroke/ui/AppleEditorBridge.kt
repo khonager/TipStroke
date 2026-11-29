@@ -50,6 +50,10 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import dev.tipstroke.core.brush.TipDock
+import androidx.compose.ui.viewinterop.UIKitView
+import androidx.compose.ui.viewinterop.UIKitInteropInteractionMode
+import androidx.compose.ui.viewinterop.UIKitInteropProperties
+import platform.UIKit.UIView
 import platform.UIKit.UIViewController
 import platform.Foundation.NSUserDefaults
 
@@ -92,6 +96,8 @@ interface AppleLayerBlendActions {
 }
 
 interface AppleEditorActions {
+    fun createTestPad(): UIView
+    fun setTestBrush(pad: UIView, brush: NativeBrush)
     fun strokePreview(brush: NativeBrush, eraser: Boolean): NSData?
     fun eraserChanged()
     fun brushChanged(brush: NativeBrush)
@@ -399,17 +405,13 @@ class AppleEditorBridge(private val actions: AppleEditorActions) {
                     } } }, confirmButton = {}, dismissButton = { TextButton(onClick = { creator = false }) { Text("Cancel") } })
                 draft?.let { item ->
                     val p = item.preset
-                    AlertDialog(onDismissRequest = { draft = null }, title = { Text("Edit tip") }, text = {
-                        Column {
-                            OutlinedTextField(p.displayName, { draft = item.copy(preset = p.copy(displayName = it.take(60))) }, label = { Text("Tip name") })
-                            BrushSettingsPanel(p, { draft = item.copy(preset = it.copy(id = p.id, displayName = p.displayName)) }, fingerDrawing, ::setFingerDrawing)
-                        }
-                    }, confirmButton = { TextButton(enabled = p.displayName.isNotBlank() && (library.size < 200 || library.any { it.preset.id == p.id }), onClick = {
+                    TipStudio(item, { draft = it }, { draft = null },
+                        p.displayName.isNotBlank() && (library.size < 200 || library.any { it.preset.id == p.id })) {
                         val next = if (library.any { it.preset.id == p.id }) library.map { if (it.preset.id == p.id) item else it } else library + item
                         val data = runCatching { BrushCollection.encode(next) }.getOrNull()
                         if (data == null) { message = "Your tip library is full."; draft = null }
                         else { library = next; callbacks.librarySaved(data); replaceSlot(slot, p.id.value); updateBrush(p); draft = null; section = "My tips" }
-                    }) { Text("Save and use") } }, dismissButton = { TextButton(onClick = { draft = null }) { Text("Cancel") } })
+                    }
                 }
                 membership?.let { item ->
                     val id = item.preset.id.value
@@ -500,6 +502,54 @@ class AppleEditorBridge(private val actions: AppleEditorActions) {
             }
         }
     }
+    @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+    @Composable
+    private fun TipStudio(item: LibraryBrush, update: (LibraryBrush) -> Unit, cancel: () -> Unit, canSave: Boolean, save: () -> Unit) {
+        val preset = item.preset
+        var about by remember { mutableStateOf(true) }
+        var padVersion by remember { mutableIntStateOf(0) }
+        var sample by remember { mutableStateOf(false) }
+        val native = remember(preset) { NativeBrush(preset) }
+        androidx.compose.ui.window.Dialog(onDismissRequest = cancel, properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
+            Surface(Modifier.widthIn(max = 1000.dp).fillMaxWidth().fillMaxHeight(.97f), shape = MaterialTheme.shapes.large) {
+                BoxWithConstraints(Modifier.safeDrawingPadding().padding(16.dp)) {
+                    val height = if (maxHeight < 450.dp) 72.dp else 140.dp
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("Tip Studio", style = MaterialTheme.typography.titleLarge)
+                        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                            Text("Draw to test", Modifier.weight(1f), style = MaterialTheme.typography.labelMedium)
+                            IconToggleButton(sample, { sample = it }) { Icon(Icons.Outlined.Gesture, "Sample") }
+                            IconButton({ padVersion++; sample = false }) { Icon(Icons.Outlined.DeleteSweep, "Clear pad") }
+                        }
+                        Box(Modifier.fillMaxWidth().height(height)) {
+                            key(padVersion) {
+                                UIKitView(factory = actions::createTestPad, update = { actions.setTestBrush(it, native) },
+                                    modifier = Modifier.fillMaxSize().semantics { contentDescription = "Draw to test" },
+                                    properties = UIKitInteropProperties(interactionMode = UIKitInteropInteractionMode.NonCooperative))
+                            }
+                            if (sample) TipSwatch(preset, Modifier.fillMaxSize().clickable { sample = false })
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            FilterChip(about, { about = true }, label = { Text("About") })
+                            FilterChip(!about, { about = false }, label = { Text("Brush settings") })
+                        }
+                        Box(Modifier.weight(1f)) {
+                            if (about) Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedTextField(preset.displayName, { update(item.copy(preset = preset.copy(displayName = it.take(60)))) }, Modifier.fillMaxWidth(), label = { Text("Tip name") }, singleLine = true)
+                                OutlinedTextField(item.author, { update(item.copy(author = it.take(80))) }, Modifier.fillMaxWidth(), label = { Text("Creator name (optional)") }, singleLine = true)
+                                OutlinedTextField(item.description, { update(item.copy(description = it.take(1000))) }, Modifier.fillMaxWidth(), label = { Text("Description / sharing terms") })
+                            } else BrushSettingsPanel(preset, { update(item.copy(preset = it.copy(id = preset.id, displayName = preset.displayName))) }, fingerDrawing, ::setFingerDrawing)
+                        }
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                            TextButton(cancel) { Text("Cancel") }
+                            Button(save, enabled = canSave) { Text("Save and use") }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     fun brushController(): UIViewController = settingsController(false)
     fun settingsController(eraser: Boolean): UIViewController = ComposeUIViewController {
         BrushTheme(eraser) {

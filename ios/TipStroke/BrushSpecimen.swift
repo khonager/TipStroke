@@ -75,3 +75,43 @@ enum BrushSpecimen {
         return context.makeImage().flatMap { UIImage(cgImage: $0).pngData() }
     }
 }
+
+/// The studio pad uses the editor's native touch handling on a private two-tile sheet.
+final class BrushTestPad: UIView {
+    private let canvas: CanvasView
+    private var current: NativeBrush?
+
+    override init(frame: CGRect) {
+        let sheet = RasterDocument(name: "", width: 512, height: 192)
+        sheet.record.backgroundARGB = 0xff303238
+        canvas = CanvasView(document: sheet)
+        super.init(frame: frame)
+        clipsToBounds = true
+        backgroundColor = sheet.record.paperColor
+        canvas.brushColor = .white
+        canvas.sizeInScreenPoints = false
+        canvas.quickShapes = false
+        canvas.gestureRecognizers?.filter { !($0 is UIHoverGestureRecognizer) }.forEach { $0.isEnabled = false }
+        addSubview(canvas)
+        canvas.refresh()
+    }
+    required init?(coder: NSCoder) { fatalError("Use init()") }
+
+    func setBrush(_ brush: NativeBrush) {
+        guard brush !== current else { return }
+        current = brush
+        canvas.cancelStroke()
+        canvas.mode = CanvasMode.allCases.first(where: { $0.pixelTip?.tipId == brush.id }) ?? .paint
+        canvas.tool = brush.engine == "PENCIL" ? .pencil : brush.engine == "AIRBRUSH" ? .airbrush : .ink
+        canvas.brush = brush
+        canvas.brushSize = CGFloat(brush.size)
+        canvas.brushOpacity = CGFloat(brush.opacity)
+    }
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        guard !bounds.isEmpty else { return }
+        let scale = max(bounds.width / canvas.bounds.width, bounds.height / canvas.bounds.height)
+        canvas.transform = CGAffineTransform(scaleX: scale, y: scale)
+        canvas.center = CGPoint(x: bounds.midX, y: bounds.midY)
+    }
+}

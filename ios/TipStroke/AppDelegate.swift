@@ -76,6 +76,9 @@ extension UIViewController {
     }
 
     func showError(_ error: Error) {
+        let previous = UserDefaults.standard.stringArray(forKey: "drawing.errors") ?? []
+        let entry = Date().formatted() + " · " + String(error.localizedDescription.prefix(512))
+        UserDefaults.standard.set(Array(previous.suffix(39)) + [entry], forKey: "drawing.errors")
         let alert = UIAlertController(title: "TipStroke", message: error.localizedDescription, preferredStyle: .alert)
         alert.addAction(UIAlertAction(title: "OK", style: .default))
         if presentedViewController == nil { present(alert, animated: true) }
@@ -94,7 +97,9 @@ extension UserDefaults {
     }
 }
 
-final class GalleryController: UICollectionViewController, UICollectionViewDelegateFlowLayout, AppleNewDrawingActions {
+final class GalleryController: UICollectionViewController, UICollectionViewDelegateFlowLayout, AppleNewDrawingActions, AppleSettingsActions {
+    func closeGallerySettings() { dismiss(animated: true) }
+
     init() { super.init(collectionViewLayout: UICollectionViewFlowLayout()) }
     required init?(coder: NSCoder) { fatalError("Use init()") }
     private let thumbnails = NSCache<NSUUID, UIImage>()
@@ -187,7 +192,10 @@ final class GalleryController: UICollectionViewController, UICollectionViewDeleg
             let select = UIBarButtonItem(image: UIImage(systemName: "checkmark.circle"), primaryAction: UIAction { [weak self] _ in self?.setPicking(true) })
             select.accessibilityLabel = "Select drawings"
             let settings = UIBarButtonItem(image: UIImage(systemName: "gearshape"), primaryAction: UIAction { [weak self] _ in
-                self?.navigationController?.pushViewController(GallerySettingsController(style: .insetGrouped), animated: true)
+                guard let self else { return }
+                let settings = AppleGallerySettings(actions: self).controller()
+                settings.modalPresentationStyle = .fullScreen
+                self.present(settings, animated: true)
             })
             settings.accessibilityLabel = "Settings"
             navigationItem.rightBarButtonItems = [UIBarButtonItem(barButtonSystemItem: .add, target: self, action: #selector(newDrawing)), select, settings]

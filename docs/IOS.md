@@ -112,10 +112,10 @@ input and rendering are unchanged. Both platforms support up to 8192 px per side
 | Area | Android | iPhone and iPad |
 | --- | --- | --- |
 | Gallery layout | An adaptive grid fits more drawing thumbnails across a wide window. | An adaptive UIKit grid shows drawings and stacks at the selected preview size. |
-| Settings layout | Gallery Settings places gesture choices beside their bindings on wide screens. | Gallery Settings lists gesture bindings and opens their action choices. |
+| Settings layout | Gallery Settings places gesture choices beside their bindings on wide screens. | Gallery Settings uses the same controls and two-column layout on wide windows. |
 | Fill animation | Settings includes a fill-duration control. | Settings offers the same 0.25–5 second duration range. The reveal respects Reduce Motion. |
 | Brush calibration | Tip Studio includes a live stylus hover tilt calibration pad. | Brush settings provide tilt parameters and stroke specimens. Live Pencil hover feedback is on the canvas. |
-| Troubleshooting | Settings provides a local crash and debug log that can be copied for a bug report. | The editor reports operation errors in alerts. There is no in-app log viewer. |
+| Troubleshooting | Settings provides a local crash and debug log that can be copied for a bug report. | Settings shows the last 40 reported operation errors with copy and clear actions. |
 
 ### Menu implementation audit
 
@@ -128,9 +128,9 @@ input and rendering are unchanged. Both platforms support up to 8192 px per side
 | Drawing effects | Shared blur, bloom and colorize parameter controls. The preview and commit run in the native editor. |
 | Still and animation export | Shared format, scale, timing, filename and destination forms. UIKit handles Photos, Files and Share. |
 | Layers | Native list and gestures on iOS. Visibility and settings are available from each row. The blend picker and background color controls are shared. |
-| Gallery and settings | Adaptive thumbnail grids on both platforms. The iOS settings host is a table with native switches, gesture choices and fill-duration slider. |
+| Gallery and settings | Adaptive thumbnail grids on both platforms. Gallery Settings uses a common screen with gesture choices, smudge strength, image picker, fill duration and canvas preferences. Each host supplies local diagnostics and Android exposes its pen buttons. |
 | Drawing tools, selection, transform and resize | Native palettes, handles and editing surfaces. UIKit also uses action sheets for some selection and transform options. |
-| Tip Studio, timeline, media editing and process replay | These have separate host implementations. The iOS tip editor uses the shared settings panel and stroke specimen. Android also has a live test pad. |
+| Tip Studio, timeline, media editing and process replay | These have separate host implementations. Both tip editors have native drawing pads, a stroke specimen, editable creator and sharing metadata. The parameter tabs and live hover calibration still differ. |
 
 Adding a feature only to `app/` or `drawing-android/` still does not port it to iOS.
 Keep portable rules in `core`, reusable controls in `shared-ui`, and provide both
