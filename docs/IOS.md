@@ -65,7 +65,7 @@ and the editor saves the current drawing when that scene deactivates.
 - Paper color/opacity, atomic local saves and white/custom-paper or transparent PNG
   sharing. Thumbnail and encoding work runs away from the input thread.
 
-**Drawing tools → More tools → Finger gestures** configures one-finger drag and hold, the hold delay,
+**Canvas actions → Finger gestures** configures one-finger drag and hold, the hold delay,
 and two- or three-finger tap actions. The editor’s **Draw / Pan** button switches
 one-finger input and remembers the choice. In Pan, drag anywhere in the viewport,
 including at Fit, and draw with Pencil. Fit recenters the sheet. Pinch can zoom
