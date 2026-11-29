@@ -55,7 +55,6 @@ internal fun BrushFavoritesDock(
     onStudio: () -> Unit, onTune: () -> Unit, tuneDescription: String,
     brushActive: Boolean, modifier: Modifier = Modifier, toolLabel: String? = null,
     showPixelTips: Boolean = false, reverseCells: Boolean = false,
-    onFitCanvas: () -> Unit = {},
     onAdjustments: () -> Unit = {}, onColorizeMask: () -> Unit = {},
     onLassoFill: () -> Unit = {}, onColorPush: () -> Unit = {},
     assists: dev.tipstroke.core.drawing.BrushAssists = dev.tipstroke.core.drawing.BrushAssists(),
@@ -128,19 +127,7 @@ internal fun BrushFavoritesDock(
                         toolIcon = { dev.tipstroke.ui.TipSwatch(entries[it].preset, Modifier.size(48.dp, 26.dp)) },
                     )
                 }
-                val movingTools = listOf(
-                    DockTool("Select", Icons.Outlined.SelectAll, onSelect),
-                    DockTool("Fit canvas", Icons.Outlined.FitScreen, onFitCanvas),
-                )
-                val activeMovingTool = movingTools.find { !brushActive && it.label == toolLabel }
-                HoldToolPicker(
-                    labels = movingTools.map { it.label }, horizontal = horizontal, holdEnabled = true,
-                    extent = slot.dp, reopen = 0, description = "Moving tools",
-                    stateLabel = activeMovingTool?.label ?: "Moving tools", selected = activeMovingTool != null,
-                    onChoose = { movingTools[it].action() },
-                    anchorIcon = { Icon(activeMovingTool?.icon ?: Icons.Outlined.OpenWith, null) },
-                    toolIcon = { Icon(movingTools[it].icon, null) },
-                )
+                DockCell("Select", !brushActive && toolLabel == "Select", slot, !horizontal, onSelect, icon = Icons.Outlined.SelectAll)
                 DockCell(tuneDescription, false, slot, !horizontal, onTune, icon = Icons.Outlined.Tune)
             }
             DockCells(horizontal, reverseCells, 2.dp, content = buttons)

@@ -726,7 +726,7 @@ fun CanvasScreen(
                 canUndo = canUndo, canRedo = canRedo, debug = debug,
                 zoomPercent = (diagnostics.zoom * 100).roundToInt(),
                 onUndo = { surface?.undo() }, onRedo = { surface?.redo() },
-                onReset = { surface?.resetView(animated = true) }, onDebug = { debug = !debug },
+                onDebug = { debug = !debug },
                 layersOpen = layersOpen, onLayers = { colorPickerOpen = false; layersOpen = !layersOpen },
                 showTopColorSwitcher = true,
                 color = color,
@@ -764,7 +764,6 @@ fun CanvasScreen(
                 },
                 onColorPicker = { layersOpen = false; colorPickerOpen = true },
                 onLayers = { colorPickerOpen = false; layersOpen = !layersOpen },
-                onReset = { surface?.resetView(animated = true) },
                 onExport = { if (ready) exportOpen = true },
                 onProject = ::exportProject, onReplay = { processOpen = true },
                 onResize = ::openCanvasResize,
@@ -791,7 +790,6 @@ fun CanvasScreen(
                 brushActive = activeDockTool == null || activeDockTool == pixelTool?.displayName, toolLabel = activeDockTool,
                 onLibrary = { pickerSlot = it; pickingEraser = false },
                 onBrush = ::selectDrawingTip, onSelect = ::selectSelectionTool,
-                onFitCanvas = { surface?.resetView(animated = true) },
                 onEraser = { if (erasing) pickingEraser = true else toggleEraser() }, onSmudge = ::selectSmudge,
                 perspectiveMode = perspectiveMode, onPerspectiveMode = { perspectiveMode=it; surface?.setPerspectiveMode(it) },
                     onVanishingPoint = { surface?.placeVanishingPoint(it); message="Tap to place the vanishing point. Pan or zoom out to place it beyond the canvas." },
@@ -861,7 +859,6 @@ fun CanvasScreen(
                     brushActive = activeDockTool == null || activeDockTool == pixelTool?.displayName, toolLabel = activeDockTool,
                     onLibrary = { pickerSlot = it; pickingEraser = false },
                     onBrush = ::selectDrawingTip, onSelect = ::selectSelectionTool,
-                    onFitCanvas = { surface?.resetView(animated = true) },
                     onEraser = { if (erasing) pickingEraser = true else toggleEraser() }, onSmudge = ::selectSmudge,
                     perspectiveMode = perspectiveMode, onPerspectiveMode = { perspectiveMode=it; surface?.setPerspectiveMode(it) },
                 onVanishingPoint = { surface?.placeVanishingPoint(it); message="Tap to place the vanishing point. Pan or zoom out to place it beyond the canvas." },
@@ -1589,7 +1586,6 @@ private fun EditorChrome(
     frequentColors: List<RgbaColor>,
     onUndo: () -> Unit,
     onRedo: () -> Unit,
-    onReset: () -> Unit,
     onDebug: () -> Unit,
     onLayers: () -> Unit,
     onColor: (RgbaColor) -> Unit,
@@ -1607,7 +1603,6 @@ private fun EditorChrome(
             ChromeGroup {
                 IconAction("Undo", enabled = canUndo, onClick = onUndo) { UndoIcon() }
                 IconAction("Redo", enabled = canRedo, onClick = onRedo) { RedoIcon() }
-                CompositionLocalProvider(LocalContentColor provides Color.White) { TipAction("Fit canvas", Icons.Outlined.CenterFocusStrong, onClick = onReset) }
                 Text("$zoomPercent%", color = Color(0xFFD8D9DC), fontSize = 11.sp, modifier = Modifier.padding(horizontal = 10.dp))
             }
         }
@@ -1653,7 +1648,6 @@ private fun PhoneEditorChrome(
     onTouchDrawing: (Boolean) -> Unit,
     onColorPicker: () -> Unit,
     onLayers: () -> Unit,
-    onReset: () -> Unit,
     onExport: () -> Unit, onProject: () -> Unit, onReplay: () -> Unit,
     onResize: () -> Unit,
     onAnimation: () -> Unit,
@@ -1701,7 +1695,6 @@ private fun PhoneEditorChrome(
                 DropdownMenu(expanded = menuOpen, onDismissRequest = { onMenuOpenChange(false) }) {
                     DropdownMenuItem(text = { Text("Replay drawing progress") }, onClick = { onMenuOpenChange(false); onReplay() })
                     DropdownMenuItem(text = { Text("Export editable project") }, onClick = { onMenuOpenChange(false); onProject() })
-                    DropdownMenuItem(text = { Text("Fit canvas") }, onClick = { onMenuOpenChange(false); onReset() })
                     DropdownMenuItem(text = { Text(previewLabel) }, onClick = { onMenuOpenChange(false); onPreview() })
                     DropdownMenuItem(text = { Text("Export") }, onClick = { onMenuOpenChange(false); onExport() })
                     DropdownMenuItem(text = { Text("Resize canvas") }, onClick = { onMenuOpenChange(false); onResize() })

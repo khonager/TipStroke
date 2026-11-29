@@ -137,12 +137,14 @@ final class EditorController: UIViewController, UIPencilInteractionDelegate, UID
         }]
         tools.addGestureRecognizer(UILongPressGestureRecognizer(target: self, action: #selector(trackTools(_:))))
         toolsButton = tools
-        let movingTools = button("Moving tools", symbol: "arrow.up.and.down.and.arrow.left.and.right") { [weak self] in
-            self?.openPalette(moving: true)
+        let select = button("Select", symbol: "lasso") { [weak self] in
+            guard let self else { return }
+            if self.viewport.canvas.mode.isSelection { self.openPalette(selection: true) }
+            else { self.activateMode(.lasso) }
         }
-        movingTools.accessibilityHint = "Open selection and transform tools."
-        movingTools.addGestureRecognizer(UILongPressGestureRecognizer(target: self, action: #selector(trackTools(_:))))
-        movingToolsButton = movingTools
+        select.accessibilityHint = "Select an area. Tap again or hold for selection options."
+        select.addGestureRecognizer(UILongPressGestureRecognizer(target: self, action: #selector(trackTools(_:))))
+        selectButton = select
         updateToolValue()
         let pinned = sharedControls.pinsController(callbacks: self)
         addChild(pinned)
@@ -160,12 +162,11 @@ final class EditorController: UIViewController, UIPencilInteractionDelegate, UID
             if enable && FingerBinding.drag.command == .navigate { FingerBinding.drag.set(.draw) }
             self.sharedControls.setFingerDrawing(enabled: enable)
         }
-        let fit = button("Fit canvas", symbol: "scope") { [weak self] in self?.viewport.fit(animated: true) }
         let export = button("Export image", symbol: "square.and.arrow.down") { [weak self] in self?.openExportActions() }
         let resize = button("Resize canvas", symbol: "crop") { [weak self] in self?.resizeCanvas() }
         let animate = button("Animate", symbol: "film") { [weak self] in self?.showTimeline() }
         wideActions = [export, resize, animate]
-        let history = [back, undoButton, redoButton, fit]
+        let history = [back, undoButton, redoButton]
         let actions = [color, fingerMode, layers, export, resize, animate, share]
         for item in history + actions {
             let width = item.widthAnchor.constraint(equalToConstant: 44)
@@ -222,7 +223,7 @@ final class EditorController: UIViewController, UIPencilInteractionDelegate, UID
         viewport.onZoom = updatePixelShortcut
         updatePixelShortcut(viewport.zoomScale)
         dock.spacing = 2
-        for item in [pinned.view!, tools, pixelShortcut, movingTools, adjustButton] { dock.addArrangedSubview(item) }
+        for item in [pinned.view!, tools, pixelShortcut, select, adjustButton] { dock.addArrangedSubview(item) }
         pinned.didMove(toParent: self)
         quickColors.didMove(toParent: self)
         let bottomPanel = panel(dock)
@@ -304,7 +305,7 @@ final class EditorController: UIViewController, UIPencilInteractionDelegate, UID
             adjustmentPanel.centerYAnchor.constraint(equalTo: bottomPanel.centerYAnchor),
             adjustmentPanel.widthAnchor.constraint(equalToConstant: 88),
         ]
-        for action in [tools, movingTools, adjustButton] {
+        for action in [tools, select, adjustButton] {
             let width = action.widthAnchor.constraint(equalToConstant: 48)
             let height = action.heightAnchor.constraint(equalToConstant: 48)
             portraitLayout.append(width)
@@ -727,7 +728,7 @@ final class EditorController: UIViewController, UIPencilInteractionDelegate, UID
         showImageExport(animated: document.record.animation != nil || document.record.media != nil)
     }
     private weak var toolsButton: UIButton?
-    private weak var movingToolsButton: UIButton?
+    private weak var selectButton: UIButton?
     private let drawingModes: [(CanvasMode, String)] = [(.smudge, "drop"), (.lassoFill, "paintbrush.fill"),
             (.colorPush, "hand.draw"),
             (.fill, "paintbrush")]
@@ -741,24 +742,24 @@ final class EditorController: UIViewController, UIPencilInteractionDelegate, UID
         let drawingSymbol = drawingModes.first { $0.0 == mode }?.1 ?? (mode.isShape ? "scribble.variable" : "eraser")
         toolsButton?.setImage(UIImage(systemName: drawingSymbol), for: .normal)
         toolsButton?.accessibilityValue = mode.isSelection ? nil : (mode == .paint ? viewport.canvas.tool.rawValue : mode.rawValue)
-        let movingSymbol = selectionModes.first { $0.0 == mode }?.1 ?? "arrow.up.and.down.and.arrow.left.and.right"
-        movingToolsButton?.setImage(UIImage(systemName: movingSymbol), for: .normal)
-        movingToolsButton?.accessibilityValue = mode.isSelection ? mode.rawValue : nil
+        let selectionSymbol = selectionModes.first { $0.0 == mode }?.1 ?? "lasso"
+        selectButton?.setImage(UIImage(systemName: selectionSymbol), for: .normal)
+        selectButton?.accessibilityValue = mode.isSelection ? mode.rawValue : nil
     }
     private var holdTools: Bool { UserDefaults.standard.object(forKey: "holdDrawingTools") as? Bool ?? true }
 
-    private func openPalette(moving: Bool = false) {
-        guard let anchor = (moving ? movingToolsButton : toolsButton) else { return }
+    private func openPalette(selection: Bool = false) {
+        guard let anchor = (selection ? selectButton : toolsButton) else { return }
         finishCanvasInteraction()
         palette?.removeFromSuperview()
-        let palette = ToolPalette(frame: view.bounds, title: moving ? "Moving tools" : "Drawing tools")
+        let palette = ToolPalette(frame: view.bounds, title: selection ? "Selection tools" : "Drawing tools")
         palette.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         self.palette = palette
         view.addSubview(palette)
         palette.anchor = anchor
         palette.beside = sideDock
         palette.onClose = { [weak self] in self?.palette?.removeFromSuperview(); self?.palette = nil }
-        if moving { addMovingTools(to: palette) } else { addDrawingTools(to: palette) }
+        if selection { addSelectionTools(to: palette) } else { addDrawingTools(to: palette) }
         palette.layoutIfNeeded()
     }
 
@@ -788,7 +789,7 @@ final class EditorController: UIViewController, UIPencilInteractionDelegate, UID
         palette.add("Brush shape and grain sources", "photo.on.rectangle") { [weak self] in self?.brushSources() }
     }
 
-    private func addMovingTools(to palette: ToolPalette) {
+    private func addSelectionTools(to palette: ToolPalette) {
         for (mode, icon) in selectionModes {
             palette.add(mode.rawValue, icon) { [weak self] in self?.activateMode(mode) }
         }
@@ -810,8 +811,6 @@ final class EditorController: UIViewController, UIPencilInteractionDelegate, UID
             }
         }
         palette.add("Selection actions", "selection.pin.in.out") { [weak self] in self?.selectionActions() }
-        palette.add(navigator == nil ? "Canvas preview" : "Hide canvas preview", "picture.in.picture") { [weak self] in self?.toggleCanvasPreview() }
-        palette.add("Fit canvas", "arrow.up.left.and.arrow.down.right") { [weak self] in self?.viewport.fit(animated: true) }
     }
 
     func activateMode(_ mode: CanvasMode) {
@@ -827,7 +826,7 @@ final class EditorController: UIViewController, UIPencilInteractionDelegate, UID
 
     @objc private func trackTools(_ recognizer: UILongPressGestureRecognizer) {
         switch recognizer.state {
-        case .began: openPalette(moving: recognizer.view === movingToolsButton)
+        case .began: openPalette(selection: recognizer.view === selectButton)
         case .changed: palette?.track(recognizer.location(in: palette))
         case .ended: palette?.finish(recognizer.location(in: palette))
         case .cancelled, .failed: palette?.onClose?()

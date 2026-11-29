@@ -21,7 +21,7 @@ final class EditorFlowTests: XCTestCase {
         finger.press(forDuration: 0.1, thenDragTo: finger.withOffset(CGVector(dx: 60, dy: 0)))
         XCTAssertGreaterThan(canvas.frame.midX, before + 10)
         XCTAssertFalse(app.buttons["Undo"].isEnabled)
-        app.buttons["Fit canvas"].tap()
+        XCTAssertFalse(app.buttons["Fit canvas"].exists)
         fingerMode.tap()
         XCTAssertEqual(fingerMode.value as? String, "Draw")
         XCTAssertFalse(app.segmentedControls["Drawing tool"].exists)
@@ -106,14 +106,13 @@ final class EditorFlowTests: XCTestCase {
         let toolCenter = tools.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
         toolCenter.press(forDuration: 0.8, thenDragTo: smudge)
         XCTAssertEqual(tools.value as? String, "Smudge")
-        let movingTools = app.buttons["Moving tools"]
-        movingTools.tap()
+        let select = app.buttons["Select"]
+        select.tap()
         XCTAssertFalse(app.buttons["Smudge"].exists)
-        app.buttons["Freehand selection"].tap()
-        XCTAssertEqual(movingTools.value as? String, "Freehand selection")
+        XCTAssertEqual(select.value as? String, "Freehand selection")
         let drawingArea = app.descendants(matching: .any)["Drawing canvas"]
         let point = drawingArea.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.45))
-        movingTools.tap()
+        select.tap()
         app.buttons["Rectangle selection"].tap()
         point.press(forDuration: 0.15, thenDragTo: drawingArea.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.55)))
         let deselect = app.buttons["Deselect"]
@@ -149,7 +148,7 @@ final class EditorFlowTests: XCTestCase {
         XCTAssertTrue(wheel.waitForExistence(timeout: 10), app.debugDescription)
         app.navigationBars.buttons["Done"].tap()
         XCUIDevice.shared.orientation = .landscapeLeft
-        let topLabels = ["Gallery", "Undo", "Redo", "Fit canvas", "Brush color", "Layers", "Canvas actions"]
+        let topLabels = ["Gallery", "Undo", "Redo", "Brush color", "Layers", "Canvas actions"]
         // XCUIDevice returns while UIKit is still rotating. Compare all command
         // frames from one accessibility snapshot after the landscape layout arrives.
         let topRow = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
@@ -160,22 +159,22 @@ final class EditorFlowTests: XCTestCase {
             }
             let buttons = commands(in: snapshot)
             guard Set(buttons.map(\.label)) == Set(topLabels),
-                  let fit = buttons.first(where: { $0.label == "Fit canvas" }),
+                  let redo = buttons.first(where: { $0.label == "Redo" }),
                   let color = buttons.first(where: { $0.label == "Brush color" }) else { return false }
             if !tablet {
                 let group = buttons.reduce(CGRect.null) { $0.union($1.frame) }
                 // The landscape home indicator can shift the safe area's midpoint.
                 return abs(group.midY - snapshot.frame.midY) <= 15 &&
-                    buttons.allSatisfy { !$0.frame.isEmpty && abs($0.frame.midX - fit.frame.midX) < 2 }
+                    buttons.allSatisfy { !$0.frame.isEmpty && abs($0.frame.midX - redo.frame.midX) < 2 }
             }
-            return fit.frame.maxX < color.frame.minX && buttons.allSatisfy {
-                !$0.frame.isEmpty && abs($0.frame.midY - fit.frame.midY) <= 2 &&
+            return redo.frame.maxX < color.frame.minX && buttons.allSatisfy {
+                !$0.frame.isEmpty && abs($0.frame.midY - redo.frame.midY) <= 2 &&
                     $0.frame.midY < snapshot.frame.minY + snapshot.frame.height * 0.25
             }
         }, object: nil)
         XCTAssertEqual(XCTWaiter.wait(for: [topRow], timeout: 10), .completed, app.debugDescription)
         if tablet {
-            XCTAssertLessThan(app.buttons["Fit canvas"].frame.maxX, app.buttons["Brush color"].frame.minX)
+            XCTAssertLessThan(app.buttons["Redo"].frame.maxX, app.buttons["Brush color"].frame.minX)
             let size = app.sliders["Size"].frame, opacity = app.sliders["Opacity"].frame
             XCTAssertLessThan(size.maxY, opacity.minY)
             XCTAssertEqual(size.height, opacity.height, accuracy: 2)

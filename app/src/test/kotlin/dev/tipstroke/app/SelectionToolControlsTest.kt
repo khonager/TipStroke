@@ -32,9 +32,7 @@ class SelectionToolControlsTest {
         compose.onNodeWithContentDescription("Select all").assertDoesNotExist()
         compose.onNodeWithText("Deselect").performClick().assertDoesNotExist()
         compose.onNodeWithContentDescription("Drawing tools").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnLongClick)
-        compose.onNodeWithContentDescription("Select").assertDoesNotExist()
         compose.onNodeWithContentDescription("Smudge").assertIsDisplayed().performClick()
-        compose.onNodeWithContentDescription("Moving tools").performClick()
         compose.onNodeWithContentDescription("Smudge").assertDoesNotExist()
         compose.onNodeWithContentDescription("Select").performClick()
         compose.onNodeWithContentDescription("Select all").assertIsDisplayed()
@@ -62,7 +60,7 @@ class SelectionToolControlsTest {
         repeat(2) {
             choose("Drawing tools", "Eraser"); toolIs("Drawing tools", "Eraser")
             compose.onNodeWithContentDescription("Select all").assertDoesNotExist()
-            choose("Moving tools", "Select"); toolIs("Moving tools", "Select")
+            compose.onNodeWithContentDescription("Select").performClick().assertIsSelected()
             compose.onNodeWithContentDescription("Select all").assertIsDisplayed()
         }
         compose.onNodeWithContentDescription("Deselect").performClick()
