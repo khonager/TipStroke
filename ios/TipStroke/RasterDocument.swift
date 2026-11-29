@@ -177,7 +177,8 @@ final class RasterDocument {
             }
             saved.animation = animation
         }
-        if saved.hasPhotoCrop { saved.schemaVersion = 8 }
+        if saved.hasCoverageOnlyPhoto { saved.schemaVersion = 9 }
+        else if saved.hasPhotoCrop { saved.schemaVersion = 8 }
         return DocumentSnapshot(record: saved, pixels: pixels, frames: frames, coldFrames: coldFrames)
     }
 

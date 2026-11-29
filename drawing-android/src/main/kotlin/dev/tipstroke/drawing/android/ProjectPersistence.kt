@@ -425,7 +425,7 @@ internal data class LoadedImage(
 ) : LoadedLayer
 
 internal object ProjectPersistence {
-    internal const val SCHEMA_VERSION = 13
+    internal const val SCHEMA_VERSION = 14
     private const val TILE_SIZE = 256
     val executor = Executors.newSingleThreadExecutor { task -> Thread(task, "TipStroke-project-io").apply { isDaemon = true } }
     val mainHandler = Handler(Looper.getMainLooper())
@@ -538,10 +538,15 @@ internal object ProjectPersistence {
                     } })
             }
             val modifiedAt = System.currentTimeMillis()
-            val cropped = snapshot.layers.any { it is SavedImageSnapshot && it.transform.crop != null } ||
-                snapshot.animation?.imageCels?.values?.any { cels -> cels.values.any { it.crop != null } } == true
+            val poses = snapshot.layers.asSequence().filterIsInstance<SavedImageSnapshot>().map { it.transform } +
+                snapshot.animation?.imageCels.orEmpty().values.asSequence().flatMap { it.values.asSequence() }
+            val schema = when {
+                poses.any { it.coverageOnly } -> SCHEMA_VERSION
+                poses.any { it.crop != null } -> 13
+                else -> 12
+            }
             JSONObject()
-                .put("schemaVersion", if (cropped) SCHEMA_VERSION else 12).put("id", id).put("name", name)
+                .put("schemaVersion", schema).put("id", id).put("name", name)
                 .put("widthPx", snapshot.widthPx).put("heightPx", snapshot.heightPx)
                 .put("modifiedAtMillis", modifiedAt)
                 .put("selectedLayerId", snapshot.selectedId.value)

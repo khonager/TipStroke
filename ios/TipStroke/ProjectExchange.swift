@@ -191,7 +191,7 @@ extension ProjectStore {
 
     private func importDrawing(_ directory: URL, original: String, gallery: JSONObject) throws -> UUID {
         let manifest = try PackageIO.json(directory.appendingPathComponent("manifest.json"))
-        guard let version = manifest["schemaVersion"] as? Int, (1...13).contains(version),
+        guard let version = manifest["schemaVersion"] as? Int, (1...14).contains(version),
               let w = manifest["widthPx"] as? Int, let h = manifest["heightPx"] as? Int,
               let name = manifest["name"] as? String, let layers = manifest["layers"] as? [JSONObject],
               (16...8192).contains(w), (16...8192).contains(h), (1...32).contains(layers.count) else {
@@ -485,7 +485,8 @@ extension ProjectStore {
             let dir = target.appendingPathComponent(path)
             if fm.fileExists(atPath: dir.path) { try fm.removeItem(at: dir) }
         }
-        manifest["schemaVersion"] = state.hasPhotoCrop ? 13 : 12; manifest["id"] = state.id.uuidString
+        manifest["schemaVersion"] = state.hasCoverageOnlyPhoto ? 14 : (state.hasPhotoCrop ? 13 : 12)
+        manifest["id"] = state.id.uuidString
         manifest["name"] = state.name; manifest["widthPx"] = state.width; manifest["heightPx"] = state.height
         manifest["modifiedAtMillis"] = Int64(state.modified.timeIntervalSince1970 * 1000)
         manifest["selectedLayerId"] = state.selectedLayer.map(layerID)

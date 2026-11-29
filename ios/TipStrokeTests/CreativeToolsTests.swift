@@ -219,6 +219,7 @@ final class CreativeToolsTests: XCTestCase {
         // An empty filtered result makes any direct rendering of the original visible to this check.
         try doc.installFilteredImage([:], original: source)
         let snapshot = doc.snapshot()
+        XCTAssertEqual(snapshot.record.schemaVersion, 9)
         let mask = try XCTUnwrap(RasterDocument.layerTile(snapshot, id: source.id, key: TileKey(x: 0, y: 0)))
         XCTAssertGreaterThan(try TilePixels([TileKey(x: 0, y: 0): mask]).rgba(48, 48) & 255, 0)
         let frame = try RasterDocument.context(width: 96, height: 96)

@@ -192,10 +192,6 @@ receive equivalent microsecond start/duration values when media is first added.
 Versions 1–8 continue to load; older apps reject version 9 rather than silently
 losing edits. Transfer uses the existing package size limits.
 
-An image cel can optionally set `coverageOnly` to true. On that frame the photo supplies
-alpha to layers clipped to it while a separate paint cel displays the filtered result.
-An absent flag displays the photo normally.
-
 ## Version 10: reflected images and interpolation
 
 Readers accept versions 1–10. Image transforms (including animation cels) now
@@ -250,3 +246,8 @@ The standard image-layer mask represents the current frame when exporting an iOS
 Cropped photos use package schema 13 and native iOS schema 8. A photo pose can carry four crop corners in normalized coordinates after mesh deformation and before affine placement. Import places the entire image. Crop image takes the bounds of a canvas selection and replaces the crop window in one undoable edit. The original bytes, mesh and source-space erase mask remain editable. Uncropped documents continue to use their previous schemas.
 
 After a save failure, both editors keep unsaved edits open, pause automatic save attempts and expose retry and explicit exit without saving. The last published revision remains available in the gallery.
+
+An image cel can optionally set `coverageOnly` to true. On that frame the photo supplies
+alpha to layers clipped to it while a separate paint cel displays the filtered result.
+Drawings using this flag use package schema 14 and iOS schema 9 so older readers
+can detect the feature. An absent flag displays the photo normally.
