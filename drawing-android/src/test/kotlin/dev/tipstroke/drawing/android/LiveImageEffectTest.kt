@@ -67,6 +67,8 @@ class LiveImageEffectTest {
             assertTrue(original.visible)
             surface.redo()
             assertFalse(original.visible)
+            filtered.tiles.putFillPixel(44, 57, Color.GREEN)
+            assertEquals(Color.GREEN, filtered.tiles.colorAt(44, 57))
         } finally { file.delete() }
     }
 }

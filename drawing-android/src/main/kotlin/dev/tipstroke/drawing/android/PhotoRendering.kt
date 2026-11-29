@@ -30,7 +30,9 @@ internal fun ImageTransform.photoBounds(width: Int,height: Int): RectF {
 
 internal fun Canvas.drawPhoto(bitmap: Bitmap,width: Int,height: Int,transform: ImageTransform,paint: Paint,
     masks: Map<TileCoordinate,Bitmap> = emptyMap(),
+    coverage: Boolean = false,
     visitMasks: (((TileCoordinate,Bitmap) -> Unit) -> Unit)? = null) {
+    if (transform.coverageOnly && !coverage) return
     val checkpoint = save()
     try {
         transform.crop?.let { crop ->
@@ -126,6 +128,7 @@ private fun Canvas.drawWarpedMask(tile: Bitmap, left: Float, top: Float, width: 
 }
 
 internal fun JSONObject.putPhotoTransform(t: ImageTransform): JSONObject = apply {
+    if (t.coverageOnly) put("coverageOnly", true)
     put("filtered",t.filtered); put("stretchX",t.stretchX); put("stretchY",t.stretchY)
     t.crop?.let { crop -> put("crop", JSONArray().apply { crop.corners.forEach { put(it.x); put(it.y) } }) }
     t.warp?.let { mesh -> put("warp",JSONArray().apply { mesh.points.forEach { put(it.x);put(it.y) } }) }
@@ -140,5 +143,5 @@ internal fun JSONObject.readPhotoTransform(base: ImageTransform): ImageTransform
         require(values.length() == 8)
         PhotoCrop(List(4) { i -> Point(values.getDouble(i * 2).toFloat(), values.getDouble(i * 2 + 1).toFloat()) })
     }
-    return base.copy(crop=crop,filtered=optBoolean("filtered",true),stretchX=optDouble("stretchX",1.0).toFloat(),stretchY=optDouble("stretchY",1.0).toFloat(),warp=mesh)
+    return base.copy(coverageOnly=optBoolean("coverageOnly",false),crop=crop,filtered=optBoolean("filtered",true),stretchX=optDouble("stretchX",1.0).toFloat(),stretchY=optDouble("stretchY",1.0).toFloat(),warp=mesh)
 }

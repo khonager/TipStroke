@@ -827,7 +827,7 @@ internal object ProjectPersistence {
                         val source = imageCache?.getOrPut(layer.sourceUri) { decodeBitmap(resolver, layer.sourceUri) }
                             ?: decodeBitmap(resolver, layer.sourceUri)
                         try {
-                            canvas.drawPhoto(source, layer.originalWidthPx, layer.originalHeightPx, imageTransform, paint, layer.maskTiles)
+                            canvas.drawPhoto(source, layer.originalWidthPx, layer.originalHeightPx, imageTransform, paint, layer.maskTiles, coverage = coverage)
                         } finally { if (imageCache == null) source.recycle() }
                     }
                 }

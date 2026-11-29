@@ -192,6 +192,10 @@ receive equivalent microsecond start/duration values when media is first added.
 Versions 1–8 continue to load; older apps reject version 9 rather than silently
 losing edits. Transfer uses the existing package size limits.
 
+An image cel can optionally set `coverageOnly` to true. On that frame the photo supplies
+alpha to layers clipped to it while a separate paint cel displays the filtered result.
+An absent flag displays the photo normally.
+
 ## Version 10: reflected images and interpolation
 
 Readers accept versions 1–10. Image transforms (including animation cels) now

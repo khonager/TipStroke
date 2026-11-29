@@ -367,7 +367,7 @@ class ProcessReplay internal constructor(
                         val transform = layer.readPhotoTransform(dev.tipstroke.core.model.ImageTransform(
                             layer.getDouble("x").toFloat(), layer.getDouble("y").toFloat(),
                             layer.getDouble("scale").toFloat(), layer.getDouble("rotation").toFloat()))
-                        canvas.drawPhoto(bitmap, layer.getInt("width"), layer.getInt("height"), transform, paint, visitMasks = layers["$id:mask"]?.let { mask -> { draw -> mask.forEach(draw) } })
+                        canvas.drawPhoto(bitmap, layer.getInt("width"), layer.getInt("height"), transform, paint, coverage = coverage, visitMasks = layers["$id:mask"]?.let { mask -> { draw -> mask.forEach(draw) } })
                     } finally { bitmap.recycle() }
                 } else layers[layer.optString("store", id)]?.forEach { xy,b -> canvas.drawBitmap(b,xy.x*256f,xy.y*256f,paint) }
             }

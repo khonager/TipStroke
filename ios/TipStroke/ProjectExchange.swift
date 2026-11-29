@@ -717,6 +717,7 @@ extension ProjectStore {
             guard let values = crop as? [Double], values.count == 8 else { throw PackageIO.invalid }
             photo.crop = stride(from: 0, to: 8, by: 2).map { CGPoint(x: values[$0], y: values[$0 + 1]) }
         }
+        photo.coverageOnly = raw["coverageOnly"] as? Bool
         photo.filtered = raw["filtered"] as? Bool ?? true
         if let warp = raw["warp"] {
             guard let values = warp as? [Double], values.count == 578 else { throw PackageIO.invalid }
@@ -732,6 +733,7 @@ extension ProjectStore {
         let angle = atan2(t.b, t.a), sx = hypot(t.a, t.b), sy = (t.a * t.d - t.b * t.c) / sx
         var raw: JSONObject = ["centerX": center.x, "centerY": center.y, "rotationDegrees": angle * 180 / .pi,
                                "scale": 1.0, "stretchX": sx, "stretchY": sy, "filtered": photo.filtered ?? true]
+        if photo.coverageOnly == true { raw["coverageOnly"] = true }
         // Rotation plus independent scales cannot express shear. Keep its exact affine
         // contribution in the same normalized 17×17 mesh understood by both renderers.
         if photo.mesh != nil || abs(t.a * t.c + t.b * t.d) > 1e-9 {

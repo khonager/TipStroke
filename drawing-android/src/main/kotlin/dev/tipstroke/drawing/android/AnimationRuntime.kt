@@ -382,6 +382,7 @@ internal class AnimationRuntime(
                     dev.tipstroke.core.geometry.Point(lerp(p.x,q.x),lerp(p.y,q.y)) }),
             if (fraction < .5f) a.second.filtered else b.second.filtered,
             if (fraction < .5f) a.second.crop else b.second.crop,
+            if (fraction < .5f) a.second.coverageOnly else b.second.coverageOnly,
         )
     }
 

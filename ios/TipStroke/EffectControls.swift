@@ -20,23 +20,24 @@ final class LiveEffectSession {
         let scale = min(1, 448 / max(bounds.width, bounds.height))
         let width = Int(ceil(bounds.width * scale)), height = Int(ceil(bounds.height * scale))
         let frame = CGRect(x: 0, y: 0, width: width, height: height)
-        let context = try RasterDocument.context(width: width, height: height)
         if source == nil {
-            context.saveGState()
+            let context = try RasterDocument.context(width: width, height: height)
             context.scaleBy(x: frame.width / bounds.width, y: frame.height / bounds.height)
             var raw = layer
             raw.clipSource = nil; raw.blendMode = "NORMAL"; raw.opacity = 1
             var onlySource = snapshot
             onlySource.record.layers = [raw]
             try RasterDocument.composite(onlySource, in: context, visible: bounds, drawingGap: false)
-            context.restoreGState()
             source = context.makeImage()
-        } else if let source { RasterDocument.draw(source, in: context, rect: frame) }
+        }
+        guard let source else { throw DrawingError.message("Could not read the layer for preview.") }
+        let context = try RasterDocument.context(width: width, height: height)
+        RasterDocument.draw(source, in: context, rect: frame)
         let scaled = RasterEffectSettings(effect: settings.effect, radius: max(1, Int32((CGFloat(settings.radius) * scale).rounded())),
             angle: settings.angle, centerX: settings.centerX, centerY: settings.centerY,
             threshold: settings.threshold, intensity: settings.intensity)
         let filtered = try RasterDocument.filter(context, settings: scaled, documentWidth: width, documentHeight: height)
-        guard let selection, let source else { return filtered }
+        guard let selection else { return filtered }
         let masked = try RasterDocument.context(width: width, height: height)
         masked.scaleBy(x: frame.width / bounds.width, y: frame.height / bounds.height)
         RasterDocument.draw(source, in: masked, rect: bounds)
@@ -52,7 +53,7 @@ extension EditorController: AppleAdjustmentActions {
     func effectMenu() {
         finishCanvasInteraction()
         guard let layer = document.record.layers.first(where: { $0.id == document.activeLayer }),
-              layer.photoCelActive, layer.visible, !layer.locked else { showError(DrawingError.message("Select a visible, unlocked layer.")); return }
+              layer.photoCelActive, layer.photo?.coverageOnly != true, layer.visible, !layer.locked else { showError(DrawingError.message("Select a visible, unlocked layer.")); return }
         (timelinePanel?.topViewController as? TimelineController)?.pausePlayback()
         let session = LiveEffectSession(document, layer: layer)
         effectSession = session
@@ -97,9 +98,18 @@ extension EditorController: AppleAdjustmentActions {
                         let index = layers.firstIndex { $0.id == id }!
                         let scale = CGAffineTransform(scaleX: CGFloat(preview.record.width) / CGFloat(image.width),
                                                       y: CGFloat(preview.record.height) / CGFloat(image.height))
-                        preview.record.layers[index].photo = PhotoLayerRecord(width: image.width, height: image.height,
+                        var filtered = layers[index]
+                        filtered.photo = PhotoLayerRecord(width: image.width, height: image.height,
                             transform: scale, source: PhotoSource(preview: image))
-                        preview.pixels[id] = [:]
+                        if let animation = preview.record.animation, !animation.sharedLayerIDs.contains(id),
+                           layers[index].photo != nil, layers.contains(where: { $0.clipSource == id }) {
+                            preview.record.layers[index].photo?.coverageOnly = true
+                            filtered.id = UUID()
+                            preview.record.layers.insert(filtered, at: index + 1)
+                        } else {
+                            preview.record.layers[index] = filtered
+                        }
+                        preview.pixels[filtered.id] = [:]
                         self.viewport.canvas.previewSnapshot = preview
                         self.viewport.canvas.refresh()
                     }
@@ -141,7 +151,11 @@ extension RasterDocument {
         copy.id = UUID(); copy.name += " · filtered"; copy.photo = nil; copy.tiles = []
         beginMetadataEdit()
         if var animation = record.animation, !animation.sharedLayerIDs.contains(original.id) {
-            record.layers[index].photoCelActive = false
+            if record.layers.contains(where: { $0.clipSource == original.id }) {
+                record.layers[index].photo?.coverageOnly = true
+            } else {
+                record.layers[index].photoCelActive = false
+            }
             record.capturePhotoCels(&animation)
             record.animation = animation
         } else {

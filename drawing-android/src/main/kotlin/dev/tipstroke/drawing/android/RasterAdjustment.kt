@@ -56,7 +56,7 @@ internal class EffectSource(val layer: CanvasLayerRuntime, val width: Int, val h
     private val revision = store.revision
     private val transform = (layer as? ImageLayerRuntime)?.transform
     init {
-        require(layer.visible && layer.activeAtFrame && store.isResident) { "Select a visible, loaded layer on this frame." }
+        require(layer.visible && layer.activeAtFrame && transform?.coverageOnly != true && store.isResident) { "Select a visible, loaded layer on this frame." }
     }
     // Take tile ownership on the surface thread. Capture and filter the pixels on the worker.
     private val frozen = store.duplicate()

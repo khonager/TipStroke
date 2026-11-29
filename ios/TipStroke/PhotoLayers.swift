@@ -81,9 +81,10 @@ struct PhotoLayerRecord: Codable, Equatable {
     var crop: [CGPoint]?
     var transform: CGAffineTransform
     var source: PhotoSource?
-    private enum CodingKeys: String, CodingKey { case sourceID, width, height, transform, mesh, filtered, crop }
+    var coverageOnly: Bool?
+    private enum CodingKeys: String, CodingKey { case sourceID, width, height, transform, mesh, filtered, crop, coverageOnly }
     static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.sourceID == rhs.sourceID && lhs.width == rhs.width && lhs.height == rhs.height && lhs.transform == rhs.transform && lhs.mesh == rhs.mesh && lhs.filtered == rhs.filtered && lhs.crop == rhs.crop
+        lhs.sourceID == rhs.sourceID && lhs.width == rhs.width && lhs.height == rhs.height && lhs.transform == rhs.transform && lhs.mesh == rhs.mesh && lhs.filtered == rhs.filtered && lhs.crop == rhs.crop && lhs.coverageOnly == rhs.coverageOnly
     }
     var sourceBounds: CGRect { CGRect(x: 0, y: 0, width: width, height: height) }
     var geometry: TransformGeometry { TransformGeometry(rect: sourceBounds, pose: transform, mesh: mesh, filtered: filtered ?? true) }
@@ -182,12 +183,13 @@ struct PhotoCelRecord: Codable, Equatable {
     var mesh: [CGPoint]?
     var filtered: Bool?
     var crop: [CGPoint]?
+    var coverageOnly: Bool?
     init(transform: CGAffineTransform, mesh: [CGPoint]? = nil, filtered: Bool? = nil) {
         self.transform = transform; self.mesh = mesh; self.filtered = filtered
     }
-    init(photo: PhotoLayerRecord) { self.init(transform: photo.transform, mesh: photo.mesh, filtered: photo.filtered); crop = photo.crop }
+    init(photo: PhotoLayerRecord) { self.init(transform: photo.transform, mesh: photo.mesh, filtered: photo.filtered); crop = photo.crop; coverageOnly = photo.coverageOnly }
     func applying(to photo: PhotoLayerRecord) -> PhotoLayerRecord {
-        var copy = photo; copy.transform = transform; copy.mesh = mesh; copy.filtered = filtered; copy.crop = crop
+        var copy = photo; copy.transform = transform; copy.mesh = mesh; copy.filtered = filtered; copy.crop = crop; copy.coverageOnly = coverageOnly
         return copy
     }
 }

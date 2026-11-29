@@ -2101,20 +2101,26 @@ class DrawingSurface @JvmOverloads constructor(context: Context, attrs: android.
             if (!perFrame) timeline.setBackground(copy.id, true)
         }
         val dependents = layerStack.layers.filter { it.clipSourceId == image.id }
+        val originalPose = image.transform
+        val framePixels = if (perFrame) output.insertedTilesEdit() else null
         fun showFiltered(enabled: Boolean) {
             if (perFrame && timeline != null && frame != null) {
                 val cels = timeline.imageCels.getOrPut(image.id) { linkedMapOf() }
-                if (enabled) cels.remove(frame) else cels[frame] = image.transform
-                image.activeAtFrame = !enabled
-            } else image.visible = !enabled
-            copy.visible = enabled
-            if (!perFrame) dependents.forEach { it.clipSourceId = if (enabled) copy.id else image.id }
+                val maskOnly = enabled && dependents.isNotEmpty()
+                image.transform = if (maskOnly) originalPose.copy(coverageOnly = true) else originalPose
+                image.activeAtFrame = !enabled || maskOnly
+                if (image.activeAtFrame) cels[frame] = image.transform else cels.remove(frame)
+            } else {
+                image.visible = !enabled
+                copy.visible = enabled
+                dependents.forEach { it.clipSourceId = if (enabled) copy.id else image.id }
+            }
         }
         showFiltered(true)
         output.history.push(object : UndoTransaction {
-            override val estimatedBytes = 128L
-            override fun undo() = showFiltered(false)
-            override fun redo() = showFiltered(true)
+            override val estimatedBytes get() = 128L + (framePixels?.estimatedBytes ?: 0L)
+            override fun undo() { framePixels?.undo(); showFiltered(false) }
+            override fun redo() { framePixels?.redo(); showFiltered(true) }
         })
     }
 

@@ -145,7 +145,7 @@ internal class LayerStack(
                     is ImageLayerRuntime -> {
                         val transform = if (shared) layer.transform else animation.celImageTransform(layer.id, frameId)
                         if (transform != null) layer.source.bitmapOrRequest()?.let { source ->
-                            canvas.drawPhoto(source, layer.source.width, layer.source.height, transform, paint, layer.mask.photoMaskTiles())
+                            canvas.drawPhoto(source, layer.source.width, layer.source.height, transform, paint, layer.mask.photoMaskTiles(), coverage = coverage)
                         }
                     }
                 }
@@ -581,6 +581,7 @@ internal class LayerStack(
         layers.forEach { layer ->
             if (!layer.visible || !layer.activeAtFrame ||
                 (layer.opacity <= 0f && !(originalImageColors && layer is ImageLayerRuntime))) return@forEach
+            if (layer is ImageLayerRuntime && layer.transform.coverageOnly) return@forEach
             val source = layerColorAt(layer, x, y)
             val opacity = if (originalImageColors && layer is ImageLayerRuntime) 1f else layer.opacity
             result = if (layer.blendMode == LayerBlendMode.NORMAL) sourceOver(source, result, opacity)
@@ -729,7 +730,7 @@ internal class LayerStack(
             when (layer) {
                 is RasterLayerRuntime -> layer.tiles.draw(canvas, paint)
                 is ImageLayerRuntime -> layer.source.bitmapOrRequest()?.let { source ->
-                    canvas.drawPhoto(source, layer.source.width, layer.source.height, layer.transform, paint, layer.mask.photoMaskTiles())
+                    canvas.drawPhoto(source, layer.source.width, layer.source.height, layer.transform, paint, layer.mask.photoMaskTiles(), coverage = !composite)
                 }
             }
         }

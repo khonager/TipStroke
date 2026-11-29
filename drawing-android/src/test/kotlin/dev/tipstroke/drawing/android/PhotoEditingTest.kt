@@ -22,7 +22,7 @@ import java.io.File
 class PhotoEditingTest {
     @Test fun photoMetadataRoundTripsAndLegacyDefaultsWork() {
         val base=ImageTransform(50f,40f,2f,30f)
-        val transformed=base.copy(stretchX=-2f,stretchY=.7f,filtered=false,warp=PhotoWarp.identity().deform(PhotoEditTool.BULGE,Point(.5f,.5f),Point(.03f,0f),.6f,1f))
+        val transformed=base.copy(coverageOnly=true,stretchX=-2f,stretchY=.7f,filtered=false,warp=PhotoWarp.identity().deform(PhotoEditTool.BULGE,Point(.5f,.5f),Point(.03f,0f),.6f,1f))
         assertEquals(transformed,JSONObject(JSONObject().putPhotoTransform(transformed).toString()).readPhotoTransform(base))
         assertEquals(base,JSONObject().readPhotoTransform(base))
         val p=transformed.documentPoint(.35f,.6f,100,80)

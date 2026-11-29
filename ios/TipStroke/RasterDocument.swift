@@ -744,7 +744,7 @@ final class RasterDocument {
             guard let animation = snapshot.record.animation else { return true }
             return animation.coverageIndex(at: media.positionUs) != animation.selectedIndex
         } ?? false
-        for layer in snapshot.record.layers where !excluding.contains(layer.id) && layer.visible && layer.opacity > 0 && (!gap || snapshot.record.animation?.sharedLayerIDs.contains(layer.id) == true) {
+        for layer in snapshot.record.layers where layer.photo?.coverageOnly != true && !excluding.contains(layer.id) && layer.visible && layer.opacity > 0 && (!gap || snapshot.record.animation?.sharedLayerIDs.contains(layer.id) == true) {
             let sourceImage: CGImage?
             if exportPhotoDetail, layer.photoCelActive, let photo = layer.photo, photo.bounds.intersects(visible) {
                 sourceImage = try photo.source?.exportImage(for: photo.bounds)

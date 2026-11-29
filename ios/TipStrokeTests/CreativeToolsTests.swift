@@ -183,9 +183,10 @@ final class CreativeToolsTests: XCTestCase {
         let original = try XCTUnwrap(doc.record.layers.last)
         let session = LiveEffectSession(doc, layer: original)
         var settings = EffectSettings(); settings.kind = 1; settings.radius = 24
-        let key = TileKey(x: 0, y: 0)
-        func alpha(_ image: CGImage, _ x: Int, _ y: Int) throws -> UInt32 {
-            try TilePixels([key: image]).rgba(x, y) & 255
+        func alpha(_ image: CGImage, _ x: Int, _ y: Int) throws -> UInt8 {
+            let context = try RasterDocument.context(width: image.width, height: image.height)
+            RasterDocument.draw(image, in: context, rect: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+            return context.data!.assumingMemoryBound(to: UInt8.self)[y * context.bytesPerRow + x * 4 + 3]
         }
         let horizontal = try session.preview(settings.shared)
         XCTAssertGreaterThan(try alpha(horizontal, 57, 44), 0)
@@ -202,6 +203,29 @@ final class CreativeToolsTests: XCTestCase {
         XCTAssertEqual(doc.activeLayer, original.id)
         XCTAssertTrue(try XCTUnwrap(doc.record.layers.first { $0.id == original.id }).visible)
         XCTAssertNotNil(doc.activePhoto)
+    }
+
+    func testFilteringAnimatedClipSourcePreservesCoverageOnlyOnEditedFrame() throws {
+        let doc = RasterDocument(name: "Animated clip", width: 96, height: 96)
+        let context = try RasterDocument.context(width: 96, height: 96)
+        context.setFillColor(UIColor.red.cgColor)
+        context.fill(CGRect(x: 24, y: 24, width: 48, height: 48))
+        try doc.importPhoto(PhotoSource(image: XCTUnwrap(context.makeImage())), name: "Mask")
+        let source = try XCTUnwrap(doc.record.layers.last)
+        XCTAssertTrue(doc.addLayer())
+        doc.record.layers[doc.record.layers.count - 1].clipSource = source.id
+        doc.enableAnimation()
+        try doc.addFrame(copy: true)
+        // An empty filtered result makes any direct rendering of the original visible to this check.
+        try doc.installFilteredImage([:], original: source)
+        let snapshot = doc.snapshot()
+        let mask = try XCTUnwrap(RasterDocument.layerTile(snapshot, id: source.id, key: TileKey(x: 0, y: 0)))
+        XCTAssertGreaterThan(try TilePixels([TileKey(x: 0, y: 0): mask]).rgba(48, 48) & 255, 0)
+        let frame = try RasterDocument.context(width: 96, height: 96)
+        try RasterDocument.composite(snapshot, in: frame, visible: doc.bounds)
+        XCTAssertEqual(frame.data!.assumingMemoryBound(to: UInt8.self)[48 * frame.bytesPerRow + 48 * 4 + 3], 0)
+        doc.installFrame(0)
+        XCTAssertNotEqual(doc.record.layers.first(where: { $0.id == source.id })?.photo?.coverageOnly, true)
     }
 
     func testColorizeHintsRecipeSaveReopenAndCompoundUndo() throws {

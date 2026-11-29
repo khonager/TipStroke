@@ -57,11 +57,14 @@ class TileStore(
         encodedBacking ?: tiles.mapValues { (_, bitmap) -> storage.store(bitmap) }
     internal fun residentTiles(): Map<TileCoordinate, Bitmap> = tiles.toMap()
     internal fun residentBitmaps(): Collection<Bitmap> = tiles.values
+    internal fun insertedTilesEdit(): UndoTransaction =
+        TileSnapshotTransaction(this, tiles.keys.associateWith { null }, emptyMap())
+
     private fun writableTile(coordinate: TileCoordinate): Bitmap {
         check(isResident) { "Frame must finish loading before editing" }
         val old = tiles[coordinate]
         if (old == null) return Bitmap.createBitmap(tileSize, tileSize, Bitmap.Config.ARGB_8888).also { tiles[coordinate] = it }
-        if ((sharedReferences[old] ?: 1) <= 1) return old
+        if (old.isMutable && (sharedReferences[old] ?: 1) <= 1) return old
         val copy = old.copy(Bitmap.Config.ARGB_8888, true)
         releaseTile(old)
         tiles[coordinate] = copy

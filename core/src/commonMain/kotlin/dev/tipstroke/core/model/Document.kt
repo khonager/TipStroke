@@ -51,6 +51,7 @@ data class ImageTransform(
     val warp: PhotoWarp? = null,
     val filtered: Boolean = true,
     val crop: PhotoCrop? = null,
+    val coverageOnly: Boolean = false,
 ) {
     init { require(scale.isFinite() && scale > 0f && stretchX.isFinite() && kotlin.math.abs(stretchX) > 0f && stretchY.isFinite() && kotlin.math.abs(stretchY) > 0f) }
 
