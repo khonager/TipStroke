@@ -3,8 +3,7 @@ package dev.tipstroke.app
 import android.content.Context
 import android.util.AtomicFile
 import dev.tipstroke.core.model.*
-import org.json.JSONArray
-import org.json.JSONObject
+import dev.tipstroke.core.brush.BrushCollection
 import java.io.File
 import java.io.InputStream
 import java.util.UUID
@@ -31,20 +30,13 @@ internal class BrushLibrary(context: Context) {
         if (!file.baseFile.exists() && !File(file.baseFile.path + ".bak").exists()) return emptyList()
         val bytes = file.openRead().use { it.readBounded(MAX_LIBRARY_BYTES) }
         require(bytes.size <= MAX_LIBRARY_BYTES) { "Tip library is too large." }
-        val array = JSONArray(bytes.toString(Charsets.UTF_8))
-        require(array.length() <= MAX_BRUSHES)
-        return (0 until array.length()).map { BrushPackage.decode(array.getJSONObject(it).toString()) }.also { brushes ->
-            require(brushes.map { it.preset.id }.distinct().size == brushes.size) { "Duplicate tip IDs." }
-        }
+        return BrushCollection.decodeLocal(bytes.toString(Charsets.UTF_8))
     }
 
     fun save(brushes: List<LibraryBrush>) {
         require(brushes.size <= MAX_BRUSHES) { "Your library is full (200 tips)." }
         require(brushes.map { it.preset.id }.distinct().size == brushes.size) { "Duplicate tip IDs." }
-        val array = JSONArray()
-        brushes.forEach { array.put(JSONObject(BrushPackage.encode(it))) }
-        val bytes = array.toString().toByteArray(Charsets.UTF_8)
-        require(bytes.size <= MAX_LIBRARY_BYTES)
+        val bytes = BrushCollection.encodeLocal(brushes).toByteArray(Charsets.UTF_8)
         val stream = file.startWrite()
         try { stream.write(bytes); file.finishWrite(stream) }
         catch (error: Exception) { file.failWrite(stream); throw error }
@@ -53,9 +45,7 @@ internal class BrushLibrary(context: Context) {
     companion object {
         const val MAX_BRUSHES = 200
         private const val MAX_LIBRARY_BYTES = 32 * 1024 * 1024
-        fun copyOf(brush: LibraryBrush): LibraryBrush = brush.copy(
-            preset = brush.preset.copy(id = BrushId("custom-${UUID.randomUUID()}")),
-        )
+        fun copyOf(brush: LibraryBrush): LibraryBrush = brush.duplicate(BrushId("custom-${UUID.randomUUID()}"))
     }
 }
 

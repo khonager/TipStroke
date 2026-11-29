@@ -210,11 +210,11 @@ fun LibraryGallery(
                                 if (!pixel) TipAction("Share", Icons.Outlined.Share, !busy, {
                                     onShare(item)
                                 })
-                            if (!featured) {
+                            if (!pixel) {
                                 TipAction("Duplicate", Icons.Outlined.ContentCopy, ready && !busy, {
                                     onDuplicate(item)
                                 })
-                                TipAction("Delete", Icons.Outlined.DeleteOutline, ready && !busy, { onDelete(item) })
+                                if (!featured) TipAction("Delete", Icons.Outlined.DeleteOutline, ready && !busy, { onDelete(item) })
                             }
                         }
                     }

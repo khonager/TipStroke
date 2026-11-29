@@ -2,7 +2,17 @@ package dev.tipstroke.core.brush
 
 import dev.tipstroke.core.model.*
 
-data class LibraryBrush(val preset: BrushPreset, val author: String = "", val description: String = "")
+data class LibraryBrush(
+    val preset: BrushPreset,
+    val author: String = "",
+    val description: String = "",
+    val resetPreset: BrushPreset? = null,
+    val ownsDefault: Boolean = false,
+) {
+    val defaultPreset get() = (resetPreset ?: preset).copy(displayName = preset.displayName)
+    fun edited(value: BrushPreset) = copy(preset = value, resetPreset = resetPreset ?: preset)
+    fun duplicate(id: BrushId) = copy(preset = preset.copy(id = id), resetPreset = null, ownsDefault = true)
+}
 
 /** Portable, bounded, data-only brush packages; no executable content or external assets. */
 object BrushPackage {

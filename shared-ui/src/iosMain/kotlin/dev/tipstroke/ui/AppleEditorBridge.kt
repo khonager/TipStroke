@@ -227,7 +227,7 @@ class AppleEditorBridge(private val actions: AppleEditorActions) {
     }
 
     fun restoreLibrary(data: String): Boolean {
-        val decoded = runCatching { BrushCollection.decode(data) }.getOrNull() ?: return false
+        val decoded = runCatching { BrushCollection.decodeLocal(data) }.getOrNull() ?: return false
         if (decoded.any { item -> BrushPreset.libraryBuiltIns.any { it.id == item.preset.id } }) return false
         library = decoded; return true
     }
@@ -239,7 +239,7 @@ class AppleEditorBridge(private val actions: AppleEditorActions) {
                 ?: item.copy(preset = item.preset.copy(id = BrushId("custom-${Uuid.random()}")))
         }
         val next = library + imported.filter { PixelTool.fromTipId(it.preset.id.value) == null }
-        BrushCollection.encode(next)
+        BrushCollection.encodeLocal(next)
         pack.group?.let { saveGroups(groups + BrushCategory(name = it, brushIds = imported.map { tip -> tip.preset.id.value })) }
         library = next
         true
@@ -259,7 +259,7 @@ class AppleEditorBridge(private val actions: AppleEditorActions) {
         val changed = if (rotate) source.rotated() else source.inverted()
         updateBrush(brush.copy(stamp = if (grain) stamp.copy(grainTexture = changed) else stamp.copy(shapeTexture = changed)))
     }
-    fun libraryData(): String = BrushCollection.encode(library)
+    fun libraryData(): String = BrushCollection.encodeLocal(library)
     @Composable
     private fun BrushTheme(eraser: Boolean = false, content: @Composable () -> Unit) {
         CompositionLocalProvider(LocalStrokePreview provides { tip, modifier ->
@@ -380,7 +380,7 @@ class AppleEditorBridge(private val actions: AppleEditorActions) {
                 var membership by remember { mutableStateOf<LibraryBrush?>(null) }
                 var deleting by remember { mutableStateOf<LibraryBrush?>(null) }
                 var message by remember { mutableStateOf<String?>(null) }
-                fun copy(item: LibraryBrush) = item.copy(preset = item.preset.copy(id = BrushId("custom-${Uuid.random()}")))
+                fun copy(item: LibraryBrush) = item.duplicate(BrushId("custom-${Uuid.random()}"))
                 fun export(item: LibraryBrush, share: Boolean) {
                     callbacks.exportToFile(BrushPackage.encode(item), item.preset.displayName + ".tipbrush", share)
                 }
@@ -406,8 +406,8 @@ class AppleEditorBridge(private val actions: AppleEditorActions) {
                     val p = item.preset
                     TipStudio(callbacks, item, { draft = it }, { draft = null },
                         p.displayName.isNotBlank() && (library.size < 200 || library.any { it.preset.id == p.id })) {
-                        val next = if (library.any { it.preset.id == p.id }) library.map { if (it.preset.id == p.id) item else it } else library + item
-                        val data = runCatching { BrushCollection.encode(next) }.getOrNull()
+                        val next = if (library.any { it.preset.id == p.id }) library.map { if (it.preset.id == p.id) item.copy(resetPreset = it.resetPreset ?: it.preset, ownsDefault = it.ownsDefault) else it } else library + item
+                        val data = runCatching { BrushCollection.encodeLocal(next) }.getOrNull()
                         if (data == null) { message = "Your tip library is full."; draft = null }
                         else { library = next; callbacks.librarySaved(data); replaceSlot(slot, p.id.value); updateBrush(p); draft = null; section = "My tips" }
                     }

@@ -10,6 +10,36 @@ object BrushCollection {
         return brushes.joinToString(prefix = "[", postfix = "]") { BrushPackage.encode(it) }
             .also { require(it.encodeToByteArray().size <= MAX_BYTES) }
     }
+    /** Ownership and reset data belong only to the local library, never to an exchange file. */
+    fun encodeLocal(brushes: List<LibraryBrush>): String {
+        require(brushes.size <= 200 && brushes.distinctBy { it.preset.id }.size == brushes.size)
+        return buildJsonArray {
+            brushes.forEach { item ->
+                add(buildJsonObject {
+                    Json.parseToJsonElement(BrushPackage.encode(item)).jsonObject.forEach { (k, v) -> put(k, v) }
+                    if (item.ownsDefault) put("ownsDefault", true)
+                    item.resetPreset?.takeIf { it != item.preset }?.let {
+                        require(it.id == item.preset.id)
+                        put("resetPreset", Json.parseToJsonElement(BrushPackage.encode(LibraryBrush(it))))
+                    }
+                })
+            }
+        }.toString().also { require(it.encodeToByteArray().size <= MAX_BYTES) }
+    }
+
+    fun decodeLocal(text: String): List<LibraryBrush> {
+        require(text.encodeToByteArray().size <= MAX_BYTES)
+        val array = Json.parseToJsonElement(text).jsonArray
+        require(array.size <= 200)
+        return array.map { element ->
+            val entry = element.jsonObject
+            val tip = BrushPackage.decode(JsonObject(entry - "resetPreset" - "ownsDefault").toString())
+            val baseline = entry["resetPreset"]?.let { BrushPackage.decode(it.toString()).preset }
+            require(baseline == null || tip.preset.id == baseline.id)
+            tip.copy(resetPreset = baseline, ownsDefault = entry["ownsDefault"]?.jsonPrimitive?.boolean == true)
+        }.also { require(it.distinctBy { tip -> tip.preset.id }.size == it.size) }
+    }
+
     fun encodePack(name: String, tips: List<LibraryBrush>): String {
         require(name.isNotBlank() && name.length <= 80 && tips.isNotEmpty())
         val brushes = encode(tips)

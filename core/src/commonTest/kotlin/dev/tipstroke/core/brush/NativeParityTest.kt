@@ -32,6 +32,19 @@ class NativeParityTest {
             assertEquals(a.copy(x = b.x, y = b.y), b)
         }
     }
+    @Test fun localBrushDefaultsSurviveEditingButDoNotTravelWithExports() {
+        val imported = LibraryBrush(BrushPreset.Ink)
+        val changed = imported.edited(imported.preset.copy(opacity = .35f))
+        val owned = changed.duplicate(BrushId("custom-copy"))
+        val restored = BrushCollection.decodeLocal(BrushCollection.encodeLocal(listOf(changed, owned)))
+        assertEquals(imported.preset, restored.first().defaultPreset)
+        assertFalse(restored.first().ownsDefault)
+        assertEquals(owned.preset, restored.last().defaultPreset)
+        assertTrue(restored.last().ownsDefault)
+        val exported = BrushCollection.decodeImport(BrushCollection.encodePack("Tips", restored)).brushes
+        assertTrue(exported.none { it.ownsDefault || it.resetPreset != null })
+        assertEquals(changed.preset, exported.first().defaultPreset)
+    }
     @Test fun collectionsReadAndroidSingleLibraryAndPackFormats() {
         val brushes = listOf(LibraryBrush(BrushPreset.Pencil), LibraryBrush(BrushPreset.Blank))
         val library = BrushCollection.encode(brushes)

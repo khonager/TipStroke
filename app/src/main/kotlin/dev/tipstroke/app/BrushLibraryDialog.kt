@@ -109,7 +109,7 @@ internal fun BrushLibraryDialog(
                     require(pack.name == null || categories.size < 64) { "Remove a category before importing another pack." }
                     val imported = pack.brushes.map { item ->
                         val pixel = PixelTool.fromTipId(item.preset.id.value)
-                        if (pixel == null) BrushLibrary.copyOf(item) else LibraryBrush(pixel.preset)
+                        if (pixel == null) BrushLibrary.copyOf(item).copy(ownsDefault = false) else LibraryBrush(pixel.preset)
                     }
                     val next = brushes + imported.filter { PixelTool.fromTipId(it.preset.id.value) == null }
                     library.save(next)
@@ -238,7 +238,7 @@ internal fun BrushLibraryDialog(
     editing?.let { initial ->
         BrushCreatorDialog(initial, busy, message, onSave = { item ->
             val existing = brushes.any { it.preset.id == item.preset.id }
-            val next = if (existing) brushes.map { if (it.preset.id == item.preset.id) item else it } else brushes + item
+            val next = if (existing) brushes.map { if (it.preset.id == item.preset.id) item.copy(resetPreset = it.resetPreset ?: it.preset, ownsDefault = it.ownsDefault) else it } else brushes + item
             save(next) {
                 editing = null
                 val inkGroup = categories.find { it.id == "builtin-ink" }
