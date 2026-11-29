@@ -430,6 +430,17 @@ final class RasterDocumentTests: XCTestCase {
         XCTAssertEqual(image.width, 129)
         XCTAssertEqual(image.height, 64)
     }
+    func testTileFallbackPreservesBlankAndPaintedRows() throws {
+        let ctx = try RasterDocument.context(width: 256, height: 256)
+        ctx.setFillColor(UIColor.red.withAlphaComponent(0.5).cgColor)
+        ctx.fill(CGRect(x: 1, y: 0, width: 3, height: 1))
+        let png = try ReplayFiles.rgbaPNG(XCTUnwrap(ctx.makeImage()))
+        let decoded = try XCTUnwrap(UIImage(data: png)?.cgImage)
+        let copy = try RasterDocument.context(width: 256, height: 256)
+        RasterDocument.draw(decoded, in: copy, rect: CGRect(x: 0, y: 0, width: 256, height: 256))
+        XCTAssertEqual(Data(bytes: ctx.data!, count: 256*256*4), Data(bytes: copy.data!, count: 256*256*4))
+    }
+
     func testSmallPaintedAnimationLoopsWithoutArchiving() throws {
         let doc = RasterDocument(name: "Playback", width: 256, height: 256)
         doc.enableAnimation()

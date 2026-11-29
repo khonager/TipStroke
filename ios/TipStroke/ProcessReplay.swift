@@ -1,5 +1,6 @@
 import UIKit
 import ImageIO
+import Compression
 import UniformTypeIdentifiers
 import AVFoundation
 
@@ -47,12 +48,51 @@ enum ReplayFiles {
     }
     static func png(_ image: CGImage) throws -> Data {
         let data = NSMutableData()
-        guard let writer = CGImageDestinationCreateWithData(data as CFMutableData, UTType.png.identifier as CFString, 1, nil) else {
-            throw DrawingError.message("Could not record drawing progress.")
+        if let writer = CGImageDestinationCreateWithData(data as CFMutableData, UTType.png.identifier as CFString, 1, nil) {
+            CGImageDestinationAddImage(writer, image, nil)
+            if CGImageDestinationFinalize(writer) { return data as Data }
         }
-        CGImageDestinationAddImage(writer, image, nil)
-        guard CGImageDestinationFinalize(writer) else { throw DrawingError.message("Could not encode a recording tile.") }
-        return data as Data
+        return try rgbaPNG(image)
+    }
+
+    /// Some device ImageIO encoders reject a source image. Normalize a bounded tile to
+    /// straight-alpha sRGB and write the PNG scanlines using Apple's DEFLATE compressor.
+    static func rgbaPNG(_ image: CGImage) throws -> Data {
+        let width = image.width, height = image.height
+        guard (1...256).contains(width), (1...256).contains(height) else {
+            throw DrawingError.message("Invalid tile dimensions.")
+        }
+        let ctx = try RasterDocument.context(width: width, height: height)
+        RasterDocument.draw(image, in: ctx, rect: CGRect(x: 0, y: 0, width: width, height: height))
+        let pixels = ctx.data!.assumingMemoryBound(to: UInt8.self)
+        var rows = Data(capacity: height * (1 + 4 * width))
+        for y in 0..<height {
+            rows.append(0) // PNG filter None
+            for x in 0..<width {
+                let i = 4 * (y * width + x), alpha = Int(pixels[i + 3])
+                for c in 0..<3 {
+                    rows.append(alpha == 0 ? 0 : UInt8(clamping: (Int(pixels[i+c]) * 255 + alpha / 2) / alpha))
+                }
+                rows.append(UInt8(alpha))
+            }
+        }
+        var deflated = [UInt8](repeating: 0, count: rows.count + rows.count / 8 + 128)
+        let length = deflated.withUnsafeMutableBufferPointer { dst in rows.withUnsafeBytes { src in
+            compression_encode_buffer(dst.baseAddress!, dst.count, src.bindMemory(to: UInt8.self).baseAddress!, rows.count, nil, COMPRESSION_ZLIB)
+        } }
+        guard length > 0 else { throw DrawingError.message("Could not compress the painting tile.") }
+        func big(_ n: UInt32) -> Data { withUnsafeBytes(of: n.bigEndian) { Data($0) } }
+        var png = Data([137,80,78,71,13,10,26,10])
+        func chunk(_ type: String, _ bytes: Data) {
+            let body = Data(type.utf8) + bytes
+            png.append(big(UInt32(bytes.count))); png.append(body); png.append(big(AndroidProcess.crc(body)))
+        }
+        chunk("IHDR", big(UInt32(width)) + big(UInt32(height)) + Data([8,6,0,0,0]))
+        var a: UInt32 = 1, b: UInt32 = 0
+        for byte in rows { a = (a + UInt32(byte)) % 65521; b = (b + a) % 65521 }
+        chunk("IDAT", Data([0x78,0x01]) + Data(deflated.prefix(length)) + big((b << 16) | a))
+        chunk("IEND", Data())
+        return png
     }
 }
 

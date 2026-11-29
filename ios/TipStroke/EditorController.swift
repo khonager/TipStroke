@@ -84,7 +84,12 @@ final class EditorController: UIViewController, UIPencilInteractionDelegate, UID
         super.viewDidLoad()
         document.onCelReady = { [weak self] in self?.viewport.canvas.refresh(); self?.navigator?.refresh(); self?.updateHistory() }
         document.onDeferredHistoryChange = { [weak self] in self?.changed() }
-        document.onCelError = { [weak self] error in self?.showError(error) }
+        document.onCelError = { [weak self] error in
+            guard let self else { return }
+            (self.timelinePanel?.topViewController as? TimelineController)?.pausePlayback()
+            self.viewport.canvas.stopLiveDrawing()
+            if !(self.presentedViewController is UIAlertController) { self.showError(error) }
+        }
         if let animation = document.record.animation, animation.onionSkin {
             document.prepareFrame(animation.selectedIndex) { [weak self] in self?.viewport.canvas.refresh() }
         }

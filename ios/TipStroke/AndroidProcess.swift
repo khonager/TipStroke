@@ -82,7 +82,7 @@ enum AndroidProcess {
         for _ in 0..<8 { value = value & 1 == 0 ? value >> 1 : (value >> 1) ^ 0xedb88320 }
         return value
     }
-    private static func crc(_ data: Data) -> UInt32 {
+    static func crc(_ data: Data) -> UInt32 {
         var value = UInt32.max
         for byte in data { value = (value >> 8) ^ crcTable[Int((value ^ UInt32(byte)) & 255)] }
         return value ^ UInt32.max

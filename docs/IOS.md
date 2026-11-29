@@ -314,3 +314,5 @@ The editor groups still and animated output under Export, brush settings under A
 Gallery Settings stores finger actions, hold-for-tools and the Photos/Files preference. Both New drawing → From image and Layers → Import image use the selected picker. Project and media imports use Files.
 
 Gallery and editor exports offer Save to Photos and Share. Saving requests add-only photo library access. Sharing uses temporary files and releases them when the share sheet finishes. Drawing progress replay lives in Canvas actions.
+
+A cel storage failure pauses animation playback and live recording before presenting an error. Small PNG tiles have a bounded lossless sRGB fallback when ImageIO rejects their source format.
