@@ -15,6 +15,11 @@ concurrency:
 
 jobs:
   apple-shared-code:
+    name: Apple checks (${{ matrix.family }})
+    strategy:
+      fail-fast: false
+      matrix:
+        family: ${{ fromJSON((github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[test-ios]')) && '["iPhone","iPad"]' || '["Build"]') }}
     runs-on: xcode-27
     steps:
       - uses: actions/checkout@v4
@@ -31,12 +36,13 @@ jobs:
           python3 tools/generate-ios-project.py
           git diff --exit-code -- ios/TipStroke.xcodeproj
       - name: Build integrated iOS app
-        if: github.event_name != 'workflow_dispatch' && !contains(github.event.head_commit.message, '[test-ios]')
+        if: matrix.family == 'Build'
         run: xcodebuild build -project ios/TipStroke.xcodeproj -scheme TipStroke -configuration Debug -destination 'generic/platform=iOS Simulator' -derivedDataPath build/ios/DerivedData CODE_SIGNING_ALLOWED=NO
-      - name: Run iPhone and iPad simulator suites when requested
-        if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[test-ios]')
-        run: bash tools/ios-test.sh
+      - name: Run ${{ matrix.family }} simulator suite
+        if: matrix.family != 'Build'
+        run: bash tools/ios-test.sh "${{ matrix.family }}"
       - name: Check common code and Apple framework
+        if: matrix.family != 'iPad'
         run: |
           if [ "$(uname -m)" = arm64 ]; then
             simulator_test=iosSimulatorArm64Test

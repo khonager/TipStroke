@@ -9,11 +9,15 @@ fi
 mkdir -p build/ios
 # Resolve available devices dynamically instead of pinning a simulator model/runtime that may not be installed.
 xcrun simctl list devices available --json > build/ios/simulators.json
-python3 - <<'PY' > build/ios/test-devices.tsv
+python3 - "${1:-both}" <<'PY' > build/ios/test-devices.tsv
 import json
+import sys
 with open('build/ios/simulators.json') as stream:
     runtimes = json.load(stream)['devices']
-for family in ('iPhone', 'iPad'):
+family_arg = sys.argv[1]
+if family_arg not in ('both', 'iPhone', 'iPad'):
+    raise SystemExit('Expected iPhone, iPad or both')
+for family in (('iPhone', 'iPad') if family_arg == 'both' else (family_arg,)):
     candidates = [device for runtime, devices in runtimes.items() if '.iOS-' in runtime
                   for device in devices if device.get('isAvailable') and device['name'].startswith(family)]
     if not candidates:

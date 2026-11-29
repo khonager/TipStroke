@@ -184,6 +184,8 @@ Java. This workflow needs no signing identities or environment variables in
 Codemagic. After a successful build, download `TipStroke-simulator.zip` from
 the build's artifacts.
 
+GitHub Actions runs the requested iPhone and iPad UI suites on separate runners so each family can finish or be retried independently. Locally, `bash tools/ios-test.sh iPad` selects only the iPad suite.
+
 If **Test on iPhone and iPad** fails, check **Simulator test summary** at the
 end of the step for each device's result. Both device families run even if the
 first fails. Use the failing device's output or its `.xcresult` bundle to find
