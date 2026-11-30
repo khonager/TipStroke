@@ -1,6 +1,6 @@
 import 'dart:async';
 import 'dart:io';
-import 'dart:isolate';
+import 'package:flutter/foundation.dart' show compute;
 import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
@@ -8,6 +8,10 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:path_provider/path_provider.dart';
 import 'sketch.dart';
+
+Uint8List _unpackSketch(Uint8List bytes) =>
+    Uint8List.fromList(zlib.decode(bytes));
+List<int> _packSketch(Uint8List bytes) => zlib.encode(bytes);
 
 void main() => runApp(const InkLab());
 
@@ -66,11 +70,10 @@ class _DrawingPageState extends State<DrawingPage> {
           );
       if (await file!.exists()) {
         final bytes = await file!.readAsBytes();
-        doc.load(
-          await Isolate.run(() => Uint8List.fromList(zlib.decode(bytes))),
-        );
+        doc.load(await compute(_unpackSketch, bytes));
       }
-    } catch (_) {
+    } catch (failure, stack) {
+      debugPrint('Opening lab sketch failed: $failure\n$stack');
       error = 'Saved sketch could not be opened.';
     }
     if (mounted) setState(() => ready = true);
@@ -90,12 +93,13 @@ class _DrawingPageState extends State<DrawingPage> {
       while (pendingSave) {
         pendingSave = false;
         final snapshot = doc.encode();
-        final compressed = await Isolate.run(() => zlib.encode(snapshot));
+        final compressed = await compute(_packSketch, snapshot);
         final staging = File('${f.path}.tmp');
         await staging.writeAsBytes(compressed, flush: true);
         await staging.rename(f.path);
       }
-    } catch (_) {
+    } catch (failure, stack) {
+      debugPrint('Saving lab sketch failed: $failure\n$stack');
       if (mounted) setState(() => error = 'Sketch could not be saved.');
     } finally {
       writing = false;

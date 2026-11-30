@@ -38,7 +38,7 @@ jobs:
           export TIPSTROKE_KEYSTORE_FILE="$RUNNER_TEMP/lab.jks"
           printf '%s' "${SIGNING_KEY:?Missing signing key}" | base64 -d > "$TIPSTROKE_KEYSTORE_FILE"
           export TIPSTROKE_VERSION_CODE=$(( $(date -u +%s) - 1577836800 ))
-          export TIPSTROKE_VERSION_NAME=0.1.0-flutter.1
+          export TIPSTROKE_VERSION_NAME=0.1.0-flutter.2
           ./gradlew -Ptipstroke.flutterLab=true :app:assembleRelease
           cp app/build/outputs/apk/release/app-release.apk TipStroke-Flutter-Lab.apk
           signer=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
@@ -51,6 +51,7 @@ jobs:
             TipStroke-Flutter-Lab.apk
             TipStroke-Flutter-Lab.apk.sha256
           if-no-files-found: error
+      - run: python3 -m pip install Pillow
       - run: sudo chmod a+rw /dev/kvm
       - uses: reactivecircus/android-emulator-runner@v2
         with:
@@ -80,12 +81,12 @@ jobs:
         run: |
           sha256sum -c TipStroke-Flutter-Lab.apk.sha256
           cat > release-notes.md <<'NOTES'
-          Version: 0.1.0-flutter.1
+          Version: 0.1.0-flutter.2
 
-          Open TipStroke in Core, choose Development releases, and select 0.1.0-flutter.1 in App versions. Install it, then open Flutter drawing lab in the TipStroke gallery.
+          Open TipStroke in Core, choose Development, open Other versions, and select 0.1.0-flutter.2 in App versions. Install it, then open Flutter drawing lab in the TipStroke gallery.
 
           Try Pencil, Pen, Eraser, Smudge and rectangular selection. To move pixels, outline an area and drag inside it. Two fingers pan and zoom. Undo, redo and autosave work in the lab's own sketch. The build includes the regular Android editor and uses the regular signing key. Existing gallery drawings are accessible in the Android editor.
 
           This is an experimental brush set for comparing Flutter drawing behavior. Use the regular Android editor to compare your usual brushes on the same device.
           NOTES
-          gh release create flutter-lab-1 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false --title 'TipStroke Flutter drawing lab 0.1.0-flutter.1' --notes-file release-notes.md TipStroke-Flutter-Lab.apk TipStroke-Flutter-Lab.apk.sha256
+          gh release create flutter-lab-2 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false --title 'TipStroke Flutter drawing lab 0.1.0-flutter.2' --notes-file release-notes.md TipStroke-Flutter-Lab.apk TipStroke-Flutter-Lab.apk.sha256
