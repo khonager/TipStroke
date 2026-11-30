@@ -37,7 +37,7 @@ for ((i=0; i<90; i++)); do
         cat "$out/report.txt"
         exit 0
     fi
-    if grep -q '^failed' "$out/report.txt"; then break; fi
+    if grep -qi '^failed' "$out/report.txt"; then break; fi
     sleep 1
 done
 cat "$out/report.txt"
