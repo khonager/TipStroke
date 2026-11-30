@@ -8,6 +8,8 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:path_provider/path_provider.dart';
 import 'sketch.dart';
+import 'stroke_filter.dart';
+import 'document_settings.dart';
 
 Uint8List _unpackSketch(Uint8List bytes) =>
     Uint8List.fromList(zlib.decode(bytes));
@@ -41,6 +43,14 @@ const _icons = [
 const _inks = [0xff25232b, 0xffb34638, 0xff315b98, 0xff33735e, 0xffd99d36];
 const _inkNames = ['Graphite', 'Vermilion', 'Ultramarine', 'Pine', 'Ochre'];
 
+const _nibs = {
+  InkNib.direct: 'Direct round',
+  InkNib.stabilized: 'Stabilized round',
+  InkNib.pressure: 'Pressure pen',
+  InkNib.chisel: 'Chisel',
+  InkNib.tiltShading: 'Tilt shader',
+};
+
 class DrawingPage extends StatefulWidget {
   const DrawingPage({super.key, this.sketchFile});
   final File? sketchFile;
@@ -49,7 +59,18 @@ class DrawingPage extends StatefulWidget {
 }
 
 class _DrawingPageState extends State<DrawingPage> {
-  final doc = Sketch();
+  final doc = Sketch()
+    ..tool = DrawingTool.pen
+    ..nib = InkNib.direct
+    ..color = _inks.first;
+  final tiltDegrees = ValueNotifier<int?>(null);
+
+  @override
+  void dispose() {
+    tiltDegrees.dispose();
+    super.dispose();
+  }
+
   final surface = GlobalKey<_PaperState>();
   final sizes = <double>[9, 10, 34, 34, 0];
   File? file;
@@ -180,6 +201,52 @@ class _DrawingPageState extends State<DrawingPage> {
           ),
       ],
     );
+    final nibPicker = PopupMenuButton<InkNib>(
+      tooltip: 'Pen brushes',
+      initialValue: doc.nib,
+      onSelected: (nib) {
+        surface.currentState?.abort();
+        setState(() => doc.nib = nib);
+      },
+      itemBuilder: (_) => [
+        for (final entry in _nibs.entries)
+          CheckedPopupMenuItem(
+            value: entry.key,
+            checked: entry.key == doc.nib,
+            child: Text(entry.value),
+          ),
+      ],
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Flexible(child: Text(_nibs[doc.nib]!)),
+            const Icon(Icons.arrow_drop_down),
+          ],
+        ),
+      ),
+    );
+    final nibControls = Wrap(
+      alignment: WrapAlignment.center,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      spacing: 10,
+      children: [
+        nibPicker,
+        if (doc.nib == InkNib.tiltShading)
+          ValueListenableBuilder<int?>(
+            valueListenable: tiltDegrees,
+            builder: (_, angle, _) => Tooltip(
+              message: 'Last pen contact. 0° is upright, 90° is flat.',
+              child: Text(
+                angle == null
+                    ? 'Touch pen to measure tilt'
+                    : 'Pen tilt ${angle}°',
+              ),
+            ),
+          ),
+      ],
+    );
     final inkControls = Wrap(
       alignment: WrapAlignment.center,
       children: [
@@ -241,6 +308,7 @@ class _DrawingPageState extends State<DrawingPage> {
                 child: Column(
                   children: [
                     tools,
+                    if (doc.tool == DrawingTool.pen) nibControls,
                     const Divider(),
                     inkControls,
                     paintSettings,
@@ -256,6 +324,7 @@ class _DrawingPageState extends State<DrawingPage> {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   tools,
+                  if (doc.tool == DrawingTool.pen) nibControls,
                   if (doc.tool != DrawingTool.select)
                     paintSettings
                   else
@@ -268,7 +337,12 @@ class _DrawingPageState extends State<DrawingPage> {
       ),
     );
     final paper = ready
-        ? _Paper(key: surface, doc: doc, onChanged: _changed)
+        ? _Paper(
+            key: surface,
+            doc: doc,
+            onChanged: _changed,
+            tiltDegrees: tiltDegrees,
+          )
         : const Center(child: CircularProgressIndicator());
     return Scaffold(
       backgroundColor: const Color(0xff363b3d),
@@ -300,14 +374,21 @@ class _DrawingPageState extends State<DrawingPage> {
             icon: const Icon(Icons.redo),
           ),
           PopupMenuButton<String>(
-            onSelected: (v) {
+            onSelected: (v) async {
               if (v == 'fit') {
                 surface.currentState?.fit();
+              } else if (v == 'document') {
+                surface.currentState?.abort();
+                await showDocumentSettings(context, doc, _changed);
               } else {
                 _clear();
               }
             },
             itemBuilder: (_) => [
+              const PopupMenuItem(
+                value: 'document',
+                child: Text('Canvas and layers'),
+              ),
               const PopupMenuItem(value: 'fit', child: Text('Fit canvas')),
               const PopupMenuItem(value: 'clear', child: Text('Clear canvas')),
             ],
@@ -341,8 +422,14 @@ class _DrawingPageState extends State<DrawingPage> {
 }
 
 class _Paper extends StatefulWidget {
-  const _Paper({super.key, required this.doc, required this.onChanged});
+  const _Paper({
+    super.key,
+    required this.doc,
+    required this.onChanged,
+    required this.tiltDegrees,
+  });
   final Sketch doc;
+  final ValueNotifier<int?> tiltDegrees;
   final VoidCallback onChanged;
   @override
   State<_Paper> createState() => _PaperState();
@@ -350,8 +437,13 @@ class _Paper extends StatefulWidget {
 
 class _PaperState extends State<_Paper> {
   final images = <int, ui.Image>{};
-  final versions = List.filled(Sketch.tileCount, -1);
-  bool decoding = false, refreshRequested = false, navigating = false;
+  final versions = <int, int>{};
+  final pending = <int>{};
+  bool syncImagesSupported = true;
+  final paintRevision = ValueNotifier<int>(0);
+  final filter = StrokeFilter();
+  late int generation;
+  bool navigating = false;
   int? active;
   bool stylus = false, moving = false;
   final pointers = <int, Offset>{};
@@ -372,73 +464,95 @@ class _PaperState extends State<_Paper> {
   @override
   void initState() {
     super.initState();
-    _schedule();
+    generation = widget.doc.generation;
   }
 
   @override
   void didUpdateWidget(_Paper old) {
     super.didUpdateWidget(old);
-    _schedule();
-  }
-
-  void _schedule() {
-    refreshRequested = true;
-    if (decoding) return;
-    decoding = true;
-    WidgetsBinding.instance.addPostFrameCallback((_) async {
-      try {
-        while (mounted && refreshRequested) {
-          refreshRequested = false;
-          final dirty = [
-            for (var i = 0; i < versions.length; i++)
-              if (versions[i] != widget.doc.revisions[i]) i,
-          ];
-          await Future.wait(dirty.map(_decode));
-          if (mounted && dirty.isNotEmpty) setState(() {});
-        }
-      } finally {
-        decoding = false;
+    if (generation != widget.doc.generation) {
+      for (final image in images.values) {
+        image.dispose();
       }
-    });
-    WidgetsBinding.instance.scheduleFrame();
+      images.clear();
+      versions.clear();
+      pending.clear();
+      zoom = 1;
+      pan = Offset.zero;
+      generation = widget.doc.generation;
+    }
   }
 
-  Future<void> _decode(int i) async {
-    final revision = widget.doc.revisions[i], tile = widget.doc.tiles[i];
-    if (tile.every((p) => p == 0)) {
-      images.remove(i)?.dispose();
-      versions[i] = revision;
-      return;
+  void _schedule() => paintRevision.value++;
+
+  ui.Image? imageFor(int index) {
+    final revision = widget.doc.revisions[index];
+    if ((versions[index] ?? 0) == revision || pending.contains(index))
+      return images[index];
+    final tile = widget.doc.compositeTile(index);
+    ui.Image? image;
+    if (tile != null) {
+      final bytes = Uint8List(Sketch.tilePixels * 4);
+      final data = ByteData.sublistView(bytes);
+      for (int j = 0; j < tile.length; j++) {
+        final p = tile[j], a = p >>> 24;
+        if (a == 0) continue;
+        if (a == 255) {
+          data.setUint32(j * 4, p, Endian.little);
+        } else {
+          final k = j * 4;
+          bytes[k] = ((p & 255) * a + 127) ~/ 255;
+          bytes[k + 1] = (((p >> 8) & 255) * a + 127) ~/ 255;
+          bytes[k + 2] = (((p >> 16) & 255) * a + 127) ~/ 255;
+          bytes[k + 3] = a;
+        }
+      }
+      if (syncImagesSupported) {
+        try {
+          image = ui.decodeImageFromPixelsSync(
+            bytes,
+            Sketch.tileSize,
+            Sketch.tileSize,
+            ui.PixelFormat.bgra8888,
+          );
+        } catch (reason) {
+          // Flutter currently implements synchronous pixel images only on Impeller.
+          if (!reason.toString().contains('not implemented on Skia')) rethrow;
+          syncImagesSupported = false;
+        }
+      }
+      if (!syncImagesSupported) {
+        pending.add(index);
+        final requestedGeneration = generation;
+        ui.decodeImageFromPixels(
+          bytes,
+          Sketch.tileSize,
+          Sketch.tileSize,
+          ui.PixelFormat.bgra8888,
+          (result) {
+            if (!mounted || requestedGeneration != generation) {
+              result.dispose();
+              return;
+            }
+            pending.remove(index);
+            images.remove(index)?.dispose();
+            images[index] = result;
+            versions[index] = revision;
+            _schedule();
+          },
+        );
+        return images[index];
+      }
     }
-    final buffer = Uint8List(Sketch.tilePixels * 4);
-    for (var j = 0; j < tile.length; j++) {
-      final p = tile[j], a = p >>> 24, k = j * 4;
-      buffer[k] = (((p >> 16) & 255) * a + 127) ~/ 255;
-      buffer[k + 1] = (((p >> 8) & 255) * a + 127) ~/ 255;
-      buffer[k + 2] = ((p & 255) * a + 127) ~/ 255;
-      buffer[k + 3] = a;
-    }
-    final result = Completer<ui.Image>();
-    ui.decodeImageFromPixels(
-      buffer,
-      Sketch.tileSize,
-      Sketch.tileSize,
-      ui.PixelFormat.rgba8888,
-      result.complete,
-    );
-    final img = await result.future;
-    if (!mounted) {
-      img.dispose();
-      return;
-    }
-    images.remove(i)?.dispose();
-    images[i] = img;
-    versions[i] = revision;
-    if (widget.doc.revisions[i] != revision) refreshRequested = true;
+    images.remove(index)?.dispose();
+    if (image != null) images[index] = image;
+    versions[index] = revision;
+    return image;
   }
 
   @override
   void dispose() {
+    paintRevision.dispose();
     for (final im in images.values) {
       im.dispose();
     }
@@ -465,6 +579,16 @@ class _PaperState extends State<_Paper> {
           1,
         )
       : 1;
+  void recordTilt(PointerEvent e) {
+    if (pen(e) && e.tilt.isFinite) {
+      widget.tiltDegrees.value = (e.tilt.abs() * 180 / math.pi)
+          .clamp(0, 90)
+          .round();
+    }
+  }
+
+  bool get stabilized =>
+      widget.doc.tool == DrawingTool.pen && widget.doc.nib == InkNib.stabilized;
   void down(PointerDownEvent e) {
     if (stylus && !pen(e)) return;
     if (pen(e) && active != null && !stylus) {
@@ -480,16 +604,18 @@ class _PaperState extends State<_Paper> {
     }
     if (navigating) return;
     final p = logical(e.localPosition);
-    if (!const Rect.fromLTWH(
+    if (!Rect.fromLTWH(
       0,
       0,
-      Sketch.width * 1.0,
-      Sketch.height * 1.0,
+      widget.doc.width * 1.0,
+      widget.doc.height * 1.0,
     ).contains(p))
       return;
     active = e.pointer;
     stylus = pen(e);
     anchor = p;
+    recordTilt(e);
+    filter.start(p, e.timeStamp);
     if (widget.doc.tool == DrawingTool.select) {
       moving = widget.doc.selection?.contains(p) ?? false;
       if (!moving) {
@@ -519,8 +645,8 @@ class _PaperState extends State<_Paper> {
             newCenter -
             before * (base * zoom) -
             Offset(
-              (area.width - Sketch.width * base * zoom) / 2,
-              (area.height - Sketch.height * base * zoom) / 2,
+              (area.width - widget.doc.width * base * zoom) / 2,
+              (area.height - widget.doc.height * base * zoom) / 2,
             );
         origin = newCenter - before * (base * zoom);
         setState(() {});
@@ -528,13 +654,15 @@ class _PaperState extends State<_Paper> {
       return;
     }
     if (active != e.pointer) return;
-    final p = logical(e.localPosition);
+    recordTilt(e);
+    final raw = logical(e.localPosition);
+    final p = stabilized ? filter.sample(raw, e.timeStamp) : raw;
     if (widget.doc.tool == DrawingTool.select) {
       if (moving) {
         final r = widget.doc.selection!, delta = p - anchor!;
         move = Offset(
-          delta.dx.roundToDouble().clamp(-r.left, Sketch.width - r.right),
-          delta.dy.roundToDouble().clamp(-r.top, Sketch.height - r.bottom),
+          delta.dx.roundToDouble().clamp(-r.left, widget.doc.width - r.right),
+          delta.dy.roundToDouble().clamp(-r.top, widget.doc.height - r.bottom),
         );
       } else {
         draft = widget.doc.clippedSelection(anchor!, p);
@@ -563,6 +691,9 @@ class _PaperState extends State<_Paper> {
             widget.doc.selection = draft;
           }
         } else {
+          if (stabilized) {
+            widget.doc.extend(logical(e.localPosition), 1, 0, 0);
+          }
           changed = widget.doc.finish();
         }
         active = null;
@@ -585,14 +716,14 @@ class _PaperState extends State<_Paper> {
       area = c.biggest;
       base = math
           .min(
-            (area.width - 16) / Sketch.width,
-            (area.height - 16) / Sketch.height,
+            (area.width - 16) / widget.doc.width,
+            (area.height - 16) / widget.doc.height,
           )
           .clamp(.01, 10);
       origin =
           Offset(
-            (area.width - Sketch.width * base * zoom) / 2,
-            (area.height - Sketch.height * base * zoom) / 2,
+            (area.width - widget.doc.width * base * zoom) / 2,
+            (area.height - widget.doc.height * base * zoom) / 2,
           ) +
           pan;
       return Listener(
@@ -605,7 +736,9 @@ class _PaperState extends State<_Paper> {
         child: CustomPaint(
           size: area,
           painter: _CanvasPainter(
-            images,
+            widget.doc,
+            imageFor,
+            paintRevision,
             origin,
             base * zoom,
             draft ?? widget.doc.selection,
@@ -619,13 +752,16 @@ class _PaperState extends State<_Paper> {
 
 class _CanvasPainter extends CustomPainter {
   _CanvasPainter(
-    this.images,
+    this.doc,
+    this.imageFor,
+    Listenable repaint,
     this.origin,
     this.scale,
     this.selection,
     this.move,
-  );
-  final Map<int, ui.Image> images;
+  ) : super(repaint: repaint);
+  final Sketch doc;
+  final ui.Image? Function(int) imageFor;
   final Offset origin, move;
   final double scale;
   final Rect? selection;
@@ -635,25 +771,41 @@ class _CanvasPainter extends CustomPainter {
     canvas.clipRect(Offset.zero & size);
     canvas.translate(origin.dx, origin.dy);
     canvas.scale(scale);
-    const paper = Rect.fromLTWH(0, 0, Sketch.width * 1.0, Sketch.height * 1.0);
+    final paper = Rect.fromLTWH(
+      0,
+      0,
+      doc.width.toDouble(),
+      doc.height.toDouble(),
+    );
     canvas.clipRect(paper);
     canvas.drawColor(Colors.white, BlendMode.src);
     final ink = Paint()..filterQuality = FilterQuality.none;
     void drawTiles() {
-      for (final e in images.entries) {
-        canvas.drawImage(
-          e.value,
-          Offset(
-            (e.key % Sketch.columns) * Sketch.tileSize.toDouble(),
-            (e.key ~/ Sketch.columns) * Sketch.tileSize.toDouble(),
-          ),
-          ink,
-        );
+      final visible = canvas.getLocalClipBounds().intersect(paper);
+      if (visible.isEmpty) return;
+      final firstX = (visible.left / Sketch.tileSize).floor();
+      final firstY = (visible.top / Sketch.tileSize).floor();
+      final lastX = (visible.right / Sketch.tileSize).ceil();
+      final lastY = (visible.bottom / Sketch.tileSize).ceil();
+      for (var y = firstY; y < lastY; y++) {
+        for (var x = firstX; x < lastX; x++) {
+          final image = imageFor(y * doc.columns + x);
+          if (image != null) {
+            canvas.drawImage(
+              image,
+              Offset(
+                (x * Sketch.tileSize).toDouble(),
+                (y * Sketch.tileSize).toDouble(),
+              ),
+              ink,
+            );
+          }
+        }
       }
     }
 
     final r = selection;
-    if (move != Offset.zero && r != null) {
+    if (move != Offset.zero && r != null && doc.layerCount == 1) {
       canvas.save();
       canvas.clipRect(r, clipOp: ui.ClipOp.difference);
       drawTiles();

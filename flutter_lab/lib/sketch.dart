@@ -4,46 +4,138 @@ import 'dart:ui';
 
 enum DrawingTool { pencil, pen, eraser, smudge, select }
 
+enum InkNib { pressure, direct, chisel, stabilized, tiltShading }
+
+class _Layer {
+  bool visible = true;
+  final tiles = <int, Uint32List>{};
+}
+
+// Swapping moves tile ownership between history and the document, on both undo and redo.
+class _Edit {
+  _Edit(this.weight, this.swap);
+  final int weight;
+  final void Function() swap;
+}
+
+typedef _TileState = Map<int, Uint32List?>;
+
 class Sketch {
+  Sketch({int width = 768, int height = 1024}) {
+    if (!_validSize(width, height))
+      throw ArgumentError('Unsupported canvas size');
+    _setGeometry(width, height);
+  }
+
   static const tileSize = 128;
-  static const width = 768;
-  static const height = 1024;
-  static const columns = width ~/ tileSize;
-  static const rows = height ~/ tileSize;
   static const tilePixels = tileSize * tileSize;
-  static const tileCount = columns * rows;
-  final tiles = List.generate(tileCount, (_) => Uint32List(tilePixels));
-  final revisions = List.filled(tileCount, 0);
-  final _undo = <Map<int, Uint32List>>[];
-  final _redo = <Map<int, Uint32List>>[];
-  Map<int, Uint32List>? _before;
+  static const maxDimension = 8192;
+  static const maxLayers = 64;
+  static const historyTileBudget = 256;
+  // Document tile keys stay stable as canvas dimensions change.
+  static const _stride = maxDimension ~/ tileSize;
+  late int _width, _height;
+  int get width => _width;
+  int get height => _height;
+  int get columns => (width + tileSize - 1) ~/ tileSize;
+  int get rows => (height + tileSize - 1) ~/ tileSize;
+  int get tileCount => columns * rows;
+  int generation = 0;
+  late List<int> revisions;
+  final _layers = [_Layer()];
+  int _active = 0;
+  int get activeLayer => _active;
+  int get layerCount => _layers.length;
+  int get allocatedTileCount =>
+      _layers.fold(0, (n, layer) => n + layer.tiles.length);
+  bool get activeLayerVisible => _layers[_active].visible;
+  bool get activeLayerOnTop =>
+      activeLayerVisible && !_layers.skip(_active + 1).any((l) => l.visible);
+  Iterable<Uint32List> get tiles => _layers[_active].tiles.values;
+
+  final _undo = <_Edit>[];
+  final _redo = <_Edit>[];
+  _TileState? _before;
   Offset? _last;
   double _pressure = 1;
   double _tilt = 0;
   DrawingTool tool = DrawingTool.pencil;
+  InkNib nib = InkNib.pressure;
   int color = 0xff292725;
   double size = 10;
   Rect? selection;
   bool get canUndo => _undo.isNotEmpty;
   bool get canRedo => _redo.isNotEmpty;
+  int get undoCount => _undo.length;
+  int get redoCount => _redo.length;
+
+  static bool _validSize(int w, int h) =>
+      w > 0 && h > 0 && w <= maxDimension && h <= maxDimension;
+
+  void _setGeometry(int w, int h) {
+    _width = w;
+    _height = h;
+    generation++;
+    revisions = List.filled(tileCount, 0);
+    for (final layer in _layers) {
+      for (final key in layer.tiles.keys) {
+        _touch(key);
+      }
+    }
+  }
+
+  void _touch(int key) {
+    final x = key % _stride, y = key ~/ _stride;
+    if (x < columns && y < rows) revisions[y * columns + x]++;
+  }
+
+  Uint32List? compositeTile(int index) {
+    final key = (index ~/ columns) * _stride + index % columns;
+    Uint32List? result;
+    bool owned = false;
+    for (final layer in _layers) {
+      if (!layer.visible) continue;
+      final tile = layer.tiles[key];
+      if (tile == null) continue;
+      if (result == null) {
+        result = tile;
+      } else {
+        if (!owned) {
+          result = Uint32List.fromList(result);
+          owned = true;
+        }
+        for (var i = 0; i < tilePixels; i++) {
+          final src = tile[i];
+          if (src != 0) result[i] = blend(result[i], src, 1);
+        }
+      }
+    }
+    return result;
+  }
 
   int read(int x, int y) {
     if (x < 0 || x >= width || y < 0 || y >= height) return 0;
-    return tiles[(y ~/ tileSize) * columns +
-        x ~/ tileSize][(y % tileSize) * tileSize + x % tileSize];
+    final tile =
+        _layers[_active].tiles[(y ~/ tileSize) * _stride + x ~/ tileSize];
+    return tile?[(y % tileSize) * tileSize + x % tileSize] ?? 0;
   }
 
   void _write(int x, int y, int value) {
-    final index = (y ~/ tileSize) * columns + x ~/ tileSize;
+    final key = (y ~/ tileSize) * _stride + x ~/ tileSize;
     final offset = (y % tileSize) * tileSize + x % tileSize;
-    final tile = tiles[index];
-    if (tile[offset] == value) return;
-    _before!.putIfAbsent(index, () => Uint32List.fromList(tile));
+    final layer = _layers[_active];
+    var tile = layer.tiles[key];
+    if ((tile?[offset] ?? 0) == value) return;
+    final before = _before!;
+    if (!before.containsKey(key))
+      before[key] = tile == null ? null : Uint32List.fromList(tile);
+    tile ??= layer.tiles[key] = Uint32List(tilePixels);
     tile[offset] = value;
-    revisions[index]++;
+    _touch(key);
   }
 
   static int blend(int dst, int src, double coverage) {
+    if (coverage == 1 && (dst == 0 || (src >>> 24) == 255)) return src;
     final sa = (src >>> 24) / 255 * coverage.clamp(0, 1);
     if (sa <= 0) return dst;
     final da = (dst >>> 24) / 255 * (1 - sa);
@@ -58,6 +150,8 @@ class Sketch {
   }
 
   void start(Offset point, double pressure, double tilt, double direction) {
+    cancel();
+    if (!activeLayerVisible) return;
     _before = {};
     _last = point;
     _pressure = pressure;
@@ -102,8 +196,22 @@ class Sketch {
     double direction,
   ) {
     final pencil = tool == DrawingTool.pencil;
-    final radius = math.max(.75, size * (.22 + .78 * pressure) / 2);
-    final wide = radius * (pencil ? 1 + 1.7 * tilt : 1);
+    final fixed =
+        tool == DrawingTool.pen &&
+        nib != InkNib.pressure &&
+        nib != InkNib.tiltShading;
+    final shading = tool == DrawingTool.pen && nib == InkNib.tiltShading;
+    final chisel = tool == DrawingTool.pen && nib == InkNib.chisel;
+    final radius = math.max(.75, size * (fixed ? 1 : .22 + .78 * pressure) / 2);
+    final minor = chisel ? radius * .32 : radius;
+    if (chisel) direction = -math.pi / 4;
+    final wide =
+        radius *
+        (shading
+            ? 1 + 3 * (1.5 * tilt).clamp(0, 1)
+            : pencil
+            ? 1 + 1.7 * tilt
+            : 1);
     final sn = math.sin(direction), cs = math.cos(direction);
     final left = math.max(0, (center.dx - wide - 1).floor());
     final top = math.max(0, (center.dy - wide - 1).floor());
@@ -125,7 +233,7 @@ class Sketch {
     for (int y = top; y < bottom; y++) {
       for (int x = left; x < right; x++) {
         final X = x + .5 - center.dx, Y = y + .5 - center.dy;
-        final u = (X * cs + Y * sn) / wide, v = (Y * cs - X * sn) / radius;
+        final u = (X * cs + Y * sn) / wide, v = (Y * cs - X * sn) / minor;
         final d = math.sqrt(u * u + v * v);
         final edge = ((1 - d) * radius + .5).clamp(0.0, 1.0);
         if (edge <= 0) continue;
@@ -155,7 +263,7 @@ class Sketch {
           );
         } else {
           var amount = edge;
-          if (pencil) {
+          if (pencil || shading) {
             final grain = ((x * 73856093) ^ (y * 19349663)) & 255;
             amount *= grain < 40
                 ? .025
@@ -167,56 +275,154 @@ class Sketch {
     }
   }
 
+  void _remember(int weight, void Function() swap) {
+    _undo.add(_Edit(math.max(1, weight), swap));
+    _redo.clear();
+    while (_undo.length > 1 &&
+        _undo.fold<int>(0, (n, e) => n + e.weight) > historyTileBudget) {
+      _undo.removeAt(0);
+    }
+  }
+
+  void _swapTiles(_Layer layer, _TileState state) {
+    for (final key in state.keys.toList()) {
+      final previous = layer.tiles.remove(key);
+      final restore = state[key];
+      if (restore != null) layer.tiles[key] = restore;
+      state[key] = previous;
+      _touch(key);
+    }
+  }
+
   bool finish() {
     _last = null;
     final before = _before;
     _before = null;
     if (before == null || before.isEmpty) return false;
-    _undo.add(before);
-    _redo.clear();
-    while (_undo.length > 1 &&
-        _undo.fold<int>(0, (sum, entry) => sum + entry.length) > 256) {
-      _undo.removeAt(0);
+    final layer = _layers[_active];
+    for (final key in before.keys) {
+      final tile = layer.tiles[key];
+      if (tile != null && !tile.any((v) => v != 0)) layer.tiles.remove(key);
     }
+    _remember(before.length, () => _swapTiles(layer, before));
     return true;
   }
 
   void cancel() {
     final before = _before;
-    if (before != null) _restore(before);
+    if (before != null) _swapTiles(_layers[_active], before);
     _before = null;
     _last = null;
   }
 
-  Map<int, Uint32List> _restore(Map<int, Uint32List> state) {
-    final reverse = <int, Uint32List>{};
-    for (final e in state.entries) {
-      reverse[e.key] = tiles[e.key];
-      tiles[e.key] = e.value;
-      revisions[e.key]++;
-    }
-    return reverse;
-  }
-
   void undo() {
+    cancel();
     if (canUndo) {
-      _redo.add(_restore(_undo.removeLast()));
+      final edit = _undo.removeLast();
+      edit.swap();
+      _redo.add(edit);
       selection = null;
     }
   }
 
   void redo() {
+    cancel();
     if (canRedo) {
-      _undo.add(_restore(_redo.removeLast()));
+      final edit = _redo.removeLast();
+      edit.swap();
+      _undo.add(edit);
       selection = null;
     }
+  }
+
+  bool selectLayer(int index) {
+    if (index < 0 || index >= layerCount || index == _active) return false;
+    cancel();
+    selection = null;
+    _active = index;
+    return true;
+  }
+
+  bool addLayer() {
+    if (layerCount >= maxLayers) return false;
+    cancel();
+    selection = null;
+    final prior = _active;
+    final layer = _Layer();
+    _layers.insert(prior + 1, layer);
+    _active = prior + 1;
+    _remember(1, () {
+      if (_layers.remove(layer)) {
+        _active = prior;
+      } else {
+        _layers.insert(prior + 1, layer);
+        _active = prior + 1;
+      }
+    });
+    return true;
+  }
+
+  bool isLayerVisible(int index) => _layers[index].visible;
+
+  bool setLayerVisible(int index, bool visible) {
+    if (index < 0 || index >= layerCount || _layers[index].visible == visible)
+      return false;
+    cancel();
+    selection = null;
+    final layer = _layers[index];
+    void toggle() {
+      layer.visible = !layer.visible;
+      layer.tiles.keys.forEach(_touch);
+    }
+
+    toggle();
+    _remember(1, toggle);
+    return true;
+  }
+
+  // Anchor the top-left corner. Only tiles clipped by the new boundary need history.
+  bool resizeCanvas(int w, int h) {
+    if (!_validSize(w, h) || (w == width && h == height)) return false;
+    cancel();
+    selection = null;
+    final changes = <_Layer, _TileState>{};
+    for (final layer in _layers) {
+      final cropped = <int, Uint32List?>{};
+      for (final entry in layer.tiles.entries) {
+        final x = (entry.key % _stride) * tileSize,
+            y = (entry.key ~/ _stride) * tileSize;
+        if (x >= w || y >= h) {
+          cropped[entry.key] = null;
+        } else if (x + tileSize > w || y + tileSize > h) {
+          final tile = Uint32List.fromList(entry.value);
+          for (var row = 0; row < tileSize; row++) {
+            final keep = y + row >= h ? 0 : math.min(w - x, tileSize);
+            tile.fillRange(row * tileSize + keep, (row + 1) * tileSize, 0);
+          }
+          cropped[entry.key] = tile.any((v) => v != 0) ? tile : null;
+        }
+      }
+      if (cropped.isNotEmpty) changes[layer] = cropped;
+    }
+    var nextWidth = w, nextHeight = h;
+    void resize() {
+      final oldWidth = width, oldHeight = height;
+      changes.forEach(_swapTiles);
+      _setGeometry(nextWidth, nextHeight);
+      nextWidth = oldWidth;
+      nextHeight = oldHeight;
+    }
+
+    resize();
+    _remember(changes.values.fold(0, (n, s) => n + s.length), resize);
+    return true;
   }
 
   Rect? clippedSelection(Offset a, Offset b) {
     final r = Rect.fromPoints(
       a,
       b,
-    ).intersect(const Rect.fromLTWH(0, 0, width * 1.0, height * 1.0));
+    ).intersect(Rect.fromLTWH(0, 0, width * 1.0, height * 1.0));
     if (r.width < 1 || r.height < 1) return null;
     return Rect.fromLTRB(
       r.left.floorToDouble(),
@@ -228,7 +434,7 @@ class Sketch {
 
   bool moveSelection(int dx, int dy) {
     final r = selection;
-    if (r == null || (dx == 0 && dy == 0)) return false;
+    if (!activeLayerVisible || r == null || (dx == 0 && dy == 0)) return false;
     final w = r.width.toInt(),
         h = r.height.toInt(),
         l = r.left.toInt(),
@@ -237,17 +443,49 @@ class Sketch {
     dy = dy.clamp(-t, height - t - h);
     if (dx == 0 && dy == 0) return false;
     _before = {};
-    final picked = Uint32List(w * h);
-    for (int y = 0; y < h; y++) {
-      for (int x = 0; x < w; x++) {
-        picked[y * w + x] = read(x + l, y + t);
-        _write(x + l, y + t, 0);
+    final layer = _layers[_active];
+    // Keep immutable source tiles in the same snapshots used by undo.
+    // A large selection of empty paper needs no backing pixel buffer.
+    final picked = <int, Uint32List>{};
+    for (final entry in layer.tiles.entries) {
+      final x = (entry.key % _stride) * tileSize,
+          y = (entry.key ~/ _stride) * tileSize;
+      final left = math.max(l - x, 0), right = math.min(l + w - x, tileSize);
+      final top = math.max(t - y, 0), bottom = math.min(t + h - y, tileSize);
+      if (left >= right || top >= bottom) continue;
+      bool found = false;
+      for (var row = top; row < bottom; row++) {
+        for (var col = left; col < right; col++) {
+          if (entry.value[row * tileSize + col] == 0) continue;
+          if (!found) {
+            _before![entry.key] = picked[entry.key] = Uint32List.fromList(
+              entry.value,
+            );
+            found = true;
+          }
+          entry.value[row * tileSize + col] = 0;
+        }
       }
+      if (found) _touch(entry.key);
     }
-    for (int y = 0; y < h; y++) {
-      for (int x = 0; x < w; x++) {
-        final xx = l + x + dx, yy = t + y + dy;
-        _write(xx, yy, blend(read(xx, yy), picked[y * w + x], 1));
+    for (final entry in picked.entries) {
+      final x = (entry.key % _stride) * tileSize,
+          y = (entry.key ~/ _stride) * tileSize;
+      for (
+        var row = math.max(t - y, 0);
+        row < math.min(t + h - y, tileSize);
+        row++
+      ) {
+        for (
+          var col = math.max(l - x, 0);
+          col < math.min(l + w - x, tileSize);
+          col++
+        ) {
+          final pixel = entry.value[row * tileSize + col];
+          if (pixel == 0) continue;
+          final xx = x + col + dx, yy = y + row + dy;
+          _write(xx, yy, blend(read(xx, yy), pixel, 1));
+        }
       }
     }
     selection = r.shift(Offset(dx.toDouble(), dy.toDouble()));
@@ -255,44 +493,134 @@ class Sketch {
   }
 
   bool clear() {
-    _before = {};
-    for (var t = 0; t < tileCount; t++) {
-      if (tiles[t].any((v) => v != 0)) {
-        _before![t] = tiles[t];
-        tiles[t] = Uint32List(tilePixels);
-        revisions[t]++;
-      }
-    }
+    if (!activeLayerVisible || _layers[_active].tiles.isEmpty) return false;
+    final layer = _layers[_active];
+    _before = Map.of(layer.tiles);
+    layer.tiles.keys.forEach(_touch);
+    layer.tiles.clear();
     selection = null;
     return finish();
   }
 
+  static const _magic = [84, 83, 76, 65, 66];
+
   Uint8List encode() {
-    final data = Uint8List(8 + tileCount * tilePixels * 4);
-    data.setAll(0, [84, 83, 76, 65, 66, 1, 0, 0]);
-    for (var t = 0; t < tileCount; t++) {
-      data.setRange(
-        8 + t * tilePixels * 4,
-        8 + (t + 1) * tilePixels * 4,
-        tiles[t].buffer.asUint8List(),
-      );
+    final data = Uint8List(
+      24 + 8 * layerCount + (4 + tilePixels * 4) * allocatedTileCount,
+    );
+    data.setAll(0, _magic);
+    data[5] = 2;
+    final words = ByteData.sublistView(data);
+    int offset = 8;
+    void put(int n) {
+      words.setUint32(offset, n, Endian.little);
+      offset += 4;
+    }
+
+    put(width);
+    put(height);
+    put(layerCount);
+    put(_active);
+    for (final layer in _layers) {
+      put(layer.visible ? 1 : 0);
+      put(layer.tiles.length);
+      // Stable ordering makes round trips and undo byte-comparable.
+      for (final key in layer.tiles.keys.toList()..sort()) {
+        put(key);
+        final pixels = layer.tiles[key]!;
+        data.setRange(
+          offset,
+          offset + tilePixels * 4,
+          Uint8List.sublistView(pixels),
+        );
+        offset += tilePixels * 4;
+      }
     }
     return data;
   }
 
   void load(Uint8List bytes) {
-    if (bytes.length != 8 + tileCount * tilePixels * 4 ||
-        bytes.take(8).join(',') != '84,83,76,65,66,1,0,0') {
+    if (bytes.length < 8 ||
+        !List.generate(
+          _magic.length,
+          (i) => bytes[i] == _magic[i],
+        ).every((v) => v)) {
       throw const FormatException('Unrecognized lab canvas');
     }
-    for (var t = 0; t < tileCount; t++) {
-      tiles[t].buffer.asUint8List().setRange(
-        0,
-        tilePixels * 4,
-        bytes,
-        8 + t * tilePixels * 4,
-      );
-      revisions[t]++;
+    var w = 768, h = 1024, active = 0;
+    final layers = <_Layer>[];
+    final words = ByteData.sublistView(bytes);
+    int offset = 8;
+    int takeWord() {
+      if (offset + 4 > bytes.length)
+        throw const FormatException('Truncated lab header');
+      final value = words.getUint32(offset, Endian.little);
+      offset += 4;
+      return value;
     }
+
+    Uint32List takeTile() {
+      if (offset + tilePixels * 4 > bytes.length)
+        throw const FormatException('Truncated lab pixels');
+      final result = Uint32List(tilePixels);
+      Uint8List.sublistView(result).setRange(0, tilePixels * 4, bytes, offset);
+      offset += tilePixels * 4;
+      return result;
+    }
+
+    if (bytes[5] == 1) {
+      // The first lab stored 48 tiles, including empty ones, in a fixed grid.
+      if (bytes.length != 8 + 48 * tilePixels * 4)
+        throw const FormatException('Invalid original lab sketch');
+      final layer = _Layer();
+      for (var i = 0; i < 48; i++) {
+        final tile = takeTile();
+        if (tile.any((v) => v != 0))
+          layer.tiles[i ~/ 6 * _stride + i % 6] = tile;
+      }
+      layers.add(layer);
+    } else if (bytes[5] == 2) {
+      w = takeWord();
+      h = takeWord();
+      final count = takeWord();
+      active = takeWord();
+      if (!_validSize(w, h) ||
+          count < 1 ||
+          count > maxLayers ||
+          active >= count)
+        throw const FormatException('Invalid canvas dimensions or layers');
+      final cols = (w + tileSize - 1) ~/ tileSize,
+          rows = (h + tileSize - 1) ~/ tileSize;
+      for (var i = 0; i < count; i++) {
+        final layer = _Layer();
+        final visible = takeWord(), occupied = takeWord();
+        if (visible > 1 || occupied > cols * rows)
+          throw const FormatException('Invalid layer header');
+        layer.visible = visible != 0;
+        for (var t = 0; t < occupied; t++) {
+          final key = takeWord();
+          if (key % _stride >= cols ||
+              key ~/ _stride >= rows ||
+              layer.tiles.containsKey(key))
+            throw const FormatException('Invalid layer tile');
+          layer.tiles[key] = takeTile();
+        }
+        layers.add(layer);
+      }
+    } else {
+      throw const FormatException('Unknown lab format version');
+    }
+    if (offset != bytes.length)
+      throw const FormatException('Unexpected lab data');
+    _layers
+      ..clear()
+      ..addAll(layers);
+    _active = active;
+    _undo.clear();
+    _redo.clear();
+    _last = null;
+    _before = null;
+    selection = null;
+    _setGeometry(w, h);
   }
 }
