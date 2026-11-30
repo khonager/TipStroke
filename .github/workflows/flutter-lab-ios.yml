@@ -1,0 +1,40 @@
+name: Flutter lab on iPhone
+on:
+  push:
+    branches: [experiment/flutter-drawing]
+    paths:
+      - 'flutter_lab/**'
+      - '.github/workflows/flutter-lab-ios.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  simulator:
+    runs-on: xcode-27
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: 3.50.1
+          cache: true
+      - name: Build and open the lab on iPhone
+        working-directory: flutter_lab
+        run: |
+          flutter pub get
+          flutter build ios --simulator --debug
+          app=$(find build/ios/iphonesimulator -maxdepth 1 -name '*.app' -print -quit)
+          test -n "$app"
+          device=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; print(next(d["udid"] for ds in json.load(sys.stdin)["devices"].values() for d in ds if d["name"].startswith("iPhone") and d["isAvailable"]))')
+          xcrun simctl boot "$device"
+          xcrun simctl bootstatus "$device" -b
+          xcrun simctl install "$device" "$app"
+          bundle=$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")
+          xcrun simctl launch "$device" "$bundle"
+          sleep 8
+          xcrun simctl io "$device" screenshot "$RUNNER_TEMP/flutter-lab-iphone.png"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: flutter-lab-iphone
+          path: ${{ runner.temp }}/flutter-lab-iphone.png
