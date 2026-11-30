@@ -50,6 +50,8 @@ final class ResizeCanvasController: UIViewController {
             let dot = UIView(frame: CGRect(x: 14, y: 14, width: 16, height: 16))
             dot.layer.cornerRadius = 8; dot.backgroundColor = .systemOrange
             handle.addSubview(dot)
+            handle.isAccessibilityElement = true
+            handle.accessibilityIdentifier = "resize-handle-\(anchor.0)-\(anchor.1)"
             handle.accessibilityLabel = ["Left", "Center", "Right"][anchor.0] + " " + ["top","middle","bottom"][anchor.1]
             handle.addGestureRecognizer(UIPanGestureRecognizer(target: self, action: #selector(drag(_:))))
             handles.append(handle); view.addSubview(handle)
