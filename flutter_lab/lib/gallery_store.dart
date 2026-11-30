@@ -93,7 +93,7 @@ class GalleryStore {
         '${temporary.path}/name.txt',
       ).writeAsString(title, flush: true);
       final ready = await temporary.rename('${_projects.path}/$id');
-      return _read(ready);
+      return await _read(ready);
     } finally {
       if (await temporary.exists()) await temporary.delete(recursive: true);
     }

@@ -4,10 +4,12 @@ import 'package:path_provider/path_provider.dart';
 
 import 'package:flutter/services.dart' show SystemNavigator;
 import 'gallery_store.dart';
+import 'gallery_export.dart';
 import 'gallery_layout.dart';
 import 'new_drawing_dialog.dart';
 import 'sketch.dart';
 import 'native_import.dart';
+import 'native_package_picker.dart';
 import 'sketch_store.dart';
 
 class GalleryPage extends StatefulWidget {
@@ -29,6 +31,8 @@ class _GalleryPageState extends State<GalleryPage> {
   late GalleryStore store;
   late GalleryLayout layout;
   String? stack;
+  bool selecting = false;
+  final selected = <String>{};
   var projects = <GalleryProject>[];
   var busy = true, trash = false, initialized = false;
   String? error;
@@ -134,6 +138,31 @@ class _GalleryPageState extends State<GalleryPage> {
     projects = await store.list();
   }
 
+  Future<void> _importPackage() => _perform(() async {
+    final incoming = await chooseNativePackage();
+    final created = <GalleryProject>[];
+    try {
+      for (final drawing in incoming) {
+        final project = await store.create(
+          drawing.name,
+          initializeDrawing: (file) => SketchStore(file).save(drawing.sketch),
+        );
+        created.add(project);
+      }
+    } catch (_) {
+      // Keep partial imports recoverable without presenting an incomplete batch as successful.
+      for (final project in created) {
+        await store.move(project, toTrash: true);
+      }
+      rethrow;
+    }
+    if (created.length == 1) await _open(created.single);
+    if (created.length > 1 && mounted)
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Imported ${created.length} drawings.')),
+      );
+  });
+
   Future<void> _chooseImport() => _perform(() async {
     final drawings = await listNativeDrawings(support);
     if (!mounted) return;
@@ -218,6 +247,10 @@ class _GalleryPageState extends State<GalleryPage> {
   }
 
   Future<void> _action(GalleryProject p, String action) async {
+    if (action == 'export') {
+      await exportGallerySelection(context, [p]);
+      return;
+    }
     if (action == 'move') {
       await _moveToStack(p);
       return;
@@ -255,6 +288,13 @@ class _GalleryPageState extends State<GalleryPage> {
   Future<void> _toggleTrash() => _perform(() async => trash = !trash);
 
   void _back() {
+    if (selecting) {
+      setState(() {
+        selecting = false;
+        selected.clear();
+      });
+      return;
+    }
     if (trash) {
       _toggleTrash();
     } else if (stack != null) {
@@ -273,7 +313,7 @@ class _GalleryPageState extends State<GalleryPage> {
         ? byId.keys.toList()
         : layout.visibleIds(projects, stack);
     return PopScope<void>(
-      canPop: !trash && stack == null,
+      canPop: !selecting && !trash && stack == null,
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop) _back();
       },
@@ -294,13 +334,43 @@ class _GalleryPageState extends State<GalleryPage> {
             icon: const Icon(Icons.arrow_back),
           ),
           actions: [
-            if (initialized && !trash)
+            if (selecting) ...[
+              IconButton(
+                tooltip: 'Select whole gallery',
+                icon: const Icon(Icons.select_all),
+                onPressed: () => setState(() => selected.addAll(byId.keys)),
+              ),
+              IconButton(
+                tooltip: 'Export selected drawings',
+                icon: const Icon(Icons.ios_share),
+                onPressed: selected.isEmpty
+                    ? null
+                    : () => exportGallerySelection(
+                        context,
+                        projects.where((p) => selected.contains(p.id)).toList(),
+                      ),
+              ),
+            ],
+            if (initialized && !trash && !selecting)
               PopupMenuButton<String>(
                 tooltip: 'Gallery options',
                 enabled: !busy,
-                onSelected: (s) =>
-                    s == 'trash' ? _toggleTrash() : _chooseImport(),
+                onSelected: (s) => s == 'select'
+                    ? setState(() => selecting = true)
+                    : s == 'trash'
+                    ? _toggleTrash()
+                    : s == 'package'
+                    ? _importPackage()
+                    : _chooseImport(),
                 itemBuilder: (_) => [
+                  const PopupMenuItem(
+                    value: 'select',
+                    child: Text('Select drawings'),
+                  ),
+                  const PopupMenuItem(
+                    value: 'package',
+                    child: Text('Import .tipstroke'),
+                  ),
                   if (Platform.isAndroid)
                     const PopupMenuItem(
                       value: 'import',
@@ -311,7 +381,7 @@ class _GalleryPageState extends State<GalleryPage> {
               ),
           ],
         ),
-        floatingActionButton: initialized && !trash
+        floatingActionButton: initialized && !trash && !selecting
             ? FloatingActionButton.extended(
                 onPressed: busy ? null : _new,
                 icon: const Icon(Icons.add),
@@ -430,6 +500,10 @@ class _GalleryPageState extends State<GalleryPage> {
                                           onSelected: (s) => _action(p, s),
                                           itemBuilder: (_) => const [
                                             PopupMenuItem(
+                                              value: 'export',
+                                              child: Text('Export'),
+                                            ),
+                                            PopupMenuItem(
                                               value: 'rename',
                                               child: Text('Rename'),
                                             ),
@@ -448,6 +522,31 @@ class _GalleryPageState extends State<GalleryPage> {
                                           ],
                                         ),
                                 );
+                          if (selecting) {
+                            final group = p == null
+                                ? projects
+                                      .where(
+                                        (d) => layout.membership[d.id] == id,
+                                      )
+                                      .map((d) => d.id)
+                                      .toList()
+                                : [id];
+                            final checked =
+                                group.isNotEmpty &&
+                                group.every(selected.contains);
+                            return CheckboxListTile(
+                              key: ValueKey(id),
+                              title: Text(p?.name ?? layout.stacks[id]!),
+                              value: checked,
+                              onChanged: (_) => setState(() {
+                                if (checked) {
+                                  selected.removeAll(group);
+                                } else {
+                                  selected.addAll(group);
+                                }
+                              }),
+                            );
+                          }
                           return ReorderableDelayedDragStartListener(
                             key: ValueKey(id),
                             index: i,

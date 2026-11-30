@@ -14,10 +14,18 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(home: DrawingPage(sketchFile: File('${dir.path}/lab'))),
     );
-    await tester.runAsync(
-      () => Future<void>.delayed(const Duration(milliseconds: 60)),
-    );
-    await tester.pumpAndSettle();
+    for (
+      var i = 0;
+      i < 70 &&
+          find.byKey(const ValueKey('drawing-surface')).evaluate().isEmpty;
+      i++
+    ) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 30)),
+      );
+      await tester.pump();
+    }
+    expect(find.byKey(const ValueKey('drawing-surface')), findsOneWidget);
     for (final name in ['Pencil', 'Pen', 'Eraser', 'Smudge', 'Select']) {
       expect(find.text(name), findsOneWidget);
     }
@@ -43,7 +51,18 @@ void main() {
     }
     expect(cache.existsSync(), true);
     final restored = Sketch();
-    await tester.runAsync(() => SketchStore(cache).open(restored));
+    // Tile-store reads share the pending atomic write lock. Pump the UI isolate
+    // while real filesystem events and the completed writer release that lock.
+    var reopened = false;
+    final read = SketchStore(cache).open(restored).then((_) => reopened = true);
+    for (int i = 0; i < 100 && !reopened; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+      );
+      await tester.pump();
+    }
+    expect(reopened, true);
+    await read;
     expect(restored.tiles.any((t) => t.any((v) => v != 0)), true);
   });
 }

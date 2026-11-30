@@ -9,6 +9,7 @@ import 'package:flutter/material.dart';
 import 'package:image/image.dart' as img;
 
 import 'sketch.dart';
+import 'native_package.dart';
 
 enum ArtworkFormat {
   png('PNG', 'png', 'image/png'),
@@ -54,7 +55,7 @@ Uint8List encodeArtwork(ExportRequest request) {
   if (![1, 2, 4].contains(step)) throw ArgumentError.value(step, 'divisor');
   final width = (doc.width + step - 1) ~/ step,
       height = (doc.height + step - 1) ~/ step;
-  final paper = request.whitePaper || request.format == ArtworkFormat.jpeg;
+  final paper = request.format == ArtworkFormat.jpeg;
   final png = request.format == ArtworkFormat.png ? _PngChunks() : null;
   final channels = paper ? 3 : 4;
   final bitmap = png == null
@@ -75,14 +76,19 @@ Uint8List encodeArtwork(ExportRequest request) {
   for (int ty = 0; ty < doc.rows; ty++) {
     final tiles = List.generate(
       doc.columns,
-      (tx) => doc.compositeTile(ty * doc.columns + tx),
+      (tx) => doc.compositeTile(
+        ty * doc.columns + tx,
+        includeBackground: request.whitePaper,
+      ),
     );
     for (int row = 0; row < size && ty * size + row < doc.height; row += step) {
       final scanline = png == null ? null : Uint8List(1 + width * channels);
       final y = (ty * size + row) ~/ step;
       for (int x = 0; x < width; x++) {
         final sx = x * step;
-        final p = tiles[sx ~/ size]?[row * size + sx % size] ?? 0;
+        final p =
+            tiles[sx ~/ size]?[row * size + sx % size] ??
+            (request.whitePaper ? doc.effectiveBackground : 0);
         final alpha = p >>> 24;
         int channel(int shift) {
           final c = (p >>> shift) & 255;
@@ -147,7 +153,7 @@ class _ExportDialogState extends State<_ExportDialog> {
         document: widget.doc.encode(),
         format: format,
         divisor: divisor,
-        whitePaper: white,
+        whitePaper: format == ArtworkFormat.jpeg || white,
       ));
       if (!mounted) return;
       final name = widget.title
@@ -199,7 +205,7 @@ class _ExportDialogState extends State<_ExportDialog> {
           if (format != ArtworkFormat.jpeg)
             CheckboxListTile(
               contentPadding: EdgeInsets.zero,
-              title: const Text('White paper'),
+              title: const Text('Include canvas background'),
               value: white,
               onChanged: busy ? null : (v) => setState(() => white = v!),
             ),
@@ -219,4 +225,28 @@ class _ExportDialogState extends State<_ExportDialog> {
       ),
     ],
   );
+}
+
+Future<void> exportEditableProject(
+  BuildContext context,
+  Sketch doc,
+  String title,
+) async {
+  try {
+    final result = await compute(encodeNativePackage, (
+      drawing: doc.snapshotForDisk(),
+      name: title,
+    ));
+    final name = title.replaceAll(RegExp(r'[/\\\x00-\x1f]'), '_').trim();
+    await FilePicker.saveFile(
+      fileName: '${name.isEmpty ? "Drawing" : name}.tipstroke',
+      bytes: result,
+      mimeType: 'application/octet-stream',
+    );
+  } catch (error) {
+    if (context.mounted)
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('Project export failed: $error')));
+  }
 }

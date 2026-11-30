@@ -33,12 +33,13 @@ Uint8List _readLegacy(Uint8List packed) =>
     Uint8List.fromList(zlib.decode(packed));
 
 class SketchStore {
-  SketchStore(this.file);
+  SketchStore(this.file, {this.retainVersions = false});
+  final bool retainVersions;
   final File file;
   Directory get _blobs => Directory('${file.path}.tiles');
   File get _previous => File('${file.path}.previous');
   File get _staging => File('${file.path}.tmp');
-  static final _validName = RegExp(r'^[0-9a-f]{24}-[0-9]+\.z$');
+  static final _validName = RegExp(r'^[0-9a-f]{24}-[0-9]+\.(?:z|photo)$');
   static final _locks = <String, Future<void>>{};
   static const _batchSize = 32;
   final _stored = Expando<String>('committed tile file');
@@ -100,7 +101,12 @@ class SketchStore {
     if (index == null) return {};
     final names = <String>{};
     for (final layer in index['layers'] as List) {
-      for (final value in (layer['tiles'] as Map).values) {
+      final cels = (layer['cels'] as Map?) ?? {};
+      for (final value in [
+        ...(layer['tiles'] as Map).values,
+        for (final cel in cels.values) ...(cel as Map).values,
+        if (layer['photoFile'] != null) layer['photoFile'],
+      ]) {
         if (value is! String || !_validName.hasMatch(value))
           throw const FormatException('Invalid tile filename');
         names.add(value);
@@ -110,6 +116,7 @@ class SketchStore {
   }
 
   Future<void> _load(Sketch doc, File source) async {
+    doc.videoDirectory = file.parent;
     final index = await _manifest(source);
     if (index == null) {
       doc.load(await compute(_readLegacy, await source.readAsBytes()));
@@ -118,7 +125,7 @@ class SketchStore {
     }
     final references = _references(index);
     final tiles = <String, Uint32List>{};
-    final names = references.toList();
+    final names = references.where((n) => n.endsWith('.z')).toList();
     for (int i = 0; i < names.length; i += _batchSize) {
       final paths = {
         for (final name in names.skip(i).take(_batchSize))
@@ -128,12 +135,24 @@ class SketchStore {
     }
     final layers = <SketchDiskLayer>[];
     for (final layer in index['layers'] as List) {
-      layers.add(
-        SketchDiskLayer(layer['metadata'] as Map<String, dynamic>, {
-          for (final e in (layer['tiles'] as Map<String, dynamic>).entries)
-            int.parse(e.key): tiles[e.value]!,
-        }),
+      Map<int, Uint32List> readMap(Map<String, dynamic> value) => {
+        for (final e in value.entries) int.parse(e.key): tiles[e.value]!,
+      };
+      final photo = layer['photoFile'] as String?;
+      final bytes = photo == null
+          ? null
+          : await File('${_blobs.path}/$photo').readAsBytes();
+      if (bytes != null) _stored[bytes] = photo;
+      final result = SketchDiskLayer(
+        layer['metadata'] as Map<String, dynamic>,
+        readMap(layer['tiles'] as Map<String, dynamic>),
+        photoBytes: bytes,
       );
+      for (final cel
+          in ((layer['cels'] as Map<String, dynamic>?) ?? {}).entries) {
+        result.cels[cel.key] = readMap(cel.value as Map<String, dynamic>);
+      }
+      layers.add(result);
     }
     doc.restoreFromDisk(
       SketchDiskImage(
@@ -141,6 +160,10 @@ class SketchStore {
         index['height'] as int,
         index['active'] as int,
         layers,
+        timeline: index['timeline'] as Map<String, dynamic>?,
+        backgroundColor: (index['backgroundColor'] ?? 0xffffffff) as int,
+        backgroundOpacity: ((index['backgroundOpacity'] ?? 1) as num)
+            .toDouble(),
       ),
     );
     for (final e in tiles.entries) {
@@ -171,12 +194,22 @@ class SketchStore {
     return true;
   });
 
+  // A replay archive owns its immutable manifests and keeps every referenced blob.
+  Future<void> resumeArchive() => _exclusive(() async {
+    _base = await _identity();
+  });
+  Future<void> readVersion(Sketch doc, File manifest) =>
+      _exclusive(() => _load(doc, manifest));
+  Future<int> saveCaptured(SketchDiskImage image, int remainingBytes) =>
+      _exclusive(() => _commit(image, remainingBytes: remainingBytes));
+
   Future<void> save(Sketch doc) {
     final image = doc.snapshotForDisk();
     return _exclusive(() => _commit(image));
   }
 
-  Future<void> _commit(SketchDiskImage image) async {
+  Future<int> _commit(SketchDiskImage image, {int? remainingBytes}) async {
+    var archiveBytes = 0;
     if (await _identity() != _base)
       throw StateError('This sketch was changed by another editor.');
     await _blobs.create(recursive: true);
@@ -186,23 +219,54 @@ class SketchStore {
       (_) => random.nextInt(256).toRadixString(16).padLeft(2, '0'),
     ).join();
     final fresh = <Uint32List, String>{};
+    final photos = <Uint8List, String>{};
     final layers = <Map<String, dynamic>>[];
     final references = <String>{};
-    for (final layer in image.layers) {
+    bool known(String? name) =>
+        name != null &&
+        (retainVersions ||
+            _currentBlobs.contains(name) ||
+            _previousBlobs.contains(name));
+    Map<String, String> tileMap(Map<int, Uint32List> tiles) {
       final names = <String, String>{};
-      for (final e in layer.tiles.entries) {
+      for (final e in tiles.entries) {
         final old = _stored[e.value];
-        final name =
-            old != null &&
-                (_currentBlobs.contains(old) || _previousBlobs.contains(old))
-            ? old
+        final name = known(old)
+            ? old!
             : fresh.putIfAbsent(e.value, () => '$revision-${fresh.length}.z');
         names[e.key.toString()] = name;
         references.add(name);
       }
-      layers.add({'metadata': layer.metadata, 'tiles': names});
+      return names;
+    }
+
+    for (final layer in image.layers) {
+      String? photo;
+      final bytes = layer.photoBytes;
+      if (bytes != null) {
+        final old = _stored[bytes];
+        photo = known(old)
+            ? old!
+            : photos.putIfAbsent(
+                bytes,
+                () => '$revision-${photos.length}.photo',
+              );
+        references.add(photo);
+      }
+      layers.add({
+        'metadata': layer.metadata,
+        'tiles': tileMap(layer.tiles),
+        if (photo != null) 'photoFile': photo,
+        if (layer.cels.isNotEmpty)
+          'cels': {for (final e in layer.cels.entries) e.key: tileMap(e.value)},
+      });
     }
     try {
+      for (final photo in photos.entries) {
+        await File(
+          '${_blobs.path}/${photo.value}',
+        ).writeAsBytes(photo.key, flush: true);
+      }
       final pending = fresh.entries.toList();
       for (int i = 0; i < pending.length; i += _batchSize) {
         final batch = [
@@ -220,16 +284,34 @@ class SketchStore {
           'height': image.height,
           'active': image.active,
           'layers': layers,
+          'timeline': image.timeline,
+          'backgroundColor': image.backgroundColor,
+          'backgroundOpacity': image.backgroundOpacity,
         }),
         flush: true,
       );
-      if (await file.exists()) {
+      if (remainingBytes != null) {
+        archiveBytes = await _staging.length();
+        for (final name in [...fresh.values, ...photos.values]) {
+          archiveBytes += await File('${_blobs.path}/$name').length();
+        }
+        if (archiveBytes > remainingBytes)
+          throw const FormatException('Recording reached its storage limit.');
+      }
+      if (!retainVersions && await file.exists()) {
         final backup = await file.copy('${_previous.path}.tmp');
         await backup.rename(_previous.path);
       }
       await _staging.rename(file.path);
     } catch (_) {
       _needsSweep = true;
+      if (retainVersions) {
+        for (final name in [...fresh.values, ...photos.values]) {
+          final orphan = File('${_blobs.path}/$name');
+          if (await orphan.exists()) await orphan.delete();
+        }
+        if (await _staging.exists()) await _staging.delete();
+      }
       rethrow;
     }
     final expired = _previousBlobs;
@@ -237,6 +319,8 @@ class SketchStore {
     _currentBlobs = references;
     _base = revision;
     fresh.forEach((pixels, name) => _stored[pixels] = name);
+    photos.forEach((bytes, name) => _stored[bytes] = name);
+    if (retainVersions) return archiveBytes;
     // Garbage collection follows the atomic commit and retains the previous generation.
     // A crash before or during cleanup cannot delete a referenced tile.
     try {
@@ -259,5 +343,6 @@ class SketchStore {
     } on FileSystemException {
       _needsSweep = true;
     }
+    return archiveBytes;
   }
 }

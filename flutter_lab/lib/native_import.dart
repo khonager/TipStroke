@@ -5,6 +5,8 @@ import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'sketch.dart';
+import 'photo_layer.dart';
+import 'video_edit.dart';
 
 final _id = RegExp(r'^[a-zA-Z0-9_-]+$');
 final _tileName = RegExp(r'^(\d+)_(\d+)\.png$');
@@ -77,17 +79,17 @@ Future<({String name, Sketch sketch})> importNativeDrawing(
       layers.isEmpty ||
       layers.length > Sketch.maxLayers)
     throw const FormatException('Unsupported canvas size or layer count.');
-  if (manifest['animation'] != null)
-    throw const FormatException(
-      'This drawing has an animation or attached media. Open it in the native editor.',
-    );
+  final animation = manifest['animation'];
+  if (animation != null && animation is! Map<String, dynamic>)
+    throw const FormatException('Invalid animation.');
   final paper = manifest['backgroundColor'] ?? -1;
+  final opacity = manifest['backgroundOpacity'] ?? 1;
   if (paper is! int ||
-      paper.toUnsigned(32) != 0xffffffff ||
-      (manifest['backgroundOpacity'] ?? 1) != 1) {
-    throw const FormatException(
-      'This drawing uses colored or transparent paper. Open it in the native editor.',
-    );
+      opacity is! num ||
+      !opacity.isFinite ||
+      opacity < 0 ||
+      opacity > 1) {
+    throw const FormatException('Invalid background.');
   }
 
   final sidecar = File('${directory.path}/ios-layer-settings.json');
@@ -95,14 +97,15 @@ Future<({String name, Sketch sketch})> importNativeDrawing(
       ? await _readJson(sidecar)
       : <String, dynamic>{};
   final sketch = Sketch(width: width, height: height);
+  sketch.setBackground(paper.toUnsigned(32), opacity.toDouble());
   final ids = <String>{};
+  final clips = <int, String>{};
   int selected = 0;
   for (var i = 0; i < layers.length; i++) {
     final layer = layers[i];
-    if (layer is! Map<String, dynamic> || layer['kind'] != 'raster')
-      throw const FormatException(
-        'This drawing contains an image layer. Open it in the native editor.',
-      );
+    if (layer is! Map<String, dynamic> ||
+        !{'raster', 'image'}.contains(layer['kind']))
+      throw const FormatException('Unsupported native layer type.');
     final id = layer['id'],
         label = layer['name'],
         opacity = layer['opacity'] ?? 1,
@@ -121,13 +124,10 @@ Future<({String name, Sketch sketch})> importNativeDrawing(
     final extra = flags[id] ?? <String, dynamic>{};
     if (extra is! Map<String, dynamic>)
       throw const FormatException('Invalid native layer settings.');
-    if (layer['groupId'] != null ||
-        layer['clipSourceId'] != null ||
-        layer['colorizeMask'] != null ||
-        (extra['iosLocked'] ?? layer['iosLocked'] ?? false) != false ||
+    if ((extra['iosLocked'] ?? layer['iosLocked'] ?? false) != false ||
         (extra['iosReference'] ?? layer['iosReference'] ?? false) != false) {
       throw const FormatException(
-        'This drawing uses grouped, clipped, locked, reference or mask layers. Open it in the native editor.',
+        'This drawing uses locked, reference or colorize-mask layers. Open it in the native editor.',
       );
     }
     final blend = layer['blendMode'] ?? 'NORMAL';
@@ -142,28 +142,172 @@ Future<({String name, Sketch sketch})> importNativeDrawing(
       i,
       (extra['iosAlphaLocked'] ?? layer['iosAlphaLocked'] ?? false) == true,
     );
-    if (id == manifest['selectedLayerId']) selected = i;
-    final tileDir = Directory('${directory.path}/layers/$id/tiles');
-    // Older native writers omit the tile directory for a blank layer.
-    if (!await tileDir.exists()) continue;
-    await for (final f in tileDir.list(followLinks: false)) {
-      final filename = f.uri.pathSegments.last;
-      if (filename.startsWith('.')) continue;
-      final m = _tileName.firstMatch(filename);
-      if (f is! File || m == null)
-        throw const FormatException('Invalid native tile file.');
-      final x = int.parse(m[1]!) * 256, y = int.parse(m[2]!) * 256;
-      if (x >= width || y >= height)
-        throw const FormatException('A native tile lies outside the canvas.');
-      await _readTile(f, x, y, sketch, i);
+    final group = layer['groupId'], clip = layer['clipSourceId'];
+    if (group != null) {
+      if (group is! String) throw const FormatException('Invalid layer group.');
+      sketch.setLayerGroup(i, group);
     }
+    if (clip != null) {
+      if (clip is! String) throw const FormatException('Invalid layer clip.');
+      clips[i] = clip;
+    }
+    if (id == manifest['selectedLayerId']) selected = i;
+    if (layer['kind'] == 'image') {
+      final photo = await _readPhoto(directory, id, layer);
+      await sketch.placePhoto(i, photo, importing: true);
+      continue;
+    }
+    await _readTiles(
+      Directory('${directory.path}/layers/$id/tiles'),
+      sketch,
+      i,
+    );
+  }
+  for (final clip in clips.entries) {
+    final source = layers.indexWhere((l) => l['id'] == clip.value);
+    if (!sketch.setLayerClip(clip.key, source))
+      throw const FormatException('Invalid native clipping relationship.');
   }
   if (manifest['selectedLayerId'] != null &&
       !ids.contains(manifest['selectedLayerId']))
     throw const FormatException('Invalid selected layer.');
+  for (var i = 0; i < layers.length; i++) {
+    final recipe = layers[i]['colorizeMask'];
+    if (recipe == null) continue;
+    if (recipe is! Map<String, dynamic>)
+      throw const FormatException('Invalid colorize mask.');
+    final parsed = ColorizeInputs.fromMetadata(recipe);
+    String resolve(String id) {
+      final index = layers.indexWhere((l) => l['id'] == id);
+      return index < 0 ? 'missing-native-$id' : sketch.layerId(index);
+    }
+
+    sketch.setColorizeLinks(
+      i,
+      ColorizeInputs(
+        resolve(parsed.lineArtId),
+        resolve(parsed.hintsId),
+        gap: parsed.gap,
+        threshold: parsed.threshold,
+        transparentColor: parsed.transparentColor,
+      ),
+    );
+  }
+  if (animation is Map<String, dynamic>) {
+    final bg = animation['backgroundLayerIds'] as List? ?? [];
+    if (bg.any((id) => !ids.contains(id)))
+      throw const FormatException('Invalid shared timeline layer.');
+    final poses = <String, Map<String, Map<String, dynamic>>>{};
+    for (final l in (animation['imageCels'] as List? ?? [])) {
+      final layerId = l['layerId'];
+      if (!ids.contains(layerId) || poses.containsKey(layerId))
+        throw const FormatException('Invalid image timeline.');
+      poses[layerId as String] = {
+        for (final f in l['frames'] as List)
+          f['frameId'] as String: f as Map<String, dynamic>,
+      };
+    }
+    final raw = animation['frames'],
+        selectedFrame = animation['selectedIndex'] ?? 0;
+    if (raw is! List ||
+        raw.isEmpty ||
+        raw.length > 10000 ||
+        selectedFrame is! int ||
+        selectedFrame < 0 ||
+        selectedFrame >= raw.length)
+      throw const FormatException('Invalid native frames.');
+    final frames = <({String id, int exposure})>[];
+    for (final f in raw) {
+      if (f is! Map ||
+          f['id'] is! String ||
+          !_id.hasMatch(f['id'] as String) ||
+          (f['durationUs'] != null && f['sourceTimeUs'] == null))
+        throw const FormatException('Unsupported native frame timing.');
+      final exposure = f['exposure'] ?? 1;
+      if (exposure is! int) throw const FormatException('Invalid exposure.');
+      frames.add((id: f['id'] as String, exposure: exposure));
+    }
+    final mode = switch (animation['playbackMode'] ?? 'LOOP') {
+      'LOOP' => PlaybackMode.loop,
+      'ONCE' => PlaybackMode.once,
+      'PING_PONG' => PlaybackMode.pingPong,
+      _ => throw const FormatException('Unsupported playback mode.'),
+    };
+    sketch.configureImportedTimeline(
+      frames,
+      fps: animation['fps'] as int? ?? 12,
+      mode: mode,
+      selected: selectedFrame,
+    );
+    sketch.setOnionSettings(
+      animation['onionBefore'] as int? ?? 1,
+      animation['onionAfter'] as int? ?? 1,
+      (animation['onionOpacity'] as num? ?? .3).toDouble(),
+    );
+    for (var li = 0; li < layers.length; li++) {
+      if (bg.contains(layers[li]['id'])) sketch.setTimelineBackground(li, true);
+    }
+    final sources = [
+      for (var li = 0; li < layers.length; li++) sketch.layerPhoto(li),
+    ];
+    for (var fi = 0; fi < frames.length; fi++) {
+      sketch.selectFrame(fi);
+      final time = raw[fi]['sourceTimeUs'], duration = raw[fi]['durationUs'];
+      if (time != null)
+        sketch.setFrameMediaTiming(
+          fi,
+          sourceTimeUs: time as int,
+          durationUs: duration as int?,
+        );
+      for (var li = 0; li < layers.length; li++) {
+        final id = layers[li]['id'] as String;
+        if (bg.contains(id)) continue;
+        if (sources[li] != null) {
+          final f = poses[id]?[frames[fi].id];
+          if (f == null) {
+            sketch.clearImportedPhotoCel(li);
+            continue;
+          }
+          final source = sources[li]!;
+          await sketch.placePhoto(
+            li,
+            PhotoLayer.fromMetadata({
+              ...source.metadata,
+              ..._pose(f),
+            }, source.original),
+            importing: true,
+          );
+        } else if (fi != selectedFrame) {
+          await _readTiles(
+            Directory('${directory.path}/animation/cels/$id/${frames[fi].id}'),
+            sketch,
+            li,
+          );
+        }
+      }
+    }
+    sketch.selectFrame(selectedFrame);
+    if (animation['media'] != null)
+      await _readMedia(directory, animation, sketch);
+  }
   sketch.selectLayer(selected);
   sketch.resetHistory();
   return (name: name, sketch: sketch);
+}
+
+Future<void> _readTiles(Directory tileDir, Sketch sketch, int i) async {
+  if (!await tileDir.exists()) return;
+  await for (final f in tileDir.list(followLinks: false)) {
+    final n = f.uri.pathSegments.last;
+    if (n.startsWith('.')) continue;
+    final m = _tileName.firstMatch(n);
+    if (f is! File || m == null)
+      throw const FormatException('Invalid native tile file.');
+    final x = int.parse(m[1]!) * 256, y = int.parse(m[2]!) * 256;
+    if (x >= sketch.width || y >= sketch.height)
+      throw const FormatException('A native tile lies outside the canvas.');
+    await _readTile(f, x, y, sketch, i);
+  }
 }
 
 Future<void> _readTile(
@@ -231,4 +375,142 @@ Future<void> _readTile(
   } finally {
     codec.dispose();
   }
+}
+
+Future<PhotoLayer> _readPhoto(
+  Directory directory,
+  String id,
+  Map<String, dynamic> layer,
+) async {
+  if (layer['crop'] != null ||
+      layer['warp'] != null ||
+      layer['coverageOnly'] == true) {
+    throw const FormatException(
+      'This image uses a crop, warp, or filtered coverage mask. Open it in the native editor.',
+    );
+  }
+  final image = File('${directory.path}/assets/$id.source');
+  if (!await image.exists())
+    throw const FormatException('Native image source is missing.');
+  final length = await image.length();
+  final original = BytesBuilder(copy: false)..add(await image.readAsBytes());
+  final masks = <List<int>>[];
+  final maskFolder = Directory('${directory.path}/layers/$id/mask');
+  if (await maskFolder.exists()) {
+    await for (final file in maskFolder.list(followLinks: false)) {
+      if (file.uri.pathSegments.last.startsWith('.')) continue;
+      final m = _tileName.firstMatch(file.uri.pathSegments.last);
+      if (m == null || file is! File || await file.length() > 2 * 1024 * 1024)
+        throw const FormatException('Invalid source image mask.');
+      final data = await file.readAsBytes();
+      masks.add([int.parse(m[1]!), int.parse(m[2]!), data.length]);
+      original.add(data);
+    }
+  }
+  return PhotoLayer.fromMetadata({
+    'width': layer['originalWidthPx'],
+    'height': layer['originalHeightPx'],
+    'imageBytes': length,
+    'masks': masks,
+    'x': layer['centerX'],
+    'y': layer['centerY'],
+    'scale': layer['scale'],
+    'angle': layer['rotationDegrees'] ?? 0,
+    'stretchX': layer['stretchX'] ?? 1,
+    'stretchY': layer['stretchY'] ?? 1,
+    'filtered': layer['filtered'] ?? true,
+  }, original.takeBytes());
+}
+
+Map<String, dynamic> _pose(Map<String, dynamic> layer) {
+  if (layer['crop'] != null ||
+      layer['warp'] != null ||
+      layer['coverageOnly'] == true)
+    throw const FormatException(
+      'Open a cropped, warped or coverage-only image in the native editor.',
+    );
+  return {
+    'x': layer['centerX'],
+    'y': layer['centerY'],
+    'scale': layer['scale'],
+    'angle': layer['rotationDegrees'] ?? 0,
+    'stretchX': layer['stretchX'] ?? 1,
+    'stretchY': layer['stretchY'] ?? 1,
+    'filtered': layer['filtered'] ?? true,
+  };
+}
+
+Future<void> persistImportedMedia(Sketch doc, Directory project) async {
+  if (doc.pendingVideoSources.isEmpty) return;
+  final target = await Directory(
+    '${project.path}/media',
+  ).create(recursive: true);
+  for (final e in doc.pendingVideoSources.entries) {
+    if (!RegExp(r'^[a-zA-Z0-9_-]+\.[a-zA-Z0-9]+$').hasMatch(e.key))
+      throw const FormatException('Invalid media filename.');
+    await e.value.copy('${target.path}/${e.key}');
+  }
+}
+
+Future<void> _readMedia(
+  Directory directory,
+  Map<String, dynamic> animation,
+  Sketch sketch,
+) async {
+  final raw = animation['media'];
+  if (raw is! Map<String, dynamic>)
+    throw const FormatException('Invalid video track.');
+  final sequence = raw['kind'] == 'sequence';
+  final sources = sequence ? raw['assets'] : {'original': raw};
+  if (sources is! Map || sources.isEmpty)
+    throw const FormatException('Missing media assets.');
+  final assets = <Map<String, dynamic>>[];
+  for (final e in sources.entries) {
+    final id = e.key, source = e.value;
+    if (id is! String ||
+        !_id.hasMatch(id) ||
+        source is! Map<String, dynamic> ||
+        !{'video', 'image', 'gif'}.contains(source['kind']))
+      throw const FormatException('Invalid native media asset.');
+    final kind = source['kind'],
+        suffix = switch (kind) {
+          'gif' => 'gif',
+          'image' => 'img',
+          _ => 'mp4',
+        };
+    final filename = '$id.$suffix';
+    var file = File(
+      id == 'original'
+          ? '${directory.path}/assets/media/timeline.source'
+          : '${directory.path}/assets/media/clips/$id.source',
+    );
+    if (!await file.exists() && id == 'original')
+      file = File('${directory.path}/assets/timeline.source');
+    if (!await file.exists())
+      throw const FormatException('A media asset is missing.');
+    assets.add({
+      'id': id,
+      'name': id,
+      'kind': kind,
+      'durationUs': source['durationUs'],
+      'fileName': filename,
+      'nativeMetadata': source,
+    });
+    sketch.pendingVideoSources[filename] = file;
+  }
+  final clips = sequence
+      ? raw['edit']
+      : [
+          {
+            'id': 'clip-original',
+            'assetId': 'original',
+            'name': 'Original',
+            'sourceInUs': 0,
+            'durationUs': raw['durationUs'],
+            'transitionUs': 0,
+            'keyframes': [],
+          },
+        ];
+  sketch.setVideoEdit(VideoEdit.fromJson({'assets': assets, 'clips': clips}));
+  sketch.seekVideo(animation['mediaPositionUs'] as int? ?? 0);
 }

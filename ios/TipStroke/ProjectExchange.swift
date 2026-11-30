@@ -425,10 +425,6 @@ extension ProjectStore {
     /// Stage the standard raster interchange for the embedded editor; the native revision stays independent.
     func stageFlutterCopy(_ id: UUID) throws -> String {
         let fm = FileManager.default
-        let record = try metadata(id)
-        guard record.animation == nil, record.media == nil, record.layers.allSatisfy({ $0.photo == nil }) else {
-            throw DrawingError.message("Flutter can copy static raster drawings. This project contains animation or media.")
-        }
         let support = try fm.url(for: .applicationSupportDirectory, in: .userDomainMask,
                                  appropriateFor: nil, create: true)
         let directory = support.appendingPathComponent("drawings", isDirectory: true)

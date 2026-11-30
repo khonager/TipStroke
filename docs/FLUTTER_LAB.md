@@ -1,6 +1,6 @@
 # Flutter drawing lab
 
-The experimental Android release includes the production editor and a Flutter activity accessible from the gallery. Both use the normal TipStroke package and signing identity. Lab changes stay on the experiment branch. The lab keeps a separate local sketch and can reopen the single-layer format from the earlier lab. On iOS the same Dart editor currently runs in a standalone simulator host.
+The experimental Android release includes the production editor and a Flutter activity accessible from the gallery. Both use the normal TipStroke package and signing identity. Lab changes stay on the experiment branch. The shared gallery stores its own projects and opens sketches from the earlier lab. Migration builds on iOS open the same Dart gallery from the native TipStroke app.
 
 ## Comparing input on a tablet
 
@@ -13,7 +13,13 @@ The experimental Android release includes the production editor and a Flutter ac
 
 The existing Android gallery can host an entire Flutter editor while native projects remain available. Each new slice can be compared in the same installation. A shared scene with recorded input can check pixels, layer state, undo/redo and save/reopen behavior. Physical pen measurements cover the input and presentation work around the shared engine.
 
-Before opening an existing native project in the lab, port its reader and validate drawing, masks, layers and round trips on copies. Separate autosaves let the current editor keep opening the originals during the experiment. For a single iOS app, the native gallery would also need to present an embedded Flutter view controller. The current iOS simulator target validates only the standalone host.
+The native iOS gallery offers **Edit a Flutter copy** in the menu for a drawing. Compatible raster projects are staged in Application Support and copied into the shared gallery, where the copy has its own autosave.
+
+### Build the embedded iOS editor
+
+On macOS with Flutter 3.50.1, CocoaPods, JDK 17 and Xcode installed, run `tools/prepare-ios-flutter-host.sh`. Open `ios/TipStrokeFlutter.xcworkspace` and build the **TipStroke** scheme with your usual signing configuration. The generated workspace links the engine, app assets and plugin registrant into the existing app bundle. **Flutter editor** in the native gallery opens the shared gallery. Its back button returns to TipStroke. The ordinary Xcode project remains the native build entry point.
+
+The **Embedded Flutter editor on iPhone** workflow exercises the same native gallery entry on the simulator, creates a drawing, checks the ink after terminating and reopening the app, and examines the saved tile data. Its result bundle includes before-and-after screenshots.
 
 ## Capacity measurements for 0.1.0-flutter.3
 

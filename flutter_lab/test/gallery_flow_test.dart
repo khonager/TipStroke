@@ -1,0 +1,112 @@
+import 'dart:io';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:image/image.dart' as img;
+import 'package:ink_lab/gallery_layout.dart';
+import 'package:ink_lab/gallery_store.dart';
+import 'package:ink_lab/gallery_thumbnail.dart';
+import 'package:ink_lab/new_drawing_dialog.dart';
+import 'package:ink_lab/sketch.dart';
+
+void main() {
+  late Directory root;
+  setUp(
+    () async =>
+        root = await Directory.systemTemp.createTemp('tipstroke-ui-gallery'),
+  );
+  tearDown(() => root.delete(recursive: true));
+
+  test('reorder, stack membership and unstack survive restart', () async {
+    final store = GalleryStore(root);
+    await store.initialize();
+    final a = await store.create('A'),
+        b = await store.create('B'),
+        c = await store.create('C');
+    final items = [a, b, c];
+    final layout = GalleryLayout(root);
+    final stack = layout.addStack('Book');
+    layout.move(a.id, stack);
+    layout.move(b.id, stack);
+    final top = layout.visibleIds(items, null);
+    layout.reorder(top, 0, 1);
+    final inside = layout.visibleIds(items, stack);
+    layout.reorder(inside, 0, 1);
+    await layout.save();
+    final reopened = GalleryLayout(root);
+    await reopened.load();
+    expect(reopened.visibleIds(items, null), [c.id, stack]);
+    expect(reopened.visibleIds(items, stack), [b.id, a.id]);
+    reopened.unstack(stack);
+    expect(
+      reopened.visibleIds(items, null),
+      unorderedEquals([a.id, b.id, c.id]),
+    );
+  });
+
+  test(
+    'thumbnail samples real artwork and preserves canvas proportions',
+    () async {
+      final doc = Sketch(width: 64, height: 32)
+        ..tool = DrawingTool.pen
+        ..size = 20
+        ..color = 0xffc02010;
+      doc.start(const Offset(32, 16), 1, 0, 0);
+      doc.finish();
+      final project = File('${root.path}/sketch.bin');
+      await saveGalleryThumbnail(doc, project);
+      final image = img.decodePng(
+        await File('${root.path}/thumbnail.png').readAsBytes(),
+      )!;
+      expect([image.width, image.height], [64, 32]);
+      final pixel = image.getPixel(32, 16);
+      expect([pixel.r, pixel.g, pixel.b], [192, 32, 16]);
+    },
+  );
+
+  testWidgets(
+    'saved canvas sizes are available in the next New drawing dialog',
+    (tester) async {
+      NewDrawing? created;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Builder(
+            builder: (ctx) => Scaffold(
+              body: TextButton(
+                onPressed: () async {
+                  created = await showNewDrawingDialog(ctx, root);
+                },
+                child: const Text('Open'),
+              ),
+            ),
+          ),
+        ),
+      );
+      Future<void> advance() async {
+        for (int i = 0; i < 8; i++) {
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 20)),
+          );
+          await tester.pumpAndSettle();
+        }
+      }
+
+      await tester.tap(find.text('Open'));
+      await advance();
+      await tester.enterText(find.widgetWithText(TextField, 'Width'), '333');
+      await tester.enterText(find.widgetWithText(TextField, 'Height'), '444');
+      await tester.pump();
+      await tester.tap(find.text('Save as preset'));
+      await advance();
+      await tester.tap(find.text('Create'));
+      await advance();
+      expect(created, (name: 'Untitled', width: 333, height: 444));
+      await tester.tap(find.text('Open'));
+      await advance();
+      await tester.tap(find.text('333 × 444'));
+      await tester.pump();
+      await tester.tap(find.text('Create'));
+      await advance();
+      expect(created, (name: 'Untitled', width: 333, height: 444));
+    },
+  );
+}

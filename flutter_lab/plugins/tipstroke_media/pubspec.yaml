@@ -1,0 +1,17 @@
+name: tipstroke_media
+description: Device video decoding for TipStroke projects.
+version: 1.0.0
+publish_to: none
+environment:
+  sdk: '>=3.10.0 <4.0.0'
+dependencies:
+  flutter:
+    sdk: flutter
+flutter:
+  plugin:
+    platforms:
+      android:
+        package: dev.tipstroke.media
+        pluginClass: TipStrokeMediaPlugin
+      ios:
+        pluginClass: TipStrokeMediaPlugin

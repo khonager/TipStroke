@@ -28,9 +28,14 @@ jobs:
       - name: Generate layered project with the Android persistence engine
         env:
           TIPSTROKE_FLUTTER_FIXTURE_DIR: ${{ runner.temp }}/native-raster
-        run: ./gradlew :drawing-android:testDebugUnitTest --tests '*FlutterTransferFixtureTest*'
+        run: ./gradlew :drawing-android:testDebugUnitTest --tests '*FlutterTransferFixtureTest.nativeProjectWithPartialTileAndTranslucentPixel'
       - name: Import, edit, and reopen the Flutter copy
         working-directory: flutter_lab
         env:
           TIPSTROKE_FLUTTER_FIXTURE_DIR: ${{ runner.temp }}/native-raster
         run: flutter test test/native_import_test.dart
+
+      - name: Reopen the edited Flutter package with Android's native project importer
+        env:
+          TIPSTROKE_EDITED_PACKAGE: ${{ runner.temp }}/native-raster_edited.tipstroke
+        run: ./gradlew :drawing-android:testDebugUnitTest --tests '*FlutterTransferFixtureTest.readFlutterPackageInNativeEditor'

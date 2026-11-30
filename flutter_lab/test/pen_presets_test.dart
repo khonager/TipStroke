@@ -37,10 +37,18 @@ void main() {
       await tester.pumpWidget(
         MaterialApp(home: DrawingPage(sketchFile: File('${dir.path}/sketch'))),
       );
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 60)),
-      );
-      await tester.pumpAndSettle();
+      for (
+        var i = 0;
+        i < 70 &&
+            find.byKey(const ValueKey('drawing-surface')).evaluate().isEmpty;
+        i++
+      ) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 30)),
+        );
+        await tester.pump();
+      }
+      expect(find.byKey(const ValueKey('drawing-surface')), findsOneWidget);
       await tester.tap(find.byTooltip('Pen brushes'));
       await tester.pumpAndSettle();
       for (final name in [

@@ -1,0 +1,66 @@
+name: Mobile MP4 codec round trip
+on:
+  push:
+    branches: [experiment/flutter-drawing, experiment/flutter-codecs]
+    paths:
+      - 'flutter_lab/**'
+      - '.github/workflows/flutter-media-codecs.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: 3.50.1
+          cache: true
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Build the codec round trip
+        working-directory: flutter_lab
+        run: |
+          flutter pub get
+          flutter build apk --debug --target=tool/media_codec_smoke.dart
+      - run: sudo chmod a+rw /dev/kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          script: bash tools/check-flutter-codec.sh android
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: android-codec-roundtrip
+          path: build/codec-check/
+  ios:
+    runs-on: xcode-27
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: 3.50.1
+          cache: true
+      - name: Build the iPhone codec round trip
+        working-directory: flutter_lab
+        run: |
+          flutter pub get
+          flutter build ios --simulator --debug --target=tool/media_codec_smoke.dart
+      - name: Encode and decode the test movie on iPhone
+        run: bash tools/check-flutter-codec.sh ios
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: iphone-codec-roundtrip
+          path: build/codec-check/

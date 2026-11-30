@@ -88,7 +88,7 @@ jobs:
           cat > release-notes.md <<'NOTES'
           Version: 0.1.0-flutter.4
 
-          Open TipStroke in Core, choose Development, open Other versions, and select 0.1.0-flutter.4 in App versions. Install it, then open Flutter drawing lab in the TipStroke gallery.
+          Open TipStroke in Core, choose Development, open Other versions, and select 0.1.0-flutter.4 in App versions. Install it, then tap Open Flutter editor in the TipStroke gallery.
 
           Open the Flutter editor from the TipStroke gallery to manage drawings, brushes and layers. Your previous lab sketch appears as Lab sketch. Use the native drawing card's Edit copy in Flutter action to open a supported project as an independent editable copy. The source drawing stays accessible in its original editor.
 

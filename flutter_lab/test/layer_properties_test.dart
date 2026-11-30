@@ -1,0 +1,165 @@
+import 'dart:typed_data';
+import 'dart:ui' as ui;
+import 'package:flutter_test/flutter_test.dart';
+import 'package:ink_lab/sketch.dart';
+
+void paintPixel(Sketch doc, int index, int pixel, {int offset = 0}) {
+  final tile = Uint32List(Sketch.tilePixels)..[offset] = pixel;
+  doc.addImportedTiles(index, {0: tile});
+}
+
+void main() {
+  test(
+    'reorder, duplicate, delete and metadata undo/redo address persistent layers',
+    () {
+      final doc = Sketch(width: 128, height: 128);
+      doc.renameLayer(0, 'Sky');
+      paintPixel(doc, 0, 0xff112233);
+      doc.addLayer();
+      doc.renameLayer(1, 'Shadow');
+      paintPixel(doc, 1, 0xff558877);
+      doc.setLayerOpacity(1, .5);
+      doc.setLayerBlendMode(1, LayerBlendMode.multiply);
+      doc.setAlphaLocked(1, true);
+      final start = doc.encode();
+      expect(doc.duplicateLayer(1), true);
+      expect(doc.layerName(2), 'Shadow copy');
+      expect(doc.layerOpacity(2), .5);
+      final duplicated = doc.encode();
+      doc.moveLayer(2, 0);
+      expect(doc.layerName(0), 'Shadow copy');
+      expect(doc.activeLayer, 0);
+      doc.deleteLayer(0);
+      doc.undo();
+      doc.undo();
+      expect(doc.encode(), duplicated);
+      doc.undo();
+      expect(doc.encode(), start);
+      doc.redo();
+      expect(doc.encode(), duplicated);
+      final reopened = Sketch()..load(doc.encode());
+      expect(reopened.encode(), doc.encode());
+      expect(reopened.isAlphaLocked(2), true);
+    },
+  );
+
+  test(
+    'producer blends all 17 layer modes against Flutter native compositor',
+    () async {
+      final modes = <ui.BlendMode>[
+        ui.BlendMode.srcOver,
+        ui.BlendMode.multiply,
+        ui.BlendMode.darken,
+        ui.BlendMode.colorBurn,
+        ui.BlendMode.lighten,
+        ui.BlendMode.screen,
+        ui.BlendMode.colorDodge,
+        ui.BlendMode.plus,
+        ui.BlendMode.overlay,
+        ui.BlendMode.softLight,
+        ui.BlendMode.hardLight,
+        ui.BlendMode.difference,
+        ui.BlendMode.exclusion,
+        ui.BlendMode.hue,
+        ui.BlendMode.saturation,
+        ui.BlendMode.color,
+        ui.BlendMode.luminosity,
+      ];
+      const src = 0xffde7326, dst = 0xff436998;
+      final r = ui.PictureRecorder(), canvas = ui.Canvas(r);
+      canvas.drawColor(const ui.Color(dst), ui.BlendMode.src);
+      final doc = Sketch(width: 32, height: 1)..setBackground(dst, 1);
+      for (var i = 0; i < modes.length; i++) {
+        canvas.drawRect(
+          ui.Rect.fromLTWH(i.toDouble(), 0, 1, 1),
+          ui.Paint()
+            ..color = const ui.Color(src)
+            ..blendMode = modes[i],
+        );
+      }
+      final picture = r.endRecording();
+      final image = await picture.toImage(modes.length, 1);
+      final data = (await image.toByteData(
+        format: ui.ImageByteFormat.rawStraightRgba,
+      ))!;
+      for (var i = 0; i < modes.length; i++) {
+        doc.setLayerBlendMode(0, LayerBlendMode.values[i]);
+        paintPixel(doc, 0, src, offset: i);
+        final sample = doc.compositePixel(i, 0);
+        expect(doc.compositeTile(0, includeBackground: true)![i], sample);
+        for (var channel = 0; channel < 3; channel++) {
+          final expected = data.getUint8(i * 4 + channel);
+          expect(
+            (sample >> (16 - 8 * channel)) & 255,
+            closeTo(expected, 2),
+            reason: '${modes[i]} channel $channel',
+          );
+        }
+      }
+      image.dispose();
+      picture.dispose();
+    },
+  );
+
+  test(
+    'hidden clip source, nested clip, background, group and restore keep their semantics',
+    () {
+      final doc = Sketch(width: 64, height: 64)..setBackground(0xff355544, .45);
+      paintPixel(doc, 0, 0x80202020);
+      doc.setLayerVisible(0, false);
+      doc.addLayer();
+      paintPixel(doc, 1, 0x80ffffff);
+      doc.setLayerClip(1, 0);
+      doc.setLayerVisible(1, false);
+      doc.setLayerOpacity(1, .3);
+      doc.addLayer();
+      paintPixel(doc, 2, 0xffab1911);
+      doc.setLayerClip(2, 1);
+      expect(doc.compositePixel(0, 0, includeBackground: false) >>> 24, 64);
+      expect(doc.setLayerClip(0, 2), false);
+      expect(doc.groupWithBelow(2), true);
+      expect(doc.layerGroup(2), doc.layerGroup(1));
+      final before = doc.encode();
+      doc.moveGroup(2, -1);
+      expect(doc.layerName(0), 'Layer 2');
+      doc.undo();
+      expect(doc.encode(), before);
+      doc.deleteLayer(1);
+      expect(doc.layerClip(1), null);
+      doc.undo();
+      expect(doc.encode(), before);
+      final reopened = Sketch()..load(doc.encode());
+      expect(reopened.layerClip(2), 1);
+      expect(reopened.layerClip(1), 0);
+      expect(
+        reopened.compositePixel(0, 0),
+        doc.compositeTile(0, includeBackground: true)![0],
+      );
+      expect(reopened.backgroundOpacity, .45);
+      expect(reopened.compositePixel(10, 10), reopened.effectiveBackground);
+      reopened.setBackground(0xff000000, .25);
+      reopened.undo();
+      expect(reopened.encode(), before);
+    },
+  );
+
+  test(
+    'alpha lock preserves partial coverage, including eraser, undo and empty space',
+    () {
+      final doc = Sketch(width: 64, height: 64)
+        ..tool = DrawingTool.pen
+        ..nib = InkNib.direct;
+      paintPixel(doc, 0, 0x60060606, offset: 5 * 128 + 5);
+      doc.setAlphaLocked(0, true);
+      doc.start(const ui.Offset(5.5, 5.5), 1, 0, 0);
+      doc.finish();
+      expect(doc.read(5, 5) >>> 24, 0x60);
+      expect(doc.read(5, 6), 0);
+      doc.tool = DrawingTool.eraser;
+      doc.start(const ui.Offset(5.5, 5.5), 1, 0, 0);
+      expect(doc.finish(), false);
+      expect(doc.clear(), false);
+      expect(doc.read(5, 5) >>> 24, 0x60);
+    },
+  );
+}
