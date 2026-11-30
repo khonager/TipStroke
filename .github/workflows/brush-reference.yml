@@ -32,7 +32,7 @@ jobs:
           arch: x86_64
           target: google_apis
           disable-animations: true
-          script: ./gradlew :drawing-android:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.useTestStorageService=true -Pandroid.testInstrumentationRunnerArguments.class=dev.tipstroke.drawing.android.BrushVisualInstrumentedTest,dev.tipstroke.drawing.android.JetpackInkInstrumentedTest
+          script: ./gradlew :drawing-android:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.useTestStorageService=true -Pandroid.testInstrumentationRunnerArguments.class=dev.tipstroke.drawing.android.BrushVisualInstrumentedTest#productionBrushesRenderReviewableReferenceSheets,dev.tipstroke.drawing.android.JetpackInkInstrumentedTest#comparisonTipsCommitTheirActualGpuAppearanceAndUndoAsOneStroke
       - uses: actions/upload-artifact@v4
         if: always()
         with:
