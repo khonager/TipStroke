@@ -2,6 +2,8 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ink_lab/main.dart';
+import 'package:ink_lab/sketch.dart';
+import 'dart:typed_data';
 
 void main() {
   testWidgets('lab exposes five tools and draws through pointer input', (
@@ -32,8 +34,16 @@ void main() {
           .onPressed,
       isNotNull,
     );
-    await tester.runAsync(
-      () => Future<void>.delayed(const Duration(milliseconds: 200)),
-    );
+    final cache = File('${dir.path}/lab');
+    for (int i = 0; i < 50 && !cache.existsSync(); i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 60)),
+      );
+      await tester.pump();
+    }
+    expect(cache.existsSync(), true);
+    final restored = Sketch()
+      ..load(Uint8List.fromList(zlib.decode(cache.readAsBytesSync())));
+    expect(restored.tiles.any((t) => t.any((v) => v != 0)), true);
   });
 }
