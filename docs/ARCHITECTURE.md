@@ -8,11 +8,11 @@
 
 `:app` owns Android lifecycle and normal UI. Compose is used for controls, but no stylus sample enters Compose state.
 
-`:core` is now a Kotlin Multiplatform module: Android/desktop consume its JVM variant; iOS device and simulator targets compile the same common models, geometry, brush math, and timeline logic. `:shared-ui` owns portable Compose controls (color picker, precision sliders, brush settings and the blend-mode picker); Android and desktop consume the same slider implementation. See [Multiplatform migration](MULTIPLATFORM.md) for current integration and remaining parity work.
+`:core` is now a Kotlin Multiplatform module: Android consumes its JVM variant; iOS device and simulator targets compile the same common models, geometry, brush math, and timeline logic. `:shared-ui` owns portable Compose controls (color picker, precision sliders, brush settings and the blend-mode picker). See [Multiplatform migration](MULTIPLATFORM.md) for current integration and remaining parity work.
 
-`:desktop` is a deliberately smaller Linux/JVM companion. Compose Multiplatform owns its window and controls, while a direct AWT `JComponent` owns input and rasterization so pointer samples never enter Compose state. It reuses `:core` brush defaults, allocates the same 256×256 sparse tile size, repaints only dirty/visible regions, and bounds tile-local undo snapshots to 128 MiB. It can open and export PNGs, but it does not yet implement Android project packages, layers, selections, or Jetpack Ink. The desktop path never changes or abstracts the production Android hot path.
+Linux runs the Android app through the tablet emulator and scrcpy. See [Linux packages](LINUX.md).
 
-The optional tablet-sized Android Emulator remains a separate integration-test target. Use it when the complete Android UI, persistence, layers, or selection flows matter. Physical Android hardware remains required for authoritative latency, palm-rejection, pressure/tilt, and OEM stylus validation.
+The tablet emulator runs the production Android UI, persistence, layers and selection flows on Linux. Physical Android hardware remains required for authoritative latency, palm-rejection, pressure/tilt, and OEM stylus validation.
 
 Selections are transient platform-neutral polygons. Rectangle selection is the four-point case and freehand lasso retains its sampled boundary. Moving selected raster content reads only intersecting source-tile snapshots, clears the polygon from those tiles, composites it into intersecting destination tiles, and records the combined before/after set as one bounded undo transaction. It never copies a full layer or canvas.
 
@@ -243,7 +243,7 @@ compatibility needs a lossless migration/import design before it can be enabled.
 
 ## Source directories
 
-Shared core/UI code and portable tests live under `src/commonMain/kotlin` and `src/commonTest/kotlin`. Android and desktop entry points still use `src/main/kotlin` and `src/test/kotlin`. The `core/bin/` and `desktop/bin/` directories are IDE-generated copies, ignored by Git and not Gradle source roots.
+Shared core/UI code and portable tests live under `src/commonMain/kotlin` and `src/commonTest/kotlin`. Android entry points use `src/main/kotlin` and `src/test/kotlin`. The `core/bin/` directory contains IDE-generated copies, ignored by Git and not Gradle source roots.
 
 ## Media canvases (Android)
 
@@ -313,7 +313,7 @@ on the project worker: 8192 px/side, 16 megapixels, 512 MiB/asset (32 MiB GIF),
 frames and 4096 px/side for MP4, subject to device encoder support. Sources are
 never silently trimmed or resized. Atomic saves hard-link immutable source bytes
 where supported, otherwise copy them. Portable projects include the source.
-This Android feature does not change independent iOS or desktop import paths.
+This Android feature does not change independent iOS import paths.
 
 
 Resolution reduction is a separate transaction from paper-edge crop/expand.

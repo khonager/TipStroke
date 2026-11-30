@@ -21,18 +21,6 @@ case "${1:-help}" in
   install)
     ./gradlew installDebug
     ;;
-  desktop-preview)
-    if [ -e /etc/NIXOS ] && [ "${TIPSTROKE_NIX_SHELL:-}" != 1 ] && command -v nix >/dev/null 2>&1; then
-      exec nix develop --command ./gradlew :desktop:run
-    fi
-    exec ./gradlew :desktop:run
-    ;;
-  desktop-package)
-    if [ -e /etc/NIXOS ] && [ "${TIPSTROKE_NIX_SHELL:-}" != 1 ] && command -v nix >/dev/null 2>&1; then
-      exec nix develop --command ./gradlew :desktop:createDistributable
-    fi
-    exec ./gradlew :desktop:createDistributable
-    ;;
   emulator-setup|laptop-setup)
     sh tools/laptop-emulator.sh setup
     ;;
@@ -47,7 +35,7 @@ case "${1:-help}" in
     printf '\nBrush review images: drawing-android/build/outputs/connected_android_test_additional_output/\n'
     ;;
   check)
-    ./gradlew test lint assembleDebug :desktop:jar
+    ./gradlew test lint assembleDebug
     ;;
   clean)
     ./gradlew clean
@@ -60,8 +48,6 @@ case "${1:-help}" in
       '  ./tipstroke ios      Build the iOS simulator app (macOS/Xcode)' \
       '  ./tipstroke ios-test Test iPhone and iPad simulators (macOS/Xcode)' \
       '  ./tipstroke laptop   Build and run the full Android app in the emulator' \
-      '  ./tipstroke desktop-preview Run the limited legacy desktop preview' \
-      '  ./tipstroke desktop-package  Package the legacy desktop preview' \
       '  ./tipstroke emulator-setup  Create the Android tablet emulator (one time)' \
       '  ./tipstroke emulator Build and run the Android app in that emulator' \
       '  ./tipstroke test     Run local tests' \
