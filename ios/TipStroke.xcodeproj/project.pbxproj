@@ -537,9 +537,19 @@
 			"isa" = "PBXBuildFile";
 			"fileRef" = "714510F5175E8486E2D2E3D0";
 		};
+		"50E8D0CB4F05AE697032CC61" = {
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "sourcecode.swift";
+			"path" = "FlutterGalleryTests.swift";
+			"sourceTree" = "<group>";
+		};
+		"777C1EE4881BFE256674AF4A" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "50E8D0CB4F05AE697032CC61";
+		};
 		"197BC921EE60523E1DBCA6E8" = {
 			"isa" = "PBXGroup";
-			"children" = ("714510F5175E8486E2D2E3D0");
+			"children" = ("714510F5175E8486E2D2E3D0", "50E8D0CB4F05AE697032CC61");
 			"path" = "TipStrokeUITests";
 			"sourceTree" = "<group>";
 		};
@@ -863,7 +873,7 @@
 		"270B2FF30F166E5A52BAA161" = {
 			"isa" = "PBXSourcesBuildPhase";
 			"buildActionMask" = 2147483647;
-			"files" = ("C980DEC544E7F24AEAD73EAF");
+			"files" = ("C980DEC544E7F24AEAD73EAF", "777C1EE4881BFE256674AF4A");
 			"runOnlyForDeploymentPostprocessing" = 0;
 		};
 		"0A2A8BD492081C47CADDCAA9" = {

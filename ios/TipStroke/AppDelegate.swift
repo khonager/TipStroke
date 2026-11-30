@@ -1,5 +1,9 @@
 import UIKit
 import TipStrokeShared
+#if canImport(Flutter) && canImport(FlutterPluginRegistrant)
+import Flutter
+import FlutterPluginRegistrant
+#endif
 
 @main
 final class AppDelegate: UIResponder, UIApplicationDelegate {}
@@ -124,6 +128,13 @@ final class GalleryController: UICollectionViewController, UICollectionViewDeleg
     override func viewDidLoad() {
         super.viewDidLoad()
         title = "TipStroke"
+        #if canImport(Flutter) && canImport(FlutterPluginRegistrant)
+        let sharedEditor = UIButton(type: .system, primaryAction: UIAction(title: "Flutter editor") { [weak self] _ in
+            self?.openFlutterEditor()
+        })
+        sharedEditor.accessibilityIdentifier = "Open Flutter editor"
+        navigationItem.titleView = sharedEditor
+        #endif
         overrideUserInterfaceStyle = .dark
         collectionView.backgroundColor = UIColor(red: 0x17/255, green: 0x18/255, blue: 0x1b/255, alpha: 1)
         thumbnails.countLimit = 80
@@ -201,6 +212,19 @@ final class GalleryController: UICollectionViewController, UICollectionViewDeleg
             navigationItem.rightBarButtonItems = [UIBarButtonItem(barButtonSystemItem: .add, target: self, action: #selector(newDrawing)), select, settings]
         }
     }
+    #if canImport(Flutter) && canImport(FlutterPluginRegistrant)
+    func openFlutterEditor(route: String = "/") {
+        let engine = FlutterEngine(name: "TipStroke.Drawing", project: nil, allowHeadlessExecution: false)
+        guard engine.run(withEntrypoint: nil, initialRoute: route) else {
+            showError(DrawingError.message("The shared editor could not start."))
+            return
+        }
+        GeneratedPluginRegistrant.register(with: engine)
+        let controller = FlutterViewController(engine: engine, nibName: nil, bundle: nil)
+        navigationController?.pushViewController(controller, animated: true)
+    }
+    #endif
+
     private func setPicking(_ enabled: Bool) {
         guard !exportingDrawings else { return }
         pickingExports = enabled

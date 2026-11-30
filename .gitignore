@@ -21,3 +21,9 @@ ios/TipStroke/Assets.xcassets/AppIcon.appiconset/AppIcon.png
 # IDE-generated Kotlin source/output copies
 /core/bin/
 /desktop/bin/
+
+# Local workspace for the embedded Flutter iOS editor
+/ios/TipStrokeFlutter.xcodeproj/
+/ios/TipStrokeFlutter.xcworkspace/
+/ios/flutter-host/Pods/
+/ios/flutter-host/Podfile.lock
