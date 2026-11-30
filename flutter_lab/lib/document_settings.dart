@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
 import 'sketch.dart';
+import 'photo_controls.dart';
+import 'filter_dialogs.dart';
 
 Future<void> showDocumentSettings(
   BuildContext context,
@@ -92,6 +94,18 @@ class _DocumentSettingsState extends State<_DocumentSettings> {
         Text(
           '${doc.undoCount} undo · ${doc.redoCount} redo · ${doc.allocatedTileCount} allocated layer tiles',
         ),
+        TextButton.icon(
+          onPressed: () async {
+            final result = await showDialog<(int, double)>(
+              context: context,
+              builder: (_) => _PaperSettings(doc: doc),
+            );
+            if (result != null && mounted)
+              update(doc.setBackground(result.$1, result.$2));
+          },
+          icon: Icon(Icons.circle, color: Color(doc.effectiveBackground)),
+          label: const Text('Canvas background'),
+        ),
         const Divider(),
         Row(
           children: [
@@ -119,6 +133,9 @@ class _DocumentSettingsState extends State<_DocumentSettings> {
                   : Icons.radio_button_off,
             ),
             title: Text(doc.layerName(i)),
+            contentPadding: EdgeInsets.only(
+              left: doc.layerGroup(i) == null ? 0 : 16,
+            ),
             subtitle:
                 (doc.layerOpacity(i) != 1 ||
                     doc.layerBlendMode(i) != LayerBlendMode.normal)
@@ -145,6 +162,16 @@ class _DocumentSettingsState extends State<_DocumentSettings> {
                   tooltip: 'Options for ${doc.layerName(i)}',
                   onSelected: (action) async {
                     switch (action) {
+                      case 'filter':
+                        if (await editFilter(context, doc, i) && mounted)
+                          update(true);
+                      case 'colorize':
+                        if (await editColorize(context, doc, i) && mounted)
+                          update(true);
+                      case 'photo':
+                        if (await editPhotoTransform(context, doc, i) &&
+                            mounted)
+                          update(true);
                       case 'settings':
                         await showDialog<void>(
                           context: context,
@@ -154,6 +181,14 @@ class _DocumentSettingsState extends State<_DocumentSettings> {
                             onChanged: () => update(true),
                           ),
                         );
+                      case 'group':
+                        update(doc.groupWithBelow(i));
+                      case 'ungroup':
+                        update(doc.ungroup(i));
+                      case 'group-up':
+                        update(doc.moveGroup(i, 1));
+                      case 'group-down':
+                        update(doc.moveGroup(i, -1));
                       case 'up':
                         update(doc.moveLayer(i, i + 1));
                       case 'down':
@@ -165,6 +200,44 @@ class _DocumentSettingsState extends State<_DocumentSettings> {
                     }
                   },
                   itemBuilder: (_) => [
+                    const PopupMenuItem(
+                      value: 'filter',
+                      child: Text('Raster adjustment'),
+                    ),
+                    const PopupMenuItem(
+                      value: 'colorize',
+                      child: Text('Colorize from hints'),
+                    ),
+                    if (doc.layerPhoto(i) != null)
+                      const PopupMenuItem(
+                        value: 'photo',
+                        child: Text('Transform image'),
+                      ),
+                    if (i > 0 &&
+                        (doc.layerGroup(i) == null ||
+                            doc.layerGroup(i) != doc.layerGroup(i - 1)))
+                      const PopupMenuItem(
+                        value: 'group',
+                        child: Text('Group with layer below'),
+                      ),
+                    if (doc.layerGroup(i) != null) ...[
+                      const PopupMenuItem(
+                        value: 'ungroup',
+                        child: Text('Ungroup'),
+                      ),
+                      PopupMenuItem(
+                        value: 'group-up',
+                        enabled:
+                            doc.layerGroup(i) !=
+                            doc.layerGroup(doc.layerCount - 1),
+                        child: const Text('Move group up'),
+                      ),
+                      PopupMenuItem(
+                        value: 'group-down',
+                        enabled: doc.layerGroup(i) != doc.layerGroup(0),
+                        child: const Text('Move group down'),
+                      ),
+                    ],
                     const PopupMenuItem(
                       value: 'settings',
                       child: Text('Layer settings'),
@@ -218,6 +291,7 @@ class _LayerSettingsState extends State<_LayerSettings> {
   );
   late double opacity = widget.doc.layerOpacity(widget.index);
   late bool locked = widget.doc.isAlphaLocked(widget.index);
+  late int clip = widget.doc.layerClip(widget.index) ?? -1;
   late LayerBlendMode mode = widget.doc.layerBlendMode(widget.index);
   @override
   void dispose() {
@@ -257,6 +331,26 @@ class _LayerSettingsState extends State<_LayerSettings> {
               if (v != null) setState(() => mode = v);
             },
           ),
+          DropdownButtonFormField<int>(
+            initialValue: clip,
+            decoration: const InputDecoration(labelText: 'Clip to layer'),
+            isExpanded: true,
+            items: [
+              const DropdownMenuItem(value: -1, child: Text('None')),
+              for (int i = 0; i < widget.doc.layerCount; i++)
+                if (widget.doc.canClipLayer(widget.index, i))
+                  DropdownMenuItem(
+                    value: i,
+                    child: Text(
+                      widget.doc.layerName(i),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+            ],
+            onChanged: (value) {
+              if (value != null) setState(() => clip = value);
+            },
+          ),
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
             title: const Text('Lock alpha'),
@@ -280,9 +374,79 @@ class _LayerSettingsState extends State<_LayerSettings> {
                 changed = doc.setLayerOpacity(index, opacity) || changed;
                 changed = doc.setLayerBlendMode(index, mode) || changed;
                 changed = doc.setAlphaLocked(index, locked) || changed;
+                changed =
+                    doc.setLayerClip(index, clip < 0 ? null : clip) || changed;
                 if (changed) widget.onChanged();
                 Navigator.pop(context);
               },
+        child: const Text('Apply'),
+      ),
+    ],
+  );
+}
+
+class _PaperSettings extends StatefulWidget {
+  const _PaperSettings({required this.doc});
+  final Sketch doc;
+  @override
+  State<_PaperSettings> createState() => _PaperSettingsState();
+}
+
+class _PaperSettingsState extends State<_PaperSettings> {
+  late final hex = TextEditingController(
+    text: widget.doc.backgroundColor
+        .toRadixString(16)
+        .padLeft(8, '0')
+        .toUpperCase(),
+  );
+  late double opacity = widget.doc.backgroundOpacity;
+  int? get argb {
+    final trimmed = hex.text.trim().replaceFirst('#', '');
+    if (!RegExp(r'^(?:[a-fA-F0-9]{6}|[a-fA-F0-9]{8})$').hasMatch(trimmed))
+      return null;
+    return int.tryParse(
+      trimmed.length == 6 ? 'ff$trimmed' : trimmed,
+      radix: 16,
+    );
+  }
+
+  @override
+  void dispose() {
+    hex.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: const Text('Canvas background'),
+    content: SingleChildScrollView(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          TextField(
+            controller: hex,
+            decoration: InputDecoration(
+              labelText: 'Hex color',
+              helperText: 'RRGGBB or AARRGGBB',
+              prefixIcon: Icon(Icons.circle, color: Color(argb ?? 0)),
+            ),
+            onChanged: (_) => setState(() {}),
+          ),
+          const SizedBox(height: 12),
+          Text('Background opacity ${(opacity * 100).round()}%'),
+          Slider(value: opacity, onChanged: (v) => setState(() => opacity = v)),
+        ],
+      ),
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.pop(context),
+        child: const Text('Cancel'),
+      ),
+      FilledButton(
+        onPressed: argb == null
+            ? null
+            : () => Navigator.pop(context, (argb!, opacity)),
         child: const Text('Apply'),
       ),
     ],

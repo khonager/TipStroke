@@ -153,7 +153,12 @@ class _NewDrawingState extends State<_NewDrawingDialog> {
                 !defaults.contains(dims) &&
                 !widget.presets.contains(dims))
               TextButton(
-                onPressed: saving ? null : () => changePresets(dims, false),
+                onPressed: saving
+                    ? null
+                    : () {
+                        final current = size;
+                        if (current != null) changePresets(current, false);
+                      },
                 child: const Text('Save as preset'),
               ),
             if (error != null) Text(error!),
@@ -168,11 +173,15 @@ class _NewDrawingState extends State<_NewDrawingDialog> {
         FilledButton(
           onPressed: saving || dims == null || name.text.trim().isEmpty
               ? null
-              : () => Navigator.pop(context, (
-                  name: name.text.trim(),
-                  width: dims.width,
-                  height: dims.height,
-                )),
+              : () {
+                  final current = size;
+                  if (current != null && name.text.trim().isNotEmpty)
+                    Navigator.pop(context, (
+                      name: name.text.trim(),
+                      width: current.width,
+                      height: current.height,
+                    ));
+                },
           child: const Text('Create'),
         ),
       ],

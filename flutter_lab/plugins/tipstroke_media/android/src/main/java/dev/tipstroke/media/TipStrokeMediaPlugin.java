@@ -1,0 +1,68 @@
+package dev.tipstroke.media;
+
+import android.graphics.Bitmap;
+import android.media.MediaMetadataRetriever;
+import android.os.Handler;
+import android.os.Looper;
+import java.io.ByteArrayOutputStream;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import io.flutter.embedding.engine.plugins.FlutterPlugin;
+import io.flutter.plugin.common.MethodCall;
+import io.flutter.plugin.common.MethodChannel;
+
+/** The platform decodes one requested video frame at a time, off the UI thread. */
+public final class TipStrokeMediaPlugin implements FlutterPlugin, MethodChannel.MethodCallHandler {
+    private MethodChannel channel;
+    private ExecutorService worker;
+    private final Handler ui = new Handler(Looper.getMainLooper());
+
+    @Override public void onAttachedToEngine(FlutterPluginBinding binding) {
+        channel = new MethodChannel(binding.getBinaryMessenger(), "dev.tipstroke/media");
+        worker = Executors.newSingleThreadExecutor();
+        channel.setMethodCallHandler(this);
+    }
+
+    @Override public void onDetachedFromEngine(FlutterPluginBinding binding) {
+        channel.setMethodCallHandler(null);
+        worker.shutdown();
+    }
+
+    @Override public void onMethodCall(MethodCall call, MethodChannel.Result result) {
+        if (!call.method.equals("duration") && !call.method.equals("frame")) {
+            result.notImplemented();
+            return;
+        }
+        worker.execute(() -> {
+            MediaMetadataRetriever source = new MediaMetadataRetriever();
+            try {
+                String path = call.argument("path");
+                source.setDataSource(path);
+                Object value;
+                if (call.method.equals("duration")) {
+                    value = Long.parseLong(source.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION));
+                } else {
+                    Number at = call.argument("ms"), edge = call.argument("maxEdge");
+                    int width = Integer.parseInt(source.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH));
+                    int height = Integer.parseInt(source.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT));
+                    int rotation = Integer.parseInt(source.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION));
+                    if (rotation % 180 != 0) { int swap = width; width = height; height = swap; }
+                    float scale = Math.min(1f, edge.intValue() / (float)Math.max(width, height));
+                    Bitmap bitmap = source.getScaledFrameAtTime(at.longValue()*1000, MediaMetadataRetriever.OPTION_CLOSEST,
+                        Math.max(1, Math.round(width*scale)), Math.max(1, Math.round(height*scale)));
+                    if (bitmap == null) throw new IllegalStateException("No image at requested time.");
+                    try (ByteArrayOutputStream output = new ByteArrayOutputStream()) {
+                        if (!bitmap.compress(Bitmap.CompressFormat.PNG, 100, output))
+                            throw new IllegalStateException("Frame encoding failed.");
+                        value = output.toByteArray();
+                    } finally { bitmap.recycle(); }
+                }
+                ui.post(() -> result.success(value));
+            } catch (Exception e) {
+                ui.post(() -> result.error("decode", e.toString(), null));
+            } finally {
+                try { source.release(); } catch (Exception ignored) { }
+            }
+        });
+    }
+}

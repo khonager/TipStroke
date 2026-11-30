@@ -111,7 +111,9 @@ def native_fixture(side):
 
 def lab_fixture(side):
     start()
-    tap("Flutter drawing lab")
+    tap("Open Flutter editor")
+    tap("New drawing")
+    tap("Create")
     tap("Pen")
     open_settings()
     tap(f"{side} square")

@@ -271,7 +271,7 @@ fun GalleryScreen(
                                         TextButton(onClick = {
                                             context.startActivity(android.content.Intent().setClassName(
                                                 context, "io.flutter.embedding.android.FlutterActivity"))
-                                        }) { Text("Flutter drawing lab") }
+                                        }) { Text("Open Flutter editor") }
                                     }
                                     TipAction("Settings", Icons.Outlined.Settings, onClick = onSettings)
                                     TipAction("Image / GIF / video", Icons.Outlined.PermMedia, enabled = !importingMedia, onClick = { mediaPicker.launch(arrayOf("image/*", "video/*")) })

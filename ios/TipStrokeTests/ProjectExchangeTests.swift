@@ -3,6 +3,28 @@ import UIKit
 @testable import TipStroke
 
 final class ProjectExchangeTests: XCTestCase {
+    func testStageEditableFlutterCopy() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = ProjectStore(root: folder)
+        let doc = RasterDocument(name: "iOS test sketch", width: 256, height: 256)
+        let context = try RasterDocument.context(width: 256, height: 256)
+        context.setFillColor(UIColor.red.cgColor)
+        context.fill(CGRect(x: 12, y: 12, width: 20, height: 20))
+        doc.pixels[doc.activeLayer] = [TileKey(x: 0, y: 0): try XCTUnwrap(context.makeImage())]
+        try store.save(doc.snapshot())
+        let stage = try store.stageFlutterCopy(doc.record.id)
+        let staged = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("drawings").appendingPathComponent(stage)
+        defer { try? FileManager.default.removeItem(at: staged) }
+        let manifest = try XCTUnwrap(try JSONSerialization.jsonObject(with: Data(contentsOf: staged.appendingPathComponent("manifest.json"))) as? [String: Any])
+        XCTAssertEqual(manifest["name"] as? String, "iOS test sketch")
+        let layer = try XCTUnwrap((manifest["layers"] as? [[String: Any]])?.first?["id"] as? String)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: staged.appendingPathComponent("layers/\(layer)/tiles/0_0.png").path))
+        XCTAssertEqual(try store.stageFlutterCopy(doc.record.id), stage)
+        XCTAssertEqual(try store.metadata(doc.record.id).name, "iOS test sketch")
+    }
+
     func testGalleryMovieCreatesAndReopensDrawingWithMedia() async throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: folder) }

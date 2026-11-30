@@ -38,7 +38,7 @@ def find(label, tap=False):
 adb("install", "-r", "TipStroke-Flutter-Lab.apk")
 def open_lab():
     adb("shell", "am", "start", "-W", "-n", "dev.tipstroke.app/.MainActivity")
-    find("Flutter drawing lab", tap=True)
+    find("Open Flutter editor", tap=True)
 
 
 open_lab()

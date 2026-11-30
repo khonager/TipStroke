@@ -1,0 +1,61 @@
+// Flutter application entry point for the device codec smoke test.
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:flutter/widgets.dart';
+import 'package:image/image.dart' as img;
+import 'package:path_provider/path_provider.dart';
+import 'package:tipstroke_media/tipstroke_media.dart';
+import 'package:ink_lab/mp4_export.dart';
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  final root = await getApplicationSupportDirectory();
+  final report = File('${root.path}/codec-smoke.txt');
+  try {
+    const n = 65;
+    Uint8List solid(int r, int b) {
+      final color = Uint8List(n * n * 4);
+      for (int i = 0; i < color.length; i += 4) {
+        color[i] = r;
+        color[i + 2] = b;
+        color[i + 3] = 255;
+      }
+      return color;
+    }
+
+    final red = solid(230, 10), blue = solid(10, 230);
+    final frames = Stream.fromIterable([
+      for (int i = 0; i < 6; i++) red,
+      for (int i = 0; i < 6; i++) blue,
+    ]);
+    final mp4 = await encodeMp4(width: n, height: n, fps: 6, frames: frames);
+    final movie = File('${root.path}/codec-smoke.mp4');
+    await movie.writeAsBytes(mp4, flush: true);
+    final ms = await MediaDecoder.durationMs(movie.path);
+    if (ms < 1500 || ms > 2550)
+      throw StateError('Unexpected encoded duration: $ms');
+    for (final entry in [(200, true), (1400, false)]) {
+      final image = img.decodePng(
+        await MediaDecoder.frame(movie.path, entry.$1, 66),
+      );
+      if (image == null || image.width != 66 || image.height != 66)
+        throw StateError('Incorrect size at ${entry.$1} ms');
+      final pixel = image.getPixel(32, 32);
+      if (entry.$2 ? pixel.r <= pixel.b + 32 : pixel.b <= pixel.r + 32)
+        throw StateError('Incorrect video color at ${entry.$1}: $pixel');
+    }
+    await report.writeAsString(
+      'passed $ms ms ${mp4.length} bytes',
+      flush: true,
+    );
+  } catch (e, stack) {
+    await report.writeAsString('FAILED $e\n$stack', flush: true);
+  }
+  runApp(
+    Directionality(
+      textDirection: TextDirection.ltr,
+      child: Text(await report.readAsString()),
+    ),
+  );
+}

@@ -3,7 +3,10 @@ part of 'sketch.dart';
 extension SelectionEdits on Sketch {
   bool selectionContains(int x, int y) => region?.contains(x, y) ?? true;
   bool canTransformSelection() =>
-      region != null && activeLayerVisible && !_layers[_active].alphaLocked;
+      region != null &&
+      activeLayerVisible &&
+      _layers[_active].photo == null &&
+      !_layers[_active].alphaLocked;
   Rect get _canvasRect =>
       Rect.fromLTWH(0, 0, width.toDouble(), height.toDouble());
 
@@ -12,7 +15,8 @@ extension SelectionEdits on Sketch {
   void previewSelection(PixelTransform transform) {
     final source = _previewSource ?? region;
     if (source == null ||
-        !canTransformSelection() ||
+        !activeLayerVisible ||
+        _layers[_active].alphaLocked ||
         transform.scale <= 0 ||
         !transform.scale.isFinite)
       return;

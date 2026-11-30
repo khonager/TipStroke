@@ -8,13 +8,24 @@ import 'package:flutter/material.dart';
 import 'package:path_provider/path_provider.dart';
 import 'sketch.dart';
 import 'artwork_export.dart';
+import 'color_tools.dart';
 import 'sketch_store.dart';
+import 'timeline_panel.dart';
 import 'stroke_filter.dart';
 import 'brush_library_panel.dart';
+import 'brush_shelf.dart';
+import 'gesture_options.dart';
+import 'gesture_panel.dart';
+import 'brush_catalog.dart';
 import 'brush_preferences.dart';
 import 'document_settings.dart';
+import 'selection_geometry.dart';
+import 'selection_panel.dart';
 import 'gallery_page.dart';
 import 'gallery_thumbnail.dart';
+import 'progress_recording.dart';
+import 'progress_replay.dart';
+import 'motion_export.dart';
 
 void main() => runApp(const InkLab());
 
@@ -32,7 +43,7 @@ class InkLab extends StatelessWidget {
     );
     return MaterialApp(
       debugShowCheckedModeBanner: false,
-      title: 'Flutter drawing lab',
+      title: 'TipStroke',
       theme: ThemeData(
         brightness: Brightness.dark,
         colorSchemeSeed: const Color(0xffa5c3b2),
@@ -97,10 +108,43 @@ class _DrawingPageState extends State<DrawingPage> {
     super.dispose();
   }
 
+  bool timelineVisible = false, animationPlaying = false;
   final surface = GlobalKey<_PaperState>();
   final sizes = <double>[9, 10, 34, 34, 0];
   BrushPreferences? brushPrefs;
-  bool finger = true;
+  bool finger = true, freehand = false;
+  final initialGestures = GestureOptions();
+  void _shortcut(PenShortcut action, Offset point) {
+    switch (action) {
+      case PenShortcut.none:
+        return;
+      case PenShortcut.eraser:
+        _select(
+          doc.tool == DrawingTool.eraser ? DrawingTool.pen : DrawingTool.eraser,
+        );
+      case PenShortcut.undo:
+        if (doc.canUndo) {
+          doc.undo();
+          _changed();
+        }
+      case PenShortcut.redo:
+        if (doc.canRedo) {
+          doc.redo();
+          _changed();
+        }
+      case PenShortcut.pick:
+        if (point.dx >= 0 &&
+            point.dy >= 0 &&
+            point.dx < doc.width &&
+            point.dy < doc.height)
+          setState(
+            () => doc.color = doc.compositePixel(
+              point.dx.floor(),
+              point.dy.floor(),
+            ),
+          );
+    }
+  }
 
   Future<void> _readBrushPreferences() async {
     try {
@@ -115,6 +159,7 @@ class _DrawingPageState extends State<DrawingPage> {
         setState(() {
           brushPrefs = result;
           finger = result.finger;
+          doc.smudgeStrength = result.gestures.smudge;
         });
     } catch (e) {
       if (mounted) setState(() => error = 'Brush library could not be opened.');
@@ -133,10 +178,11 @@ class _DrawingPageState extends State<DrawingPage> {
     final prefs = brushPrefs;
     if (prefs == null) return;
     surface.currentState?.abort();
-    final chosen = await pickLibraryBrush(
-      context,
-      prefs.brushes,
-      doc.libraryBrush,
+    final chosen = await showModalBottomSheet<LibraryBrush>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (_) => BrushShelf(library: prefs, active: doc.libraryBrush),
     );
     if (!mounted || chosen == null) return;
     setState(() {
@@ -162,6 +208,8 @@ class _DrawingPageState extends State<DrawingPage> {
   }
 
   SketchStore? store;
+  ProgressRecording? recording;
+  String? recordingError;
   Future<void>? writing;
   bool ready = false, pendingSave = false;
   String? error;
@@ -170,6 +218,9 @@ class _DrawingPageState extends State<DrawingPage> {
     super.initState();
     _load();
     _readBrushPreferences();
+    colors.load().catchError(
+      (Object e) => debugPrint('Opening palette failed: $e'),
+    );
   }
 
   Future<void> _load() async {
@@ -182,6 +233,13 @@ class _DrawingPageState extends State<DrawingPage> {
       final opened = SketchStore(file);
       await opened.open(doc);
       store = opened;
+      try {
+        final history = ProgressRecording(Directory('${file.path}.progress'));
+        await history.open(doc);
+        recording = history;
+      } catch (e) {
+        recordingError = 'Drawing progress could not be opened. $e';
+      }
     } catch (failure, stack) {
       debugPrint('Opening sketch failed: $failure\n$stack');
       error = 'Saved sketch could not be opened.';
@@ -225,7 +283,33 @@ class _DrawingPageState extends State<DrawingPage> {
     }
   }
 
+  final colors = ArtistColors();
+  String? colorAction;
+  int tolerance = 0;
+  bool filling = false;
+
+  Future<void> applyColorAction(Offset point) async {
+    final action = colorAction;
+    if (action == null || filling) return;
+    final x = point.dx.floor(), y = point.dy.floor();
+    setState(() => colorAction = null);
+    if (action == 'pick') {
+      setState(() => doc.color = doc.compositePixel(x, y));
+    } else {
+      setState(() => filling = true);
+      try {
+        if (await doc.fillAt(x, y, tolerance: tolerance)) {
+          colors.record(doc.color);
+          _changed();
+        }
+      } finally {
+        if (mounted) setState(() => filling = false);
+      }
+    }
+  }
+
   void _changed() {
+    recording?.capture(doc);
     if (mounted) setState(() {});
     _save();
   }
@@ -235,16 +319,16 @@ class _DrawingPageState extends State<DrawingPage> {
     setState(() {
       doc.tool = value;
       doc.size = sizes[value.index];
-      if (value != DrawingTool.select) doc.selection = null;
     });
   }
 
   bool exiting = false;
   Future<void> _exitEditor() async {
-    if (exiting) return;
+    if (exiting || filling) return;
     exiting = true;
     try {
       await _flushPending();
+      await recording?.drained;
       final project = widget.sketchFile;
       if (ready && store != null && project != null) {
         try {
@@ -431,7 +515,7 @@ class _DrawingPageState extends State<DrawingPage> {
             child: Slider(
               value: doc.size,
               min: 2,
-              max: doc.activeBrush != null ? 512 : 72,
+              max: doc.activeBrush != null ? math.max(512.0, doc.size) : 72,
               semanticFormatterCallback: (v) => '${v.round()} pixels',
               onChanged: (v) => setState(() {
                 doc.size = v;
@@ -447,6 +531,51 @@ class _DrawingPageState extends State<DrawingPage> {
         ],
       ],
     );
+    final selectionControls = Wrap(
+      alignment: WrapAlignment.center,
+      children: [
+        PopupMenuButton<bool>(
+          tooltip: 'Selection shape',
+          initialValue: freehand,
+          onSelected: (value) {
+            surface.currentState?.abort();
+            setState(() => freehand = value);
+          },
+          itemBuilder: (_) => [
+            for (final mode in [false, true])
+              CheckedPopupMenuItem(
+                value: mode,
+                checked: mode == freehand,
+                child: Text(mode ? 'Freehand' : 'Rectangle'),
+              ),
+          ],
+          child: Padding(
+            padding: const EdgeInsets.all(8),
+            child: Text(freehand ? 'Freehand ▾' : 'Rectangle ▾'),
+          ),
+        ),
+        IconButton(
+          tooltip: 'Transform selection',
+          onPressed: doc.canTransformSelection()
+              ? () async {
+                  if (await editSelectionTransform(context, doc, () {
+                        if (mounted) setState(() {});
+                      }) &&
+                      mounted)
+                    _changed();
+                }
+              : null,
+          icon: const Icon(Icons.transform),
+        ),
+        IconButton(
+          tooltip: 'Deselect',
+          onPressed: doc.region == null
+              ? null
+              : () => setState(() => doc.selection = null),
+          icon: const Icon(Icons.deselect),
+        ),
+      ],
+    );
     final panel = Material(
       color: const Color(0xff26292a),
       child: Padding(
@@ -460,11 +589,7 @@ class _DrawingPageState extends State<DrawingPage> {
                     const Divider(),
                     inkControls,
                     paintSettings,
-                    if (doc.tool == DrawingTool.select)
-                      const Text(
-                        'Outline an area, then drag inside to move.',
-                        textAlign: TextAlign.center,
-                      ),
+                    if (doc.tool == DrawingTool.select) selectionControls,
                   ],
                 ),
               )
@@ -476,10 +601,7 @@ class _DrawingPageState extends State<DrawingPage> {
                   if (doc.tool != DrawingTool.select)
                     paintSettings
                   else
-                    const Padding(
-                      padding: EdgeInsets.all(6),
-                      child: Text('Outline an area, then drag inside to move.'),
-                    ),
+                    selectionControls,
                 ],
               ),
       ),
@@ -488,9 +610,17 @@ class _DrawingPageState extends State<DrawingPage> {
         ? _Paper(
             key: surface,
             doc: doc,
-            onChanged: _changed,
+            onChanged: () {
+              if (doc.tool == DrawingTool.pen || doc.tool == DrawingTool.pencil)
+                colors.record(doc.color);
+              _changed();
+            },
+            onColorPoint: colorAction == null ? null : applyColorAction,
             tiltDegrees: tiltDegrees,
-            finger: finger,
+            gestures: brushPrefs?.gestures ?? initialGestures,
+            onShortcut: _shortcut,
+            freehand: freehand,
+            onSelection: () => setState(() {}),
           )
         : const Center(child: CircularProgressIndicator());
     return PopScope<void>(
@@ -498,90 +628,226 @@ class _DrawingPageState extends State<DrawingPage> {
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop && Navigator.canPop(context)) _exitEditor();
       },
-      child: Scaffold(
-        backgroundColor: const Color(0xff363b3d),
-        appBar: AppBar(
-          backgroundColor: const Color(0xff202324),
-          leading: Navigator.canPop(context)
-              ? BackButton(onPressed: _exitEditor)
-              : null,
-          title: Text(
-            widget.title,
-            style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600),
+      child: AbsorbPointer(
+        absorbing: filling,
+        child: Scaffold(
+          backgroundColor: const Color(0xff363b3d),
+          appBar: AppBar(
+            backgroundColor: const Color(0xff202324),
+            leading: Navigator.canPop(context)
+                ? BackButton(onPressed: _exitEditor)
+                : null,
+            title: Text(
+              widget.title,
+              style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600),
+            ),
+            actions: [
+              IconButton(
+                tooltip: 'Undo',
+                onPressed: doc.canUndo
+                    ? () {
+                        doc.undo();
+                        _changed();
+                      }
+                    : null,
+                icon: const Icon(Icons.undo),
+              ),
+              IconButton(
+                tooltip: 'Redo',
+                onPressed: doc.canRedo
+                    ? () {
+                        doc.redo();
+                        _changed();
+                      }
+                    : null,
+                icon: const Icon(Icons.redo),
+              ),
+              PopupMenuButton<String>(
+                onSelected: (v) async {
+                  if (filling) return;
+                  if (v == 'timeline') {
+                    surface.currentState?.abort();
+                    setState(() {
+                      timelineVisible = !timelineVisible;
+                      animationPlaying = false;
+                      doc.setOnionPreview(timelineVisible);
+                    });
+                    _save();
+                  } else if (v == 'colors') {
+                    final c = await chooseArtistColor(
+                      context,
+                      doc.color,
+                      colors,
+                    );
+                    if (mounted && c != null) setState(() => doc.color = c);
+                  } else if (v == 'pick' || v == 'fill') {
+                    surface.currentState?.abort();
+                    setState(() => colorAction = v);
+                  } else if (v == 'projectExport') {
+                    surface.currentState?.abort();
+                    await exportEditableProject(context, doc, widget.title);
+                  } else if (v == 'export') {
+                    surface.currentState?.abort();
+                    await exportArtwork(context, doc, widget.title);
+                  } else if (v == 'progress') {
+                    final history = recording;
+                    if (history != null) {
+                      await showDrawingProgress(context, history, widget.title);
+                    } else if (mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text(
+                            recordingError ?? 'Drawing progress is loading.',
+                          ),
+                        ),
+                      );
+                    }
+                  } else if (v == 'export-animation') {
+                    surface.currentState?.abort();
+                    await showClipExport(
+                      context,
+                      timelineSource(doc, project: widget.sketchFile?.parent),
+                      widget.title,
+                    );
+                  } else if (v == 'fit') {
+                    surface.currentState?.fit();
+                  } else if (v == 'gestures' && brushPrefs != null) {
+                    await showGestureSettings(context, brushPrefs!.gestures);
+                    if (!mounted) return;
+                    setState(() {
+                      finger = brushPrefs!.finger;
+                      doc.smudgeStrength = brushPrefs!.gestures.smudge;
+                    });
+                    await _saveBrushPreferences();
+                  } else if (v == 'document') {
+                    surface.currentState?.abort();
+                    await showDocumentSettings(context, doc, _changed);
+                  } else {
+                    _clear();
+                  }
+                },
+                itemBuilder: (_) => [
+                  const PopupMenuItem(
+                    value: 'timeline',
+                    child: Text('Animation timeline'),
+                  ),
+                  PopupMenuItem(
+                    value: 'gestures',
+                    enabled: brushPrefs != null,
+                    child: const Text('Gestures and pen'),
+                  ),
+                  const PopupMenuItem(
+                    value: 'document',
+                    child: Text('Canvas and layers'),
+                  ),
+                  const PopupMenuItem(value: 'colors', child: Text('Colors')),
+                  const PopupMenuItem(
+                    value: 'pick',
+                    child: Text('Pick color from canvas'),
+                  ),
+                  const PopupMenuItem(
+                    value: 'fill',
+                    child: Text('Fill connected area'),
+                  ),
+                  const PopupMenuItem(
+                    value: 'export',
+                    child: Text('Export artwork'),
+                  ),
+                  const PopupMenuItem(
+                    value: 'projectExport',
+                    child: Text('Export editable project'),
+                  ),
+                  const PopupMenuItem(
+                    value: 'progress',
+                    child: Text('Replay drawing progress'),
+                  ),
+                  PopupMenuItem(
+                    value: 'export-animation',
+                    enabled: doc.frameCount > 1 || doc.videoEdit != null,
+                    child: const Text('Export animation'),
+                  ),
+                  const PopupMenuItem(value: 'fit', child: Text('Fit canvas')),
+                  const PopupMenuItem(
+                    value: 'clear',
+                    child: Text('Clear active layer'),
+                  ),
+                ],
+              ),
+            ],
           ),
-          actions: [
-            IconButton(
-              tooltip: 'Undo',
-              onPressed: doc.canUndo
-                  ? () {
-                      doc.undo();
-                      _changed();
-                    }
-                  : null,
-              icon: const Icon(Icons.undo),
-            ),
-            IconButton(
-              tooltip: 'Redo',
-              onPressed: doc.canRedo
-                  ? () {
-                      doc.redo();
-                      _changed();
-                    }
-                  : null,
-              icon: const Icon(Icons.redo),
-            ),
-            PopupMenuButton<String>(
-              onSelected: (v) async {
-                if (v == 'export') {
-                  surface.currentState?.abort();
-                  await exportArtwork(context, doc, widget.title);
-                } else if (v == 'fit') {
-                  surface.currentState?.fit();
-                } else if (v == 'document') {
-                  surface.currentState?.abort();
-                  await showDocumentSettings(context, doc, _changed);
-                } else {
-                  _clear();
-                }
-              },
-              itemBuilder: (_) => [
-                const PopupMenuItem(
-                  value: 'document',
-                  child: Text('Canvas and layers'),
-                ),
-                const PopupMenuItem(
-                  value: 'export',
-                  child: Text('Export artwork'),
-                ),
-                const PopupMenuItem(value: 'fit', child: Text('Fit canvas')),
-                const PopupMenuItem(
-                  value: 'clear',
-                  child: Text('Clear active layer'),
+          body: SafeArea(
+            child: Column(
+              children: [
+                if (filling) const LinearProgressIndicator(),
+                if (colorAction != null)
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          colorAction == 'pick'
+                              ? 'Tap the color to sample'
+                              : 'Tap an area to fill',
+                        ),
+                      ),
+                      if (colorAction == 'fill')
+                        Expanded(
+                          child: Slider(
+                            value: tolerance.toDouble(),
+                            max: 255,
+                            divisions: 255,
+                            label: 'Tolerance $tolerance',
+                            onChanged: (v) =>
+                                setState(() => tolerance = v.round()),
+                          ),
+                        ),
+                      IconButton(
+                        tooltip: 'Cancel',
+                        onPressed: () => setState(() => colorAction = null),
+                        icon: const Icon(Icons.close),
+                      ),
+                    ],
+                  ),
+                if (error != null) Text(error!),
+                if (timelineVisible)
+                  TimelinePanel(
+                    doc: doc,
+                    change: _changed,
+                    preview: () => setState(() {}),
+                    playing: (v) {
+                      surface.currentState?.abort();
+                      setState(() {
+                        animationPlaying = v;
+                        doc.setOnionPreview(!v && timelineVisible);
+                      });
+                    },
+                  ),
+                Expanded(
+                  child: wide
+                      ? Row(
+                          children: [
+                            SizedBox(width: 138, child: panel),
+                            Expanded(
+                              child: IgnorePointer(
+                                ignoring: animationPlaying,
+                                child: paper,
+                              ),
+                            ),
+                          ],
+                        )
+                      : Column(
+                          children: [
+                            Expanded(
+                              child: IgnorePointer(
+                                ignoring: animationPlaying,
+                                child: paper,
+                              ),
+                            ),
+                            panel,
+                          ],
+                        ),
                 ),
               ],
             ),
-          ],
-        ),
-        body: SafeArea(
-          child: Column(
-            children: [
-              if (error != null) Text(error!),
-              Expanded(
-                child: wide
-                    ? Row(
-                        children: [
-                          SizedBox(width: 138, child: panel),
-                          Expanded(child: paper),
-                        ],
-                      )
-                    : Column(
-                        children: [
-                          Expanded(child: paper),
-                          panel,
-                        ],
-                      ),
-              ),
-            ],
           ),
         ),
       ),
@@ -595,11 +861,19 @@ class _Paper extends StatefulWidget {
     required this.doc,
     required this.onChanged,
     required this.tiltDegrees,
-    required this.finger,
+    required this.gestures,
+    required this.onShortcut,
+    required this.freehand,
+    required this.onSelection,
+    this.onColorPoint,
   });
   final Sketch doc;
   final ValueNotifier<int?> tiltDegrees;
-  final bool finger;
+  final bool freehand;
+  final GestureOptions gestures;
+  final void Function(PenShortcut, Offset) onShortcut;
+  final VoidCallback onSelection;
+  final ValueChanged<Offset>? onColorPoint;
   final VoidCallback onChanged;
   @override
   State<_Paper> createState() => _PaperState();
@@ -612,6 +886,34 @@ class _PaperState extends State<_Paper> {
   bool syncImagesSupported = true;
   final paintRevision = ValueNotifier<int>(0);
   final filter = StrokeFilter();
+  final chord = TouchChord();
+  Timer? holdTimer;
+  int barrel = 0;
+  Offset? hoverPoint;
+  DrawingTool? temporaryOriginal;
+  void restoreTool() {
+    if (temporaryOriginal case final tool?) {
+      widget.doc.tool = tool;
+      temporaryOriginal = null;
+    }
+  }
+
+  bool barrelAction(PointerEvent e) {
+    if (!pen(e)) return false;
+    final pressed = e.buttons & (kPrimaryStylusButton | kSecondaryStylusButton);
+    final fresh = pressed & ~barrel;
+    barrel = pressed;
+    final action = (fresh & kPrimaryStylusButton) != 0
+        ? widget.gestures.primary
+        : (fresh & kSecondaryStylusButton) != 0
+        ? widget.gestures.secondary
+        : PenShortcut.none;
+    if (action == PenShortcut.none) return false;
+    abort();
+    widget.onShortcut(action, logical(e.localPosition));
+    return action != PenShortcut.eraser;
+  }
+
   late int generation;
   bool navigating = false;
   int? active;
@@ -619,6 +921,7 @@ class _PaperState extends State<_Paper> {
   final pointers = <int, Offset>{};
   Offset? anchor;
   Rect? draft;
+  final lasso = <Offset>[];
   Offset move = Offset.zero, pan = Offset.zero;
   double zoom = 1, base = 1;
   Offset origin = Offset.zero;
@@ -659,7 +962,11 @@ class _PaperState extends State<_Paper> {
     final revision = widget.doc.revisions[index];
     if ((versions[index] ?? 0) == revision || pending.contains(index))
       return images[index];
-    final tile = widget.doc.compositeTile(index);
+    final tile = widget.doc.compositeTile(
+      index,
+      includeBackground: widget.doc.needsBackgroundInTiles,
+      showOnions: true,
+    );
     ui.Image? image;
     if (tile != null) {
       final bytes = Uint8List(Sketch.tilePixels * 4);
@@ -722,6 +1029,7 @@ class _PaperState extends State<_Paper> {
 
   @override
   void dispose() {
+    holdTimer?.cancel();
     paintRevision.dispose();
     for (final im in images.values) {
       im.dispose();
@@ -730,10 +1038,13 @@ class _PaperState extends State<_Paper> {
   }
 
   void abort() {
+    holdTimer?.cancel();
     if (active != null) widget.doc.cancel();
     active = null;
+    restoreTool();
     anchor = null;
     draft = null;
+    lasso.clear();
     move = Offset.zero;
     moving = false;
     stylus = false;
@@ -768,10 +1079,27 @@ class _PaperState extends State<_Paper> {
   }
 
   void down(PointerDownEvent e) {
-    if (stylus && !pen(e)) return;
-    if (pen(e) && active != null && !stylus) {
+    if (stylus && !pen(e) && widget.gestures.rejectPalm) return;
+    if (pen(e) && !stylus && pointers.isNotEmpty) {
       abort();
       pointers.clear();
+      chord.clear();
+      navigating = false;
+    }
+    hoverPoint = null;
+    if (barrelAction(e)) return;
+    if (e.kind == PointerDeviceKind.touch) {
+      chord.down(e.pointer, e.localPosition, e.timeStamp);
+      holdTimer?.cancel();
+      if (chord.peak == 1 && widget.gestures.hold != PenShortcut.none) {
+        holdTimer = Timer(Duration(milliseconds: widget.gestures.holdMs), () {
+          if (!mounted || chord.moved || chord.peak != 1) return;
+          abort();
+          chord.moved = true;
+          widget.onShortcut(widget.gestures.hold, logical(e.localPosition));
+          setState(() {});
+        });
+      }
     }
     pointers[e.pointer] = e.localPosition;
     if (pointers.length >= 2) {
@@ -780,11 +1108,18 @@ class _PaperState extends State<_Paper> {
       setState(() {});
       return;
     }
-    if (navigating ||
-        (!widget.finger &&
-            e.kind == PointerDeviceKind.touch &&
-            widget.doc.tool != DrawingTool.select))
-      return;
+    if (navigating) return;
+    if (e.kind == PointerDeviceKind.touch &&
+        widget.doc.tool != DrawingTool.select &&
+        widget.onColorPoint == null) {
+      if (widget.gestures.drag == FingerDrag.navigate ||
+          widget.gestures.drag == FingerDrag.disabled)
+        return;
+      if (widget.gestures.drag == FingerDrag.smudge) {
+        temporaryOriginal = widget.doc.tool;
+        widget.doc.tool = DrawingTool.smudge;
+      }
+    }
     final p = logical(e.localPosition);
     if (!Rect.fromLTWH(
       0,
@@ -793,6 +1128,11 @@ class _PaperState extends State<_Paper> {
       widget.doc.height * 1.0,
     ).contains(p))
       return;
+    if (widget.onColorPoint != null) {
+      pointers.remove(e.pointer);
+      widget.onColorPoint!(p);
+      return;
+    }
     active = e.pointer;
     stylus = pen(e);
     anchor = p;
@@ -805,10 +1145,12 @@ class _PaperState extends State<_Paper> {
     _lastDirection = e.orientation;
     widget.doc.strokeSpeed = 0;
     if (widget.doc.tool == DrawingTool.select) {
-      moving = widget.doc.selection?.contains(p) ?? false;
+      moving = widget.doc.region?.contains(p.dx.floor(), p.dy.floor()) ?? false;
       if (!moving) {
         widget.doc.selection = null;
         draft = null;
+        lasso.clear();
+        if (widget.freehand) lasso.add(p);
       }
     } else {
       widget.doc.start(p, pressure(e), e.tilt.abs(), e.orientation);
@@ -819,6 +1161,11 @@ class _PaperState extends State<_Paper> {
 
   void drag(PointerMoveEvent e) {
     if (!pointers.containsKey(e.pointer)) return;
+    if (barrelAction(e)) return;
+    if (e.kind == PointerDeviceKind.touch) {
+      chord.move(e.pointer, e.localPosition);
+      if (chord.moved) holdTimer?.cancel();
+    }
     final previous = pointers.values.take(2).toList();
     pointers[e.pointer] = e.localPosition;
     if (navigating && previous.length == 2) {
@@ -839,6 +1186,14 @@ class _PaperState extends State<_Paper> {
         origin = newCenter - before * (base * zoom);
         setState(() {});
       }
+      return;
+    }
+    if (active != e.pointer &&
+        !navigating &&
+        e.kind == PointerDeviceKind.touch &&
+        widget.gestures.drag == FingerDrag.navigate &&
+        previous.length == 1) {
+      setState(() => pan += e.localPosition - previous.first);
       return;
     }
     if (active != e.pointer) return;
@@ -864,7 +1219,12 @@ class _PaperState extends State<_Paper> {
           delta.dy.roundToDouble().clamp(-r.top, widget.doc.height - r.bottom),
         );
       } else {
-        draft = widget.doc.clippedSelection(anchor!, p);
+        if (widget.freehand) {
+          if (lasso.isEmpty || (p - lasso.last).distance * base * zoom >= 1)
+            lasso.add(p);
+        } else {
+          draft = widget.doc.clippedSelection(anchor!, p);
+        }
       }
       setState(() {});
     } else {
@@ -874,7 +1234,12 @@ class _PaperState extends State<_Paper> {
   }
 
   void end(PointerEvent e, {bool cancel = false}) {
+    holdTimer?.cancel();
+    final tapCount = e.kind == PointerDeviceKind.touch
+        ? chord.up(e.pointer, e.timeStamp, cancelled: cancel)
+        : 0;
     pointers.remove(e.pointer);
+    if (pen(e)) barrel = 0;
     if (active == e.pointer) {
       if (cancel) {
         abort();
@@ -887,7 +1252,21 @@ class _PaperState extends State<_Paper> {
               move.dy.toInt(),
             );
           } else {
-            widget.doc.selection = draft;
+            if (widget.freehand) {
+              widget.doc.region = PixelSelection.polygon(
+                [...lasso, logical(e.localPosition)],
+                Rect.fromLTWH(
+                  0,
+                  0,
+                  widget.doc.width.toDouble(),
+                  widget.doc.height.toDouble(),
+                ),
+              );
+              lasso.clear();
+            } else {
+              widget.doc.selection = draft;
+            }
+            widget.onSelection();
           }
         } else {
           if (smoothMs > 0) {
@@ -911,7 +1290,15 @@ class _PaperState extends State<_Paper> {
       }
       setState(() {});
     }
-    if (pointers.isEmpty) navigating = false;
+    if (pointers.isEmpty) {
+      navigating = false;
+      restoreTool();
+      if (tapCount == 2 || tapCount == 3)
+        widget.onShortcut(
+          tapCount == 2 ? widget.gestures.two : widget.gestures.three,
+          logical(e.localPosition),
+        );
+    }
   }
 
   @override
@@ -933,6 +1320,10 @@ class _PaperState extends State<_Paper> {
       return Listener(
         key: const ValueKey('drawing-surface'),
         behavior: HitTestBehavior.opaque,
+        onPointerHover: (e) {
+          if (pen(e) && widget.gestures.hover)
+            setState(() => hoverPoint = logical(e.localPosition));
+        },
         onPointerDown: down,
         onPointerMove: drag,
         onPointerCancel: (e) => end(e, cancel: true),
@@ -943,9 +1334,14 @@ class _PaperState extends State<_Paper> {
             widget.doc,
             imageFor,
             paintRevision,
+            widget.gestures.hover ? hoverPoint : null,
             origin,
             base * zoom,
-            draft ?? widget.doc.selection,
+            lasso.isNotEmpty
+                ? (Path()..addPolygon(lasso, false))
+                : draft != null
+                ? (Path()..addRect(draft!))
+                : widget.doc.region?.path,
             move,
           ),
         ),
@@ -959,6 +1355,7 @@ class _CanvasPainter extends CustomPainter {
     this.doc,
     this.imageFor,
     Listenable repaint,
+    this.hoverPoint,
     this.origin,
     this.scale,
     this.selection,
@@ -967,8 +1364,9 @@ class _CanvasPainter extends CustomPainter {
   final Sketch doc;
   final ui.Image? Function(int) imageFor;
   final Offset origin, move;
+  final Offset? hoverPoint;
   final double scale;
-  final Rect? selection;
+  final Path? selection;
   @override
   void paint(Canvas canvas, Size size) {
     canvas.save();
@@ -982,8 +1380,9 @@ class _CanvasPainter extends CustomPainter {
       doc.height.toDouble(),
     );
     canvas.clipRect(paper);
-    canvas.drawColor(Colors.white, BlendMode.src);
+    canvas.drawColor(Color(doc.effectiveBackground), BlendMode.src);
     final ink = Paint()..filterQuality = FilterQuality.none;
+    if (doc.needsBackgroundInTiles) ink.blendMode = BlendMode.src;
     void drawTiles() {
       final visible = canvas.getLocalClipBounds().intersect(paper);
       if (visible.isEmpty) return;
@@ -1008,29 +1407,36 @@ class _CanvasPainter extends CustomPainter {
       }
     }
 
-    final r = selection;
-    if (move != Offset.zero && r != null && doc.layerCount == 1) {
-      canvas.save();
-      canvas.clipRect(r, clipOp: ui.ClipOp.difference);
-      drawTiles();
-      canvas.restore();
-      canvas.save();
-      canvas.translate(move.dx, move.dy);
-      canvas.clipRect(r);
-      drawTiles();
-      canvas.restore();
-    } else {
-      drawTiles();
-    }
-    if (r != null) {
-      final dest = r.shift(move);
-      canvas.drawRect(dest, Paint()..color = const Color(0x193b82f6));
-      canvas.drawRect(
-        dest,
+    drawTiles();
+    final path = selection;
+    if (path != null) {
+      final outline = path.shift(move);
+      canvas.drawPath(outline, Paint()..color = const Color(0x193b82f6));
+      canvas.drawPath(
+        outline,
         Paint()
           ..color = const Color(0xff356cc0)
           ..style = PaintingStyle.stroke
           ..strokeWidth = 1.5 / scale,
+      );
+    }
+    if (hoverPoint case final point?) {
+      final radius = math.max(2 / scale, doc.size / 2);
+      canvas.drawCircle(
+        point,
+        radius,
+        Paint()
+          ..color = Colors.white
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2 / scale,
+      );
+      canvas.drawCircle(
+        point,
+        radius,
+        Paint()
+          ..color = Colors.black
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = .75 / scale,
       );
     }
     canvas.restore();

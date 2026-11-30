@@ -1,0 +1,251 @@
+import 'dart:convert';
+import 'dart:math' as math;
+import 'dart:typed_data';
+import 'package:archive/archive.dart';
+import 'package:image/image.dart' as img;
+import 'photo_layer.dart';
+import 'sketch.dart';
+
+typedef ProjectPackageInput = ({SketchDiskImage drawing, String name});
+
+/// Create the same interchange layout as Android ProjectTransfer and iOS ProjectExchange.
+Uint8List encodeNativePackage(ProjectPackageInput request) {
+  return encodeNativePackages([request]);
+}
+
+Uint8List encodeNativePackages(List<ProjectPackageInput> projects) {
+  if (projects.isEmpty)
+    throw const FormatException('Select at least one drawing.');
+  final output = Archive();
+  final ids = <String>[];
+  for (final project in projects) {
+    final id = 'drawing-${DateTime.now().microsecondsSinceEpoch}-${ids.length}';
+    _addNativeDrawing(output, id, project);
+    ids.add(id);
+  }
+  output.addFile(
+    ArchiveFile.bytes(
+      'tipstroke.json',
+      utf8.encode(
+        jsonEncode({'format': 'TipStroke', 'version': 1, 'drawings': ids}),
+      ),
+    ),
+  );
+  output.addFile(
+    ArchiveFile.bytes(
+      'gallery.json',
+      utf8.encode(
+        jsonEncode({
+          'schemaVersion': 1,
+          'items': [
+            for (final id in ids) {'kind': 'drawing', 'id': id},
+          ],
+        }),
+      ),
+    ),
+  );
+  return ZipEncoder().encodeBytes(output);
+}
+
+void _addNativeDrawing(Archive output, String id, ProjectPackageInput request) {
+  final image = request.drawing, root = 'drawings/$id';
+  void bytes(String path, Uint8List data) =>
+      output.addFile(ArchiveFile.bytes(path, data));
+  void json(String path, Object value) =>
+      bytes(path, utf8.encode(jsonEncode(value)));
+  void tiles(String path, Map<int, Uint32List> source) {
+    final groups = <int, List<int>>{};
+    const stride = Sketch.maxDimension ~/ Sketch.tileSize;
+    for (final key in source.keys) {
+      final x = key % stride, y = key ~/ stride;
+      (groups[(y ~/ 2) * (stride ~/ 2) + (x ~/ 2)] ??= []).add(key);
+    }
+    for (final e in groups.entries) {
+      final bitmap = img.Image(width: 256, height: 256, numChannels: 4);
+      for (final key in e.value) {
+        final ox = (key % stride % 2) * 128,
+            oy = ((key ~/ stride) % 2) * 128,
+            pixels = source[key]!;
+        for (var j = 0; j < pixels.length; j++) {
+          final argb = pixels[j];
+          if (argb == 0) continue;
+          bitmap.setPixelRgba(
+            ox + j % 128,
+            oy + j ~/ 128,
+            (argb >>> 16) & 255,
+            (argb >>> 8) & 255,
+            argb & 255,
+            argb >>> 24,
+          );
+        }
+      }
+      bytes(
+        '$path/${e.key % (stride ~/ 2)}_${e.key ~/ (stride ~/ 2)}.png',
+        img.encodePng(bitmap),
+      );
+    }
+  }
+
+  final layers = <Map<String, dynamic>>[];
+  final flags = <String, dynamic>{};
+  for (final layer in image.layers) {
+    final raw = Map<String, dynamic>.of(layer.metadata);
+    final id = raw['id'] as String;
+    final photo = raw.remove('photo');
+    raw.remove('photoPoses');
+    raw.remove('timelineBackground');
+    raw['iosAlphaLocked'] = raw.remove('alphaLocked') ?? false;
+    if (raw['iosAlphaLocked'] == true) flags[id] = {'iosAlphaLocked': true};
+    if (photo == null) {
+      raw['kind'] = 'raster';
+      tiles('$root/layers/$id/tiles', layer.tiles);
+    } else {
+      final p = PhotoLayer.fromMetadata(
+        photo as Map<String, dynamic>,
+        layer.photoBytes!,
+      );
+      raw.addAll({
+        'kind': 'image',
+        'originalWidthPx': p.width,
+        'originalHeightPx': p.height,
+        'centerX': p.x,
+        'centerY': p.y,
+        'scale': p.scale,
+        'rotationDegrees': p.angle,
+        'stretchX': p.stretchX,
+        'stretchY': p.stretchY,
+        'filtered': p.filtered,
+      });
+      bytes(
+        '$root/assets/$id.source',
+        Uint8List.sublistView(p.original, 0, p.encodedLength),
+      );
+      var pos = p.encodedLength;
+      for (final m in p.masks) {
+        bytes(
+          '$root/layers/$id/mask/${m.x}_${m.y}.png',
+          Uint8List.sublistView(p.original, pos, pos + m.bytes),
+        );
+        pos += m.bytes;
+      }
+    }
+    layers.add(raw);
+  }
+  if (flags.isNotEmpty) json('$root/ios-layer-settings.json', flags);
+  final timeline = image.timeline;
+  final manifest = <String, dynamic>{
+    'schemaVersion': 12,
+    'id': id,
+    'name': request.name,
+    'modifiedAtMillis': DateTime.now().millisecondsSinceEpoch,
+    'widthPx': image.width,
+    'heightPx': image.height,
+    'selectedLayerId': layers[image.active]['id'],
+    'backgroundColor': image.backgroundColor.toSigned(32),
+    'backgroundOpacity': image.backgroundOpacity,
+    'galleryRotationQuarterTurns': 0,
+    'layers': layers,
+  };
+  if (timeline != null && (timeline['frames'] as List).length > 1) {
+    final frames = timeline['frames'] as List,
+        selected = timeline['selected'] as int;
+    manifest['animation'] = {
+      'fps': timeline['fps'],
+      'playbackMode': switch (timeline['mode']) {
+        'pingPong' => 'PING_PONG',
+        'once' => 'ONCE',
+        _ => 'LOOP',
+      },
+      'selectedIndex': selected,
+      'frames': frames,
+      'backgroundLayerIds': [
+        for (final l in image.layers)
+          if (l.metadata['timelineBackground'] == true) l.metadata['id'],
+      ],
+      'imageCels': [
+        for (final l in image.layers.where(
+          (l) =>
+              l.photoBytes != null && l.metadata['timelineBackground'] != true,
+        ))
+          {
+            'layerId': l.metadata['id'],
+            'frames': [
+              for (final f in frames)
+                if ((l.metadata['photoPoses'] as Map? ?? {}).containsKey(
+                      f['id'],
+                    ) ||
+                    (f['id'] == frames[selected]['id']
+                        ? l.tiles.isNotEmpty
+                        : l.cels[f['id']]?.isNotEmpty == true))
+                  {
+                    'frameId': f['id'],
+                    ..._nativePose({
+                      ...l.metadata['photo'] as Map<String, dynamic>,
+                      ...(l.metadata['photoPoses'] as Map?)?[f['id']]
+                              as Map<String, dynamic>? ??
+                          {},
+                    }),
+                  },
+            ],
+          },
+      ],
+      'onionBefore': timeline['onionBefore'] ?? 0,
+      'onionAfter': timeline['onionAfter'] ?? 0,
+      'onionOpacity': timeline['onionOpacity'] ?? .25,
+    };
+    for (final l in image.layers) {
+      if (l.photoBytes != null || l.metadata['timelineBackground'] == true)
+        continue;
+      for (final frame in frames) {
+        final fid = frame['id'] as String;
+        final cel = fid == frames[selected]['id'] ? l.tiles : l.cels[fid];
+        if (cel != null)
+          tiles('$root/animation/cels/${l.metadata['id']}/$fid', cel);
+      }
+    }
+  }
+  json('$root/manifest.json', manifest);
+  final doc = Sketch()..restoreFromDisk(image);
+  final scale = math.min(1.0, 256 / math.max(image.width, image.height));
+  final thumb = img.Image(
+    width: math.max(1, (image.width * scale).round()),
+    height: math.max(1, (image.height * scale).round()),
+    numChannels: 4,
+  );
+  final cache = <int, Uint32List?>{};
+  for (var y = 0; y < thumb.height; y++) {
+    // A single tile row is enough for the preview.
+    if (y > 0 && ((y - 1) / scale).floor() ~/ 128 != (y / scale).floor() ~/ 128)
+      cache.clear();
+    for (var x = 0; x < thumb.width; x++) {
+      final px = (x / scale).floor(),
+          py = (y / scale).floor(),
+          key = (py ~/ 128) * doc.columns + px ~/ 128;
+      final tile = cache.putIfAbsent(
+        key,
+        () => doc.compositeTile(key, includeBackground: true),
+      );
+      final pixel =
+          (tile?[(py % 128) * 128 + px % 128] ?? doc.effectiveBackground);
+      thumb.setPixelRgba(
+        x,
+        y,
+        (pixel >>> 16) & 255,
+        (pixel >>> 8) & 255,
+        pixel & 255,
+        pixel >>> 24,
+      );
+    }
+  }
+  bytes('$root/thumbnail.png', img.encodePng(thumb));
+}
+
+Map<String, dynamic> _nativePose(Map<String, dynamic> photo) => {
+  'centerX': photo['x'],
+  'centerY': photo['y'],
+  'scale': photo['scale'],
+  'rotationDegrees': photo['angle'],
+  'stretchX': photo['stretchX'],
+  'stretchY': photo['stretchY'],
+  'filtered': photo['filtered'],
+};

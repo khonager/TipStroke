@@ -9,6 +9,9 @@ dependencies:
   file_picker: ^13.4.1
   flutter:
     sdk: flutter
+  tipstroke_media:
+    path: plugins/tipstroke_media
+  flutter_quick_video_encoder: ^1.7.2
   image: ^4.13.1
   path_provider: ^2.1.5
 dev_dependencies:

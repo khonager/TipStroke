@@ -1,0 +1,277 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:path_provider/path_provider.dart';
+
+class ArtistColors {
+  final recent = <int>[];
+  final palette = <int>[];
+  Future<void> _pending = Future.value();
+  File? _file;
+
+  Future<void> load() async {
+    final root = await getApplicationSupportDirectory();
+    _file = File('${root.path}/flutter-ink-lab/colors.json');
+    if (!await _file!.exists()) return;
+    final json = jsonDecode(await _file!.readAsString()) as Map;
+    for (final (key, target, limit) in [
+      ('palette', palette, 64),
+      ('recent', recent, 10),
+    ]) {
+      target.addAll(
+        (json[key] as List? ?? [])
+            .whereType<int>()
+            .where((c) => c >= 0 && c <= 0xffffffff)
+            .toSet()
+            .take(limit),
+      );
+    }
+  }
+
+  void record(int color) {
+    if (recent.firstOrNull == color) return;
+    recent.remove(color);
+    recent.insert(0, color);
+    if (recent.length > 10) recent.removeLast();
+    _save();
+  }
+
+  void toggle(int color) {
+    if (!palette.remove(color) && palette.length < 64) palette.add(color);
+    _save();
+  }
+
+  void _save() {
+    final file = _file;
+    if (file == null) return;
+    final bytes = jsonEncode({'palette': palette, 'recent': recent});
+    _pending = _pending
+        .then((_) async {
+          await file.parent.create(recursive: true);
+          final temp = File('${file.path}.tmp');
+          await temp.writeAsString(bytes, flush: true);
+          await temp.rename(file.path);
+        })
+        .catchError((Object error) {
+          debugPrint('Color palette save failed: $error');
+        });
+  }
+}
+
+Future<int?> chooseArtistColor(
+  BuildContext context,
+  int start,
+  ArtistColors colors,
+) => showDialog<int>(
+  context: context,
+  builder: (_) => _ColorPanel(start: start, colors: colors),
+);
+
+class _ColorPanel extends StatefulWidget {
+  const _ColorPanel({required this.start, required this.colors});
+  final int start;
+  final ArtistColors colors;
+  @override
+  State<_ColorPanel> createState() => _ColorPanelState();
+}
+
+class _ColorPanelState extends State<_ColorPanel> {
+  late HSVColor hsv;
+  late final TextEditingController hex;
+  bool rgb = false;
+  String harmony = 'Complementary';
+  String? error;
+  int get argb => hsv.toColor().toARGB32();
+  String code(int c) =>
+      (c & 0xffffff).toRadixString(16).padLeft(6, '0').toUpperCase();
+  @override
+  void initState() {
+    super.initState();
+    hsv = HSVColor.fromColor(Color(widget.start));
+    hex = TextEditingController(text: code(widget.start));
+  }
+
+  @override
+  void dispose() {
+    hex.dispose();
+    super.dispose();
+  }
+
+  void apply(HSVColor value) => setState(() {
+    hsv = value;
+    hex.text = code(argb);
+    error = null;
+  });
+  void parse(String raw) {
+    final s = raw.trim().replaceFirst('#', '');
+    if (!RegExp('^[a-fA-F0-9]{6}\$').hasMatch(s)) {
+      setState(() => error = 'Enter six hex digits');
+      return;
+    }
+    setState(() {
+      hsv = HSVColor.fromColor(Color(0xff000000 | int.parse(s, radix: 16)));
+      error = null;
+    });
+  }
+
+  Widget slider(
+    String label,
+    double value,
+    double max,
+    ValueChanged<double> change,
+  ) => Row(
+    children: [
+      SizedBox(width: 27, child: Text(label)),
+      Expanded(
+        child: Slider(
+          value: value.clamp(0, max),
+          max: max,
+          onChanged: change,
+          semanticFormatterCallback: (v) => '$label ${v.round()}',
+        ),
+      ),
+      SizedBox(width: 30, child: Text('${value.round()}')),
+    ],
+  );
+  Widget swatches(Iterable<int> colors) => Wrap(
+    spacing: 4,
+    children: [
+      for (final value in colors)
+        IconButton(
+          tooltip: '#${code(value)}',
+          onPressed: () => apply(HSVColor.fromColor(Color(value))),
+          icon: Icon(Icons.circle, color: Color(value)),
+          style: IconButton.styleFrom(
+            side: BorderSide(color: Theme.of(context).dividerColor),
+          ),
+        ),
+    ],
+  );
+  @override
+  Widget build(BuildContext context) {
+    final c = hsv.toColor();
+    final shifts = switch (harmony) {
+      'Analogous' => <double>[-30, 30],
+      'Split complementary' => <double>[150, 210],
+      'Triadic' => <double>[120, 240],
+      'Tetradic' => <double>[90, 180, 270],
+      _ => <double>[180],
+    };
+    final shelf = widget.colors;
+    return AlertDialog(
+      title: const Text('Colors'),
+      content: SizedBox(
+        width: 370,
+        child: SingleChildScrollView(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Container(width: 42, height: 42, color: c),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: TextField(
+                      controller: hex,
+                      decoration: InputDecoration(
+                        labelText: 'Hex',
+                        prefixText: '#',
+                        errorText: error,
+                      ),
+                      onChanged: parse,
+                    ),
+                  ),
+                ],
+              ),
+              SegmentedButton<bool>(
+                segments: const [
+                  ButtonSegment(value: false, label: Text('HSV')),
+                  ButtonSegment(value: true, label: Text('RGB')),
+                ],
+                selected: {rgb},
+                onSelectionChanged: (v) => setState(() => rgb = v.single),
+              ),
+              if (!rgb) ...[
+                slider('H', hsv.hue, 360, (v) => apply(hsv.withHue(v))),
+                slider(
+                  'S',
+                  100 * hsv.saturation,
+                  100,
+                  (v) => apply(hsv.withSaturation(v / 100)),
+                ),
+                slider(
+                  'V',
+                  100 * hsv.value,
+                  100,
+                  (v) => apply(hsv.withValue(v / 100)),
+                ),
+              ] else
+                for (final (label, shift) in [('R', 16), ('G', 8), ('B', 0)])
+                  slider(
+                    label,
+                    ((argb >> shift) & 255).toDouble(),
+                    255,
+                    (v) => apply(
+                      HSVColor.fromColor(
+                        Color((argb & ~(255 << shift)) | (v.round() << shift)),
+                      ),
+                    ),
+                  ),
+              DropdownButton<String>(
+                value: harmony,
+                items: [
+                  for (final name in [
+                    'Complementary',
+                    'Split complementary',
+                    'Analogous',
+                    'Triadic',
+                    'Tetradic',
+                  ])
+                    DropdownMenuItem(value: name, child: Text(name)),
+                ],
+                onChanged: (v) => setState(() => harmony = v!),
+              ),
+              swatches(
+                shifts.map(
+                  (s) => hsv.withHue((hsv.hue + s) % 360).toColor().toARGB32(),
+                ),
+              ),
+              TextButton.icon(
+                icon: Icon(
+                  shelf.palette.contains(argb)
+                      ? Icons.bookmark_remove
+                      : Icons.bookmark_add,
+                ),
+                label: Text(
+                  shelf.palette.contains(argb)
+                      ? 'Remove from palette'
+                      : 'Save to palette',
+                ),
+                onPressed:
+                    !shelf.palette.contains(argb) && shelf.palette.length >= 64
+                    ? null
+                    : () => setState(() => shelf.toggle(argb)),
+              ),
+              if (shelf.palette.isNotEmpty) swatches(shelf.palette),
+              if (shelf.recent.isNotEmpty) ...[
+                const Text('Recently drawn'),
+                swatches(shelf.recent),
+              ],
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: error == null ? () => Navigator.pop(context, argb) : null,
+          child: const Text('Use color'),
+        ),
+      ],
+    );
+  }
+}

@@ -1,0 +1,111 @@
+import 'dart:convert';
+import 'dart:io';
+import 'package:archive/archive_io.dart';
+import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart' show compute;
+import 'native_import.dart';
+import 'sketch.dart';
+
+Future<List<String>> _unpack(({String file, String dest}) request) async {
+  final input = InputFileStream(request.file);
+  try {
+    final archive = ZipDecoder().decodeStream(input, throwOnError: true);
+    var total = 0;
+    if (archive.length > 100000)
+      throw const FormatException('Too many project files.');
+    final names = <String>{};
+    for (final entry in archive) {
+      if (entry.isSymbolicLink)
+        throw const FormatException('Invalid project file.');
+      if (!entry.isFile) continue;
+      final parts = entry.name.split('/');
+      if (parts.any(
+            (p) =>
+                p.isEmpty ||
+                p == '.' ||
+                p == '..' ||
+                p.contains('\\') ||
+                p.contains('\u0000'),
+          ) ||
+          !names.add(entry.name))
+        throw const FormatException('Invalid project file path.');
+      total += entry.size;
+      if (entry.size < 0 || total > 2 * 1024 * 1024 * 1024)
+        throw const FormatException(
+          'Project package exceeds the native 2 GiB limit.',
+        );
+      final file = File('${request.dest}/${entry.name}');
+      await file.parent.create(recursive: true);
+      final out = OutputFileStream(file.path);
+      try {
+        entry.writeContent(out);
+      } finally {
+        await out.close();
+      }
+      if (await file.length() != entry.size)
+        throw const FormatException('Incomplete project file.');
+    }
+    final header = File('${request.dest}/tipstroke.json');
+    if (!await header.exists() || await header.length() > 8 * 1024 * 1024)
+      throw const FormatException('Invalid TipStroke package.');
+    final meta = jsonDecode(await header.readAsString());
+    if (meta is! Map ||
+        meta['format'] != 'TipStroke' ||
+        meta['version'] != 1 ||
+        meta['drawings'] is! List)
+      throw const FormatException('Unsupported TipStroke package.');
+    final ids = <String>{};
+    for (final id in meta['drawings'] as List) {
+      if (id is! String ||
+          !RegExp(r'^[a-zA-Z0-9_-]+$').hasMatch(id) ||
+          !ids.add(id))
+        throw const FormatException('Invalid drawing ID.');
+    }
+    if (ids.isEmpty || ids.length > 10000)
+      throw const FormatException('Invalid drawing count.');
+    return ids.toList();
+  } finally {
+    await input.close();
+  }
+}
+
+Future<List<({String name, Sketch sketch})>> openNativePackage(
+  File file, {
+  Future<void> Function(List<({String name, Sketch sketch})>)? persist,
+}) async {
+  final tmp = await Directory.systemTemp.createTemp('tipstroke-package');
+  try {
+    final ids = await compute(_unpack, (file: file.path, dest: tmp.path));
+    final drawings = [
+      for (final id in ids)
+        await importNativeDrawing(Directory('${tmp.path}/drawings/$id')),
+    ];
+    if (persist != null) {
+      await persist(drawings);
+    } else if (drawings.any((d) => d.sketch.pendingVideoSources.isNotEmpty)) {
+      throw const FormatException(
+        'Use the gallery importer to keep video assets with a project.',
+      );
+    }
+    return drawings;
+  } finally {
+    await tmp.delete(recursive: true);
+  }
+}
+
+Future<List<({String name, Sketch sketch})>> chooseNativePackage({
+  Future<void> Function(List<({String name, Sketch sketch})>)? persist,
+}) async {
+  final picked = await FilePicker.pickFile(
+    dialogTitle: 'Import TipStroke project',
+  );
+  if (picked == null) return [];
+  final temp = await Directory.systemTemp.createTemp('tipstroke-picked');
+  try {
+    final file = File('${temp.path}/drawing.tipstroke');
+    await picked.readAsByteStream().cast<List<int>>().pipe(file.openWrite());
+    return await openNativePackage(file, persist: persist);
+  } finally {
+    await temp.delete(recursive: true);
+  }
+}

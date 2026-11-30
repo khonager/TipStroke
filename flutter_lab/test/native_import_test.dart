@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ink_lab/native_import.dart';
+import 'package:ink_lab/native_package.dart';
 import 'package:ink_lab/sketch.dart';
 
 void main() {
@@ -26,11 +27,29 @@ void main() {
       sketch.selectLayer(0);
       expect(sketch.read(130, 135), 0xff00ff00);
       expect(sketch.undoCount, 0);
+      sketch.selectLayer(2);
+      final photo = sketch.layerPhoto(2)!;
+      expect(sketch.read(2, 3), 0);
+      expect(sketch.read(4, 4), 0xff0000ff);
+      expect(await sketch.placePhoto(2, photo.positioned(36, 16, 1, 0)), true);
+      expect(sketch.read(22, 3), 0);
+      expect(sketch.read(24, 4), 0xff0000ff);
+      expect(sketch.read(4, 4), 0);
+      final transformed = Sketch()..load(sketch.encode());
+      expect(transformed.layerPhoto(2)!.original, photo.original);
+      expect(transformed.layerPhoto(2)!.x, 36);
+      sketch.selectLayer(0);
       sketch.renameLayer(0, 'Edited copy');
       final reopened = Sketch()..load(sketch.encode());
       expect(reopened.layerName(0), 'Edited copy');
       expect(reopened.read(130, 135), 0xff00ff00);
       expect(await manifest.readAsBytes(), before);
+      await File('${fixture}_edited.tipstroke').writeAsBytes(
+        encodeNativePackage((
+          drawing: sketch.snapshotForDisk(),
+          name: 'Flutter revised',
+        )),
+      );
     },
     skip: fixture == null
         ? 'Set TIPSTROKE_FLUTTER_FIXTURE_DIR to run with the Android writer.'
@@ -58,7 +77,6 @@ void main() {
       };
       for (final change in [
         {'kind': 'image'},
-        {'groupId': 'group'},
         {'colorizeMask': {}},
         {'clipSourceId': 'mask'},
         {'iosLocked': true},
