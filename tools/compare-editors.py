@@ -41,6 +41,12 @@ def tree():
     if "could not be saved" in xml or "could not be opened" in xml:
         raise RuntimeError("Editor displayed a storage error")
     root = ET.fromstring(xml)
+    if "Viewing full screen" in xml:
+        for node in root.iter("node"):
+            if "Got it" in labels(node):
+                shell("input", "tap", *center(node))
+                time.sleep(.3)
+                break
     if "Launcher isn" in xml and "responding" in xml:
         for node in root.iter("node"):
             if "Close app" in labels(node):
@@ -282,6 +288,7 @@ def main():
     adb("install", "-r", "TipStroke-Flutter-Lab.apk")
     shell("wm", "size", f"{SCREEN[0]}x{SCREEN[1]}")
     shell("wm", "density", 165)
+    shell("settings", "put", "secure", "immersive_mode_confirmations", "confirmed")
     shell("input", "keyevent", "KEYCODE_WAKEUP")
     shell("wm", "dismiss-keyguard")
     # Give the launcher time to settle after the test display override.
