@@ -8,6 +8,24 @@ import FlutterPluginRegistrant
 @main
 final class AppDelegate: UIResponder, UIApplicationDelegate {}
 
+#if canImport(Flutter) && canImport(FlutterPluginRegistrant)
+private final class SharedEditorController: FlutterViewController {
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        navigationController?.setNavigationBarHidden(true, animated: animated)
+        navigationController?.interactivePopGestureRecognizer?.isEnabled = false
+    }
+
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        if isMovingFromParent {
+            navigationController?.setNavigationBarHidden(false, animated: animated)
+            navigationController?.interactivePopGestureRecognizer?.isEnabled = true
+        }
+    }
+}
+#endif
+
 final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     var window: UIWindow?
 
@@ -220,7 +238,7 @@ final class GalleryController: UICollectionViewController, UICollectionViewDeleg
             return
         }
         GeneratedPluginRegistrant.register(with: engine)
-        let controller = FlutterViewController(engine: engine, nibName: nil, bundle: nil)
+        let controller = SharedEditorController(engine: engine, nibName: nil, bundle: nil)
         navigationController?.pushViewController(controller, animated: true)
     }
     #endif
@@ -462,6 +480,20 @@ final class GalleryController: UICollectionViewController, UICollectionViewDeleg
                 alert.addAction(UIAlertAction(title: "Delete", style: .destructive) { _ in self.changeDrawing { try self.store.delete(id) } })
                 self.present(alert, animated: true)
             }]
+        #if canImport(Flutter) && canImport(FlutterPluginRegistrant)
+        actions.insert(UIAction(title: "Edit a Flutter copy") { [weak self] _ in
+            guard let self else { return }
+            self.store.queue.async {
+                let result = Result { try self.store.stageFlutterCopy(id) }
+                DispatchQueue.main.async {
+                    switch result {
+                    case .success(let staged): self.openFlutterEditor(route: "/native-copy/\(staged)")
+                    case .failure(let error): self.showError(error)
+                    }
+                }
+            }
+        }, at: 0)
+        #endif
         if let parent = openStack { actions.append(UIAction(title: "Move out of stack") { _ in self.layout.moveOut(id, from: parent); self.saveLayout() }) }
         return actions
     }
