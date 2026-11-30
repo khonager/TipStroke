@@ -68,7 +68,7 @@ android {
 // AGP aligns the compile classpath with the runtime. The host sources use Kotlin 2.2,
 // while Flutter's precompiled library ships a newer Kotlin runtime in the APK.
 if (flutterLab) {
-    configurations.named("releaseCompileClasspath") {
+    configurations.matching { it.name == "releaseCompileClasspath" }.configureEach {
         resolutionStrategy.force("org.jetbrains.kotlin:kotlin-stdlib:2.2.21")
     }
 }
