@@ -1,0 +1,255 @@
+"""Exercise native and Flutter TipStroke on the same disposable Actions Android emulator."""
+import argparse
+import io
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import time
+import traceback
+import xml.etree.ElementTree as ET
+
+from PIL import Image, ImageChops
+from perfetto.trace_processor import TraceProcessor
+
+PACKAGE = "dev.tipstroke.app"
+OUTPUT = Path("comparison-output")
+SCREEN = (768, 1024)
+STROKES = 32
+
+
+def adb(*args, input=None):
+    return subprocess.check_output(["adb", *args], input=input, text=True, timeout=120)
+
+
+def shell(*args):
+    return adb("shell", *map(str, args)).strip()
+
+
+def screenshot():
+    data = subprocess.check_output(["adb", "exec-out", "screencap", "-p"], timeout=30)
+    return Image.open(io.BytesIO(data)).convert("RGB")
+
+
+def tree():
+    shell("uiautomator", "dump", "/sdcard/comparison-ui.xml")
+    xml = shell("cat", "/sdcard/comparison-ui.xml")
+    (OUTPUT / "last-ui.xml").write_text(xml)
+    if "could not be saved" in xml or "could not be opened" in xml:
+        raise RuntimeError("Editor displayed a storage error")
+    return ET.fromstring(xml)
+
+
+def labels(n):
+    return set((n.get("text", "") + "\n" + n.get("content-desc", "")).splitlines())
+
+
+def center(n):
+    left, top, right, bottom = map(int, re.findall(r"-?\d+", n.get("bounds")))
+    return ((left + right) // 2, (top + bottom) // 2)
+
+
+def find(label):
+    for _ in range(4):
+        for n in tree().iter("node"):
+            if label in labels(n):
+                return n
+        time.sleep(.25)
+    raise ValueError(f"Control '{label}' unavailable")
+
+
+def tap(label):
+    shell("input", "tap", *center(find(label)))
+
+
+def start():
+    shell("am", "start", "-W", "-n", PACKAGE + "/.MainActivity")
+
+
+def open_settings():
+    tap("Show menu")
+    tap("Canvas and layers")
+
+
+def native_fixture(side):
+    # The user-selectable saved canvas preset is seeded before first app launch.
+    # The dialog, document creator, layers and drawing surface are the shipped UI.
+    root = ET.Element("map")
+    ET.SubElement(root, "string", name="default-id").text = "trial"
+    ET.SubElement(root, "string", name="saved").text = json.dumps([
+        {"id": "trial", "name": "Comparison", "width": side, "height": side}
+    ])
+    path = "/data/user/0/" + PACKAGE
+    uid = shell("stat", "-c", "%u", path)
+    local = OUTPUT / "canvas-presets.xml"
+    local.write_bytes(ET.tostring(root))
+    shell("mkdir", "-p", path + "/shared_prefs")
+    adb("push", str(local), path + "/shared_prefs/canvas-presets.xml")
+    shell("chown", "-R", f"{uid}:{uid}", path + "/shared_prefs")
+    shell("restorecon", "-RF", path + "/shared_prefs")
+    start()
+    tap("New drawing")
+    tap("Create")
+    find("Layers")
+
+
+def lab_fixture(side):
+    start()
+    tap("Flutter drawing lab")
+    tap("Pen")
+    open_settings()
+    tap(f"{side} square")
+    find(f"{side} × {side} px")
+    shell("input", "keyevent", "BACK")
+    find("Pen")
+
+
+def add_layer(native, count):
+    if native:
+        tap("Layers")
+    else:
+        open_settings()
+    tap("Add layer")
+    nodes = tree().iter("node")
+    if native:
+        assert any(any(re.search(rf"\b{count}/\d+ Layers", t) for t in labels(n)) for n in nodes), f"Failed to add layer {count}"
+        tap("Done")
+    else:
+        find(f"Layers ({count})")
+        shell("input", "keyevent", "BACK")
+
+
+def stroke(y, duration):
+    shell("input", "stylus", "swipe", 295, y, 473, y, duration)
+
+
+def batch_tap(point, count):
+    x, y = point
+    shell(f"for n in $(seq 1 {count}); do input tap {x} {y}; sleep .08; done")
+
+
+def memory():
+    output = shell("dumpsys", "meminfo", PACKAGE)
+    match = re.search(r"TOTAL PSS:\s*([\d,]+)", output)
+    if not match:
+        raise ValueError("No Android process PSS available")
+    return round(int(match[1].replace(",", "")) / 1024, 1)
+
+
+def changed(image, baseline, roi=(280, 340, 490, 705)):
+    delta = ImageChops.difference(image.crop(roi), baseline.crop(roi))
+    return sum(max(rgb) > 24 for rgb in delta.getdata())
+
+
+def profile(editor):
+    path = f"/data/misc/perfetto-traces/{editor}.perfetto-trace"
+    config = """
+buffers: { size_kb: 8192 fill_policy: RING_BUFFER }
+data_sources: { config { name: "android.surfaceflinger.frametimeline" } }
+duration_ms: 6000
+"""
+    adb("shell", "perfetto", "--background-wait", "--txt", "-c", "-", "-o", path, input=config)
+    start_time = time.monotonic()
+    for y in (360, 370, 380, 390):
+        stroke(y, 900)
+    time.sleep(max(0, 6.4 - (time.monotonic() - start_time)))
+    local = OUTPUT / f"{editor}.perfetto-trace"
+    adb("pull", path, str(local))
+    with TraceProcessor(trace=str(local)) as tp:
+        # SurfaceFrames may include an Ink overlay, the host window and Flutter's
+        # SurfaceView. Return all tracks; don't sum by-layer frames or imply pen latency.
+        frames = list(tp.query("""
+          SELECT layer_name, count(*) AS frames,
+            sum(CASE WHEN jank_type != 'None' THEN 1 ELSE 0 END) AS flagged,
+            round(percentile(dur / 1000000.0, 95), 1) AS p95_ms
+          FROM actual_frame_timeline_slice a JOIN process p USING (upid)
+          WHERE p.name = 'dev.tipstroke.app' AND dur > 0 AND layer_name IS NOT NULL
+          GROUP BY layer_name ORDER BY frames DESC
+        """))
+    return [dict(layer=f.layer_name, frames=f.frames, jank_flagged=f.flagged, p95_surface_frame_ms=f.p95_ms) for f in frames]
+
+
+def trial(editor, side, layer_count):
+    native = editor == "native"
+    # pm clear only targets this job's newly-created emulator and installed APK.
+    shell("pm", "clear", PACKAGE)
+    if native:
+        native_fixture(side)
+    else:
+        lab_fixture(side)
+    for layer in range(2, layer_count + 1):
+        stroke(710 + layer * 7, 180)
+        add_layer(native, layer)
+    # Capture undo anchors only after a real edit has enabled them.
+    before = memory()
+    frames = profile(editor)
+    undo = center(find("Undo"))
+    baseline = screenshot()
+    baseline.save(OUTPUT / f"{editor}-before.png")
+    for i in range(STROKES):
+        stroke(425 + i * 7, 95)
+    time.sleep(1)
+    painted = screenshot()
+    painted.save(OUTPUT / f"{editor}-painted.png")
+    painted_pixels = changed(painted, baseline)
+    if painted_pixels < 100:
+        raise ValueError(f"Input did not paint the measured region ({painted_pixels} changed pixels)")
+    after = memory()
+    batch_tap(undo, STROKES)
+    time.sleep(1)
+    undone = screenshot()
+    undone.save(OUTPUT / f"{editor}-undone.png")
+    redo = center(find("Redo"))
+    batch_tap(redo, STROKES)
+    time.sleep(1)
+    redone = screenshot()
+    redone.save(OUTPUT / f"{editor}-redone.png")
+    bands = [(300, 422 + i * 7, 469, 429 + i * 7) for i in range(STROKES)]
+    valid = [band for band in bands if changed(painted, baseline, band) > 15]
+    return dict(
+        editor=editor, brush="Ink (native default)" if native else "Direct round",
+        side=side, painted_layers=layer_count, stress_strokes=STROKES,
+        resident_pss_mib_before=before, resident_pss_mib_after=after,
+        changed_pixels=painted_pixels,
+        painted_bands=len(valid),
+        bands_back_to_baseline_after_undo=sum(changed(undone, baseline, b) == 0 for b in valid),
+        bands_back_to_painted_after_redo=sum(changed(redone, painted, b) == 0 for b in valid),
+        remaining_vs_baseline_after_undo=changed(undone, baseline),
+        remaining_vs_painted_after_redo=changed(redone, painted),
+        frames=frames,
+    )
+
+
+def main():
+    p = argparse.ArgumentParser()
+    p.add_argument("--side", type=int, required=True)
+    p.add_argument("--layers", type=int, required=True)
+    args = p.parse_args()
+    if os.environ.get("GITHUB_ACTIONS") != "true" or shell("getprop", "ro.kernel.qemu") != "1":
+        raise RuntimeError("This test requires a disposable GitHub Actions emulator")
+    OUTPUT.mkdir(exist_ok=True)
+    adb("root")
+    adb("wait-for-device")
+    assert shell("id", "-u") == "0", "The Google APIs emulator must support root for fixture setup"
+    adb("install", "-r", "TipStroke-Flutter-Lab.apk")
+    shell("wm", "size", f"{SCREEN[0]}x{SCREEN[1]}")
+    shell("wm", "density", 165)
+    results = []
+    for editor in ["native", "flutter"]:
+        try:
+            results.append(trial(editor, args.side, args.layers))
+        except Exception as exc:
+            traceback.print_exc()
+            results.append(dict(editor=editor, error=str(exc)))
+            screenshot().save(OUTPUT / f"{editor}-error.png")
+            (OUTPUT / f"{editor}-error-ui.xml").write_text(ET.tostring(tree(), encoding="unicode"))
+        finally:
+            (OUTPUT / "results.json").write_text(json.dumps(results, indent=2))
+            print(json.dumps(results[-1]), flush=True)
+    if any("error" in result for result in results):
+        raise SystemExit(1)
+
+
+if __name__ == "__main__":
+    main()
