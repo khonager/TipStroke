@@ -23,6 +23,8 @@ def find(label, tap=False):
         except (ET.ParseError, subprocess.CalledProcessError):
             pass
         time.sleep(1)
+    print(adb("shell", "cat", "/sdcard/lab-ui.xml"), flush=True)
+    print(adb("logcat", "-d", "-s", "AndroidRuntime:E", "flutter:E"), flush=True)
     raise RuntimeError(f"Could not find {label} in Android accessibility tree")
 
 
