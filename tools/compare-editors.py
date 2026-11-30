@@ -152,6 +152,13 @@ def memory():
     return round(int(match[1].replace(",", "")) / 1024, 1)
 
 
+def process_cpu_seconds():
+    pid = shell("pidof", PACKAGE).split()[0]
+    # /proc/[pid]/stat includes all threads of the process and uses USER_HZ.
+    fields = shell("cat", f"/proc/{pid}/stat").rsplit(") ", 1)[1].split()
+    return (int(fields[11]) + int(fields[12])) / int(shell("getconf", "CLK_TCK"))
+
+
 def changed(image, baseline, roi=(280, 340, 490, 705)):
     delta = ImageChops.difference(image.crop(roi), baseline.crop(roi))
     return sum(max(rgb) > 24 for rgb in delta.getdata())
@@ -240,9 +247,16 @@ def trial(editor, side, layer_count):
     undo = center(find("Undo"))
     baseline = screenshot()
     baseline.save(OUTPUT / f"{editor}-before.png")
+    shell("dumpsys", "SurfaceFlinger", "--timestats", "-clear")
+    shell("dumpsys", "SurfaceFlinger", "--timestats", "-enable")
+    cpu_start = process_cpu_seconds()
     for i in range(STROKES):
         stroke(425 + i * 7, 95)
     time.sleep(1)
+    cpu_seconds = process_cpu_seconds() - cpu_start
+    shell("dumpsys", "SurfaceFlinger", "--timestats", "-disable")
+    (OUTPUT / f"{editor}-surface-stats.txt").write_text(
+        shell("dumpsys", "SurfaceFlinger", "--timestats", "-dump"))
     painted = screenshot()
     painted.save(OUTPUT / f"{editor}-painted.png")
     painted_pixels = changed(painted, baseline)
@@ -264,7 +278,7 @@ def trial(editor, side, layer_count):
         editor=editor, brush="Ink (native default)" if native else "Direct round",
         side=side, painted_layers=layer_count, stress_strokes=STROKES,
         resident_pss_mib_before=before, resident_pss_mib_after=after,
-        changed_pixels=painted_pixels,
+        changed_pixels=painted_pixels, drawing_process_cpu_seconds=round(cpu_seconds, 2),
         painted_bands=len(valid),
         bands_back_to_baseline_after_undo=sum(changed(undone, baseline, b) == 0 for b in valid),
         bands_back_to_painted_after_redo=sum(changed(redone, painted, b) == 0 for b in valid),
