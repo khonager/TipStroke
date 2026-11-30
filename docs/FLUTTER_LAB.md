@@ -14,3 +14,31 @@ The experimental Android release includes the production editor and a Flutter ac
 The existing Android gallery can host an entire Flutter editor while native projects remain available. Each new slice can be compared in the same installation. A shared scene with recorded input can check pixels, layer state, undo/redo and save/reopen behavior. Physical pen measurements cover the input and presentation work around the shared engine.
 
 Before opening an existing native project in the lab, port its reader and validate drawing, masks, layers and round trips on copies. Separate autosaves let the current editor keep opening the originals during the experiment. For a single iOS app, the native gallery would also need to present an embedded Flutter view controller. The current iOS simulator target validates only the standalone host.
+
+## Capacity measurements for 0.1.0-flutter.3
+
+The Flutter engine trial replays real brush operations, rewinds and reapplies every retained edit, and compares the serialized document byte for byte after redoing and reopening it. Run `flutter test tool/capacity_benchmark_test.dart -r expanded` inside `flutter_lab`. The measurements below come from one Linux Flutter test process.
+
+| Workload | Allocated layer tiles | Raw tile pixels | Save and reopen |
+| --- | ---: | ---: | --- |
+| 8192 × 8192, 64 sparsely painted layers | 452 | 28.25 MiB | 297 ms save, 216 ms reopen |
+| 2048 × 2048, 8 densely painted layers | 2048 | 128 MiB | 698 ms save, 729 ms reopen |
+| 4096 × 4096, 400 single-tile taps | 1 | 64 KiB | 256 edits retained and replayed |
+| 4096 × 4096, 40 full-width lines, 24 px wide | 32 | 2 MiB | 8 edits retained and replayed |
+
+Layer tiles contain 128 × 128 pixels in the lab. History has a shared budget of 256 touched tiles, about 16 MiB of pixel snapshots, and preserves the newest edit even when that edit exceeds the budget. Other memory includes display images, composites, history, and save buffers. The native editor uses 256 × 256 tiles, a history limit of 256 edits per selected layer, and a memory-sensitive history budget. With a 256 MiB Android heap allowance, native layer admission is 46 at 1024², 10 at 2048², and 1 at 4096² and 8192². These limits apply when adding layers. The lab allows up to 64 layers and allocates tiles as they are painted.
+
+A previous native-only Xiaomi Pad 6 trace used a 5632 × 5632 canvas at 60 Hz and a 180-document-pixel brush. In two synthetic crossings, the 95th-percentile time from the app receiving input to its wet-ink draw was 13.99 ms for Jetpack Round and 66.83 ms for Ink. Those software timestamps exclude the digitizer and display scanout. [Device trace](performance/tablet-after.txt)
+
+### Matched Android emulator trials
+
+Each row used one API 35 x86-64 emulator with a 256 MiB app heap. The trial installed the published APK and ran both editors on that emulator with identical screen coordinates and timing. It used native Ink and Flutter Direct round, recorded Android process PSS after 32 swipe commands, tapped undo 32 times, then redo 32 times. The runner checked saved canvas dimensions and found painted tiles in every requested layer. The drawing region matched the painted screenshot again after redo in every case.
+
+| Square canvas | Painted layers | Native process PSS | Flutter process PSS | Drawing region after undo compared with the starting screenshot |
+| --- | ---: | ---: | ---: | --- |
+| 1024 | 4 | 102.6 MiB | 117.8 MiB | Both matched |
+| 2048 | 1 | 121.6 MiB | 126.5 MiB | Both matched |
+| 4096 | 1 | 138.2 MiB | 148.2 MiB | Flutter matched; native retained ink |
+| 8192 | 1 | 117.4 MiB | 198.4 MiB | Both retained ink |
+
+These are individual post-workload memory samples. Total memory includes the editor and platform runtime. At 8192² a subset of the injected strokes produced distinct visible bands, so the screenshot counts cannot establish the exact number of undo entries. This emulator did not expose an equivalent per-editor presentation track for Flutter. Physical pen response still needs a hardware comparison. [Action run with screenshots, persisted-document checks and traces](https://github.com/khonager/TipStroke/actions/runs/46438570712)
