@@ -128,9 +128,7 @@ fun CanvasScreen(
     var editorWidthPx by remember { mutableIntStateOf(canvasWidthPx) }
     var editorHeightPx by remember { mutableIntStateOf(canvasHeightPx) }
     var resizeOpen by remember { mutableStateOf(false) }
-    var resolutionOpen by remember { mutableStateOf(false) }
     var reducingResolution by remember { mutableStateOf(false) }
-    var resolutionFactor by remember { mutableFloatStateOf(.5f) }
     var resizePreviewWidth by remember { mutableIntStateOf(canvasWidthPx) }
     var resizePreviewHeight by remember { mutableIntStateOf(canvasHeightPx) }
     var resizeChanged by remember { mutableStateOf(false) }
@@ -692,32 +690,38 @@ fun CanvasScreen(
         )
 
         if (resizeOpen) {
-            Surface(
-                modifier = Modifier.align(Alignment.BottomCenter).safeDrawingPadding().padding(12.dp).widthIn(max = 520.dp),
-                shape = RoundedCornerShape(20.dp),
-                color = MaterialTheme.colorScheme.surface,
-                tonalElevation = 8.dp,
-                shadowElevation = 8.dp,
-            ) {
-                Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("Resize canvas · $resizePreviewWidth × $resizePreviewHeight px", style = MaterialTheme.typography.titleSmall)
-                    Text("Drag an edge or corner to add or crop paper", style = MaterialTheme.typography.bodySmall)
-                    ActionIconButton(onClick = { resolutionOpen = true }, label = "Reduce resolution…", icon = Icons.Outlined.PhotoSizeSelectSmall)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        ActionIconButton(onClick = { surface?.cancelCanvasResize(); resizeOpen = false }, label = "Cancel", icon = Icons.Outlined.Close)
-                        ActionIconButton(onClick = { surface?.resetCanvasResizePreview() }, label = "Reset", icon = Icons.Outlined.RestartAlt)
-                        ActionIconButton(onClick = {
-                            surface?.applyCanvasResize { applied ->
+            dev.tipstroke.ui.CanvasResizePanel(
+                width = resizePreviewWidth, height = resizePreviewHeight,
+                originalWidth = editorWidthPx, originalHeight = editorHeightPx,
+                changed = resizeChanged, reducing = reducingResolution,
+                layerAllowance = { w, h -> LayerCapacity.maximum(context, w, h) },
+                modifier = Modifier.align(Alignment.BottomCenter).safeDrawingPadding().padding(12.dp),
+                onCancel = { surface?.cancelCanvasResize(); resizeOpen = false },
+                onReset = { surface?.resetCanvasResizePreview() },
+                onApply = {
+                    surface?.let { view ->
+                        view.applyCanvasResize { applied ->
                             if (applied) {
-                                editorWidthPx = surface!!.canvasWidthPx
-                                editorHeightPx = surface!!.canvasHeightPx
+                                editorWidthPx = view.canvasWidthPx; editorHeightPx = view.canvasHeightPx
                                 resizeOpen = false
                             } else message = "Canvas could not be resized while drawing."
-                            }
-                        }, enabled = resizeChanged, label = "Apply", icon = Icons.Outlined.Check)
+                        }
                     }
-                }
-            }
+                },
+                onReduce = { divisor ->
+                    surface?.let { view ->
+                        reducingResolution = true
+                        view.reduceResolution(1f / divisor) { result ->
+                            reducingResolution = false
+                            result.fold(onSuccess = {
+                                editorWidthPx = view.canvasWidthPx; editorHeightPx = view.canvasHeightPx
+                                resizeOpen = false
+                                saveWithoutLeaving()
+                            }, onFailure = { message = it.message ?: "Could not reduce resolution." })
+                        }
+                    }
+                },
+            )
         }
 
         if (!resizeOpen && !compactPhone) {
@@ -1515,44 +1519,7 @@ fun CanvasScreen(
         confirmButton = { ActionIconButton(onClick = { snapOptionsOpen = false }, label = "Done", icon = Icons.Outlined.Check) },
     )
 
-    if (resolutionOpen) {
-        val targetWidth = kotlin.math.ceil(editorWidthPx * resolutionFactor).toInt()
-        val targetHeight = kotlin.math.ceil(editorHeightPx * resolutionFactor).toInt()
-        AlertDialog(
-            onDismissRequest = { if (!reducingResolution) resolutionOpen = false },
-            title = { Text("Reduce drawing resolution") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text("Scale the entire drawing and all animation frames to use less memory. Layers stay separate. This removes pixel detail and clears undo history. Export a project copy first if you need the original resolution.")
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        listOf(.5f, .25f).forEach { factor ->
-                            FilterChip(selected = resolutionFactor == factor, enabled = !reducingResolution,
-                                onClick = { resolutionFactor = factor }, label = { Text("${(factor * 100).toInt()}%") })
-                        }
-                    }
-                    Text("$editorWidthPx × $editorHeightPx → $targetWidth × $targetHeight px")
-                    Text("Layer allowance: ${LayerCapacity.maximum(context, targetWidth, targetHeight)} · Raster pixels: ${(resolutionFactor * resolutionFactor * 100).roundToInt()}% of original")
-                    Text("Image and video source files keep their original quality. Their placement scales with the drawing.", style = MaterialTheme.typography.bodySmall)
-                    if (reducingResolution) { LinearProgressIndicator(Modifier.fillMaxWidth()); Text("Reducing all drawings…") }
-                }
-            },
-            confirmButton = {
-                ActionIconButton(enabled = !reducingResolution && targetWidth >= 16 && targetHeight >= 16, onClick = {
-                    val view = surface ?: return@ActionIconButton
-                    reducingResolution = true
-                    view.reduceResolution(resolutionFactor) { result ->
-                        reducingResolution = false
-                        result.fold(onSuccess = {
-                            editorWidthPx = view.canvasWidthPx; editorHeightPx = view.canvasHeightPx
-                            resolutionOpen = false; resizeOpen = false
-                            saveWithoutLeaving()
-                        }, onFailure = { message = it.message ?: "Could not reduce resolution." })
-                    }
-                }, label = "Reduce resolution", icon = Icons.Outlined.PhotoSizeSelectSmall)
-            },
-            dismissButton = { ActionIconButton(enabled = !reducingResolution, onClick = { resolutionOpen = false }, label = "Cancel", icon = Icons.Outlined.Close) },
-        )
-    }
+
 
     if (animationActivationOpen) AlertDialog(
         onDismissRequest = { animationActivationOpen = false },

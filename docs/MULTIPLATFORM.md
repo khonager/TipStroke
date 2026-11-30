@@ -49,6 +49,11 @@ use standard platform input support rather than brand-specific product logic.
   checks shared simulator tests and the integrated app; Codemagic runs both iPhone
   and iPad UI flows and builds device artifacts. See [iOS scope](IOS.md).
 
+Canvas resize uses `CanvasResizeBounds` in `:core` and `CanvasResizePanel` in
+`:shared-ui`. Both hosts convert native handle movement to document-pixel offsets
+and execute the confirmed operation in their existing tile stores. The shared
+panel owns the crop controls, resolution choices and confirmation.
+
 ## Next integration boundaries
 
 Replace the independent preview with the shared editor incrementally. Move
