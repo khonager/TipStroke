@@ -147,6 +147,7 @@ def profile(editor):
     config = """
 buffers: { size_kb: 8192 fill_policy: RING_BUFFER }
 data_sources: { config { name: "android.surfaceflinger.frametimeline" } }
+data_sources: { config { name: "linux.process_stats" process_stats_config { scan_all_processes_on_start: true } } }
 duration_ms: 6000
 """
     adb("shell", "perfetto", "--background-wait", "--txt", "-c", "-", "-o", path, input=config)
@@ -164,7 +165,8 @@ duration_ms: 6000
             sum(CASE WHEN jank_type != 'None' THEN 1 ELSE 0 END) AS flagged,
             round(percentile(dur / 1000000.0, 95), 1) AS p95_ms
           FROM actual_frame_timeline_slice a JOIN process p USING (upid)
-          WHERE p.name = 'dev.tipstroke.app' AND dur > 0 AND layer_name IS NOT NULL
+          WHERE (p.name = 'dev.tipstroke.app' OR instr(layer_name, 'dev.tipstroke.app') > 0)
+            AND dur > 0 AND layer_name IS NOT NULL
           GROUP BY layer_name ORDER BY frames DESC
         """))
     return [dict(layer=f.layer_name, frames=f.frames, jank_flagged=f.flagged, p95_surface_frame_ms=f.p95_ms) for f in frames]
