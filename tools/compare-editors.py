@@ -40,7 +40,14 @@ def tree():
     (OUTPUT / "last-ui.xml").write_text(xml)
     if "could not be saved" in xml or "could not be opened" in xml:
         raise RuntimeError("Editor displayed a storage error")
-    return ET.fromstring(xml)
+    root = ET.fromstring(xml)
+    if "Launcher isn" in xml and "responding" in xml:
+        for node in root.iter("node"):
+            if "Close app" in labels(node):
+                shell("input", "tap", *center(node))
+                time.sleep(.8)
+                break
+    return root
 
 
 def labels(n):
@@ -53,7 +60,7 @@ def center(n):
 
 
 def find(label):
-    for _ in range(4):
+    for _ in range(9):
         for n in tree().iter("node"):
             if label in labels(n):
                 return n
@@ -275,6 +282,10 @@ def main():
     adb("install", "-r", "TipStroke-Flutter-Lab.apk")
     shell("wm", "size", f"{SCREEN[0]}x{SCREEN[1]}")
     shell("wm", "density", 165)
+    shell("input", "keyevent", "KEYCODE_WAKEUP")
+    shell("wm", "dismiss-keyguard")
+    # Give the launcher time to settle after the test display override.
+    time.sleep(5)
     results = []
     for editor in ["native", "flutter"]:
         try:
