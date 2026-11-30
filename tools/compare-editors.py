@@ -5,10 +5,12 @@ import json
 import os
 from pathlib import Path
 import re
+import struct
 import subprocess
 import time
 import traceback
 import xml.etree.ElementTree as ET
+import zlib
 
 from PIL import Image, ImageChops
 from perfetto.trace_processor import TraceProcessor
@@ -172,6 +174,42 @@ duration_ms: 6000
     return [dict(layer=f.layer_name, frames=f.frames, jank_flagged=f.flagged, p95_surface_frame_ms=f.p95_ms) for f in frames]
 
 
+def saved_geometry(native, side, count):
+    # Leave the activity normally so native autosave can finish. Read the same
+    # on-disk project/tiles that each editor reopens, after timing and screenshots.
+    shell("input", "keyevent", "HOME")
+    files = f"/data/user/0/{PACKAGE}/files"
+    for _ in range(18):
+        time.sleep(.5)
+        if native:
+            manifests = shell("find", files + "/drawings", "-name", "manifest.json").splitlines()
+            docs = [p for p in manifests if "/." not in p]
+            if len(docs) != 1:
+                continue
+            manifest = json.loads(shell("cat", docs[0]))
+            width, height = manifest["widthPx"], manifest["heightPx"]
+            folder = docs[0].rsplit("/", 1)[0]
+            tile_counts = [len(shell("find", f"{folder}/layers/{layer['id']}/tiles",
+                                     "-name", "'*.png'").splitlines()) for layer in manifest["layers"]]
+        else:
+            paths = shell("find", files, "-name", "sketch.bin").splitlines()
+            if len(paths) != 1:
+                continue
+            packed = subprocess.check_output(["adb", "exec-out", "cat", paths[0]], timeout=30)
+            raw = zlib.decompress(packed)
+            assert raw[:6] == b"TSLAB\x02"
+            width, height, layers = struct.unpack_from("<III", raw, 8)
+            offset, tile_counts = 24, []
+            for _ in range(layers):
+                _, tiles = struct.unpack_from("<II", raw, offset)
+                tile_counts.append(tiles)
+                offset += 8 + tiles * (4 + 128 * 128 * 4)
+            assert offset == len(raw)
+        if (width, height, len(tile_counts)) == (side, side, count) and all(tile_counts):
+            return dict(width=width, height=height, tiles_per_layer=tile_counts)
+    raise AssertionError("Saved project did not contain the requested dimensions and painted layers")
+
+
 def trial(editor, side, layer_count):
     native = editor == "native"
     # pm clear only targets this job's newly-created emulator and installed APK.
@@ -219,7 +257,7 @@ def trial(editor, side, layer_count):
         bands_back_to_painted_after_redo=sum(changed(redone, painted, b) == 0 for b in valid),
         remaining_vs_baseline_after_undo=changed(undone, baseline),
         remaining_vs_painted_after_redo=changed(redone, painted),
-        frames=frames,
+        frames=frames, saved=saved_geometry(native, side, layer_count),
     )
 
 
@@ -228,7 +266,7 @@ def main():
     p.add_argument("--side", type=int, required=True)
     p.add_argument("--layers", type=int, required=True)
     args = p.parse_args()
-    if os.environ.get("GITHUB_ACTIONS") != "true" or shell("getprop", "ro.kernel.qemu") != "1":
+    if os.environ.get("GITHUB_ACTIONS") != "true" or "1" not in {shell("getprop", "ro.kernel.qemu"), shell("getprop", "ro.boot.qemu")}:
         raise RuntimeError("This test requires a disposable GitHub Actions emulator")
     OUTPUT.mkdir(exist_ok=True)
     adb("root")
