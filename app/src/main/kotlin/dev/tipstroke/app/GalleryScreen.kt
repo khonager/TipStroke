@@ -330,6 +330,11 @@ fun GalleryScreen(
                             }, { changeDrawings(listOf(item.drawing.id), false) },
                             { deleteIds = listOf(item.drawing.id) }, if (selecting) Modifier else dragModifier(item),
                             onExport = { transferIds = listOf(item.drawing.id); transferOpen = true },
+                            onFlutterCopy = if (BuildConfig.FLUTTER_LAB) ({
+                                context.startActivity(android.content.Intent().setClassName(
+                                    context, "io.flutter.embedding.android.FlutterActivity")
+                                    .putExtra("route", "/native-copy/${item.drawing.id}"))
+                            }) else null,
                             onMoveOut = openStack?.let { stack -> { library.moveOutOfStack(stack.id, item.drawing.id); refreshGallery() } },
                             thumbnailHeight = thumbnailHeight,
                             onPinch = if (selecting || reordering) Modifier else Modifier.galleryPinch(item.drawing.id, {
@@ -415,6 +420,7 @@ private fun DrawingCard(
     onDelete: () -> Unit,
     modifier: Modifier = Modifier,
     onExport: () -> Unit,
+    onFlutterCopy: (() -> Unit)? = null,
     onMoveOut: (() -> Unit)? = null,
     thumbnailHeight: Dp = 180.dp,
     onPinch: Modifier = Modifier,
@@ -440,6 +446,9 @@ private fun DrawingCard(
             if (selected == null) Box {
                 TipAction("Drawing actions", Icons.Outlined.MoreVert) { menuOpen = true }
                 DropdownMenu(menuOpen, { menuOpen = false }) {
+                    onFlutterCopy?.let { copy ->
+                        DropdownMenuItem(text = { Text("Edit copy in Flutter") }, onClick = { menuOpen = false; copy() })
+                    }
                     onMoveOut?.let { moveOut -> DropdownMenuItem(text = { Text("Move out of stack") }, onClick = { menuOpen = false; moveOut() }) }
                     DropdownMenuItem(text = { Text("Export") }, onClick = { menuOpen = false; onExport() })
                     DropdownMenuItem(text = { Text("Duplicate") }, onClick = { menuOpen = false; onDuplicate() })

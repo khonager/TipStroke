@@ -11,7 +11,11 @@ class StrokeFilter {
     _time = time;
   }
 
-  Offset sample(Offset point, Duration time) {
+  Offset sample(Offset point, Duration time, {double milliseconds = 48}) {
+    if (milliseconds <= 0) {
+      start(point, time);
+      return point;
+    }
     final previous = _point;
     final lastTime = _time;
     if (previous == null || lastTime == null) {
@@ -19,7 +23,7 @@ class StrokeFilter {
       return point;
     }
     final elapsed = math.max(0, (time - lastTime).inMicroseconds);
-    final weight = 1 - math.exp(-elapsed / 48000);
+    final weight = 1 - math.exp(-elapsed / (milliseconds * 1000));
     _point = Offset.lerp(previous, point, weight)!;
     _time = time;
     return _point!;

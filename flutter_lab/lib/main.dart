@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:io';
-import 'package:flutter/foundation.dart' show compute;
 import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
@@ -8,28 +7,48 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:path_provider/path_provider.dart';
 import 'sketch.dart';
+import 'artwork_export.dart';
+import 'sketch_store.dart';
 import 'stroke_filter.dart';
+import 'brush_library_panel.dart';
+import 'brush_preferences.dart';
 import 'document_settings.dart';
-
-Uint8List _unpackSketch(Uint8List bytes) =>
-    Uint8List.fromList(zlib.decode(bytes));
-List<int> _packSketch(Uint8List bytes) => zlib.encode(bytes);
+import 'gallery_page.dart';
+import 'gallery_thumbnail.dart';
 
 void main() => runApp(const InkLab());
 
 class InkLab extends StatelessWidget {
   const InkLab({super.key});
   @override
-  Widget build(BuildContext context) => MaterialApp(
-    debugShowCheckedModeBanner: false,
-    title: 'Flutter drawing lab',
-    theme: ThemeData(
-      brightness: Brightness.dark,
-      colorSchemeSeed: const Color(0xffa5c3b2),
-      useMaterial3: true,
-    ),
-    home: const DrawingPage(),
-  );
+  Widget build(BuildContext context) {
+    final gallery = GalleryPage(
+      initialRoute: WidgetsBinding.instance.platformDispatcher.defaultRouteName,
+      editor: (project) => DrawingPage(
+        sketchFile: project.sketchFile,
+        title: project.name,
+        brushDirectory: project.directory.parent.parent,
+      ),
+    );
+    return MaterialApp(
+      debugShowCheckedModeBanner: false,
+      title: 'Flutter drawing lab',
+      theme: ThemeData(
+        brightness: Brightness.dark,
+        colorSchemeSeed: const Color(0xffa5c3b2),
+        useMaterial3: true,
+      ),
+      // Android can launch the embedded editor with a native-copy route.
+      // Give that request to the one gallery instead of expanding URL segments.
+      onGenerateInitialRoutes: (_) => [
+        MaterialPageRoute<void>(
+          settings: const RouteSettings(name: '/'),
+          builder: (_) => gallery,
+        ),
+      ],
+      home: gallery,
+    );
+  }
 }
 
 const _labels = ['Pencil', 'Pen', 'Eraser', 'Smudge', 'Select'];
@@ -52,8 +71,15 @@ const _nibs = {
 };
 
 class DrawingPage extends StatefulWidget {
-  const DrawingPage({super.key, this.sketchFile});
+  const DrawingPage({
+    super.key,
+    this.sketchFile,
+    this.brushDirectory,
+    this.title = 'Flutter drawing lab',
+  });
   final File? sketchFile;
+  final Directory? brushDirectory;
+  final String title;
   @override
   State<DrawingPage> createState() => _DrawingPageState();
 }
@@ -73,57 +99,129 @@ class _DrawingPageState extends State<DrawingPage> {
 
   final surface = GlobalKey<_PaperState>();
   final sizes = <double>[9, 10, 34, 34, 0];
-  File? file;
-  bool ready = false, pendingSave = false, writing = false;
+  BrushPreferences? brushPrefs;
+  bool finger = true;
+
+  Future<void> _readBrushPreferences() async {
+    try {
+      final support =
+          widget.brushDirectory ??
+          widget.sketchFile?.parent ??
+          Directory(
+            '${(await getApplicationSupportDirectory()).path}/flutter-ink-lab',
+          );
+      final result = await BrushPreferences.load(support);
+      if (mounted)
+        setState(() {
+          brushPrefs = result;
+          finger = result.finger;
+        });
+    } catch (e) {
+      if (mounted) setState(() => error = 'Brush library could not be opened.');
+    }
+  }
+
+  Future<void> _saveBrushPreferences() async {
+    try {
+      await brushPrefs?.save();
+    } catch (e) {
+      if (mounted) setState(() => error = 'Brush settings could not be saved.');
+    }
+  }
+
+  Future<void> _pickLibraryBrush() async {
+    final prefs = brushPrefs;
+    if (prefs == null) return;
+    surface.currentState?.abort();
+    final chosen = await pickLibraryBrush(
+      context,
+      prefs.brushes,
+      doc.libraryBrush,
+    );
+    if (!mounted || chosen == null) return;
+    setState(() {
+      doc.libraryBrush = chosen;
+      sizes[DrawingTool.pen.index] = doc.size = chosen.size;
+    });
+  }
+
+  Future<void> _tuneBrush() async {
+    final brush = doc.activeBrush;
+    if (brush == null || brushPrefs == null) return;
+    surface.currentState?.abort();
+    await tuneLibraryBrush(
+      context,
+      brush,
+      finger,
+      (v) => brushPrefs!.finger = finger = v,
+      () {
+        setState(() => sizes[DrawingTool.pen.index] = doc.size = brush.size);
+      },
+    );
+    await _saveBrushPreferences();
+  }
+
+  SketchStore? store;
+  Future<void>? writing;
+  bool ready = false, pendingSave = false;
   String? error;
   @override
   void initState() {
     super.initState();
     _load();
+    _readBrushPreferences();
   }
 
   Future<void> _load() async {
     try {
-      file =
+      final file =
           widget.sketchFile ??
           File(
             '${(await getApplicationSupportDirectory()).path}/flutter-ink-lab/sketch.bin',
           );
-      if (await file!.exists()) {
-        final bytes = await file!.readAsBytes();
-        doc.load(await compute(_unpackSketch, bytes));
-      }
+      final opened = SketchStore(file);
+      await opened.open(doc);
+      store = opened;
     } catch (failure, stack) {
-      debugPrint('Opening lab sketch failed: $failure\n$stack');
+      debugPrint('Opening sketch failed: $failure\n$stack');
       error = 'Saved sketch could not be opened.';
     }
     if (mounted) setState(() => ready = true);
   }
 
   void _save() {
-    if (file == null) return;
     pendingSave = true;
-    if (!writing) unawaited(_flush());
+    _flushPending()
+        .ignore(); // The editor displays the error and retains unsaved work for retry.
   }
 
-  Future<void> _flush() async {
-    writing = true;
+  Future<void> _flushPending() async {
+    if (writing != null) return writing!;
+    if (!pendingSave) return;
+    final opened = store;
+    if (opened == null)
+      throw StateError('The saved sketch could not be opened.');
+    final future = _flush(opened);
+    writing = future;
     try {
-      final f = file!;
-      await f.parent.create(recursive: true);
+      await future;
+    } finally {
+      writing = null;
+    }
+  }
+
+  Future<void> _flush(SketchStore opened) async {
+    try {
       while (pendingSave) {
         pendingSave = false;
-        final snapshot = doc.encode();
-        final compressed = await compute(_packSketch, snapshot);
-        final staging = File('${f.path}.tmp');
-        await staging.writeAsBytes(compressed, flush: true);
-        await staging.rename(f.path);
+        await opened.save(doc);
       }
+      if (mounted && error != null) setState(() => error = null);
     } catch (failure, stack) {
-      debugPrint('Saving lab sketch failed: $failure\n$stack');
+      pendingSave = true;
+      debugPrint('Saving sketch failed: $failure\n$stack');
       if (mounted) setState(() => error = 'Sketch could not be saved.');
-    } finally {
-      writing = false;
+      rethrow;
     }
   }
 
@@ -139,6 +237,35 @@ class _DrawingPageState extends State<DrawingPage> {
       doc.size = sizes[value.index];
       if (value != DrawingTool.select) doc.selection = null;
     });
+  }
+
+  bool exiting = false;
+  Future<void> _exitEditor() async {
+    if (exiting) return;
+    exiting = true;
+    try {
+      await _flushPending();
+      final project = widget.sketchFile;
+      if (ready && store != null && project != null) {
+        try {
+          await saveGalleryThumbnail(doc, project);
+        } catch (error) {
+          debugPrint('Saving gallery thumbnail failed: $error');
+        }
+      }
+      if (mounted) Navigator.of(context).pop();
+    } catch (_) {
+      if (mounted)
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Could not save before closing. Try again to keep your changes.',
+            ),
+          ),
+        );
+    } finally {
+      exiting = false;
+    }
   }
 
   Future<void> _clear() async {
@@ -203,16 +330,21 @@ class _DrawingPageState extends State<DrawingPage> {
     );
     final nibPicker = PopupMenuButton<InkNib>(
       tooltip: 'Pen brushes',
-      initialValue: doc.nib,
+      initialValue: doc.libraryBrush == null ? doc.nib : null,
       onSelected: (nib) {
         surface.currentState?.abort();
-        setState(() => doc.nib = nib);
+        setState(() {
+          if (doc.libraryBrush != null)
+            sizes[DrawingTool.pen.index] = doc.size = 10;
+          doc.libraryBrush = null;
+          doc.nib = nib;
+        });
       },
       itemBuilder: (_) => [
         for (final entry in _nibs.entries)
           CheckedPopupMenuItem(
             value: entry.key,
-            checked: entry.key == doc.nib,
+            checked: doc.libraryBrush == null && entry.key == doc.nib,
             child: Text(entry.value),
           ),
       ],
@@ -221,7 +353,7 @@ class _DrawingPageState extends State<DrawingPage> {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Flexible(child: Text(_nibs[doc.nib]!)),
+            Flexible(child: Text(doc.activeBrush?.name ?? _nibs[doc.nib]!)),
             const Icon(Icons.arrow_drop_down),
           ],
         ),
@@ -233,7 +365,19 @@ class _DrawingPageState extends State<DrawingPage> {
       spacing: 10,
       children: [
         nibPicker,
-        if (doc.nib == InkNib.tiltShading)
+        IconButton(
+          tooltip: 'Brush library',
+          icon: const Icon(Icons.brush_outlined),
+          onPressed: brushPrefs == null ? null : _pickLibraryBrush,
+        ),
+        if (doc.activeBrush != null)
+          IconButton(
+            tooltip: 'Brush settings',
+            icon: const Icon(Icons.tune),
+            onPressed: _tuneBrush,
+          ),
+        if (doc.activeBrush?.pencil == true ||
+            (doc.libraryBrush == null && doc.nib == InkNib.tiltShading))
           ValueListenableBuilder<int?>(
             valueListenable: tiltDegrees,
             builder: (_, angle, _) => Tooltip(
@@ -287,12 +431,16 @@ class _DrawingPageState extends State<DrawingPage> {
             child: Slider(
               value: doc.size,
               min: 2,
-              max: 72,
+              max: doc.activeBrush != null ? 512 : 72,
               semanticFormatterCallback: (v) => '${v.round()} pixels',
               onChanged: (v) => setState(() {
                 doc.size = v;
                 sizes[doc.tool.index] = v;
+                doc.activeBrush?.size = v;
               }),
+              onChangeEnd: doc.activeBrush == null
+                  ? null
+                  : (_) => _saveBrushPreferences(),
             ),
           ),
           Text('${doc.size.round()} px', style: const TextStyle(fontSize: 12)),
@@ -342,82 +490,99 @@ class _DrawingPageState extends State<DrawingPage> {
             doc: doc,
             onChanged: _changed,
             tiltDegrees: tiltDegrees,
+            finger: finger,
           )
         : const Center(child: CircularProgressIndicator());
-    return Scaffold(
-      backgroundColor: const Color(0xff363b3d),
-      appBar: AppBar(
-        backgroundColor: const Color(0xff202324),
-        title: const Text(
-          'Flutter drawing lab',
-          style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600),
+    return PopScope<void>(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && Navigator.canPop(context)) _exitEditor();
+      },
+      child: Scaffold(
+        backgroundColor: const Color(0xff363b3d),
+        appBar: AppBar(
+          backgroundColor: const Color(0xff202324),
+          leading: Navigator.canPop(context)
+              ? BackButton(onPressed: _exitEditor)
+              : null,
+          title: Text(
+            widget.title,
+            style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600),
+          ),
+          actions: [
+            IconButton(
+              tooltip: 'Undo',
+              onPressed: doc.canUndo
+                  ? () {
+                      doc.undo();
+                      _changed();
+                    }
+                  : null,
+              icon: const Icon(Icons.undo),
+            ),
+            IconButton(
+              tooltip: 'Redo',
+              onPressed: doc.canRedo
+                  ? () {
+                      doc.redo();
+                      _changed();
+                    }
+                  : null,
+              icon: const Icon(Icons.redo),
+            ),
+            PopupMenuButton<String>(
+              onSelected: (v) async {
+                if (v == 'export') {
+                  surface.currentState?.abort();
+                  await exportArtwork(context, doc, widget.title);
+                } else if (v == 'fit') {
+                  surface.currentState?.fit();
+                } else if (v == 'document') {
+                  surface.currentState?.abort();
+                  await showDocumentSettings(context, doc, _changed);
+                } else {
+                  _clear();
+                }
+              },
+              itemBuilder: (_) => [
+                const PopupMenuItem(
+                  value: 'document',
+                  child: Text('Canvas and layers'),
+                ),
+                const PopupMenuItem(
+                  value: 'export',
+                  child: Text('Export artwork'),
+                ),
+                const PopupMenuItem(value: 'fit', child: Text('Fit canvas')),
+                const PopupMenuItem(
+                  value: 'clear',
+                  child: Text('Clear active layer'),
+                ),
+              ],
+            ),
+          ],
         ),
-        actions: [
-          IconButton(
-            tooltip: 'Undo',
-            onPressed: doc.canUndo
-                ? () {
-                    doc.undo();
-                    _changed();
-                  }
-                : null,
-            icon: const Icon(Icons.undo),
-          ),
-          IconButton(
-            tooltip: 'Redo',
-            onPressed: doc.canRedo
-                ? () {
-                    doc.redo();
-                    _changed();
-                  }
-                : null,
-            icon: const Icon(Icons.redo),
-          ),
-          PopupMenuButton<String>(
-            onSelected: (v) async {
-              if (v == 'fit') {
-                surface.currentState?.fit();
-              } else if (v == 'document') {
-                surface.currentState?.abort();
-                await showDocumentSettings(context, doc, _changed);
-              } else {
-                _clear();
-              }
-            },
-            itemBuilder: (_) => [
-              const PopupMenuItem(
-                value: 'document',
-                child: Text('Canvas and layers'),
-              ),
-              const PopupMenuItem(value: 'fit', child: Text('Fit canvas')),
-              const PopupMenuItem(
-                value: 'clear',
-                child: Text('Clear active layer'),
+        body: SafeArea(
+          child: Column(
+            children: [
+              if (error != null) Text(error!),
+              Expanded(
+                child: wide
+                    ? Row(
+                        children: [
+                          SizedBox(width: 138, child: panel),
+                          Expanded(child: paper),
+                        ],
+                      )
+                    : Column(
+                        children: [
+                          Expanded(child: paper),
+                          panel,
+                        ],
+                      ),
               ),
             ],
           ),
-        ],
-      ),
-      body: SafeArea(
-        child: Column(
-          children: [
-            if (error != null) Text(error!),
-            Expanded(
-              child: wide
-                  ? Row(
-                      children: [
-                        SizedBox(width: 138, child: panel),
-                        Expanded(child: paper),
-                      ],
-                    )
-                  : Column(
-                      children: [
-                        Expanded(child: paper),
-                        panel,
-                      ],
-                    ),
-            ),
-          ],
         ),
       ),
     );
@@ -430,9 +595,11 @@ class _Paper extends StatefulWidget {
     required this.doc,
     required this.onChanged,
     required this.tiltDegrees,
+    required this.finger,
   });
   final Sketch doc;
   final ValueNotifier<int?> tiltDegrees;
+  final bool finger;
   final VoidCallback onChanged;
   @override
   State<_Paper> createState() => _PaperState();
@@ -590,8 +757,16 @@ class _PaperState extends State<_Paper> {
     }
   }
 
-  bool get stabilized =>
-      widget.doc.tool == DrawingTool.pen && widget.doc.nib == InkNib.stabilized;
+  Duration _sampleTime = Duration.zero;
+  Offset _samplePoint = Offset.zero;
+  double _lastPressure = 1, _lastTilt = 0, _lastDirection = 0;
+  double get smoothMs {
+    if (widget.doc.tool != DrawingTool.pen) return 0;
+    if (widget.doc.activeBrush case final brush?)
+      return 30 * brush.stabilization;
+    return widget.doc.nib == InkNib.stabilized ? 48 : 0;
+  }
+
   void down(PointerDownEvent e) {
     if (stylus && !pen(e)) return;
     if (pen(e) && active != null && !stylus) {
@@ -605,7 +780,11 @@ class _PaperState extends State<_Paper> {
       setState(() {});
       return;
     }
-    if (navigating) return;
+    if (navigating ||
+        (!widget.finger &&
+            e.kind == PointerDeviceKind.touch &&
+            widget.doc.tool != DrawingTool.select))
+      return;
     final p = logical(e.localPosition);
     if (!Rect.fromLTWH(
       0,
@@ -619,6 +798,12 @@ class _PaperState extends State<_Paper> {
     anchor = p;
     recordTilt(e);
     filter.start(p, e.timeStamp);
+    _sampleTime = e.timeStamp;
+    _samplePoint = p;
+    _lastPressure = pressure(e);
+    _lastTilt = e.tilt.abs();
+    _lastDirection = e.orientation;
+    widget.doc.strokeSpeed = 0;
     if (widget.doc.tool == DrawingTool.select) {
       moving = widget.doc.selection?.contains(p) ?? false;
       if (!moving) {
@@ -659,7 +844,18 @@ class _PaperState extends State<_Paper> {
     if (active != e.pointer) return;
     recordTilt(e);
     final raw = logical(e.localPosition);
-    final p = stabilized ? filter.sample(raw, e.timeStamp) : raw;
+    final elapsed = (e.timeStamp - _sampleTime).inMicroseconds;
+    if (elapsed > 0)
+      widget.doc.strokeSpeed =
+          (raw - _samplePoint).distance * 1000000 / elapsed;
+    _samplePoint = raw;
+    _sampleTime = e.timeStamp;
+    _lastPressure = pressure(e);
+    _lastTilt = e.tilt.abs();
+    _lastDirection = e.orientation;
+    final p = smoothMs > 0
+        ? filter.sample(raw, e.timeStamp, milliseconds: smoothMs)
+        : raw;
     if (widget.doc.tool == DrawingTool.select) {
       if (moving) {
         final r = widget.doc.selection!, delta = p - anchor!;
@@ -694,8 +890,13 @@ class _PaperState extends State<_Paper> {
             widget.doc.selection = draft;
           }
         } else {
-          if (stabilized) {
-            widget.doc.extend(logical(e.localPosition), 1, 0, 0);
+          if (smoothMs > 0) {
+            widget.doc.extend(
+              logical(e.localPosition),
+              _lastPressure,
+              _lastTilt,
+              _lastDirection,
+            );
           }
           changed = widget.doc.finish();
         }

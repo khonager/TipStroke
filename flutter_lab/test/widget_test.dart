@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ink_lab/main.dart';
 import 'package:ink_lab/sketch.dart';
-import 'dart:typed_data';
+import 'package:ink_lab/sketch_store.dart';
 
 void main() {
   testWidgets('lab exposes five tools and draws through pointer input', (
@@ -42,8 +42,8 @@ void main() {
       await tester.pump();
     }
     expect(cache.existsSync(), true);
-    final restored = Sketch()
-      ..load(Uint8List.fromList(zlib.decode(cache.readAsBytesSync())));
+    final restored = Sketch();
+    await tester.runAsync(() => SketchStore(cache).open(restored));
     expect(restored.tiles.any((t) => t.any((v) => v != 0)), true);
   });
 }

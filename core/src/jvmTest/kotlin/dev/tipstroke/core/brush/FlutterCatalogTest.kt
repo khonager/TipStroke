@@ -1,0 +1,20 @@
+package dev.tipstroke.core.brush
+
+import dev.tipstroke.core.model.BrushPreset
+import java.io.File
+import kotlin.test.Test
+import kotlin.test.assertEquals
+
+class FlutterCatalogTest {
+    @Test
+    fun flutterUsesTheNativeLibraryDefinitions() {
+        val repository = generateSequence(File("").absoluteFile) { it.parentFile }
+            .first { File(it, "flutter_lab/pubspec.yaml").isFile }
+        val catalog = File(repository, "flutter_lab/assets/brushes/android_presets.json")
+        val expected = BrushPreset.libraryBuiltIns.joinToString(",\n", "[\n", "\n]\n") {
+            BrushPackage.encode(LibraryBrush(it))
+        }
+        if (System.getenv("TIPSTROKE_EXPORT_BRUSHES") == "1") catalog.writeText(expected)
+        assertEquals(expected, catalog.readText())
+    }
+}

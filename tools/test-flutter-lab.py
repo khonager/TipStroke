@@ -42,6 +42,8 @@ def open_lab():
 
 
 open_lab()
+find("New drawing", tap=True)
+find("Create", tap=True)
 find("Pen", tap=True)
 size = adb("shell", "wm", "size")
 width, height = map(int, re.findall(r"(\d+)x(\d+)", size)[-1])
@@ -51,6 +53,7 @@ for tool in ("Eraser", "Smudge", "Select", "Pencil"):
 # Relaunch a new process so the only source of painted pixels is the saved sketch.
 adb("shell", "am", "force-stop", "dev.tipstroke.app")
 open_lab()
+find("Untitled", tap=True)
 find("Pen")
 for attempt in range(15):
     capture = subprocess.check_output(["adb", "exec-out", "screencap", "-p"])

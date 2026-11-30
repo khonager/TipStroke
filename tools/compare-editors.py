@@ -216,15 +216,25 @@ def saved_geometry(native, side, count):
             if len(paths) != 1:
                 continue
             packed = subprocess.check_output(["adb", "exec-out", "cat", paths[0]], timeout=30)
-            raw = zlib.decompress(packed)
-            assert raw[:6] == b"TSLAB\x02"
-            width, height, layers = struct.unpack_from("<III", raw, 8)
-            offset, tile_counts = 24, []
-            for _ in range(layers):
-                _, tiles = struct.unpack_from("<II", raw, offset)
-                tile_counts.append(tiles)
-                offset += 8 + tiles * (4 + 128 * 128 * 4)
-            assert offset == len(raw)
+            if packed.startswith(b"{"):
+                manifest = json.loads(packed)
+                assert manifest["format"] == "tipstroke.tiles" and manifest["version"] == 1
+                width, height = manifest["width"], manifest["height"]
+                blobs = set(shell("ls", "-1", paths[0] + ".tiles").splitlines())
+                tile_counts = []
+                for layer in manifest["layers"]:
+                    assert set(layer["tiles"].values()) <= blobs
+                    tile_counts.append(len(layer["tiles"]))
+            else:
+                raw = zlib.decompress(packed)
+                assert raw[:6] == b"TSLAB\x02"
+                width, height, layers = struct.unpack_from("<III", raw, 8)
+                offset, tile_counts = 24, []
+                for _ in range(layers):
+                    _, tiles = struct.unpack_from("<II", raw, offset)
+                    tile_counts.append(tiles)
+                    offset += 8 + tiles * (4 + 128 * 128 * 4)
+                assert offset == len(raw)
         if (width, height, len(tile_counts)) == (side, side, count) and all(tile_counts):
             return dict(width=width, height=height, tiles_per_layer=tile_counts)
     raise AssertionError("Saved project did not contain the requested dimensions and painted layers")

@@ -1,0 +1,36 @@
+name: Native drawing to Flutter
+on:
+  push:
+    branches: [experiment/flutter-drawing]
+    paths:
+      - 'flutter_lab/**'
+      - 'drawing-android/src/**'
+      - '.github/workflows/flutter-native-project-import.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  round-trip:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: 3.50.1
+          cache: true
+      - name: Generate layered project with the Android persistence engine
+        env:
+          TIPSTROKE_FLUTTER_FIXTURE_DIR: ${{ runner.temp }}/native-raster
+        run: ./gradlew :drawing-android:testDebugUnitTest --tests '*FlutterTransferFixtureTest*'
+      - name: Import, edit, and reopen the Flutter copy
+        working-directory: flutter_lab
+        env:
+          TIPSTROKE_FLUTTER_FIXTURE_DIR: ${{ runner.temp }}/native-raster
+        run: flutter test test/native_import_test.dart
