@@ -129,7 +129,8 @@ input and rendering are unchanged. Both platforms support up to 8192 px per side
 | Still and animation export | Shared format, scale, timing, filename and destination forms. UIKit handles Photos, Files and Share. |
 | Layers | Native list and gestures on iOS. Visibility and settings are available from each row. The blend picker and background color controls are shared. |
 | Gallery and settings | Adaptive thumbnail grids on both platforms. Gallery Settings uses a common screen with gesture choices, smudge strength, image picker, fill duration and canvas preferences. Each host supplies local diagnostics and Android exposes its pen buttons. |
-| Drawing tools, selection, transform and resize | Native palettes, handles and editing surfaces. UIKit also uses action sheets for some selection and transform options. |
+| Canvas resize | Both platforms use the common crop bounds, dimensions, Reset, Cancel, Apply and resolution dialog. Dragging a handle changes the preview. Reducing resolution operates on the original drawing and all frames after confirmation. |
+| Drawing tools, selection and transform | Native palettes, handles and editing surfaces. UIKit also uses action sheets for some selection and transform options. |
 | Tip Studio, timeline, media editing and process replay | These have separate host implementations. Both tip editors have native drawing pads, a stroke specimen, editable creator and sharing metadata. The parameter tabs and live hover calibration still differ. |
 
 Adding a feature only to `app/` or `drawing-android/` still does not port it to iOS.
