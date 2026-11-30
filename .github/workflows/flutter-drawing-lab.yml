@@ -63,3 +63,29 @@ jobs:
         with:
           name: flutter-drawing-preview
           path: flutter-drawing-lab.png
+
+  publish:
+    if: github.ref == 'refs/heads/experiment/flutter-drawing' && contains(github.event.head_commit.message, '[publish flutter lab]')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: tipstroke-flutter-lab
+      - name: Publish the tested APK for Core
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha256sum -c TipStroke-Flutter-Lab.apk.sha256
+          cat > release-notes.md <<'NOTES'
+          Version: 0.1.0-flutter.1
+
+          Open TipStroke in Core, choose Development releases, and select 0.1.0-flutter.1 in App versions. Install it, then open Flutter drawing lab in the TipStroke gallery.
+
+          Try Pencil, Pen, Eraser, Smudge and rectangular selection. To move pixels, outline an area and drag inside it. Two fingers pan and zoom. Undo, redo and autosave work in the lab's own sketch. The build includes the regular Android editor and uses the regular signing key. Existing gallery drawings are accessible in the Android editor.
+
+          This is an experimental brush set for comparing Flutter drawing behavior. Use the regular Android editor to compare your usual brushes on the same device.
+          NOTES
+          gh release create flutter-lab-1 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false --title 'TipStroke Flutter drawing lab 0.1.0-flutter.1' --notes-file release-notes.md TipStroke-Flutter-Lab.apk TipStroke-Flutter-Lab.apk.sha256
