@@ -1,6 +1,8 @@
 name: Compare Android drawing editors
 on:
   workflow_call:
+  push:
+    branches: [experiment/flutter-comparison]
 permissions:
   contents: read
 jobs:
@@ -22,8 +24,16 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
+        if: github.ref != 'refs/heads/experiment/flutter-comparison'
         with:
           name: tipstroke-flutter-lab
+      - name: Fetch the published comparison build
+        if: github.ref == 'refs/heads/experiment/flutter-comparison'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download flutter-lab-3 --pattern 'TipStroke-Flutter-Lab.apk*'
+          sha256sum -c TipStroke-Flutter-Lab.apk.sha256
       - name: Install trace processor and image reader
         run: |
           python3 -m pip install pillow perfetto
