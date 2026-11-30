@@ -233,3 +233,16 @@ brush definitions approximates texture/flow/aspect/tilt with native stamps; Jetp
 roundness, accumulation and particle behavior are not pixel-equivalent. Pencil
 and airbrush remain native approximations pending device comparison. Shared preset
 parameters alone are not evidence of rendering parity.
+
+### Shared eraser pixels
+
+The Android continuous eraser calls the C entry point in `paint/src/eraser.h`
+with its existing tile and gesture buffers. JNI only pins and releases arrays.
+The pixel routine has no Android dependencies and can also be called from
+Swift or Dart FFI. The iOS canvas currently has its own eraser.
+
+Run `python3 paint/tests/test_eraser.py` on Linux or macOS to replay the
+reference input. The expected digest covers all 65,536 pixels after each of
+seven segments, including repeated contact, changing pressure and tile edges.
+It was captured from the original Android JNI routine using its normal JVM
+array interface.
