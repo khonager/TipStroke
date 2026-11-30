@@ -66,7 +66,8 @@ android {
 }
 
 dependencies {
-    if (flutterLab) add("releaseImplementation", "dev.tipstroke.ink_lab:flutter_release:1.0")
+    // Android opens FlutterActivity by class name. Only the packaged runtime needs the AAR.
+    if (flutterLab) add("releaseRuntimeOnly", "dev.tipstroke.ink_lab:flutter_release:1.0")
     implementation(project(":shared-ui"))
     implementation(project(":core")); implementation(project(":drawing-android"))
     val composeBom = platform("androidx.compose:compose-bom:2026.04.01")
