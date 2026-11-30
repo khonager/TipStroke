@@ -36,6 +36,7 @@ jobs:
           xcrun simctl bootstatus "$device" -b
           xcodebuild test -workspace ios/TipStrokeFlutter.xcworkspace -scheme TipStroke -configuration Debug \
             -destination "platform=iOS Simulator,id=$device" -parallel-testing-enabled NO \
+            -only-testing:TipStrokeTests/ProjectExchangeTests/testStageEditableFlutterCopy \
             -only-testing:TipStrokeUITests/FlutterGalleryTests -derivedDataPath build/ios-flutter \
             -resultBundlePath build/ios-flutter-test.xcresult \
             'OTHER_SWIFT_FLAGS=$(inherited) -D TIPSTROKE_FLUTTER_HOST' CODE_SIGNING_ALLOWED=NO

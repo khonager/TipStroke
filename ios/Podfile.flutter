@@ -8,6 +8,9 @@ load File.join(flutter_application, '.ios/Flutter/podhelper.rb')
 target 'TipStroke' do
   use_frameworks!
   install_all_flutter_pods(flutter_application)
+  target 'TipStrokeTests' do
+    inherit! :search_paths
+  end
 end
 
 post_install do |installer|
