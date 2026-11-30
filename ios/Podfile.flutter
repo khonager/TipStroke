@@ -1,8 +1,8 @@
 platform :ios, '16.0'
 ENV['COCOAPODS_DISABLE_STATS'] = 'true'
-project '../TipStrokeFlutter.xcodeproj'
-workspace '../TipStrokeFlutter'
-flutter_application = File.expand_path('../../flutter_lab', __dir__)
+project 'TipStrokeFlutter.xcodeproj'
+workspace 'TipStrokeFlutter'
+flutter_application = File.expand_path('../flutter_lab', __dir__)
 load File.join(flutter_application, '.ios/Flutter/podhelper.rb')
 
 target 'TipStroke' do

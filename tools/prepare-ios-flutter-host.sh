@@ -9,4 +9,6 @@ mkdir -p "$host_project/xcshareddata/xcschemes"
 cp "$source_project/project.pbxproj" "$host_project/project.pbxproj"
 sed 's/container:TipStroke.xcodeproj/container:TipStrokeFlutter.xcodeproj/g' \
   "$source_project/xcshareddata/xcschemes/TipStroke.xcscheme" > "$host_project/xcshareddata/xcschemes/TipStroke.xcscheme"
-(cd ios/flutter-host && pod install)
+# The module's podhelper generates build phases relative to the app SRCROOT.
+cp ios/Podfile.flutter ios/Podfile
+(cd ios && pod install)

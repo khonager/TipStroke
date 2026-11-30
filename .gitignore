@@ -25,5 +25,6 @@ ios/TipStroke/Assets.xcassets/AppIcon.appiconset/AppIcon.png
 # Local workspace for the embedded Flutter iOS editor
 /ios/TipStrokeFlutter.xcodeproj/
 /ios/TipStrokeFlutter.xcworkspace/
-/ios/flutter-host/Pods/
-/ios/flutter-host/Podfile.lock
+/ios/Pods/
+/ios/Podfile
+/ios/Podfile.lock
