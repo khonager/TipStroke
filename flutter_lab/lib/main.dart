@@ -145,7 +145,7 @@ class _DrawingPageState extends State<DrawingPage> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Clear the lab canvas?'),
+        title: const Text('Clear the active layer?'),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
@@ -390,7 +390,10 @@ class _DrawingPageState extends State<DrawingPage> {
                 child: Text('Canvas and layers'),
               ),
               const PopupMenuItem(value: 'fit', child: Text('Fit canvas')),
-              const PopupMenuItem(value: 'clear', child: Text('Clear canvas')),
+              const PopupMenuItem(
+                value: 'clear',
+                child: Text('Clear active layer'),
+              ),
             ],
           ),
         ],
