@@ -267,6 +267,12 @@ fun GalleryScreen(
                             Row(Modifier.horizontalScroll(rememberScrollState())) {
                                 if (!selecting) {
                                     TipAction("New drawing", Icons.Outlined.Add) { creating = true }
+                                    if (BuildConfig.FLUTTER_LAB) {
+                                        TextButton(onClick = {
+                                            context.startActivity(android.content.Intent().setClassName(
+                                                context, "io.flutter.embedding.android.FlutterActivity"))
+                                        }) { Text("Flutter drawing lab") }
+                                    }
                                     TipAction("Settings", Icons.Outlined.Settings, onClick = onSettings)
                                     TipAction("Image / GIF / video", Icons.Outlined.PermMedia, enabled = !importingMedia, onClick = { mediaPicker.launch(arrayOf("image/*", "video/*")) })
                                     TipAction(if (reordering) "Done reordering" else "Reorder", if (reordering) Icons.Outlined.Check else Icons.Outlined.SwapVert) { reordering = !reordering }

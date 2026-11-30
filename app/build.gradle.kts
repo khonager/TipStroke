@@ -4,6 +4,7 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+val flutterLab = providers.gradleProperty("tipstroke.flutterLab").orNull == "true"
 val releaseKeystoreFile = providers.environmentVariable("TIPSTROKE_KEYSTORE_FILE").orNull
 val releaseKeystorePassword = providers.environmentVariable("TIPSTROKE_KEYSTORE_PASSWORD").orNull
 val releaseKeyAlias = providers.environmentVariable("TIPSTROKE_KEY_ALIAS").orNull
@@ -26,6 +27,7 @@ android {
     compileSdk = 36
     defaultConfig {
         applicationId = "dev.tipstroke.app"
+        buildConfigField("boolean", "FLUTTER_LAB", flutterLab.toString())
         minSdk = 29
         targetSdk = 36
         versionCode = ciVersionCode ?: 1
@@ -33,6 +35,7 @@ android {
         manifestPlaceholders["appLabel"] = "TipStroke"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
+    if (flutterLab) sourceSets.getByName("release").manifest.srcFile("src/flutterLab/AndroidManifest.xml")
     buildFeatures { compose = true; buildConfig = true }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     kotlinOptions { jvmTarget = "17" }
@@ -63,6 +66,7 @@ android {
 }
 
 dependencies {
+    if (flutterLab) add("releaseImplementation", "dev.tipstroke.ink_lab:flutter_release:1.0")
     implementation(project(":shared-ui"))
     implementation(project(":core")); implementation(project(":drawing-android"))
     val composeBom = platform("androidx.compose:compose-bom:2026.04.01")
