@@ -9,5 +9,5 @@ rootProject.name = "TipStroke"
 include(":core", ":shared-ui")
 // Xcode/Codemagic builds need Java + Xcode, not an Android SDK.
 if (providers.gradleProperty("tipstroke.appleOnly").orNull != "true") {
-    include(":app", ":desktop", ":drawing-android")
+    include(":app", ":drawing-android")
 }

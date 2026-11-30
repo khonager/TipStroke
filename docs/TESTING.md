@@ -50,11 +50,7 @@ Before distributing, test on an actual iPhone and an iPad with compatible Pencil
 
 The supported laptop trial is `./tipstroke laptop`, which runs the current Android app in the emulator.
 
-For legacy preview regression checks only, run `./tipstroke desktop-preview`. It opens TipStroke as a regular Linux desktop application; it does not start Android or require an SDK. Primary-drag with a mouse, trackpad, or pen tablet to paint; secondary/middle/Space-drag to pan; scroll to pan; and Ctrl/Meta+scroll to zoom. Check all four tools, undo/redo, fit, PNG open/export, canvas-edge clipping, and drawing across 256 px tile boundaries.
-
-On Wayland, Gradle desktop launches set `_JAVA_AWT_WM_NONREPARENTING=1` for the app JVM before AWT starts. This lets the Compose/Swing content follow XWayland window resizes on compositors such as Hyprland instead of leaving black areas to the right and bottom. Check enlarging, shrinking, and maximizing the window: the toolbar and status bar must span the window and the brush panel must stay against its right edge. For a standalone packaged app launched outside Gradle, set the same environment variable in its launch environment.
-
-The desktop renderer is intentionally smaller than Android: it uses constant-pressure JVM pointer input and does not currently load TipStroke project packages, layers, selections, or Jetpack Ink. Run `./tipstroke emulator-setup` once and `./tipstroke emulator` when a test needs the complete Android UI without a physical device. Always return to the physical-device checklist below for pressure/tilt response, hover/buttons, palm rejection, stroke latency, and wet/final handoff.
+Use the Android emulator workflow in [Linux packages](LINUX.md) to exercise the editor on Linux.
 
 The default laptop window uses scrcpy 4.0+ with `--new-display`, `--flex-display`
 and no virtual-display system decorations. The emulator starts headless when
@@ -313,7 +309,7 @@ Its final replay frame must match every pixel of the canvas.
 5. Combine two photo layers at reduced opacity, align/reshape them, then erase overlapping unwanted regions and draw on a paint layer above. Check masks remain aligned after further warping.
 6. Save/reopen, duplicate the photo, export PNG, inspect the gallery preview and process playback. Repeat with animated image cels. Check positions, stretch, warp and masks agree in each output.
 
-Automated coverage: `PhotoWarpTest` checks local deformation/inversion/foldover rejection; `PhotoEditingTest` checks transform metadata compatibility, rendered mask alignment, gesture undo and cancellation. Physical-device latency and visual review remain required; the Linux desktop renderer does not expose Android photo tools.
+Automated coverage: `PhotoWarpTest` checks local deformation/inversion/foldover rejection; `PhotoEditingTest` checks transform metadata compatibility, rendered mask alignment, gesture undo and cancellation. Physical-device latency and visual review remain required.
 
 ## Android debug installation
 

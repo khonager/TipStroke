@@ -1,6 +1,6 @@
 # TipStroke
 
-An Android-first, local-first raster drawing app with a native iPhone/iPad target and a lightweight Linux desktop companion. Android remains the most complete implementation; iOS adds its own native drawing surface and local library.
+An Android-first, local-first raster drawing app with a native iPhone/iPad target and Linux support through the Android emulator. Android remains the most complete implementation; iOS adds its own native drawing surface and local library.
 
 [![Get it on Obtainium](https://img.shields.io/badge/Get_it_on-Obtainium-5c2d91?logo=android&logoColor=white)](https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https://github.com/khonager/TipStroke)
 
@@ -22,7 +22,7 @@ nix run github:khonager/pantheon#tipstroke-unstable  # development branch
 The package includes an Android emulator and a resizable scrcpy window, plus an
 application-menu entry when installed. It requires x86_64 Linux and KVM access.
 It does not compile the app at launch. See [Linux packaging](docs/LINUX.md) for
-channel updates, persistent data, and how this differs from the desktop preview.
+channel updates and persistent data.
 
 ## iPhone and iPad
 
@@ -52,8 +52,6 @@ The short commands are intentionally similar to Flutter/npm workflows:
 ./tipstroke build    # APK → app/build/outputs/apk/debug/app-debug.apk
 ./tipstroke install  # connected Android phone or running emulator
 ./tipstroke laptop   # full Android app in the tablet emulator
-./tipstroke desktop-preview # legacy preview (limited features)
-./tipstroke desktop-package # package that legacy preview
 ./tipstroke emulator-setup  # Android tablet AVD, one time
 ./tipstroke emulator # production Android app in that AVD
 ./tipstroke test
@@ -68,12 +66,6 @@ Debug builds install as **TipStroke Debug** (`dev.tipstroke.app.debug`) alongsid
 `./tipstroke laptop` (also `desktop` or `emulator`) builds and runs the current Android app in a resizable desktop window backed by the tablet emulator, preserving its local drawings. The Nix shell supplies scrcpy 4.0+ for a flexible virtual display: resizing or tiling the window changes Android’s viewport, so its layout adapts without stretching the artwork. Run `./tipstroke emulator-setup` once first. This is the laptop path with the complete Android feature set while the shared Kotlin editor is being migrated. Use `TIPSTROKE_EMULATOR_WINDOW=tablet ./tipstroke laptop` for the old fixed-screen emulator window. Host GPU rendering is the default; emulator input may reduce a drawing pad to constant-pressure mouse input, so this does not establish professional tablet support.
 
 The target is shared Kotlin Multiplatform product logic and controls with platform drawing surfaces. Android tablets remain the priority. See [the migration status](docs/MULTIPLATFORM.md) for what is shared and what remains unfinished.
-
-`./tipstroke desktop-preview` opens the legacy Compose/Java2D preview. It has only basic tools and PNG support, without Android project/layer/brush parity; it is not the desktop product strategy.
-
-`./tipstroke desktop-package` packages the legacy preview under `desktop/build/compose/binaries/main/app/`, including the required runtime. On NixOS, desktop and emulator commands automatically enter `nix develop` for host libraries. The flake remains optional on conventional Linux distributions.
-
-The migration to shared Kotlin logic and Compose controls is underway; see [Multiplatform architecture and status](docs/MULTIPLATFORM.md). This does not yet give the native desktop or iOS apps Android feature parity.
 
 ### GitHub releases
 
@@ -184,6 +176,6 @@ clips move; they do not follow clips.
 
 Saves and `.tipstroke` packages include the sources, cuts, keyframes, and
 transitions. MP4, GIF, and PNG-sequence export use the edited timeline. MP4 is
-silent; audio editing, automatic image morphing, and iOS/desktop video editing
+silent; audio editing, automatic image morphing, and iOS video editing
 are not included. Edited previews decode on a worker and may drop frames on
 slower devices without changing timeline speed or exported timing.
