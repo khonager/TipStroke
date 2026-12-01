@@ -13,6 +13,7 @@ import xml.etree.ElementTree as ET
 import zlib
 
 from PIL import Image, ImageChops
+from comparison_pixels import inspect_project
 from perfetto.trace_processor import TraceProcessor
 
 PACKAGE = "dev.tipstroke.app"
@@ -255,6 +256,40 @@ def saved_geometry(native, side, count):
     raise AssertionError("Saved project did not contain the requested dimensions and painted layers")
 
 
+def diagnose_blank(editor, native, baseline, painted):
+    # Collect evidence before clearing or reusing this emulator. Screenshot input
+    # and sparse saved pixels answer different questions and are reported separately.
+    result = {}
+    files = f"/data/user/0/{PACKAGE}/files"
+    try:
+        # Back exits the editor through its normal save path.
+        shell("input", "keyevent", "BACK")
+        if native:
+            find("New drawing")
+        else:
+            find("Native gallery")
+        result["saved_pixels"] = inspect_project(native, (shell, adb, files), OUTPUT, editor)
+    except Exception as exc:
+        result["inspect_error"] = str(exc)
+    try:
+        shell("am", "force-stop", PACKAGE)
+        start(launcher=not native)
+        name = result.get("saved_pixels", {}).get("name") or ("Untitled drawing" if native else "Untitled")
+        tap(name)
+        find("Layers" if native else "Pen")
+        time.sleep(2)
+        reopened = screenshot()
+        reopened.save(OUTPUT / f"{editor}-reopened.png")
+        result["reopened_vs_baseline_roi_pixels"] = changed(reopened, baseline)
+        result["reopened_vs_painted_roi_pixels"] = changed(reopened, painted)
+        result["reopened_roi_dark_pixels"] = sum(max(rgb) < 225 for rgb in reopened.crop((280, 340, 490, 705)).getdata())
+    except Exception as exc:
+        result["reopen_error"] = str(exc)
+        screenshot().save(OUTPUT / f"{editor}-reopen-error.png")
+    (OUTPUT / f"{editor}-blank-diagnostics.json").write_text(json.dumps(result, indent=2))
+    return result
+
+
 def trial(editor, side, layer_count):
     native = editor == "native"
     # pm clear only targets this job's newly-created emulator and installed APK.
@@ -285,9 +320,14 @@ def trial(editor, side, layer_count):
     painted = screenshot()
     painted.save(OUTPUT / f"{editor}-painted.png")
     painted_pixels = changed(painted, baseline)
-    if painted_pixels < 100:
-        raise ValueError(f"Input did not paint the measured region ({painted_pixels} changed pixels)")
     after = memory()
+    if painted_pixels < 100:
+        # Preserve timed metrics as observations only. A blank ROI still fails this trial.
+        return dict(editor=editor, side=side, painted_layers=layer_count, stress_strokes=STROKES,
+                    error=f"Insufficient displayed change ({painted_pixels} ROI pixels)",
+                    changed_pixels=painted_pixels, resident_pss_mib_before=before, resident_pss_mib_after=after,
+                    drawing_process_cpu_seconds=round(cpu_seconds, 2), frames=frames,
+                    diagnostics=diagnose_blank(editor, native, baseline, painted))
     undo = exercise_history("Undo", STROKES)
     time.sleep(1)
     undone = screenshot()
