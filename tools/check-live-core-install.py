@@ -62,7 +62,7 @@ def find(names, *, scroll=False, timeout=50, tester=lambda node: True):
     while time.monotonic() < end:
         nodes = tree()
         for node in nodes:
-            if tester(node) and labels(node) & wanted:
+            if tester(node) and (not wanted or labels(node) & wanted):
                 return node
         if scroll and nodes and attempts % 3 == 2:
             adb("shell", "input", "swipe", "540", "1460", "540", "870", "430")
@@ -92,7 +92,10 @@ def install():
     adb("shell", "wm", "density", "420")
     adb("shell", "wm", "dismiss-keyguard")
     launch(CORE)
-    tap(find(["Search your apps"]))
+    # Core 0.1.0-dev.36 paints the field hint without exposing it through
+    # uiautomator. The library exposes one editable control.
+    tap(find([], tester=lambda n: n.get("package") == CORE
+             and n.get("class") == "android.widget.EditText"))
     adb("shell", "input", "text", "TipStroke")
     time.sleep(0.8)
     adb("shell", "input", "keyevent", "BACK")
