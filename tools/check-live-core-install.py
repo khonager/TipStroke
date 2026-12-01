@@ -48,6 +48,13 @@ def tree():
         nodes = list(ET.fromstring(xml).iter("node"))
     except (subprocess.CalledProcessError, subprocess.TimeoutExpired, ET.ParseError):
         return []
+    if any(n.get("resource-id") == "android:id/alertTitle"
+           and "Pixel Launcher isn't responding" == n.get("text") for n in nodes):
+        # A stock emulator launcher can hang on the test display override.
+        # Only dismiss the launcher's system alert, never Core or TipStroke's.
+        close = next(n for n in nodes if n.get("resource-id") == "android:id/aerr_close")
+        tap(close)
+        return []
     for node in nodes:
         if node.get("package") in {"android", "com.android.systemui"} and "got it" in labels(node):
             tap(node)
@@ -65,7 +72,8 @@ def find(names, *, scroll=False, timeout=50, tester=lambda node: True):
             if tester(node) and (not wanted or labels(node) & wanted):
                 return node
         if scroll and nodes and attempts % 3 == 2:
-            adb("shell", "input", "swipe", "540", "1460", "540", "870", "430")
+            start, end_y = (1460, 870) if attempts % 12 < 7 else (700, 1490)
+            adb("shell", "input", "swipe", "540", str(start), "540", str(end_y), "430")
         attempts += 1
         time.sleep(0.7)
     raise RuntimeError(f"Timed out looking for {names}")
@@ -88,9 +96,10 @@ def install():
     assert package_version(CORE), "Core package was not installed"
     # This represents the user's one-time Android "allow from this source" grant.
     adb("shell", "appops", "set", CORE, "REQUEST_INSTALL_PACKAGES", "allow")
-    adb("shell", "wm", "size", "1080x2100")
     adb("shell", "wm", "density", "420")
+    adb("shell", "wm", "size", "1080x2100")
     adb("shell", "wm", "dismiss-keyguard")
+    time.sleep(5)
     launch(CORE)
     # Core 0.1.0-dev.36 paints the field hint without exposing it through
     # uiautomator. The library exposes one editable control.
@@ -98,7 +107,8 @@ def install():
              and n.get("class") == "android.widget.EditText"))
     adb("shell", "input", "text", "TipStroke")
     time.sleep(0.8)
-    adb("shell", "input", "keyevent", "BACK")
+    if "mInputShown=true" in adb("shell", "dumpsys", "input_method"):
+        adb("shell", "input", "keyevent", "BACK")
     card = find(["TipStroke"], tester=lambda n: n.get("class") != "android.widget.EditText")
     tap(card)
     tap(find(["Development"]))
