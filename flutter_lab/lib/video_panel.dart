@@ -8,13 +8,15 @@ import 'package:flutter/material.dart';
 import 'package:tipstroke_media/tipstroke_media.dart';
 import 'sketch.dart';
 import 'video_renderer.dart';
+import 'video_playback.dart';
 
 Future<void> showVideoPanel(
   BuildContext context,
   Sketch doc,
   Directory project,
   VoidCallback changed,
-  VoidCallback preview,
+  ValueChanged<bool> preview,
+  ClipPlayback playback,
 ) => showModalBottomSheet<void>(
   context: context,
   isScrollControlled: true,
@@ -22,7 +24,7 @@ Future<void> showVideoPanel(
   showDragHandle: true,
   builder: (_) => FractionallySizedBox(
     heightFactor: .88,
-    child: _VideoPanel(doc, project, changed, preview),
+    child: _VideoPanel(doc, project, changed, preview, playback),
   ),
 );
 
@@ -31,10 +33,18 @@ String _id() =>
     '${DateTime.now().microsecondsSinceEpoch.toRadixString(36)}-${math.Random.secure().nextInt(1 << 30).toRadixString(36)}';
 
 class _VideoPanel extends StatefulWidget {
-  const _VideoPanel(this.doc, this.project, this.changed, this.preview);
+  const _VideoPanel(
+    this.doc,
+    this.project,
+    this.changed,
+    this.preview,
+    this.playback,
+  );
   final Sketch doc;
   final Directory project;
-  final VoidCallback changed, preview;
+  final VoidCallback changed;
+  final ValueChanged<bool> preview;
+  final ClipPlayback playback;
   @override
   State<_VideoPanel> createState() => _VideoPanelState();
 }
@@ -51,17 +61,25 @@ class _VideoPanelState extends State<_VideoPanel> {
   @override
   void initState() {
     super.initState();
+    widget.playback.addListener(_playbackChanged);
+    _preview();
+  }
+
+  void _playbackChanged() {
+    if (!mounted) return;
+    setState(() {});
     _preview();
   }
 
   void _preview() {
     revision++;
+    if (widget.playback.appliesTo(doc)) return;
     if (!decoding) unawaited(_decode());
   }
 
   Future<void> _decode() async {
     decoding = true;
-    while (mounted) {
+    while (mounted && !widget.playback.appliesTo(doc)) {
       final version = revision,
           scale = math.min(1.0, 360 / math.max(doc.width, doc.height));
       try {
@@ -72,7 +90,7 @@ class _VideoPanelState extends State<_VideoPanel> {
           math.max(1, (doc.width * scale).round()),
           math.max(1, (doc.height * scale).round()),
         );
-        if (!mounted) {
+        if (!mounted || widget.playback.appliesTo(doc)) {
           next?.dispose();
           break;
         }
@@ -94,14 +112,21 @@ class _VideoPanelState extends State<_VideoPanel> {
     final drawing = doc.drawingFrameAtUs(doc.videoPositionUs);
     if (drawing >= 0 && drawing != doc.selectedFrame) doc.selectFrame(drawing);
     if (trackSelection) selected = doc.videoEdit!.indexAt(doc.videoPositionUs);
-    widget.preview();
+    widget.playback.sync(doc, playing: timer != null);
+    widget.preview(timer != null);
     setState(() {});
     _preview();
   }
 
   void _stop() {
     timer?.cancel();
+    final wasPlaying = timer != null;
     timer = null;
+    if (wasPlaying) {
+      widget.playback.sync(doc, playing: false);
+      widget.preview(false);
+      _preview();
+    }
     if (seekDirty) {
       widget.changed();
       seekDirty = false;
@@ -127,12 +152,19 @@ class _VideoPanelState extends State<_VideoPanel> {
         setState(() {});
       }
     });
+    widget.playback.sync(doc, playing: true);
+    widget.preview(true);
     setState(() {});
   }
 
   @override
   void dispose() {
-    timer?.cancel();
+    widget.playback.removeListener(_playbackChanged);
+    if (timer != null) {
+      timer?.cancel();
+      final update = widget.preview;
+      WidgetsBinding.instance.addPostFrameCallback((_) => update(false));
+    }
     image?.dispose();
     if (seekDirty) widget.changed();
     super.dispose();
@@ -286,6 +318,9 @@ class _VideoPanelState extends State<_VideoPanel> {
             0,
             clip.durationUs - 1,
           );
+    final nativeSample = widget.playback.appliesTo(doc)
+        ? edit!.samples(doc.videoPositionUs).single
+        : null;
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
       children: [
@@ -311,7 +346,17 @@ class _VideoPanelState extends State<_VideoPanel> {
             height: 150,
             child: ColoredBox(
               color: Colors.black,
-              child: RawImage(image: image, fit: BoxFit.contain),
+              child: nativeSample != null
+                  ? Center(
+                      child: AspectRatio(
+                        aspectRatio: doc.width / doc.height,
+                        child: ClipTexture(
+                          player: widget.playback.active!,
+                          pose: nativeSample.clip.poseAt(nativeSample.localUs),
+                        ),
+                      ),
+                    )
+                  : RawImage(image: image, fit: BoxFit.contain),
             ),
           ),
           Row(

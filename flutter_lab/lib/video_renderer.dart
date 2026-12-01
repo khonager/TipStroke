@@ -50,6 +50,24 @@ Future<ui.Image> _assetFrame(
   }
 }
 
+/// Placement and alpha for both the native texture and exact raster compositor.
+({ui.Offset center, double scale, double radians, int alpha}) clipPlacement(
+  ClipPose pose,
+  double weight,
+  ui.Size output,
+  ui.Size frame,
+) => (
+  center: ui.Offset(
+    output.width * (.5 + pose.x),
+    output.height * (.5 + pose.y),
+  ),
+  scale:
+      math.min(output.width / frame.width, output.height / frame.height) *
+      pose.scale,
+  radians: pose.rotation * math.pi / 180,
+  alpha: (255 * pose.opacity * weight).floor().clamp(0, 255),
+);
+
 /// The same clip compositor supplies both the tablet canvas and video exports.
 Future<ui.Image?> videoFrameImage(
   Sketch doc,
@@ -73,22 +91,20 @@ Future<ui.Image?> videoFrameImage(
       final us = (c.sourceInUs + sample.localUs).clamp(0, a.durationUs - 1);
       final frame = await _assetFrame(file, a, us, math.max(width, height));
       images.add(frame);
-      final pose = c.poseAt(sample.localUs),
-          fit =
-              math.min(width / frame.width, height / frame.height) * pose.scale;
+      final placement = clipPlacement(
+        c.poseAt(sample.localUs),
+        sample.opacity,
+        ui.Size(width.toDouble(), height.toDouble()),
+        ui.Size(frame.width.toDouble(), frame.height.toDouble()),
+      );
       final paint = ui.Paint()
         ..filterQuality = ui.FilterQuality.low
-        ..color = ui.Color.fromARGB(
-          (255 * pose.opacity * sample.opacity).floor().clamp(0, 255),
-          255,
-          255,
-          255,
-        );
+        ..color = ui.Color.fromARGB(placement.alpha, 255, 255, 255);
       if (i == 1) paint.blendMode = ui.BlendMode.plus;
       canvas.save();
-      canvas.translate(width * (.5 + pose.x), height * (.5 + pose.y));
-      canvas.rotate(pose.rotation * math.pi / 180);
-      canvas.scale(fit);
+      canvas.translate(placement.center.dx, placement.center.dy);
+      canvas.rotate(placement.radians);
+      canvas.scale(placement.scale);
       canvas.drawImage(
         frame,
         ui.Offset(-frame.width / 2, -frame.height / 2),
