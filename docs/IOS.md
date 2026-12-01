@@ -146,6 +146,12 @@ build uses the workflow run number plus seven. Version 0.1.1 starts with run 2
 (build 9). A rerun appends its attempt number (for example, `9.2`). In App Store Connect, use the existing TipStroke
 record for `de.khonager.tipstroke`.
 
+To send the migration build to TestFlight, dispatch **TipStroke TestFlight** on the
+Flutter migration branch and enable **Build the migration editor with its native
+gallery fallback**. The job archives the same Flutter workspace used by the
+embedded iPhone checks and verifies that the signed IPA contains the Flutter
+engine and compiled Dart app. Automatic `unstable` builds use the native project.
+
 Set the following repository Actions secrets once. From Linux with the GitHub
 CLI authenticated in this checkout, substitute the paths to your own files:
 
