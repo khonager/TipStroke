@@ -10,6 +10,7 @@ import 'package:path_provider/path_provider.dart';
 import 'sketch.dart';
 import 'video_panel.dart';
 import 'video_renderer.dart';
+import 'video_playback.dart';
 import 'artwork_export.dart';
 import 'color_tools.dart';
 import 'drawing_palette.dart';
@@ -122,6 +123,7 @@ class _DrawingPageState extends State<DrawingPage> {
 
   @override
   void dispose() {
+    clipPlayback.dispose();
     _paletteTimer?.cancel();
     _clearFillHover();
     _pendingFill?.cancel();
@@ -132,7 +134,8 @@ class _DrawingPageState extends State<DrawingPage> {
 
   bool? timelinePreference;
   bool get timelineVisible => timelinePreference ?? doc.hasAnimationTimeline;
-  bool animationPlaying = false;
+  bool animationPlaying = false, clipPanelPlaying = false;
+  final clipPlayback = ClipPlayback();
   Future<void> preferenceWrite = Future.value();
   final surface = GlobalKey<_PaperState>();
   BrushPreferences? brushPrefs;
@@ -563,7 +566,9 @@ class _DrawingPageState extends State<DrawingPage> {
   Future<void> _openVideoPanel() async {
     final dir = doc.videoDirectory;
     if (dir != null)
-      await showVideoPanel(context, doc, dir, _changed, () => setState(() {}));
+      await showVideoPanel(context, doc, dir, _changed, (playing) {
+        if (mounted) setState(() => clipPanelPlaying = playing);
+      }, clipPlayback);
   }
 
   void _changed() {
@@ -1061,12 +1066,14 @@ class _DrawingPageState extends State<DrawingPage> {
               ),
       ),
     );
+    clipPlayback.sync(doc, playing: animationPlaying || clipPanelPlaying);
     final drawingSurface = ready
         ? _Paper(
             key: surface,
             doc: doc,
             onOrientationChanged: _save,
             onPhotoErase: _finishPhotoErase,
+            clipPlayback: clipPlayback,
             pixelShortcut: pixelShortcut,
             shadowOpacity: _lastBrushOpacity,
             onChanged: () {
@@ -1406,6 +1413,7 @@ class _Paper extends StatefulWidget {
     required this.onChanged,
     required this.onOrientationChanged,
     required this.onPhotoErase,
+    required this.clipPlayback,
     required this.pixelShortcut,
     required this.shadowOpacity,
     required this.tiltDegrees,
@@ -1418,6 +1426,7 @@ class _Paper extends StatefulWidget {
     this.onColorPoint,
   });
   final Sketch doc;
+  final ClipPlayback clipPlayback;
   final ValueNotifier<bool> pixelShortcut;
   final ValueNotifier<int?> tiltDegrees;
   final SelectionShape selectionShape;
@@ -1703,16 +1712,27 @@ class _PaperState extends State<_Paper> with SingleTickerProviderStateMixin {
   VideoEdit? lastEdit;
   int lastPosition = -1, mediaRevision = 0;
   (int, int)? lastMediaSize;
-  bool decodingMedia = false;
+  bool decodingMedia = false, hadTexture = false;
   String? mediaError;
 
   void requestMedia() {
     final doc = widget.doc, edit = doc.videoEdit;
     final dims = (doc.width, doc.height);
-    if (identical(edit, lastEdit) &&
+    final useTexture = widget.clipPlayback.appliesTo(doc);
+    if (useTexture) {
+      if (!hadTexture) {
+        mediaRevision++;
+        doc.previewBase = null;
+      }
+      hadTexture = true;
+      return;
+    }
+    if (!hadTexture &&
+        identical(edit, lastEdit) &&
         lastPosition == doc.videoPositionUs &&
         lastMediaSize == dims)
       return;
+    hadTexture = false;
     lastEdit = edit;
     lastPosition = doc.videoPositionUs;
     lastMediaSize = dims;
@@ -1729,7 +1749,7 @@ class _PaperState extends State<_Paper> with SingleTickerProviderStateMixin {
   Future<void> decodeMedia() async {
     decodingMedia = true;
     try {
-      while (mounted && widget.doc.videoEdit != null) {
+      while (mounted && !hadTexture && widget.doc.videoEdit != null) {
         final doc = widget.doc,
             edit = doc.videoEdit,
             revision = mediaRevision,
@@ -1741,10 +1761,14 @@ class _PaperState extends State<_Paper> with SingleTickerProviderStateMixin {
         ui.Image? next;
         try {
           next = await videoFrameImage(doc, dir, doc.videoPositionUs, w, h);
+          if (hadTexture) {
+            next?.dispose();
+            break;
+          }
           final raw = await next?.toByteData(
             format: ui.ImageByteFormat.rawStraightRgba,
           );
-          if (!mounted || !identical(edit, doc.videoEdit)) {
+          if (!mounted || hadTexture || !identical(edit, doc.videoEdit)) {
             next?.dispose();
             continue;
           }
@@ -1789,6 +1813,7 @@ class _PaperState extends State<_Paper> with SingleTickerProviderStateMixin {
   @override
   void initState() {
     super.initState();
+    widget.clipPlayback.addListener(_playbackChanged);
     initialPaintLayer = widget.doc.layerId(widget.doc.activeLayer);
     generation = widget.doc.generation;
     restoreOrientation();
@@ -1814,6 +1839,12 @@ class _PaperState extends State<_Paper> with SingleTickerProviderStateMixin {
       pan = Offset.zero;
       generation = widget.doc.generation;
     }
+  }
+
+  void _playbackChanged() {
+    if (!mounted) return;
+    requestMedia();
+    setState(() {});
   }
 
   void _schedule() => paintRevision.value++;
@@ -1889,6 +1920,7 @@ class _PaperState extends State<_Paper> with SingleTickerProviderStateMixin {
 
   @override
   void dispose() {
+    widget.clipPlayback.removeListener(_playbackChanged);
     clearPushFrame();
     fillFeedback.dispose();
     widget.doc.previewBase = null;
@@ -2441,6 +2473,13 @@ class _PaperState extends State<_Paper> with SingleTickerProviderStateMixin {
             widget.pixelShortcut.value = highZoom;
         });
       }
+      final texture = widget.clipPlayback.active;
+      final doc = widget.doc;
+      final sampling = texture == null
+          ? null
+          : doc.videoEdit?.samples(doc.videoPositionUs);
+      final sample = sampling?.length == 1 ? sampling!.single : null;
+      final nativeVideo = texture != null && sample != null;
       return Listener(
         key: const ValueKey('drawing-surface'),
         behavior: HitTestBehavior.opaque,
@@ -2452,22 +2491,46 @@ class _PaperState extends State<_Paper> with SingleTickerProviderStateMixin {
         onPointerMove: drag,
         onPointerCancel: (e) => end(e, cancel: true),
         onPointerUp: end,
-        child: CustomPaint(
-          size: area,
-          painter: _CanvasPainter(
-            widget.doc,
-            mediaImage,
-            imageFor,
-            repaint,
-            fillFeedback,
-            widget.gestures.hover ? hoverPoint : null,
-            origin,
-            base * zoom,
-            View.of(context).devicePixelRatio,
-            rotation,
-            selectionOutline,
-            List.of(polygonCorners),
-          ),
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            if (nativeVideo)
+              Positioned(
+                left: origin.dx,
+                top: origin.dy,
+                width: doc.width * base * zoom,
+                height: doc.height * base * zoom,
+                child: Transform.rotate(
+                  alignment: Alignment.topLeft,
+                  angle: rotation,
+                  child: ColoredBox(
+                    color: Color(doc.effectiveBackground),
+                    child: ClipTexture(
+                      player: texture,
+                      pose: sample.clip.poseAt(sample.localUs),
+                    ),
+                  ),
+                ),
+              ),
+            CustomPaint(
+              size: area,
+              painter: _CanvasPainter(
+                widget.doc,
+                mediaImage,
+                nativeVideo,
+                imageFor,
+                repaint,
+                fillFeedback,
+                widget.gestures.hover ? hoverPoint : null,
+                origin,
+                base * zoom,
+                View.of(context).devicePixelRatio,
+                rotation,
+                selectionOutline,
+                List.of(polygonCorners),
+              ),
+            ),
+          ],
         ),
       );
     },
@@ -2478,6 +2541,7 @@ class _CanvasPainter extends CustomPainter {
   _CanvasPainter(
     this.doc,
     this.mediaImage,
+    this.nativeVideo,
     this.imageFor,
     Listenable repaint,
     this.fillFeedback,
@@ -2490,6 +2554,7 @@ class _CanvasPainter extends CustomPainter {
     this.polygonCorners,
   ) : super(repaint: repaint);
   final ui.Image? mediaImage;
+  final bool nativeVideo;
   final FillFeedback fillFeedback;
   final Sketch doc;
   final ui.Image? Function(int) imageFor;
@@ -2513,9 +2578,10 @@ class _CanvasPainter extends CustomPainter {
     );
     canvas.save();
     canvas.clipRect(paper);
-    canvas.drawColor(Color(doc.effectiveBackground), BlendMode.src);
+    if (!nativeVideo)
+      canvas.drawColor(Color(doc.effectiveBackground), BlendMode.src);
     final video = mediaImage;
-    if (video != null)
+    if (video != null && !nativeVideo)
       canvas.drawImageRect(
         video,
         Rect.fromLTWH(0, 0, video.width.toDouble(), video.height.toDouble()),

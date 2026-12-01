@@ -8,6 +8,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:tipstroke_media/tipstroke_media.dart';
 import 'package:ink_lab/mp4_export.dart';
 import 'recorded_brush_scene.dart';
+import 'texture_preview_smoke.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -55,8 +56,9 @@ Future<void> main() async {
       if (entry.$2 ? pixel.r <= pixel.b + 32 : pixel.b <= pixel.r + 32)
         throw StateError('Incorrect video color at ${entry.$1}: $pixel');
     }
+    final texture = await checkTexturePlayback(movie, ms);
     await report.writeAsString(
-      'passed $ms ms ${mp4.length} bytes, native photo copy and outside pen stroke reopened',
+      'passed $ms ms ${mp4.length} bytes, native photo copy and outside pen stroke reopened, $texture',
       flush: true,
     );
   } catch (e, stack) {
