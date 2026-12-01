@@ -87,9 +87,14 @@ final class EditorFlowTests: XCTestCase {
         let search = element("tip-picker-search")
         XCTAssertTrue(search.waitForExistence(timeout: 10))
         search.tap()
-        app.typeText("Pixel line")
+        // Submit the single-line search so the software keyboard releases the
+        // result row before XCTest taps it, including on compact phones.
+        app.typeText("Pixel line\n")
         let pixelLine = element("Choose Pixel line")
-        XCTAssertTrue(pixelLine.waitForExistence(timeout: 10))
+        let canChoose = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "exists == true AND hittable == true"), object: pixelLine
+        )
+        XCTAssertEqual(XCTWaiter.wait(for: [canChoose], timeout: 10), .completed, app.debugDescription)
         pixelLine.tap()
         let pinnedLine = element("dock-tip-pixel-line-v1")
         XCTAssertTrue(pinnedLine.waitForExistence(timeout: 10))

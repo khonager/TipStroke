@@ -45,6 +45,14 @@ jobs:
       - name: Run ${{ matrix.family }} simulator suite
         if: matrix.family != 'Build'
         run: ./tipstroke ios-test "${{ matrix.family }}"
+      - name: Keep failed simulator diagnostics
+        if: failure() && matrix.family != 'Build'
+        uses: actions/upload-artifact@v4
+        with:
+          name: apple-tests-${{ matrix.family }}
+          path: build/ios/*.xcresult
+          if-no-files-found: ignore
+          retention-days: 7
       - name: Check common code and Apple framework
         if: matrix.family != 'iPad'
         run: |
