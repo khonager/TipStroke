@@ -100,13 +100,33 @@ void main() {
         'Comic draft',
       );
       await tester.pump();
-      await tester.tap(find.text('Save as preset'));
+      Future<void> tapReady(Finder control) async {
+        final create = find.widgetWithText(FilledButton, 'Create');
+        for (int i = 0; i < 80; i++) {
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 25)),
+          );
+          await tester.pump();
+          if (create.evaluate().isNotEmpty &&
+              tester.widget<FilledButton>(create).onPressed != null &&
+              control.evaluate().isNotEmpty) {
+            await tester.ensureVisible(control);
+            await tester.pumpAndSettle();
+            await tester.tap(control);
+            await tester.pump();
+            return;
+          }
+        }
+        fail('The preset dialog did not enable $control');
+      }
+
+      await tapReady(find.text('Save as preset'));
       await advance();
-      await tester.tap(find.text('Set as default'));
+      await tapReady(find.text('Set as default'));
       await advance();
-      await tester.tap(find.byTooltip('Pin preset'));
+      await tapReady(find.byTooltip('Pin preset'));
       await advance();
-      await tester.tap(find.text('Create'));
+      await tapReady(find.text('Create'));
       await advance();
       expect(created, (name: 'Untitled', width: 333, height: 444));
       await tester.tap(find.text('Open'));
