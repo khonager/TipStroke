@@ -1,9 +1,20 @@
 package dev.tipstroke.media;
 
 import android.view.InputDevice;
+import android.view.KeyEvent;
 import java.util.Locale;
 
 final class StylusKeyPolicy {
+    static String shortcut(int code, boolean penPage) {
+        switch (code) {
+            case KeyEvent.KEYCODE_STYLUS_BUTTON_PRIMARY: return "primary";
+            case KeyEvent.KEYCODE_STYLUS_BUTTON_SECONDARY: return "secondary";
+            case KeyEvent.KEYCODE_PAGE_UP: return penPage ? "primary" : null;
+            case KeyEvent.KEYCODE_PAGE_DOWN: return penPage ? "secondary" : null;
+            default: return null;
+        }
+    }
+
     static boolean pageKeyFromPen(int source, int deviceSources, boolean alphabetic, String name,
                                   String manufacturer, boolean recentSameDeviceContact) {
         if ((source & InputDevice.SOURCE_STYLUS) == InputDevice.SOURCE_STYLUS) return true;

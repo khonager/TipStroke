@@ -116,14 +116,15 @@ ink_on_paper()
 adb("shell", "input", "keyevent", "BACK")
 find("Lab sketch", tap=True)
 find("Pen", tap=True)
-# Dedicated Android pen keys work without changing the user's keyboard paging.
+# Android 15 reserves KEYCODE_STYLUS_BUTTON_* in system policy. A delivered
+# stylus-source Page Up exercises the same Activity and the shared primary action.
 # This phase only runs against the APK under test, after both earlier upgrades.
 find("Brush library")
 adb("shell", "input", "keyboard", "keyevent", "KEYCODE_PAGE_UP")
 find("Brush library")
-adb("shell", "input", "stylus", "keyevent", "KEYCODE_STYLUS_BUTTON_PRIMARY")
+adb("shell", "input", "stylus", "keyevent", "KEYCODE_PAGE_UP")
 find("Eraser tips")
-adb("shell", "input", "stylus", "keyevent", "KEYCODE_STYLUS_BUTTON_PRIMARY")
+adb("shell", "input", "stylus", "keyevent", "KEYCODE_PAGE_UP")
 find("Brush library")
 ink_on_paper()
 draw()

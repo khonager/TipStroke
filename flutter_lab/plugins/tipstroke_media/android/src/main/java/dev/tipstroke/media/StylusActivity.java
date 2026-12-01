@@ -103,26 +103,20 @@ public final class StylusActivity extends FlutterActivity {
         if (event.getAction() == KeyEvent.ACTION_UP && heldKeys.remove(key)) return true;
         if (!editorActive || stylus == null || event.getAction() != KeyEvent.ACTION_DOWN)
             return super.dispatchKeyEvent(event);
-        final boolean primary;
-        switch (code) {
-            case KeyEvent.KEYCODE_STYLUS_BUTTON_PRIMARY: primary = true; break;
-            case KeyEvent.KEYCODE_STYLUS_BUTTON_SECONDARY: primary = false; break;
-            case KeyEvent.KEYCODE_PAGE_UP:
-            case KeyEvent.KEYCODE_PAGE_DOWN:
-                InputDevice device = event.getDevice();
-                int sources = device == null ? 0 : device.getSources();
-                String name = device == null ? "" : device.getName();
-                boolean alphabetic = device != null && device.getKeyboardType() == InputDevice.KEYBOARD_TYPE_ALPHABETIC;
-                boolean recentContact = penDevice >= 0 && penDevice == event.getDeviceId() &&
-                    event.getEventTime() >= penTime && event.getEventTime() - penTime < 1500;
-                if (!StylusKeyPolicy.pageKeyFromPen(event.getSource(), sources, alphabetic, name, Build.MANUFACTURER, recentContact))
-                    return super.dispatchKeyEvent(event);
-                primary = code == KeyEvent.KEYCODE_PAGE_UP;
-                break;
-            default: return super.dispatchKeyEvent(event);
+        boolean penPage = false;
+        if (code == KeyEvent.KEYCODE_PAGE_UP || code == KeyEvent.KEYCODE_PAGE_DOWN) {
+            InputDevice device = event.getDevice();
+            int sources = device == null ? 0 : device.getSources();
+            String name = device == null ? "" : device.getName();
+            boolean alphabetic = device != null && device.getKeyboardType() == InputDevice.KEYBOARD_TYPE_ALPHABETIC;
+            boolean recentContact = penDevice >= 0 && penDevice == event.getDeviceId() &&
+                event.getEventTime() >= penTime && event.getEventTime() - penTime < 1500;
+            penPage = StylusKeyPolicy.pageKeyFromPen(event.getSource(), sources, alphabetic, name,
+                Build.MANUFACTURER, recentContact);
         }
-        if (heldKeys.add(key) && event.getRepeatCount() == 0)
-            shortcut(primary ? "primary" : "secondary", event.getEventTime());
+        String action = StylusKeyPolicy.shortcut(code, penPage);
+        if (action == null) return super.dispatchKeyEvent(event);
+        if (heldKeys.add(key) && event.getRepeatCount() == 0) shortcut(action, event.getEventTime());
         return true;
     }
 
