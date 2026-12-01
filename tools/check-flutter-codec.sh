@@ -12,7 +12,13 @@ case "$1" in
         "$aapt" dump badging "$apk" > "$out/android-package.txt"
         pkg=$(sed -n "s/^package: name='\([^']*\)'.*/\1/p" "$out/android-package.txt")
         activity=$(sed -n "s/^launchable-activity: name='\([^']*\)'.*/\1/p" "$out/android-package.txt")
+        adb shell run-as "$pkg" rm -f files/codec-smoke.txt files/texture-preview-ready files/texture-preview.png
         adb shell am start -W -n "$pkg/$activity"
+        texture_ready() { adb shell run-as "$pkg" test -f files/texture-preview-ready; }
+        capture_texture() {
+            adb exec-out screencap -p > "$out/texture-preview.png"
+            adb shell -T "run-as '$pkg' sh -c 'cat >files/texture-preview.tmp && mv files/texture-preview.tmp files/texture-preview.png'" < "$out/texture-preview.png"
+        }
         read_report() { adb exec-out run-as "$pkg" cat files/codec-smoke.txt 2>/dev/null; }
         read_scene() { adb exec-out run-as "$pkg" cat files/brush-scene.argb; }
         diagnostics() { adb logcat -d -s AndroidRuntime:E flutter:I MediaCodec:E > "$out/runtime.log"; }
@@ -25,15 +31,28 @@ case "$1" in
         xcrun simctl boot "$device"
         xcrun simctl bootstatus "$device" -b
         xcrun simctl install "$device" "$app"
-        xcrun simctl launch "$device" "$pkg"
         sandbox=$(xcrun simctl get_app_container "$device" "$pkg" data)
+        support="$sandbox/Library/Application Support"
+        rm -f "$support/codec-smoke.txt" "$support/texture-preview-ready" "$support/texture-preview.png"
+        xcrun simctl launch "$device" "$pkg"
+        texture_ready() { test -f "$support/texture-preview-ready"; }
+        capture_texture() {
+            xcrun simctl io "$device" screenshot "$out/texture-preview.png"
+            cp "$out/texture-preview.png" "$support/texture-preview.tmp"
+            mv "$support/texture-preview.tmp" "$support/texture-preview.png"
+        }
         read_report() { cat "$sandbox/Library/Application Support/codec-smoke.txt" 2>/dev/null; }
         read_scene() { cat "$sandbox/Library/Application Support/brush-scene.argb"; }
         diagnostics() { xcrun simctl spawn "$device" log show --last 3m --predicate 'process == "Runner"' > "$out/runtime.log"; }
         ;;
     *) exit 2 ;;
 esac
+captured=
 for ((i=0; i<90; i++)); do
+    if [[ -z "$captured" ]] && texture_ready; then
+        capture_texture
+        captured=yes
+    fi
     read_report > "$out/report.txt" || true
     if grep -q '^passed ' "$out/report.txt"; then
         read_scene > "$out/brush-scene.argb"

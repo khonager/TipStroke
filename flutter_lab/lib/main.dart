@@ -1755,7 +1755,7 @@ class _PaperState extends State<_Paper> with SingleTickerProviderStateMixin {
   void requestMedia() {
     final doc = widget.doc, edit = doc.videoEdit;
     final dims = (doc.width, doc.height);
-    final useTexture = widget.clipPlayback.appliesTo(doc);
+    final useTexture = widget.clipPlayback.active != null;
     if (useTexture) {
       if (!hadTexture) {
         mediaRevision++;
@@ -2523,11 +2523,8 @@ class _PaperState extends State<_Paper> with SingleTickerProviderStateMixin {
       }
       final texture = widget.clipPlayback.active;
       final doc = widget.doc;
-      final sampling = texture == null
-          ? null
-          : doc.videoEdit?.samples(doc.videoPositionUs);
-      final sample = sampling?.length == 1 ? sampling!.single : null;
-      final nativeVideo = texture != null && sample != null;
+      final texturePose = widget.clipPlayback.activePose;
+      final nativeVideo = texture != null && texturePose != null;
       return Listener(
         key: const ValueKey('drawing-surface'),
         behavior: HitTestBehavior.opaque,
@@ -2553,10 +2550,7 @@ class _PaperState extends State<_Paper> with SingleTickerProviderStateMixin {
                   angle: rotation,
                   child: ColoredBox(
                     color: Color(doc.effectiveBackground),
-                    child: ClipTexture(
-                      player: texture,
-                      pose: sample.clip.poseAt(sample.localUs),
-                    ),
+                    child: ClipTexture(player: texture, pose: texturePose),
                   ),
                 ),
               ),

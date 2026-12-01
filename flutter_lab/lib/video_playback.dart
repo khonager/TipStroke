@@ -10,17 +10,14 @@ import 'video_renderer.dart';
 /// remains available for transitions, editing, export, and unsupported media.
 class ClipPlayback extends ChangeNotifier {
   VideoPlayerController? _player;
-  String? _source;
+  ({String path, String clip})? _source;
+  ClipPose _pose = const ClipPose();
   int _requestedUs = 0;
   bool _ready = false, _seeking = false, _disposed = false;
   final _clock = Stopwatch()..start();
   int _lastSyncMs = 0;
   VideoPlayerController? get active => _ready ? _player : null;
-  bool appliesTo(Sketch doc) =>
-      _source != null &&
-      active != null &&
-      doc.videoEdit != null &&
-      doc.videoEdit!.samples(doc.videoPositionUs).length == 1;
+  ClipPose? get activePose => _ready ? _pose : null;
 
   void sync(Sketch doc, {required bool playing}) {
     final edit = doc.videoEdit, project = doc.videoDirectory;
@@ -52,7 +49,8 @@ class ClipPlayback extends ChangeNotifier {
     final file =
         doc.pendingVideoSources[asset.fileName] ??
         File('${project.path}/media/${asset.fileName}');
-    final source = '${file.path}\n${clip.id}';
+    _pose = clip.poseAt(sample.localUs);
+    final source = (path: file.path, clip: clip.id);
     if (_source != source) {
       _replace(source);
       final player = VideoPlayerController.file(
@@ -119,7 +117,7 @@ class ClipPlayback extends ChangeNotifier {
     if (!_disposed) notifyListeners();
   }
 
-  void _replace(String? source) {
+  void _replace(({String path, String clip})? source) {
     if (_source == source) return;
     _source = source;
     final previous = _player;
