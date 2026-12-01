@@ -15,6 +15,8 @@ You can try several positions when moving a selection. Lift and drag again to ke
 3. In the lab choose Tilt shader. Hold pressure steady, shade upright, lower the pen toward the glass, then rotate the barrel's leaning direction. Watch the reported angle and mark width. On Android the regular editor's Pencil has a shading transition around 45 degrees. More canvas actions → Diagnostics displays its raw tilt in radians.
 4. Increase canvas size in the lab's **Canvas and layers** menu. Try more visible layers with marks on each one, a wide brush, repeated undo/redo, and a close/reopen. A large empty canvas uses very little tile memory. A large covered canvas, compositing multiple painted layers, and undoing a broad edit exercise different limits.
 
+On iPad, choose a shortcut for **Double Tap** or **Squeeze** in **Settings → Apple Pencil**. While a drawing is open, the shared editor can switch to the eraser or the previous tool, open Colors, show the current tip adjustments, or open Drawing tools. Double tap requires a compatible Pencil. Squeeze requires Apple Pencil Pro and iPadOS 17.5 or later. Choosing Off leaves the editor alone, and iPadOS handles Run Shortcut.
+
 ## What moves with the drawing
 
 The shared gallery and editor own brush sampling, sparse raster compositing, layers, selection, color, animation, replay and artwork export on both phones and tablets. Pressure, tilt and orientation come from OS pointer events. Native plugins provide file pickers, video frame decoding and H.264 encoding.

@@ -23,6 +23,7 @@ import 'shape_hold.dart';
 import 'brush_library_panel.dart';
 import 'brush_shelf.dart';
 import 'gesture_options.dart';
+import 'stylus_input.dart';
 import 'gesture_panel.dart';
 import 'brush_catalog.dart';
 import 'brush_preferences.dart';
@@ -81,6 +82,16 @@ enum _DrawingAction {
   final IconData icon;
 }
 
+typedef _ToolChoice = ({
+  DrawingTool tool,
+  InkNib nib,
+  PixelTip? pixel,
+  bool pixelEraser,
+  LibraryBrush? brush,
+  LibraryBrush? eraser,
+  _DrawingAction? action,
+});
+
 const _labels = ['Pencil', 'Pen', 'Eraser', 'Smudge', 'Select'];
 const _icons = [
   Icons.edit_outlined,
@@ -120,8 +131,117 @@ class _DrawingPageState extends State<DrawingPage> {
   final tiltDegrees = ValueNotifier<int?>(null);
   final pixelShortcut = ValueNotifier(false);
 
+  late final stylusHost = StylusHost(_hostShortcut);
+  DrawingTool lastDrawingTip = DrawingTool.pen;
+  _ToolChoice? previousTool;
+  _ToolChoice get _toolChoice => (
+    tool: doc.tool,
+    nib: doc.nib,
+    pixel: doc.pixelTip,
+    pixelEraser: doc.usePixelEraser,
+    brush: doc.libraryBrush,
+    eraser: doc.eraserBrush,
+    action: drawingAction,
+  );
+  void _changeTool(VoidCallback change) {
+    final before = _toolChoice;
+    setState(change);
+    if (_toolChoice != before) previousTool = before;
+  }
+
+  void _usePreviousTool() {
+    final previous = previousTool;
+    if (previous == null) return;
+    surface.currentState?.placeMove();
+    surface.currentState?.abort();
+    _changeTool(() {
+      doc.tool = previous.tool;
+      doc.nib = previous.nib;
+      doc.pixelTip = previous.pixel;
+      doc.usePixelEraser = previous.pixelEraser;
+      doc.libraryBrush = previous.brush;
+      doc.eraserBrush = previous.eraser;
+      drawingAction = previous.action;
+      if (doc.tool == DrawingTool.pen || doc.tool == DrawingTool.pencil)
+        lastDrawingTip = doc.tool;
+      doc.size = doc.preferredSize;
+      brushPrefs?.penNib = doc.nib.name;
+      brushPrefs?.penId = doc.libraryBrush?.id;
+      brushPrefs?.eraserId = doc.eraserBrush?.id;
+    });
+    _saveBrushPreferences();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    stylusHost.setActive(ModalRoute.isCurrentOf(context) == true);
+  }
+
+  void _hostShortcut(String shortcut, int? timeMs) {
+    if (!mounted ||
+        !ready ||
+        exiting ||
+        filling ||
+        committingPhoto ||
+        ModalRoute.isCurrentOf(context) != true)
+      return;
+    final paper = surface.currentState;
+    if (paper == null) return;
+    switch (shortcut) {
+      case 'primary':
+      case 'secondary':
+        paper.performButton(
+          primary: shortcut == 'primary',
+          via: StylusDelivery.androidKey,
+          timeMs: timeMs ?? 0,
+        );
+      case 'motionPrimary':
+      case 'motionSecondary':
+        paper.performButton(
+          primary: shortcut == 'motionPrimary',
+          via: StylusDelivery.androidButton,
+          timeMs: timeMs ?? 0,
+        );
+      case 'toggleEraser':
+        paper.finishPenContact();
+        _shortcut(PenShortcut.eraser, Offset.zero);
+      case 'previousTool':
+        paper.finishPenContact();
+        _usePreviousTool();
+      case 'colors':
+        paper.finishPenContact();
+        _openColors();
+      case 'tools':
+        paper.finishPenContact();
+        _openDrawingTools();
+      case 'adjustTip':
+        paper.finishPenContact();
+        if (doc.activeBrush != null) {
+          _tuneBrush();
+        } else if (doc.tool != DrawingTool.select) {
+          showModalBottomSheet<void>(
+            context: context,
+            showDragHandle: true,
+            useSafeArea: true,
+            builder: (_) => Padding(
+              padding: const EdgeInsets.all(16),
+              child: TipControls(
+                doc: doc,
+                vertical: false,
+                colorPush: drawingAction == _DrawingAction.colorPush,
+                onChanged: () => setState(() {}),
+                onFinished: _saveBrushPreferences,
+              ),
+            ),
+          );
+        }
+    }
+  }
+
   @override
   void dispose() {
+    stylusHost.setActive(false);
     _paletteTimer?.cancel();
     _clearFillHover();
     _pendingFill?.cancel();
@@ -146,7 +266,7 @@ class _DrawingPageState extends State<DrawingPage> {
         return;
       case PenShortcut.eraser:
         _select(
-          doc.tool == DrawingTool.eraser ? DrawingTool.pen : DrawingTool.eraser,
+          doc.tool == DrawingTool.eraser ? lastDrawingTip : DrawingTool.eraser,
         );
       case PenShortcut.undo:
         if (surface.currentState?.cancelMove() == true) return;
@@ -223,7 +343,7 @@ class _DrawingPageState extends State<DrawingPage> {
           BrushShelf(library: prefs, active: doc.activeBrush, erasing: erasing),
     );
     if (!mounted || chosen == null) return;
-    setState(() {
+    _changeTool(() {
       if (erasing) {
         doc.usePixelEraser = false;
         prefs.eraserId = chosen.id;
@@ -579,8 +699,9 @@ class _DrawingPageState extends State<DrawingPage> {
 
   void _selectPixelTip(PixelTip tip) {
     surface.currentState?.abort();
-    setState(() {
+    _changeTool(() {
       drawingAction = null;
+      lastDrawingTip = DrawingTool.pen;
       doc.choosePixelTip(tip);
     });
   }
@@ -653,12 +774,8 @@ class _DrawingPageState extends State<DrawingPage> {
           : (doc.tool == DrawingTool.pencil
                 ? DrawingTool.pencil
                 : DrawingTool.pen),
+      action: action,
     );
-    setState(() {
-      doc.pixelTip = null;
-      doc.size = doc.preferredSize;
-      drawingAction = action;
-    });
   }
 
   Future<void> _openBrushAids() async {
@@ -680,16 +797,19 @@ class _DrawingPageState extends State<DrawingPage> {
     }
   }
 
-  void _select(DrawingTool value) {
+  void _select(DrawingTool value, {_DrawingAction? action}) {
     surface.currentState?.placeMove();
     if (doc.tool == DrawingTool.pen || doc.tool == DrawingTool.pencil)
       _lastBrushOpacity = doc.tipOpacity;
     surface.currentState?.abort();
-    setState(() {
-      drawingAction = null;
-      if (value != DrawingTool.pen && value != DrawingTool.eraser)
+    _changeTool(() {
+      drawingAction = action;
+      if (action != null ||
+          (value != DrawingTool.pen && value != DrawingTool.eraser))
         doc.pixelTip = null;
       doc.tool = value;
+      if (value == DrawingTool.pen || value == DrawingTool.pencil)
+        lastDrawingTip = value;
       doc.size = doc.preferredSize;
     });
   }
@@ -844,7 +964,7 @@ class _DrawingPageState extends State<DrawingPage> {
         }
         final nib = value as InkNib;
         surface.currentState?.abort();
-        setState(() {
+        _changeTool(() {
           doc.pixelTip = null;
           doc.libraryBrush = null;
           brushPrefs?.penId = null;
@@ -1494,28 +1614,73 @@ class _PaperState extends State<_Paper> with SingleTickerProviderStateMixin {
   int barrel = 0;
   Offset? hoverPoint;
   DrawingTool? temporaryOriginal;
+  double? temporarySize;
+  void useTemporaryTool(DrawingTool tool) {
+    temporaryOriginal = widget.doc.tool;
+    temporarySize = widget.doc.size;
+    widget.doc.tool = tool;
+    widget.doc.size = widget.doc.preferredSize;
+  }
+
   void restoreTool() {
     if (temporaryOriginal case final tool?) {
       widget.doc.tool = tool;
-      widget.doc.size = widget.doc.preferredSize;
+      widget.doc.size = temporarySize!;
       temporaryOriginal = null;
+      temporarySize = null;
     }
+  }
+
+  final presses = StylusPresses();
+  Offset? lastPenPoint;
+  PointerEvent? lastPenEvent;
+
+  void finishPenContact() {
+    final e = lastPenEvent;
+    if (e != null && stylus && e.pointer == active) end(e);
+  }
+
+  bool performButton({
+    required bool primary,
+    required StylusDelivery via,
+    required int timeMs,
+  }) {
+    final action = primary
+        ? widget.gestures.primary
+        : widget.gestures.secondary;
+    if (action == PenShortcut.none) return false;
+    if (presses.accept(primary: primary, via: via, timeMs: timeMs)) {
+      if (action == PenShortcut.eraser) finishPenContact();
+      abort();
+      final point = lastPenPoint ?? const Offset(-1, -1);
+      widget.onShortcut(action, point);
+    }
+    return action != PenShortcut.eraser;
   }
 
   bool barrelAction(PointerEvent e) {
     if (!pen(e)) return false;
+    lastPenEvent = e;
+    lastPenPoint = logical(e.localPosition);
     final pressed = e.buttons & (kPrimaryStylusButton | kSecondaryStylusButton);
     final fresh = pressed & ~barrel;
     barrel = pressed;
-    final action = (fresh & kPrimaryStylusButton) != 0
-        ? widget.gestures.primary
-        : (fresh & kSecondaryStylusButton) != 0
-        ? widget.gestures.secondary
-        : PenShortcut.none;
-    if (action == PenShortcut.none) return false;
-    abort();
-    widget.onShortcut(action, logical(e.localPosition));
-    return action != PenShortcut.eraser;
+    var consumed = false;
+    if ((fresh & kPrimaryStylusButton) != 0)
+      consumed = performButton(
+        primary: true,
+        via: StylusDelivery.pointer,
+        timeMs: e.timeStamp.inMilliseconds,
+      );
+    if ((fresh & kSecondaryStylusButton) != 0)
+      consumed =
+          performButton(
+            primary: false,
+            via: StylusDelivery.pointer,
+            timeMs: e.timeStamp.inMilliseconds,
+          ) ||
+          consumed;
+    return consumed;
   }
 
   late int generation;
@@ -2094,9 +2259,7 @@ class _PaperState extends State<_Paper> with SingleTickerProviderStateMixin {
           widget.gestures.drag == FingerDrag.disabled)
         return;
       if (widget.gestures.drag == FingerDrag.smudge) {
-        temporaryOriginal = widget.doc.tool;
-        widget.doc.tool = DrawingTool.smudge;
-        widget.doc.size = widget.doc.preferredSize;
+        useTemporaryTool(DrawingTool.smudge);
       }
     }
     final p = logical(e.localPosition);
@@ -2114,11 +2277,10 @@ class _PaperState extends State<_Paper> with SingleTickerProviderStateMixin {
       return;
     }
     if (e.kind == PointerDeviceKind.invertedStylus &&
-        widget.doc.activePixelTip != null &&
-        widget.doc.tool != DrawingTool.eraser) {
-      temporaryOriginal = widget.doc.tool;
-      widget.doc.tool = DrawingTool.eraser;
-      widget.doc.size = widget.doc.preferredSize;
+        widget.drawingAction == null &&
+        (widget.doc.tool == DrawingTool.pen ||
+            widget.doc.tool == DrawingTool.pencil)) {
+      useTemporaryTool(DrawingTool.eraser);
     }
     active = e.pointer;
     stylus = pen(e);
@@ -2323,7 +2485,10 @@ class _PaperState extends State<_Paper> with SingleTickerProviderStateMixin {
         ? chord.up(e.pointer, e.timeStamp, cancelled: cancel)
         : 0;
     pointers.remove(e.pointer);
-    if (pen(e)) barrel = 0;
+    if (pen(e)) {
+      barrel = e.buttons & (kPrimaryStylusButton | kSecondaryStylusButton);
+      if (e.pointer == lastPenEvent?.pointer) lastPenEvent = null;
+    }
     if (placingPointer == e.pointer) {
       placingPointer = null;
       if (cancel) {
@@ -2445,6 +2610,7 @@ class _PaperState extends State<_Paper> with SingleTickerProviderStateMixin {
         key: const ValueKey('drawing-surface'),
         behavior: HitTestBehavior.opaque,
         onPointerHover: (e) {
+          barrelAction(e);
           if (pen(e) && widget.gestures.hover)
             setState(() => hoverPoint = logical(e.localPosition));
         },
