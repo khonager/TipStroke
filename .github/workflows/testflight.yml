@@ -20,6 +20,10 @@ on:
         description: Build the migration editor with its native gallery fallback
         type: boolean
         default: false
+      inherit_internal_groups_from:
+        description: If no groups are assigned, reuse internal groups from this prior build number
+        type: string
+        required: false
 
 permissions:
   contents: read
@@ -151,6 +155,7 @@ jobs:
       - name: Check processing and tester availability in App Store Connect
         if: inputs.embedded_flutter
         env:
+          INHERIT_INTERNAL_GROUPS_FROM: ${{ inputs.inherit_internal_groups_from }}
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
           ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
