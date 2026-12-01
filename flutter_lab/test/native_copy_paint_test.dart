@@ -204,93 +204,104 @@ void main() {
     },
   );
 
-  test('hidden, locked, clipped and dormant photo layers stay intact on the selected frame', () async {
-    final root = await Directory.systemTemp.createTemp('dormant-photo-copy');
-    addTearDown(() => root.delete(recursive: true));
-    final dir = await nativeProject(
-      root,
-      [
-        imageLayer,
-        {...paint('hidden'), 'visible': false},
-        {...paint('locked'), 'iosLocked': true},
-        {...paint('clipped'), 'clipSourceId': 'photo'},
-        {...paint('transparent'), 'iosAlphaLocked': true},
-      ],
-      'photo',
-      animation: {
-        'frames': [
-          {'id': 'one', 'exposure': 1},
-          {'id': 'two', 'exposure': 2},
+  test(
+    'hidden, locked, clipped and dormant photo layers stay intact on the selected frame',
+    () async {
+      final root = await Directory.systemTemp.createTemp('dormant-photo-copy');
+      addTearDown(() => root.delete(recursive: true));
+      final dir = await nativeProject(
+        root,
+        [
+          imageLayer,
+          {...paint('hidden'), 'visible': false},
+          {...paint('locked'), 'iosLocked': true},
+          {...paint('clipped'), 'clipSourceId': 'photo'},
+          {...paint('transparent'), 'iosAlphaLocked': true},
         ],
-        'selectedIndex': 1,
-        'fps': 12,
-        'imageCels': [
-          {
-            'layerId': 'photo',
-            'frames': [
-              {'frameId': 'one', 'centerX': 12, 'centerY': 12, 'scale': 1},
-            ],
-          },
-        ],
-      },
-    );
-    final doc = (await importNativeDrawing(dir)).sketch;
-    expect(doc.photoAtFrame(0, 1), isNull);
-    expect(prepareImageCopyForPainting(doc, newCopy: true).available, true);
-    expect(doc.activeLayer, 5);
-    expect(doc.selectedFrame, 1);
-    expect(doc.photoAtFrame(0, 1), isNull);
-    expect(doc.photoAtFrame(0, 0), isNotNull);
-    expect(doc.isLayerLocked(2), true);
-    expect(doc.isLayerVisible(1), false);
-    expect(doc.isAlphaLocked(4), true);
-    expect(doc.layerClip(3), 0);
-    doc
-      ..tool = DrawingTool.pen
-      ..size = 6;
-    doc.start(const Offset(60, 40), 1, 0, 0);
-    expect(doc.finish(), true);
-    doc.selectFrame(0);
-    expect(doc.read(60, 40), 0);
-  });
+        'photo',
+        animation: {
+          'frames': [
+            {'id': 'one', 'exposure': 1},
+            {'id': 'two', 'exposure': 2},
+          ],
+          'selectedIndex': 1,
+          'fps': 12,
+          'imageCels': [
+            {
+              'layerId': 'photo',
+              'frames': [
+                {'frameId': 'one', 'centerX': 12, 'centerY': 12, 'scale': 1},
+              ],
+            },
+          ],
+        },
+      );
+      final doc = (await importNativeDrawing(dir)).sketch;
+      expect(doc.photoAtFrame(0, 1), isNull);
+      expect(prepareImageCopyForPainting(doc, newCopy: true).available, true);
+      expect(doc.activeLayer, 5);
+      expect(doc.selectedFrame, 1);
+      expect(doc.photoAtFrame(0, 1), isNull);
+      expect(doc.photoAtFrame(0, 0), isNotNull);
+      expect(doc.isLayerLocked(2), true);
+      expect(doc.isLayerVisible(1), false);
+      expect(doc.isAlphaLocked(4), true);
+      expect(doc.layerClip(3), 0);
+      doc
+        ..tool = DrawingTool.pen
+        ..size = 6;
+      doc.start(const Offset(60, 40), 1, 0, 0);
+      expect(doc.finish(), true);
+      doc.selectFrame(0);
+      expect(doc.read(60, 40), 0);
+    },
+  );
 
-  test('an imported reference restriction can be released without changing the source project', () async {
-    final root = await Directory.systemTemp.createTemp('reference-photo-copy');
-    addTearDown(() => root.delete(recursive: true));
-    final dir = await nativeProject(root, [
-      {...imageLayer, 'iosReference': true},
-      paint('active'),
-    ], 'active');
-    final doc = (await importNativeDrawing(dir)).sketch;
-    expect(doc.isReferenceLayer(0), true);
-    final target = prepareImageCopyForPainting(doc, newCopy: true);
-    expect(target.available, true);
-    expect(target.notice, contains('Reference strokes'));
-    expect(doc.activeLayer, 1);
-    expect(doc.isReferenceLayer(0), false);
-    doc.start(const Offset(70, 50), 1, 0, 0);
-    expect(doc.finish(), true);
-    expect((await importNativeDrawing(dir)).sketch.isReferenceLayer(0), true);
-  });
-  test('ordinary Flutter projects keep their selected paint layer and its drawing constraints on first contact', () async {
-    final root = await Directory.systemTemp.createTemp(
-      'intentional-paint-constraints',
-    );
-    addTearDown(() => root.delete(recursive: true));
-    final dir = await nativeProject(root, [
-      imageLayer,
-      paint('active'),
-    ], 'active');
-    final doc = (await importNativeDrawing(dir)).sketch;
-    doc.setAlphaLocked(1, true);
-    doc.setLayerClip(1, 0);
-    expect(prepareImageCopyForPainting(doc), (available: true, notice: null));
-    expect(doc.activeLayer, 1);
-    expect(doc.layerCount, 2);
-    expect(doc.isAlphaLocked(1), true);
-    expect(doc.layerClip(1), 0);
-    doc.start(const Offset(128, 80), 1, 0, 0);
-    expect(doc.finish(), false);
-    expect(doc.read(128, 80), 0);
-  });
+  test(
+    'an imported reference restriction can be released without changing the source project',
+    () async {
+      final root = await Directory.systemTemp.createTemp(
+        'reference-photo-copy',
+      );
+      addTearDown(() => root.delete(recursive: true));
+      final dir = await nativeProject(root, [
+        {...imageLayer, 'iosReference': true},
+        paint('active'),
+      ], 'active');
+      final doc = (await importNativeDrawing(dir)).sketch;
+      expect(doc.isReferenceLayer(0), true);
+      final target = prepareImageCopyForPainting(doc, newCopy: true);
+      expect(target.available, true);
+      expect(target.notice, contains('Reference strokes'));
+      expect(doc.activeLayer, 1);
+      expect(doc.isReferenceLayer(0), false);
+      doc.start(const Offset(70, 50), 1, 0, 0);
+      expect(doc.finish(), true);
+      expect((await importNativeDrawing(dir)).sketch.isReferenceLayer(0), true);
+    },
+  );
+  test(
+    'ordinary Flutter projects keep their selected paint layer and its drawing constraints on first contact',
+    () async {
+      final root = await Directory.systemTemp.createTemp(
+        'intentional-paint-constraints',
+      );
+      addTearDown(() => root.delete(recursive: true));
+      final dir = await nativeProject(root, [
+        imageLayer,
+        paint('active'),
+      ], 'active');
+      final doc = (await importNativeDrawing(dir)).sketch;
+      doc.setAlphaLocked(1, true);
+      doc.setLayerClip(1, 0);
+      expect(prepareImageCopyForPainting(doc), (available: true, notice: null));
+      expect(doc.activeLayer, 1);
+      expect(doc.layerCount, 2);
+      expect(doc.isAlphaLocked(1), true);
+      expect(doc.layerClip(1), 0);
+      doc.start(const Offset(128, 80), 1, 0, 0);
+      expect(doc.finish(), false);
+      expect(doc.read(128, 80), 0);
+    },
+  );
 }
