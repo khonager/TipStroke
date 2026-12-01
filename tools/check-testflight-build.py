@@ -59,11 +59,12 @@ def check(ipa):
                     path = "builds/" + build["id"]
                     groups = groups_for(build["id"])
                     if wanted_groups is None:
-                        wanted_groups = set()
                         if previous_number and not groups:
                             previous, = request("builds", {"filter[app]": app["id"],
                                 "filter[version]": previous_number, "filter[preReleaseVersion.version]": version})
                             wanted_groups = {key for key, internal in groups_for(previous["id"]).items() if internal}
+                        else:
+                            wanted_groups = set()
                     missing = wanted_groups - groups.keys()
                     if missing:
                         for group_id in missing:
