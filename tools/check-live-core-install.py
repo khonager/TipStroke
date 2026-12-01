@@ -94,8 +94,6 @@ def install():
     assert package_version(TIPSTROKE) == PREVIOUS
     adb("install", "-g", "core/app-x86_64-release.apk")
     assert package_version(CORE), "Core package was not installed"
-    # This represents the user's one-time Android "allow from this source" grant.
-    adb("shell", "appops", "set", CORE, "REQUEST_INSTALL_PACKAGES", "allow")
     adb("shell", "wm", "density", "420")
     adb("shell", "wm", "size", "1080x2100")
     adb("shell", "wm", "dismiss-keyguard")
@@ -126,6 +124,19 @@ def install():
     confirmed = False
     while time.monotonic() < end:
         nodes = tree()
+        settings_labels = set().union(*(labels(n) for n in nodes
+                                        if n.get("package") == "com.android.settings"))
+        if {"core dev", "allow from this source"} <= settings_labels:
+            # Grant this specific released Core app the one-time Android
+            # permission through the same screen a first-time user sees.
+            source_toggle = next(n for n in nodes if n.get("checkable") == "true")
+            if source_toggle.get("checked") == "false":
+                snapshot("2a-allow-core-as-installer")
+                tap(source_toggle)
+            else:
+                adb("shell", "input", "keyevent", "BACK")
+            time.sleep(1)
+            continue
         for node in nodes:
             text = labels(node)
             package = node.get("package", "")
