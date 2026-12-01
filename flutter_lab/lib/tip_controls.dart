@@ -7,15 +7,21 @@ class TipControls extends StatelessWidget {
     super.key,
     required this.doc,
     required this.vertical,
+    this.colorPush = false,
     required this.onChanged,
     required this.onFinished,
   });
   final Sketch doc;
-  final bool vertical;
+  final bool vertical, colorPush;
   final VoidCallback onChanged, onFinished;
 
   @override
   Widget build(BuildContext context) {
+    final pointUnit = Theme.of(context).platform == TargetPlatform.iOS
+        ? 'pt'
+        : 'dp';
+    String unit() =>
+        doc.supportsScreenSize && doc.tips.useScreenSize ? pointUnit : 'px';
     Widget tracks(double? height, VoidCallback update) {
       final smudge = doc.tool == DrawingTool.smudge;
       final minSize = smudge ? 2.0 : 1.0;
@@ -23,7 +29,9 @@ class TipControls extends StatelessWidget {
         doc.width.toDouble(),
         doc.height.toDouble(),
       ).distance;
-      final nativeLimit = smudge
+      final nativeLimit = doc.activePixelTip != null
+          ? 32.0
+          : smudge
           ? 192.0
           : (2 * diagonal).clamp(4096.0, 65536.0);
       final maxSize = math.max(doc.size, nativeLimit);
@@ -66,12 +74,37 @@ class TipControls extends StatelessWidget {
             onChangeEnd: (_) => onFinished(),
           ),
         );
+        final readout = name != 'Size' || !doc.supportsScreenSize
+            ? Text(value)
+            : PopupMenuButton<bool>(
+                tooltip: 'Size units',
+                initialValue: doc.tips.useScreenSize,
+                onSelected: (screen) {
+                  doc.tips.useScreenSize = screen;
+                  update();
+                  onFinished();
+                },
+                itemBuilder: (_) => [
+                  const PopupMenuItem(
+                    value: false,
+                    child: Text('Canvas pixels'),
+                  ),
+                  PopupMenuItem(
+                    value: true,
+                    child: Text('Screen size ($pointUnit)'),
+                  ),
+                ],
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 4),
+                  child: Text(value),
+                ),
+              );
         if (height == null) {
           return Column(
             children: [
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [Text(name), Text(value)],
+                children: [Text(name), readout],
               ),
               Row(
                 children: [
@@ -87,7 +120,7 @@ class TipControls extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             Text(name),
-            Text(value),
+            readout,
             stepButton(1),
             SizedBox(
               height: height,
@@ -109,16 +142,16 @@ class TipControls extends StatelessWidget {
         children: [
           control(
             'Size',
-            '${doc.size.round()} px',
+            '${doc.size.round()} ${unit()}',
             sizePosition,
             (v) => doc.changeTipSize(sizeAt(v)),
-            (t) => '${sizeAt(t).round()} pixels',
+            (t) => '${sizeAt(t).round()} ${unit()}',
             (delta) =>
                 doc.changeTipSize((doc.size + delta).clamp(minSize, maxSize)),
           ),
           if (height != null) const SizedBox(height: 8),
           control(
-            'Opacity',
+            colorPush ? 'Strength' : 'Opacity',
             '${(doc.tipOpacity * 100).round()}%',
             (doc.tipOpacity - .05) / .95,
             (v) => doc.tipOpacity = (5 + 95 * v).round() / 100,
@@ -180,7 +213,7 @@ class TipControls extends StatelessWidget {
       child: Semantics(
         label: 'Adjust size and opacity',
         child: Text(
-          '${doc.size.round()} px · ${(doc.tipOpacity * 100).round()}%',
+          '${doc.size.round()} ${unit()} · ${(doc.tipOpacity * 100).round()}%',
           textAlign: TextAlign.center,
         ),
       ),

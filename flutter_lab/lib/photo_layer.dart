@@ -2,6 +2,9 @@ import 'dart:convert';
 import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui';
+import 'photo_mask_coverage.dart';
+export 'photo_mask_coverage.dart';
+import 'warp_mesh.dart';
 
 /// Immutable original image followed by the source-coordinate PNG erasure masks.
 /// Byte ranges are stored in the editable layer metadata alongside the affine pose.
@@ -214,22 +217,14 @@ class PhotoLayer {
             Offset(input[i] * width, input[i + 1] * height),
         ];
         final uv = [
-          for (var y = 0; y <= 16; y++)
-            for (var x = 0; x <= 16; x++)
-              Offset(width * x / 16, height * y / 16),
+          for (final p in WarpMesh.identity().points)
+            Offset(p.dx * width, p.dy * height),
         ];
-        final indices = <int>[];
-        for (var y = 0; y < 16; y++) {
-          for (var x = 0; x < 16; x++) {
-            final i = y * 17 + x;
-            indices.addAll([i, i + 1, i + 17, i + 18, i + 17, i + 1]);
-          }
-        }
         mesh = Vertices(
           VertexMode.triangles,
           coords,
           textureCoordinates: uv,
-          indices: indices,
+          indices: WarpMesh.indices,
         );
         shader = ImageShader(
           masked ?? source,
@@ -409,7 +404,8 @@ class PhotoFrameSources {
 
 /// Positions are measured in original source pixels, independent of canvas transforms.
 class PhotoMaskStroke {
-  PhotoMaskStroke(this.points, this.diameter, this.restore);
+  PhotoMaskStroke(this.points, this.diameter, this.restore, {this.coverage});
+  final PhotoMaskCoverage? coverage;
   final List<Offset> points;
   final double diameter;
   final bool restore;
@@ -436,6 +432,16 @@ extension PhotoMaskEditing on PhotoLayer {
     for (final s in strokes) {
       if (s.diameter <= 0 || !s.diameter.isFinite)
         throw const FormatException('Invalid mask size.');
+      if (s.coverage case final mask?) {
+        for (final key in mask.keys) {
+          (affected[key] ??= []).add((
+            a: Offset.zero,
+            b: Offset.zero,
+            stroke: s,
+          ));
+        }
+        continue;
+      }
       for (var p = 0; p < s.points.length; p++) {
         final a = s.points[p == 0 ? 0 : p - 1], b = s.points[p];
         final bounds = Rect.fromPoints(a, b)
@@ -467,6 +473,17 @@ extension PhotoMaskEditing on PhotoLayer {
       final c = Canvas(r);
       if (image != null) c.drawImage(image, Offset.zero, Paint());
       for (final line in e.value) {
+        if (line.stroke.coverage case final mask?) {
+          mask.drawTile(
+            c,
+            e.key,
+            Paint()
+              ..blendMode = line.stroke.restore
+                  ? BlendMode.dstOut
+                  : BlendMode.srcOver,
+          );
+          continue;
+        }
         final ink = Paint()
           ..color = const Color(0xff000000)
           ..strokeWidth = line.stroke.diameter

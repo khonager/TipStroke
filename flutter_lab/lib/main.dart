@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart' show HapticFeedback;
 import 'package:flutter/material.dart';
 import 'package:path_provider/path_provider.dart';
 import 'sketch.dart';
@@ -12,10 +13,12 @@ import 'video_renderer.dart';
 import 'artwork_export.dart';
 import 'color_tools.dart';
 import 'drawing_palette.dart';
+import 'pixel_tip_preview.dart';
 import 'fill_feedback.dart';
 import 'sketch_store.dart';
 import 'timeline_panel.dart';
 import 'stroke_filter.dart';
+import 'shape_hold.dart';
 import 'brush_library_panel.dart';
 import 'brush_shelf.dart';
 import 'gesture_options.dart';
@@ -23,6 +26,7 @@ import 'gesture_panel.dart';
 import 'brush_catalog.dart';
 import 'brush_preferences.dart';
 import 'tip_controls.dart';
+import 'brush_aids_panel.dart';
 import 'document_settings.dart';
 import 'selection_geometry.dart';
 import 'selection_panel.dart';
@@ -67,6 +71,15 @@ class InkLab extends StatelessWidget {
   }
 }
 
+enum _DrawingAction {
+  lassoFill('Lasso fill', Icons.gesture),
+  colorPush('Color push', Icons.swipe);
+
+  const _DrawingAction(this.label, this.icon);
+  final String label;
+  final IconData icon;
+}
+
 const _labels = ['Pencil', 'Pen', 'Eraser', 'Smudge', 'Select'];
 const _icons = [
   Icons.edit_outlined,
@@ -104,12 +117,14 @@ class _DrawingPageState extends State<DrawingPage> {
     ..nib = InkNib.direct
     ..color = 0xff25232b;
   final tiltDegrees = ValueNotifier<int?>(null);
+  final pixelShortcut = ValueNotifier(false);
 
   @override
   void dispose() {
     _paletteTimer?.cancel();
     _clearFillHover();
     _pendingFill?.cancel();
+    pixelShortcut.dispose();
     tiltDegrees.dispose();
     super.dispose();
   }
@@ -120,7 +135,9 @@ class _DrawingPageState extends State<DrawingPage> {
   Future<void> preferenceWrite = Future.value();
   final surface = GlobalKey<_PaperState>();
   BrushPreferences? brushPrefs;
-  bool finger = true, freehand = false;
+  bool finger = true;
+  SelectionShape selectionShape = SelectionShape.rectangle;
+  SelectionOperation selectionOperation = SelectionOperation.replace;
   final initialGestures = GestureOptions();
   void _shortcut(PenShortcut action, Offset point) {
     switch (action) {
@@ -131,6 +148,7 @@ class _DrawingPageState extends State<DrawingPage> {
           doc.tool == DrawingTool.eraser ? DrawingTool.pen : DrawingTool.eraser,
         );
       case PenShortcut.undo:
+        if (surface.currentState?.cancelShadowPull() == true) return;
         if (doc.canUndo) {
           doc.undo();
           _changed();
@@ -168,6 +186,11 @@ class _DrawingPageState extends State<DrawingPage> {
         setState(() {
           brushPrefs = result;
           doc.tips = result.tips;
+          doc.eraserBrush = result.eraserTip;
+          doc.libraryBrush = result.penTip;
+          doc.nib =
+              InkNib.values.where((n) => n.name == result.penNib).firstOrNull ??
+              InkNib.direct;
           doc.size = doc.preferredSize;
           finger = result.finger;
           doc.smudgeStrength = result.gestures.smudge;
@@ -189,17 +212,27 @@ class _DrawingPageState extends State<DrawingPage> {
     final prefs = brushPrefs;
     if (prefs == null) return;
     surface.currentState?.abort();
+    final erasing = doc.tool == DrawingTool.eraser;
     final chosen = await showModalBottomSheet<LibraryBrush>(
       context: context,
       showDragHandle: true,
       isScrollControlled: true,
-      builder: (_) => BrushShelf(library: prefs, active: doc.libraryBrush),
+      builder: (_) =>
+          BrushShelf(library: prefs, active: doc.activeBrush, erasing: erasing),
     );
     if (!mounted || chosen == null) return;
     setState(() {
-      doc.libraryBrush = chosen;
-      doc.size = chosen.size;
+      doc.pixelTip = null;
+      if (erasing) {
+        prefs.eraserId = chosen.id;
+        doc.eraserBrush = prefs.eraserTip;
+      } else {
+        prefs.penId = chosen.id;
+        doc.libraryBrush = chosen;
+      }
+      doc.size = doc.preferredSize;
     });
+    await _saveBrushPreferences();
   }
 
   Future<void> _tuneBrush() async {
@@ -249,6 +282,8 @@ class _DrawingPageState extends State<DrawingPage> {
       doc.videoDirectory = file.parent;
       final opened = SketchStore(file);
       await opened.open(doc);
+      if (doc.width <= 128 && doc.height <= 128)
+        doc.choosePixelTip(PixelTip.pencil);
       store = opened;
       final preference = File('${file.path}.timeline-visible');
       try {
@@ -521,9 +556,120 @@ class _DrawingPageState extends State<DrawingPage> {
     _save();
   }
 
-  void _select(DrawingTool value) {
+  double _lastBrushOpacity = 1;
+  _DrawingAction? drawingAction;
+
+  void _selectPixelTip(PixelTip tip) {
     surface.currentState?.abort();
     setState(() {
+      drawingAction = null;
+      doc.choosePixelTip(tip);
+    });
+  }
+
+  Future<void> _openDrawingTools() async {
+    surface.currentState?.abort();
+    final choice = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      useSafeArea: true,
+      builder: (context) => ListView(
+        shrinkWrap: true,
+        children: [
+          ListTile(
+            title: Text(
+              'Drawing tools',
+              style: Theme.of(context).textTheme.titleLarge,
+            ),
+          ),
+          for (final tool in [DrawingTool.eraser, DrawingTool.smudge])
+            ListTile(
+              leading: Icon(_icons[tool.index]),
+              title: Text(_labels[tool.index]),
+              onTap: () => Navigator.pop(context, tool.name),
+            ),
+          for (final action in _DrawingAction.values)
+            ListTile(
+              selected: action == drawingAction,
+              leading: Icon(action.icon),
+              title: Text(action.label),
+              onTap: () => Navigator.pop(context, action.name),
+            ),
+          ListTile(
+            leading: const Icon(Icons.architecture),
+            title: const Text('Brush aids'),
+            onTap: () => Navigator.pop(context, 'aids'),
+          ),
+          for (final tip in PixelTip.values)
+            ListTile(
+              leading: PixelTipPreview(tip),
+              title: Text(tip.label),
+              selected: tip == doc.activePixelTip,
+              onTap: () => Navigator.pop(context, tip.label),
+            ),
+        ],
+      ),
+    );
+    if (!mounted || choice == null) return;
+    final pixel = PixelTip.values
+        .where((tip) => tip.label == choice)
+        .firstOrNull;
+    if (pixel != null) {
+      _selectPixelTip(pixel);
+      return;
+    }
+    if (choice == 'aids') {
+      await _openBrushAids();
+      return;
+    }
+    final action = _DrawingAction.values
+        .where((v) => v.name == choice)
+        .firstOrNull;
+    if (action == null) {
+      _select(DrawingTool.values.byName(choice));
+      return;
+    }
+    _select(
+      action == _DrawingAction.colorPush
+          ? DrawingTool.smudge
+          : (doc.tool == DrawingTool.pencil
+                ? DrawingTool.pencil
+                : DrawingTool.pen),
+    );
+    setState(() {
+      doc.pixelTip = null;
+      doc.size = doc.preferredSize;
+      drawingAction = action;
+    });
+  }
+
+  Future<void> _openBrushAids() async {
+    surface.currentState?.abort();
+    doc.aids.placing = null;
+    await showBrushAids(context, doc.aids);
+    if (!mounted) return;
+    setState(() {});
+    if (doc.aids.placing case final target?) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            target == AidPoint.mirrorCenter
+                ? 'Tap to place the mirror center.'
+                : 'Tap to place the vanishing point. You can place it outside the canvas.',
+          ),
+        ),
+      );
+    }
+  }
+
+  void _select(DrawingTool value) {
+    if (doc.tool == DrawingTool.pen || doc.tool == DrawingTool.pencil)
+      _lastBrushOpacity = doc.tipOpacity;
+    surface.currentState?.abort();
+    setState(() {
+      drawingAction = null;
+      if (value != DrawingTool.pen && value != DrawingTool.eraser)
+        doc.pixelTip = null;
       doc.tool = value;
       doc.size = doc.preferredSize;
     });
@@ -586,6 +732,8 @@ class _DrawingPageState extends State<DrawingPage> {
     final screen = MediaQuery.sizeOf(context);
     final tablet = screen.shortestSide >= 600;
     final wide = tablet || screen.width > screen.height * 1.35;
+    bool selected(DrawingTool tool) =>
+        drawingAction == null ? doc.tool == tool : tool == DrawingTool.eraser;
     final tools = Wrap(
       alignment: WrapAlignment.center,
       spacing: 4,
@@ -593,15 +741,20 @@ class _DrawingPageState extends State<DrawingPage> {
       children: [
         for (final tool in DrawingTool.values)
           Semantics(
-            selected: doc.tool == tool,
+            selected: selected(tool),
             button: true,
             child: TextButton(
-              onPressed: () => _select(tool),
+              onPressed: tool == DrawingTool.eraser && drawingAction != null
+                  ? _openDrawingTools
+                  : () => _select(tool),
+              onLongPress: tool == DrawingTool.eraser
+                  ? _openDrawingTools
+                  : null,
               style: TextButton.styleFrom(
-                foregroundColor: doc.tool == tool
+                foregroundColor: selected(tool)
                     ? const Color(0xffd9f5e7)
                     : const Color(0xffc1c2c2),
-                backgroundColor: doc.tool == tool
+                backgroundColor: selected(tool)
                     ? const Color(0xff394a43)
                     : Colors.transparent,
                 padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
@@ -610,34 +763,98 @@ class _DrawingPageState extends State<DrawingPage> {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Icon(_icons[tool.index], size: 20),
+                  Icon(
+                    tool == DrawingTool.eraser
+                        ? drawingAction?.icon ?? _icons[tool.index]
+                        : _icons[tool.index],
+                    size: 20,
+                  ),
                   Text(
-                    _labels[tool.index],
+                    tool == DrawingTool.eraser
+                        ? drawingAction?.label ?? _labels[tool.index]
+                        : _labels[tool.index],
                     style: const TextStyle(fontSize: 11),
                   ),
                 ],
               ),
             ),
           ),
+        ValueListenableBuilder<bool>(
+          valueListenable: pixelShortcut,
+          builder: (_, visible, _) => visible
+              ? PopupMenuButton<PixelTip>(
+                  tooltip: 'Pixel tips',
+                  onSelected: _selectPixelTip,
+                  itemBuilder: (_) => [
+                    for (final tip in PixelTip.values)
+                      PopupMenuItem(
+                        value: tip,
+                        child: Row(
+                          children: [
+                            PixelTipPreview(tip),
+                            const SizedBox(width: 8),
+                            Text(tip.label),
+                          ],
+                        ),
+                      ),
+                  ],
+                  child: const Padding(
+                    padding: EdgeInsets.all(4),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.grid_on, size: 20),
+                        Text('Pixel tips', style: TextStyle(fontSize: 11)),
+                      ],
+                    ),
+                  ),
+                )
+              : const SizedBox.shrink(),
+        ),
       ],
     );
-    final nibPicker = PopupMenuButton<InkNib>(
+    final nibPicker = PopupMenuButton<Object>(
       tooltip: 'Pen brushes',
-      initialValue: doc.libraryBrush == null ? doc.nib : null,
-      onSelected: (nib) {
+      initialValue:
+          doc.activePixelTip ?? (doc.libraryBrush == null ? doc.nib : null),
+      onSelected: (value) {
+        if (value is PixelTip) {
+          _selectPixelTip(value);
+          return;
+        }
+        final nib = value as InkNib;
         surface.currentState?.abort();
         setState(() {
+          doc.pixelTip = null;
           doc.libraryBrush = null;
+          brushPrefs?.penId = null;
+          brushPrefs?.penNib = nib.name;
           doc.nib = nib;
           doc.size = doc.preferredSize;
         });
+        _saveBrushPreferences();
       },
       itemBuilder: (_) => [
         for (final entry in _nibs.entries)
           CheckedPopupMenuItem(
             value: entry.key,
-            checked: doc.libraryBrush == null && entry.key == doc.nib,
+            checked:
+                doc.activePixelTip == null &&
+                doc.libraryBrush == null &&
+                entry.key == doc.nib,
             child: Text(entry.value),
+          ),
+        for (final tip in PixelTip.values)
+          CheckedPopupMenuItem(
+            value: tip,
+            checked: doc.activePixelTip == tip,
+            child: Row(
+              children: [
+                PixelTipPreview(tip),
+                const SizedBox(width: 8),
+                Text(tip.label),
+              ],
+            ),
           ),
       ],
       child: Padding(
@@ -645,7 +862,13 @@ class _DrawingPageState extends State<DrawingPage> {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Flexible(child: Text(doc.activeBrush?.name ?? _nibs[doc.nib]!)),
+            Flexible(
+              child: Text(
+                doc.activePixelTip?.label ??
+                    doc.activeBrush?.name ??
+                    _nibs[doc.nib]!,
+              ),
+            ),
             const Icon(Icons.arrow_drop_down),
           ],
         ),
@@ -656,9 +879,30 @@ class _DrawingPageState extends State<DrawingPage> {
       crossAxisAlignment: WrapCrossAlignment.center,
       spacing: 10,
       children: [
-        nibPicker,
+        if (doc.tool == DrawingTool.eraser)
+          TextButton(
+            onPressed: brushPrefs == null ? null : _pickLibraryBrush,
+            child: Text(doc.eraserBrush?.name ?? 'Round eraser'),
+          )
+        else
+          nibPicker,
+        if (doc.tool == DrawingTool.eraser && doc.eraserBrush != null)
+          IconButton(
+            tooltip: 'Use round eraser',
+            icon: const Icon(Icons.restart_alt),
+            onPressed: () {
+              setState(() {
+                brushPrefs?.eraserId = null;
+                doc.eraserBrush = null;
+                doc.size = doc.preferredSize;
+              });
+              _saveBrushPreferences();
+            },
+          ),
         IconButton(
-          tooltip: 'Brush library',
+          tooltip: doc.tool == DrawingTool.eraser
+              ? 'Eraser tips'
+              : 'Brush library',
           icon: const Icon(Icons.brush_outlined),
           onPressed: brushPrefs == null ? null : _pickLibraryBrush,
         ),
@@ -669,7 +913,9 @@ class _DrawingPageState extends State<DrawingPage> {
             onPressed: _tuneBrush,
           ),
         if (doc.activeBrush?.pencil == true ||
-            (doc.libraryBrush == null && doc.nib == InkNib.tiltShading))
+            (doc.tool == DrawingTool.pen &&
+                doc.libraryBrush == null &&
+                doc.nib == InkNib.tiltShading))
           ValueListenableBuilder<int?>(
             valueListenable: tiltDegrees,
             builder: (_, angle, _) => Tooltip(
@@ -700,6 +946,7 @@ class _DrawingPageState extends State<DrawingPage> {
     final tipControls = TipControls(
       doc: doc,
       vertical: tablet,
+      colorPush: drawingAction == _DrawingAction.colorPush,
       onChanged: () => setState(() {}),
       onFinished: _saveBrushPreferences,
     );
@@ -711,50 +958,17 @@ class _DrawingPageState extends State<DrawingPage> {
           Flexible(child: tipControls),
       ],
     );
-    final selectionControls = Wrap(
-      alignment: WrapAlignment.center,
-      children: [
-        PopupMenuButton<bool>(
-          tooltip: 'Selection shape',
-          initialValue: freehand,
-          onSelected: (value) {
-            surface.currentState?.abort();
-            setState(() => freehand = value);
-          },
-          itemBuilder: (_) => [
-            for (final mode in [false, true])
-              CheckedPopupMenuItem(
-                value: mode,
-                checked: mode == freehand,
-                child: Text(mode ? 'Freehand' : 'Rectangle'),
-              ),
-          ],
-          child: Padding(
-            padding: const EdgeInsets.all(8),
-            child: Text(freehand ? 'Freehand ▾' : 'Rectangle ▾'),
-          ),
-        ),
-        IconButton(
-          tooltip: 'Transform selection',
-          onPressed: doc.canTransformSelection()
-              ? () async {
-                  if (await editSelectionTransform(context, doc, () {
-                        if (mounted) setState(() {});
-                      }) &&
-                      mounted)
-                    _changed();
-                }
-              : null,
-          icon: const Icon(Icons.transform),
-        ),
-        IconButton(
-          tooltip: 'Deselect',
-          onPressed: doc.region == null
-              ? null
-              : () => setState(() => doc.selection = null),
-          icon: const Icon(Icons.deselect),
-        ),
-      ],
+    final selectionControls = SelectionControls(
+      doc: doc,
+      selectionShape: selectionShape,
+      selectionOperation: selectionOperation,
+      closeDraft: () => surface.currentState?.abort(),
+      onShadow: () => surface.currentState?.armShadowPull(),
+      onMove: () => surface.currentState?.armSelectionMove(),
+      onShape: (value) => setState(() => selectionShape = value),
+      onOperation: (value) => setState(() => selectionOperation = value),
+      redraw: () => setState(() {}),
+      edited: _changed,
     );
     final panel = Material(
       color: const Color(0xff26292a),
@@ -765,7 +979,10 @@ class _DrawingPageState extends State<DrawingPage> {
                 child: Column(
                   children: [
                     tools,
-                    if (doc.tool == DrawingTool.pen) nibControls,
+                    if ((doc.tool == DrawingTool.pen ||
+                            doc.tool == DrawingTool.eraser) &&
+                        drawingAction == null)
+                      nibControls,
                     const Divider(),
                     inkControls,
                     paintSettings,
@@ -777,7 +994,10 @@ class _DrawingPageState extends State<DrawingPage> {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   tools,
-                  if (doc.tool == DrawingTool.pen) nibControls,
+                  if ((doc.tool == DrawingTool.pen ||
+                          doc.tool == DrawingTool.eraser) &&
+                      drawingAction == null)
+                    nibControls,
                   if (doc.tool != DrawingTool.select)
                     paintSettings
                   else
@@ -791,6 +1011,8 @@ class _DrawingPageState extends State<DrawingPage> {
             key: surface,
             doc: doc,
             onOrientationChanged: _save,
+            pixelShortcut: pixelShortcut,
+            shadowOpacity: _lastBrushOpacity,
             onChanged: () {
               if (doc.tool == DrawingTool.pen || doc.tool == DrawingTool.pencil)
                 colors.record(doc.color);
@@ -800,7 +1022,9 @@ class _DrawingPageState extends State<DrawingPage> {
             tiltDegrees: tiltDegrees,
             gestures: brushPrefs?.gestures ?? initialGestures,
             onShortcut: _shortcut,
-            freehand: freehand,
+            selectionShape: selectionShape,
+            selectionOperation: selectionOperation,
+            drawingAction: drawingAction,
             onSelection: () => setState(() {}),
           )
         : const Center(child: CircularProgressIndicator());
@@ -827,7 +1051,13 @@ class _DrawingPageState extends State<DrawingPage> {
     return PopScope<void>(
       canPop: false,
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop && Navigator.canPop(context)) _exitEditor();
+        if (didPop) return;
+        if (doc.region != null) {
+          surface.currentState?.abort();
+          setState(() => doc.region = null);
+          return;
+        }
+        if (Navigator.canPop(context)) _exitEditor();
       },
       child: _FillGuard(
         filling: filling,
@@ -847,10 +1077,18 @@ class _DrawingPageState extends State<DrawingPage> {
               style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600),
             ),
             actions: [
+              if (doc.region != null && doc.tool != DrawingTool.select)
+                IconButton(
+                  tooltip: 'Deselect',
+                  icon: const Icon(Icons.deselect),
+                  onPressed: () => setState(() => doc.region = null),
+                ),
               IconButton(
                 tooltip: 'Undo',
-                onPressed: doc.canUndo
+                onPressed: (doc.canUndo || surface.currentState?.shadow != null)
                     ? () {
+                        if (surface.currentState?.cancelShadowPull() == true)
+                          return;
                         doc.undo();
                         _changed();
                       }
@@ -871,7 +1109,9 @@ class _DrawingPageState extends State<DrawingPage> {
                 tooltip: 'Canvas actions',
                 onSelected: (v) async {
                   if (filling) return;
-                  if (v == 'video') {
+                  if (v == 'tools') {
+                    await _openDrawingTools();
+                  } else if (v == 'video') {
                     await _openVideoPanel();
                   } else if (v == 'timeline') {
                     await _toggleTimeline();
@@ -940,6 +1180,10 @@ class _DrawingPageState extends State<DrawingPage> {
                   const PopupMenuItem(
                     value: 'document',
                     child: Text('Canvas and layers'),
+                  ),
+                  const PopupMenuItem(
+                    value: 'tools',
+                    child: Text('Drawing tools'),
                   ),
                   const PopupMenuItem(value: 'colors', child: Text('Colors')),
                   const PopupMenuItem(
@@ -1097,16 +1341,24 @@ class _Paper extends StatefulWidget {
     required this.doc,
     required this.onChanged,
     required this.onOrientationChanged,
+    required this.pixelShortcut,
+    required this.shadowOpacity,
     required this.tiltDegrees,
     required this.gestures,
     required this.onShortcut,
-    required this.freehand,
+    required this.selectionShape,
+    required this.selectionOperation,
+    required this.drawingAction,
     required this.onSelection,
     this.onColorPoint,
   });
   final Sketch doc;
+  final ValueNotifier<bool> pixelShortcut;
   final ValueNotifier<int?> tiltDegrees;
-  final bool freehand;
+  final SelectionShape selectionShape;
+  final SelectionOperation selectionOperation;
+  final _DrawingAction? drawingAction;
+  final double shadowOpacity;
   final GestureOptions gestures;
   final void Function(PenShortcut, Offset) onShortcut;
   final VoidCallback onSelection;
@@ -1130,6 +1382,49 @@ class _PaperState extends State<_Paper> with SingleTickerProviderStateMixin {
   final filter = StrokeFilter();
   final chord = TouchChord();
   Timer? holdTimer;
+  late final shapeHold = ShapeHold((samples) {
+    if (!mounted || active == null || !widget.doc.wetStroke) return;
+    widget.doc.replaceProvisionalStroke(samples, canvasScale: base * zoom);
+    HapticFeedback.mediumImpact();
+    _schedule();
+  });
+  int? shapeFrame;
+  Offset? shapeTarget;
+  void renderShapeAt(Offset pointer) {
+    final preview = shapeHold.adjust(pointer);
+    if (preview == null || !widget.doc.wetStroke) return;
+    widget.doc.replaceProvisionalStroke(preview, canvasScale: base * zoom);
+    _schedule();
+  }
+
+  void queueShapeAt(Offset pointer) {
+    shapeTarget = pointer;
+    shapeFrame ??= WidgetsBinding.instance.scheduleFrameCallback((_) {
+      shapeFrame = null;
+      final target = shapeTarget;
+      shapeTarget = null;
+      if (mounted && target != null) renderShapeAt(target);
+    });
+  }
+
+  void clearShape() {
+    if (shapeFrame case final id?)
+      WidgetsBinding.instance.cancelFrameCallbackWithId(id);
+    shapeFrame = null;
+    shapeTarget = null;
+    shapeHold.clear();
+  }
+
+  Duration shapeStart = Duration.zero;
+  RevealPoint _shapeSample(Offset raw, PointerEvent e) => (
+    point: raw,
+    pressure: _lastPressure,
+    tilt: _lastTilt,
+    direction: _lastDirection,
+    speed: widget.doc.strokeSpeed,
+    micros: (e.timeStamp - shapeStart).inMicroseconds.clamp(0, 1 << 52),
+  );
+
   int barrel = 0;
   Offset? hoverPoint;
   DrawingTool? temporaryOriginal;
@@ -1165,8 +1460,82 @@ class _PaperState extends State<_Paper> with SingleTickerProviderStateMixin {
   Offset? anchor;
   Rect? draft;
   final lasso = <Offset>[];
+  final polygonCorners = <Offset>[];
+  final selectionModifiers = <int>{};
+  Offset? selectionEnd;
+  Rect get canvasBounds => Rect.fromLTWH(
+    0,
+    0,
+    widget.doc.width.toDouble(),
+    widget.doc.height.toDouble(),
+  );
+  void updateMarquee(Offset point) {
+    final start = anchor;
+    if (start == null) return;
+    selectionEnd = point;
+    var delta = point - start;
+    if (selectionModifiers.isNotEmpty) {
+      final side = math.max(delta.dx.abs(), delta.dy.abs());
+      delta = Offset(delta.dx < 0 ? -side : side, delta.dy < 0 ? -side : side);
+    }
+    final end = start + delta;
+    draft = widget.doc.clippedSelection(start, end);
+    if (draft != null && widget.selectionShape == SelectionShape.ellipse) {
+      draft = Rect.fromPoints(start, end);
+    }
+  }
+
+  PixelSelection? get marquee {
+    final box = draft;
+    if (box == null) return null;
+    return widget.selectionShape == SelectionShape.ellipse
+        ? PixelSelection.ellipse(box, canvas: canvasBounds)
+        : PixelSelection.rectangle(box);
+  }
+
+  bool get drawingMarquee =>
+      widget.doc.tool == DrawingTool.select &&
+      active != null &&
+      !moving &&
+      anchor != null &&
+      shadow == null &&
+      (widget.selectionShape == SelectionShape.rectangle ||
+          widget.selectionShape == SelectionShape.ellipse);
+  void polygonTap(Offset point) {
+    if (polygonCorners.length >= 3 &&
+        (point - polygonCorners.first).distance * base * zoom <= 18) {
+      widget.doc.applySelection(
+        PixelSelection.polygon(polygonCorners, canvasBounds),
+        widget.selectionOperation,
+      );
+      polygonCorners.clear();
+      widget.onSelection();
+    } else {
+      polygonCorners.add(point);
+    }
+  }
+
+  Path? get selectionOutline {
+    final preview = switch (widget.selectionShape) {
+      SelectionShape.freehand when lasso.isNotEmpty =>
+        Path()..addPolygon(lasso, false),
+      SelectionShape.polygon when polygonCorners.isNotEmpty =>
+        Path()..addPolygon(polygonCorners, false),
+      _ => marquee?.path,
+    };
+    final retained = widget.doc.region?.path;
+    if (preview == null) return retained;
+    if (retained == null ||
+        widget.selectionOperation == SelectionOperation.replace)
+      return preview;
+    return Path()
+      ..addPath(retained, Offset.zero)
+      ..addPath(preview, Offset.zero);
+  }
+
   Offset move = Offset.zero, pan = Offset.zero;
   double zoom = 1, base = 1, rotation = 0;
+  bool? _reportedPixelShortcut;
   Offset origin = Offset.zero;
   Size area = Size.zero;
   Offset rotate(Offset p, double angle) {
@@ -1301,6 +1670,8 @@ class _PaperState extends State<_Paper> with SingleTickerProviderStateMixin {
     super.didUpdateWidget(old);
     requestMedia();
     if (generation != widget.doc.generation) {
+      polygonCorners.clear();
+      selectionModifiers.clear();
       fillFeedback.clear();
       for (final image in images.values) {
         image.dispose();
@@ -1388,10 +1759,12 @@ class _PaperState extends State<_Paper> with SingleTickerProviderStateMixin {
 
   @override
   void dispose() {
+    clearPushFrame();
     fillFeedback.dispose();
     widget.doc.previewBase = null;
     mediaImage?.dispose();
     holdTimer?.cancel();
+    clearShape();
     paintRevision.dispose();
     for (final im in images.values) {
       im.dispose();
@@ -1399,13 +1772,92 @@ class _PaperState extends State<_Paper> with SingleTickerProviderStateMixin {
     super.dispose();
   }
 
+  ShadowPull? shadow;
+  Offset? pendingShadow;
+  bool shadowFrameScheduled = false;
+  bool selectionMoveArmed = false;
+  void armSelectionMove() {
+    abort();
+    if (!widget.doc.canTransformSelection()) return;
+    selectionMoveArmed = true;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Drag to move the selected pixels.')),
+    );
+  }
+
+  void armShadowPull() {
+    abort();
+    shadow = widget.doc.captureShadow(widget.shadowOpacity);
+    if (shadow != null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Drag to place the shadow. Undo cancels.'),
+        ),
+      );
+    }
+    widget.onSelection();
+  }
+
+  bool cancelShadowPull() {
+    if (shadow == null) return false;
+    abort();
+    widget.onSelection();
+    return true;
+  }
+
+  void moveShadow(Offset delta) {
+    pendingShadow = delta;
+    if (shadowFrameScheduled) return;
+    shadowFrameScheduled = true;
+    WidgetsBinding.instance.scheduleFrameCallback((_) {
+      shadowFrameScheduled = false;
+      final source = shadow, delta = pendingShadow;
+      if (!mounted || source == null || delta == null) return;
+      widget.doc.previewShadow(source, delta);
+      _schedule();
+    });
+  }
+
+  LassoFillStroke? fillingLasso;
+  bool pushing = false;
+  int? pushFrame;
+  Offset? pendingPush;
+  void clearPushFrame() {
+    if (pushFrame case final id?)
+      WidgetsBinding.instance.cancelFrameCallbackWithId(id);
+    pushFrame = null;
+    pendingPush = null;
+  }
+
+  void pushTo(Offset p) {
+    widget.doc.updateColorPush(
+      p,
+      diameter: widget.doc.size,
+      strength: widget.doc.tipOpacity,
+    );
+    _schedule();
+  }
+
+  int? placingPointer;
+
   void abort() {
+    selectionMoveArmed = false;
+    placingPointer = null;
+    clearShape();
+    clearPushFrame();
+    pushing = false;
+    fillingLasso = null;
+    shadow = null;
+    pendingShadow = null;
     holdTimer?.cancel();
     if (active != null) widget.doc.cancel();
     active = null;
     restoreTool();
     anchor = null;
     draft = null;
+    selectionModifiers.clear();
+    selectionEnd = null;
+    polygonCorners.clear();
     lasso.clear();
     move = Offset.zero;
     moving = false;
@@ -1434,13 +1886,29 @@ class _PaperState extends State<_Paper> with SingleTickerProviderStateMixin {
   Offset _samplePoint = Offset.zero;
   double _lastPressure = 1, _lastTilt = 0, _lastDirection = 0;
   double get smoothMs {
-    if (widget.doc.tool != DrawingTool.pen) return 0;
     if (widget.doc.activeBrush case final brush?)
       return 30 * brush.stabilization;
+    if (widget.doc.tool != DrawingTool.pen || widget.doc.activePixelTip != null)
+      return 0;
     return widget.doc.nib == InkNib.stabilized ? 48 : 0;
   }
 
   void down(PointerDownEvent e) {
+    if (drawingMarquee &&
+        e.kind == PointerDeviceKind.touch &&
+        e.pointer != active) {
+      selectionModifiers.add(e.pointer);
+      if (selectionEnd case final point?) setState(() => updateMarquee(point));
+      return;
+    }
+    if (stylus &&
+        active != null &&
+        e.kind == PointerDeviceKind.touch &&
+        widget.doc.tool != DrawingTool.select) {
+      if (shapeTarget case final at?) renderShapeAt(at);
+      shapeHold.addArrowhead();
+      return;
+    }
     if (stylus && !pen(e) && widget.gestures.rejectPalm) return;
     if (pen(e) && !stylus && pointers.isNotEmpty) {
       abort();
@@ -1471,6 +1939,13 @@ class _PaperState extends State<_Paper> with SingleTickerProviderStateMixin {
       return;
     }
     if (navigating) return;
+    if (widget.doc.aids.placing != null &&
+        (e.kind != PointerDeviceKind.touch ||
+            widget.gestures.drag == FingerDrag.draw)) {
+      holdTimer?.cancel();
+      placingPointer = e.pointer;
+      return;
+    }
     if (e.kind == PointerDeviceKind.touch &&
         widget.doc.tool != DrawingTool.select &&
         widget.onColorPoint == null) {
@@ -1507,16 +1982,56 @@ class _PaperState extends State<_Paper> with SingleTickerProviderStateMixin {
     _lastTilt = e.tilt.abs();
     _lastDirection = e.orientation - rotation;
     widget.doc.strokeSpeed = 0;
+    if (temporaryOriginal == null && widget.drawingAction != null) {
+      if (widget.drawingAction == _DrawingAction.lassoFill) {
+        fillingLasso = widget.doc.beginLassoFill(p);
+      } else {
+        pushing = widget.doc.beginColorPush(p);
+      }
+      if (fillingLasso == null && !pushing) active = null;
+      return;
+    }
+    if (shadow != null) {
+      holdTimer?.cancel();
+      return;
+    }
     if (widget.doc.tool == DrawingTool.select) {
-      moving = widget.doc.region?.contains(p.dx.floor(), p.dy.floor()) ?? false;
+      moving =
+          (selectionMoveArmed && widget.doc.region != null) ||
+          widget.selectionShape != SelectionShape.polygon &&
+              widget.selectionOperation == SelectionOperation.replace &&
+              (widget.doc.region?.contains(p.dx.floor(), p.dy.floor()) ??
+                  false);
+      selectionMoveArmed = false;
       if (!moving) {
-        widget.doc.selection = null;
         draft = null;
+        selectionEnd = null;
         lasso.clear();
-        if (widget.freehand) lasso.add(p);
+        if (widget.selectionShape == SelectionShape.freehand) lasso.add(p);
       }
     } else {
-      widget.doc.start(p, pressure(e), e.tilt.abs(), _lastDirection);
+      widget.doc.start(
+        p,
+        pressure(e),
+        e.tilt.abs(),
+        _lastDirection,
+        canvasScale: base * zoom,
+      );
+      final doc = widget.doc;
+      if (doc.wetStroke &&
+          !doc.liveRecording &&
+          !doc.aids.hasRuler &&
+          doc.tool != DrawingTool.smudge &&
+          doc.activePixelTip != PixelTip.line &&
+          (doc.activeBrush?.dynamics == null || doc.aids.elasticLine)) {
+        shapeStart = e.timeStamp;
+        shapeHold.begin(
+          _shapeSample(p, e),
+          e.localPosition,
+          base * zoom,
+          elastic: doc.aids.elasticLine,
+        );
+      }
       _schedule();
     }
     setState(() {});
@@ -1565,6 +2080,24 @@ class _PaperState extends State<_Paper> with SingleTickerProviderStateMixin {
     if (active != e.pointer) return;
     recordTilt(e);
     final raw = logical(e.localPosition);
+    if (fillingLasso case final stroke?) {
+      stroke.extend(raw);
+      _schedule();
+      return;
+    }
+    if (pushing) {
+      pendingPush = raw;
+      pushFrame ??= WidgetsBinding.instance.scheduleFrameCallback((_) {
+        pushFrame = null;
+        if (pushing && pendingPush != null) pushTo(pendingPush!);
+        pendingPush = null;
+      });
+      return;
+    }
+    if (shadow != null) {
+      moveShadow(raw - anchor!);
+      return;
+    }
     final elapsed = (e.timeStamp - _sampleTime).inMicroseconds;
     if (elapsed > 0)
       widget.doc.strokeSpeed =
@@ -1585,57 +2118,98 @@ class _PaperState extends State<_Paper> with SingleTickerProviderStateMixin {
           delta.dy.roundToDouble().clamp(-r.top, widget.doc.height - r.bottom),
         );
       } else {
-        if (widget.freehand) {
+        if (widget.selectionShape == SelectionShape.freehand) {
           if (lasso.isEmpty || (p - lasso.last).distance * base * zoom >= 1)
             lasso.add(p);
         } else {
-          draft = widget.doc.clippedSelection(anchor!, p);
+          if (widget.selectionShape != SelectionShape.polygon) updateMarquee(p);
         }
       }
       setState(() {});
     } else {
-      widget.doc.extend(p, pressure(e), e.tilt.abs(), _lastDirection);
+      if (shapeHold.fitted != null) {
+        queueShapeAt(raw);
+      } else {
+        widget.doc.extend(p, pressure(e), e.tilt.abs(), _lastDirection);
+        if (shapeHold.tracking)
+          shapeHold.sampleInput(_shapeSample(raw, e), e.localPosition);
+      }
       _schedule();
     }
   }
 
   void end(PointerEvent e, {bool cancel = false}) {
+    if (selectionModifiers.remove(e.pointer)) {
+      if (selectionEnd case final point?) setState(() => updateMarquee(point));
+      return;
+    }
     holdTimer?.cancel();
     final tapCount = e.kind == PointerDeviceKind.touch
         ? chord.up(e.pointer, e.timeStamp, cancelled: cancel)
         : 0;
     pointers.remove(e.pointer);
     if (pen(e)) barrel = 0;
+    if (placingPointer == e.pointer) {
+      placingPointer = null;
+      if (cancel) {
+        widget.doc.aids.placing = null;
+      } else {
+        widget.doc.aids.place(
+          logical(e.localPosition),
+          widget.doc.documentSize,
+        );
+      }
+      _schedule();
+      return;
+    }
     if (active == e.pointer) {
       if (cancel) {
         abort();
       } else {
         bool changed = false;
-        if (widget.doc.tool == DrawingTool.select) {
+        if (fillingLasso case final stroke?) {
+          stroke.extend(logical(e.localPosition));
+          changed = stroke.finish();
+          fillingLasso = null;
+        } else if (pushing) {
+          clearPushFrame();
+          pushTo(logical(e.localPosition));
+          changed = widget.doc.finish();
+          pushing = false;
+        } else if (shadow case final source?) {
+          widget.doc.previewShadow(source, logical(e.localPosition) - anchor!);
+          shadow = null;
+          pendingShadow = null;
+          changed = widget.doc.finish();
+          if (!changed) widget.onSelection();
+        } else if (widget.doc.tool == DrawingTool.select) {
           if (moving) {
             changed = widget.doc.moveSelection(
               move.dx.toInt(),
               move.dy.toInt(),
             );
           } else {
-            if (widget.freehand) {
-              widget.doc.region = PixelSelection.polygon(
-                [...lasso, logical(e.localPosition)],
-                Rect.fromLTWH(
-                  0,
-                  0,
-                  widget.doc.width.toDouble(),
-                  widget.doc.height.toDouble(),
-                ),
+            final point = logical(e.localPosition);
+            if (widget.selectionShape == SelectionShape.polygon) {
+              polygonTap(point);
+            } else if (widget.selectionShape == SelectionShape.freehand) {
+              widget.doc.applySelection(
+                PixelSelection.polygon([...lasso, point], canvasBounds),
+                widget.selectionOperation,
               );
               lasso.clear();
             } else {
-              widget.doc.selection = draft;
+              updateMarquee(point);
+              widget.doc.applySelection(marquee, widget.selectionOperation);
             }
+            selectionEnd = null;
+            selectionModifiers.clear();
             widget.onSelection();
           }
         } else {
-          if (smoothMs > 0) {
+          if (shapeHold.fitted != null) {
+            renderShapeAt(logical(e.localPosition));
+          } else if (smoothMs > 0 || widget.doc.activePixelTip != null) {
             widget.doc.extend(
               logical(e.localPosition),
               _lastPressure,
@@ -1643,6 +2217,7 @@ class _PaperState extends State<_Paper> with SingleTickerProviderStateMixin {
               _lastDirection,
             );
           }
+          clearShape();
           changed = widget.doc.finish();
         }
         active = null;
@@ -1681,6 +2256,14 @@ class _PaperState extends State<_Paper> with SingleTickerProviderStateMixin {
           )
           .clamp(.01, 10);
       origin = area.center(Offset.zero) + pan - rotate(scaledCenter, rotation);
+      final highZoom = base * zoom * View.of(ctx).devicePixelRatio >= 8;
+      if (_reportedPixelShortcut != highZoom) {
+        _reportedPixelShortcut = highZoom;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && _reportedPixelShortcut == highZoom)
+            widget.pixelShortcut.value = highZoom;
+        });
+      }
       return Listener(
         key: const ValueKey('drawing-surface'),
         behavior: HitTestBehavior.opaque,
@@ -1704,11 +2287,8 @@ class _PaperState extends State<_Paper> with SingleTickerProviderStateMixin {
             origin,
             base * zoom,
             rotation,
-            lasso.isNotEmpty
-                ? (Path()..addPolygon(lasso, false))
-                : draft != null
-                ? (Path()..addRect(draft!))
-                : widget.doc.region?.path,
+            selectionOutline,
+            List.of(polygonCorners),
             move,
           ),
         ),
@@ -1729,6 +2309,7 @@ class _CanvasPainter extends CustomPainter {
     this.scale,
     this.rotation,
     this.selection,
+    this.polygonCorners,
     this.move,
   ) : super(repaint: repaint);
   final ui.Image? mediaImage;
@@ -1739,6 +2320,7 @@ class _CanvasPainter extends CustomPainter {
   final Offset? hoverPoint;
   final double scale, rotation;
   final Path? selection;
+  final List<Offset> polygonCorners;
   @override
   void paint(Canvas canvas, Size size) {
     canvas.save();
@@ -1752,6 +2334,7 @@ class _CanvasPainter extends CustomPainter {
       doc.width.toDouble(),
       doc.height.toDouble(),
     );
+    canvas.save();
     canvas.clipRect(paper);
     canvas.drawColor(Color(doc.effectiveBackground), BlendMode.src);
     final video = mediaImage;
@@ -1824,8 +2407,15 @@ class _CanvasPainter extends CustomPainter {
           ..strokeWidth = 1.5 / scale,
       );
     }
+    for (var i = 0; i < polygonCorners.length; i++) {
+      canvas.drawCircle(
+        polygonCorners[i],
+        (i == 0 ? 5 : 3) / scale,
+        Paint()..color = const Color(0xff356cc0),
+      );
+    }
     if (hoverPoint case final point?) {
-      final radius = math.max(2 / scale, doc.size / 2);
+      final radius = math.max(2 / scale, doc.diameterAtScale(scale) / 2);
       canvas.drawCircle(
         point,
         radius,
@@ -1843,6 +2433,8 @@ class _CanvasPainter extends CustomPainter {
           ..strokeWidth = .75 / scale,
       );
     }
+    canvas.restore();
+    doc.aids.drawGuides(canvas, paper.size, scale);
     canvas.restore();
   }
 

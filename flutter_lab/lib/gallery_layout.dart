@@ -9,11 +9,14 @@ class GalleryLayout {
   final stacks = <String, String>{};
   final membership = <String, String>{};
   final order = <String>[];
+  int cardWidth = 156;
 
   Future<void> load() async {
     final file = File('${root.path}/organization.json');
     if (!await file.exists()) return;
     final data = jsonDecode(await file.readAsString()) as Map;
+    final width = data['cardWidth'];
+    cardWidth = [156, 220, 320].contains(width) ? width as int : 156;
     stacks
       ..clear()
       ..addAll(Map<String, String>.from(data['stacks'] as Map));
@@ -28,7 +31,12 @@ class GalleryLayout {
   Future<void> save() async {
     final staging = File('${root.path}/organization.json.tmp');
     await staging.writeAsString(
-      jsonEncode({'stacks': stacks, 'membership': membership, 'order': order}),
+      jsonEncode({
+        'stacks': stacks,
+        'membership': membership,
+        'order': order,
+        'cardWidth': cardWidth,
+      }),
       flush: true,
     );
     await staging.rename('${root.path}/organization.json');

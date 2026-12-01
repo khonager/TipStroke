@@ -125,6 +125,16 @@ jobs:
               raise SystemExit("App Store Connect requires the iOS 27 SDK or later.")
           PYTHON
 
+      - name: Verify the embedded device binaries and signature
+        if: inputs.embedded_flutter
+        run: |
+          unzip -q build/ios/ipa/TipStroke.ipa -d "$RUNNER_TEMP/verified-ipa"
+          app="$RUNNER_TEMP/verified-ipa/Payload/TipStroke.app"
+          codesign --verify --deep --strict "$app"
+          for binary in TipStroke Frameworks/App.framework/App Frameworks/Flutter.framework/Flutter; do
+            xcrun lipo -verify_arch arm64 "$app/$binary"
+          done
+
       - name: Upload to TestFlight
         env:
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
@@ -137,3 +147,13 @@ jobs:
           printf '%s\n' "$ASC_PRIVATE_KEY" > "$keys/AuthKey_${ASC_KEY_ID}.p8"
           xcrun altool --upload-app -f build/ios/ipa/TipStroke.ipa -t ios \
             --apiKey "$ASC_KEY_ID" --apiIssuer "$ASC_ISSUER_ID"
+
+      - name: Check processing and tester availability in App Store Connect
+        if: inputs.embedded_flutter
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
+        run: |
+          python="$(pipx environment --value PIPX_LOCAL_VENVS)/codemagic-cli-tools/bin/python"
+          "$python" tools/check-testflight-build.py build/ios/ipa/TipStroke.ipa

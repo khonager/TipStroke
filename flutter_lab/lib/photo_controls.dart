@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'photo_layer.dart';
+import 'brush_catalog.dart';
 import 'photo_shape_editor.dart';
 import 'sketch.dart';
 
@@ -12,14 +13,26 @@ Future<bool> editPhotoTransform(
   if (photo == null) return false;
   final next = await showDialog<PhotoLayer>(
     context: context,
-    builder: (_) => _PhotoDialog(photo),
+    builder: (_) => _PhotoDialog(
+      photo,
+      sketch.eraserBrush,
+      sketch.tips.sizes['eraser'] ?? 34,
+      sketch.tips.opacities['eraser'] ?? 1,
+    ),
   );
   if (next == null) return false;
   return sketch.placePhoto(index, next);
 }
 
 class _PhotoDialog extends StatefulWidget {
-  const _PhotoDialog(this.photo);
+  const _PhotoDialog(
+    this.photo,
+    this.eraser,
+    this.eraserSize,
+    this.eraserOpacity,
+  );
+  final LibraryBrush? eraser;
+  final double eraserSize, eraserOpacity;
   final PhotoLayer photo;
   @override
   State<_PhotoDialog> createState() => _PhotoDialogState();
@@ -67,7 +80,13 @@ class _PhotoDialogState extends State<_PhotoDialog> {
             ),
           TextButton(
             onPressed: () async {
-              final result = await editPhotoShape(context, shape);
+              final result = await editPhotoShape(
+                context,
+                shape,
+                eraser: widget.eraser,
+                eraserSize: widget.eraserSize,
+                eraserOpacity: widget.eraserOpacity,
+              );
               if (result != null && mounted) setState(() => shape = result);
             },
             child: const Text('Edit crop, warp or mask'),

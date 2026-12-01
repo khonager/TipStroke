@@ -16,6 +16,20 @@ class BrushPreferences {
   final categories = <String, Set<String>>{};
   final gestures = GestureOptions();
   final tips = TipAdjustments();
+  String? penId, eraserId;
+  String penNib = 'direct';
+  final _eraserTips = <String, LibraryBrush>{};
+  LibraryBrush? get penTip => brushes.where((b) => b.id == penId).firstOrNull;
+  LibraryBrush? get eraserTip {
+    final base = brushes.where((b) => b.id == eraserId).firstOrNull;
+    return base == null
+        ? null
+        : _eraserTips.putIfAbsent(
+            base.id,
+            () => LibraryBrush.fromPackage(base.package()),
+          );
+  }
+
   bool get finger => gestures.drag == FingerDrag.draw;
   set finger(bool enabled) {
     if (finger == enabled) return;
@@ -110,10 +124,19 @@ class BrushPreferences {
           (entry.value as List).whereType<String>(),
         );
       }
+      result.penId = prefs['penId'] as String?;
+      result.eraserId = prefs['eraserId'] as String?;
+      result.penNib = prefs['penNib'] as String? ?? 'direct';
+      final erasers = prefs['eraserTips'] as Map<String, dynamic>? ?? {};
       final saved = prefs['presets'] as Map<String, dynamic>? ?? {};
       for (final brush in result.brushes) {
         final values = saved[brush.id];
         if (values is Map<String, dynamic>) brush.restore(values);
+        if (erasers[brush.id] case final Map<String, dynamic> values) {
+          result._eraserTips[brush.id] = LibraryBrush.fromPackage(
+            brush.package(),
+          )..restore(values);
+        }
       }
     }
     return result;
@@ -124,6 +147,12 @@ class BrushPreferences {
       'finger': finger,
       'gestures': gestures.toJson(),
       'tipAdjustments': tips.toJson(),
+      'penId': penId,
+      'eraserId': eraserId,
+      'penNib': penNib,
+      'eraserTips': {
+        for (final e in _eraserTips.entries) e.key: e.value.preferences(),
+      },
       'custom': [
         for (final b in brushes)
           if (custom.contains(b.id)) b.source,

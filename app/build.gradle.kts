@@ -25,6 +25,8 @@ if (releaseSigningValues.any { it != null } && releaseSigningValues.any { it == 
 android {
     namespace = "dev.tipstroke.app"
     compileSdk = 36
+    // Use the same llvm-strip installed to build TipStroke's native pixel library.
+    ndkVersion = "28.2.13676358"
     defaultConfig {
         applicationId = "dev.tipstroke.app"
         buildConfigField("boolean", "FLUTTER_LAB", flutterLab.toString())
@@ -39,7 +41,15 @@ android {
     buildFeatures { compose = true; buildConfig = true }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     kotlinOptions { jvmTarget = "17" }
-    packaging { resources.excludes += "/META-INF/{AL2.0,LGPL2.1}" }
+    packaging {
+        resources.excludes += "/META-INF/{AL2.0,LGPL2.1}"
+        if (flutterLab) {
+            // Core distributes a universal APK. Android extracts the installed
+            // device's native libraries, so other ABIs can stay compressed.
+            jniLibs.useLegacyPackaging = true
+            dex.useLegacyPackaging = true
+        }
+    }
     testOptions { unitTests.isIncludeAndroidResources = true }
     buildTypes {
         getByName("debug") {

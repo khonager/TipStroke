@@ -6,7 +6,13 @@ import 'brush_exchange.dart';
 import 'brush_preferences.dart';
 
 class BrushShelf extends StatefulWidget {
-  const BrushShelf({super.key, required this.library, required this.active});
+  const BrushShelf({
+    super.key,
+    required this.library,
+    required this.active,
+    this.erasing = false,
+  });
+  final bool erasing;
   final BrushPreferences library;
   final LibraryBrush? active;
   @override
@@ -117,7 +123,7 @@ class _BrushShelfState extends State<BrushShelf> {
               const SizedBox(width: 12),
               Expanded(
                 child: Text(
-                  'Brush library',
+                  widget.erasing ? 'Eraser tips' : 'Brush library',
                   style: Theme.of(context).textTheme.titleLarge,
                 ),
               ),
@@ -196,7 +202,7 @@ class _BrushShelfState extends State<BrushShelf> {
                 for (final b in visible)
                   ListTile(
                     title: Text(b.name),
-                    selected: b == current,
+                    selected: b.id == current.id,
                     onTap: busy ? null : () => Navigator.pop(context, b),
                     leading: IconButton(
                       tooltip: shelf.favorites.contains(b.id)

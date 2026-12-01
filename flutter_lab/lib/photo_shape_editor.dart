@@ -1,14 +1,29 @@
 import 'dart:typed_data';
+import 'dart:math' as math;
+import 'package:flutter/gestures.dart';
+import 'brush_catalog.dart';
+import 'sketch.dart';
+import 'stroke_filter.dart';
 import 'package:flutter/material.dart';
 import 'photo_layer.dart';
 
 enum _Mode { crop, warp, erase, restore }
 
-Future<PhotoLayer?> editPhotoShape(BuildContext context, PhotoLayer photo) =>
-    showDialog<PhotoLayer>(context: context, builder: (_) => _Editor(photo));
+Future<PhotoLayer?> editPhotoShape(
+  BuildContext context,
+  PhotoLayer photo, {
+  LibraryBrush? eraser,
+  double eraserSize = 20,
+  double eraserOpacity = 1,
+}) => showDialog<PhotoLayer>(
+  context: context,
+  builder: (_) => _Editor(photo, eraser, eraserSize, eraserOpacity),
+);
 
 class _Editor extends StatefulWidget {
-  const _Editor(this.photo);
+  const _Editor(this.photo, this.eraser, this.eraserSize, this.eraserOpacity);
+  final LibraryBrush? eraser;
+  final double eraserSize, eraserOpacity;
   final PhotoLayer photo;
   @override
   State<_Editor> createState() => _EditorState();
@@ -28,7 +43,29 @@ class _EditorState extends State<_Editor> {
       : List.of(widget.photo.warp!);
   final strokes = <PhotoMaskStroke>[];
   _Mode mode = _Mode.crop;
-  double diameter = 20;
+  late double diameter = widget.eraser?.size ?? widget.eraserSize;
+  Sketch? painting;
+  int? contact;
+  Offset? lastMaskPoint;
+  Duration lastTime = Duration.zero;
+  final smoother = StrokeFilter();
+  @override
+  void dispose() {
+    for (final stroke in strokes) {
+      stroke.coverage?.dispose();
+    }
+    super.dispose();
+  }
+
+  void endContact({bool cancelled = false}) {
+    if (cancelled && painting != null) {
+      strokes.removeLast().coverage?.dispose();
+    }
+    painting = null;
+    contact = null;
+    active = null;
+  }
+
   int? active;
   bool busy = false;
   String? error;
@@ -39,18 +76,56 @@ class _EditorState extends State<_Editor> {
             for (var x = 0; x <= 16; x++) ...[x / 16, y / 16],
         ]);
   bool get masking => mode == _Mode.erase || mode == _Mode.restore;
-  void pointer(Offset p, Size size, bool begin) {
-    if (busy) return;
+  void pointer(PointerEvent e, Size size, bool begin) {
+    if (busy || (begin ? contact != null : contact != e.pointer)) return;
+    if (begin) contact = e.pointer;
+    final p = e.localPosition;
     final x = (p.dx / size.width).clamp(0.0, 1.0),
         y = (p.dy / size.height).clamp(0.0, 1.0);
     setState(() {
       if (masking) {
-        if (begin)
-          strokes.add(PhotoMaskStroke([], diameter, mode == _Mode.restore));
-        if (strokes.isNotEmpty)
-          strokes.last.points.add(
-            Offset(x * widget.photo.width, y * widget.photo.height),
+        final src = Offset(x * widget.photo.width, y * widget.photo.height);
+        final stylus =
+            e.kind == PointerDeviceKind.stylus ||
+            e.kind == PointerDeviceKind.invertedStylus;
+        final force = stylus && e.pressureMax > e.pressureMin
+            ? ((e.pressure - e.pressureMin) / (e.pressureMax - e.pressureMin))
+                  .clamp(.02, 1.0)
+            : 1.0;
+        if (begin) {
+          final mask = PhotoMaskCoverage(
+            widget.photo.width,
+            widget.photo.height,
           );
+          strokes.add(
+            PhotoMaskStroke(
+              [],
+              diameter,
+              mode == _Mode.restore,
+              coverage: mask,
+            ),
+          );
+          painting = Sketch.forPhotoMask(
+            mask,
+            widget.eraser,
+            diameter: diameter,
+            opacity: widget.eraserOpacity,
+          );
+          smoother.start(src, e.timeStamp);
+          painting!.start(src, force, e.tilt.abs(), e.orientation);
+        } else {
+          final dt = (e.timeStamp - lastTime).inMicroseconds;
+          if (dt > 0)
+            painting!.strokeSpeed =
+                (src - lastMaskPoint!).distance * 1000000 / dt;
+          final ms = 30 * (widget.eraser?.stabilization ?? 0);
+          final point = ms > 0 && e is! PointerUpEvent
+              ? smoother.sample(src, e.timeStamp, milliseconds: ms.toDouble())
+              : src;
+          painting!.extend(point, force, e.tilt.abs(), e.orientation);
+        }
+        lastMaskPoint = src;
+        lastTime = e.timeStamp;
       } else {
         final h = handles;
         if (begin) {
@@ -139,9 +214,17 @@ class _EditorState extends State<_Editor> {
                 builder: (context, box) {
                   final size = Size(box.maxWidth, box.maxHeight);
                   return Listener(
-                    onPointerDown: (e) => pointer(e.localPosition, size, true),
-                    onPointerMove: (e) => pointer(e.localPosition, size, false),
-                    onPointerUp: (_) => active = null,
+                    onPointerDown: (e) => pointer(e, size, true),
+                    onPointerMove: (e) => pointer(e, size, false),
+                    onPointerUp: (e) {
+                      if (contact != e.pointer) return;
+                      if (painting != null) pointer(e, size, false);
+                      endContact();
+                    },
+                    onPointerCancel: (e) {
+                      if (contact == e.pointer)
+                        setState(() => endContact(cancelled: true));
+                    },
                     child: Stack(
                       fit: StackFit.expand,
                       children: [
@@ -181,11 +264,12 @@ class _EditorState extends State<_Editor> {
                 },
               ),
             ),
+            if (masking) Text(widget.eraser?.name ?? 'Round eraser'),
             if (masking)
               Slider(
                 value: diameter,
                 min: 1,
-                max: 160,
+                max: math.max(160.0, widget.eraser?.size ?? widget.eraserSize),
                 label: '${diameter.round()} pixels',
                 onChanged: busy ? null : (v) => setState(() => diameter = v),
               ),
@@ -251,6 +335,22 @@ class _Guides extends CustomPainter {
     c.save();
     c.scale(s.width / photo.width, s.height / photo.height);
     for (final st in strokes) {
+      if (st.coverage case final mask?) {
+        final overlay = Paint()
+          ..colorFilter = ColorFilter.mode(
+            (st.restore ? Colors.greenAccent : Colors.redAccent).withValues(
+              alpha: .6,
+            ),
+            BlendMode.srcIn,
+          );
+        for (final key in mask.keys) {
+          c.save();
+          c.translate(key.x * 256.0, key.y * 256.0);
+          mask.drawTile(c, key, overlay);
+          c.restore();
+        }
+        continue;
+      }
       p
         ..color = st.restore ? Colors.greenAccent : Colors.redAccent
         ..strokeWidth = st.diameter

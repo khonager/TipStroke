@@ -11,12 +11,18 @@ import 'layer_filters.dart';
 export 'layer_filters.dart' show RasterFilter, FilterSettings, ColorizeInputs;
 export 'layer_blend.dart' show LayerBlendMode;
 import 'brush_catalog.dart';
+import 'brush_aids.dart';
+export 'brush_aids.dart';
 import 'tip_adjustments.dart';
 
 import 'selection_geometry.dart';
 import 'canvas_resize.dart';
 part 'selection_edits.dart';
+part 'shadow_pull.dart';
 part 'flood_fill.dart';
+part 'color_push.dart';
+part 'pixel_tip.dart';
+part 'lasso_fill.dart';
 part 'sketch_effects.dart';
 
 part 'sketch_timeline.dart';
@@ -186,7 +192,8 @@ class _Layer {
 
 // Swapping moves tile ownership between history and the document, on both undo and redo.
 class _Edit {
-  _Edit(this.weight, this.swap);
+  _Edit(this.weight, this.swap, {this.selectedBefore, this.selectedAfter});
+  final PixelSelection? selectedBefore, selectedAfter;
   final int weight;
   final void Function() swap;
 }
@@ -479,35 +486,102 @@ class Sketch {
   final _undo = <_Edit>[];
   final _redo = <_Edit>[];
   _TileState? _before;
+  Offset? _pushPoint;
+  Uint32List? _pushBuffer;
   Offset? _last;
   double _pressure = 1;
   double _tilt = 0;
   DrawingTool tool = DrawingTool.pencil;
   InkNib nib = InkNib.pressure;
-  LibraryBrush? libraryBrush;
-  LibraryBrush? get activeBrush =>
-      tool == DrawingTool.pen ? libraryBrush : null;
+  PixelTip? pixelTip;
+  PixelTip? get activePixelTip =>
+      tool == DrawingTool.pen || tool == DrawingTool.eraser ? pixelTip : null;
+  double _pixelSize = 1, _pixelOpacity = 1;
+  Offset? _pixelAnchor;
+  void choosePixelTip(PixelTip tip) {
+    if (pixelTip == null) _pixelOpacity = 1;
+    pixelTip = tip;
+    tool = DrawingTool.pen;
+    size = _pixelSize;
+  }
+
+  LibraryBrush? libraryBrush, eraserBrush;
+  LibraryBrush? get activeBrush => activePixelTip != null
+      ? null
+      : tool == DrawingTool.pen
+      ? libraryBrush
+      : tool == DrawingTool.eraser
+      ? eraserBrush
+      : null;
+  PhotoMaskCoverage? _photoMask;
+  factory Sketch.forPhotoMask(
+    PhotoMaskCoverage mask,
+    LibraryBrush? tip, {
+    required double diameter,
+    required double opacity,
+  }) {
+    final painter = Sketch(width: 1, height: 1)
+      ..tool = DrawingTool.eraser
+      ..eraserBrush = tip
+      ..size = diameter
+      .._photoMask = mask;
+    if (tip == null) painter.tipOpacity = opacity;
+    return painter;
+  }
   double strokeSpeed = 0;
   double _stampTravel = 0, _untilStamp = 0;
   int _stampIndex = 0;
   double get _stampSpacing => math.max(
-    math.min(1.0, size * .25),
-    size * activeBrush!.spacing.clamp(.02, 2),
+    math.min(1.0, _strokeDiameter * .25),
+    _strokeDiameter * activeBrush!.spacing.clamp(.02, 2),
   );
+  final aids = BrushAids();
+  Size get documentSize => Size(width.toDouble(), height.toDouble());
+  MagneticRuler? _magnet;
+  bool _inside = false;
+
+  List<Offset> brushAidCopies(Offset point) => [
+    for (var index = 0; index < aids.mirrorCopies; index++)
+      aids.copyPoint(point, index, documentSize),
+  ];
+
+  void beginPaintInside() {
+    _inside = aids.paintInside;
+    if (_inside) _strokeBase ??= _before;
+  }
+
+  int _inkOver(int old, int source, double coverage) =>
+      blend(_inside ? old | 0xff000000 : old, source, coverage);
+
   double smudgeStrength = .45;
   int color = 0xff292725;
   double size = 10;
+  double _strokeDiameter = 10;
+  bool get supportsScreenSize =>
+      activePixelTip == null &&
+      (tool == DrawingTool.pen ||
+          tool == DrawingTool.pencil ||
+          tool == DrawingTool.eraser);
+  double diameterAtScale(double logicalPixelsPerDocumentPixel) =>
+      supportsScreenSize && tips.useScreenSize
+      ? size / logicalPixelsPerDocumentPixel.clamp(.0001, double.infinity)
+      : size;
   TipAdjustments tips = TipAdjustments();
   String get _tipKey => tool == DrawingTool.pen ? 'pen.${nib.name}' : tool.name;
-  double get preferredSize =>
-      activeBrush?.size ??
-      tips.sizes[_tipKey] ??
-      switch (tool) {
-        DrawingTool.pencil => 9,
-        DrawingTool.eraser || DrawingTool.smudge => 34,
-        _ => 10,
-      };
+  double get preferredSize => activePixelTip != null
+      ? _pixelSize
+      : activeBrush?.size ??
+            tips.sizes[_tipKey] ??
+            switch (tool) {
+              DrawingTool.pencil => 9,
+              DrawingTool.eraser || DrawingTool.smudge => 34,
+              _ => 10,
+            };
   void changeTipSize(double value) {
+    if (activePixelTip != null) {
+      size = _pixelSize = value.roundToDouble().clamp(1, 32);
+      return;
+    }
     size = value;
     if (activeBrush case final brush?) {
       brush.size = value;
@@ -516,8 +590,14 @@ class Sketch {
     }
   }
 
-  double get tipOpacity => activeBrush?.opacity ?? tips.opacities[_tipKey] ?? 1;
+  double get tipOpacity => activePixelTip != null
+      ? _pixelOpacity
+      : activeBrush?.opacity ?? tips.opacities[_tipKey] ?? 1;
   set tipOpacity(double value) {
+    if (activePixelTip != null) {
+      _pixelOpacity = value.clamp(0, 1);
+      return;
+    }
     if (activeBrush case final brush?) {
       brush.opacity = value;
     } else {
@@ -527,7 +607,16 @@ class Sketch {
 
   // Partial opacity applies to a whole pen pass, independent of sample spacing.
   _TileState? _strokeBase;
-  PixelSelection? region, _previewSource;
+  PixelSelection? _region, _lastRegion, _previewSource;
+  _SelectionPixels? _previewPixels;
+  PixelSelection? get region => _region;
+  set region(PixelSelection? value) {
+    if (value != null) _lastRegion = value;
+    _region = value;
+  }
+
+  bool get canRestoreSelection => _lastRegion != null;
+  void restoreSelection() => _region = _lastRegion;
   Rect? get selection => region?.bounds;
   set selection(Rect? rect) =>
       region = rect == null ? null : PixelSelection.rectangle(rect);
@@ -540,6 +629,7 @@ class Sketch {
       w > 0 && h > 0 && w <= maxDimension && h <= maxDimension;
 
   void _setGeometry(int w, int h) {
+    _lastRegion = null;
     _mediaCoverage = null;
     _width = w;
     _height = h;
@@ -735,7 +825,7 @@ class Sketch {
 
   _Layer? _strokeReference;
   _TileState? _referenceTransaction;
-  void _write(int x, int y, int value) {
+  void _write(int x, int y, int value, {bool strokeCoverage = true}) {
     final key = (y ~/ tileSize) * _stride + x ~/ tileSize;
     final offset = (y % tileSize) * tileSize + x % tileSize;
     final layer = _layers[_active];
@@ -746,11 +836,18 @@ class Sketch {
       _strokeReference = _layers.where((l) => l.reference).firstOrNull;
     }
     final reference = _strokeReference;
-    if (reference != null && reference != layer) {
+    if (strokeCoverage && _inside) {
+      final old = tile?[offset] ?? 0;
+      final alpha = _beforePixel(x, y, old) >>> 24;
+      if (alpha == 0) return;
+      if (tool != DrawingTool.eraser)
+        value = (alpha << 24) | (value & 0xffffff);
+    } else if (strokeCoverage && reference != null && reference != layer) {
       final cover = (reference.tiles[key]?[offset] ?? 0) >>> 24;
       if (cover == 0) return;
       if (cover != 255) {
-        final prior = tile?[offset] ?? 0;
+        final old = tile?[offset] ?? 0;
+        final prior = _pixelAnchor == null ? old : _beforePixel(x, y, old);
         final a = (prior >>> 24) * (255 - cover), b = (value >>> 24) * cover;
         final total = a + b;
         int channel(int shift) => total == 0
@@ -766,7 +863,7 @@ class Sketch {
             channel(0);
       }
     }
-    if (layer.alphaLocked || layer.reference) {
+    if (layer.alphaLocked || (strokeCoverage && layer.reference)) {
       final old = tile?[offset] ?? 0;
       if (old == 0 || tool == DrawingTool.eraser || value >>> 24 == 0) return;
       value = (old & 0xff000000) | (value & 0xffffff);
@@ -803,8 +900,15 @@ class Sketch {
         channel(0);
   }
 
-  void start(Offset point, double pressure, double tilt, double direction) {
+  void start(
+    Offset point,
+    double pressure,
+    double tilt,
+    double direction, {
+    double canvasScale = 1,
+  }) {
     cancel();
+    _strokeDiameter = diameterAtScale(canvasScale);
     if (!activeLayerVisible ||
         _layers[_active].locked ||
         _layers[_active].photo != null)
@@ -813,9 +917,26 @@ class Sketch {
     _captureInput(point, pressure, tilt, direction, first: true);
     _before = {};
     _strokeBase = tipOpacity < 1 ? _before : null;
+    if (tool != DrawingTool.smudge) {
+      beginPaintInside();
+      if (aids.hasRuler) {
+        _magnet = MagneticRuler(
+          aids,
+          documentSize,
+          point,
+          4 / canvasScale.clamp(.0001, double.infinity),
+        );
+      }
+    }
     _last = point;
     _pressure = pressure;
     _tilt = tilt;
+    if (activePixelTip != null) {
+      _pixelAnchor = point;
+      _strokeBase = _before;
+      _pixelSegment(point, point);
+      return;
+    }
     if (activeBrush?.dynamics != null) {
       _stampTravel = 0;
       _stampIndex = 0;
@@ -829,6 +950,17 @@ class Sketch {
   void extend(Offset point, double pressure, double tilt, double direction) {
     final previous = _last;
     if (previous == null || _before == null) return;
+    point = _magnet?.project(point) ?? point;
+    if (activePixelTip case final tip?) {
+      if (point == previous || !point.isFinite) return;
+      _captureInput(point, pressure, tilt, direction);
+      if (tip == PixelTip.line) _restorePixelLine();
+      _pixelSegment(tip == PixelTip.line ? _pixelAnchor! : previous, point);
+      _last = point;
+      _pressure = pressure;
+      _tilt = tilt;
+      return;
+    }
     final distance = (point - previous).distance;
     if (distance < .05) return;
     _captureInput(point, pressure, tilt, direction);
@@ -856,7 +988,8 @@ class Sketch {
     }
     final spacing = math.max(
       0.65,
-      size * (activeBrush?.spacing ?? (tool == DrawingTool.smudge ? .16 : .11)),
+      _strokeDiameter *
+          (activeBrush?.spacing ?? (tool == DrawingTool.smudge ? .16 : .11)),
     );
     final steps = (distance / spacing).ceil().clamp(1, 2048);
     var source = previous;
@@ -886,7 +1019,13 @@ class Sketch {
   ) {
     final motion = activeBrush!.dynamics!;
     for (int i = 0; i < motion.value('count').round(); i++) {
-      final dab = motion.dab(_stampIndex++, size, travel, bearing, color);
+      final dab = motion.dab(
+        _stampIndex++,
+        _strokeDiameter,
+        travel,
+        bearing,
+        color,
+      );
       if (dab.opacity <= 0) continue;
       final center = point + dab.offset;
       _dab(
@@ -914,6 +1053,35 @@ class Sketch {
     double stampOpacity = 1,
     int? strokeColor,
   }) {
+    final count = tool == DrawingTool.smudge ? 1 : aids.mirrorCopies;
+    for (int copy = 0; copy < count; copy++) {
+      _drawDab(
+        copy == 0 ? center : aids.copyPoint(center, copy, documentSize),
+        copy == 0 ? previous : aids.copyPoint(previous, copy, documentSize),
+        pressure,
+        tilt,
+        direction,
+        copy: copy,
+        sizeScale: sizeScale,
+        stampAngle: stampAngle,
+        stampOpacity: stampOpacity,
+        strokeColor: strokeColor,
+      );
+    }
+  }
+
+  void _drawDab(
+    Offset center,
+    Offset previous,
+    double pressure,
+    double tilt,
+    double direction, {
+    required int copy,
+    double sizeScale = 1,
+    double stampAngle = 0,
+    double stampOpacity = 1,
+    int? strokeColor,
+  }) {
     final brush = activeBrush;
     final pencil = tool == DrawingTool.pencil || brush?.pencil == true;
     final fixed =
@@ -930,7 +1098,10 @@ class Sketch {
         1 - (brush?.speedTaper ?? 0) * .65 * (strokeSpeed / 1800).clamp(0, 1);
     final widthFactor =
         brush?.widthAt(pressure) ?? (fixed ? 1.0 : .22 + .78 * pressure);
-    final radius = math.max(.75, size * sizeScale * widthFactor * taper / 2);
+    final radius = math.max(
+      .75,
+      _strokeDiameter * sizeScale * widthFactor * taper / 2,
+    );
     final minor = radius * (brush?.aspect ?? (chisel ? .32 : 1));
     if (chisel) direction = -math.pi / 4;
     if (brush != null && !pencil) direction = brush.angle + stampAngle;
@@ -951,11 +1122,19 @@ class Sketch {
         : brush.opacityAt(pressure) *
               brush.flow *
               (pencil ? 1 - shade * (1 - brush.shadeOpacity) : 1);
+    direction = aids.copyAngle(direction, copy);
+    final reflected = aids.mirrorCopies == 2 && copy == 1;
     final sn = math.sin(direction), cs = math.cos(direction);
     final left = math.max(0, (center.dx - wide - 1).floor());
     final top = math.max(0, (center.dy - wide - 1).floor());
-    final right = math.min(width, (center.dx + wide + 1).ceil());
-    final bottom = math.min(height, (center.dy + wide + 1).ceil());
+    final right = math.min(
+      _photoMask?.width ?? width,
+      (center.dx + wide + 1).ceil(),
+    );
+    final bottom = math.min(
+      _photoMask?.height ?? height,
+      (center.dy + wide + 1).ceil(),
+    );
     if (right <= left || bottom <= top) return;
     final ox = (previous.dx - center.dx).round(),
         oy = (previous.dy - center.dy).round();
@@ -973,14 +1152,19 @@ class Sketch {
       for (int x = left; x < right; x++) {
         if (!selectionContains(x, y)) continue;
         final X = x + .5 - center.dx, Y = y + .5 - center.dy;
-        final u = (X * cs + Y * sn) / wide, v = (Y * cs - X * sn) / minor;
+        final u = (reflected ? -1 : 1) * (X * cs + Y * sn) / wide,
+            v = (Y * cs - X * sn) / minor;
         final d = brush?.shape == 'SQUARE' || brush?.shape == 'IMAGE'
             ? math.max(u.abs(), v.abs())
             : math.sqrt(u * u + v * v);
         final edge = ((1 - d) * radius + .5).clamp(0.0, 1.0);
         if (edge <= 0) continue;
         final old = read(x, y);
-        if (tool == DrawingTool.eraser) {
+        if (tool == DrawingTool.eraser && brush == null) {
+          if (_photoMask case final mask?) {
+            mask.deposit(x, y, edge * opacity, accumulate: false);
+            continue;
+          }
           final original = opacity == 1 ? old : _beforePixel(x, y, old);
           final a = math.min(
             old >>> 24,
@@ -1016,20 +1200,42 @@ class Sketch {
                 ? .025
                 : (.08 + grain / 255 * .28) * (.3 + .7 * pressure);
           }
-          if (brush == null && opacity < 1) {
-            final target = blend(_beforePixel(x, y, old), color, opacity);
-            _write(x, y, _mixPixels(old, target, amount));
+          if (tool == DrawingTool.eraser) {
+            if (_photoMask case final mask?) {
+              mask.deposit(x, y, amount, accumulate: true);
+              continue;
+            }
+            // Destination-out uses precisely the deposited tip coverage, including grain and dynamic stamps.
+            final alpha = ((old >>> 24) * (1 - amount.clamp(0, 1))).round();
+            _write(x, y, alpha == 0 ? 0 : (old & 0xffffff) | (alpha << 24));
+          } else if (brush == null && opacity < 1) {
+            final target = _inkOver(_beforePixel(x, y, old), color, opacity);
+            _write(
+              x,
+              y,
+              _mixPixels(_inside ? old | 0xff000000 : old, target, amount),
+            );
           } else {
-            _write(x, y, blend(old, strokeColor ?? color, amount));
+            _write(x, y, _inkOver(old, strokeColor ?? color, amount));
           }
         }
       }
     }
   }
 
-  void _remember(int weight, void Function() swap) {
+  void _remember(
+    int weight,
+    void Function() swap, {
+    PixelSelection? selectedBefore,
+    PixelSelection? selectedAfter,
+  }) {
     _mediaCoverage = null;
-    final edit = _Edit(math.max(1, weight), swap);
+    final edit = _Edit(
+      math.max(1, weight),
+      swap,
+      selectedBefore: selectedBefore,
+      selectedAfter: selectedAfter,
+    );
     if (_live != null) {
       _live!.edits.add(edit);
       return;
@@ -1076,7 +1282,12 @@ class Sketch {
     return before[key]?[(y % tileSize) * tileSize + x % tileSize] ?? 0;
   }
 
-  bool finish() {
+  bool finish({PixelSelection? selectedBefore, PixelSelection? selectedAfter}) {
+    _pushPoint = null;
+    _pushBuffer = null;
+    _pixelAnchor = null;
+    _magnet = null;
+    _inside = false;
     _strokeBase = null;
     _referenceTransaction = null;
     _strokeReference = null;
@@ -1089,6 +1300,7 @@ class Sketch {
         capture.start,
         capture.end,
         capture.timing,
+        diameter: _strokeDiameter,
       );
     }
     _last = null;
@@ -1101,15 +1313,26 @@ class Sketch {
       if (tile != null && !tile.any((v) => v != 0)) layer.tiles.remove(key);
     }
     final id = layer.frameId;
-    _remember(before.length, () {
-      final frame = _frames.indexWhere((f) => f.id == id);
-      if (frame >= 0) selectFrame(frame);
-      _swapTiles(layer, before);
-    });
+    _remember(
+      before.length,
+      () {
+        final frame = _frames.indexWhere((f) => f.id == id);
+        if (frame >= 0) selectFrame(frame);
+        _swapTiles(layer, before);
+      },
+      selectedBefore: selectedBefore,
+      selectedAfter: selectedAfter,
+    );
     return true;
   }
 
   void cancel() {
+    _previewPixels = null;
+    _pushPoint = null;
+    _pushBuffer = null;
+    _pixelAnchor = null;
+    _magnet = null;
+    _inside = false;
     _strokeBase = null;
     _referenceTransaction = null;
     _strokeReference = null;
@@ -1131,7 +1354,7 @@ class Sketch {
       _syncVideoCel();
       _mediaCoverage = null;
       _redo.add(edit);
-      selection = null;
+      region = edit.selectedBefore;
     }
   }
 
@@ -1143,7 +1366,7 @@ class Sketch {
       _syncVideoCel();
       _mediaCoverage = null;
       _undo.add(edit);
-      selection = null;
+      region = edit.selectedAfter;
     }
   }
 
@@ -1164,7 +1387,11 @@ class Sketch {
     return _insertLayer(_Layer(name: 'Layer $number'));
   }
 
-  bool _insertLayer(_Layer layer, {void Function(bool added)? onToggle}) {
+  bool _insertLayer(
+    _Layer layer, {
+    void Function(bool added)? onToggle,
+    int extraHistoryTiles = 0,
+  }) {
     cancel();
     selection = null;
     final prior = _active, index = prior + 1;
@@ -1186,7 +1413,7 @@ class Sketch {
     }
 
     toggle();
-    _remember(layer.tiles.length, toggle);
+    _remember(layer.tiles.length + extraHistoryTiles, toggle);
     return true;
   }
 

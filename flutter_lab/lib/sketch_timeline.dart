@@ -502,6 +502,33 @@ class _RevealCapture {
 
 extension StrokeReveal on Sketch {
   bool get revealArmed => _capture != null;
+  bool get wetStroke => _before != null && _last != null;
+
+  /// Replace only the in-flight raster edit. Recorded reveals keep the gesture's
+  /// original timestamps and contact values when their outline changes on hold.
+  void replaceProvisionalStroke(
+    List<RevealPoint> samples, {
+    double canvasScale = 1,
+  }) {
+    if (!wetStroke || samples.isEmpty) return;
+    final first = samples.first;
+    strokeSpeed = first.speed;
+    start(
+      first.point,
+      first.pressure,
+      first.tilt,
+      first.direction,
+      canvasScale: canvasScale,
+    );
+    for (final s in samples.skip(1)) {
+      strokeSpeed = s.speed;
+      extend(s.point, s.pressure, s.tilt, s.direction);
+    }
+    _capture?.points
+      ?..clear()
+      ..addAll(samples);
+  }
+
   void armStrokeReveal(int end, RecordingTiming timing) {
     if (end < _selectedFrame ||
         end >= frameCount ||
@@ -546,8 +573,9 @@ extension StrokeReveal on Sketch {
     List<RevealPoint> samples,
     int start,
     int end,
-    RecordingTiming timing,
-  ) {
+    RecordingTiming timing, {
+    double? diameter,
+  }) {
     if (samples.isEmpty ||
         start < 0 ||
         end >= frameCount ||
@@ -556,13 +584,22 @@ extension StrokeReveal on Sketch {
         layerPhoto(_active) != null)
       return false;
     final scratch = Sketch(width: width, height: height)
-      ..size = size
+      ..size = diameter ?? size
       ..tool = tool
+      ..pixelTip = pixelTip
+      .._pixelOpacity = _pixelOpacity
       ..nib = nib
       ..libraryBrush = libraryBrush
+      ..eraserBrush = eraserBrush
       ..tips = tips
       ..smudgeStrength = smudgeStrength
       ..color = color;
+    scratch.aids.mirrorCopies = aids.mirrorCopies;
+    scratch.aids.mirrorCenter = aids.mirrorCenter;
+    scratch.aids.paintInside = aids.paintInside;
+    scratch.region = region;
+    if (aids.paintInside)
+      scratch._layers.first.tiles.addAll(_layers[_active].tiles);
     final first = samples.first;
     scratch.start(first.point, first.pressure, first.tilt, first.direction);
     var cursor = 1;

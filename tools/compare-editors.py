@@ -65,17 +65,17 @@ def center(n):
     return ((left + right) // 2, (top + bottom) // 2)
 
 
-def find(label):
+def find(label, *alternatives):
     for _ in range(9):
         for n in tree().iter("node"):
-            if label in labels(n):
+            if labels(n).intersection((label, *alternatives)):
                 return n
         time.sleep(.25)
     raise ValueError(f"Control '{label}' unavailable")
 
 
-def tap(label):
-    shell("input", "tap", *center(find(label)))
+def tap(label, *alternatives):
+    shell("input", "tap", *center(find(label, *alternatives)))
 
 
 def start(*, launcher):
@@ -89,7 +89,7 @@ def start(*, launcher):
 
 
 def open_settings():
-    tap("Show menu")
+    tap("Canvas actions", "Show menu")
     tap("Canvas and layers")
 
 

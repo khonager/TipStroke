@@ -172,6 +172,8 @@ layer relationship. Sources and destinations are paint layers; image erasing,
 Color Drop and finger smudging require Reference strokes to be off. Color Drop
 shows an explanation instead of filling outside the reference. Feathering and selection expansion are not included in this selection toolset.
 
+In the shared Flutter editor, open **Select** to choose Rectangle, Freehand, Ellipse or Polygon, then choose Replace, Add, Subtract or Intersect. Add can join separate areas into one editing selection. For a polygon, tap three or more corners and tap its first dot to close it. During a rectangle or ellipse drag, hold another finger on the canvas to constrain it to a square or circle. **Selection actions** includes Move selection, Select all, Invert, Reselect previous area, Copy to layer, Cut to layer and Erase selected pixels. Hold the shape selector to recall the last area.
+
 ### Select tool controls and layer clipping
 
 Select is a dedicated button in the canvas dock. Selecting it

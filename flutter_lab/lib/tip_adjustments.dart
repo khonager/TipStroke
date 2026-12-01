@@ -1,9 +1,14 @@
 /// Quick controls for the built-in tools. Library tips carry their own settings.
 class TipAdjustments {
+  bool useScreenSize = false;
   final sizes = <String, double>{};
   final opacities = <String, double>{};
 
-  Map<String, Object> toJson() => {'sizes': sizes, 'opacities': opacities};
+  Map<String, Object> toJson() => {
+    'sizes': sizes,
+    'opacities': opacities,
+    'screenSize': useScreenSize,
+  };
 
   void restore(Map<String, dynamic> saved) {
     void read(String key, Map<String, double> target, double min, double max) {
@@ -17,6 +22,7 @@ class TipAdjustments {
       }
     }
 
+    useScreenSize = saved['screenSize'] == true;
     read('sizes', sizes, 1, 65536);
     read('opacities', opacities, .05, 1);
   }
