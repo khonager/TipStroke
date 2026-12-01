@@ -16,6 +16,7 @@ import 'color_tools.dart';
 import 'drawing_palette.dart';
 import 'pixel_tip_preview.dart';
 import 'fill_feedback.dart';
+import 'tile_overview.dart';
 import 'sketch_store.dart';
 import 'copy_paint_layer.dart';
 import 'timeline_panel.dart';
@@ -2049,10 +2050,14 @@ class _PaperState extends State<_Paper> with SingleTickerProviderStateMixin {
 
   void _schedule() => paintRevision.value++;
 
-  ui.Image? imageFor(int index) {
-    final revision = widget.doc.revisions[index];
-    if ((versions[index] ?? 0) == revision || pending.contains(index))
-      return images[index];
+  ui.Image? imageFor(int index, int step) {
+    final revision = widget.doc.revisions[index],
+        side = Sketch.tileSize ~/ step;
+    final cached = images[index];
+    if (pending.contains(index) ||
+        ((versions[index] ?? 0) == revision &&
+            (cached == null || cached.width == side)))
+      return cached;
     final tile = widget.doc.compositeTile(
       index,
       includeBackground: widget.doc.needsBackgroundInTiles,
@@ -2060,27 +2065,13 @@ class _PaperState extends State<_Paper> with SingleTickerProviderStateMixin {
     );
     ui.Image? image;
     if (tile != null) {
-      final bytes = Uint8List(Sketch.tilePixels * 4);
-      final data = ByteData.sublistView(bytes);
-      for (int j = 0; j < tile.length; j++) {
-        final p = tile[j], a = p >>> 24;
-        if (a == 0) continue;
-        if (a == 255) {
-          data.setUint32(j * 4, p, Endian.little);
-        } else {
-          final k = j * 4;
-          bytes[k] = ((p & 255) * a + 127) ~/ 255;
-          bytes[k + 1] = (((p >> 8) & 255) * a + 127) ~/ 255;
-          bytes[k + 2] = (((p >> 16) & 255) * a + 127) ~/ 255;
-          bytes[k + 3] = a;
-        }
-      }
+      final bytes = tileBgra(tile, Sketch.tileSize, step);
       if (syncImagesSupported) {
         try {
           image = ui.decodeImageFromPixelsSync(
             bytes,
-            Sketch.tileSize,
-            Sketch.tileSize,
+            side,
+            side,
             ui.PixelFormat.bgra8888,
           );
         } catch (reason) {
@@ -2092,23 +2083,19 @@ class _PaperState extends State<_Paper> with SingleTickerProviderStateMixin {
       if (!syncImagesSupported) {
         pending.add(index);
         final requestedGeneration = generation;
-        ui.decodeImageFromPixels(
-          bytes,
-          Sketch.tileSize,
-          Sketch.tileSize,
-          ui.PixelFormat.bgra8888,
-          (result) {
-            if (!mounted || requestedGeneration != generation) {
-              result.dispose();
-              return;
-            }
-            pending.remove(index);
-            images.remove(index)?.dispose();
-            images[index] = result;
-            versions[index] = revision;
-            _schedule();
-          },
-        );
+        ui.decodeImageFromPixels(bytes, side, side, ui.PixelFormat.bgra8888, (
+          result,
+        ) {
+          if (!mounted || requestedGeneration != generation) {
+            result.dispose();
+            return;
+          }
+          pending.remove(index);
+          images.remove(index)?.dispose();
+          images[index] = result;
+          versions[index] = revision;
+          _schedule();
+        });
         return images[index];
       }
     }
@@ -2763,7 +2750,7 @@ class _CanvasPainter extends CustomPainter {
   final bool nativeVideo;
   final FillFeedback fillFeedback;
   final Sketch doc;
-  final ui.Image? Function(int) imageFor;
+  final ui.Image? Function(int, int) imageFor;
   final Offset origin;
   final Offset? hoverPoint;
   final double scale, devicePixelRatio, rotation;
@@ -2794,15 +2781,21 @@ class _CanvasPainter extends CustomPainter {
         paper,
         Paint()..filterQuality = FilterQuality.low,
       );
-    // A zoomed-out screen pixel may cover many document pixels. Mipmapped
-    // sampling retains thin strokes between nearest-neighbor sample centers.
-    // Tile quads abut in document space. Anti-aliasing each quad's geometry
-    // separately lets the paper show through shared fractional-pixel edges.
+    final step = overviewStep(scale * devicePixelRatio, Sketch.tileSize);
     final ink = Paint()
       ..isAntiAlias = false
-      ..filterQuality = scale * devicePixelRatio < 1
-          ? FilterQuality.medium
-          : FilterQuality.none;
+      ..filterQuality = step > 1 ? FilterQuality.low : FilterQuality.none;
+    void paintTile(ui.Image image, Offset offset) {
+      final src = Rect.fromLTWH(
+        0,
+        0,
+        image.width.toDouble(),
+        image.height.toDouble(),
+      );
+      final tileEdge = Sketch.tileSize.toDouble();
+      canvas.drawImageRect(image, src, offset & Size(tileEdge, tileEdge), ink);
+    }
+
     if (doc.needsBackgroundInTiles) ink.blendMode = BlendMode.src;
     void drawTiles() {
       final visible = canvas.getLocalClipBounds().intersect(paper);
@@ -2822,7 +2815,7 @@ class _CanvasPainter extends CustomPainter {
       for (var y = firstY; y < lastY; y++) {
         for (var x = firstX; x < lastX; x++) {
           final index = y * doc.columns + x;
-          final image = imageFor(index);
+          final image = imageFor(index, step);
           final offset = Offset(
             (x * Sketch.tileSize).toDouble(),
             (y * Sketch.tileSize).toDouble(),
@@ -2834,17 +2827,17 @@ class _CanvasPainter extends CustomPainter {
             if (old != null) {
               canvas.save();
               canvas.clipPath(outside);
-              canvas.drawImage(old, offset, ink);
+              paintTile(old, offset);
               canvas.restore();
             }
             if (image != null) {
               canvas.save();
               canvas.clipPath(inside);
-              canvas.drawImage(image, offset, ink);
+              paintTile(image, offset);
               canvas.restore();
             }
           } else if (image != null) {
-            canvas.drawImage(image, offset, ink);
+            paintTile(image, offset);
           }
         }
       }
