@@ -25,8 +25,13 @@ on:
         description: If no groups are assigned, reuse internal groups from this prior build number
         type: string
         required: false
+      simulator_run_id:
+        description: Wait for this embedded iPhone check before uploading the matching app
+        type: string
+        required: false
 
 permissions:
+  actions: read
   contents: read
 
 concurrency:
@@ -138,6 +143,32 @@ jobs:
           codesign --verify --deep --strict "$app"
           for binary in TipStroke Frameworks/App.framework/App Frameworks/Flutter.framework/Flutter; do
             xcrun lipo "$app/$binary" -verify_arch arm64
+          done
+
+      - name: Wait for the matching iPhone simulator check
+        if: inputs.simulator_run_id != ''
+        timeout-minutes: 65
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CI_RUN_ID: ${{ inputs.simulator_run_id }}
+        run: |
+          set -euo pipefail
+          [[ "$CI_RUN_ID" =~ ^[0-9]+$ ]]
+          endpoint="repos/$GITHUB_REPOSITORY/actions/runs/$CI_RUN_ID"
+          run=$(gh api "$endpoint")
+          [[ $(jq -r '.path' <<<"$run") == '.github/workflows/flutter-lab-ios.yml' ]]
+          tested=$(jq -r '.head_sha' <<<"$run")
+          if [[ "$tested" != "$GITHUB_SHA" ]]; then
+            git fetch --no-tags --depth=1 origin "$tested"
+            git diff --exit-code "$tested" HEAD -- . ':(exclude).github/workflows/testflight.yml'
+          fi
+          while true; do
+            result=$(gh api "$endpoint/jobs" --jq '.jobs[] | select(.name == "simulator") | (.conclusion // .status)')
+            case "$result" in
+              success) echo "Embedded iPhone check passed for $tested"; break ;;
+              in_progress|queued|waiting|pending) sleep 30 ;;
+              *) echo "::error::Simulator check ended with status $result"; exit 1 ;;
+            esac
           done
 
       - name: Upload to TestFlight
