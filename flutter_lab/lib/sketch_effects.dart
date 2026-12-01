@@ -87,7 +87,8 @@ extension SketchEffects on Sketch {
     FilterSettings settings, {
     bool preserveSource = true,
   }) async {
-    if (!_validLayer(index) || !settings.valid) return false;
+    if (!_validLayer(index) || _layers[index].locked || !settings.valid)
+      return false;
     cancel();
     final layer = _layers[index];
     final source =

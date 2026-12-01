@@ -5,6 +5,7 @@ extension SelectionEdits on Sketch {
   bool canTransformSelection() =>
       region != null &&
       activeLayerVisible &&
+      !_layers[_active].locked &&
       _layers[_active].photo == null &&
       !_layers[_active].alphaLocked;
   Rect get _canvasRect =>
@@ -16,6 +17,7 @@ extension SelectionEdits on Sketch {
     final source = _previewSource ?? region;
     if (source == null ||
         !activeLayerVisible ||
+        _layers[_active].locked ||
         _layers[_active].alphaLocked ||
         transform.scale <= 0 ||
         !transform.scale.isFinite)

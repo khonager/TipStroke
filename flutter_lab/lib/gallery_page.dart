@@ -124,7 +124,10 @@ class _GalleryPageState extends State<GalleryPage> {
     final source = await importNativeDrawing(dir);
     final project = await store.create(
       source.name,
-      initializeDrawing: (file) => SketchStore(file).save(source.sketch),
+      initializeDrawing: (file) async {
+        await persistImportedMedia(source.sketch, file.parent);
+        await SketchStore(file).save(source.sketch);
+      },
     );
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
@@ -139,23 +142,29 @@ class _GalleryPageState extends State<GalleryPage> {
   }
 
   Future<void> _importPackage() => _perform(() async {
-    final incoming = await chooseNativePackage();
     final created = <GalleryProject>[];
-    try {
-      for (final drawing in incoming) {
-        final project = await store.create(
-          drawing.name,
-          initializeDrawing: (file) => SketchStore(file).save(drawing.sketch),
-        );
-        created.add(project);
-      }
-    } catch (_) {
-      // Keep partial imports recoverable without presenting an incomplete batch as successful.
-      for (final project in created) {
-        await store.move(project, toTrash: true);
-      }
-      rethrow;
-    }
+    await chooseNativePackage(
+      persist: (incoming) async {
+        try {
+          for (final drawing in incoming) {
+            final project = await store.create(
+              drawing.name,
+              initializeDrawing: (file) async {
+                await persistImportedMedia(drawing.sketch, file.parent);
+                await SketchStore(file).save(drawing.sketch);
+              },
+            );
+            created.add(project);
+          }
+        } catch (_) {
+          // Keep partial imports recoverable without presenting an incomplete batch as successful.
+          for (final project in created) {
+            await store.move(project, toTrash: true);
+          }
+          rethrow;
+        }
+      },
+    );
     if (created.length == 1) await _open(created.single);
     if (created.length > 1 && mounted)
       ScaffoldMessenger.of(context).showSnackBar(
@@ -320,7 +329,9 @@ class _GalleryPageState extends State<GalleryPage> {
       child: Scaffold(
         appBar: AppBar(
           title: Text(
-            trash
+            selecting
+                ? '${selected.length} selected'
+                : trash
                 ? 'Trash'
                 : stack != null
                 ? layout.stacks[stack] ?? 'Drawings'
@@ -329,16 +340,24 @@ class _GalleryPageState extends State<GalleryPage> {
           leading: IconButton(
             tooltip: trash || stack != null
                 ? 'Back to drawings'
-                : 'Back to TipStroke',
+                : 'Native gallery',
             onPressed: busy ? null : _back,
             icon: const Icon(Icons.arrow_back),
           ),
           actions: [
             if (selecting) ...[
               IconButton(
-                tooltip: 'Select whole gallery',
+                tooltip: byId.isNotEmpty && byId.keys.every(selected.contains)
+                    ? 'Clear selection'
+                    : 'Select whole gallery',
                 icon: const Icon(Icons.select_all),
-                onPressed: () => setState(() => selected.addAll(byId.keys)),
+                onPressed: () => setState(() {
+                  if (byId.keys.every(selected.contains)) {
+                    selected.clear();
+                  } else {
+                    selected.addAll(byId.keys);
+                  }
+                }),
               ),
               IconButton(
                 tooltip: 'Export selected drawings',

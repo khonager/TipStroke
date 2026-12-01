@@ -8,6 +8,17 @@ permissions:
   contents: read
 
 jobs:
+  shared-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: 3.50.1
+          cache: true
+      - working-directory: flutter_lab
+        run: flutter test
+
   build:
     runs-on: ubuntu-latest
     steps:
@@ -21,11 +32,15 @@ jobs:
           flutter-version: 3.50.1
           cache: true
       - uses: gradle/actions/setup-gradle@v4
-      - name: Test drawing behavior and build Flutter library
+      - name: Build Flutter library for the Android host
         working-directory: flutter_lab
         run: |
           flutter pub get
-          flutter test
+          for script in .android/Flutter/build.gradle .android/Flutter/build.gradle.kts; do
+            if [[ -f "$script" ]]; then
+              echo 'android { defaultConfig { minSdk = 29 } }' >> "$script"
+            fi
+          done
           flutter build aar --no-debug --no-profile --build-number=1.0
       - name: Build signed TipStroke with both editors
         env:
@@ -67,12 +82,12 @@ jobs:
 
   compare:
     if: contains(github.event.head_commit.message, '[publish flutter lab]')
-    needs: build
+    needs: [build, shared-tests]
     uses: ./.github/workflows/compare-editors.yml
 
   publish:
     if: github.ref == 'refs/heads/experiment/flutter-drawing' && contains(github.event.head_commit.message, '[publish flutter lab]')
-    needs: build
+    needs: [build, shared-tests]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -88,10 +103,10 @@ jobs:
           cat > release-notes.md <<'NOTES'
           Version: 0.1.0-flutter.4
 
-          Open TipStroke in Core, choose Development, open Other versions, and select 0.1.0-flutter.4 in App versions. Install it, then tap Open Flutter editor in the TipStroke gallery.
+          Open TipStroke in Core, choose Development, open Other versions, and select 0.1.0-flutter.4 in App versions. Install it and open TipStroke. This version opens the shared Flutter gallery.
 
-          Open the Flutter editor from the TipStroke gallery to manage drawings, brushes and layers. Your previous lab sketch appears as Lab sketch. Use the native drawing card's Edit copy in Flutter action to open a supported project as an independent editable copy. The source drawing stays accessible in its original editor.
+          Use Native gallery to return to the original editor. Your previous lab sketch appears as Lab sketch. Use the native drawing card's Edit copy in Flutter action to open a supported project as an independent editable copy. The source drawing stays accessible in its original editor.
 
           This migration build is available for explicit selection in Core. It uses the regular signing key and updates your installed test build.
           NOTES
-          gh release create flutter-lab-4 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false --title 'TipStroke Flutter drawing lab 0.1.0-flutter.4' --notes-file release-notes.md TipStroke-Flutter-Lab.apk TipStroke-Flutter-Lab.apk.sha256
+          gh release create flutter-lab-4 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false --title 'TipStroke Flutter migration 0.1.0-flutter.4' --notes-file release-notes.md TipStroke-Flutter-Lab.apk TipStroke-Flutter-Lab.apk.sha256

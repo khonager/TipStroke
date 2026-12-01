@@ -12,16 +12,24 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(home: DrawingPage(sketchFile: File('${dir.path}/canvas'))),
     );
-    for (var i = 0; i < 5; i++) {
+    for (
+      var i = 0;
+      i < 120 &&
+          find.byKey(const ValueKey('drawing-surface')).evaluate().isEmpty;
+      i++
+    ) {
       await tester.runAsync(
         () => Future<void>.delayed(const Duration(milliseconds: 25)),
       );
       await tester.pump();
     }
+    expect(find.byKey(const ValueKey('drawing-surface')), findsOneWidget);
     await tester.tap(find.byType(PopupMenuButton<String>).first);
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
     await tester.tap(find.text('Animation timeline'));
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
     await tester.tap(find.byTooltip('Duplicate frame'));
     await tester.pump();
     expect(find.widgetWithText(ChoiceChip, '2'), findsOneWidget);

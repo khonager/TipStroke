@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'photo_layer.dart';
+import 'photo_shape_editor.dart';
 import 'sketch.dart';
 
 Future<bool> editPhotoTransform(
@@ -11,20 +12,22 @@ Future<bool> editPhotoTransform(
   if (photo == null) return false;
   final next = await showDialog<PhotoLayer>(
     context: context,
-    builder: (_) => _PhotoDialog(photo),
+    builder: (_) => _PhotoDialog(photo, sketch.frameCount == 1),
   );
   if (next == null) return false;
   return sketch.placePhoto(index, next);
 }
 
 class _PhotoDialog extends StatefulWidget {
-  const _PhotoDialog(this.photo);
+  const _PhotoDialog(this.photo, this.allowMask);
+  final bool allowMask;
   final PhotoLayer photo;
   @override
   State<_PhotoDialog> createState() => _PhotoDialogState();
 }
 
 class _PhotoDialogState extends State<_PhotoDialog> {
+  late var shape = widget.photo;
   late final values = [
     widget.photo.x,
     widget.photo.y,
@@ -63,6 +66,17 @@ class _PhotoDialogState extends State<_PhotoDialog> {
                 ][i],
               ),
             ),
+          TextButton(
+            onPressed: () async {
+              final result = await editPhotoShape(
+                context,
+                shape,
+                allowMask: widget.allowMask,
+              );
+              if (result != null && mounted) setState(() => shape = result);
+            },
+            child: const Text('Edit crop, warp or mask'),
+          ),
           if (error != null) Text(error!),
         ],
       ),
@@ -79,10 +93,7 @@ class _PhotoDialogState extends State<_PhotoDialog> {
             setState(() => error = 'Enter finite values and a positive scale.');
             return;
           }
-          Navigator.pop(
-            context,
-            widget.photo.positioned(v[0]!, v[1]!, v[2]!, v[3]!),
-          );
+          Navigator.pop(context, shape.positioned(v[0]!, v[1]!, v[2]!, v[3]!));
         },
         child: const Text('Apply'),
       ),

@@ -308,6 +308,26 @@ extension SketchTimeline on Sketch {
     return true;
   }
 
+  bool copyCelToLayer({bool move = false}) {
+    if (layerCount >= Sketch.maxLayers || !mediaDrawingActive) return false;
+    final src = _layers[_active];
+    if (src.photo != null || move && src.locked) return false;
+    final original = src.tiles, copy = Map<int, Uint32List>.of(src.tiles);
+    final dst = _Layer(name: '${src.name} cel')
+      ..frameId = frameId(_selectedFrame);
+    dst.tiles.addAll(copy);
+    return _insertLayer(
+      dst,
+      onToggle: (adding) {
+        if (move) {
+          original.clear();
+          if (!adding) original.addAll(copy);
+          copy.keys.forEach(_touch);
+        }
+      },
+    );
+  }
+
   bool setExposure(int ticks) {
     final frame = _frames[_selectedFrame];
     if (ticks < 1 || ticks > 600 || frame.exposure == ticks) return false;
@@ -648,6 +668,192 @@ extension ImageMotion on Sketch {
     final weight = nextTiles.values.fold<int>(0, (n, m) => n + m.length);
     swap();
     _remember(weight, swap);
+    return true;
+  }
+}
+
+class _LiveRecording {
+  _LiveRecording(this.start);
+  final int start;
+  final edits = <_Edit>[];
+}
+
+extension LiveAnimation on Sketch {
+  bool get liveRecording => _live != null;
+  bool startLiveRecording() {
+    if (_live != null ||
+        layerCount >= Sketch.maxLayers ||
+        layerPhoto(_active) != null ||
+        (tool != DrawingTool.pen && tool != DrawingTool.pencil) ||
+        _last != null ||
+        videoEdit != null)
+      return false;
+    cancelReveal();
+    _live = _LiveRecording(_selectedFrame);
+    addLayer();
+    _layers[_active].name = 'Live drawing';
+    return true;
+  }
+
+  // Carry committed pixels forward and continue an in-flight stroke at its last
+  // delivered sample. The new cel shares untouched tile buffers with its predecessor.
+  bool advanceLiveRecording(Duration elapsed) {
+    final session = _live;
+    if (session == null) return false;
+    final target = math.min(
+      9999,
+      session.start + elapsed.inMicroseconds * fps ~/ 1000000,
+    );
+    if (_selectedFrame >= target) return false;
+    final layer = _layers[_active];
+    final last = _last, pressure = _pressure, tilt = _tilt;
+    if (last != null) finish();
+    while (_selectedFrame < target) {
+      final carried = Map<int, Uint32List>.of(layer.tiles);
+      if (_selectedFrame + 1 == frameCount) {
+        if (!addFrame()) break;
+      } else {
+        selectFrame(_selectedFrame + 1);
+      }
+      final id = layer.frameId;
+      var other = carried;
+      void swap() {
+        final old = layer.cels[id] ?? {};
+        if (layer.frameId == id) {
+          for (final key in {...old.keys, ...other.keys}) {
+            _touch(key);
+          }
+        }
+        layer.cels[id] = other;
+        other = old;
+      }
+
+      swap();
+      _remember(1, swap);
+    }
+    if (last != null) {
+      _before = {};
+      _last = last;
+      _pressure = pressure;
+      _tilt = tilt;
+    }
+    return true;
+  }
+
+  bool stopLiveRecording() {
+    final session = _live;
+    if (session == null) return false;
+    if (_last != null) finish();
+    _live = null;
+    bool applied = true;
+    final end = _selectedFrame;
+    _remember(session.edits.fold<int>(0, (n, e) => n + e.weight), () {
+      for (final e in applied ? session.edits.reversed : session.edits) {
+        e.swap();
+      }
+      selectFrame(applied ? session.start : math.min(frameCount - 1, end));
+      applied = !applied;
+    });
+    return true;
+  }
+}
+
+extension MediaDrawings on Sketch {
+  bool get mediaDrawingActive => _videoEdit == null || _covered;
+  void _syncVideoCel() {
+    final slot = drawingFrameAtUs(_videoPositionUs);
+    final covered = _videoEdit == null || slot >= 0;
+    if (covered != _covered) {
+      for (final layer in _layers) {
+        if (layer.backgroundTiles == null) layer.tiles.keys.forEach(_touch);
+      }
+      _covered = covered;
+    }
+    if (_videoEdit != null && slot >= 0) selectFrame(slot);
+  }
+
+  bool addMediaDrawing({bool duplicate = false, bool floorToTick = false}) {
+    final media = videoEdit;
+    if (media == null || frameCount >= 10000) return false;
+    final tick = _videoPositionUs * _fps / 1000000;
+    final us = (((floorToTick ? tick.floor() : tick.round()) * 1000000) ~/ _fps)
+        .clamp(0, media.durationUs - 1);
+    final existing = _frames.indexWhere(
+      (f) => f.sourceTimeUs == us || (f.sourceTimeUs == null && us == 0),
+    );
+    if (existing >= 0) {
+      seekVideo(us);
+      return false;
+    }
+    final selected = frameId(_selectedFrame), previousPos = _videoPositionUs;
+    String id;
+    do {
+      id = 'frame-${++_frameSerial}';
+    } while (_frames.any((f) => f.id == id));
+    final frame = _Frame(id)
+      ..sourceTimeUs = us
+      ..durationUs = 1000000 ~/ _fps;
+    final copies = <_Layer, Map<int, Uint32List>>{};
+    final poses = <_Layer, PhotoLayer>{};
+    if (duplicate && mediaDrawingActive) {
+      for (final l in _layers) {
+        if (l.backgroundTiles == null) {
+          copies[l] = Map.of(l.tiles);
+          final pose = photoAtFrame(_layers.indexOf(l), _selectedFrame);
+          if (pose != null) poses[l] = pose;
+        }
+      }
+    }
+    var inserted = false;
+    void swap() {
+      if (inserted) {
+        selectFrame(_frames.indexWhere((f) => f.id == selected));
+        _frames.remove(frame);
+        for (final l in _layers) {
+          l.cels.remove(id);
+          l.photoPoses.remove(id);
+        }
+        _selectedFrame = _frames.indexWhere((f) => f.id == selected);
+        _videoPositionUs = previousPos;
+      } else {
+        final prior = frameId(_selectedFrame);
+        _frames.add(frame);
+        _frames.sort(
+          (a, b) => (a.sourceTimeUs ?? 0).compareTo(b.sourceTimeUs ?? 0),
+        );
+        _selectedFrame = _frames.indexWhere((f) => f.id == prior);
+        for (final e in copies.entries) {
+          e.key.cels[id] = e.value;
+        }
+        for (final e in poses.entries) {
+          e.key.photoPoses[id] = e.value;
+        }
+        _videoPositionUs = us;
+      }
+      inserted = !inserted;
+      _syncVideoCel();
+    }
+
+    swap();
+    _remember(copies.values.fold(0, (n, m) => n + m.length), swap);
+    return true;
+  }
+
+  bool setMediaDurationTicks(int ticks) {
+    if (videoEdit == null || !mediaDrawingActive || ticks < 1 || ticks > 600)
+      return false;
+    final frame = _frames[_selectedFrame];
+    int? next = ticks * 1000000 ~/ _fps;
+    if (frame.durationUs == next) return false;
+    void swap() {
+      final old = frame.durationUs;
+      frame.durationUs = next;
+      next = old;
+      _syncVideoCel();
+    }
+
+    swap();
+    _remember(1, swap);
     return true;
   }
 }

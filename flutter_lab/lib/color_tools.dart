@@ -4,17 +4,52 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:path_provider/path_provider.dart';
 
+import 'hsv_surface.dart';
+
 class ArtistColors {
   final recent = <int>[];
   final palette = <int>[];
+  int slots = 4;
+  bool useRecent = false;
+  String mode = 'Wheel';
+  static const modes = ['Wheel', 'Classic', 'Sliders', 'Values', 'Harmony'];
+
+  List<int> quickColors(List<int> drawn) =>
+      {...palette, ...(useRecent ? recent : drawn)}.take(slots).toList();
+  void configureSlots(int n) {
+    slots = n.clamp(2, 16);
+    _save();
+  }
+
+  void switchSource() {
+    useRecent = !useRecent;
+    _save();
+  }
+
+  void changeMode(String value) {
+    if (modes.contains(value)) {
+      mode = value;
+      _save();
+    }
+  }
+
+  void clearRecent() {
+    recent.clear();
+    _save();
+  }
+
+  Future<void> flush() => _pending;
   Future<void> _pending = Future.value();
   File? _file;
 
-  Future<void> load() async {
-    final root = await getApplicationSupportDirectory();
+  Future<void> load([Directory? directory]) async {
+    final root = directory ?? await getApplicationSupportDirectory();
     _file = File('${root.path}/flutter-ink-lab/colors.json');
     if (!await _file!.exists()) return;
     final json = jsonDecode(await _file!.readAsString()) as Map;
+    slots = (json['slots'] is int ? json['slots'] as int : 4).clamp(2, 16);
+    useRecent = json['recentSource'] == true;
+    mode = modes.contains(json['mode']) ? json['mode'] as String : 'Wheel';
     for (final (key, target, limit) in [
       ('palette', palette, 64),
       ('recent', recent, 10),
@@ -45,7 +80,13 @@ class ArtistColors {
   void _save() {
     final file = _file;
     if (file == null) return;
-    final bytes = jsonEncode({'palette': palette, 'recent': recent});
+    final bytes = jsonEncode({
+      'palette': palette,
+      'recent': recent,
+      'slots': slots,
+      'recentSource': useRecent,
+      'mode': mode,
+    });
     _pending = _pending
         .then((_) async {
           await file.parent.create(recursive: true);
@@ -62,16 +103,22 @@ class ArtistColors {
 Future<int?> chooseArtistColor(
   BuildContext context,
   int start,
-  ArtistColors colors,
-) => showDialog<int>(
+  ArtistColors colors, {
+  List<int> drawn = const [],
+}) => showDialog<int>(
   context: context,
-  builder: (_) => _ColorPanel(start: start, colors: colors),
+  builder: (_) => _ColorPanel(start: start, colors: colors, drawn: drawn),
 );
 
 class _ColorPanel extends StatefulWidget {
-  const _ColorPanel({required this.start, required this.colors});
+  const _ColorPanel({
+    required this.start,
+    required this.colors,
+    required this.drawn,
+  });
   final int start;
   final ArtistColors colors;
+  final List<int> drawn;
   @override
   State<_ColorPanel> createState() => _ColorPanelState();
 }
@@ -79,7 +126,7 @@ class _ColorPanel extends StatefulWidget {
 class _ColorPanelState extends State<_ColorPanel> {
   late HSVColor hsv;
   late final TextEditingController hex;
-  bool rgb = false;
+  bool rgb = false; // Values mode can display either set of numerical channels.
   String harmony = 'Complementary';
   String? error;
   int get argb => hsv.toColor().toARGB32();
@@ -184,15 +231,34 @@ class _ColorPanelState extends State<_ColorPanel> {
                   ),
                 ],
               ),
-              SegmentedButton<bool>(
-                segments: const [
-                  ButtonSegment(value: false, label: Text('HSV')),
-                  ButtonSegment(value: true, label: Text('RGB')),
+              DropdownButton<String>(
+                isExpanded: true,
+                value: shelf.mode,
+                items: [
+                  for (final name in ArtistColors.modes)
+                    DropdownMenuItem(value: name, child: Text(name)),
                 ],
-                selected: {rgb},
-                onSelectionChanged: (v) => setState(() => rgb = v.single),
+                onChanged: (v) => setState(() => shelf.changeMode(v!)),
               ),
-              if (!rgb) ...[
+              if (shelf.mode == 'Wheel' || shelf.mode == 'Classic')
+                HsvSurface(
+                  wheel: shelf.mode == 'Wheel',
+                  color: hsv,
+                  onChanged: apply,
+                ),
+              if (shelf.mode == 'Classic')
+                slider('H', hsv.hue, 360, (v) => apply(hsv.withHue(v))),
+              if (shelf.mode == 'Values')
+                SegmentedButton<bool>(
+                  segments: const [
+                    ButtonSegment(value: false, label: Text('HSV')),
+                    ButtonSegment(value: true, label: Text('RGB')),
+                  ],
+                  selected: {rgb},
+                  onSelectionChanged: (v) => setState(() => rgb = v.single),
+                ),
+              if (shelf.mode == 'Sliders' ||
+                  (shelf.mode == 'Values' && !rgb)) ...[
                 slider('H', hsv.hue, 360, (v) => apply(hsv.withHue(v))),
                 slider(
                   'S',
@@ -206,7 +272,8 @@ class _ColorPanelState extends State<_ColorPanel> {
                   100,
                   (v) => apply(hsv.withValue(v / 100)),
                 ),
-              ] else
+              ],
+              if (shelf.mode == 'Values' && rgb)
                 for (final (label, shift) in [('R', 16), ('G', 8), ('B', 0)])
                   slider(
                     label,
@@ -218,24 +285,61 @@ class _ColorPanelState extends State<_ColorPanel> {
                       ),
                     ),
                   ),
-              DropdownButton<String>(
-                value: harmony,
-                items: [
-                  for (final name in [
-                    'Complementary',
-                    'Split complementary',
-                    'Analogous',
-                    'Triadic',
-                    'Tetradic',
-                  ])
-                    DropdownMenuItem(value: name, child: Text(name)),
-                ],
-                onChanged: (v) => setState(() => harmony = v!),
-              ),
-              swatches(
-                shifts.map(
-                  (s) => hsv.withHue((hsv.hue + s) % 360).toColor().toARGB32(),
+              if (shelf.mode == 'Harmony') ...[
+                DropdownButton<String>(
+                  value: harmony,
+                  items: [
+                    for (final name in [
+                      'Complementary',
+                      'Split complementary',
+                      'Analogous',
+                      'Triadic',
+                      'Tetradic',
+                    ])
+                      DropdownMenuItem(value: name, child: Text(name)),
+                  ],
+                  onChanged: (v) => setState(() => harmony = v!),
                 ),
+                swatches(
+                  shifts.map(
+                    (s) =>
+                        hsv.withHue((hsv.hue + s) % 360).toColor().toARGB32(),
+                  ),
+                ),
+              ],
+              if (widget.drawn.isNotEmpty) ...[
+                const Text('Drawing colors'),
+                swatches(widget.drawn),
+              ],
+              Text('Quick colors · ${shelf.slots} spaces'),
+              Wrap(
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  IconButton(
+                    tooltip: 'Fewer quick colors',
+                    icon: const Icon(Icons.remove),
+                    onPressed: shelf.slots <= 2
+                        ? null
+                        : () => setState(
+                            () => shelf.configureSlots(shelf.slots - 2),
+                          ),
+                  ),
+                  IconButton(
+                    tooltip: 'More quick colors',
+                    icon: const Icon(Icons.add),
+                    onPressed: shelf.slots >= 16
+                        ? null
+                        : () => setState(
+                            () => shelf.configureSlots(shelf.slots + 2),
+                          ),
+                  ),
+                  TextButton(
+                    onPressed: () => setState(shelf.switchSource),
+                    child: Text(
+                      shelf.useRecent ? 'Recent colors' : 'Drawing colors',
+                    ),
+                  ),
+                ],
               ),
               TextButton.icon(
                 icon: Icon(
@@ -257,6 +361,10 @@ class _ColorPanelState extends State<_ColorPanel> {
               if (shelf.recent.isNotEmpty) ...[
                 const Text('Recently drawn'),
                 swatches(shelf.recent),
+                TextButton(
+                  onPressed: () => setState(shelf.clearRecent),
+                  child: const Text('Clear history'),
+                ),
               ],
             ],
           ),

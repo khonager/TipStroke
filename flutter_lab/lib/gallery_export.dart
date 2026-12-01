@@ -27,6 +27,7 @@ enum BatchFormat {
   sequence('Animation · PNG sequence', 'zip', 'application/zip'),
   mp4('Animation · MP4', 'mp4', 'video/mp4'),
   progressGif('Drawing progress · GIF', 'gif', 'image/gif'),
+  progressSequence('Drawing progress · PNG sequence', 'zip', 'application/zip'),
   progressMp4('Drawing progress · MP4', 'mp4', 'video/mp4');
 
   const BatchFormat(this.label, this.ext, this.mime);
@@ -78,6 +79,7 @@ Future<({Uint8List bytes, String name, String mime})> encodeGallerySelection(
         ));
       } else {
         final process =
+            format == BatchFormat.progressSequence ||
             format == BatchFormat.progressGif ||
             format == BatchFormat.progressMp4;
         ClipSource source;
@@ -95,7 +97,8 @@ Future<({Uint8List bytes, String name, String mime})> encodeGallerySelection(
         }
         final f = switch (format) {
           BatchFormat.mp4 || BatchFormat.progressMp4 => ClipFormat.mp4,
-          BatchFormat.sequence => ClipFormat.sequence,
+          BatchFormat.sequence ||
+          BatchFormat.progressSequence => ClipFormat.sequence,
           _ => ClipFormat.gif,
         };
         data = await encodeClip(source, f, edge);

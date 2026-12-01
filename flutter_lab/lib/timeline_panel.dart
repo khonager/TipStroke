@@ -21,16 +21,28 @@ class TimelinePanel extends StatefulWidget {
 class _TimelineState extends State<TimelinePanel>
     with SingleTickerProviderStateMixin {
   late final Ticker ticker = createTicker(onTick);
-  int startTick = 0;
+  int startTick = 0, videoStart = 0;
   Sketch get doc => widget.doc;
   bool get running => ticker.isActive;
   void stop() {
     ticker.stop();
+    doc.stopLiveRecording();
     widget.playing(false);
     widget.change();
   }
 
   void onTick(Duration elapsed) {
+    if (doc.liveRecording) {
+      if (doc.advanceLiveRecording(elapsed)) widget.preview();
+      if (doc.selectedFrame >= 9999) stop();
+      return;
+    }
+    if (doc.videoEdit != null) {
+      final pos = videoStart + elapsed.inMicroseconds;
+      if (doc.seekVideo(pos)) widget.preview();
+      if (pos >= doc.videoEdit!.durationUs - 1) stop();
+      return;
+    }
     final tick = startTick + elapsed.inMicroseconds * doc.fps ~/ 1000000;
     final changed = doc.selectFrame(doc.frameAtPlaybackTick(tick));
     if (changed) widget.preview();
@@ -42,6 +54,11 @@ class _TimelineState extends State<TimelinePanel>
       stop();
       return;
     }
+    videoStart =
+        doc.videoEdit != null &&
+            doc.videoPositionUs >= doc.videoEdit!.durationUs - 2000
+        ? 0
+        : doc.videoPositionUs;
     startTick =
         doc.playbackMode == PlaybackMode.once &&
             doc.selectedFrame == doc.frameCount - 1
@@ -85,27 +102,59 @@ class _TimelineState extends State<TimelinePanel>
                 action(
                   'Add blank frame',
                   Icons.add_box_outlined,
-                  () => doc.addFrame(),
+                  () => doc.videoEdit == null
+                      ? doc.addFrame()
+                      : doc.addMediaDrawing(),
                 ),
                 action(
                   'Duplicate frame',
                   Icons.copy,
-                  () => doc.addFrame(duplicate: true),
+                  () => doc.videoEdit == null
+                      ? doc.addFrame(duplicate: true)
+                      : doc.addMediaDrawing(duplicate: true),
                 ),
                 IconButton(
                   tooltip: 'Delete frame',
-                  onPressed: running || doc.frameCount == 1
+                  onPressed:
+                      running || doc.frameCount == 1 || !doc.mediaDrawingActive
                       ? null
                       : () {
                           doc.deleteFrame();
+                          if (doc.videoEdit != null)
+                            doc.seekVideo(
+                              doc.frameSourceTimeUs(doc.selectedFrame) ?? 0,
+                            );
                           widget.change();
                         },
                   icon: const Icon(Icons.delete_outline),
+                ),
+                IconButton(
+                  tooltip: doc.liveRecording
+                      ? 'Stop live drawing'
+                      : 'Record live drawing',
+                  onPressed: running
+                      ? (doc.liveRecording ? stop : null)
+                      : () {
+                          if (!doc.startLiveRecording()) return;
+                          widget.playing(true);
+                          ticker.start();
+                          widget.change();
+                        },
+                  icon: Icon(
+                    doc.liveRecording
+                        ? Icons.stop_circle_outlined
+                        : Icons.fiber_manual_record_outlined,
+                  ),
                 ),
                 PopupMenuButton<String>(
                   tooltip: 'Frame actions',
                   enabled: !running,
                   onSelected: (action) async {
+                    if (action == 'copyCel' || action == 'moveCel') {
+                      if (doc.copyCelToLayer(move: action == 'moveCel'))
+                        widget.change();
+                      return;
+                    }
                     if (action == 'earlier' || action == 'later') {
                       if (doc.moveFrame(
                         doc.selectedFrame,
@@ -146,12 +195,23 @@ class _TimelineState extends State<TimelinePanel>
                     }
                   },
                   itemBuilder: (_) => [
-                    if (doc.selectedFrame > 0)
+                    if (doc.layerPhoto(doc.activeLayer) == null) ...[
+                      const PopupMenuItem(
+                        value: 'copyCel',
+                        child: Text('Copy cel to new layer'),
+                      ),
+                      const PopupMenuItem(
+                        value: 'moveCel',
+                        child: Text('Move cel to new layer'),
+                      ),
+                    ],
+                    if (doc.videoEdit == null && doc.selectedFrame > 0)
                       const PopupMenuItem(
                         value: 'earlier',
                         child: Text('Move frame earlier'),
                       ),
-                    if (doc.selectedFrame + 1 < doc.frameCount)
+                    if (doc.videoEdit == null &&
+                        doc.selectedFrame + 1 < doc.frameCount)
                       const PopupMenuItem(
                         value: 'later',
                         child: Text('Move frame later'),
@@ -194,7 +254,11 @@ class _TimelineState extends State<TimelinePanel>
                               );
                           if (result != null && mounted) {
                             doc.setFps(result.$1);
-                            doc.setExposure(result.$2);
+                            if (doc.videoEdit == null) {
+                              doc.setExposure(result.$2);
+                            } else {
+                              doc.setMediaDurationTicks(result.$2);
+                            }
                             doc.setPlaybackMode(result.$3);
                             doc.setOnionSettings(
                               result.$4,
@@ -213,6 +277,27 @@ class _TimelineState extends State<TimelinePanel>
           ),
           if (doc.revealArmed)
             const Text('Draw one stroke to record its reveal.'),
+          if (doc.videoEdit != null)
+            Row(
+              children: [
+                Expanded(
+                  child: Slider(
+                    min: 0,
+                    max: (doc.videoEdit!.durationUs - 1)
+                        .clamp(1, 1 << 52)
+                        .toDouble(),
+                    value: doc.videoPositionUs.toDouble(),
+                    onChanged: running
+                        ? null
+                        : (v) {
+                            if (doc.seekVideo(v.round())) widget.preview();
+                          },
+                    onChangeEnd: (_) => widget.change(),
+                  ),
+                ),
+                Text('${(doc.videoPositionUs / 1000000).toStringAsFixed(2)} s'),
+              ],
+            ),
           SizedBox(
             height: 36,
             child: ListView.separated(
@@ -226,11 +311,15 @@ class _TimelineState extends State<TimelinePanel>
                       ? '${i + 1}'
                       : '${i + 1} ×${doc.frameExposure(i)}',
                 ),
-                selected: doc.selectedFrame == i,
+                selected: doc.mediaDrawingActive && doc.selectedFrame == i,
                 onSelected: running
                     ? null
                     : (_) {
-                        if (doc.selectFrame(i)) widget.change();
+                        if (doc.videoEdit != null) {
+                          doc.seekVideo(doc.frameSourceTimeUs(i) ?? 0);
+                          widget.change();
+                        } else if (doc.selectFrame(i))
+                          widget.change();
                       },
               ),
             ),

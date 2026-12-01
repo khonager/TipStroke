@@ -95,7 +95,16 @@ void _addNativeDrawing(Archive output, String id, ProjectPackageInput request) {
     raw.remove('photoPoses');
     raw.remove('timelineBackground');
     raw['iosAlphaLocked'] = raw.remove('alphaLocked') ?? false;
-    if (raw['iosAlphaLocked'] == true) flags[id] = {'iosAlphaLocked': true};
+    raw['iosLocked'] = raw.remove('locked') ?? false;
+    raw['iosReference'] = raw.remove('reference') ?? false;
+    if (raw['iosAlphaLocked'] == true ||
+        raw['iosLocked'] == true ||
+        raw['iosReference'] == true) {
+      flags[id] = {
+        for (final k in ['iosAlphaLocked', 'iosLocked', 'iosReference'])
+          k: raw[k],
+      };
+    }
     if (photo == null) {
       raw['kind'] = 'raster';
       tiles('$root/layers/$id/tiles', layer.tiles);
@@ -115,6 +124,9 @@ void _addNativeDrawing(Archive output, String id, ProjectPackageInput request) {
         'stretchX': p.stretchX,
         'stretchY': p.stretchY,
         'filtered': p.filtered,
+        if (p.crop != null) 'crop': p.crop,
+        if (p.warp != null) 'warp': p.warp,
+        if (p.coverageOnly) 'coverageOnly': true,
       });
       bytes(
         '$root/assets/$id.source',
@@ -134,7 +146,7 @@ void _addNativeDrawing(Archive output, String id, ProjectPackageInput request) {
   if (flags.isNotEmpty) json('$root/ios-layer-settings.json', flags);
   final timeline = image.timeline;
   final manifest = <String, dynamic>{
-    'schemaVersion': 12,
+    'schemaVersion': 14,
     'id': id,
     'name': request.name,
     'modifiedAtMillis': DateTime.now().millisecondsSinceEpoch,
@@ -146,7 +158,9 @@ void _addNativeDrawing(Archive output, String id, ProjectPackageInput request) {
     'galleryRotationQuarterTurns': 0,
     'layers': layers,
   };
-  if (timeline != null && (timeline['frames'] as List).length > 1) {
+  if (timeline != null &&
+      ((timeline['frames'] as List).length > 1 ||
+          timeline['videoEdit'] != null)) {
     final frames = timeline['frames'] as List,
         selected = timeline['selected'] as int;
     manifest['animation'] = {
@@ -193,6 +207,42 @@ void _addNativeDrawing(Archive output, String id, ProjectPackageInput request) {
       'onionAfter': timeline['onionAfter'] ?? 0,
       'onionOpacity': timeline['onionOpacity'] ?? .25,
     };
+    if (timeline['videoEdit'] != null) {
+      final edit = VideoEdit.fromJson(
+        timeline['videoEdit'] as Map<String, dynamic>,
+      );
+      final assets = <String, dynamic>{};
+      for (final a in edit.assets.values) {
+        final file = image.videoSources[a.fileName];
+        if (file == null || !file.existsSync())
+          throw FormatException('Missing media asset: ${a.name}');
+        assets[a.id] = {
+          'width': image.width,
+          'height': image.height,
+          'frameRate': timeline['fps'],
+          'canvasScale': 1.0,
+          ...?a.nativeMetadata,
+          'kind': a.kind,
+          'durationUs': a.durationUs,
+        };
+        final path = a.id == 'original'
+            ? '$root/assets/media/timeline.source'
+            : '$root/assets/media/clips/${a.id}.source';
+        bytes(path, file.readAsBytesSync());
+      }
+      manifest['animation']['mediaPositionUs'] =
+          timeline['videoPositionUs'] ?? 0;
+      manifest['animation']['media'] = {
+        'kind': 'sequence',
+        'width': image.width,
+        'height': image.height,
+        'frameRate': timeline['fps'],
+        'canvasScale': 1.0,
+        'durationUs': edit.durationUs,
+        'assets': assets,
+        'edit': edit.json['clips'],
+      };
+    }
     for (final l in image.layers) {
       if (l.photoBytes != null || l.metadata['timelineBackground'] == true)
         continue;
@@ -248,4 +298,7 @@ Map<String, dynamic> _nativePose(Map<String, dynamic> photo) => {
   'stretchX': photo['stretchX'],
   'stretchY': photo['stretchY'],
   'filtered': photo['filtered'],
+  if (photo['crop'] != null) 'crop': photo['crop'],
+  if (photo['warp'] != null) 'warp': photo['warp'],
+  if (photo['coverageOnly'] == true) 'coverageOnly': true,
 };

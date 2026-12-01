@@ -42,8 +42,10 @@ ClipSource timelineSource(Sketch document, {Directory? project}) {
     final count = math.max(1, (media.durationUs * copy.fps / 1000000).ceil());
     int time(int index) => (index * 1000000 / copy.fps).round();
     Future<Sketch> frame(int index) async {
-      final n = copy.drawingFrameAtUs(time(index));
-      if (n >= 0) copy.selectFrame(n);
+      final position = time(index);
+      copy.seekVideo(position);
+      final n = copy.drawingFrameAtUs(position);
+      if (n >= 0 && copy.selectedFrame != n) copy.selectFrame(n);
       return copy;
     }
 

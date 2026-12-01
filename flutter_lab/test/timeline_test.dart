@@ -16,6 +16,79 @@ void dot(Sketch s, int x, int color) {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   test(
+    'media gaps show only shared artwork, and drawing in a gap creates a source-timed cel',
+    () {
+      final s = Sketch();
+      dot(s, 10, 0xffff00ff);
+      s.setTimelineBackground(0, true);
+      s.addLayer();
+      dot(s, 40, 0xff44bb33);
+      s.setFrameMediaTiming(0, sourceTimeUs: 0, durationUs: 100000);
+      final a = VideoAsset('a', 'A', 'video', 'a.mp4', 1000000);
+      s.setVideoEdit(
+        VideoEdit({'a': a}, [VideoClip('c', 'a', 'A', 0, 1000000)]),
+      );
+      expect(s.compositePixel(40, 20), 0xff44bb33);
+      s.seekVideo(500000);
+      expect(s.mediaDrawingActive, false);
+      expect(s.compositePixel(40, 20), s.effectiveBackground);
+      expect(s.compositePixel(10, 20), 0xffff00ff);
+      dot(s, 60, 0xff221166);
+      expect(s.frameCount, 2);
+      expect(s.mediaDrawingActive, true);
+      expect(s.frameSourceTimeUs(1), 500000);
+      expect(s.compositePixel(60, 20), 0xff221166);
+      s.seekVideo(0);
+      expect(s.compositePixel(40, 20), 0xff44bb33);
+      expect(s.copyCelToLayer(move: true), true);
+      expect(s.layerCount, 3);
+      expect(s.read(40, 20), 0xff44bb33);
+      s.undo();
+      expect(s.layerCount, 2);
+      expect(s.read(40, 20), 0xff44bb33);
+    },
+  );
+
+  test(
+    'live drawing carries sparse ink forward while the pen is down and rolls back as one edit',
+    () {
+      final s = Sketch()
+        ..tool = DrawingTool.pen
+        ..nib = InkNib.direct
+        ..size = 4;
+      final old = s.encode();
+      expect(s.startLiveRecording(), true);
+      expect(s.layerCount, 2);
+      s.start(const Offset(10, 20), 1, 0, 0);
+      s.extend(const Offset(40, 20), 1, 0, 0);
+      s.advanceLiveRecording(const Duration(milliseconds: 90));
+      expect(s.selectedFrame, 1);
+      s.extend(const Offset(70, 20), 1, 0, 0);
+      s.advanceLiveRecording(const Duration(milliseconds: 190));
+      s.extend(const Offset(100, 20), 1, 0, 0);
+      s.finish();
+      expect(s.stopLiveRecording(), true);
+      expect(s.undoCount, 1);
+      expect(s.read(100, 20), s.color);
+      s.selectFrame(0);
+      expect(s.read(40, 20), s.color);
+      expect(s.read(65, 20), 0);
+      s.selectFrame(1);
+      expect(s.read(68, 20), s.color);
+      expect(s.read(90, 20), 0);
+      s.undo();
+      expect(s.frameCount, 1);
+      expect(s.layerCount, 1);
+      expect(s.encode(), old);
+      s.redo();
+      expect(s.frameCount, 3);
+      expect(s.layerCount, 2);
+      s.selectFrame(2);
+      expect(s.read(100, 20), s.color);
+    },
+  );
+
+  test(
     'media time honors gaps and a later drawing permanently supersedes an earlier one',
     () async {
       final s = Sketch();

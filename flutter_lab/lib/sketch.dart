@@ -13,11 +13,13 @@ export 'layer_blend.dart' show LayerBlendMode;
 import 'brush_catalog.dart';
 
 import 'selection_geometry.dart';
+import 'canvas_resize.dart';
 part 'selection_edits.dart';
 part 'flood_fill.dart';
 part 'sketch_effects.dart';
 
 part 'sketch_timeline.dart';
+part 'resolution_reduction.dart';
 
 enum DrawingTool { pencil, pen, eraser, smudge, select }
 
@@ -34,6 +36,8 @@ class _Layer {
   double opacity = 1;
   LayerBlendMode blendMode = LayerBlendMode.normal;
   bool alphaLocked = false;
+  bool locked = false;
+  bool reference = false;
   PhotoLayer? photo;
   final photoPoses = <String, PhotoLayer>{};
 
@@ -50,6 +54,8 @@ class _Layer {
     'opacity': opacity,
     'blendMode': blendMode.storage,
     'alphaLocked': alphaLocked,
+    'locked': locked,
+    'reference': reference,
     if (photo != null) 'photo': photo!.metadata,
     if (photoPoses.isNotEmpty)
       'photoPoses': {
@@ -63,6 +69,9 @@ class _Layer {
               'stretchX',
               'stretchY',
               'filtered',
+              'crop',
+              'warp',
+              'coverageOnly',
             ])
               k: e.value.metadata[k],
           },
@@ -133,6 +142,8 @@ class _Layer {
     opacity = strength.toDouble();
     blendMode = LayerBlendMode.fromStorage(mode);
     alphaLocked = lock;
+    locked = values['locked'] as bool? ?? false;
+    reference = values['reference'] as bool? ?? false;
   }
 
   Map<int, Uint32List>? backgroundTiles;
@@ -184,6 +195,7 @@ class Sketch {
   double _onionOpacity = .3;
   bool _onionPreview = false;
   _RevealCapture? _capture;
+  _LiveRecording? _live;
   final _frames = [_Frame('frame-1')];
   int _selectedFrame = 0, _frameSerial = 1, _fps = 12;
   PlaybackMode _playbackMode = PlaybackMode.loop;
@@ -279,6 +291,7 @@ class Sketch {
       ..clear()
       ..addAll(restored);
     _restoreTimeline(image.timeline);
+    _syncVideoCel();
     _backgroundColor = image.backgroundColor;
     _backgroundOpacity = image.backgroundOpacity;
     _active = image.active;
@@ -314,10 +327,12 @@ class Sketch {
   final _layers = [_Layer(name: 'Layer 1')..id = '1'];
   VideoEdit? _videoEdit;
   int _videoPositionUs = 0;
+  bool _covered = true;
   VideoEdit? get videoEdit => _videoEdit;
   int get videoPositionUs => _videoPositionUs;
   final Map<String, File> pendingVideoSources = {};
   Directory? videoDirectory;
+  int Function(int, int)? previewBase;
 
   bool setVideoEdit(VideoEdit? edit) {
     if (identical(_videoEdit, edit)) return false;
@@ -326,6 +341,7 @@ class Sketch {
       final old = _videoEdit, oldPos = _videoPositionUs;
       _videoEdit = edit;
       _videoPositionUs = pos;
+      _syncVideoCel();
       edit = old;
       pos = oldPos;
     }
@@ -341,6 +357,7 @@ class Sketch {
     final pos = us.clamp(0, edit.durationUs - 1);
     if (pos == _videoPositionUs) return false;
     _videoPositionUs = pos;
+    _syncVideoCel();
     return true;
   }
 
@@ -446,6 +463,7 @@ class Sketch {
       final index = _layers.indexWhere((l) => l.id == sourceId);
       if (index < 0) return null;
       final source = _layers[index], tile = source.tiles[key];
+      if(!mediaDrawingActive && source.backgroundTiles==null)return null;
       if (tile == null) return null;
       masks.add(tile);
       sourceId = source.clipSourceId;
@@ -480,9 +498,17 @@ class Sketch {
     if (x < 0 || x >= width || y < 0 || y >= height) return 0;
     final key = (y ~/ tileSize) * _stride + x ~/ tileSize;
     final offset = (y % tileSize) * tileSize + x % tileSize;
-    var result = baseColor ?? (includeBackground ? effectiveBackground : 0);
+    var result =
+        baseColor ??
+        (includeBackground
+            ? (previewBase?.call(x, y) ?? effectiveBackground)
+            : 0);
     for (final layer in _layers) {
-      if (!layer.visible || layer.opacity <= 0) continue;
+      if ((!mediaDrawingActive && layer.backgroundTiles==null) || !layer.visible ||
+          layer.opacity <= 0 ||
+          (layer.photoPoses[layer.frameId] ?? layer.photo)?.coverageOnly ==
+              true)
+        continue;
       final src = layer.tiles[key]?[offset] ?? 0;
       if (src == 0) continue;
       final masks = layer.clipSourceId == null ? null : _maskTiles(layer, key);
@@ -501,8 +527,24 @@ class Sketch {
     Uint32List? result;
     bool owned = false, hasPainted = false;
     final paper = includeBackground ? effectiveBackground : 0;
+    final media = includeBackground ? previewBase : null;
+    void fillBackdrop(Uint32List tile) {
+      if (media == null) {
+        if (paper != 0) tile.fillRange(0, tilePixels, paper);
+        return;
+      }
+      final ox = (key % _stride) * tileSize, oy = (key ~/ _stride) * tileSize;
+      for (int y = 0; y < tileSize; y++)
+        for (int x = 0; x < tileSize; x++)
+          tile[y * tileSize + x] = media(ox + x, oy + y);
+    }
+
     for (final layer in _layers) {
-      if (!layer.visible || layer.opacity <= 0) continue;
+      if ((!mediaDrawingActive && layer.backgroundTiles==null) || !layer.visible ||
+          layer.opacity <= 0 ||
+          (layer.photoPoses[layer.frameId] ?? layer.photo)?.coverageOnly ==
+              true)
+        continue;
       if (showOnions &&
           _onionPreview &&
           layer.backgroundTiles == null &&
@@ -514,8 +556,7 @@ class Sketch {
             result = result == null
                 ? Uint32List(tilePixels)
                 : Uint32List.fromList(result!);
-            if (paper != 0 && !hasPainted)
-              result!.fillRange(0, tilePixels, paper);
+            if (!hasPainted) fillBackdrop(result!);
             owned = true;
           }
           final out = result!,
@@ -544,6 +585,7 @@ class Sketch {
       if (layer.clipSourceId != null && masks == null) continue;
       hasPainted = true;
       if (result == null &&
+          media == null &&
           paper >>> 24 == 0 &&
           layer.opacity == 1 &&
           masks == null) {
@@ -553,7 +595,7 @@ class Sketch {
       if (!owned) {
         if (result == null) {
           result = Uint32List(tilePixels);
-          if (paper != 0) result!.fillRange(0, tilePixels, paper);
+          fillBackdrop(result!);
         } else {
           result = Uint32List.fromList(result!);
         }
@@ -575,12 +617,40 @@ class Sketch {
     return tile?[(y % tileSize) * tileSize + x % tileSize] ?? 0;
   }
 
+  _Layer? _strokeReference;
+  _TileState? _referenceTransaction;
   void _write(int x, int y, int value) {
     final key = (y ~/ tileSize) * _stride + x ~/ tileSize;
     final offset = (y % tileSize) * tileSize + x % tileSize;
     final layer = _layers[_active];
     var tile = layer.tiles[key];
-    if (layer.alphaLocked) {
+    if (layer.locked) return;
+    if (!identical(_referenceTransaction, _before)) {
+      _referenceTransaction = _before;
+      _strokeReference = _layers.where((l) => l.reference).firstOrNull;
+    }
+    final reference = _strokeReference;
+    if (reference != null && reference != layer) {
+      final cover = (reference.tiles[key]?[offset] ?? 0) >>> 24;
+      if (cover == 0) return;
+      if (cover != 255) {
+        final prior = tile?[offset] ?? 0;
+        final a = (prior >>> 24) * (255 - cover), b = (value >>> 24) * cover;
+        final total = a + b;
+        int channel(int shift) => total == 0
+            ? 0
+            : ((((prior >>> shift) & 255) * a +
+                      ((value >>> shift) & 255) * b +
+                      total ~/ 2) ~/
+                  total);
+        value =
+            (((total + 127) ~/ 255) << 24) |
+            (channel(16) << 16) |
+            (channel(8) << 8) |
+            channel(0);
+      }
+    }
+    if (layer.alphaLocked || layer.reference) {
       final old = tile?[offset] ?? 0;
       if (old == 0 || tool == DrawingTool.eraser || value >>> 24 == 0) return;
       value = (old & 0xff000000) | (value & 0xffffff);
@@ -615,7 +685,12 @@ class Sketch {
 
   void start(Offset point, double pressure, double tilt, double direction) {
     cancel();
-    if (!activeLayerVisible || _layers[_active].photo != null) return;
+    if (!activeLayerVisible ||
+        _layers[_active].locked ||
+        _layers[_active].photo != null)
+      return;
+    if (!mediaDrawingActive && _layers[_active].backgroundTiles == null)
+      addMediaDrawing(floorToTick: true);
     _captureInput(point, pressure, tilt, direction, first: true);
     _before = {};
     _last = point;
@@ -837,7 +912,12 @@ class Sketch {
   }
 
   void _remember(int weight, void Function() swap) {
-    _undo.add(_Edit(math.max(1, weight), swap));
+    final edit = _Edit(math.max(1, weight), swap);
+    if (_live != null) {
+      _live!.edits.add(edit);
+      return;
+    }
+    _undo.add(edit);
     _redo.clear();
     while (_undo.length > 1 &&
         _undo.fold<int>(0, (n, e) => n + e.weight) > historyTileBudget) {
@@ -859,6 +939,8 @@ class Sketch {
   }
 
   bool finish() {
+    _referenceTransaction = null;
+    _strokeReference = null;
     final capture = _capture;
     if (capture != null && capture.points.isNotEmpty && _last != null) {
       _capture = null;
@@ -889,6 +971,8 @@ class Sketch {
   }
 
   void cancel() {
+    _referenceTransaction = null;
+    _strokeReference = null;
     if (_previewSource != null) {
       region = _previewSource;
       _previewSource = null;
@@ -936,7 +1020,7 @@ class Sketch {
     return _insertLayer(_Layer(name: 'Layer $number'));
   }
 
-  bool _insertLayer(_Layer layer) {
+  bool _insertLayer(_Layer layer, {void Function(bool added)? onToggle}) {
     cancel();
     selection = null;
     final prior = _active, index = prior + 1;
@@ -950,6 +1034,7 @@ class Sketch {
         _layers.insert(index, layer);
         _active = index;
       }
+      onToggle?.call(_layers.contains(layer));
       for (final l in _layers) {
         l.tiles.keys.forEach(_touch);
       }
@@ -967,6 +1052,8 @@ class Sketch {
     final source = _layers[index];
     final copy = _Layer()
       ..restoreMetadata(source.metadata, photoBytes: source.photo?.original);
+    copy.locked = false;
+    copy.reference = false;
     copy.name = '${source.name} copy';
     copy.frameId = source.frameId;
     for (final cel in source.cels.entries) {
@@ -981,7 +1068,8 @@ class Sketch {
   }
 
   bool deleteLayer(int index) {
-    if (layerCount <= 1 || !_validLayer(index)) return false;
+    if (layerCount <= 1 || !_validLayer(index) || _layers[index].locked)
+      return false;
     cancel();
     selection = null;
     final deleted = _layers[index], prior = _layers[_active];
@@ -1197,6 +1285,27 @@ class Sketch {
   String layerName(int i) => _layers[i].name;
   double layerOpacity(int i) => _layers[i].opacity;
   LayerBlendMode layerBlendMode(int i) => _layers[i].blendMode;
+  bool isLayerLocked(int i) => _layers[i].locked;
+  bool isReferenceLayer(int i) => _layers[i].reference;
+  bool setLayerLocked(int i, bool value) =>
+      _changeLayer(i, value, (l) => l.locked, (l, v) => l.locked = v);
+  bool setReferenceLayer(int i, bool value) {
+    if (!_validLayer(i) || _layers[i].reference == value) return false;
+    cancel();
+    final before = {for (final l in _layers) l: l.reference};
+    for (final l in _layers) {
+      l.reference = identical(l, _layers[i]) && value;
+    }
+    _remember(1, () {
+      for (final l in before.keys) {
+        final old = l.reference;
+        l.reference = before[l]!;
+        before[l] = old;
+      }
+    });
+    return true;
+  }
+
   bool isAlphaLocked(int i) => _layers[i].alphaLocked;
 
   bool _changeLayer<T>(
@@ -1280,6 +1389,7 @@ class Sketch {
     bool importing = false,
   }) async {
     final layer = _layers[index], prior = layer.photo;
+    if (!importing && layer.locked) return false;
     final frame = layer.frameId;
     final w = width, h = height;
     final rendered = await next.render(w, h, tileSize);
@@ -1361,43 +1471,124 @@ class Sketch {
     return true;
   }
 
-  // Anchor the top-left corner. Only tiles clipped by the new boundary need history.
-  bool resizeCanvas(int w, int h) {
-    if (!_validSize(w, h) || (w == width && h == height)) return false;
+  /// Resize every raster cel and translate each photo pose by the same pixel offset.
+  bool resizeCanvas(int w, int h, {int offsetX = 0, int offsetY = 0}) =>
+      _resizeCanvas(w, h, offsetX, offsetY, {});
+
+  /// Re-render editable photos when newly exposed paper can reveal off-canvas source pixels.
+  Future<bool> resizeArtwork(
+    int w,
+    int h, {
+    int offsetX = 0,
+    int offsetY = 0,
+  }) async {
+    if (!_validSize(w, h) ||
+        w < 16 ||
+        h < 16 ||
+        (w == width && h == height && offsetX == 0 && offsetY == 0))
+      return false;
+    final photoTiles = <Map<int, Uint32List>, Map<int, Uint32List>>{};
+    final initialGeneration = generation;
+    if (offsetX > 0 ||
+        offsetY > 0 ||
+        w - offsetX > width ||
+        h - offsetY > height) {
+      final columns = (w + tileSize - 1) ~/ tileSize;
+      for (final layer in _layers) {
+        final photo = layer.photo;
+        if (photo == null) continue;
+        final cache = <PhotoLayer, Map<int, Uint32List>>{};
+        Future<Map<int, Uint32List>> render(PhotoLayer source) async {
+          if (cache[source] case final saved?) return saved;
+          final positioned = source.positioned(
+            source.x + offsetX,
+            source.y + offsetY,
+            source.scale,
+            source.angle,
+          );
+          final image = await positioned.render(w, h, tileSize);
+          final sparse = {
+            for (final e in image.entries)
+              (e.key ~/ columns) * _stride + e.key % columns: e.value,
+          };
+          cache[source] = sparse;
+          return sparse;
+        }
+
+        if (layer.backgroundTiles case final bg?)
+          photoTiles[bg] = await render(photo);
+        for (final cel in layer.cels.entries) {
+          final pose =
+              layer.photoPoses[cel.key] ?? (cel.value.isEmpty ? null : photo);
+          if (pose != null) photoTiles[cel.value] = await render(pose);
+        }
+      }
+    }
+    if (initialGeneration != generation) return false;
+    return _resizeCanvas(w, h, offsetX, offsetY, photoTiles);
+  }
+
+  bool _resizeCanvas(
+    int w,
+    int h,
+    int dx,
+    int dy,
+    Map<Map<int, Uint32List>, Map<int, Uint32List>> photoTiles,
+  ) {
+    if (!_validSize(w, h) ||
+        w < 16 ||
+        h < 16 ||
+        (width == w && height == h && dx == 0 && dy == 0))
+      return false;
     cancel();
     selection = null;
     final changes = <Map<int, Uint32List>, _TileState>{};
+    final poses = <_Layer, (PhotoLayer, Map<String, PhotoLayer>)>{};
+    PhotoLayer moved(PhotoLayer p) =>
+        p.positioned(p.x + dx, p.y + dy, p.scale, p.angle);
     for (final layer in _layers) {
+      if ((dx != 0 || dy != 0) && layer.photo != null) {
+        final p = layer.photo!;
+        poses[layer] = (
+          moved(p),
+          {for (final e in layer.photoPoses.entries) e.key: moved(e.value)},
+        );
+      }
       for (final store in [...layer.cels.values, ?layer.backgroundTiles]) {
-        final cropped = <int, Uint32List?>{};
-        for (final entry in store.entries) {
-          final x = (entry.key % _stride) * tileSize,
-              y = (entry.key ~/ _stride) * tileSize;
-          if (x >= w || y >= h) {
-            cropped[entry.key] = null;
-          } else if (x + tileSize > w || y + tileSize > h) {
-            final tile = Uint32List.fromList(entry.value);
-            for (var row = 0; row < tileSize; row++) {
-              final keep = y + row >= h ? 0 : math.min(w - x, tileSize);
-              tile.fillRange(row * tileSize + keep, (row + 1) * tileSize, 0);
-            }
-            cropped[entry.key] = tile.any((v) => v != 0) ? tile : null;
-          }
-        }
-        if (cropped.isNotEmpty) changes[store] = cropped;
+        if (changes.containsKey(store)) continue;
+        final next =
+            photoTiles[store] ??
+            shiftTiles(store, w, h, dx, dy, tileSize, _stride);
+        final delta = {
+          for (final k in {...store.keys, ...next.keys})
+            if (!identical(store[k], next[k])) k: next[k],
+        };
+        if (delta.isNotEmpty) changes[store] = delta;
       }
     }
     var nextWidth = w, nextHeight = h;
     void resize() {
-      final oldWidth = width, oldHeight = height;
+      for (final layer in poses.keys.toList()) {
+        final previous = (layer.photo!, Map.of(layer.photoPoses)),
+            next = poses[layer]!;
+        layer.photo = next.$1;
+        layer.photoPoses
+          ..clear()
+          ..addAll(next.$2);
+        poses[layer] = previous;
+      }
+      final beforeWidth = width, beforeHeight = height;
       changes.forEach(_swapTileMap);
       _setGeometry(nextWidth, nextHeight);
-      nextWidth = oldWidth;
-      nextHeight = oldHeight;
+      nextWidth = beforeWidth;
+      nextHeight = beforeHeight;
     }
 
     resize();
-    _remember(changes.values.fold(0, (n, s) => n + s.length), resize);
+    _remember(
+      changes.values.fold(0, (n, s) => n + s.length) + poses.length,
+      resize,
+    );
     return true;
   }
 
@@ -1418,6 +1609,7 @@ class Sketch {
   bool moveSelection(int dx, int dy) {
     final r = selection;
     if (!activeLayerVisible ||
+        _layers[_active].locked ||
         _layers[_active].photo != null ||
         _layers[_active].alphaLocked ||
         r == null ||
@@ -1441,6 +1633,7 @@ class Sketch {
 
   bool clear() {
     if (!activeLayerVisible ||
+        _layers[_active].locked ||
         _layers[_active].photo != null ||
         _layers[_active].alphaLocked ||
         _layers[_active].tiles.isEmpty)

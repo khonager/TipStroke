@@ -1,0 +1,280 @@
+import 'dart:typed_data';
+import 'package:flutter/material.dart';
+import 'photo_layer.dart';
+
+enum _Mode { crop, warp, erase, restore }
+
+Future<PhotoLayer?> editPhotoShape(
+  BuildContext context,
+  PhotoLayer photo, {
+  required bool allowMask,
+}) => showDialog<PhotoLayer>(
+  context: context,
+  builder: (_) => _Editor(photo, allowMask),
+);
+
+class _Editor extends StatefulWidget {
+  const _Editor(this.photo, this.allowMask);
+  final PhotoLayer photo;
+  final bool allowMask;
+  @override
+  State<_Editor> createState() => _EditorState();
+}
+
+class _EditorState extends State<_Editor> {
+  late final source = Uint8List.sublistView(
+    widget.photo.original,
+    0,
+    widget.photo.encodedLength,
+  );
+  late var crop = widget.photo.crop == null
+      ? null
+      : List.of(widget.photo.crop!);
+  late var warp = widget.photo.warp == null
+      ? null
+      : List.of(widget.photo.warp!);
+  final strokes = <PhotoMaskStroke>[];
+  _Mode mode = _Mode.crop;
+  double diameter = 20;
+  int? active;
+  bool busy = false;
+  String? error;
+  List<double> get handles => mode == _Mode.crop
+      ? (crop ??= [0, 0, 1, 0, 1, 1, 0, 1])
+      : (warp ??= [
+          for (var y = 0; y <= 16; y++)
+            for (var x = 0; x <= 16; x++) ...[x / 16, y / 16],
+        ]);
+  bool get masking => mode == _Mode.erase || mode == _Mode.restore;
+  void pointer(Offset p, Size size, bool begin) {
+    if (busy) return;
+    final x = (p.dx / size.width).clamp(0.0, 1.0),
+        y = (p.dy / size.height).clamp(0.0, 1.0);
+    setState(() {
+      if (masking) {
+        if (begin)
+          strokes.add(PhotoMaskStroke([], diameter, mode == _Mode.restore));
+        if (strokes.isNotEmpty)
+          strokes.last.points.add(
+            Offset(x * widget.photo.width, y * widget.photo.height),
+          );
+      } else {
+        final h = handles;
+        if (begin) {
+          var nearest = double.infinity;
+          for (var i = 0; i < h.length; i += 2) {
+            final d = Offset(
+              (x - h[i]) * size.width,
+              (y - h[i + 1]) * size.height,
+            ).distanceSquared;
+            if (d < nearest) {
+              nearest = d;
+              active = i;
+            }
+          }
+        }
+        if (active != null) {
+          h[active!] = x;
+          h[active! + 1] = y;
+        }
+      }
+    });
+  }
+
+  Iterable<({int x, int y, Uint8List png})> _masks() sync* {
+    var offset = widget.photo.encodedLength;
+    for (final m in widget.photo.masks) {
+      yield (
+        x: m.x,
+        y: m.y,
+        png: Uint8List.sublistView(
+          widget.photo.original,
+          offset,
+          offset + m.bytes,
+        ),
+      );
+      offset += m.bytes;
+    }
+  }
+
+  Future<void> apply() async {
+    setState(() => busy = true);
+    try {
+      var next = PhotoLayer.fromMetadata({
+        ...widget.photo.metadata,
+        'crop': crop,
+        'warp': warp,
+      }, widget.photo.original);
+      next = await next.editedMask(strokes);
+      if (mounted) Navigator.pop(context, next);
+    } catch (e) {
+      if (mounted)
+        setState(() {
+          error = e.toString();
+          busy = false;
+        });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: const Text('Edit image shape and mask'),
+    content: SingleChildScrollView(
+      child: SizedBox(
+        width: 400,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Wrap(
+              children: [
+                for (final v in _Mode.values)
+                  if (widget.allowMask ||
+                      (v != _Mode.erase && v != _Mode.restore))
+                    ChoiceChip(
+                      label: Text(switch (v) {
+                        _Mode.crop => 'Crop corners',
+                        _Mode.warp => 'Warp grid',
+                        _Mode.erase => 'Erase mask',
+                        _Mode.restore => 'Restore mask',
+                      }),
+                      selected: mode == v,
+                      onSelected: busy ? null : (_) => setState(() => mode = v),
+                    ),
+              ],
+            ),
+            AspectRatio(
+              aspectRatio: widget.photo.width / widget.photo.height,
+              child: LayoutBuilder(
+                builder: (context, box) {
+                  final size = Size(box.maxWidth, box.maxHeight);
+                  return Listener(
+                    onPointerDown: (e) => pointer(e.localPosition, size, true),
+                    onPointerMove: (e) => pointer(e.localPosition, size, false),
+                    onPointerUp: (_) => active = null,
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        Image.memory(source, fit: BoxFit.fill),
+                        for (final entry in _masks())
+                          Positioned(
+                            left:
+                                entry.x * 256 * size.width / widget.photo.width,
+                            top:
+                                entry.y *
+                                256 *
+                                size.height /
+                                widget.photo.height,
+                            width: 256 * size.width / widget.photo.width,
+                            height: 256 * size.height / widget.photo.height,
+                            child: Image.memory(
+                              entry.png,
+                              fit: BoxFit.fill,
+                              color: Colors.red.withValues(alpha: .5),
+                              colorBlendMode: BlendMode.srcIn,
+                            ),
+                          ),
+
+                        CustomPaint(
+                          painter: _Guides(
+                            mode == _Mode.crop
+                                ? (crop ?? const [0, 0, 1, 0, 1, 1, 0, 1])
+                                : warp,
+                            mode,
+                            strokes,
+                            widget.photo,
+                          ),
+                        ),
+                      ],
+                    ),
+                  );
+                },
+              ),
+            ),
+            if (masking)
+              Slider(
+                value: diameter,
+                min: 1,
+                max: 160,
+                label: '${diameter.round()} pixels',
+                onChanged: busy ? null : (v) => setState(() => diameter = v),
+              ),
+            if (!masking)
+              TextButton(
+                onPressed: busy
+                    ? null
+                    : () => setState(() {
+                        if (mode == _Mode.crop) {
+                          crop = null;
+                        } else {
+                          warp = null;
+                        }
+                      }),
+                child: Text(mode == _Mode.crop ? 'Reset crop' : 'Reset warp'),
+              ),
+            if (error != null) Text(error!),
+          ],
+        ),
+      ),
+    ),
+    actions: [
+      TextButton(
+        onPressed: busy ? null : () => Navigator.pop(context),
+        child: const Text('Cancel'),
+      ),
+      FilledButton(onPressed: busy ? null : apply, child: const Text('Apply')),
+    ],
+  );
+}
+
+class _Guides extends CustomPainter {
+  _Guides(this.handles, this.mode, this.strokes, this.photo);
+  final List<double>? handles;
+  final _Mode mode;
+  final List<PhotoMaskStroke> strokes;
+  final PhotoLayer photo;
+  @override
+  void paint(Canvas c, Size s) {
+    final p = Paint()
+      ..color = Colors.tealAccent
+      ..strokeWidth = 1;
+    if (mode == _Mode.crop || mode == _Mode.warp) {
+      final h =
+          handles ??
+          [
+            for (var y = 0; y <= 16; y++)
+              for (var x = 0; x <= 16; x++) ...[x / 16, y / 16],
+          ];
+      Offset point(int i) =>
+          Offset(h[i * 2] * s.width, h[i * 2 + 1] * s.height);
+      for (var i = 0; i < h.length ~/ 2; i++) {
+        final a = point(i);
+        c.drawCircle(a, mode == _Mode.crop ? 5 : 1.5, p);
+        if (mode == _Mode.crop) {
+          c.drawLine(a, point((i + 1) % 4), p);
+        } else {
+          if (i % 17 < 16) c.drawLine(a, point(i + 1), p);
+          if (i ~/ 17 < 16) c.drawLine(a, point(i + 17), p);
+        }
+      }
+    }
+    c.save();
+    c.scale(s.width / photo.width, s.height / photo.height);
+    for (final st in strokes) {
+      p
+        ..color = st.restore ? Colors.greenAccent : Colors.redAccent
+        ..strokeWidth = st.diameter
+        ..strokeCap = StrokeCap.round;
+      for (var i = 0; i < st.points.length; i++) {
+        if (i == 0) {
+          c.drawCircle(st.points[i], st.diameter / 2, p);
+        } else {
+          c.drawLine(st.points[i - 1], st.points[i], p);
+        }
+      }
+    }
+    c.restore();
+  }
+
+  @override
+  bool shouldRepaint(_Guides old) => true;
+}

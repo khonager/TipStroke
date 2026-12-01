@@ -7,6 +7,8 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:path_provider/path_provider.dart';
 import 'sketch.dart';
+import 'video_panel.dart';
+import 'video_renderer.dart';
 import 'artwork_export.dart';
 import 'color_tools.dart';
 import 'sketch_store.dart';
@@ -230,6 +232,7 @@ class _DrawingPageState extends State<DrawingPage> {
           File(
             '${(await getApplicationSupportDirectory()).path}/flutter-ink-lab/sketch.bin',
           );
+      doc.videoDirectory = file.parent;
       final opened = SketchStore(file);
       await opened.open(doc);
       store = opened;
@@ -324,6 +327,7 @@ class _DrawingPageState extends State<DrawingPage> {
 
   bool exiting = false;
   Future<void> _exitEditor() async {
+    if (doc.stopLiveRecording()) _changed();
     if (exiting || filling) return;
     exiting = true;
     try {
@@ -665,9 +669,20 @@ class _DrawingPageState extends State<DrawingPage> {
               PopupMenuButton<String>(
                 onSelected: (v) async {
                   if (filling) return;
-                  if (v == 'timeline') {
+                  if (v == 'video') {
+                    final dir = doc.videoDirectory;
+                    if (dir != null)
+                      await showVideoPanel(
+                        context,
+                        doc,
+                        dir,
+                        _changed,
+                        () => setState(() {}),
+                      );
+                  } else if (v == 'timeline') {
                     surface.currentState?.abort();
                     setState(() {
+                      if (doc.stopLiveRecording()) _changed();
                       timelineVisible = !timelineVisible;
                       animationPlaying = false;
                       doc.setOnionPreview(timelineVisible);
@@ -727,6 +742,10 @@ class _DrawingPageState extends State<DrawingPage> {
                   }
                 },
                 itemBuilder: (_) => [
+                  const PopupMenuItem(
+                    value: 'video',
+                    child: Text('Video clips'),
+                  ),
                   const PopupMenuItem(
                     value: 'timeline',
                     child: Text('Animation timeline'),
@@ -828,7 +847,8 @@ class _DrawingPageState extends State<DrawingPage> {
                             SizedBox(width: 138, child: panel),
                             Expanded(
                               child: IgnorePointer(
-                                ignoring: animationPlaying,
+                                ignoring:
+                                    animationPlaying && !doc.liveRecording,
                                 child: paper,
                               ),
                             ),
@@ -838,7 +858,8 @@ class _DrawingPageState extends State<DrawingPage> {
                           children: [
                             Expanded(
                               child: IgnorePointer(
-                                ignoring: animationPlaying,
+                                ignoring:
+                                    animationPlaying && !doc.liveRecording,
                                 child: paper,
                               ),
                             ),
@@ -934,15 +955,104 @@ class _PaperState extends State<_Paper> {
     });
   }
 
+  ui.Image? mediaImage;
+  VideoEdit? lastEdit;
+  int lastPosition = -1, mediaRevision = 0;
+  (int, int)? lastMediaSize;
+  bool decodingMedia = false;
+  String? mediaError;
+
+  void requestMedia() {
+    final doc = widget.doc, edit = doc.videoEdit;
+    final dims = (doc.width, doc.height);
+    if (identical(edit, lastEdit) &&
+        lastPosition == doc.videoPositionUs &&
+        lastMediaSize == dims)
+      return;
+    lastEdit = edit;
+    lastPosition = doc.videoPositionUs;
+    lastMediaSize = dims;
+    mediaRevision++;
+    if (edit == null) {
+      mediaImage?.dispose();
+      mediaImage = null;
+      doc.previewBase = null;
+      return;
+    }
+    if (!decodingMedia) unawaited(decodeMedia());
+  }
+
+  Future<void> decodeMedia() async {
+    decodingMedia = true;
+    try {
+      while (mounted && widget.doc.videoEdit != null) {
+        final doc = widget.doc,
+            edit = doc.videoEdit,
+            revision = mediaRevision,
+            dir = doc.videoDirectory;
+        if (dir == null) break;
+        final ratio = math.min(1.0, 1024 / math.max(doc.width, doc.height));
+        final w = math.max(1, (ratio * doc.width).round()),
+            h = math.max(1, (ratio * doc.height).round());
+        ui.Image? next;
+        try {
+          next = await videoFrameImage(doc, dir, doc.videoPositionUs, w, h);
+          final raw = await next?.toByteData(
+            format: ui.ImageByteFormat.rawStraightRgba,
+          );
+          if (!mounted || !identical(edit, doc.videoEdit)) {
+            next?.dispose();
+            continue;
+          }
+          final frame = raw?.buffer.asUint8List(
+            raw.offsetInBytes,
+            raw.lengthInBytes,
+          );
+          mediaImage?.dispose();
+          mediaImage = next;
+          doc.previewBase = frame == null
+              ? null
+              : (x, y) {
+                  final pos =
+                      ((y * h ~/ doc.height).clamp(0, h - 1) * w +
+                          (x * w ~/ doc.width).clamp(0, w - 1)) *
+                      4;
+                  final pixel =
+                      (frame[pos + 3] << 24) |
+                      (frame[pos] << 16) |
+                      (frame[pos + 1] << 8) |
+                      frame[pos + 2];
+                  return Sketch.blend(doc.effectiveBackground, pixel, 1);
+                };
+          if (doc.needsBackgroundInTiles) versions.clear();
+          mediaError = null;
+          setState(() {});
+        } catch (e) {
+          if (mounted && mediaError != e.toString()) {
+            mediaError = e.toString();
+            ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+              SnackBar(content: Text('Could not open video frame: $e')),
+            );
+          }
+        }
+        if (revision == mediaRevision) break;
+      }
+    } finally {
+      decodingMedia = false;
+    }
+  }
+
   @override
   void initState() {
     super.initState();
     generation = widget.doc.generation;
+    requestMedia();
   }
 
   @override
   void didUpdateWidget(_Paper old) {
     super.didUpdateWidget(old);
+    requestMedia();
     if (generation != widget.doc.generation) {
       for (final image in images.values) {
         image.dispose();
@@ -1029,6 +1139,8 @@ class _PaperState extends State<_Paper> {
 
   @override
   void dispose() {
+    widget.doc.previewBase = null;
+    mediaImage?.dispose();
     holdTimer?.cancel();
     paintRevision.dispose();
     for (final im in images.values) {
@@ -1332,6 +1444,7 @@ class _PaperState extends State<_Paper> {
           size: area,
           painter: _CanvasPainter(
             widget.doc,
+            mediaImage,
             imageFor,
             paintRevision,
             widget.gestures.hover ? hoverPoint : null,
@@ -1353,6 +1466,7 @@ class _PaperState extends State<_Paper> {
 class _CanvasPainter extends CustomPainter {
   _CanvasPainter(
     this.doc,
+    this.mediaImage,
     this.imageFor,
     Listenable repaint,
     this.hoverPoint,
@@ -1361,6 +1475,7 @@ class _CanvasPainter extends CustomPainter {
     this.selection,
     this.move,
   ) : super(repaint: repaint);
+  final ui.Image? mediaImage;
   final Sketch doc;
   final ui.Image? Function(int) imageFor;
   final Offset origin, move;
@@ -1381,6 +1496,14 @@ class _CanvasPainter extends CustomPainter {
     );
     canvas.clipRect(paper);
     canvas.drawColor(Color(doc.effectiveBackground), BlendMode.src);
+    final video = mediaImage;
+    if (video != null)
+      canvas.drawImageRect(
+        video,
+        Rect.fromLTWH(0, 0, video.width.toDouble(), video.height.toDouble()),
+        paper,
+        Paint()..filterQuality = FilterQuality.low,
+      );
     final ink = Paint()..filterQuality = FilterQuality.none;
     if (doc.needsBackgroundInTiles) ink.blendMode = BlendMode.src;
     void drawTiles() {

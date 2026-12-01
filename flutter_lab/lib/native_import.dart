@@ -6,7 +6,6 @@ import 'dart:ui' as ui;
 
 import 'sketch.dart';
 import 'photo_layer.dart';
-import 'video_edit.dart';
 
 final _id = RegExp(r'^[a-zA-Z0-9_-]+$');
 final _tileName = RegExp(r'^(\d+)_(\d+)\.png$');
@@ -82,6 +81,15 @@ Future<({String name, Sketch sketch})> importNativeDrawing(
   final animation = manifest['animation'];
   if (animation != null && animation is! Map<String, dynamic>)
     throw const FormatException('Invalid animation.');
+  final frameMasks = Directory('${directory.path}/ios-photo-masks');
+  if (await frameMasks.exists() &&
+      await frameMasks
+          .list(recursive: true, followLinks: false)
+          .any((f) => f is File && f.path.endsWith('.png'))) {
+    throw const FormatException(
+      'This timeline uses per-frame photo masks. Open it in the native editor.',
+    );
+  }
   final paper = manifest['backgroundColor'] ?? -1;
   final opacity = manifest['backgroundOpacity'] ?? 1;
   if (paper is! int ||
@@ -124,17 +132,17 @@ Future<({String name, Sketch sketch})> importNativeDrawing(
     final extra = flags[id] ?? <String, dynamic>{};
     if (extra is! Map<String, dynamic>)
       throw const FormatException('Invalid native layer settings.');
-    if ((extra['iosLocked'] ?? layer['iosLocked'] ?? false) != false ||
-        (extra['iosReference'] ?? layer['iosReference'] ?? false) != false) {
-      throw const FormatException(
-        'This drawing uses locked, reference or colorize-mask layers. Open it in the native editor.',
-      );
-    }
+    final locked = extra['iosLocked'] ?? layer['iosLocked'] ?? false;
+    final reference = extra['iosReference'] ?? layer['iosReference'] ?? false;
+    if (locked is! bool || reference is! bool)
+      throw const FormatException('Invalid layer flags.');
     final blend = layer['blendMode'] ?? 'NORMAL';
     if (blend is! String)
       throw const FormatException('Invalid layer blend mode.');
     if (i != 0) sketch.addLayer();
     sketch.renameLayer(i, label);
+    sketch.setLayerLocked(i, locked);
+    sketch.setReferenceLayer(i, reference);
     sketch.setLayerBlendMode(i, LayerBlendMode.fromStorage(blend));
     sketch.setLayerVisible(i, visible);
     sketch.setLayerOpacity(i, opacity.toDouble());
@@ -382,13 +390,6 @@ Future<PhotoLayer> _readPhoto(
   String id,
   Map<String, dynamic> layer,
 ) async {
-  if (layer['crop'] != null ||
-      layer['warp'] != null ||
-      layer['coverageOnly'] == true) {
-    throw const FormatException(
-      'This image uses a crop, warp, or filtered coverage mask. Open it in the native editor.',
-    );
-  }
   final image = File('${directory.path}/assets/$id.source');
   if (!await image.exists())
     throw const FormatException('Native image source is missing.');
@@ -419,16 +420,13 @@ Future<PhotoLayer> _readPhoto(
     'stretchX': layer['stretchX'] ?? 1,
     'stretchY': layer['stretchY'] ?? 1,
     'filtered': layer['filtered'] ?? true,
+    if (layer['crop'] != null) 'crop': layer['crop'],
+    if (layer['warp'] != null) 'warp': layer['warp'],
+    'coverageOnly': layer['coverageOnly'] ?? false,
   }, original.takeBytes());
 }
 
 Map<String, dynamic> _pose(Map<String, dynamic> layer) {
-  if (layer['crop'] != null ||
-      layer['warp'] != null ||
-      layer['coverageOnly'] == true)
-    throw const FormatException(
-      'Open a cropped, warped or coverage-only image in the native editor.',
-    );
   return {
     'x': layer['centerX'],
     'y': layer['centerY'],
@@ -437,6 +435,9 @@ Map<String, dynamic> _pose(Map<String, dynamic> layer) {
     'stretchX': layer['stretchX'] ?? 1,
     'stretchY': layer['stretchY'] ?? 1,
     'filtered': layer['filtered'] ?? true,
+    if (layer['crop'] != null) 'crop': layer['crop'],
+    if (layer['warp'] != null) 'warp': layer['warp'],
+    'coverageOnly': layer['coverageOnly'] ?? false,
   };
 }
 

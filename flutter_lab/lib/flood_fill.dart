@@ -5,6 +5,7 @@ extension FloodFill on Sketch {
   /// a large fill can show progress, and commits the whole operation as one edit.
   Future<bool> fillAt(int startX, int startY, {int tolerance = 0}) async {
     if (!activeLayerVisible ||
+        _layers[_active].locked ||
         _layers[_active].photo != null ||
         startX < 0 ||
         startX >= width ||

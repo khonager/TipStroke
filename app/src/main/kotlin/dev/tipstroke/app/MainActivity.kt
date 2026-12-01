@@ -1,5 +1,6 @@
 package dev.tipstroke.app
 
+import android.content.Intent
 import android.os.Bundle
 import android.os.Build
 import android.view.KeyEvent
@@ -70,6 +71,12 @@ class MainActivity : ComponentActivity() {
         }
         savedInstanceState?.let(appState::restoreState)
         LocalDiagnostics.record("activity create restored=${savedInstanceState != null}")
+        // Keep the native gallery underneath the shared editor. Returning to it
+        // or restoring an existing native drawing must not launch another editor.
+        if (BuildConfig.FLUTTER_LAB && savedInstanceState == null &&
+            intent.action == Intent.ACTION_MAIN && intent.hasCategory(Intent.CATEGORY_LAUNCHER)) {
+            startActivity(Intent().setClassName(this, "io.flutter.embedding.android.FlutterActivity"))
+        }
         enableEdgeToEdge()
         setContent {
             TipStrokeTheme {

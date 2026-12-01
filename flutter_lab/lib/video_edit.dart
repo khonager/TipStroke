@@ -8,7 +8,14 @@ void _check(bool value, String message) {
 }
 
 class VideoAsset {
-  VideoAsset(this.id, this.name, this.kind, this.fileName, this.durationUs, {this.nativeMetadata}) {
+  VideoAsset(
+    this.id,
+    this.name,
+    this.kind,
+    this.fileName,
+    this.durationUs, {
+    this.nativeMetadata,
+  }) {
     _check(
       _safeId.hasMatch(id) &&
           _safeFile.hasMatch(fileName) &&
@@ -19,18 +26,24 @@ class VideoAsset {
     );
   }
   final String id, name, kind, fileName;
-  final Map<String,dynamic>? nativeMetadata;
+  final Map<String, dynamic>? nativeMetadata;
   final int durationUs;
   Map<String, dynamic> get json => {
     'id': id,
     'name': name,
     'kind': kind,
     'fileName': fileName,
-    if(nativeMetadata!=null) 'nativeMetadata':nativeMetadata,
+    if (nativeMetadata != null) 'nativeMetadata': nativeMetadata,
     'durationUs': durationUs,
   };
-  factory VideoAsset.fromJson(Map<String, dynamic> j) =>
-      VideoAsset(j['id'], j['name'], j['kind'], j['fileName'], j['durationUs'],nativeMetadata:j['nativeMetadata'] as Map<String,dynamic>?);
+  factory VideoAsset.fromJson(Map<String, dynamic> j) => VideoAsset(
+    j['id'],
+    j['name'],
+    j['kind'],
+    j['fileName'],
+    j['durationUs'],
+    nativeMetadata: j['nativeMetadata'] as Map<String, dynamic>?,
+  );
 }
 
 enum ClipEasing { linear, smooth, hold }

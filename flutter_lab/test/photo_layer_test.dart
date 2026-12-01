@@ -1,5 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:ui';
+import 'package:ink_lab/photo_layer.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
 import 'package:ink_lab/native_import.dart';
@@ -57,6 +59,38 @@ void main() {
       expect(sketch.read(2, 3), 0);
       expect(sketch.read(5, 5), 0xff0000ff);
       await native.delete(recursive: true);
+      final warping = PhotoLayer.fromMetadata({
+        ...photo.metadata,
+        'warp': [
+          for (var y = 0; y <= 16; y++)
+            for (var x = 0; x <= 16; x++) ...[x / 16 + .125, y / 16],
+        ],
+        'crop': [0.0, 0.0, .75, 0.0, .75, 1.0, 0.0, 1.0],
+      }, photo.original);
+      final warped = Sketch(width: 64, height: 64);
+      await warped.placePhoto(0, warping, importing: true);
+      expect(warped.read(2, 3), 0);
+      expect(warped.read(6, 3), 0);
+      expect(warped.read(12, 8), 0xff0000ff);
+      expect(warped.read(29, 8), 0);
+      final coverage = PhotoLayer.fromMetadata({
+        ...warping.metadata,
+        'coverageOnly': true,
+      }, warping.original);
+      await warped.placePhoto(0, coverage);
+      expect(warped.compositePixel(12, 8, includeBackground: false), 0);
+      final erasure = await photo.editedMask([
+        PhotoMaskStroke([const Offset(12, 12)], 8, false),
+      ]);
+      final maskDoc = Sketch(width: 64, height: 64);
+      await maskDoc.placePhoto(0, erasure, importing: true);
+      expect(maskDoc.read(12, 12), 0);
+      expect(maskDoc.read(22, 22), 0xff0000ff);
+      final restored = await erasure.editedMask([
+        PhotoMaskStroke([const Offset(12, 12)], 8, true),
+      ]);
+      await maskDoc.placePhoto(0, restored);
+      expect(maskDoc.read(12, 12), 0xff0000ff);
       final store = SketchStore(File('${dir.path}/doc'));
       await store.save(sketch);
       final other = Sketch();

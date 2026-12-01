@@ -18,6 +18,7 @@ void dab(Sketch doc, int color, {double x = 8}) {
 }
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
   late Directory dir;
   setUp(
     () async =>
@@ -113,6 +114,36 @@ void main() {
       final second = img.decodePng(zip.findFile('frame-000002.png')!.content)!;
       expect(second.getPixel(8, 8).b, 176);
       expect(doc.selectedFrame, 0);
+    },
+  );
+  test(
+    'document-size export composes the video clip beneath the ink and honors a media-timed cel gap',
+    () async {
+      final asset = VideoAsset('blue', 'Blue', 'image', 'blue.png', 1000000);
+      final clip = VideoClip('clip', 'blue', 'Blue', 0, 200000);
+      final media = await Directory('${dir.path}/media').create();
+      final image = img.Image(width: 16, height: 8);
+      img.fill(image, color: img.ColorRgb8(16, 32, 237));
+      await File('${media.path}/blue.png').writeAsBytes(img.encodePng(image));
+      final doc = Sketch(width: 16, height: 8)
+        ..setVideoEdit(VideoEdit({'blue': asset}, [clip]))
+        ..setFps(10);
+      doc.setFrameMediaTiming(0, sourceTimeUs: 0, durationUs: 100000);
+      doc
+        ..tool = DrawingTool.pen
+        ..size = 4
+        ..color = 0xffe21c33;
+      doc.start(const Offset(4, 4), 1, 0, 0);
+      doc.finish();
+      final source = timelineSource(doc, project: dir);
+      final encoded = await encodeClip(source, ClipFormat.sequence, 0);
+      final zip = ZipDecoder().decodeBytes(encoded);
+      final first = img.decodePng(zip.findFile('frame-000001.png')!.content)!;
+      final second = img.decodePng(zip.findFile('frame-000002.png')!.content)!;
+      expect([first.width, first.height], [16, 8]);
+      expect(first.getPixel(4, 4).r, 226);
+      expect(first.getPixel(14, 4).b, 237);
+      expect(second.getPixel(4, 4).b, 237);
     },
   );
 }
