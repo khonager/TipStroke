@@ -12,6 +12,12 @@ runs:
       with:
         flutter-version: 3.50.1
         cache: true
+    - name: Prefer the mirror for rate-limited dependencies
+      shell: bash
+      run: |
+        directory="${GRADLE_USER_HOME:-$HOME/.gradle}/init.d"
+        mkdir -p "$directory"
+        cp tools/ci-maven-central.init.gradle "$directory/tipstroke-central.gradle"
     - name: Build Flutter and mobile plugins
       shell: bash
       env:
