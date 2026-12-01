@@ -4,6 +4,10 @@ The migration build opens the shared Flutter gallery on Android and iOS. On Andr
 
 Open **Gallery options → Native gallery** to access original projects. Use the edit-copy action on a native drawing to open an independent editable copy in the shared gallery. Subsequent edits belong to that copy. Export a `.tipstroke` file to move the edited drawing between installations.
 
+Choose **+ New drawing** to browse the original stack of paper sizes. Scroll the size wheel or tap a preset to bring its sheet forward. A single scale shows the relative sizes of the sheets. Typing a custom width and height previews that paper too. Use **✓ Create** to confirm.
+
+In the editor, **Export** sits beside **Back**, and **Undo** and **Redo** share a separate group across the screen. **Layers** shows the active layer and opens a floating panel for switching layers or importing a photo. Imported photos keep their source pixels and a writable paint layer above them. **Tools** holds the additional drawing tools, and **Eraser** stays in its own spot.
+
 When an original drawing contains a photo, **Edit copy in Flutter** keeps a usable selected paint layer. If the photo was selected, the copy opens on a writable layer above it, creating one if needed. This lets you draw across the photo or on the paper around it. Previously saved Flutter copies with a photo selected choose the paint layer on the first pen or pencil contact. Select the photo in **Layers** to transform it or erase its mask. At the 64-layer limit the editor uses an available paint layer or explains how to free one.
 
 You can try several positions when moving a selection. Lift and drag again to keep positioning it. Tap the canvas, tap **Select** again, choose a brush or use **Place selection** to finish. The entire move takes one undo step. **Cancel move** restores the drawing to the start of the move.

@@ -248,26 +248,47 @@ class Sketch {
   final _frames = [_Frame('frame-1')];
   int _selectedFrame = 0, _frameSerial = 1, _fps = 12;
   PlaybackMode _playbackMode = PlaybackMode.loop;
+  // Snapshots share immutable, committed tile buffers with the editor.
+  Map<int, Uint32List> _committedLayerTiles(
+    _Layer layer, {
+    bool rowMajor = false,
+  }) {
+    int index(int key) =>
+        rowMajor ? key ~/ _stride * columns + key % _stride : key;
+    final tiles = rowMajor
+        ? {for (final e in layer.tiles.entries) index(e.key): e.value}
+        : Map.of(layer.tiles);
+    // A save started during the next gesture must contain only finished edits.
+    final provisional =
+        _selectionEdit?.before[layer] ??
+        (identical(layer, _layers[_active]) ? _before : null);
+    if (provisional != null) {
+      for (final e in provisional.entries) {
+        if (e.value == null) {
+          tiles.remove(index(e.key));
+        } else {
+          tiles[index(e.key)] = e.value!;
+        }
+      }
+    }
+    return tiles;
+  }
+
+  /// A sparse read-only snapshot for an individual layer thumbnail. Keys are
+  /// row-major tile positions within the current canvas; buffers stay shared.
+  Map<int, Uint32List> layerThumbnailTiles(int index) {
+    final layer = _layers[index];
+    if (!mediaDrawingActive && layer.backgroundTiles == null) return const {};
+    return _committedLayerTiles(layer, rowMajor: true);
+  }
+
   SketchDiskImage snapshotForDisk({
     bool currentFrameOnly = false,
     bool backgroundOnly = false,
   }) {
     final layers = <SketchDiskLayer>[];
     for (final layer in _layers) {
-      final tiles = Map.of(layer.tiles);
-      // A save started during the next gesture must contain only finished edits.
-      final provisional =
-          _selectionEdit?.before[layer] ??
-          (identical(layer, _layers[_active]) ? _before : null);
-      if (provisional != null) {
-        for (final e in provisional.entries) {
-          if (e.value == null) {
-            tiles.remove(e.key);
-          } else {
-            tiles[e.key] = e.value!;
-          }
-        }
-      }
+      final tiles = _committedLayerTiles(layer);
       final maskBytes = <String, Uint8List>{};
       layers.add(
         SketchDiskLayer(
@@ -1516,11 +1537,15 @@ class Sketch {
 
   bool addLayer() {
     if (layerCount >= maxLayers) return false;
+    return _insertLayer(_newPaintLayer());
+  }
+
+  _Layer _newPaintLayer() {
     var number = layerCount + 1;
     while (_layers.any((layer) => layer.name == 'Layer $number')) {
       number++;
     }
-    return _insertLayer(_Layer(name: 'Layer $number'));
+    return _Layer(name: 'Layer $number');
   }
 
   bool _insertLayer(
@@ -1973,6 +1998,58 @@ class Sketch {
     if (l.backgroundTiles != null) return l.photo;
     return l.photoPoses[frameId(frame)] ??
         ((l.cels[frameId(frame)]?.isNotEmpty ?? false) ? l.photo : null);
+  }
+
+  Future<bool> insertPhotoLayer(String name, PhotoLayer photo) async {
+    if (layerCount >= maxLayers || !mediaDrawingActive) return false;
+    final geometry = generation, frame = frameId(_selectedFrame);
+    final anchor = _layers[_active];
+    final rendered = await photo.render(width, height, tileSize);
+    if (generation != geometry ||
+        frameId(_selectedFrame) != frame ||
+        !identical(anchor, _layers[_active]) ||
+        !mediaDrawingActive ||
+        layerCount >= maxLayers) {
+      return false;
+    }
+    bool writable(_Layer layer) =>
+        layer.photo == null &&
+        layer.visible &&
+        layer.opacity > 0 &&
+        !layer.locked &&
+        !layer.alphaLocked &&
+        !layer.reference &&
+        layer.clipSourceId == null &&
+        layer.filter == null &&
+        layer.colorize == null;
+    // Keep existing paint in front of the imported image. A selected photo or
+    // effect keeps its stack position below the new photo and paint target.
+    final insertion = writable(anchor) ? _active : _active + 1;
+    final existing = _layers.skip(insertion).where(writable).firstOrNull;
+    if (existing == null && layerCount + 2 > maxLayers) {
+      throw const FormatException(
+        'Select a visible, unlocked paint layer or free a second layer slot '
+        'to draw above this photo.',
+      );
+    }
+    final paint = existing ?? (_newPaintLayer()..groupId = anchor.groupId);
+    final layer = _Layer(name: name)
+      ..frameId = frame
+      ..groupId = anchor.groupId
+      ..photo = photo;
+    for (final entry in rendered.entries) {
+      final index = entry.key;
+      layer.tiles[(index ~/ columns) * _stride + index % columns] = entry.value;
+    }
+    return _insertLayers(
+      [layer, if (existing == null) paint],
+      insertion,
+      0,
+      extraHistoryTiles: (photo.original.length / (tilePixels * 4)).ceil(),
+      onToggle: (adding) {
+        if (adding) selectLayer(_layers.indexOf(paint));
+      },
+    );
   }
 
   Future<bool> placePhoto(

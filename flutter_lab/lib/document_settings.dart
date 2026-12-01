@@ -5,6 +5,10 @@ import 'sketch.dart';
 import 'photo_controls.dart';
 import 'filter_dialogs.dart';
 import 'canvas_resize_panel.dart';
+import 'photo_import.dart';
+import 'layer_thumbnail.dart';
+
+part 'layers_panel.dart';
 
 Future<void> showDocumentSettings(
   BuildContext context,
@@ -36,13 +40,6 @@ class _DocumentSettingsState extends State<_DocumentSettings> {
       widget.onChanged();
       setState(() {});
     }
-  }
-
-  void toggleSelection(int index) {
-    final prior = doc.activeLayer;
-    if (!doc.toggleLayerSelection(index)) return;
-    if (doc.activeLayer != prior) widget.onChanged();
-    setState(() {});
   }
 
   Future<void> reduce() async {
@@ -108,6 +105,7 @@ class _DocumentSettingsState extends State<_DocumentSettings> {
   }
 
   bool reducing = false;
+  bool importingPhoto = false;
 
   Future<void> resize(int width, int height) async {
     if (width < doc.width || height < doc.height) {
@@ -139,277 +137,91 @@ class _DocumentSettingsState extends State<_DocumentSettings> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context).textTheme;
-    return PopScope(
-      canPop: !reducing,
-      child: AbsorbPointer(
-        absorbing: reducing,
-        child: ListView(
-          padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
-          children: [
-            Text('Canvas and layers', style: theme.titleLarge),
-            const SizedBox(height: 12),
-            Text('${doc.width} × ${doc.height} px', style: theme.titleMedium),
-            Align(
-              alignment: Alignment.centerLeft,
-              child: TextButton.icon(
-                onPressed: () async {
-                  final changed = await showCanvasResize(context, doc);
-                  if (mounted) update(changed);
-                },
-                icon: const Icon(Icons.crop),
-                label: const Text('Resize canvas'),
-              ),
-            ),
-            if (reducing) const LinearProgressIndicator(),
-            Align(
-              alignment: Alignment.centerLeft,
-              child: TextButton.icon(
-                onPressed: doc.canReduceResolution(2) ? reduce : null,
-                icon: const Icon(Icons.photo_size_select_small),
-                label: const Text('Reduce resolution'),
-              ),
-            ),
-            Wrap(
-              spacing: 6,
-              children: [
-                for (final (w, h) in [
-                  (768, 1024),
-                  (1024, 1024),
-                  (2048, 2048),
-                  (4096, 4096),
-                  (8192, 8192),
-                ])
-                  ChoiceChip(
-                    label: Text(w == h ? '$w square' : '$w × $h'),
-                    selected: doc.width == w && doc.height == h,
-                    onSelected: (selected) {
-                      if (selected) resize(w, h);
-                    },
-                  ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            Text(
-              '${doc.undoCount} undo · ${doc.redoCount} redo · ${doc.allocatedTileCount} allocated layer tiles',
-            ),
-            TextButton.icon(
-              onPressed: () async {
-                final result = await showDialog<(int, double)>(
-                  context: context,
-                  builder: (_) => _PaperSettings(doc: doc),
-                );
-                if (result != null && mounted)
-                  update(doc.setBackground(result.$1, result.$2));
+    final notifyChanged = widget.onChanged;
+    final canvasOptions = <Widget>[
+      Text('Canvas and layers', style: theme.titleLarge),
+      const SizedBox(height: 12),
+      Text('${doc.width} × ${doc.height} px', style: theme.titleMedium),
+      Align(
+        alignment: Alignment.centerLeft,
+        child: TextButton.icon(
+          onPressed: () async {
+            final changed = await showCanvasResize(context, doc);
+            if (mounted) update(changed);
+          },
+          icon: const Icon(Icons.crop),
+          label: const Text('Resize canvas'),
+        ),
+      ),
+      if (reducing) const LinearProgressIndicator(),
+      Align(
+        alignment: Alignment.centerLeft,
+        child: TextButton.icon(
+          onPressed: doc.canReduceResolution(2) ? reduce : null,
+          icon: const Icon(Icons.photo_size_select_small),
+          label: const Text('Reduce resolution'),
+        ),
+      ),
+      Wrap(
+        spacing: 6,
+        children: [
+          for (final (w, h) in [
+            (768, 1024),
+            (1024, 1024),
+            (2048, 2048),
+            (4096, 4096),
+            (8192, 8192),
+          ])
+            ChoiceChip(
+              label: Text(w == h ? '$w square' : '$w × $h'),
+              selected: doc.width == w && doc.height == h,
+              onSelected: (selected) {
+                if (selected) resize(w, h);
               },
-              icon: Icon(Icons.circle, color: Color(doc.effectiveBackground)),
-              label: const Text('Canvas background'),
             ),
-            const Divider(),
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    'Layers (${doc.layerCount})',
-                    style: theme.titleMedium,
-                  ),
-                ),
-                if (doc.selectedLayerCount > 1)
-                  IconButton(
-                    tooltip:
-                        'Duplicate ${doc.selectedLayerCount} selected layers',
-                    icon: const Icon(Icons.copy_all),
-                    onPressed:
-                        doc.layerCount + doc.selectedLayerCount <=
-                            Sketch.maxLayers
-                        ? () => update(doc.duplicateLayer(doc.activeLayer))
-                        : null,
-                  ),
-                TextButton.icon(
-                  icon: const Icon(Icons.add),
-                  label: const Text('Add layer'),
-                  onPressed: doc.layerCount < Sketch.maxLayers
-                      ? () => update(doc.addLayer())
-                      : null,
-                ),
-              ],
+        ],
+      ),
+      const SizedBox(height: 12),
+      Text(
+        '${doc.undoCount} undo · ${doc.redoCount} redo · ${doc.allocatedTileCount} allocated layer tiles',
+      ),
+      TextButton.icon(
+        onPressed: () async {
+          final result = await showDialog<(int, double)>(
+            context: context,
+            builder: (_) => _PaperSettings(doc: doc),
+          );
+          if (result != null && mounted)
+            update(doc.setBackground(result.$1, result.$2));
+        },
+        icon: Icon(Icons.circle, color: Color(doc.effectiveBackground)),
+        label: const Text('Canvas background'),
+      ),
+      const Divider(),
+    ];
+    return PopScope(
+      canPop: !reducing && !importingPhoto,
+      child: AbsorbPointer(
+        absorbing: reducing || importingPhoto,
+        child: CustomScrollView(
+          slivers: [
+            SliverPadding(
+              padding: const EdgeInsets.symmetric(horizontal: 20),
+              sliver: SliverList.list(children: canvasOptions),
             ),
-            for (int i = doc.layerCount - 1; i >= 0; i--)
-              ListTile(
-                selected: doc.isLayerSelected(i),
-                onLongPress: () => toggleSelection(i),
-                leading: Tooltip(
-                  message:
-                      '${doc.isLayerSelected(i) ? 'Remove' : 'Add'} ${doc.layerName(i)} ${doc.isLayerSelected(i) ? 'from' : 'to'} selection',
-                  child: IconButton(
-                    onPressed: () => toggleSelection(i),
-                    icon: Stack(
-                      clipBehavior: Clip.none,
-                      children: [
-                        CustomPaint(
-                          size: const Size.square(32),
-                          painter: _LayerThumbnail(doc, i),
-                        ),
-                        if (doc.isLayerSelected(i))
-                          Positioned(
-                            right: -4,
-                            bottom: -4,
-                            child: Icon(
-                              doc.activeLayer == i
-                                  ? Icons.check_circle
-                                  : Icons.check_box,
-                              color: Theme.of(context).colorScheme.primary,
-                              size: 16,
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
-                ),
-                title: Text(doc.layerName(i)),
-                contentPadding: EdgeInsets.only(
-                  left: doc.layerGroup(i) == null ? 0 : 16,
-                ),
-                subtitle:
-                    (doc.layerOpacity(i) != 1 ||
-                        doc.layerBlendMode(i) != LayerBlendMode.normal)
-                    ? Text(
-                        '${(doc.layerOpacity(i) * 100).round()}% · ${doc.layerBlendMode(i).label}',
-                      )
-                    : null,
-                onTap: () => update(doc.selectLayer(i)),
-                trailing: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    IconButton(
-                      tooltip:
-                          '${doc.isLayerVisible(i) ? "Hide" : "Show"} layer ${i + 1}',
-                      icon: Icon(
-                        doc.isLayerVisible(i)
-                            ? Icons.visibility
-                            : Icons.visibility_off,
-                      ),
-                      onPressed: () => update(
-                        doc.setLayerVisible(i, !doc.isLayerVisible(i)),
-                      ),
-                    ),
-                    PopupMenuButton<String>(
-                      tooltip: 'Options for ${doc.layerName(i)}',
-                      onSelected: (action) async {
-                        switch (action) {
-                          case 'filter':
-                            if (await editFilter(context, doc, i) && mounted)
-                              update(true);
-                          case 'colorize':
-                            if (await editColorize(context, doc, i) && mounted)
-                              update(true);
-                          case 'photo':
-                            if (await editPhotoTransform(context, doc, i) &&
-                                mounted)
-                              update(true);
-                          case 'settings':
-                            await showDialog<void>(
-                              context: context,
-                              builder: (_) => _LayerSettings(
-                                doc: doc,
-                                index: i,
-                                onChanged: () => update(true),
-                              ),
-                            );
-                          case 'group':
-                            update(doc.groupWithBelow(i));
-                          case 'ungroup':
-                            update(doc.ungroup(i));
-                          case 'group-up':
-                            update(doc.moveGroup(i, 1));
-                          case 'group-down':
-                            update(doc.moveGroup(i, -1));
-                          case 'up':
-                            update(doc.moveLayer(i, i + 1));
-                          case 'down':
-                            update(doc.moveLayer(i, i - 1));
-                          case 'copy':
-                            update(doc.duplicateLayer(i));
-                          case 'delete':
-                            update(doc.deleteLayer(i));
-                        }
-                      },
-                      itemBuilder: (_) => [
-                        const PopupMenuItem(
-                          value: 'filter',
-                          child: Text('Raster adjustment'),
-                        ),
-                        const PopupMenuItem(
-                          value: 'colorize',
-                          child: Text('Colorize from hints'),
-                        ),
-                        if (doc.layerPhoto(i) != null)
-                          const PopupMenuItem(
-                            value: 'photo',
-                            child: Text('Transform image'),
-                          ),
-                        if (i > 0 &&
-                            (doc.layerGroup(i) == null ||
-                                doc.layerGroup(i) != doc.layerGroup(i - 1)))
-                          const PopupMenuItem(
-                            value: 'group',
-                            child: Text('Group with layer below'),
-                          ),
-                        if (doc.layerGroup(i) != null) ...[
-                          const PopupMenuItem(
-                            value: 'ungroup',
-                            child: Text('Ungroup'),
-                          ),
-                          PopupMenuItem(
-                            value: 'group-up',
-                            enabled:
-                                doc.layerGroup(i) !=
-                                doc.layerGroup(doc.layerCount - 1),
-                            child: const Text('Move group up'),
-                          ),
-                          PopupMenuItem(
-                            value: 'group-down',
-                            enabled: doc.layerGroup(i) != doc.layerGroup(0),
-                            child: const Text('Move group down'),
-                          ),
-                        ],
-                        const PopupMenuItem(
-                          value: 'settings',
-                          child: Text('Layer settings'),
-                        ),
-                        PopupMenuItem(
-                          value: 'up',
-                          enabled: i + 1 < doc.layerCount,
-                          child: const Text('Move up'),
-                        ),
-                        PopupMenuItem(
-                          value: 'down',
-                          enabled: i > 0,
-                          child: const Text('Move down'),
-                        ),
-                        PopupMenuItem(
-                          value: 'copy',
-                          enabled:
-                              doc.layerCount +
-                                  (doc.isLayerSelected(i)
-                                      ? doc.selectedLayerCount
-                                      : 1) <=
-                              Sketch.maxLayers,
-                          child: Text(
-                            doc.isLayerSelected(i) && doc.selectedLayerCount > 1
-                                ? 'Duplicate selected layers'
-                                : 'Duplicate',
-                          ),
-                        ),
-                        PopupMenuItem(
-                          value: 'delete',
-                          enabled: doc.layerCount > 1,
-                          child: const Text('Delete layer'),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
+            SliverPadding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
+              sliver: _LayerControls(
+                doc: doc,
+                onChanged: () {
+                  notifyChanged();
+                  if (mounted) setState(() {});
+                },
+                onImporting: (value) {
+                  if (mounted) setState(() => importingPhoto = value);
+                },
               ),
+            ),
           ],
         ),
       ),
@@ -612,57 +424,4 @@ class _PaperSettingsState extends State<_PaperSettings> {
       ),
     ],
   );
-}
-
-class _LayerThumbnail extends CustomPainter {
-  const _LayerThumbnail(this.doc, this.index);
-  final Sketch doc;
-  final int index;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final width = math.max(
-      1,
-      (size.width * math.min(1, doc.width / doc.height)).round(),
-    );
-    final height = math.max(
-      1,
-      (size.height * math.min(1, doc.height / doc.width)).round(),
-    );
-    canvas.save();
-    canvas.translate((size.width - width) / 2, (size.height - height) / 2);
-    final paint = Paint()..isAntiAlias = false;
-    for (var y = 0; y < height; y++) {
-      final sy = ((y + .5) * doc.height / height).floor();
-      int colorAt(int x) {
-        final paper = ((x ~/ 4 + y ~/ 4).isEven ? 0xffc7c7c7 : 0xffeeeeee);
-        return Sketch.blend(
-          paper,
-          doc.layerPixel(index, ((x + .5) * doc.width / width).floor(), sy),
-          1,
-        );
-      }
-
-      var start = 0, color = colorAt(0);
-      for (var x = 1; x <= width; x++) {
-        final next = x == width ? 0 : colorAt(x);
-        if (next == color) continue;
-        canvas.drawRect(
-          Rect.fromLTWH(
-            start.toDouble(),
-            y.toDouble(),
-            (x - start).toDouble(),
-            1,
-          ),
-          paint..color = Color(color),
-        );
-        start = x;
-        color = next;
-      }
-    }
-    canvas.restore();
-  }
-
-  @override
-  bool shouldRepaint(_LayerThumbnail old) => true;
 }

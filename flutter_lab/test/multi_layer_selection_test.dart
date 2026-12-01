@@ -219,7 +219,7 @@ void main() {
       await tester.tap(find.text('Layers'));
       await tester.pumpAndSettle();
       final toggle = find.byTooltip('Add Layer 1 to selection');
-      await tester.scrollUntilVisible(toggle, 240);
+      await tester.scrollUntilVisible(toggle.hitTestable(), 160);
       await tester.tap(toggle);
       await tester.pumpAndSettle();
       final duplicate = find.byTooltip('Duplicate 2 selected layers');

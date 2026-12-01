@@ -144,3 +144,11 @@ find("Add layer")
 Path("flutter-drawing-layers.png").write_bytes(
     subprocess.check_output(["adb", "exec-out", "screencap", "-p"])
 )
+find("Close layers", tap=True)
+adb("shell", "input", "keyevent", "BACK")
+find("New drawing", tap=True)
+find("Choose your paper")
+find("Create")
+Path("flutter-paper-chooser.png").write_bytes(
+    subprocess.check_output(["adb", "exec-out", "screencap", "-p"])
+)

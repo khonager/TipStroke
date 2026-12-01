@@ -174,6 +174,15 @@ void main() {
 
       await tester.tap(find.text('Open'));
       await advance();
+      final wheel = find.byKey(const ValueKey('paper-size-wheel'));
+      expect(find.byKey(const ValueKey('paper-stack')), findsOneWidget);
+      await tester.drag(wheel, const Offset(0, -70));
+      await advance();
+      final chosen =
+          tester.widget<ListWheelScrollView>(wheel).controller
+              as FixedExtentScrollController;
+      expect(chosen.selectedItem, greaterThan(1));
+      await tester.ensureVisible(find.widgetWithText(TextField, 'Width'));
       await tester.enterText(find.widgetWithText(TextField, 'Width'), '333');
       await tester.enterText(find.widgetWithText(TextField, 'Height'), '444');
       await tester.pump();
@@ -214,10 +223,8 @@ void main() {
       await tester.tap(find.text('Open'));
       await advance();
       expect(
-        tester
-            .widget<DropdownButton<String>>(find.byType(DropdownButton<String>))
-            .value,
-        'Comic draft',
+        find.bySemanticsLabel('Comic draft paper, 333 by 444 pixels'),
+        findsOneWidget,
       );
       expect(find.widgetWithText(ActionChip, 'Comic draft'), findsOneWidget);
       expect(find.text('Default size'), findsOneWidget);

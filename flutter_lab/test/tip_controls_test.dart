@@ -141,7 +141,7 @@ void main() {
   );
   for (final tablet in [true, false]) {
     testWidgets(
-      'size and opacity adjust on ${tablet ? 'stacked tablet tracks' : 'the compact phone sheet'}',
+      'size and opacity adjust on ${tablet ? 'compact tablet tracks' : 'the compact phone sheet'}',
       (tester) async {
         final doc = Sketch()
           ..tool = DrawingTool.pen
@@ -172,7 +172,8 @@ void main() {
             opacityRect = tester.getRect(opacity);
         if (tablet) {
           expect(sizeRect.height, closeTo(opacityRect.height, .001));
-          expect(sizeRect.bottom, lessThan(opacityRect.top));
+          expect(sizeRect.right, lessThanOrEqualTo(opacityRect.left));
+          expect(sizeRect.height, lessThan(150));
           expect(sizeRect.height, greaterThan(sizeRect.width));
         }
         await tester.tapAt(opacityRect.center);

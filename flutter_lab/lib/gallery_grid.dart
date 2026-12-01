@@ -95,7 +95,7 @@ extension _GalleryGrid on _GalleryPageState {
       );
       return GridView.builder(
         key: PageStorageKey('drawings-${trash ? 'trash' : stack ?? 'home'}'),
-        padding: EdgeInsets.fromLTRB(gap, gap, gap, 88),
+        padding: EdgeInsets.all(gap),
         gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
           crossAxisCount: columns,
           mainAxisSpacing: gap,

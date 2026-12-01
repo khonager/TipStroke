@@ -1,0 +1,131 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:ink_lab/sketch.dart';
+import 'package:ink_lab/tip_controls.dart';
+import 'package:ink_lab/tool_dock.dart';
+
+void main() {
+  testWidgets(
+    'secondary modes never replace the eraser or hide the tools button',
+    (tester) async {
+      DrawingTool current = DrawingTool.pen;
+      DrawingAction? action;
+      final pixels = ValueNotifier(false);
+      addTearDown(pixels.dispose);
+      final pressed = <DrawingTool>[];
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: StatefulBuilder(
+              builder: (context, refresh) => Center(
+                child: SizedBox(
+                  width: 264,
+                  height: 48,
+                  child: ToolDock(
+                    currentTool: current,
+                    action: action,
+                    showPixelShortcut: pixels,
+                    onSelectPixelTip: (_) {},
+                    onSelect: (tool) => refresh(() {
+                      pressed.add(tool);
+                      action = null;
+                      current = tool;
+                    }),
+                    onTools: () async {
+                      final choice = await showDrawingToolsTray(
+                        context,
+                        action: action,
+                      );
+                      if (choice != null)
+                        refresh(
+                          () => action = DrawingAction.values.byName(choice),
+                        );
+                    },
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      final keys = [
+        for (final tool in DrawingTool.values) ValueKey('dock-${tool.name}'),
+        const ValueKey('dock-tools'),
+      ];
+      final before = {
+        for (final key in keys) key: tester.getRect(find.byKey(key)),
+      };
+      await tester.tap(find.text('Tools'));
+      await tester.pumpAndSettle();
+      expect(find.text('Brush aids'), findsOneWidget);
+      for (final tip in PixelTip.values)
+        expect(find.text(tip.label), findsOneWidget);
+      await tester.tap(find.text('Lasso fill'));
+      await tester.pumpAndSettle();
+      expect(action, DrawingAction.lassoFill);
+      expect(find.byTooltip('Drawing tools · Lasso fill'), findsOneWidget);
+      for (final key in keys)
+        expect(tester.getRect(find.byKey(key)), before[key]);
+      await tester.tap(find.text('Eraser'));
+      await tester.pumpAndSettle();
+      expect(current, DrawingTool.eraser);
+      expect(action, isNull);
+      expect(find.text('Drawing tools'), findsNothing);
+      pixels.value = true;
+      await tester.pump();
+      expect(find.byTooltip('Pixel tips'), findsOneWidget);
+      final dock = tester.getRect(find.byType(ToolDock));
+      for (final key in keys) {
+        final center = tester.getCenter(find.byKey(key));
+        expect(dock.contains(center), isTrue);
+      }
+      await tester.tap(find.byTooltip('Pixel tips'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Pixel line'));
+      await tester.pumpAndSettle();
+      expect(pressed, [DrawingTool.eraser]);
+      expect(tester.takeException(), isNull);
+    },
+  );
+  testWidgets(
+    'tablet adjustments collapse to a right-hand handle and keep the values',
+    (tester) async {
+      final doc = Sketch()
+        ..tool = DrawingTool.smudge
+        ..changeTipSize(80);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Align(
+              alignment: Alignment.centerRight,
+              child: SizedBox(
+                width: 104,
+                height: 250,
+                child: TipControls(
+                  doc: doc,
+                  vertical: true,
+                  colorPush: true,
+                  onChanged: () {},
+                  onFinished: () {},
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      expect(find.text('Strength'), findsOneWidget);
+      expect(find.byType(Slider), findsNWidgets(2));
+      await tester.tap(find.byTooltip('Hide tip sliders'));
+      await tester.pump();
+      expect(find.byType(Slider), findsNothing);
+      expect(
+        tester.getSize(find.byTooltip('Show tip sliders')).width,
+        lessThan(56),
+      );
+      await tester.tap(find.byTooltip('Show tip sliders'));
+      await tester.pump();
+      expect(find.text('80 px'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+}

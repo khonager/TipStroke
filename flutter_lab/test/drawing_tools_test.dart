@@ -31,10 +31,7 @@ void main() {
     for (int i = 0; i < 100 && surface.evaluate().isEmpty; i++) {
       await cycle();
     }
-    await t.tap(find.byTooltip('Canvas actions'));
-    await t.pumpAndSettle();
-    await t.ensureVisible(find.text('Drawing tools'));
-    await t.tap(find.text('Drawing tools'));
+    await t.tap(find.text('Tools'));
     await t.pumpAndSettle();
     await t.tap(find.text('Lasso fill'));
     await t.pumpAndSettle();
@@ -81,7 +78,8 @@ void main() {
 
     final before = await read();
     expect(before.read(384, 512) >>> 24, 255);
-    await t.longPress(find.text('Lasso fill'));
+    expect(find.text('Eraser'), findsOneWidget);
+    await t.tap(find.text('Tools'));
     await t.pumpAndSettle();
     await t.tap(find.text('Color push'));
     await t.pumpAndSettle();

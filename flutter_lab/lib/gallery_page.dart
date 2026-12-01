@@ -429,6 +429,9 @@ class _GalleryPageState extends State<GalleryPage> {
 
   @override
   Widget build(BuildContext context) {
+    final size = MediaQuery.sizeOf(context);
+    final compactHeader =
+        size.width < 345 || MediaQuery.textScalerOf(context).scale(14) > 20;
     final byId = {for (final p in projects) p.id: p};
     final ids = !initialized
         ? <String>[]
@@ -445,6 +448,8 @@ class _GalleryPageState extends State<GalleryPage> {
       },
       child: Scaffold(
         appBar: AppBar(
+          centerTitle: false,
+          titleSpacing: 4,
           title: Text(
             selecting
                 ? '${selected.length} selected'
@@ -453,6 +458,8 @@ class _GalleryPageState extends State<GalleryPage> {
                 : stack != null
                 ? layout.stacks[stack] ?? 'Drawings'
                 : 'Drawings',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
           ),
           leading: IconButton(
             tooltip: selecting
@@ -466,6 +473,18 @@ class _GalleryPageState extends State<GalleryPage> {
             icon: const Icon(Icons.arrow_back),
           ),
           actions: [
+            if (initialized && !trash && !selecting && !reordering)
+              compactHeader
+                  ? IconButton.filled(
+                      onPressed: busy ? null : _new,
+                      tooltip: 'New drawing',
+                      icon: const Icon(Icons.add),
+                    )
+                  : FilledButton.icon(
+                      onPressed: busy ? null : _new,
+                      icon: const Icon(Icons.add),
+                      label: const Text('New drawing'),
+                    ),
             if (selecting) ...[
               IconButton(
                 tooltip: allSelected
@@ -564,17 +583,11 @@ class _GalleryPageState extends State<GalleryPage> {
               ),
           ],
         ),
-        floatingActionButton: initialized && !trash && !selecting && !reordering
-            ? FloatingActionButton.extended(
-                onPressed: busy ? null : _new,
-                icon: const Icon(Icons.add),
-                label: const Text('New drawing'),
-              )
-            : null,
         body: SafeArea(
           child: Column(
             children: [
-              if (busy) const LinearProgressIndicator(),
+              if (busy && (ModalRoute.isCurrentOf(context) ?? true))
+                const LinearProgressIndicator(),
               if (error != null)
                 MaterialBanner(
                   content: Text(error!),

@@ -2,6 +2,21 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 import 'sketch.dart';
 
+/// Assign every source coordinate to its fitted thumbnail bin. Both sparse
+/// previews use the counts to account for transparent space between tiles.
+class ThumbnailBins {
+  ThumbnailBins(int source, int target)
+    : indices = Uint16List(source),
+      counts = Uint16List(target) {
+    for (var i = 0; i < source; i++) {
+      final bin = i * target ~/ source;
+      indices[i] = bin;
+      counts[bin]++;
+    }
+  }
+  final Uint16List indices, counts;
+}
+
 /// Stream sparse source rows into a fixed-size thumbnail. A fitted preview must
 /// credit every original pixel, including a fine line between pixel centers.
 Future<Uint8List> resampleGallery(
@@ -34,11 +49,8 @@ Future<Uint8List> resampleGallery(
       (y * h ~/ doc.height).clamp(0, h - 1),
     );
   }
-  final xs = Int32List(doc.width), counts = Int32List(w);
-  for (int x = 0; x < doc.width; x++) {
-    xs[x] = x * w ~/ doc.width;
-    counts[xs[x]]++;
-  }
+  final horizontal = ThumbnailBins(doc.width, w);
+  final xs = horizontal.indices, counts = horizontal.counts;
   final rgba = Uint8List(w * h * 4),
       sums = Int64List(w * 4),
       backdrop = Uint32List(w);
