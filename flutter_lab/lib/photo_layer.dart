@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui';
@@ -24,6 +25,9 @@ class PhotoLayer {
   );
 
   final Uint8List original;
+  static final _maskViews = Expando<Uint8List>();
+  Uint8List get maskBytes =>
+      _maskViews[original] ??= Uint8List.sublistView(original, encodedLength);
   final int width, height, encodedLength;
   final List<({int x, int y, int bytes})> masks;
   final double x, y, scale, angle, stretchX, stretchY;
@@ -349,6 +353,59 @@ class PhotoLayer {
       }
       source.dispose();
     }
+  }
+}
+
+/// Frame poses usually share the same source and masks. Only differing mask PNG
+/// data is stored per variant; the original photo is written once per layer.
+class PhotoFrameSources {
+  PhotoFrameSources(
+    this.base,
+    Map<String, dynamic> metadata,
+    Map<String, Uint8List> attachments,
+  ) {
+    final sets = metadata['photoMaskSets'] as Map<String, dynamic>? ?? {};
+    for (final entry in sets.entries) {
+      final set = entry.value as Map<String, dynamic>;
+      final data =
+          attachments[entry.key] ??
+          (set['inline'] is String
+              ? base64Decode(set['inline'] as String)
+              : null);
+      if (data == null) throw const FormatException('Missing frame masks.');
+      final source = Uint8List.sublistView(
+        base.original,
+        0,
+        base.encodedLength,
+      );
+      final blob = data.isEmpty
+          ? source
+          : (BytesBuilder(copy: false)
+                  ..add(source)
+                  ..add(data))
+                .takeBytes();
+      _variants[entry.key] = PhotoLayer.fromMetadata({
+        ...base.metadata,
+        'masks': set['masks'],
+      }, blob);
+    }
+    _poses = metadata['photoPoses'] as Map<String, dynamic>? ?? {};
+  }
+
+  final PhotoLayer base;
+  final _variants = <String, PhotoLayer>{};
+  late final Map<String, dynamic> _poses;
+
+  PhotoLayer forFrame(String id) {
+    final pose = _poses[id] as Map<String, dynamic>?;
+    if (pose == null) return base;
+    final ref = pose['maskRef'];
+    final source = ref == null ? base : _variants[ref];
+    if (source == null) throw const FormatException('Unknown frame masks.');
+    return PhotoLayer.fromMetadata({
+      ...source.metadata,
+      ...pose,
+    }, source.original);
   }
 }
 

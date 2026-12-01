@@ -1,19 +1,19 @@
 # TipStroke agent guide
 
-TipStroke is an Android-first, local-first drawing app. Optimize for “open canvas → draw”: keep the canvas dominant and permanent controls minimal.
+TipStroke is a local-first drawing app for Android and iOS. Optimize for “open canvas → draw”: keep the canvas dominant and permanent controls minimal.
 
 ## Non-negotiables
 
-- The Android latency-sensitive surface stays native Android (`MotionEvent` + Jetpack Ink/native views), never behind a cross-platform UI abstraction or per-sample Compose state.
-- The iOS surface stays native UIKit/Core Graphics. Do not route pointer samples through cross-platform UI state.
-- Jetpack Ink authors wet strokes only. Raster tiles are the permanent painting source of truth.
+- The shared mobile editor in `flutter_lab` owns the gallery, input interpretation, brush engine, editable document and user-facing controls. Implement product changes and regressions here once for both hosts. Keep per-sample drawing out of widget rebuilds.
+- The original Jetpack Ink and UIKit editors remain available for opening old drawings, editable-copy migration and comparison. Permanent paint lives in sparse raster tiles.
 - `:core` stays free of Android, Compose, Bitmap, MotionEvent, and Jetpack Ink types.
-- Raster layers are sparse 256 px tiles. Never copy a full canvas/layer per stroke, redraw all tiles per sample, block the input thread on I/O, or keep unlimited history.
+- Raster tile sizes belong to each storage format (128 px in Flutter, 256 px in the native format). Never copy a full canvas/layer per stroke, redraw all tiles per sample, block the input thread on I/O, or keep unlimited history.
 - Layer/document IDs and schema versions are stable extension points for future vector layers, masks, and animation. Do not implement those features speculatively.
 - No accounts, network dependency, telemetry, ads, or cloud requirement.
 
 ## Modules
 
+- `flutter_lab/`: shared Dart gallery, drawing surface, project storage, native interchange and device plugin adapters.
 - `:core`: Kotlin Multiplatform document/layer/brush models, transforms, tile math, drawing contracts, undo concepts (`commonMain` / `commonTest`; JVM and iOS targets).
 - `:shared-ui`: Compose Multiplatform controls using core contracts; no native drawing implementation or per-sample pointer state.
 - `:drawing-android`: stylus routing, Jetpack Ink authoring, sparse Android bitmap tiles, compositing, gestures.
@@ -33,6 +33,6 @@ Update the relevant document in `docs/` whenever architecture, input behavior, b
 
 ## Shared feature development
 
-- Put portable feature rules/serialization in `:core` and reusable controls in `:shared-ui`; Android and iOS hosts should supply platform adapters. Moving Kotlin targets alone does not provide feature parity.
-- Preserve native input/rendering. Ship each mobile feature and user-facing fix on Android and iOS together unless the user explicitly requests a platform exception. Use one shared menu implementation for matching controls and compare entry points, actions, visuals and persistence on both hosts before calling the feature complete.
+- Use existing Kotlin document contracts when working on legacy interchange. Preserve each original native drawing when opening its editable Flutter copy.
+- Limit platform adapters to device capabilities and OS integration. Exercise the shared document and renderer in Flutter tests and verify installation, persistence, real file exchange and native plugins on each mobile host.
 - Apple CI uses JDK 17, Xcode 27.0 on Codemagic and GitHub Actions, and `-Ptipstroke.appleOnly=true`; no Android SDK is needed for that build path.

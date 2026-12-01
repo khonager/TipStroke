@@ -41,44 +41,69 @@ class _Layer {
   PhotoLayer? photo;
   final photoPoses = <String, PhotoLayer>{};
 
-  Map<String, dynamic> get metadata => {
-    'name': name,
-    if (backgroundTiles != null) 'timelineBackground': true,
-    if (colorize != null) 'colorizeMask': colorize!.metadata,
-    if (filter != null) 'filter': filter!.metadata,
-    if (filterSourceId != null) 'filterSourceId': filterSourceId,
-    'id': id,
-    if (clipSourceId != null) 'clipSourceId': clipSourceId,
-    if (groupId != null) 'groupId': groupId,
-    'visible': visible,
-    'opacity': opacity,
-    'blendMode': blendMode.storage,
-    'alphaLocked': alphaLocked,
-    'locked': locked,
-    'reference': reference,
-    if (photo != null) 'photo': photo!.metadata,
-    if (photoPoses.isNotEmpty)
-      'photoPoses': {
-        for (final e in photoPoses.entries)
-          e.key: {
-            for (final k in [
-              'x',
-              'y',
-              'scale',
-              'angle',
-              'stretchX',
-              'stretchY',
-              'filtered',
-              'crop',
-              'warp',
-              'coverageOnly',
-            ])
-              k: e.value.metadata[k],
-          },
-      },
-  };
+  Map<String, dynamic> metadata({Map<String, Uint8List>? maskBytes}) {
+    final maskRefs = Map<Uint8List, String>.identity();
+    final sets = <String, dynamic>{};
+    for (final entry in photoPoses.entries) {
+      final p = entry.value;
+      if (identical(p.original, photo?.original) ||
+          (p.masks.isEmpty && photo?.masks.isEmpty == true) ||
+          maskRefs.containsKey(p.original))
+        continue;
+      maskRefs[p.original] = entry.key;
+      final data = p.maskBytes;
+      maskBytes?[entry.key] = data;
+      sets[entry.key] = {
+        'masks': p.metadata['masks'],
+        if (maskBytes == null) 'inline': base64Encode(data),
+      };
+    }
+    return {
+      if (sets.isNotEmpty) 'photoMaskSets': sets,
+      'name': name,
+      if (backgroundTiles != null) 'timelineBackground': true,
+      if (colorize != null) 'colorizeMask': colorize!.metadata,
+      if (filter != null) 'filter': filter!.metadata,
+      if (filterSourceId != null) 'filterSourceId': filterSourceId,
+      'id': id,
+      if (clipSourceId != null) 'clipSourceId': clipSourceId,
+      if (groupId != null) 'groupId': groupId,
+      'visible': visible,
+      'opacity': opacity,
+      'blendMode': blendMode.storage,
+      'alphaLocked': alphaLocked,
+      'locked': locked,
+      'reference': reference,
+      if (photo != null) 'photo': photo!.metadata,
+      if (photoPoses.isNotEmpty)
+        'photoPoses': {
+          for (final e in photoPoses.entries)
+            e.key: {
+              if (maskRefs[e.value.original] != null)
+                'maskRef': maskRefs[e.value.original],
+              for (final k in [
+                'x',
+                'y',
+                'scale',
+                'angle',
+                'stretchX',
+                'stretchY',
+                'filtered',
+                'crop',
+                'warp',
+                'coverageOnly',
+              ])
+                k: e.value.metadata[k],
+            },
+        },
+    };
+  }
 
-  void restoreMetadata(Map<String, dynamic> values, {Uint8List? photoBytes}) {
+  void restoreMetadata(
+    Map<String, dynamic> values, {
+    Uint8List? photoBytes,
+    Map<String, Uint8List> maskBytes = const {},
+  }) {
     final metadata = values['photo'];
     if (metadata != null) {
       final inline = values['photoSource'];
@@ -130,11 +155,9 @@ class _Layer {
     if (values['timelineBackground'] == true) backgroundTiles = {};
     if (photo != null) {
       final poses = (values['photoPoses'] as Map<String, dynamic>?) ?? {};
-      for (final e in poses.entries) {
-        photoPoses[e.key] = PhotoLayer.fromMetadata({
-          ...photo!.metadata,
-          ...e.value as Map<String, dynamic>,
-        }, photo!.original);
+      final sources = PhotoFrameSources(photo!, values, maskBytes);
+      for (final frame in poses.keys) {
+        photoPoses[frame] = sources.forFrame(frame);
       }
     }
     name = title;
@@ -164,7 +187,13 @@ typedef _TileState = Map<int, Uint32List?>;
 
 // A committed tile buffer remains immutable while a background save is in flight.
 class SketchDiskLayer {
-  SketchDiskLayer(this.metadata, this.tiles, {this.photoBytes});
+  SketchDiskLayer(
+    this.metadata,
+    this.tiles, {
+    this.photoBytes,
+    this.maskBytes = const {},
+  });
+  final Map<String, Uint8List> maskBytes;
   final Uint8List? photoBytes;
   final Map<String, dynamic> metadata;
   final Map<int, Uint32List> tiles;
@@ -213,11 +242,13 @@ class Sketch {
           }
         }
       }
+      final maskBytes = <String, Uint8List>{};
       layers.add(
         SketchDiskLayer(
-          layer.metadata,
+          layer.metadata(maskBytes: maskBytes),
           tiles,
           photoBytes: layer.photo?.original,
+          maskBytes: maskBytes,
         ),
       );
     }
@@ -260,7 +291,11 @@ class Sketch {
     final restored = <_Layer>[];
     for (final saved in image.layers) {
       final layer = _Layer()
-        ..restoreMetadata(saved.metadata, photoBytes: saved.photoBytes);
+        ..restoreMetadata(
+          saved.metadata,
+          photoBytes: saved.photoBytes,
+          maskBytes: saved.maskBytes,
+        );
       layer.frameId = timeline.frameId(timeline.selectedFrame);
       if (saved.cels.keys.any(
         (id) => !frameIds.contains(id) || id == layer.frameId,
@@ -328,6 +363,7 @@ class Sketch {
   VideoEdit? _videoEdit;
   int _videoPositionUs = 0;
   bool _covered = true;
+  DrawingCoverage? _mediaCoverage;
   VideoEdit? get videoEdit => _videoEdit;
   int get videoPositionUs => _videoPositionUs;
   final Map<String, File> pendingVideoSources = {};
@@ -356,6 +392,7 @@ class Sketch {
     if (edit == null) return false;
     final pos = us.clamp(0, edit.durationUs - 1);
     if (pos == _videoPositionUs) return false;
+    cancel();
     _videoPositionUs = pos;
     _syncVideoCel();
     return true;
@@ -463,7 +500,7 @@ class Sketch {
       final index = _layers.indexWhere((l) => l.id == sourceId);
       if (index < 0) return null;
       final source = _layers[index], tile = source.tiles[key];
-      if(!mediaDrawingActive && source.backgroundTiles==null)return null;
+      if (!mediaDrawingActive && source.backgroundTiles == null) return null;
       if (tile == null) return null;
       masks.add(tile);
       sourceId = source.clipSourceId;
@@ -476,9 +513,10 @@ class Sketch {
     int dest,
     int src,
     int offset,
-    List<Uint32List>? masks,
-  ) {
-    var opacity = layer.opacity;
+    List<Uint32List>? masks, {
+    double? opacityOverride,
+  }) {
+    var opacity = opacityOverride ?? layer.opacity;
     if (masks != null) {
       for (final mask in masks) {
         opacity *= (mask[offset] >>> 24) / 255;
@@ -493,6 +531,7 @@ class Sketch {
     int x,
     int y, {
     bool includeBackground = true,
+    bool originalImageColors = false,
     int? baseColor,
   }) {
     if (x < 0 || x >= width || y < 0 || y >= height) return 0;
@@ -504,16 +543,15 @@ class Sketch {
             ? (previewBase?.call(x, y) ?? effectiveBackground)
             : 0);
     for (final layer in _layers) {
-      if ((!mediaDrawingActive && layer.backgroundTiles==null) || !layer.visible ||
-          layer.opacity <= 0 ||
-          (layer.photoPoses[layer.frameId] ?? layer.photo)?.coverageOnly ==
-              true)
-        continue;
+      final photo = layer.photoPoses[layer.frameId] ?? layer.photo;
+      final opacity = originalImageColors && photo != null ? 1.0 : layer.opacity;
+      if ((!mediaDrawingActive && layer.backgroundTiles == null) ||
+          !layer.visible || opacity <= 0 || photo?.coverageOnly == true) continue;
       final src = layer.tiles[key]?[offset] ?? 0;
       if (src == 0) continue;
       final masks = layer.clipSourceId == null ? null : _maskTiles(layer, key);
       if (layer.clipSourceId != null && masks == null) continue;
-      result = _composite(layer, result, src, offset, masks);
+      result = _composite(layer, result, src, offset, masks, opacityOverride: opacity);
     }
     return result;
   }
@@ -540,7 +578,8 @@ class Sketch {
     }
 
     for (final layer in _layers) {
-      if ((!mediaDrawingActive && layer.backgroundTiles==null) || !layer.visible ||
+      if ((!mediaDrawingActive && layer.backgroundTiles == null) ||
+          !layer.visible ||
           layer.opacity <= 0 ||
           (layer.photoPoses[layer.frameId] ?? layer.photo)?.coverageOnly ==
               true)
@@ -611,7 +650,7 @@ class Sketch {
   }
 
   int read(int x, int y) {
-    if (x < 0 || x >= width || y < 0 || y >= height) return 0;
+    if (!_hasActiveCel || x < 0 || x >= width || y < 0 || y >= height) return 0;
     final tile =
         _layers[_active].tiles[(y ~/ tileSize) * _stride + x ~/ tileSize];
     return tile?[(y % tileSize) * tileSize + x % tileSize] ?? 0;
@@ -689,8 +728,7 @@ class Sketch {
         _layers[_active].locked ||
         _layers[_active].photo != null)
       return;
-    if (!mediaDrawingActive && _layers[_active].backgroundTiles == null)
-      addMediaDrawing(floorToTick: true);
+    if (!_ensureWritableVideoCel()) return;
     _captureInput(point, pressure, tilt, direction, first: true);
     _before = {};
     _last = point;
@@ -912,6 +950,7 @@ class Sketch {
   }
 
   void _remember(int weight, void Function() swap) {
+    _mediaCoverage = null;
     final edit = _Edit(math.max(1, weight), swap);
     if (_live != null) {
       _live!.edits.add(edit);
@@ -988,6 +1027,8 @@ class Sketch {
     if (canUndo) {
       final edit = _undo.removeLast();
       edit.swap();
+      _syncVideoCel();
+      _mediaCoverage = null;
       _redo.add(edit);
       selection = null;
     }
@@ -998,6 +1039,8 @@ class Sketch {
     if (canRedo) {
       final edit = _redo.removeLast();
       edit.swap();
+      _syncVideoCel();
+      _mediaCoverage = null;
       _undo.add(edit);
       selection = null;
     }
@@ -1051,7 +1094,7 @@ class Sketch {
     selectLayer(index);
     final source = _layers[index];
     final copy = _Layer()
-      ..restoreMetadata(source.metadata, photoBytes: source.photo?.original);
+      ..restoreMetadata(source.metadata(), photoBytes: source.photo?.original);
     copy.locked = false;
     copy.reference = false;
     copy.name = '${source.name} copy';
@@ -1370,6 +1413,7 @@ class Sketch {
   }
 
   void clearImportedPhotoCel(int i) {
+    _mediaCoverage = null;
     final l = _layers[i];
     l.tiles.keys.forEach(_touch);
     l.cels.remove(l.frameId);
@@ -1389,12 +1433,16 @@ class Sketch {
     bool importing = false,
   }) async {
     final layer = _layers[index], prior = layer.photo;
-    if (!importing && layer.locked) return false;
+    if (!importing &&
+        (layer.locked ||
+            (!mediaDrawingActive && layer.backgroundTiles == null)))
+      return false;
     final frame = layer.frameId;
     final w = width, h = height;
     final rendered = await next.render(w, h, tileSize);
     if (!_layers.contains(layer) ||
         !identical(layer.photo, prior) ||
+        (!importing && !mediaDrawingActive && layer.backgroundTiles == null) ||
         layer.frameId != frame ||
         width != w ||
         height != h)
@@ -1425,8 +1473,27 @@ class Sketch {
     }
 
     swap();
+    _mediaCoverage = null;
     if (!importing) _remember(math.max(alternate.length, painted.length), swap);
     return true;
+  }
+
+  void restoreImportedLayerIdentity(
+    int index,
+    String id,
+    Object? filter,
+    Object? sourceId,
+  ) {
+    if ((filter != null && filter is! Map<String, dynamic>) ||
+        (sourceId != null && sourceId is! String)) {
+      throw const FormatException('Invalid native filter settings.');
+    }
+    final layer = _layers[index];
+    layer.id = id;
+    layer.filter = filter == null
+        ? null
+        : readFilter(filter as Map<String, dynamic>);
+    layer.filterSourceId = sourceId as String?;
   }
 
   void addImportedTiles(int i, Map<int, Uint32List> tilesByIndex) {
@@ -1438,7 +1505,9 @@ class Sketch {
         throw const FormatException('Invalid imported paint tile');
       }
     }
+    _mediaCoverage = null;
     for (final entry in tilesByIndex.entries) {
+      if (!entry.value.any((value) => value != 0)) continue;
       final key = (entry.key ~/ columns) * _stride + entry.key % columns;
       _layers[i].tiles[key] = entry.value;
       _touch(key);
@@ -1608,7 +1677,8 @@ class Sketch {
 
   bool moveSelection(int dx, int dy) {
     final r = selection;
-    if (!activeLayerVisible ||
+    if (!_hasActiveCel ||
+        !activeLayerVisible ||
         _layers[_active].locked ||
         _layers[_active].photo != null ||
         _layers[_active].alphaLocked ||
@@ -1632,7 +1702,8 @@ class Sketch {
   }
 
   bool clear() {
-    if (!activeLayerVisible ||
+    if (!_hasActiveCel ||
+        !activeLayerVisible ||
         _layers[_active].locked ||
         _layers[_active].photo != null ||
         _layers[_active].alphaLocked ||
@@ -1653,7 +1724,7 @@ class Sketch {
       for (final layer in _layers)
         utf8.encode(
           jsonEncode({
-            ...layer.metadata,
+            ...layer.metadata(),
             if (layer.photo != null)
               'photoSource': base64Encode(layer.photo!.original),
           }),

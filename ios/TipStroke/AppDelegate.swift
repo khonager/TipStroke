@@ -32,10 +32,14 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options connectionOptions: UIScene.ConnectionOptions) {
         guard let windowScene = scene as? UIWindowScene else { return }
         let window = UIWindow(windowScene: windowScene)
-        window.rootViewController = GalleryNavigationController(rootViewController: GalleryController())
+        let gallery = GalleryController()
+        window.rootViewController = GalleryNavigationController(rootViewController: gallery)
         window.tintColor = .systemOrange
         self.window = window
         window.makeKeyAndVisible()
+        #if canImport(Flutter) && canImport(FlutterPluginRegistrant)
+        gallery.openFlutterEditor(animated: false)
+        #endif
     }
 }
 
@@ -231,7 +235,7 @@ final class GalleryController: UICollectionViewController, UICollectionViewDeleg
         }
     }
     #if canImport(Flutter) && canImport(FlutterPluginRegistrant)
-    func openFlutterEditor(route: String = "/") {
+    func openFlutterEditor(route: String = "/", animated: Bool = true) {
         let engine = FlutterEngine(name: "TipStroke.Drawing", project: nil, allowHeadlessExecution: false)
         guard engine.run(withEntrypoint: nil, initialRoute: route) else {
             showError(DrawingError.message("The shared editor could not start."))
@@ -239,7 +243,7 @@ final class GalleryController: UICollectionViewController, UICollectionViewDeleg
         }
         GeneratedPluginRegistrant.register(with: engine)
         let controller = SharedEditorController(engine: engine, nibName: nil, bundle: nil)
-        navigationController?.pushViewController(controller, animated: true)
+        navigationController?.pushViewController(controller, animated: animated)
     }
     #endif
 

@@ -4,6 +4,8 @@ on:
     branches: [experiment/flutter-drawing, experiment/flutter-codecs]
     paths:
       - 'flutter_lab/**'
+      - 'tools/configure-flutter-android.sh'
+      - 'tools/check-flutter-codec.sh'
       - '.github/workflows/flutter-media-codecs.yml'
   workflow_dispatch:
 
@@ -29,13 +31,7 @@ jobs:
         working-directory: flutter_lab
         run: |
           flutter pub get
-          # Flutter generates a standalone module host with the SDK default minimum.
-          # Match the deployed Android host and its device codec adapter.
-          for script in .android/app/build.gradle{,.kts}; do
-            if [[ -f "$script" ]]; then
-              echo 'android { defaultConfig { minSdk = 29 } }' >> "$script"
-            fi
-          done
+          bash ../tools/configure-flutter-android.sh
           flutter build apk --debug --target=tool/media_codec_smoke.dart
       - run: sudo chmod a+rw /dev/kvm
       - uses: reactivecircus/android-emulator-runner@v2

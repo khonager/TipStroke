@@ -11,6 +11,7 @@ import 'video_panel.dart';
 import 'video_renderer.dart';
 import 'artwork_export.dart';
 import 'color_tools.dart';
+import 'drawing_palette.dart';
 import 'sketch_store.dart';
 import 'timeline_panel.dart';
 import 'stroke_filter.dart';
@@ -72,8 +73,6 @@ const _icons = [
   Icons.blur_on,
   Icons.select_all,
 ];
-const _inks = [0xff25232b, 0xffb34638, 0xff315b98, 0xff33735e, 0xffd99d36];
-const _inkNames = ['Graphite', 'Vermilion', 'Ultramarine', 'Pine', 'Ochre'];
 
 const _nibs = {
   InkNib.direct: 'Direct round',
@@ -101,11 +100,12 @@ class _DrawingPageState extends State<DrawingPage> {
   final doc = Sketch()
     ..tool = DrawingTool.pen
     ..nib = InkNib.direct
-    ..color = _inks.first;
+    ..color = 0xff25232b;
   final tiltDegrees = ValueNotifier<int?>(null);
 
   @override
   void dispose() {
+    _paletteTimer?.cancel();
     tiltDegrees.dispose();
     super.dispose();
   }
@@ -143,6 +143,7 @@ class _DrawingPageState extends State<DrawingPage> {
             () => doc.color = doc.compositePixel(
               point.dx.floor(),
               point.dy.floor(),
+              originalImageColors: colors.originalImageColors,
             ),
           );
     }
@@ -220,9 +221,11 @@ class _DrawingPageState extends State<DrawingPage> {
     super.initState();
     _load();
     _readBrushPreferences();
-    colors.load().catchError(
-      (Object e) => debugPrint('Opening palette failed: $e'),
-    );
+    colors.load(widget.brushDirectory ?? widget.sketchFile?.parent).then((_) {
+      if (!mounted) return;
+      setState(() {});
+      if (ready) _queueDrawingPalette();
+    }).catchError((Object e) => debugPrint('Opening palette failed: $e'));
   }
 
   Future<void> _load() async {
@@ -247,7 +250,10 @@ class _DrawingPageState extends State<DrawingPage> {
       debugPrint('Opening sketch failed: $failure\n$stack');
       error = 'Saved sketch could not be opened.';
     }
-    if (mounted) setState(() => ready = true);
+    if (mounted) {
+      setState(() => ready = true);
+      _queueDrawingPalette();
+    }
   }
 
   void _save() {
@@ -287,9 +293,38 @@ class _DrawingPageState extends State<DrawingPage> {
   }
 
   final colors = ArtistColors();
+  List<int> _drawingColors = [];
+  Timer? _paletteTimer;
+
+  void _queueDrawingPalette() {
+    _paletteTimer?.cancel();
+    _paletteTimer = Timer(const Duration(milliseconds: 300), () {
+      if (mounted) setState(() => _drawingColors = drawingPalette(doc, colors.drawingCount, originalImageColors: colors.originalImageColors));
+    });
+  }
+
+  Future<void> _openColors() async {
+    _paletteTimer?.cancel();
+    List<int> sample(int n) => _drawingColors = drawingPalette(doc,n,originalImageColors: colors.originalImageColors);
+    final picked = await chooseArtistColor(context, doc.color, colors,
+      drawn: sample(colors.drawingCount), sampleDrawing: sample);
+    if (mounted) setState(() { if (picked != null) doc.color = picked; });
+  }
+
   String? colorAction;
   int tolerance = 0;
   bool filling = false;
+
+  void _dropColor(DragTargetDetails<int> drop) {
+    final canvas = surface.currentState;
+    final box = surface.currentContext?.findRenderObject();
+    if (canvas == null || box is! RenderBox || filling || animationPlaying || canvas.active != null) return;
+    final point = canvas.logical(box.globalToLocal(drop.offset));
+    if (point.dx < 0 || point.dy < 0 || point.dx >= doc.width || point.dy >= doc.height) return;
+    doc.color = drop.data;
+    colorAction = 'fill';
+    applyColorAction(point);
+  }
 
   Future<void> applyColorAction(Offset point) async {
     final action = colorAction;
@@ -297,7 +332,7 @@ class _DrawingPageState extends State<DrawingPage> {
     final x = point.dx.floor(), y = point.dy.floor();
     setState(() => colorAction = null);
     if (action == 'pick') {
-      setState(() => doc.color = doc.compositePixel(x, y));
+      setState(() => doc.color = doc.compositePixel(x, y, originalImageColors: colors.originalImageColors));
     } else {
       setState(() => filling = true);
       try {
@@ -312,6 +347,7 @@ class _DrawingPageState extends State<DrawingPage> {
   }
 
   void _changed() {
+    _queueDrawingPalette();
     recording?.capture(doc);
     if (mounted) setState(() {});
     _save();
@@ -479,36 +515,11 @@ class _DrawingPageState extends State<DrawingPage> {
           ),
       ],
     );
-    final inkControls = Wrap(
-      alignment: WrapAlignment.center,
-      children: [
-        for (var i = 0; i < _inks.length; i++)
-          Semantics(
-            label: _inkNames[i],
-            selected: doc.color == _inks[i],
-            button: true,
-            child: InkResponse(
-              onTap: () => setState(() => doc.color = _inks[i]),
-              child: Padding(
-                padding: const EdgeInsets.all(5),
-                child: Container(
-                  width: 24,
-                  height: 24,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: Color(_inks[i]),
-                    border: Border.all(
-                      color: doc.color == _inks[i]
-                          ? Colors.white
-                          : Colors.white30,
-                      width: doc.color == _inks[i] ? 2.5 : 1,
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
-      ],
+    final inkControls = ConstrainedBox(
+      constraints: BoxConstraints(maxWidth: wide ? 150 : MediaQuery.sizeOf(context).width * .48),
+      child: QuickColorShelf(colors: colors, drawn: _drawingColors, selected: doc.color, openPicker: _openColors,
+        onSourceChanged: () => setState(colors.switchSource),
+        onSelected: (ink) => setState(() => doc.color = ink)),
     );
     final paintSettings = Row(
       mainAxisSize: MainAxisSize.min,
@@ -610,7 +621,7 @@ class _DrawingPageState extends State<DrawingPage> {
               ),
       ),
     );
-    final paper = ready
+    final drawingSurface = ready
         ? _Paper(
             key: surface,
             doc: doc,
@@ -627,6 +638,10 @@ class _DrawingPageState extends State<DrawingPage> {
             onSelection: () => setState(() {}),
           )
         : const Center(child: CircularProgressIndicator());
+    final paper = DragTarget<int>(
+      onAcceptWithDetails: _dropColor,
+      builder: (_, _, _) => drawingSurface,
+    );
     return PopScope<void>(
       canPop: false,
       onPopInvokedWithResult: (didPop, _) {
@@ -689,12 +704,7 @@ class _DrawingPageState extends State<DrawingPage> {
                     });
                     _save();
                   } else if (v == 'colors') {
-                    final c = await chooseArtistColor(
-                      context,
-                      doc.color,
-                      colors,
-                    );
-                    if (mounted && c != null) setState(() => doc.color = c);
+                    await _openColors();
                   } else if (v == 'pick' || v == 'fill') {
                     surface.currentState?.abort();
                     setState(() => colorAction = v);
@@ -944,13 +954,22 @@ class _PaperState extends State<_Paper> {
   Rect? draft;
   final lasso = <Offset>[];
   Offset move = Offset.zero, pan = Offset.zero;
-  double zoom = 1, base = 1;
+  double zoom = 1, base = 1, rotation = 0;
   Offset origin = Offset.zero;
   Size area = Size.zero;
-  Offset logical(Offset p) => (p - origin) / (base * zoom);
+  Offset rotate(Offset p, double angle) {
+    final c = math.cos(angle), s = math.sin(angle);
+    return Offset(c * p.dx - s * p.dy, s * p.dx + c * p.dy);
+  }
+
+  Offset get scaledCenter =>
+      Offset(widget.doc.width / 2, widget.doc.height / 2) * (base * zoom);
+  Offset logical(Offset screen) =>
+      rotate(screen - origin, -rotation) / (base * zoom);
   void fit() {
     setState(() {
       zoom = 1;
+      rotation = 0;
       pan = Offset.zero;
     });
   }
@@ -1061,6 +1080,7 @@ class _PaperState extends State<_Paper> {
       versions.clear();
       pending.clear();
       zoom = 1;
+      rotation = 0;
       pan = Offset.zero;
       generation = widget.doc.generation;
     }
@@ -1254,7 +1274,7 @@ class _PaperState extends State<_Paper> {
     _samplePoint = p;
     _lastPressure = pressure(e);
     _lastTilt = e.tilt.abs();
-    _lastDirection = e.orientation;
+    _lastDirection = e.orientation - rotation;
     widget.doc.strokeSpeed = 0;
     if (widget.doc.tool == DrawingTool.select) {
       moving = widget.doc.region?.contains(p.dx.floor(), p.dy.floor()) ?? false;
@@ -1265,7 +1285,7 @@ class _PaperState extends State<_Paper> {
         if (widget.freehand) lasso.add(p);
       }
     } else {
-      widget.doc.start(p, pressure(e), e.tilt.abs(), e.orientation);
+      widget.doc.start(p, pressure(e), e.tilt.abs(), _lastDirection);
       _schedule();
     }
     setState(() {});
@@ -1285,17 +1305,16 @@ class _PaperState extends State<_Paper> {
       final oldCenter = (previous[0] + previous[1]) / 2;
       final newCenter = (now[0] + now[1]) / 2;
       final before = logical(oldCenter);
-      final length = (previous[0] - previous[1]).distance;
-      if (length > 1) {
-        zoom = (zoom * (now[0] - now[1]).distance / length).clamp(.5, 8);
+      final oldVector = previous[1] - previous[0], newVector = now[1] - now[0];
+      if (oldVector.distance > 1 && newVector.distance > 1) {
+        zoom = (zoom * newVector.distance / oldVector.distance).clamp(.5, 8);
+        if (!widget.gestures.rotationLocked) {
+          rotation += newVector.direction - oldVector.direction;
+          rotation = math.atan2(math.sin(rotation), math.cos(rotation));
+        }
+        origin = newCenter - rotate(before * (base * zoom), rotation);
         pan =
-            newCenter -
-            before * (base * zoom) -
-            Offset(
-              (area.width - widget.doc.width * base * zoom) / 2,
-              (area.height - widget.doc.height * base * zoom) / 2,
-            );
-        origin = newCenter - before * (base * zoom);
+            origin + rotate(scaledCenter, rotation) - area.center(Offset.zero);
         setState(() {});
       }
       return;
@@ -1319,7 +1338,7 @@ class _PaperState extends State<_Paper> {
     _sampleTime = e.timeStamp;
     _lastPressure = pressure(e);
     _lastTilt = e.tilt.abs();
-    _lastDirection = e.orientation;
+    _lastDirection = e.orientation - rotation;
     final p = smoothMs > 0
         ? filter.sample(raw, e.timeStamp, milliseconds: smoothMs)
         : raw;
@@ -1340,7 +1359,7 @@ class _PaperState extends State<_Paper> {
       }
       setState(() {});
     } else {
-      widget.doc.extend(p, pressure(e), e.tilt.abs(), e.orientation);
+      widget.doc.extend(p, pressure(e), e.tilt.abs(), _lastDirection);
       _schedule();
     }
   }
@@ -1423,12 +1442,7 @@ class _PaperState extends State<_Paper> {
             (area.height - 16) / widget.doc.height,
           )
           .clamp(.01, 10);
-      origin =
-          Offset(
-            (area.width - widget.doc.width * base * zoom) / 2,
-            (area.height - widget.doc.height * base * zoom) / 2,
-          ) +
-          pan;
+      origin = area.center(Offset.zero) + pan - rotate(scaledCenter, rotation);
       return Listener(
         key: const ValueKey('drawing-surface'),
         behavior: HitTestBehavior.opaque,
@@ -1450,6 +1464,7 @@ class _PaperState extends State<_Paper> {
             widget.gestures.hover ? hoverPoint : null,
             origin,
             base * zoom,
+            rotation,
             lasso.isNotEmpty
                 ? (Path()..addPolygon(lasso, false))
                 : draft != null
@@ -1472,6 +1487,7 @@ class _CanvasPainter extends CustomPainter {
     this.hoverPoint,
     this.origin,
     this.scale,
+    this.rotation,
     this.selection,
     this.move,
   ) : super(repaint: repaint);
@@ -1480,13 +1496,14 @@ class _CanvasPainter extends CustomPainter {
   final ui.Image? Function(int) imageFor;
   final Offset origin, move;
   final Offset? hoverPoint;
-  final double scale;
+  final double scale, rotation;
   final Path? selection;
   @override
   void paint(Canvas canvas, Size size) {
     canvas.save();
     canvas.clipRect(Offset.zero & size);
     canvas.translate(origin.dx, origin.dy);
+    canvas.rotate(rotation);
     canvas.scale(scale);
     final paper = Rect.fromLTWH(
       0,

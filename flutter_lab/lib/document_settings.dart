@@ -44,6 +44,7 @@ class _DocumentSettingsState extends State<_DocumentSettings> {
       builder: (context) => StatefulBuilder(
         builder: (context, change) => AlertDialog(
           title: const Text('Reduce resolution'),
+          scrollable: true,
           content: Column(
             mainAxisSize: MainAxisSize.min,
             children: [

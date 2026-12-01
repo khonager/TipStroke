@@ -15,7 +15,7 @@ permissions:
 jobs:
   simulator:
     runs-on: xcode-27
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -45,14 +45,25 @@ jobs:
           from pathlib import Path
           import json, sys, zlib
           sketches = list(Path(sys.argv[1]).rglob('projects/*/sketch.bin'))
-          assert len(sketches) == 1, 'Expected one persisted shared drawing'
-          sketch = sketches[0]
-          data = json.loads(sketch.read_text())
-          assert data['format'] == 'tipstroke.tiles'
-          blobs = Path(str(sketch) + '.tiles')
-          names = [name for layer in data['layers'] for name in layer['tiles'].values()]
-          assert any(any(zlib.decompress((blobs / name).read_bytes())) for name in names), 'Drawing reopened without any saved ink pixels'
+          assert len(sketches) == 2, 'Expected a new drawing and a separate editable native copy'
+          has_ink = False
+          for sketch in sketches:
+              data = json.loads(sketch.read_text())
+              assert data['format'] == 'tipstroke.tiles'
+              blobs = Path(str(sketch) + '.tiles')
+              names = [name for layer in data['layers'] for name in layer['tiles'].values()]
+              has_ink |= any(any(zlib.decompress((blobs / name).read_bytes())) for name in names)
+          assert has_ink, 'Drawing reopened without any saved ink pixels'
           PY
+      - name: Archive the embedded editor for iPhone and iPad without signing
+        run: |
+          xcodebuild archive -workspace ios/TipStrokeFlutter.xcworkspace -scheme TipStroke -configuration Release \
+            -destination 'generic/platform=iOS' -derivedDataPath build/ios-flutter \
+            -archivePath build/TipStrokeFlutter.xcarchive CODE_SIGNING_ALLOWED=NO
+          app=build/TipStrokeFlutter.xcarchive/Products/Applications/TipStroke.app
+          test -s "$app/Frameworks/Flutter.framework/Flutter"
+          test -s "$app/Frameworks/App.framework/App"
+          xcrun lipo -verify_arch arm64 "$app/Frameworks/App.framework/App"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

@@ -30,7 +30,7 @@ class GestureOptions {
       secondary = PenShortcut.undo;
   int holdMs = 420;
   double smudge = .45;
-  bool rejectPalm = true, hover = true;
+  bool rejectPalm = true, hover = true, rotationLocked = false;
   Map<String, dynamic> toJson() => {
     'drag': drag.name,
     'hold': hold.name,
@@ -40,6 +40,7 @@ class GestureOptions {
     'secondary': secondary.name,
     'holdMs': holdMs,
     'smudge': smudge,
+    'rotationLocked': rotationLocked,
     'rejectPalm': rejectPalm,
     'hover': hover,
   };
@@ -54,6 +55,7 @@ class GestureOptions {
     secondary = readEnum(PenShortcut.values, 'secondary', secondary);
     if (json['holdMs'] case final int v) holdMs = v.clamp(150, 1500);
     if (json['smudge'] case final num v) smudge = v.toDouble().clamp(0, 1);
+    if (json['rotationLocked'] case final bool v) rotationLocked = v;
     if (json['rejectPalm'] case final bool v) rejectPalm = v;
     if (json['hover'] case final bool v) hover = v;
   }

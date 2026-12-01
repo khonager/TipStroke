@@ -10,6 +10,28 @@ import 'dart:ui';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  test('editable exchange preserves an owned single-frame timeline', () async {
+    final temp = await Directory.systemTemp.createTemp('single-frame-package');
+    addTearDown(() => temp.delete(recursive: true));
+    final art = Sketch(width: 8, height: 8)
+      ..setExposure(4)
+      ..setFps(24)
+      ..setPlaybackMode(PlaybackMode.once)
+      ..setOnionSettings(2, 0, .6)
+      ..setTimelineBackground(0, true)
+      ..setFrameMediaTiming(0, sourceTimeUs: 20000, durationUs: 100000);
+    final file = File('${temp.path}/drawing.tipstroke');
+    await file.writeAsBytes(encodeNativePackage((drawing: art.snapshotForDisk(), name: 'Title card')));
+    final read = (await openNativePackage(file)).single.sketch;
+    expect(read.frameCount, 1);
+    expect(read.frameExposure(0), 4);
+    expect(read.frameSourceTimeUs(0), 20000);
+    expect(read.frameDurationUs(0), 100000);
+    expect(read.fps, 24);
+    expect(read.playbackMode, PlaybackMode.once);
+    expect([read.onionBefore, read.onionAfter, read.onionOpacity], [2, 0, .6]);
+    expect(read.isTimelineBackground(0), true);
+  });
   test(
     'editable batch retains frame exposures, shared background, original media and timing',
     () async {

@@ -1,6 +1,8 @@
-# Flutter drawing lab
+# Flutter migration build
 
-The experimental Android release includes the production editor and a Flutter activity accessible from the gallery. Both use the normal TipStroke package and signing identity. Lab changes stay on the experiment branch. The shared gallery stores its own projects and opens sketches from the earlier lab. Migration builds on iOS open the same Dart gallery from the native TipStroke app.
+The migration build opens the shared Flutter gallery on Android and iOS. On Android it uses the usual TipStroke package and signing key. Select the Flutter version in Core under **Development → Other versions → App versions**. A sketch from the single-canvas prototype appears as **Lab sketch**.
+
+Open **Gallery options → Native gallery** to access original projects. Use the edit-copy action on a native drawing to open an independent editable copy in the shared gallery. Subsequent edits belong to that copy. Export a `.tipstroke` file to move the edited drawing between installations.
 
 ## Comparing input on a tablet
 

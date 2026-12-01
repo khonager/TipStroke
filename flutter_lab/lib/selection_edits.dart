@@ -3,6 +3,7 @@ part of 'sketch.dart';
 extension SelectionEdits on Sketch {
   bool selectionContains(int x, int y) => region?.contains(x, y) ?? true;
   bool canTransformSelection() =>
+      _hasActiveCel &&
       region != null &&
       activeLayerVisible &&
       !_layers[_active].locked &&
@@ -15,7 +16,8 @@ extension SelectionEdits on Sketch {
   /// remains excluded from save snapshots until committed.
   void previewSelection(PixelTransform transform) {
     final source = _previewSource ?? region;
-    if (source == null ||
+    if (!_hasActiveCel ||
+        source == null ||
         !activeLayerVisible ||
         _layers[_active].locked ||
         _layers[_active].alphaLocked ||

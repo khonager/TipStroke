@@ -86,6 +86,33 @@ void _addNativeDrawing(Archive output, String id, ProjectPackageInput request) {
     }
   }
 
+  void writeMasks(String folder, PhotoLayer source) {
+    var pos = source.encodedLength;
+    for (final m in source.masks) {
+      bytes(
+        '$folder/${m.x}_${m.y}.png',
+        Uint8List.sublistView(source.original, pos, pos + m.bytes),
+      );
+      pos += m.bytes;
+    }
+  }
+
+  final timeline = image.timeline;
+  final frames = timeline?['frames'] as List? ?? [];
+  final selectedFrame = frames.isEmpty
+      ? null
+      : frames[(timeline?['selected'] ?? 0) as int]['id'] as String;
+  final separateMasks = image.layers.any(
+    (l) => l.metadata.containsKey('photoMaskSets'),
+  );
+  if (separateMasks && frames.isNotEmpty) {
+    json('$root/ios-photo-masks/frames.json', {
+      'frames': [
+        for (final f in frames)
+          if (f['id'] != selectedFrame) f['id'],
+      ],
+    });
+  }
   final layers = <Map<String, dynamic>>[];
   final flags = <String, dynamic>{};
   for (final layer in image.layers) {
@@ -93,6 +120,7 @@ void _addNativeDrawing(Archive output, String id, ProjectPackageInput request) {
     final id = raw['id'] as String;
     final photo = raw.remove('photo');
     raw.remove('photoPoses');
+    raw.remove('photoMaskSets');
     raw.remove('timelineBackground');
     raw['iosAlphaLocked'] = raw.remove('alphaLocked') ?? false;
     raw['iosLocked'] = raw.remove('locked') ?? false;
@@ -109,10 +137,15 @@ void _addNativeDrawing(Archive output, String id, ProjectPackageInput request) {
       raw['kind'] = 'raster';
       tiles('$root/layers/$id/tiles', layer.tiles);
     } else {
-      final p = PhotoLayer.fromMetadata(
+      final base = PhotoLayer.fromMetadata(
         photo as Map<String, dynamic>,
         layer.photoBytes!,
       );
+      final sources = PhotoFrameSources(base, layer.metadata, layer.maskBytes);
+      final shared = layer.metadata['timelineBackground'] == true;
+      final p = selectedFrame == null || shared
+          ? base
+          : sources.forFrame(selectedFrame);
       raw.addAll({
         'kind': 'image',
         'originalWidthPx': p.width,
@@ -132,19 +165,26 @@ void _addNativeDrawing(Archive output, String id, ProjectPackageInput request) {
         '$root/assets/$id.source',
         Uint8List.sublistView(p.original, 0, p.encodedLength),
       );
-      var pos = p.encodedLength;
-      for (final m in p.masks) {
-        bytes(
-          '$root/layers/$id/mask/${m.x}_${m.y}.png',
-          Uint8List.sublistView(p.original, pos, pos + m.bytes),
-        );
-        pos += m.bytes;
+      writeMasks('$root/layers/$id/mask', p);
+      if (separateMasks) {
+        for (final f in frames) {
+          final fid = f['id'] as String;
+          if (fid != selectedFrame &&
+              (shared ||
+                  (layer.metadata['photoPoses'] as Map? ?? {}).containsKey(
+                    fid,
+                  ))) {
+            writeMasks(
+              '$root/ios-photo-masks/$id/$fid',
+              shared ? base : sources.forFrame(fid),
+            );
+          }
+        }
       }
     }
     layers.add(raw);
   }
   if (flags.isNotEmpty) json('$root/ios-layer-settings.json', flags);
-  final timeline = image.timeline;
   final manifest = <String, dynamic>{
     'schemaVersion': 14,
     'id': id,
@@ -158,9 +198,7 @@ void _addNativeDrawing(Archive output, String id, ProjectPackageInput request) {
     'galleryRotationQuarterTurns': 0,
     'layers': layers,
   };
-  if (timeline != null &&
-      ((timeline['frames'] as List).length > 1 ||
-          timeline['videoEdit'] != null)) {
+  if (timeline != null && _usesTimeline(image, timeline)) {
     final frames = timeline['frames'] as List,
         selected = timeline['selected'] as int;
     manifest['animation'] = {
@@ -288,6 +326,22 @@ void _addNativeDrawing(Archive output, String id, ProjectPackageInput request) {
     }
   }
   bytes('$root/thumbnail.png', img.encodePng(thumb));
+}
+
+bool _usesTimeline(SketchDiskImage image, Map<String, dynamic> timeline) {
+  final frames = timeline['frames'] as List;
+  if (frames.length != 1 || timeline['videoEdit'] != null) return true;
+  final frame = frames.single;
+  return frame['id'] != 'frame-1' ||
+      frame['exposure'] != 1 ||
+      frame['sourceTimeUs'] != null ||
+      frame['durationUs'] != null ||
+      timeline['fps'] != 12 ||
+      timeline['mode'] != 'loop' ||
+      (timeline['onionBefore'] ?? 1) != 1 ||
+      (timeline['onionAfter'] ?? 1) != 1 ||
+      (timeline['onionOpacity'] ?? .3) != .3 ||
+      image.layers.any((l) => l.metadata['timelineBackground'] == true);
 }
 
 Map<String, dynamic> _nativePose(Map<String, dynamic> photo) => {

@@ -126,6 +126,7 @@ extension SketchTimeline on Sketch {
     final f = _frames[index];
     if (f.sourceTimeUs == sourceTimeUs && f.durationUs == durationUs)
       return false;
+    _mediaCoverage = null;
     f.sourceTimeUs = sourceTimeUs;
     f.durationUs = durationUs;
     return true;
@@ -392,6 +393,7 @@ extension SketchTimeline on Sketch {
   };
 
   void _restoreTimeline(Map<String, dynamic>? data) {
+    _mediaCoverage = null;
     final rawVideo = data?['videoEdit'];
     _videoEdit = rawVideo == null
         ? null
@@ -758,8 +760,78 @@ extension LiveAnimation on Sketch {
   }
 }
 
+typedef DrawingSpan = ({int startUs, int endUs});
+
+class DrawingCoverage {
+  DrawingCoverage._(this.spans, this.painted, this.durationUs);
+
+  final List<DrawingSpan> spans;
+  final Set<String> painted;
+  final int durationUs;
+
+  int? nextUndrawn(int positionUs, int fps) {
+    int? firstGap(int cursor) {
+      for (final span in spans) {
+        if (span.endUs <= cursor) continue;
+        if (span.startUs > cursor) break;
+        cursor = span.endUs;
+      }
+      return cursor < durationUs ? cursor : null;
+    }
+
+    final nextTick = (positionUs * fps ~/ 1000000 + 1) * 1000000 ~/ fps;
+    return firstGap(math.max(positionUs + 1, nextTick)) ?? firstGap(0);
+  }
+}
+
 extension MediaDrawings on Sketch {
   bool get mediaDrawingActive => _videoEdit == null || _covered;
+  bool get _hasActiveCel =>
+      mediaDrawingActive || _layers[_active].backgroundTiles != null;
+
+  int frameHoldTicks(int index) {
+    final us = _frames[index].durationUs;
+    return _videoEdit == null || us == null
+        ? frameExposure(index)
+        : math.max(1, (us * fps / 1000000).round());
+  }
+
+  DrawingCoverage get drawingCoverage {
+    final cached = _mediaCoverage;
+    if (cached != null) return cached;
+    final painted = <String>{};
+    for (final layer in _layers) {
+      if (layer.backgroundTiles != null) continue;
+      painted.addAll(layer.photoPoses.keys);
+      for (final cel in layer.cels.entries) {
+        if (cel.value.isNotEmpty) painted.add(cel.key);
+      }
+    }
+    final spans = <DrawingSpan>[];
+    final duration = _videoEdit?.durationUs ?? 0;
+    for (var i = 0; i < frameCount; i++) {
+      final frame = _frames[i];
+      if (!painted.contains(frame.id)) continue;
+      final start = (frame.sourceTimeUs ?? 0).clamp(0, duration);
+      final next = i + 1 == frameCount
+          ? duration
+          : (_frames[i + 1].sourceTimeUs ?? 0);
+      final hold = frame.durationUs ?? frame.exposure * 1000000 ~/ fps;
+      final end = math.min(start + hold, math.min(next, duration));
+      if (start >= end) continue;
+      if (spans.isNotEmpty && spans.last.endUs == start) {
+        spans.last = (startUs: spans.last.startUs, endUs: end);
+      } else {
+        spans.add((startUs: start, endUs: end));
+      }
+    }
+    return _mediaCoverage = DrawingCoverage._(
+      List.unmodifiable(spans),
+      Set.unmodifiable(painted),
+      duration,
+    );
+  }
+
   void _syncVideoCel() {
     final slot = drawingFrameAtUs(_videoPositionUs);
     final covered = _videoEdit == null || slot >= 0;
@@ -772,17 +844,43 @@ extension MediaDrawings on Sketch {
     if (_videoEdit != null && slot >= 0) selectFrame(slot);
   }
 
-  bool addMediaDrawing({bool duplicate = false, bool floorToTick = false}) {
+  bool _ensureWritableVideoCel() {
+    if (_hasActiveCel) return true;
+    final cursor = _videoPositionUs;
+    // Integer microsecond timestamps truncate some fractional grid boundaries.
+    final tick = ((cursor + 1) * fps - 1) ~/ 1000000;
+    final grid = tick * 1000000 ~/ fps;
+    final tickEnd = (tick + 1) * 1000000 ~/ fps;
+    final hasMarker = _frames.any(
+      (f) => (f.sourceTimeUs ?? 0) >= grid && (f.sourceTimeUs ?? 0) <= cursor,
+    );
+    // A short, imported hold may end within a grid cell. Preserve that drawing.
+    final start = hasMarker ? cursor : grid;
+    return _addMediaDrawingAt(start, cursor, durationUs: tickEnd - start) &&
+        mediaDrawingActive;
+  }
+
+  bool addMediaDrawing({bool duplicate = false}) {
+    final media = videoEdit;
+    if (media == null) return false;
+    final tick = (_videoPositionUs * fps / 1000000).round();
+    final us = (tick * 1000000 ~/ fps).clamp(0, media.durationUs - 1);
+    return _addMediaDrawingAt(us, us, duplicate: duplicate);
+  }
+
+  bool _addMediaDrawingAt(
+    int us,
+    int cursor, {
+    bool duplicate = false,
+    int? durationUs,
+  }) {
     final media = videoEdit;
     if (media == null || frameCount >= 10000) return false;
-    final tick = _videoPositionUs * _fps / 1000000;
-    final us = (((floorToTick ? tick.floor() : tick.round()) * 1000000) ~/ _fps)
-        .clamp(0, media.durationUs - 1);
     final existing = _frames.indexWhere(
       (f) => f.sourceTimeUs == us || (f.sourceTimeUs == null && us == 0),
     );
     if (existing >= 0) {
-      seekVideo(us);
+      seekVideo(cursor);
       return false;
     }
     final selected = frameId(_selectedFrame), previousPos = _videoPositionUs;
@@ -792,7 +890,7 @@ extension MediaDrawings on Sketch {
     } while (_frames.any((f) => f.id == id));
     final frame = _Frame(id)
       ..sourceTimeUs = us
-      ..durationUs = 1000000 ~/ _fps;
+      ..durationUs = durationUs ?? 1000000 ~/ _fps;
     final copies = <_Layer, Map<int, Uint32List>>{};
     final poses = <_Layer, PhotoLayer>{};
     if (duplicate && mediaDrawingActive) {
@@ -828,7 +926,7 @@ extension MediaDrawings on Sketch {
         for (final e in poses.entries) {
           e.key.photoPoses[id] = e.value;
         }
-        _videoPositionUs = us;
+        _videoPositionUs = cursor;
       }
       inserted = !inserted;
       _syncVideoCel();

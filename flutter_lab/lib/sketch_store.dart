@@ -106,6 +106,7 @@ class SketchStore {
         ...(layer['tiles'] as Map).values,
         for (final cel in cels.values) ...(cel as Map).values,
         if (layer['photoFile'] != null) layer['photoFile'],
+        ...(layer['photoMaskFiles'] as Map? ?? {}).values,
       ]) {
         if (value is! String || !_validName.hasMatch(value))
           throw const FormatException('Invalid tile filename');
@@ -143,10 +144,19 @@ class SketchStore {
           ? null
           : await File('${_blobs.path}/$photo').readAsBytes();
       if (bytes != null) _stored[bytes] = photo;
+      final masks = <String, Uint8List>{};
+      for (final entry
+          in (layer['photoMaskFiles'] as Map<String, dynamic>? ?? {}).entries) {
+        final name = entry.value as String;
+        final data = await File('${_blobs.path}/$name').readAsBytes();
+        _stored[data] = name;
+        masks[entry.key] = data;
+      }
       final result = SketchDiskLayer(
         layer['metadata'] as Map<String, dynamic>,
         readMap(layer['tiles'] as Map<String, dynamic>),
         photoBytes: bytes,
+        maskBytes: masks,
       );
       for (final cel
           in ((layer['cels'] as Map<String, dynamic>?) ?? {}).entries) {
@@ -240,23 +250,27 @@ class SketchStore {
       return names;
     }
 
+    String photoFile(Uint8List bytes) {
+      final old = _stored[bytes];
+      final name = known(old)
+          ? old!
+          : photos.putIfAbsent(bytes, () => '$revision-${photos.length}.photo');
+      references.add(name);
+      return name;
+    }
+
     for (final layer in image.layers) {
-      String? photo;
       final bytes = layer.photoBytes;
-      if (bytes != null) {
-        final old = _stored[bytes];
-        photo = known(old)
-            ? old!
-            : photos.putIfAbsent(
-                bytes,
-                () => '$revision-${photos.length}.photo',
-              );
-        references.add(photo);
-      }
+      final photo = bytes == null ? null : photoFile(bytes);
       layers.add({
         'metadata': layer.metadata,
         'tiles': tileMap(layer.tiles),
         if (photo != null) 'photoFile': photo,
+        if (layer.maskBytes.isNotEmpty)
+          'photoMaskFiles': {
+            for (final entry in layer.maskBytes.entries)
+              entry.key: photoFile(entry.value),
+          },
         if (layer.cels.isNotEmpty)
           'cels': {for (final e in layer.cels.entries) e.key: tileMap(e.value)},
       });

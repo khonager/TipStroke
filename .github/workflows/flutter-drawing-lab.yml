@@ -36,11 +36,7 @@ jobs:
         working-directory: flutter_lab
         run: |
           flutter pub get
-          for script in .android/Flutter/build.gradle .android/Flutter/build.gradle.kts; do
-            if [[ -f "$script" ]]; then
-              echo 'android { defaultConfig { minSdk = 29 } }' >> "$script"
-            fi
-          done
+          bash ../tools/configure-flutter-android.sh
           flutter build aar --no-debug --no-profile --build-number=1.0
       - name: Build signed TipStroke with both editors
         env:
@@ -66,6 +62,12 @@ jobs:
             TipStroke-Flutter-Lab.apk
             TipStroke-Flutter-Lab.apk.sha256
           if-no-files-found: error
+      - name: Fetch the signed previous version for the upgrade test
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download flutter-lab-3 --pattern 'TipStroke-Flutter-Lab.apk*' --dir previous-lab
+          (cd previous-lab && sha256sum -c TipStroke-Flutter-Lab.apk.sha256)
       - run: python3 -m pip install Pillow
       - run: sudo chmod a+rw /dev/kvm
       - uses: reactivecircus/android-emulator-runner@v2
@@ -109,4 +111,8 @@ jobs:
 
           This migration build is available for explicit selection in Core. It uses the regular signing key and updates your installed test build.
           NOTES
+          if [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/experiment/flutter-drawing" --jq .object.sha)" != "$GITHUB_SHA" ]]; then
+            echo "A newer candidate is being tested."
+            exit 0
+          fi
           gh release create flutter-lab-4 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false --title 'TipStroke Flutter migration 0.1.0-flutter.4' --notes-file release-notes.md TipStroke-Flutter-Lab.apk TipStroke-Flutter-Lab.apk.sha256

@@ -14,6 +14,7 @@ extension FloodFill on Sketch {
         !selectionContains(startX, startY))
       return false;
     cancel();
+    if (!_ensureWritableVideoCel()) return false;
     final target = read(startX, startY);
     if (tolerance == 0 && target == color) return false;
     final visited = <int, Uint8List>{};
@@ -39,7 +40,7 @@ extension FloodFill on Sketch {
       return true;
     }
 
-    _before = {};
+    final transaction = _before = <int, Uint32List?>{};
     final pending = [startY * width + startX];
     final clock = Stopwatch()..start();
     try {
@@ -67,6 +68,7 @@ extension FloodFill on Sketch {
         }
         if (clock.elapsedMilliseconds >= 12) {
           await Future<void>.delayed(Duration.zero);
+          if (!identical(_before, transaction)) return false;
           clock.reset();
         }
       }

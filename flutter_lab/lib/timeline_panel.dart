@@ -86,6 +86,8 @@ class _TimelineState extends State<TimelinePanel>
                   if (callback()) widget.change();
                 },
         );
+    final coverage = doc.videoEdit == null ? null : doc.drawingCoverage;
+    final nextUndrawn = coverage?.nextUndrawn(doc.videoPositionUs, doc.fps);
     return Material(
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -247,17 +249,20 @@ class _TimelineState extends State<TimelinePanel>
                       : () async {
                           final result =
                               await showDialog<
-                                (int, int, PlaybackMode, int, int, double)
+                                (int, int?, PlaybackMode, int, int, double)
                               >(
                                 context: context,
                                 builder: (context) => _Timing(doc),
                               );
                           if (result != null && mounted) {
                             doc.setFps(result.$1);
-                            if (doc.videoEdit == null) {
-                              doc.setExposure(result.$2);
-                            } else {
-                              doc.setMediaDurationTicks(result.$2);
+                            final hold = result.$2;
+                            if (hold != null) {
+                              if (doc.videoEdit == null) {
+                                doc.setExposure(hold);
+                              } else {
+                                doc.setMediaDurationTicks(hold);
+                              }
                             }
                             doc.setPlaybackMode(result.$3);
                             doc.setOnionSettings(
@@ -269,7 +274,7 @@ class _TimelineState extends State<TimelinePanel>
                           }
                         },
                   child: Text(
-                    '${doc.fps} fps · Hold ${doc.frameExposure(doc.selectedFrame)}',
+                    '${doc.fps} fps · Hold ${doc.frameHoldTicks(doc.selectedFrame)}',
                   ),
                 ),
               ],
@@ -277,25 +282,57 @@ class _TimelineState extends State<TimelinePanel>
           ),
           if (doc.revealArmed)
             const Text('Draw one stroke to record its reveal.'),
-          if (doc.videoEdit != null)
+          if (coverage != null)
             Row(
               children: [
                 Expanded(
-                  child: Slider(
-                    min: 0,
-                    max: (doc.videoEdit!.durationUs - 1)
-                        .clamp(1, 1 << 52)
-                        .toDouble(),
-                    value: doc.videoPositionUs.toDouble(),
-                    onChanged: running
-                        ? null
-                        : (v) {
-                            if (doc.seekVideo(v.round())) widget.preview();
-                          },
-                    onChangeEnd: (_) => widget.change(),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Slider(
+                        min: 0,
+                        max: (coverage.durationUs - 1)
+                            .clamp(1, 1 << 52)
+                            .toDouble(),
+                        value: doc.videoPositionUs.toDouble(),
+                        onChanged: running
+                            ? null
+                            : (v) {
+                                if (doc.seekVideo(v.round())) widget.preview();
+                              },
+                        onChangeEnd: (_) => widget.change(),
+                      ),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 24),
+                        child: Semantics(
+                          label: 'Painted drawing coverage',
+                          child: SizedBox(
+                            height: 6,
+                            width: double.infinity,
+                            child: CustomPaint(
+                              painter: _CoveragePainter(
+                                coverage,
+                                Theme.of(context).colorScheme,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
                 Text('${(doc.videoPositionUs / 1000000).toStringAsFixed(2)} s'),
+                IconButton(
+                  tooltip: nextUndrawn == null ? 'All drawn' : 'Next undrawn',
+                  onPressed: running || nextUndrawn == null
+                      ? null
+                      : () {
+                          if (doc.seekVideo(nextUndrawn)) widget.change();
+                        },
+                  icon: Icon(
+                    nextUndrawn == null ? Icons.done_all : Icons.skip_next,
+                  ),
+                ),
               ],
             ),
           SizedBox(
@@ -306,10 +343,21 @@ class _TimelineState extends State<TimelinePanel>
               itemCount: doc.frameCount,
               separatorBuilder: (_, __) => const SizedBox(width: 4),
               itemBuilder: (context, i) => ChoiceChip(
+                avatar: coverage == null
+                    ? null
+                    : Icon(
+                        coverage.painted.contains(doc.frameId(i))
+                            ? Icons.circle
+                            : Icons.circle_outlined,
+                        size: 12,
+                        semanticLabel: coverage.painted.contains(doc.frameId(i))
+                            ? 'Painted'
+                            : 'Undrawn',
+                      ),
                 label: Text(
-                  doc.frameExposure(i) == 1
+                  doc.frameHoldTicks(i) == 1
                       ? '${i + 1}'
-                      : '${i + 1} ×${doc.frameExposure(i)}',
+                      : '${i + 1} ×${doc.frameHoldTicks(i)}',
                 ),
                 selected: doc.mediaDrawingActive && doc.selectedFrame == i,
                 onSelected: running
@@ -330,6 +378,30 @@ class _TimelineState extends State<TimelinePanel>
   }
 }
 
+class _CoveragePainter extends CustomPainter {
+  const _CoveragePainter(this.coverage, this.colors);
+  final DrawingCoverage coverage;
+  final ColorScheme colors;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final brush = Paint()..color = colors.surfaceContainerHighest;
+    canvas.drawRect(Offset.zero & size, brush);
+    brush.color = colors.primary;
+    final scale = size.width / coverage.durationUs;
+    for (final span in coverage.spans) {
+      canvas.drawRect(
+        Rect.fromLTRB(span.startUs * scale, 0, span.endUs * scale, size.height),
+        brush,
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(_CoveragePainter old) =>
+      old.coverage != coverage || old.colors != colors;
+}
+
 class _Timing extends StatefulWidget {
   const _Timing(this.doc);
   final Sketch doc;
@@ -339,9 +411,8 @@ class _Timing extends StatefulWidget {
 
 class _TimingState extends State<_Timing> {
   late final fps = TextEditingController(text: widget.doc.fps.toString());
-  late final hold = TextEditingController(
-    text: widget.doc.frameExposure(widget.doc.selectedFrame).toString(),
-  );
+  late final originalHold = widget.doc.frameHoldTicks(widget.doc.selectedFrame);
+  late final hold = TextEditingController(text: originalHold.toString());
   late final before = TextEditingController(
         text: widget.doc.onionBefore.toString(),
       ),
@@ -371,6 +442,7 @@ class _TimingState extends State<_Timing> {
       decoration: InputDecoration(labelText: label),
       validator: (v) {
         final n = int.tryParse(v ?? '');
+        if (c == hold && n == originalHold) return null;
         return n == null || n < min || n > max ? 'Enter $min–$max' : null;
       },
     );
@@ -383,7 +455,8 @@ class _TimingState extends State<_Timing> {
             mainAxisSize: MainAxisSize.min,
             children: [
               field('Frames per second', fps, 60),
-              field('Hold this frame (ticks)', hold, 600),
+              if (widget.doc.mediaDrawingActive)
+                field('Hold this frame (ticks)', hold, 600),
               field('Previous onion frames', before, 6, min: 0),
               field('Next onion frames', after, 6, min: 0),
               Text('Onion opacity ${(opacity * 100).round()}%'),
@@ -423,7 +496,10 @@ class _TimingState extends State<_Timing> {
             if (key.currentState!.validate())
               Navigator.pop(context, (
                 int.parse(fps.text),
-                int.parse(hold.text),
+                widget.doc.mediaDrawingActive &&
+                        int.parse(hold.text) != originalHold
+                    ? int.parse(hold.text)
+                    : null,
                 mode,
                 int.parse(before.text),
                 int.parse(after.text),

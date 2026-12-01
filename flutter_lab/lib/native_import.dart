@@ -82,13 +82,22 @@ Future<({String name, Sketch sketch})> importNativeDrawing(
   if (animation != null && animation is! Map<String, dynamic>)
     throw const FormatException('Invalid animation.');
   final frameMasks = Directory('${directory.path}/ios-photo-masks');
-  if (await frameMasks.exists() &&
+  final maskIndex = File('${frameMasks.path}/frames.json');
+  final explicitMasks = <String>{};
+  if (await maskIndex.exists()) {
+    final frames = (await _readJson(maskIndex))['frames'];
+    if (frames is! List ||
+        frames.length > 10000 ||
+        frames.any(
+          (id) => id is! String || !_id.hasMatch(id) || !explicitMasks.add(id),
+        )) {
+      throw const FormatException('Invalid photo mask frames.');
+    }
+  } else if (await frameMasks.exists() &&
       await frameMasks
           .list(recursive: true, followLinks: false)
           .any((f) => f is File && f.path.endsWith('.png'))) {
-    throw const FormatException(
-      'This timeline uses per-frame photo masks. Open it in the native editor.',
-    );
+    throw const FormatException('Missing photo mask frame index.');
   }
   final paper = manifest['backgroundColor'] ?? -1;
   final opacity = manifest['backgroundOpacity'] ?? 1;
@@ -134,22 +143,27 @@ Future<({String name, Sketch sketch})> importNativeDrawing(
       throw const FormatException('Invalid native layer settings.');
     final locked = extra['iosLocked'] ?? layer['iosLocked'] ?? false;
     final reference = extra['iosReference'] ?? layer['iosReference'] ?? false;
-    if (locked is! bool || reference is! bool)
+    final alphaLocked =
+        extra['iosAlphaLocked'] ?? layer['iosAlphaLocked'] ?? false;
+    if (locked is! bool || reference is! bool || alphaLocked is! bool)
       throw const FormatException('Invalid layer flags.');
     final blend = layer['blendMode'] ?? 'NORMAL';
     if (blend is! String)
       throw const FormatException('Invalid layer blend mode.');
     if (i != 0) sketch.addLayer();
+    sketch.restoreImportedLayerIdentity(
+      i,
+      id,
+      layer['filter'],
+      layer['filterSourceId'],
+    );
     sketch.renameLayer(i, label);
     sketch.setLayerLocked(i, locked);
     sketch.setReferenceLayer(i, reference);
     sketch.setLayerBlendMode(i, LayerBlendMode.fromStorage(blend));
     sketch.setLayerVisible(i, visible);
     sketch.setLayerOpacity(i, opacity.toDouble());
-    sketch.setAlphaLocked(
-      i,
-      (extra['iosAlphaLocked'] ?? layer['iosAlphaLocked'] ?? false) == true,
-    );
+    sketch.setAlphaLocked(i, alphaLocked);
     final group = layer['groupId'], clip = layer['clipSourceId'];
     if (group != null) {
       if (group is! String) throw const FormatException('Invalid layer group.');
@@ -165,11 +179,14 @@ Future<({String name, Sketch sketch})> importNativeDrawing(
       await sketch.placePhoto(i, photo, importing: true);
       continue;
     }
-    await _readTiles(
-      Directory('${directory.path}/layers/$id/tiles'),
-      sketch,
-      i,
-    );
+    if (animation == null ||
+        (animation['backgroundLayerIds'] as List? ?? []).contains(id)) {
+      await _readTiles(
+        Directory('${directory.path}/layers/$id/tiles'),
+        sketch,
+        i,
+      );
+    }
   }
   for (final clip in clips.entries) {
     final source = layers.indexWhere((l) => l['id'] == clip.value);
@@ -184,22 +201,7 @@ Future<({String name, Sketch sketch})> importNativeDrawing(
     if (recipe == null) continue;
     if (recipe is! Map<String, dynamic>)
       throw const FormatException('Invalid colorize mask.');
-    final parsed = ColorizeInputs.fromMetadata(recipe);
-    String resolve(String id) {
-      final index = layers.indexWhere((l) => l['id'] == id);
-      return index < 0 ? 'missing-native-$id' : sketch.layerId(index);
-    }
-
-    sketch.setColorizeLinks(
-      i,
-      ColorizeInputs(
-        resolve(parsed.lineArtId),
-        resolve(parsed.hintsId),
-        gap: parsed.gap,
-        threshold: parsed.threshold,
-        transparentColor: parsed.transparentColor,
-      ),
-    );
+    sketch.setColorizeLinks(i, ColorizeInputs.fromMetadata(recipe));
   }
   if (animation is Map<String, dynamic>) {
     final bg = animation['backgroundLayerIds'] as List? ?? [];
@@ -234,6 +236,9 @@ Future<({String name, Sketch sketch})> importNativeDrawing(
       final exposure = f['exposure'] ?? 1;
       if (exposure is! int) throw const FormatException('Invalid exposure.');
       frames.add((id: f['id'] as String, exposure: exposure));
+    }
+    if (!frames.map((f) => f.id).toSet().containsAll(explicitMasks)) {
+      throw const FormatException('Unknown photo mask frame.');
     }
     final mode = switch (animation['playbackMode'] ?? 'LOOP') {
       'LOOP' => PlaybackMode.loop,
@@ -276,7 +281,11 @@ Future<({String name, Sketch sketch})> importNativeDrawing(
             sketch.clearImportedPhotoCel(li);
             continue;
           }
-          final source = sources[li]!;
+          var source = sources[li]!;
+          if (fi != selectedFrame && explicitMasks.contains(frames[fi].id)) {
+            final folder = Directory('${frameMasks.path}/$id/${frames[fi].id}');
+            source = await _withMaskFolder(source, folder);
+          }
           await sketch.placePhoto(
             li,
             PhotoLayer.fromMetadata({
@@ -285,12 +294,19 @@ Future<({String name, Sketch sketch})> importNativeDrawing(
             }, source.original),
             importing: true,
           );
-        } else if (fi != selectedFrame) {
-          await _readTiles(
-            Directory('${directory.path}/animation/cels/$id/${frames[fi].id}'),
-            sketch,
-            li,
+        } else {
+          final cel = Directory(
+            '${directory.path}/animation/cels/$id/${frames[fi].id}',
           );
+          final hasCel = await _readTiles(cel, sketch, li);
+          // Older exchange writers kept the selected cel in the ordinary layer.
+          if (!hasCel && fi == selectedFrame) {
+            await _readTiles(
+              Directory('${directory.path}/layers/$id/tiles'),
+              sketch,
+              li,
+            );
+          }
         }
       }
     }
@@ -303,8 +319,9 @@ Future<({String name, Sketch sketch})> importNativeDrawing(
   return (name: name, sketch: sketch);
 }
 
-Future<void> _readTiles(Directory tileDir, Sketch sketch, int i) async {
-  if (!await tileDir.exists()) return;
+Future<bool> _readTiles(Directory tileDir, Sketch sketch, int i) async {
+  if (!await tileDir.exists()) return false;
+  var found = false;
   await for (final f in tileDir.list(followLinks: false)) {
     final n = f.uri.pathSegments.last;
     if (n.startsWith('.')) continue;
@@ -315,7 +332,9 @@ Future<void> _readTiles(Directory tileDir, Sketch sketch, int i) async {
     if (x >= sketch.width || y >= sketch.height)
       throw const FormatException('A native tile lies outside the canvas.');
     await _readTile(f, x, y, sketch, i);
+    found = true;
   }
+  return found;
 }
 
 Future<void> _readTile(
@@ -394,9 +413,36 @@ Future<PhotoLayer> _readPhoto(
   if (!await image.exists())
     throw const FormatException('Native image source is missing.');
   final length = await image.length();
-  final original = BytesBuilder(copy: false)..add(await image.readAsBytes());
+  final bytes = await image.readAsBytes();
+  final source = PhotoLayer.fromMetadata({
+    'width': layer['originalWidthPx'],
+    'height': layer['originalHeightPx'],
+    'imageBytes': length,
+    'masks': <List<int>>[],
+    'x': layer['centerX'],
+    'y': layer['centerY'],
+    'scale': layer['scale'],
+    'angle': layer['rotationDegrees'] ?? 0,
+    'stretchX': layer['stretchX'] ?? 1,
+    'stretchY': layer['stretchY'] ?? 1,
+    'filtered': layer['filtered'] ?? true,
+    if (layer['crop'] != null) 'crop': layer['crop'],
+    if (layer['warp'] != null) 'warp': layer['warp'],
+    'coverageOnly': layer['coverageOnly'] ?? false,
+  }, bytes);
+  return _withMaskFolder(
+    source,
+    Directory('${directory.path}/layers/$id/mask'),
+  );
+}
+
+Future<PhotoLayer> _withMaskFolder(
+  PhotoLayer source,
+  Directory maskFolder,
+) async {
+  final original = BytesBuilder(copy: false)
+    ..add(Uint8List.sublistView(source.original, 0, source.encodedLength));
   final masks = <List<int>>[];
-  final maskFolder = Directory('${directory.path}/layers/$id/mask');
   if (await maskFolder.exists()) {
     await for (final file in maskFolder.list(followLinks: false)) {
       if (file.uri.pathSegments.last.startsWith('.')) continue;
@@ -408,21 +454,10 @@ Future<PhotoLayer> _readPhoto(
       original.add(data);
     }
   }
+  if (masks.isEmpty && source.masks.isEmpty) return source;
   return PhotoLayer.fromMetadata({
-    'width': layer['originalWidthPx'],
-    'height': layer['originalHeightPx'],
-    'imageBytes': length,
+    ...source.metadata,
     'masks': masks,
-    'x': layer['centerX'],
-    'y': layer['centerY'],
-    'scale': layer['scale'],
-    'angle': layer['rotationDegrees'] ?? 0,
-    'stretchX': layer['stretchX'] ?? 1,
-    'stretchY': layer['stretchY'] ?? 1,
-    'filtered': layer['filtered'] ?? true,
-    if (layer['crop'] != null) 'crop': layer['crop'],
-    if (layer['warp'] != null) 'warp': layer['warp'],
-    'coverageOnly': layer['coverageOnly'] ?? false,
   }, original.takeBytes());
 }
 

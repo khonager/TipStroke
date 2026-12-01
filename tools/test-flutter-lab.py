@@ -1,16 +1,23 @@
-"""Open the signed build through the Android gallery and exercise its Flutter editor."""
+"""Upgrade an installed Flutter lab, open its ink, then draw and reopen a new project."""
 from io import BytesIO
-
-from PIL import Image
-
+from pathlib import Path
 import re
 import subprocess
 import time
 import xml.etree.ElementTree as ET
 
+from PIL import Image
+
+PACKAGE = "dev.tipstroke.app"
+
 
 def adb(*args):
     return subprocess.check_output(["adb", *args], text=True)
+
+
+def touch(node):
+    x, y, right, bottom = map(int, re.findall(r"-?\d+", node.get("bounds")))
+    adb("shell", "input", "tap", str((x + right) // 2), str((y + bottom) // 2))
 
 
 def find(label, tap=False):
@@ -18,54 +25,80 @@ def find(label, tap=False):
         try:
             adb("shell", "uiautomator", "dump", "/sdcard/lab-ui.xml")
             root = ET.fromstring(adb("shell", "cat", "/sdcard/lab-ui.xml"))
-            if "could not be" in ET.tostring(root, encoding="unicode").lower():
-                print(adb("logcat", "-d", "-s", "flutter:I"), flush=True)
-                raise RuntimeError("Flutter reported a sketch storage error")
-            for node in root.iter("node"):
-                if label in (node.get("text"), node.get("content-desc")):
+            nodes = list(root.iter("node"))
+            if any("could not be" in str(node.attrib).lower() for node in nodes):
+                raise RuntimeError("The editor reported a storage error")
+            for node in nodes:
+                lines = [line.strip() for key in ("text", "content-desc") for line in node.get(key, "").splitlines()]
+                if label in lines:
                     if tap:
-                        x, y, right, bottom = map(int, re.findall(r"-?\d+", node.get("bounds")))
-                        adb("shell", "input", "tap", str((x + right) // 2), str((y + bottom) // 2))
+                        touch(node)
                     return
+            for node in nodes:
+                if node.get("package") in ("android", "com.android.systemui") and node.get("text") in ("Got it", "GOT IT"):
+                    touch(node)
         except (ET.ParseError, subprocess.CalledProcessError):
             pass
         time.sleep(1)
     print(adb("shell", "cat", "/sdcard/lab-ui.xml"), flush=True)
-    print(adb("logcat", "-d", "-s", "AndroidRuntime:E", "flutter:E"), flush=True)
+    print(adb("logcat", "-d", "-s", "AndroidRuntime:E", "flutter:I"), flush=True)
     raise RuntimeError(f"Could not find {label} in Android accessibility tree")
 
 
-adb("install", "-r", "TipStroke-Flutter-Lab.apk")
-def open_lab():
+def launch():
     adb("shell", "am", "start", "-W", "-a", "android.intent.action.MAIN",
-        "-c", "android.intent.category.LAUNCHER", "-n", "dev.tipstroke.app/.MainActivity")
-    find("Native gallery")
+        "-c", "android.intent.category.LAUNCHER", "-n", PACKAGE + "/.MainActivity")
 
 
-open_lab()
+def draw():
+    size = adb("shell", "wm", "size")
+    width, height = map(int, re.findall(r"(\d+)x(\d+)", size)[-1])
+    adb("shell", "input", "swipe", str(width // 3), str(height // 2),
+        str(width * 2 // 3), str(height // 2), "250")
+
+
+def ink_on_paper():
+    for _ in range(15):
+        capture = subprocess.check_output(["adb", "exec-out", "screencap", "-p"])
+        image = Image.open(BytesIO(capture)).convert("RGB")
+        width, height = image.size
+        # Find a dark horizontal run on otherwise white paper in the middle of
+        # the editor. Older layouts fit the same paper at a different offset.
+        x0, x1 = width * 2 // 5, width * 3 // 5
+        for y in range(height // 4, height * 2 // 3):
+            dark = sum(max(image.getpixel((x, y))) < 95 for x in range(x0, x1))
+            white = sum(min(image.getpixel((x, y - 10))) > 245 for x in range(x0, x1))
+            if dark > (x1 - x0) * .65 and white > (x1 - x0) * .85:
+                return capture
+        time.sleep(1)
+    raise AssertionError("Reopened project did not display the saved pen stroke")
+
+
+old = Path("previous-lab/TipStroke-Flutter-Lab.apk")
+adb("install", str(old))
+launch()
+find("Flutter drawing lab", tap=True)
+find("Pen", tap=True)
+draw()
+find("Undo")
+ink_on_paper()
+adb("shell", "am", "force-stop", PACKAGE)
+
+# Android verifies the application ID, signing certificate and version code.
+adb("install", "-r", "TipStroke-Flutter-Lab.apk")
+launch()
+find("Lab sketch", tap=True)
+find("Pen")
+ink_on_paper()
+adb("shell", "input", "keyevent", "BACK")
 find("New drawing", tap=True)
 find("Create", tap=True)
 find("Pen", tap=True)
-size = adb("shell", "wm", "size")
-width, height = map(int, re.findall(r"(\d+)x(\d+)", size)[-1])
-adb("shell", "input", "swipe", str(width//3), str(height//2), str(width*2//3), str(height//2), "250")
+draw()
 for tool in ("Eraser", "Smudge", "Select", "Pencil"):
     find(tool, tap=True)
-# Relaunch a new process so the only source of painted pixels is the saved sketch.
-adb("shell", "am", "force-stop", "dev.tipstroke.app")
-open_lab()
+adb("shell", "am", "force-stop", PACKAGE)
+launch()
 find("Untitled", tap=True)
 find("Pen")
-for attempt in range(15):
-    capture = subprocess.check_output(["adb", "exec-out", "screencap", "-p"])
-    paper = Image.open(BytesIO(capture)).convert("RGB")
-    # Sample the center of the white paper around the horizontal pen stroke.
-    center = paper.crop((width * 2 // 5, height * 2 // 5, width * 3 // 5, height * 3 // 5))
-    if sum(max(pixel) < 95 for pixel in center.getdata()) > width // 3 and sum(min(pixel) > 245 for pixel in center.getdata()) > center.width * center.height // 2:
-        break
-    time.sleep(1)
-else:
-    print(adb("logcat", "-d", "-s", "flutter:I"), flush=True)
-    raise AssertionError("The pen stroke did not survive force-stop and relaunch")
-with open("flutter-drawing-lab.png", "wb") as output:
-    output.write(capture)
+Path("flutter-drawing-lab.png").write_bytes(ink_on_paper())

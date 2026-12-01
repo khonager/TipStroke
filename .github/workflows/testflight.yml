@@ -15,6 +15,11 @@ on:
       - 'app/src/main/res/**'
       - '.github/workflows/testflight.yml'
   workflow_dispatch:
+    inputs:
+      embedded_flutter:
+        description: Build the migration editor with its native gallery fallback
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -26,6 +31,10 @@ concurrency:
 jobs:
   release:
     runs-on: xcode-27
+    env:
+      XCODE_PROJECT: ${{ inputs.embedded_flutter && 'ios/TipStrokeFlutter.xcodeproj' || 'ios/TipStroke.xcodeproj' }}
+      XCODE_CONTAINER_KIND: ${{ inputs.embedded_flutter && 'workspace' || 'project' }}
+      XCODE_CONTAINER: ${{ inputs.embedded_flutter && 'ios/TipStrokeFlutter.xcworkspace' || 'ios/TipStroke.xcodeproj' }}
     steps:
       - uses: actions/checkout@v4
       - uses: maxim-lobanov/setup-xcode@v1
@@ -36,6 +45,15 @@ jobs:
           distribution: temurin
           java-version: '17'
       - uses: gradle/actions/setup-gradle@v4
+
+      - uses: subosito/flutter-action@v2
+        if: inputs.embedded_flutter
+        with:
+          flutter-version: 3.50.1
+          cache: true
+      - name: Prepare embedded Flutter workspace
+        if: inputs.embedded_flutter
+        run: tools/prepare-ios-flutter-host.sh
 
       - name: Check Apple credential availability
         id: credentials
@@ -55,7 +73,7 @@ jobs:
       - name: Compile release for iPhone and iPad while signing is unavailable
         if: steps.credentials.outputs.ready != 'true'
         run: |
-          xcodebuild build -project ios/TipStroke.xcodeproj -scheme TipStroke \
+          xcodebuild build "-$XCODE_CONTAINER_KIND" "$XCODE_CONTAINER" -scheme TipStroke \
             -configuration Release -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO
           echo "::error::Device build succeeded. Configure the Apple secrets listed in docs/IOS.md and rerun this job to sign and upload."
           exit 1
@@ -76,24 +94,30 @@ jobs:
           printf '%s' "$CERT" | base64 -D > "$RUNNER_TEMP/distribution.p12"
           keychain initialize
           keychain add-certificates --certificate "$RUNNER_TEMP/distribution.p12" --certificate-password @env:CERTIFICATE_PASSWORD
-          xcode-project use-profiles --project ios/TipStroke.xcodeproj
+          xcode-project use-profiles --project "$XCODE_PROJECT"
 
       - name: Archive and export signed IPA
         run: |
           build=$((7 + GITHUB_RUN_NUMBER))
           if (( GITHUB_RUN_ATTEMPT > 1 )); then build="$build.$GITHUB_RUN_ATTEMPT"; fi
-          xcode-project build-ipa --project ios/TipStroke.xcodeproj --scheme TipStroke \
+          xcode-project build-ipa "--$XCODE_CONTAINER_KIND" "$XCODE_CONTAINER" --scheme TipStroke \
             --archive-xcargs "CURRENT_PROJECT_VERSION=$build"
 
       - name: Verify the SDK in the signed app
         run: |
           python3 - <<'PYTHON'
+          import os
           import plistlib
           import re
           from zipfile import ZipFile
 
           with ZipFile("build/ios/ipa/TipStroke.ipa") as ipa:
               info = plistlib.loads(ipa.read("Payload/TipStroke.app/Info.plist"))
+              if os.environ["XCODE_CONTAINER_KIND"] == "workspace":
+                  for framework in ("App", "Flutter"):
+                      entry = f"Payload/TipStroke.app/Frameworks/{framework}.framework/{framework}"
+                      if ipa.getinfo(entry).file_size == 0:
+                          raise SystemExit(f"Empty embedded framework: {entry}")
           sdk = info["DTSDKName"]
           print(f"TipStroke {info['CFBundleShortVersionString']} ({info['CFBundleVersion']}), built with {sdk}")
           version = re.fullmatch(r"iphoneos([0-9]+)(?:[.][0-9]+)*", sdk)

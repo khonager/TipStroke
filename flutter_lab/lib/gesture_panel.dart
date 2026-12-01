@@ -43,6 +43,12 @@ Future<void> showGestureSettings(
                 onChanged: (v) => setState(() => g.drag = v!),
               ),
               action('One-finger hold', g.hold, (v) => g.hold = v),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Lock canvas rotation'),
+                value: g.rotationLocked,
+                onChanged: (v) => setState(() => g.rotationLocked = v),
+              ),
               action('Two-finger tap', g.two, (v) => g.two = v),
               action('Three-finger tap', g.three, (v) => g.three = v),
               Text('Hold delay ${g.holdMs} ms'),

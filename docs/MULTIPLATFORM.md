@@ -1,6 +1,10 @@
-# Shared Kotlin migration
+# Shared mobile editor
 
-The target is one set of product rules, project formats and editor controls,
+New development on this branch uses a single Dart editor for Android and iOS. Both use the same brush engine, project storage and gallery. The existing native editors can open original projects and hand independent editable copies to Flutter. Linux uses the Android package. See the [migration build](FLUTTER_LAB.md).
+
+## Original Kotlin and native editors
+
+The original design targeted one set of product rules, project formats and editor controls,
 with native latency-sensitive drawing surfaces. Kotlin Multiplatform shares
 logic; Compose Multiplatform shares UI. Neither requires pointer samples to
 pass through Compose state.

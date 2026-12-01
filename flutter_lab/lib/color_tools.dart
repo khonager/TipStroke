@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 
 import 'hsv_surface.dart';
@@ -9,15 +10,25 @@ import 'hsv_surface.dart';
 class ArtistColors {
   final recent = <int>[];
   final palette = <int>[];
-  int slots = 4;
-  bool useRecent = false;
+  int slots = 4, drawingCount = 3;
+  bool useRecent = false, originalImageColors = false;
   String mode = 'Wheel';
-  static const modes = ['Wheel', 'Classic', 'Sliders', 'Values', 'Harmony'];
+  static const modes = ['Wheel', 'Classic', 'Values', 'Harmony'];
 
   List<int> quickColors(List<int> drawn) =>
       {...palette, ...(useRecent ? recent : drawn)}.take(slots).toList();
+  void setDrawingCount(int n) {
+    drawingCount = n.clamp(1, 8);
+    _save();
+  }
+
   void configureSlots(int n) {
     slots = n.clamp(2, 16);
+    _save();
+  }
+
+  void setOriginalImageColors(bool value) {
+    originalImageColors = value;
     _save();
   }
 
@@ -43,12 +54,22 @@ class ArtistColors {
   File? _file;
 
   Future<void> load([Directory? directory]) async {
-    final root = directory ?? await getApplicationSupportDirectory();
-    _file = File('${root.path}/flutter-ink-lab/colors.json');
+    final root =
+        directory ??
+        Directory(
+          '${(await getApplicationSupportDirectory()).path}/flutter-ink-lab',
+        );
+    _file = File('${root.path}/colors.json');
     if (!await _file!.exists()) return;
     final json = jsonDecode(await _file!.readAsString()) as Map;
     slots = (json['slots'] is int ? json['slots'] as int : 4).clamp(2, 16);
+    drawingCount =
+        (json['drawingCount'] is int ? json['drawingCount'] as int : 3).clamp(
+          1,
+          8,
+        );
     useRecent = json['recentSource'] == true;
+    originalImageColors = json['originalImageColors'] == true;
     mode = modes.contains(json['mode']) ? json['mode'] as String : 'Wheel';
     for (final (key, target, limit) in [
       ('palette', palette, 64),
@@ -84,7 +105,9 @@ class ArtistColors {
       'palette': palette,
       'recent': recent,
       'slots': slots,
+      'drawingCount': drawingCount,
       'recentSource': useRecent,
+      'originalImageColors': originalImageColors,
       'mode': mode,
     });
     _pending = _pending
@@ -105,9 +128,15 @@ Future<int?> chooseArtistColor(
   int start,
   ArtistColors colors, {
   List<int> drawn = const [],
+  List<int> Function(int)? sampleDrawing,
 }) => showDialog<int>(
   context: context,
-  builder: (_) => _ColorPanel(start: start, colors: colors, drawn: drawn),
+  builder: (_) => _ColorPanel(
+    start: start,
+    colors: colors,
+    drawn: drawn,
+    sampleDrawing: sampleDrawing,
+  ),
 );
 
 class _ColorPanel extends StatefulWidget {
@@ -115,16 +144,19 @@ class _ColorPanel extends StatefulWidget {
     required this.start,
     required this.colors,
     required this.drawn,
+    required this.sampleDrawing,
   });
   final int start;
   final ArtistColors colors;
   final List<int> drawn;
+  final List<int> Function(int)? sampleDrawing;
   @override
   State<_ColorPanel> createState() => _ColorPanelState();
 }
 
 class _ColorPanelState extends State<_ColorPanel> {
-  late HSVColor hsv;
+  late HSVColor hsv, harmonyAnchor;
+  late List<int> drawn;
   late final TextEditingController hex;
   bool rgb = false; // Values mode can display either set of numerical channels.
   String harmony = 'Complementary';
@@ -136,6 +168,8 @@ class _ColorPanelState extends State<_ColorPanel> {
   void initState() {
     super.initState();
     hsv = HSVColor.fromColor(Color(widget.start));
+    harmonyAnchor = hsv;
+    drawn = widget.drawn;
     hex = TextEditingController(text: code(widget.start));
   }
 
@@ -150,6 +184,11 @@ class _ColorPanelState extends State<_ColorPanel> {
     hex.text = code(argb);
     error = null;
   });
+  void updateDrawingCount(int n) => setState(() {
+    widget.colors.setDrawingCount(n);
+    drawn = widget.sampleDrawing!(widget.colors.drawingCount);
+  });
+
   void parse(String raw) {
     final s = raw.trim().replaceFirst('#', '');
     if (!RegExp('^[a-fA-F0-9]{6}\$').hasMatch(s)) {
@@ -199,13 +238,47 @@ class _ColorPanelState extends State<_ColorPanel> {
   Widget build(BuildContext context) {
     final c = hsv.toColor();
     final shifts = switch (harmony) {
-      'Analogous' => <double>[-30, 30],
+      'Analogous' => <double>[30, -30],
       'Split complementary' => <double>[150, 210],
       'Triadic' => <double>[120, 240],
       'Tetradic' => <double>[90, 180, 270],
       _ => <double>[180],
     };
     final shelf = widget.colors;
+    final channels = rgb
+        ? [
+            for (final (label, shift) in [('R', 16), ('G', 8), ('B', 0)])
+              (
+                label,
+                (argb >> shift) & 255,
+                255,
+                (int v) => apply(
+                  HSVColor.fromColor(
+                    Color((argb & ~(255 << shift)) | (v << shift)),
+                  ),
+                ),
+              ),
+          ]
+        : [
+            (
+              'H',
+              hsv.hue.round(),
+              360,
+              (int v) => apply(hsv.withHue(v.toDouble())),
+            ),
+            (
+              'S',
+              (100 * hsv.saturation).round(),
+              100,
+              (int v) => apply(hsv.withSaturation(v / 100)),
+            ),
+            (
+              'V',
+              (100 * hsv.value).round(),
+              100,
+              (int v) => apply(hsv.withValue(v / 100)),
+            ),
+          ];
     return AlertDialog(
       title: const Text('Colors'),
       content: SizedBox(
@@ -216,7 +289,13 @@ class _ColorPanelState extends State<_ColorPanel> {
             children: [
               Row(
                 children: [
-                  Container(width: 42, height: 42, color: c),
+                  IconButton(
+                    tooltip: 'Previous color',
+                    icon: Icon(Icons.circle, color: Color(widget.start)),
+                    onPressed: () =>
+                        apply(HSVColor.fromColor(Color(widget.start))),
+                  ),
+                  Container(width: 30, height: 30, color: c),
                   const SizedBox(width: 12),
                   Expanded(
                     child: TextField(
@@ -238,7 +317,10 @@ class _ColorPanelState extends State<_ColorPanel> {
                   for (final name in ArtistColors.modes)
                     DropdownMenuItem(value: name, child: Text(name)),
                 ],
-                onChanged: (v) => setState(() => shelf.changeMode(v!)),
+                onChanged: (v) => setState(() {
+                  harmonyAnchor = hsv;
+                  shelf.changeMode(v!);
+                }),
               ),
               if (shelf.mode == 'Wheel' || shelf.mode == 'Classic')
                 HsvSurface(
@@ -246,8 +328,7 @@ class _ColorPanelState extends State<_ColorPanel> {
                   color: hsv,
                   onChanged: apply,
                 ),
-              if (shelf.mode == 'Classic')
-                slider('H', hsv.hue, 360, (v) => apply(hsv.withHue(v))),
+
               if (shelf.mode == 'Values')
                 SegmentedButton<bool>(
                   segments: const [
@@ -257,8 +338,7 @@ class _ColorPanelState extends State<_ColorPanel> {
                   selected: {rgb},
                   onSelectionChanged: (v) => setState(() => rgb = v.single),
                 ),
-              if (shelf.mode == 'Sliders' ||
-                  (shelf.mode == 'Values' && !rgb)) ...[
+              if (shelf.mode == 'Classic') ...[
                 slider('H', hsv.hue, 360, (v) => apply(hsv.withHue(v))),
                 slider(
                   'S',
@@ -273,19 +353,33 @@ class _ColorPanelState extends State<_ColorPanel> {
                   (v) => apply(hsv.withValue(v / 100)),
                 ),
               ],
-              if (shelf.mode == 'Values' && rgb)
-                for (final (label, shift) in [('R', 16), ('G', 8), ('B', 0)])
-                  slider(
-                    label,
-                    ((argb >> shift) & 255).toDouble(),
-                    255,
-                    (v) => apply(
-                      HSVColor.fromColor(
-                        Color((argb & ~(255 << shift)) | (v.round() << shift)),
+              if (shelf.mode == 'Values')
+                Row(
+                  children: [
+                    for (final (label, value, max, change) in channels)
+                      Expanded(
+                        child: Padding(
+                          padding: const EdgeInsets.all(3),
+                          child: _ChannelValue(
+                            key: ValueKey(label),
+                            label: label,
+                            value: value,
+                            max: max,
+                            onChange: change,
+                          ),
+                        ),
                       ),
-                    ),
-                  ),
+                  ],
+                ),
               if (shelf.mode == 'Harmony') ...[
+                HsvSurface(
+                  wheel: true,
+                  color: harmonyAnchor,
+                  onChanged: (v) {
+                    harmonyAnchor = v;
+                    apply(v);
+                  },
+                ),
                 DropdownButton<String>(
                   value: harmony,
                   items: [
@@ -301,16 +395,46 @@ class _ColorPanelState extends State<_ColorPanel> {
                   onChanged: (v) => setState(() => harmony = v!),
                 ),
                 swatches(
-                  shifts.map(
-                    (s) =>
-                        hsv.withHue((hsv.hue + s) % 360).toColor().toARGB32(),
+                  [0.0, ...shifts].map(
+                    (s) => harmonyAnchor
+                        .withHue((harmonyAnchor.hue + s) % 360)
+                        .toColor()
+                        .toARGB32(),
                   ),
                 ),
               ],
-              if (widget.drawn.isNotEmpty) ...[
-                const Text('Drawing colors'),
-                swatches(widget.drawn),
-              ],
+              if (widget.sampleDrawing != null)
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Original image colors'),
+                  value: shelf.originalImageColors,
+                  onChanged: (v) => setState(() {
+                    shelf.setOriginalImageColors(v);
+                    drawn = widget.sampleDrawing!(shelf.drawingCount);
+                  }),
+                ),
+              if (widget.sampleDrawing != null)
+                Wrap(
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Text('Drawing palette · ${shelf.drawingCount}'),
+                    IconButton(
+                      tooltip: 'Show fewer drawing colors',
+                      icon: const Icon(Icons.remove),
+                      onPressed: shelf.drawingCount == 1
+                          ? null
+                          : () => updateDrawingCount(shelf.drawingCount - 1),
+                    ),
+                    IconButton(
+                      tooltip: 'Show more drawing colors',
+                      icon: const Icon(Icons.add),
+                      onPressed: shelf.drawingCount == 8
+                          ? null
+                          : () => updateDrawingCount(shelf.drawingCount + 1),
+                    ),
+                  ],
+                ),
+              if (drawn.isNotEmpty) swatches(drawn),
               Text('Quick colors · ${shelf.slots} spaces'),
               Wrap(
                 crossAxisAlignment: WrapCrossAlignment.center,
@@ -382,4 +506,183 @@ class _ColorPanelState extends State<_ColorPanel> {
       ],
     );
   }
+}
+
+class QuickColorShelf extends StatelessWidget {
+  const QuickColorShelf({
+    super.key,
+    required this.colors,
+    required this.drawn,
+    required this.selected,
+    required this.openPicker,
+    required this.onSourceChanged,
+    required this.onSelected,
+  });
+  final ArtistColors colors;
+  final List<int> drawn;
+  final int selected;
+  final VoidCallback openPicker, onSourceChanged;
+  final ValueChanged<int> onSelected;
+
+  Widget _swatch(
+    String label,
+    int value,
+    double size,
+    VoidCallback action,
+    bool active,
+  ) => Tooltip(
+    message: label,
+    child: Semantics(
+      button: true,
+      selected: active,
+      label: label,
+      child: InkResponse(
+        onTap: action,
+        child: Padding(
+          padding: const EdgeInsets.all(2),
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: Color(value),
+              border: Border.all(
+                color: active ? Colors.white : Colors.white54,
+                width: active ? 2 : 1,
+              ),
+            ),
+            child: SizedBox.square(dimension: size),
+          ),
+        ),
+      ),
+    ),
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final quick = colors.quickColors(drawn);
+    final source = colors.useRecent ? 'Recent colors' : 'Drawing colors';
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Draggable<int>(
+          data: selected,
+          dragAnchorStrategy: pointerDragAnchorStrategy,
+          maxSimultaneousDrags: 1,
+          feedback: FractionalTranslation(
+            translation: const Offset(-.5, -.5),
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: Color(selected),
+                shape: BoxShape.circle,
+                border: Border.all(color: Colors.white, width: 2),
+              ),
+              child: const SizedBox.square(dimension: 32),
+            ),
+          ),
+          child: Semantics(
+            hint: 'Drag onto the canvas to fill',
+            child: _swatch('Colors', selected, 32, openPicker, true),
+          ),
+        ),
+        Tooltip(
+          message: source,
+          child: Semantics(
+            label: source,
+            button: true,
+            child: InkResponse(
+              onTap: onSourceChanged,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 6,
+                  vertical: 10,
+                ),
+                child: Text(colors.useRecent ? 'R' : 'D'),
+              ),
+            ),
+          ),
+        ),
+        if (quick.isNotEmpty)
+          Flexible(
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  for (int i = 0; i < quick.length; i += 2)
+                    Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        for (final j in [i, if (i + 1 < quick.length) i + 1])
+                          _swatch(
+                            'Quick color ${j + 1}',
+                            quick[j],
+                            20,
+                            () => onSelected(quick[j]),
+                            quick[j] == selected,
+                          ),
+                      ],
+                    ),
+                ],
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+class _ChannelValue extends StatefulWidget {
+  const _ChannelValue({
+    super.key,
+    required this.label,
+    required this.value,
+    required this.max,
+    required this.onChange,
+  });
+  final String label;
+  final int value, max;
+  final ValueChanged<int> onChange;
+  @override
+  State<_ChannelValue> createState() => _ChannelValueState();
+}
+
+class _ChannelValueState extends State<_ChannelValue> {
+  late final text = TextEditingController(text: widget.value.toString());
+  @override
+  void didUpdateWidget(_ChannelValue old) {
+    super.didUpdateWidget(old);
+    if (widget.value != old.value && widget.value != int.tryParse(text.text)) {
+      text.text = widget.value.toString();
+    }
+  }
+
+  @override
+  void dispose() {
+    text.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => TextField(
+    controller: text,
+    decoration: InputDecoration(
+      labelText: widget.label,
+      helperText: '0–${widget.max}',
+    ),
+    keyboardType: TextInputType.number,
+    inputFormatters: [
+      FilteringTextInputFormatter.digitsOnly,
+      LengthLimitingTextInputFormatter(3),
+    ],
+    onChanged: (raw) {
+      final value = int.tryParse(raw);
+      if (value == null) return;
+      final bounded = value.clamp(0, widget.max);
+      if (bounded != value) text.text = bounded.toString();
+      widget.onChange(bounded);
+    },
+    onTapOutside: (_) {
+      if (text.text.isEmpty) text.text = widget.value.toString();
+      FocusScope.of(context).unfocus();
+    },
+  );
 }
