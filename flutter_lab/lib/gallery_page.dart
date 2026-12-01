@@ -329,7 +329,7 @@ class _GalleryPageState extends State<GalleryPage> {
           leading: IconButton(
             tooltip: trash || stack != null
                 ? 'Back to drawings'
-                : 'Back to TipStroke',
+                : 'Native gallery',
             onPressed: busy ? null : _back,
             icon: const Icon(Icons.arrow_back),
           ),

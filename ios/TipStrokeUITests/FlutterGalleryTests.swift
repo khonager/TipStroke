@@ -4,16 +4,15 @@ import UIKit
 
 final class FlutterGalleryTests: XCTestCase {
     func testDrawSaveAndReopenThroughNativeGallery() throws {
+        continueAfterFailure = false
         let app = XCUIApplication()
         func item(_ label: String) -> XCUIElement {
             app.descendants(matching: .any).matching(NSPredicate(format: "label == %@ OR identifier == %@", label, label)).firstMatch
         }
         func openSharedGallery() throws {
             app.launch()
-            let launch = app.buttons["Open Flutter editor"]
-            XCTAssertTrue(launch.waitForExistence(timeout: 20), app.debugDescription)
-            launch.tap()
-            XCTAssertTrue(item("New drawing").waitForExistence(timeout: 20), app.debugDescription)
+            XCTAssertTrue(item("Native gallery").waitForExistence(timeout: 25), app.debugDescription)
+            XCTAssertTrue(item("New drawing").waitForExistence(timeout: 8), app.debugDescription)
         }
         try openSharedGallery()
         item("New drawing").tap()
@@ -36,7 +35,7 @@ final class FlutterGalleryTests: XCTestCase {
         keep(painted, "Stroke before relaunch")
         item("Back").tap()
         XCTAssertTrue(item("New drawing").waitForExistence(timeout: 12))
-        item("Back to TipStroke").tap()
+        item("Native gallery").tap()
         XCTAssertTrue(app.buttons["Open Flutter editor"].waitForExistence(timeout: 10))
         app.terminate()
 
@@ -50,6 +49,25 @@ final class FlutterGalleryTests: XCTestCase {
         // Same pen and viewport; the center lies inside blank white paper until the stroke is drawn.
         XCTAssertLessThanOrEqual(abs(try countDarkCenterPixels(reopened) - ink), max(20, (ink - clean) / 20))
         keep(reopened, "Reopened Flutter drawing")
+
+        item("Back").tap()
+        item("Native gallery").tap()
+        XCTAssertTrue(app.navigationBars.buttons["Add"].waitForExistence(timeout: 8))
+        app.navigationBars.buttons["Add"].tap()
+        XCTAssertTrue(item("Create").waitForExistence(timeout: 12))
+        item("Create").tap()
+        let nativeBack = app.buttons["Gallery"]
+        XCTAssertTrue(nativeBack.waitForExistence(timeout: 15), app.debugDescription)
+        nativeBack.tap()
+        let actions = app.buttons["Drawing actions"].firstMatch
+        XCTAssertTrue(actions.waitForExistence(timeout: 12), app.debugDescription)
+        actions.tap()
+        let copy = item("Edit a Flutter copy")
+        XCTAssertTrue(copy.waitForExistence(timeout: 8))
+        copy.tap()
+        XCTAssertTrue(pen.waitForExistence(timeout: 20), app.debugDescription)
+        item("Back").tap()
+        XCTAssertTrue(item("New drawing").waitForExistence(timeout: 10), app.debugDescription)
     }
 
     private func countDarkCenterPixels(_ source: XCUIScreenshot) throws -> Int {
