@@ -243,7 +243,15 @@ void main() {
         await doc.placePhoto(0, whitePhoto(96, 96), importing: true);
         await SketchStore(file).save(doc);
       });
-      await tester.pumpWidget(MaterialApp(home: DrawingPage(sketchFile: file)));
+      await tester.pumpWidget(
+        MaterialApp(
+          initialRoute: '/drawing',
+          routes: {
+            '/': (_) => const SizedBox(),
+            '/drawing': (_) => DrawingPage(sketchFile: file),
+          },
+        ),
+      );
       final surface = find.byKey(const ValueKey('drawing-surface'));
       Future<void> waitFor(bool Function() condition) async {
         for (int i = 0; i < 120 && !condition(); i++) {
@@ -283,10 +291,8 @@ void main() {
       await tester.tap(find.text('Eraser'));
       await tester.pumpAndSettle();
       expect(find.text('Ink'), findsOneWidget);
-      await tester.pumpWidget(const SizedBox());
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 100)),
-      );
+      await tester.tap(find.byType(BackButton));
+      await waitFor(() => surface.evaluate().isEmpty);
     },
   );
 }

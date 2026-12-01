@@ -185,7 +185,15 @@ void main() {
         expect(decoded.layerCount, 1);
         await SketchStore(file).save(decoded);
       });
-      await tester.pumpWidget(MaterialApp(home: DrawingPage(sketchFile: file)));
+      await tester.pumpWidget(
+        MaterialApp(
+          initialRoute: '/drawing',
+          routes: {
+            '/': (_) => const SizedBox(),
+            '/drawing': (_) => DrawingPage(sketchFile: file),
+          },
+        ),
+      );
       final surface = find.byKey(const ValueKey('drawing-surface'));
       await waitFor(tester, () => surface.evaluate().isNotEmpty);
       final doc = tester.widget<TipControls>(find.byType(TipControls)).doc;
@@ -197,10 +205,11 @@ void main() {
       expect(doc.activeLayer, 1);
       expect(doc.read(128, 80) >>> 24, 255);
       expect(doc.layerId(0), 'photo');
-      await tester.pumpWidget(const SizedBox());
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 150)),
-      );
+      await tester.tap(find.byType(BackButton));
+      await waitFor(tester, () => surface.evaluate().isEmpty);
+      final saved = Sketch();
+      expect(await tester.runAsync(() => SketchStore(file).open(saved)), true);
+      expect(saved.read(128, 80), doc.read(128, 80));
     },
   );
 
