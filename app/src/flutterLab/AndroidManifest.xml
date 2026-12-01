@@ -1,7 +1,10 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
     <application>
         <meta-data android:name="flutterEmbedding" android:value="2" />
-        <activity android:name="io.flutter.embedding.android.FlutterActivity"
+        <!-- The runtime-only AAR is outside lint's compile classpath. The APK
+             check verifies this activity's actual DEX class definition. -->
+        <activity tools:ignore="MissingClass" android:name="io.flutter.embedding.android.FlutterActivity"
             android:exported="false" android:hardwareAccelerated="true"
             android:windowSoftInputMode="adjustResize"
             android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|locale|layoutDirection|fontScale|screenLayout|density|uiMode"

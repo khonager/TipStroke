@@ -3,14 +3,38 @@
 
 import argparse
 from pathlib import Path
+import re
+import struct
 import subprocess
 import tempfile
 import zipfile
 
 
+def defines_class(dex, descriptor):
+    # A name may be referenced in one DEX and defined in another. Follow the
+    # class_defs → type_ids → string_ids tables to require a real definition.
+    strings = struct.unpack_from("<I", dex, 60)[0]
+    types = struct.unpack_from("<I", dex, 68)[0]
+    count, definitions = struct.unpack_from("<II", dex, 96)
+    for entry in range(definitions, definitions + count * 32, 32):
+        type_index = struct.unpack_from("<I", dex, entry)[0]
+        string_index = struct.unpack_from("<I", dex, types + 4 * type_index)[0]
+        offset = struct.unpack_from("<I", dex, strings + 4 * string_index)[0]
+        # The modified UTF-8 bytes start after the unsigned LEB128 length.
+        while dex[offset] & 0x80:
+            offset += 1
+        if dex.startswith(descriptor + b"\0", offset + 1):
+            return True
+    return False
+
+
 def check_apk(apk, debug=False):
     flutter_abis = ("armeabi-v7a", "arm64-v8a", "x86_64")
     with zipfile.ZipFile(apk) as archive, tempfile.TemporaryDirectory() as work:
+        activity = b"Lio/flutter/embedding/android/FlutterActivity;"
+        dex_files = (name for name in archive.namelist() if re.fullmatch(r"classes(?:[0-9]+)?\.dex", name))
+        if not any(defines_class(archive.read(name), activity) for name in dex_files):
+            raise ValueError("The Android host is missing its embedded FlutterActivity.")
         for abi in (*flutter_abis, "x86"):
             archive.getinfo(f"lib/{abi}/libtipstroke_pixels.so")
         archive.getinfo("assets/flutter_assets/assets/brushes/android_presets.json")
