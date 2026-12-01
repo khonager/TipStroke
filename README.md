@@ -8,7 +8,15 @@ The current milestone is a local drawing library with editable layered canvases.
 
 ## Install
 
+To try the shared editor on Android, open **TipStroke → Development → Other versions → App versions** in Core and choose a Flutter version. On iPhone or iPad, existing testers can select the migration build in TestFlight.
+
 Tap **Get it on Obtainium** above on an Android device to add TipStroke from its [GitHub releases](https://github.com/khonager/TipStroke/releases). Obtainium will then install new signed APKs as releases are published. You can also download the latest APK directly from the releases page.
+
+## Editing an existing drawing
+
+Open **Gallery options → Native gallery** and choose **Edit copy in Flutter** on the drawing. A project with an imported image can take pen strokes immediately. **Layers** shows which layer receives the ink. Choose a paint layer above a photo to draw over it, or select the photo to transform it or edit its erase mask. The source project stays in the native gallery.
+
+To reposition a selection, drag it, lift, and try another position. Tap the canvas, tap **Select** again, or choose another drawing tool to place it. One undo restores the entire move. [Shared editor controls and migration notes](docs/FLUTTER_LAB.md)
 
 ## Linux through Pantheon
 
@@ -64,7 +72,7 @@ The release workflow tests and lints the project, verifies the APK signature, an
 Obtainium users who want dev builds need to include prereleases and filter APK
 asset names to `^TipStroke-dev\.apk$` to exclude Linux packaging artifacts. For a rolling release with the same `dev` tag, enable **Use latest asset upload as release date** and **Use release date as version string** so replacing the APK is detected as an update.
 
-## Layers and images
+## Layers and images in the original Android editor
 
 Open **Layers** in the top bar. Add paint layers with **+ Paint** or use **+ Image** to choose any raster format Android can decode on the device. Layer order, visibility, and opacity are editable. Select an image and tap **Move & resize on canvas**: drag to move, pinch to resize, and twist to rotate it. Choose **Eraser** to hide image pixels through a source-resolution mask; the imported file remains untouched. Imported images use a persisted document URI as the authoritative original and store transforms and masks separately, so scaling down and back to 100% does not resample or discard the original pixels.
 
