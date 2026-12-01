@@ -20,7 +20,7 @@ def touch(node):
     adb("shell", "input", "tap", str((x + right) // 2), str((y + bottom) // 2))
 
 
-def find(label, tap=False):
+def find(label, tap=False, identifier=None):
     for _ in range(25):
         try:
             adb("shell", "uiautomator", "dump", "/sdcard/lab-ui.xml")
@@ -30,7 +30,9 @@ def find(label, tap=False):
                 raise RuntimeError("The editor reported a storage error")
             for node in nodes:
                 lines = [line.strip() for key in ("text", "content-desc") for line in node.get(key, "").splitlines()]
-                if label in lines:
+                # Flutter exposes Semantics.identifier as an Android view ID.
+                view_id = node.get("resource-id", "").rsplit("/", 1)[-1]
+                if label in lines or (identifier and view_id == identifier):
                     if tap:
                         touch(node)
                     return
@@ -134,3 +136,11 @@ launch()
 find("Lab sketch", tap=True)
 find("Pen")
 Path("flutter-drawing-lab.png").write_bytes(ink_on_paper())
+find("Export", identifier="editor-export", tap=True)
+find("Export artwork")
+adb("shell", "input", "keyevent", "BACK")
+find("Layers", identifier="editor-layers", tap=True)
+find("Add layer")
+Path("flutter-drawing-layers.png").write_bytes(
+    subprocess.check_output(["adb", "exec-out", "screencap", "-p"])
+)
