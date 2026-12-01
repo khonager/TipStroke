@@ -221,11 +221,14 @@ class _DrawingPageState extends State<DrawingPage> {
     super.initState();
     _load();
     _readBrushPreferences();
-    colors.load(widget.brushDirectory ?? widget.sketchFile?.parent).then((_) {
-      if (!mounted) return;
-      setState(() {});
-      if (ready) _queueDrawingPalette();
-    }).catchError((Object e) => debugPrint('Opening palette failed: $e'));
+    colors
+        .load(widget.brushDirectory ?? widget.sketchFile?.parent)
+        .then((_) {
+          if (!mounted) return;
+          setState(() {});
+          if (ready) _queueDrawingPalette();
+        })
+        .catchError((Object e) => debugPrint('Opening palette failed: $e'));
   }
 
   Future<void> _load() async {
@@ -296,19 +299,34 @@ class _DrawingPageState extends State<DrawingPage> {
   List<int> _drawingColors = [];
   Timer? _paletteTimer;
 
+  List<int> _sampleDrawingPalette(int count) {
+    return _drawingColors = drawingPalette(
+      doc,
+      count,
+      originalImageColors: colors.originalImageColors,
+    );
+  }
+
   void _queueDrawingPalette() {
     _paletteTimer?.cancel();
     _paletteTimer = Timer(const Duration(milliseconds: 300), () {
-      if (mounted) setState(() => _drawingColors = drawingPalette(doc, colors.drawingCount, originalImageColors: colors.originalImageColors));
+      if (mounted) setState(() => _sampleDrawingPalette(colors.drawingCount));
     });
   }
 
   Future<void> _openColors() async {
     _paletteTimer?.cancel();
-    List<int> sample(int n) => _drawingColors = drawingPalette(doc,n,originalImageColors: colors.originalImageColors);
-    final picked = await chooseArtistColor(context, doc.color, colors,
-      drawn: sample(colors.drawingCount), sampleDrawing: sample);
-    if (mounted) setState(() { if (picked != null) doc.color = picked; });
+    final picked = await chooseArtistColor(
+      context,
+      doc.color,
+      colors,
+      drawn: _sampleDrawingPalette(colors.drawingCount),
+      sampleDrawing: _sampleDrawingPalette,
+    );
+    if (mounted)
+      setState(() {
+        if (picked != null) doc.color = picked;
+      });
   }
 
   String? colorAction;
@@ -318,9 +336,18 @@ class _DrawingPageState extends State<DrawingPage> {
   void _dropColor(DragTargetDetails<int> drop) {
     final canvas = surface.currentState;
     final box = surface.currentContext?.findRenderObject();
-    if (canvas == null || box is! RenderBox || filling || animationPlaying || canvas.active != null) return;
+    if (canvas == null ||
+        box is! RenderBox ||
+        filling ||
+        animationPlaying ||
+        canvas.active != null)
+      return;
     final point = canvas.logical(box.globalToLocal(drop.offset));
-    if (point.dx < 0 || point.dy < 0 || point.dx >= doc.width || point.dy >= doc.height) return;
+    if (point.dx < 0 ||
+        point.dy < 0 ||
+        point.dx >= doc.width ||
+        point.dy >= doc.height)
+      return;
     doc.color = drop.data;
     colorAction = 'fill';
     applyColorAction(point);
@@ -332,7 +359,13 @@ class _DrawingPageState extends State<DrawingPage> {
     final x = point.dx.floor(), y = point.dy.floor();
     setState(() => colorAction = null);
     if (action == 'pick') {
-      setState(() => doc.color = doc.compositePixel(x, y, originalImageColors: colors.originalImageColors));
+      setState(
+        () => doc.color = doc.compositePixel(
+          x,
+          y,
+          originalImageColors: colors.originalImageColors,
+        ),
+      );
     } else {
       setState(() => filling = true);
       try {
@@ -516,10 +549,17 @@ class _DrawingPageState extends State<DrawingPage> {
       ],
     );
     final inkControls = ConstrainedBox(
-      constraints: BoxConstraints(maxWidth: wide ? 150 : MediaQuery.sizeOf(context).width * .48),
-      child: QuickColorShelf(colors: colors, drawn: _drawingColors, selected: doc.color, openPicker: _openColors,
+      constraints: BoxConstraints(
+        maxWidth: wide ? 150 : MediaQuery.sizeOf(context).width * .48,
+      ),
+      child: QuickColorShelf(
+        colors: colors,
+        drawn: _drawingColors,
+        selected: doc.color,
+        openPicker: _openColors,
         onSourceChanged: () => setState(colors.switchSource),
-        onSelected: (ink) => setState(() => doc.color = ink)),
+        onSelected: (ink) => setState(() => doc.color = ink),
+      ),
     );
     final paintSettings = Row(
       mainAxisSize: MainAxisSize.min,
@@ -625,6 +665,7 @@ class _DrawingPageState extends State<DrawingPage> {
         ? _Paper(
             key: surface,
             doc: doc,
+            onOrientationChanged: _save,
             onChanged: () {
               if (doc.tool == DrawingTool.pen || doc.tool == DrawingTool.pencil)
                 colors.record(doc.color);
@@ -891,6 +932,7 @@ class _Paper extends StatefulWidget {
     super.key,
     required this.doc,
     required this.onChanged,
+    required this.onOrientationChanged,
     required this.tiltDegrees,
     required this.gestures,
     required this.onShortcut,
@@ -905,7 +947,7 @@ class _Paper extends StatefulWidget {
   final void Function(PenShortcut, Offset) onShortcut;
   final VoidCallback onSelection;
   final ValueChanged<Offset>? onColorPoint;
-  final VoidCallback onChanged;
+  final VoidCallback onChanged, onOrientationChanged;
   @override
   State<_Paper> createState() => _PaperState();
 }
@@ -966,10 +1008,25 @@ class _PaperState extends State<_Paper> {
       Offset(widget.doc.width / 2, widget.doc.height / 2) * (base * zoom);
   Offset logical(Offset screen) =>
       rotate(screen - origin, -rotation) / (base * zoom);
+  int fittedTurns = 0;
+  void restoreOrientation() {
+    fittedTurns = widget.doc.galleryRotationQuarterTurns;
+    rotation = fittedTurns * math.pi / 2;
+  }
+
+  void saveOrientation() {
+    final turns = (rotation / (math.pi / 2)).round() % 4;
+    if (widget.doc.galleryRotationQuarterTurns == turns) return;
+    widget.doc.galleryRotationQuarterTurns = turns;
+    widget.onOrientationChanged();
+  }
+
   void fit() {
     setState(() {
       zoom = 1;
+      fittedTurns = 0;
       rotation = 0;
+      saveOrientation();
       pan = Offset.zero;
     });
   }
@@ -1065,6 +1122,7 @@ class _PaperState extends State<_Paper> {
   void initState() {
     super.initState();
     generation = widget.doc.generation;
+    restoreOrientation();
     requestMedia();
   }
 
@@ -1080,7 +1138,7 @@ class _PaperState extends State<_Paper> {
       versions.clear();
       pending.clear();
       zoom = 1;
-      rotation = 0;
+      restoreOrientation();
       pan = Offset.zero;
       generation = widget.doc.generation;
     }
@@ -1307,7 +1365,11 @@ class _PaperState extends State<_Paper> {
       final before = logical(oldCenter);
       final oldVector = previous[1] - previous[0], newVector = now[1] - now[0];
       if (oldVector.distance > 1 && newVector.distance > 1) {
-        zoom = (zoom * newVector.distance / oldVector.distance).clamp(.5, 8);
+        final physicalScale = base * View.of(context).devicePixelRatio;
+        zoom = (zoom * newVector.distance / oldVector.distance).clamp(
+          .08 / physicalScale,
+          256 / physicalScale,
+        );
         if (!widget.gestures.rotationLocked) {
           rotation += newVector.direction - oldVector.direction;
           rotation = math.atan2(math.sin(rotation), math.cos(rotation));
@@ -1422,6 +1484,7 @@ class _PaperState extends State<_Paper> {
       setState(() {});
     }
     if (pointers.isEmpty) {
+      if (navigating) saveOrientation();
       navigating = false;
       restoreTool();
       if (tapCount == 2 || tapCount == 3)
@@ -1438,8 +1501,10 @@ class _PaperState extends State<_Paper> {
       area = c.biggest;
       base = math
           .min(
-            (area.width - 16) / widget.doc.width,
-            (area.height - 16) / widget.doc.height,
+            (area.width - 16) /
+                (fittedTurns.isOdd ? widget.doc.height : widget.doc.width),
+            (area.height - 16) /
+                (fittedTurns.isOdd ? widget.doc.width : widget.doc.height),
           )
           .clamp(.01, 10);
       origin = area.center(Offset.zero) + pan - rotate(scaledCenter, rotation);

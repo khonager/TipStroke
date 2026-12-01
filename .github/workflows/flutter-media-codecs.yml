@@ -67,3 +67,15 @@ jobs:
         with:
           name: iphone-codec-roundtrip
           path: build/codec-check/
+  compare-pixels:
+    name: Compare reopened Android and iPhone artwork
+    needs: [android, ios]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: '*-codec-roundtrip'
+      - name: Compare every pixel of the recorded strokes
+        run: |
+          cmp android-codec-roundtrip/brush-scene.argb iphone-codec-roundtrip/brush-scene.argb
+          sha256sum */brush-scene.argb

@@ -155,24 +155,9 @@ Future<Uint8List> renderClipFrame(
   Uint8List? video,
   bool backgroundOnly = false,
 }) {
-  final image = frame.snapshotForDisk();
-  // Export only the current frame to the worker; other cels and photo source
-  // encodings are preserved in the document but not needed for the preview.
-  final visible = SketchDiskImage(
-    image.width,
-    image.height,
-    image.active,
-    [
-      for (final l in image.layers)
-        SketchDiskLayer(
-          {...l.metadata}..remove('photo'),
-          !backgroundOnly || l.metadata['timelineBackground'] == true
-              ? l.tiles
-              : {},
-        ),
-    ],
-    backgroundColor: image.backgroundColor,
-    backgroundOpacity: image.backgroundOpacity,
+  final visible = frame.snapshotForDisk(
+    currentFrameOnly: true,
+    backgroundOnly: backgroundOnly,
   );
   return compute(_render, (snapshot: visible, w: w, h: h, video: video));
 }

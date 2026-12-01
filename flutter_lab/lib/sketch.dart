@@ -41,23 +41,27 @@ class _Layer {
   PhotoLayer? photo;
   final photoPoses = <String, PhotoLayer>{};
 
-  Map<String, dynamic> metadata({Map<String, Uint8List>? maskBytes}) {
+  Map<String, dynamic> metadata({
+    Map<String, Uint8List>? maskBytes,
+    bool rasterPreview = false,
+  }) {
     final maskRefs = Map<Uint8List, String>.identity();
     final sets = <String, dynamic>{};
-    for (final entry in photoPoses.entries) {
-      final p = entry.value;
-      if (identical(p.original, photo?.original) ||
-          (p.masks.isEmpty && photo?.masks.isEmpty == true) ||
-          maskRefs.containsKey(p.original))
-        continue;
-      maskRefs[p.original] = entry.key;
-      final data = p.maskBytes;
-      maskBytes?[entry.key] = data;
-      sets[entry.key] = {
-        'masks': p.metadata['masks'],
-        if (maskBytes == null) 'inline': base64Encode(data),
-      };
-    }
+    if (!rasterPreview)
+      for (final entry in photoPoses.entries) {
+        final p = entry.value;
+        if (identical(p.original, photo?.original) ||
+            (p.masks.isEmpty && photo?.masks.isEmpty == true) ||
+            maskRefs.containsKey(p.original))
+          continue;
+        maskRefs[p.original] = entry.key;
+        final data = p.maskBytes;
+        maskBytes?[entry.key] = data;
+        sets[entry.key] = {
+          'masks': p.metadata['masks'],
+          if (maskBytes == null) 'inline': base64Encode(data),
+        };
+      }
     return {
       if (sets.isNotEmpty) 'photoMaskSets': sets,
       'name': name,
@@ -68,14 +72,15 @@ class _Layer {
       'id': id,
       if (clipSourceId != null) 'clipSourceId': clipSourceId,
       if (groupId != null) 'groupId': groupId,
-      'visible': visible,
+      'visible':
+          visible && (!rasterPreview || activePhoto?.coverageOnly != true),
       'opacity': opacity,
       'blendMode': blendMode.storage,
       'alphaLocked': alphaLocked,
       'locked': locked,
       'reference': reference,
-      if (photo != null) 'photo': photo!.metadata,
-      if (photoPoses.isNotEmpty)
+      if (!rasterPreview && photo != null) 'photo': photo!.metadata,
+      if (!rasterPreview && photoPoses.isNotEmpty)
         'photoPoses': {
           for (final e in photoPoses.entries)
             e.key: {
@@ -169,6 +174,8 @@ class _Layer {
     reference = values['reference'] as bool? ?? false;
   }
 
+  PhotoLayer? get activePhoto =>
+      backgroundTiles == null ? photoPoses[frameId] ?? photo : photo;
   Map<int, Uint32List>? backgroundTiles;
   String frameId = 'frame-1';
   final cels = <String, Map<int, Uint32List>>{};
@@ -207,11 +214,13 @@ class SketchDiskImage {
     this.active,
     this.layers, {
     this.timeline,
+    this.galleryRotationQuarterTurns = 0,
     this.backgroundColor = 0xffffffff,
     this.backgroundOpacity = 1,
     this.videoSources = const {},
   });
   final Map<String, dynamic>? timeline;
+  final int galleryRotationQuarterTurns;
   final int backgroundColor;
   final double backgroundOpacity;
   final Map<String, File> videoSources;
@@ -220,6 +229,7 @@ class SketchDiskImage {
 }
 
 class Sketch {
+  int galleryRotationQuarterTurns = 0;
   int _onionBefore = 1, _onionAfter = 1;
   double _onionOpacity = .3;
   bool _onionPreview = false;
@@ -228,7 +238,10 @@ class Sketch {
   final _frames = [_Frame('frame-1')];
   int _selectedFrame = 0, _frameSerial = 1, _fps = 12;
   PlaybackMode _playbackMode = PlaybackMode.loop;
-  SketchDiskImage snapshotForDisk() {
+  SketchDiskImage snapshotForDisk({
+    bool currentFrameOnly = false,
+    bool backgroundOnly = false,
+  }) {
     final layers = <SketchDiskLayer>[];
     for (final layer in _layers) {
       final tiles = Map.of(layer.tiles);
@@ -245,32 +258,43 @@ class Sketch {
       final maskBytes = <String, Uint8List>{};
       layers.add(
         SketchDiskLayer(
-          layer.metadata(maskBytes: maskBytes),
-          tiles,
-          photoBytes: layer.photo?.original,
+          layer.metadata(maskBytes: maskBytes, rasterPreview: currentFrameOnly),
+          currentFrameOnly &&
+                  layer.backgroundTiles == null &&
+                  (backgroundOnly || !mediaDrawingActive)
+              ? {}
+              : tiles,
+          photoBytes: currentFrameOnly ? null : layer.photo?.original,
           maskBytes: maskBytes,
         ),
       );
     }
-    for (var i = 0; i < layers.length; i++) {
-      for (final e in _layers[i].cels.entries) {
-        if (e.key != frameId(_selectedFrame) && e.value.isNotEmpty)
-          layers[i].cels[e.key] = Map.of(e.value);
+    if (!currentFrameOnly)
+      for (var i = 0; i < layers.length; i++) {
+        for (final e in _layers[i].cels.entries) {
+          if ((e.key != frameId(_selectedFrame) ||
+                  _layers[i].backgroundTiles != null) &&
+              e.value.isNotEmpty)
+            layers[i].cels[e.key] = Map.of(e.value);
+        }
       }
-    }
     return SketchDiskImage(
       width,
       height,
       _active,
       layers,
-      timeline: _timelineMetadata,
-      videoSources: {
-        for (final a in _videoEdit?.assets.values ?? <VideoAsset>[])
-          if (pendingVideoSources[a.fileName] != null || videoDirectory != null)
-            a.fileName:
-                pendingVideoSources[a.fileName] ??
-                File('${videoDirectory!.path}/media/${a.fileName}'),
-      },
+      timeline: currentFrameOnly ? null : _timelineMetadata,
+      videoSources: currentFrameOnly
+          ? const {}
+          : {
+              for (final a in _videoEdit?.assets.values ?? <VideoAsset>[])
+                if (pendingVideoSources[a.fileName] != null ||
+                    videoDirectory != null)
+                  a.fileName:
+                      pendingVideoSources[a.fileName] ??
+                      File('${videoDirectory!.path}/media/${a.fileName}'),
+            },
+      galleryRotationQuarterTurns: galleryRotationQuarterTurns,
       backgroundColor: backgroundColor,
       backgroundOpacity: backgroundOpacity,
     );
@@ -298,21 +322,29 @@ class Sketch {
         );
       layer.frameId = timeline.frameId(timeline.selectedFrame);
       if (saved.cels.keys.any(
-        (id) => !frameIds.contains(id) || id == layer.frameId,
+        (id) =>
+            !frameIds.contains(id) ||
+            (id == layer.frameId && layer.backgroundTiles == null),
       ))
         throw const FormatException('Unknown cel frame');
-      for (final cel in {layer.frameId: saved.tiles, ...saved.cels}.entries) {
-        final store = cel.key == layer.frameId && layer.backgroundTiles != null
-            ? layer.backgroundTiles!
-            : layer.cels.putIfAbsent(cel.key, () => {});
-        for (final tile in cel.value.entries) {
+      void restoreTiles(
+        Map<int, Uint32List> tiles,
+        Map<int, Uint32List> store,
+      ) {
+        for (final tile in tiles.entries) {
           if (tile.key < 0 ||
               tile.key % _stride >= cols ||
               tile.key ~/ _stride >= rows ||
-              tile.value.length != tilePixels)
+              tile.value.length != tilePixels) {
             throw const FormatException('Invalid layer tile');
+          }
           store[tile.key] = tile.value;
         }
+      }
+
+      restoreTiles(saved.tiles, layer.tiles);
+      for (final cel in saved.cels.entries) {
+        restoreTiles(cel.value, layer.cels.putIfAbsent(cel.key, () => {}));
       }
       restored.add(layer);
     }
@@ -327,6 +359,7 @@ class Sketch {
       ..addAll(restored);
     _restoreTimeline(image.timeline);
     _syncVideoCel();
+    galleryRotationQuarterTurns = image.galleryRotationQuarterTurns % 4;
     _backgroundColor = image.backgroundColor;
     _backgroundOpacity = image.backgroundOpacity;
     _active = image.active;
@@ -475,6 +508,7 @@ class Sketch {
       w > 0 && h > 0 && w <= maxDimension && h <= maxDimension;
 
   void _setGeometry(int w, int h) {
+    _mediaCoverage = null;
     _width = w;
     _height = h;
     generation++;
@@ -543,15 +577,27 @@ class Sketch {
             ? (previewBase?.call(x, y) ?? effectiveBackground)
             : 0);
     for (final layer in _layers) {
-      final photo = layer.photoPoses[layer.frameId] ?? layer.photo;
-      final opacity = originalImageColors && photo != null ? 1.0 : layer.opacity;
+      final photo = layer.activePhoto;
+      final opacity = originalImageColors && photo != null
+          ? 1.0
+          : layer.opacity;
       if ((!mediaDrawingActive && layer.backgroundTiles == null) ||
-          !layer.visible || opacity <= 0 || photo?.coverageOnly == true) continue;
+          !layer.visible ||
+          opacity <= 0 ||
+          photo?.coverageOnly == true)
+        continue;
       final src = layer.tiles[key]?[offset] ?? 0;
       if (src == 0) continue;
       final masks = layer.clipSourceId == null ? null : _maskTiles(layer, key);
       if (layer.clipSourceId != null && masks == null) continue;
-      result = _composite(layer, result, src, offset, masks, opacityOverride: opacity);
+      result = _composite(
+        layer,
+        result,
+        src,
+        offset,
+        masks,
+        opacityOverride: opacity,
+      );
     }
     return result;
   }
@@ -581,8 +627,7 @@ class Sketch {
       if ((!mediaDrawingActive && layer.backgroundTiles == null) ||
           !layer.visible ||
           layer.opacity <= 0 ||
-          (layer.photoPoses[layer.frameId] ?? layer.photo)?.coverageOnly ==
-              true)
+          layer.activePhoto?.coverageOnly == true)
         continue;
       if (showOnions &&
           _onionPreview &&
@@ -1100,7 +1145,8 @@ class Sketch {
     copy.name = '${source.name} copy';
     copy.frameId = source.frameId;
     for (final cel in source.cels.entries) {
-      if (cel.key != source.frameId) copy.cels[cel.key] = Map.of(cel.value);
+      if (source.backgroundTiles != null || cel.key != source.frameId)
+        copy.cels[cel.key] = Map.of(cel.value);
     }
     // The painting engine replaces a committed tile before mutating it.
     // Copy buffers here as independent imported/duplicate layers can outlive history.
@@ -1409,7 +1455,7 @@ class Sketch {
   /// Indices are row-major, relative to the current canvas width.
   PhotoLayer? layerPhoto(int index) {
     final l = _layers[index];
-    return l.photoPoses[l.frameId] ?? l.photo;
+    return l.activePhoto;
   }
 
   void clearImportedPhotoCel(int i) {
@@ -1431,6 +1477,7 @@ class Sketch {
     int index,
     PhotoLayer next, {
     bool importing = false,
+    bool backgroundCel = false,
   }) async {
     final layer = _layers[index], prior = layer.photo;
     if (!importing &&
@@ -1451,14 +1498,24 @@ class Sketch {
       for (final entry in rendered.entries)
         (entry.key ~/ columns) * _stride + entry.key % columns: entry.value,
     };
+    if (backgroundCel) {
+      if (!importing || layer.backgroundTiles == null)
+        throw StateError('Expected an imported background cel');
+      layer.cels[frame] = painted;
+      layer.photoPoses[frame] = next;
+      _mediaCoverage = null;
+      return true;
+    }
     var alternate = painted;
     PhotoLayer? other = next, otherPose = next;
     void swap() {
       final fi = _frames.indexWhere((f) => f.id == frame);
       if (fi >= 0) selectFrame(fi);
-      final previousPose = layer.photoPoses.remove(frame);
-      if (otherPose != null) layer.photoPoses[frame] = otherPose!;
-      otherPose = previousPose;
+      if (layer.backgroundTiles == null) {
+        final previousPose = layer.photoPoses.remove(frame);
+        if (otherPose != null) layer.photoPoses[frame] = otherPose!;
+        otherPose = previousPose;
+      }
       final previous = Map<int, Uint32List>.of(layer.tiles);
       for (final key in {...layer.tiles.keys, ...alternate.keys}) {
         _touch(key);
@@ -1496,7 +1553,11 @@ class Sketch {
     layer.filterSourceId = sourceId as String?;
   }
 
-  void addImportedTiles(int i, Map<int, Uint32List> tilesByIndex) {
+  void addImportedTiles(
+    int i,
+    Map<int, Uint32List> tilesByIndex, {
+    bool backgroundCel = false,
+  }) {
     if (!_validLayer(i)) throw RangeError.index(i, _layers);
     for (final entry in tilesByIndex.entries) {
       if (entry.key < 0 ||
@@ -1509,7 +1570,11 @@ class Sketch {
     for (final entry in tilesByIndex.entries) {
       if (!entry.value.any((value) => value != 0)) continue;
       final key = (entry.key ~/ columns) * _stride + entry.key % columns;
-      _layers[i].tiles[key] = entry.value;
+      final layer = _layers[i];
+      final target = backgroundCel
+          ? layer.cels.putIfAbsent(layer.frameId, () => {})
+          : layer.tiles;
+      target[key] = entry.value;
       _touch(key);
     }
   }
@@ -1737,6 +1802,7 @@ class Sketch {
     data.setAll(0, _magic);
     data[5] = 3;
     data[6] = 1; // document background present
+    data[7] = galleryRotationQuarterTurns % 4;
     final words = ByteData.sublistView(data);
     int offset = 8;
     void put(int n) {
@@ -1870,6 +1936,7 @@ class Sketch {
     if (offset != bytes.length)
       throw const FormatException('Unexpected lab data');
     _prepareLayerLinks(layers);
+    galleryRotationQuarterTurns = bytes[5] == 3 ? bytes[7] % 4 : 0;
     _backgroundColor = paper;
     _backgroundOpacity = paperOpacity;
     _layers

@@ -113,7 +113,10 @@ Future<({String name, Sketch sketch})> importNativeDrawing(
   final flags = await sidecar.exists()
       ? await _readJson(sidecar)
       : <String, dynamic>{};
-  final sketch = Sketch(width: width, height: height);
+  final turns = manifest['galleryRotationQuarterTurns'] ?? 0;
+  if (turns is! int) throw const FormatException('Invalid gallery rotation.');
+  final sketch = Sketch(width: width, height: height)
+    ..galleryRotationQuarterTurns = turns % 4;
   sketch.setBackground(paper.toUnsigned(32), opacity.toDouble());
   final ids = <String>{};
   final clips = <int, String>{};
@@ -258,7 +261,10 @@ Future<({String name, Sketch sketch})> importNativeDrawing(
       (animation['onionOpacity'] as num? ?? .3).toDouble(),
     );
     for (var li = 0; li < layers.length; li++) {
-      if (bg.contains(layers[li]['id'])) sketch.setTimelineBackground(li, true);
+      if (bg.contains(layers[li]['id'])) {
+        sketch.setTimelineBackground(li, true);
+        sketch.clearImportedPhotoCel(li);
+      }
     }
     final sources = [
       for (var li = 0; li < layers.length; li++) sketch.layerPhoto(li),
@@ -274,15 +280,16 @@ Future<({String name, Sketch sketch})> importNativeDrawing(
         );
       for (var li = 0; li < layers.length; li++) {
         final id = layers[li]['id'] as String;
-        if (bg.contains(id)) continue;
+        final shared = bg.contains(id);
         if (sources[li] != null) {
           final f = poses[id]?[frames[fi].id];
           if (f == null) {
-            sketch.clearImportedPhotoCel(li);
+            if (!shared) sketch.clearImportedPhotoCel(li);
             continue;
           }
           var source = sources[li]!;
-          if (fi != selectedFrame && explicitMasks.contains(frames[fi].id)) {
+          if ((fi != selectedFrame || shared) &&
+              explicitMasks.contains(frames[fi].id)) {
             final folder = Directory('${frameMasks.path}/$id/${frames[fi].id}');
             source = await _withMaskFolder(source, folder);
           }
@@ -293,14 +300,20 @@ Future<({String name, Sketch sketch})> importNativeDrawing(
               ..._pose(f),
             }, source.original),
             importing: true,
+            backgroundCel: shared,
           );
         } else {
           final cel = Directory(
             '${directory.path}/animation/cels/$id/${frames[fi].id}',
           );
-          final hasCel = await _readTiles(cel, sketch, li);
+          final hasCel = await _readTiles(
+            cel,
+            sketch,
+            li,
+            backgroundCel: shared,
+          );
           // Older exchange writers kept the selected cel in the ordinary layer.
-          if (!hasCel && fi == selectedFrame) {
+          if (!shared && !hasCel && fi == selectedFrame) {
             await _readTiles(
               Directory('${directory.path}/layers/$id/tiles'),
               sketch,
@@ -319,7 +332,12 @@ Future<({String name, Sketch sketch})> importNativeDrawing(
   return (name: name, sketch: sketch);
 }
 
-Future<bool> _readTiles(Directory tileDir, Sketch sketch, int i) async {
+Future<bool> _readTiles(
+  Directory tileDir,
+  Sketch sketch,
+  int i, {
+  bool backgroundCel = false,
+}) async {
   if (!await tileDir.exists()) return false;
   var found = false;
   await for (final f in tileDir.list(followLinks: false)) {
@@ -331,7 +349,7 @@ Future<bool> _readTiles(Directory tileDir, Sketch sketch, int i) async {
     final x = int.parse(m[1]!) * 256, y = int.parse(m[2]!) * 256;
     if (x >= sketch.width || y >= sketch.height)
       throw const FormatException('A native tile lies outside the canvas.');
-    await _readTile(f, x, y, sketch, i);
+    await _readTile(f, x, y, sketch, i, backgroundCel);
     found = true;
   }
   return found;
@@ -343,6 +361,7 @@ Future<void> _readTile(
   int y,
   Sketch sketch,
   int layer,
+  bool backgroundCel,
 ) async {
   if (await file.length() > 2 * 1024 * 1024)
     throw const FormatException('Oversized native tile.');
@@ -392,7 +411,9 @@ Future<void> _readTile(
             final index =
                 ((y + row) ~/ Sketch.tileSize) * sketch.columns +
                 (x + col) ~/ Sketch.tileSize;
-            sketch.addImportedTiles(layer, {index: tile});
+            sketch.addImportedTiles(layer, {
+              index: tile,
+            }, backgroundCel: backgroundCel);
           }
         }
       }

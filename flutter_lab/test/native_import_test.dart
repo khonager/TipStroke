@@ -5,6 +5,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ink_lab/native_import.dart';
 import 'package:ink_lab/native_package.dart';
 import 'package:ink_lab/native_package_picker.dart';
+import 'package:ink_lab/sketch_store.dart';
+import 'package:ink_lab/gallery_thumbnail.dart';
+import 'package:archive/archive.dart';
+import 'package:image/image.dart' as img;
 import 'package:ink_lab/layer_filters.dart' show FilterData;
 import 'package:ink_lab/sketch.dart';
 
@@ -64,40 +68,85 @@ void main() {
         ? 'Set TIPSTROKE_FLUTTER_FIXTURE_DIR to run with the Android writer.'
         : false,
   );
-  test('native layer IDs, permission flags and editable filter settings survive exchange', () async {
-    final directory = await Directory.systemTemp.createTemp('native-flags');
-    addTearDown(() => directory.delete(recursive: true));
-    final manifest = File('${directory.path}/manifest.json');
-    final sidecar = File('${directory.path}/ios-layer-settings.json');
-    await manifest.writeAsString(jsonEncode({
-      'schemaVersion': 14, 'name': 'Layer properties', 'widthPx': 32,
-      'heightPx': 32, 'selectedLayerId': 'effect',
-      'layers': [
-        {'id': 'ink', 'name': 'Original', 'kind': 'raster', 'iosReference': true},
-        {'id': 'effect', 'name': 'Blur result', 'kind': 'raster', 'filterSourceId': 'ink',
-         'filter': const FilterSettings(radius: 3).metadata, 'clipSourceId': 'ink'},
-      ],
-    }));
-    await sidecar.writeAsString('{"effect":{"iosLocked":true,"iosAlphaLocked":true}}');
-    final original = await manifest.readAsBytes(), flags = await sidecar.readAsBytes();
-    final imported = (await importNativeDrawing(directory)).sketch;
-    final exported = File('${directory.path}/copy.tipstroke');
-    await exported.writeAsBytes(encodeNativePackage((name: 'Copy', drawing: imported.snapshotForDisk())));
-    final reopened = (await openNativePackage(exported)).single.sketch;
-    for (final doc in [imported, reopened]) {
-      expect(doc.layerId(0), 'ink');
-      expect(doc.layerId(1), 'effect');
-      expect(doc.isReferenceLayer(0), true);
-      expect(doc.isLayerLocked(1), true);
-      expect(doc.isAlphaLocked(1), true);
-      expect(doc.layerFilter(1)?.radius, 3);
-      final meta = doc.snapshotForDisk().layers[1].metadata;
-      expect(meta['filterSourceId'], 'ink');
-      expect(meta['clipSourceId'], 'ink');
-    }
-    expect(await manifest.readAsBytes(), original);
-    expect(await sidecar.readAsBytes(), flags);
-  });
+  test(
+    'native layer IDs, permission flags and editable filter settings survive exchange',
+    () async {
+      final directory = await Directory.systemTemp.createTemp('native-flags');
+      addTearDown(() => directory.delete(recursive: true));
+      final manifest = File('${directory.path}/manifest.json');
+      final sidecar = File('${directory.path}/ios-layer-settings.json');
+      await manifest.writeAsString(
+        jsonEncode({
+          'schemaVersion': 14,
+          'name': 'Layer properties',
+          'widthPx': 32,
+          'heightPx': 16,
+          'galleryRotationQuarterTurns': 1,
+          'selectedLayerId': 'effect',
+          'layers': [
+            {
+              'id': 'ink',
+              'name': 'Original',
+              'kind': 'raster',
+              'iosReference': true,
+            },
+            {
+              'id': 'effect',
+              'name': 'Blur result',
+              'kind': 'raster',
+              'filterSourceId': 'ink',
+              'filter': const FilterSettings(radius: 3).metadata,
+              'clipSourceId': 'ink',
+            },
+          ],
+        }),
+      );
+      await sidecar.writeAsString(
+        '{"effect":{"iosLocked":true,"iosAlphaLocked":true}}',
+      );
+      final original = await manifest.readAsBytes(),
+          flags = await sidecar.readAsBytes();
+      final imported = (await importNativeDrawing(directory)).sketch;
+      final exported = File('${directory.path}/copy.tipstroke');
+      await exported.writeAsBytes(
+        encodeNativePackage((
+          name: 'Copy',
+          drawing: imported.snapshotForDisk(),
+        )),
+      );
+      final reopened = (await openNativePackage(exported)).single.sketch;
+      final archive = ZipDecoder().decodeBytes(await exported.readAsBytes());
+      final thumbnail = img.decodePng(
+        archive.files
+            .singleWhere((f) => f.name.endsWith('/thumbnail.png'))
+            .content,
+      )!;
+      expect([thumbnail.width, thumbnail.height], [16, 32]);
+      final local = File('${directory.path}/sketch');
+      await SketchStore(local).save(imported);
+      final persisted = Sketch();
+      await SketchStore(local).open(persisted);
+      await saveGalleryThumbnail(persisted, local);
+      final galleryThumbnail = img.decodePng(
+        await File('${directory.path}/thumbnail.png').readAsBytes(),
+      )!;
+      expect([galleryThumbnail.width, galleryThumbnail.height], [16, 32]);
+      for (final doc in [imported, reopened, persisted]) {
+        expect(doc.galleryRotationQuarterTurns, 1);
+        expect(doc.layerId(0), 'ink');
+        expect(doc.layerId(1), 'effect');
+        expect(doc.isReferenceLayer(0), true);
+        expect(doc.isLayerLocked(1), true);
+        expect(doc.isAlphaLocked(1), true);
+        expect(doc.layerFilter(1)?.radius, 3);
+        final meta = doc.snapshotForDisk().layers[1].metadata;
+        expect(meta['filterSourceId'], 'ink');
+        expect(meta['clipSourceId'], 'ink');
+      }
+      expect(await manifest.readAsBytes(), original);
+      expect(await sidecar.readAsBytes(), flags);
+    },
+  );
   test(
     'unsupported native layers cannot silently disappear during import',
     () async {

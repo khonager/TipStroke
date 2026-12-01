@@ -4,19 +4,12 @@ import 'photo_layer.dart';
 
 enum _Mode { crop, warp, erase, restore }
 
-Future<PhotoLayer?> editPhotoShape(
-  BuildContext context,
-  PhotoLayer photo, {
-  required bool allowMask,
-}) => showDialog<PhotoLayer>(
-  context: context,
-  builder: (_) => _Editor(photo, allowMask),
-);
+Future<PhotoLayer?> editPhotoShape(BuildContext context, PhotoLayer photo) =>
+    showDialog<PhotoLayer>(context: context, builder: (_) => _Editor(photo));
 
 class _Editor extends StatefulWidget {
-  const _Editor(this.photo, this.allowMask);
+  const _Editor(this.photo);
   final PhotoLayer photo;
-  final bool allowMask;
   @override
   State<_Editor> createState() => _EditorState();
 }
@@ -128,18 +121,16 @@ class _EditorState extends State<_Editor> {
             Wrap(
               children: [
                 for (final v in _Mode.values)
-                  if (widget.allowMask ||
-                      (v != _Mode.erase && v != _Mode.restore))
-                    ChoiceChip(
-                      label: Text(switch (v) {
-                        _Mode.crop => 'Crop corners',
-                        _Mode.warp => 'Warp grid',
-                        _Mode.erase => 'Erase mask',
-                        _Mode.restore => 'Restore mask',
-                      }),
-                      selected: mode == v,
-                      onSelected: busy ? null : (_) => setState(() => mode = v),
-                    ),
+                  ChoiceChip(
+                    label: Text(switch (v) {
+                      _Mode.crop => 'Crop corners',
+                      _Mode.warp => 'Warp grid',
+                      _Mode.erase => 'Erase mask',
+                      _Mode.restore => 'Restore mask',
+                    }),
+                    selected: mode == v,
+                    onSelected: busy ? null : (_) => setState(() => mode = v),
+                  ),
               ],
             ),
             AspectRatio(

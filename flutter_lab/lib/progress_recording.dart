@@ -80,19 +80,7 @@ class ProgressRecording {
       _stop('Recording reached its action limit.');
       return;
     }
-    final original = doc.snapshotForDisk();
-    // Replay captures the visible timeline frame. Other cels belong to the editable drawing.
-    final image = SketchDiskImage(
-      original.width,
-      original.height,
-      original.active,
-      [
-        for (final l in original.layers)
-          SketchDiskLayer(l.metadata, l.tiles, photoBytes: l.photoBytes),
-      ],
-      backgroundColor: original.backgroundColor,
-      backgroundOpacity: original.backgroundOpacity,
-    );
+    final image = doc.snapshotForDisk(currentFrameOnly: true);
     final weight = image.layers.fold<int>(
       1024,
       (n, l) =>

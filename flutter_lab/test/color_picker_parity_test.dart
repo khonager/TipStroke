@@ -1,6 +1,8 @@
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:image/image.dart' as img;
+import 'package:ink_lab/photo_layer.dart';
 import 'package:ink_lab/color_tools.dart';
 import 'package:ink_lab/drawing_palette.dart';
 import 'package:ink_lab/hsv_surface.dart';
@@ -9,6 +11,7 @@ import 'package:ink_lab/sketch_store.dart';
 import 'package:ink_lab/sketch.dart';
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
   test('saved shelf colors lead either source and survive reopening', () async {
     final directory = await Directory.systemTemp.createTemp('tipstroke-colors');
     addTearDown(() => directory.delete(recursive: true));
@@ -51,6 +54,36 @@ void main() {
       expect(drawingPalette(doc, 3), [0xff0000ff, 0xffff0000]);
       doc.setLayerVisible(0, false);
       expect(drawingPalette(doc, 3), isEmpty);
+    },
+  );
+
+  test(
+    'original image colors ignore photo opacity and respect visibility',
+    () async {
+      final doc = Sketch(width: 8, height: 8);
+      final image = img.Image(width: 8, height: 8, numChannels: 4)
+        ..clear(img.ColorRgba8(0, 0, 255, 255));
+      final bytes = img.encodePng(image);
+      final photo = PhotoLayer.fromMetadata({
+        'width': 8,
+        'height': 8,
+        'imageBytes': bytes.length,
+        'masks': [],
+        'x': 4,
+        'y': 4,
+        'scale': 1,
+        'angle': 0,
+        'stretchX': 1,
+        'stretchY': 1,
+        'filtered': false,
+      }, bytes);
+      await doc.placePhoto(0, photo, importing: true);
+      doc.setLayerOpacity(0, 0);
+      expect(drawingPalette(doc, 3), isEmpty);
+      expect(drawingPalette(doc, 3, originalImageColors: true), [0xff0000ff]);
+      expect(doc.compositePixel(4, 4, originalImageColors: true), 0xff0000ff);
+      doc.setLayerVisible(0, false);
+      expect(drawingPalette(doc, 3, originalImageColors: true), isEmpty);
     },
   );
 
@@ -145,11 +178,22 @@ void main() {
       expect(surface, findsOneWidget);
       final swatch = find.byTooltip('Colors');
       final start = tester.getCenter(swatch), end = tester.getCenter(surface);
-      final drag = await tester.startGesture(start);
-      await drag.moveTo(Offset.lerp(start, end, .25)!);
-      await tester.pump();
-      await drag.moveTo(end);
-      await tester.pump();
+      Future<TestGesture> hover() async {
+        final gesture = await tester.startGesture(start);
+        await gesture.moveTo(Offset.lerp(start, end, .25)!);
+        await tester.pump();
+        await gesture.moveTo(end);
+        await tester.pump(const Duration(milliseconds: 300));
+        return gesture;
+      }
+
+      final undo = find.widgetWithIcon(IconButton, Icons.undo);
+      final canceled = await hover();
+      expect(tester.widget<IconButton>(undo).onPressed, isNull);
+      await canceled.cancel();
+      await tester.pumpAndSettle();
+      expect(tester.widget<IconButton>(undo).onPressed, isNull);
+      final drag = await hover();
       await drag.up();
       await tester.pumpAndSettle();
       expect(

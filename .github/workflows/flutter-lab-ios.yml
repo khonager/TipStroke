@@ -44,7 +44,9 @@ jobs:
           python3 - "$container" <<'PY'
           from pathlib import Path
           import json, sys, zlib
-          sketches = list(Path(sys.argv[1]).rglob('projects/*/sketch.bin'))
+          container = Path(sys.argv[1])
+          assert not list(container.glob('Library/Caches/tipstroke-native-copy/*')), 'Imported copy still occupies the cache'
+          sketches = list(container.rglob('projects/*/sketch.bin'))
           assert len(sketches) == 2, 'Expected a new drawing and a separate editable native copy'
           has_ink = False
           for sketch in sketches:

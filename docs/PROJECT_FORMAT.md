@@ -251,3 +251,9 @@ An image cel can optionally set `coverageOnly` to true. On that frame the photo 
 alpha to layers clipped to it while a separate paint cel displays the filtered result.
 Drawings using this flag use package schema 14 and iOS schema 9 so older readers
 can detect the feature. An absent flag displays the photo normally.
+
+### Flutter editable copies
+
+Opening a native drawing in Flutter creates a separate project. Layer and frame IDs, the selected cel, exposure, shared backgrounds, image transforms, and gallery orientation survive editable package exchange. A one-frame animation retains its timing. Flutter reads the selected raster cel from its frame directory, with a fallback to ordinary layer tiles for older exchange writers.
+
+Native drawing-process recordings and undo history stay with the original project. Flutter starts a new recording from the imported artwork. Exporting the edited copy as `.tipstroke` carries the artwork and timeline. Use drawing-progress video or frame-sequence export to share a Flutter recording.

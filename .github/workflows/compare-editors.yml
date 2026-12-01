@@ -33,7 +33,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release download flutter-lab-4 --pattern 'TipStroke-Flutter-Lab.apk*'
-          sha256sum -c TipStroke-Flutter-Lab.apk.sha256
+      - name: Verify the comparison APK
+        run: sha256sum -c TipStroke-Flutter-Lab.apk.sha256
       - name: Install trace processor and image reader
         run: |
           python3 -m pip install pillow perfetto

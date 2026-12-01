@@ -104,6 +104,13 @@ void main() {
       expect(s.read(48, 32), 0xff112233);
     },
   );
+  test('a frame whose final mark disappears becomes undrawn', () async {
+    final s = Sketch(width: 64, height: 64);
+    s.addImportedTiles(0, {0: Uint32List(Sketch.tilePixels)..[0] = 0xff123456});
+    expect(s.drawingCoverage.painted, {s.frameId(0)});
+    expect(await s.reduceResolution(4), true);
+    expect(s.drawingCoverage.painted, isEmpty);
+  });
   for (final size in [const Size(320, 568), const Size(568, 320)]) {
     testWidgets(
       'resolution confirmation fits $size and only applies after approval',

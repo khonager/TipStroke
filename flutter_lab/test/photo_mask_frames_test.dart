@@ -4,6 +4,8 @@ import 'dart:ui';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
 import 'package:ink_lab/native_import.dart';
+import 'package:ink_lab/progress_recording.dart';
+import 'package:ink_lab/motion_export.dart';
 import 'package:ink_lab/native_package.dart';
 import 'package:ink_lab/native_package_picker.dart';
 import 'package:ink_lab/photo_layer.dart';
@@ -102,6 +104,24 @@ void main() {
       expect(await store.open(reopened), isTrue);
       await verify(reopened);
       reopened.selectFrame(1);
+      final progress = ProgressRecording(Directory('${tmp.path}/progress'));
+      await progress.open(reopened);
+      await progress.drained;
+      final replay = await progress.frame(0);
+      expect(replay.read(3, 5), 0xff0000ff);
+      expect(replay.read(6, 5), 0);
+      // A coverage-only photo still masks clipped layers but has no visible color itself.
+      final source = reopened.layerPhoto(0)!;
+      await reopened.placePhoto(
+        0,
+        PhotoLayer.fromMetadata({
+          ...source.metadata,
+          'coverageOnly': true,
+        }, source.original),
+      );
+      final rendered = await renderClipFrame(reopened, 32, 32);
+      expect(rendered[(5 * 32 + 3) * 4], 255);
+      reopened.undo();
       final archive = File('${tmp.path}/again.tipstroke');
       await archive.writeAsBytes(
         encodeNativePackages([
@@ -110,6 +130,29 @@ void main() {
       );
       final imported = (await openNativePackage(archive)).single.sketch;
       await verify(imported);
+      // Native iOS keeps prior cels behind a shared background. On unsharing,
+      // the selected frame and the other frames must recover their own masks.
+      imported.selectFrame(0);
+      imported.setTimelineBackground(0, true);
+      imported.selectFrame(1);
+      expect(imported.read(3, 5), 0);
+      expect(imported.read(6, 5), 0xff0000ff);
+      final sharedStore = SketchStore(File('${tmp.path}/shared'));
+      await sharedStore.save(imported);
+      final shared = Sketch();
+      expect(await sharedStore.open(shared), true);
+      await archive.writeAsBytes(
+        encodeNativePackages([
+          (drawing: shared.snapshotForDisk(), name: 'Shared'),
+        ]),
+      );
+      final unshared = (await openNativePackage(archive)).single.sketch;
+      expect(unshared.isTimelineBackground(0), true);
+      expect(unshared.read(3, 5), 0);
+      expect(unshared.read(6, 5), 0xff0000ff);
+      unshared.setTimelineBackground(0, false);
+      await verify(unshared);
+      imported.setTimelineBackground(0, false);
       imported.selectFrame(1);
       final changed = await imported.layerPhoto(0)!.editedMask([
         PhotoMaskStroke([const Offset(12, 12)], 4, false),

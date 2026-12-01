@@ -57,8 +57,17 @@ class _GalleryPageState extends State<GalleryPage> {
       projects = await store.list();
       initialized = true;
       final id = nativeDrawingIdFromRoute(widget.initialRoute);
-      if (id != null && mounted)
-        await _import(Directory('${support.path}/drawings/$id'));
+      if (id != null && mounted) {
+        if (Platform.isIOS) {
+          final cache = await getTemporaryDirectory();
+          await _import(
+            Directory('${cache.path}/tipstroke-native-copy/$id'),
+            staged: true,
+          );
+        } else {
+          await _import(Directory('${support.path}/drawings/$id'));
+        }
+      }
     } catch (e) {
       error = _message(e);
     } finally {
@@ -120,15 +129,26 @@ class _GalleryPageState extends State<GalleryPage> {
     await _open(project);
   });
 
-  Future<void> _import(Directory dir) async {
-    final source = await importNativeDrawing(dir);
-    final project = await store.create(
-      source.name,
-      initializeDrawing: (file) async {
-        await persistImportedMedia(source.sketch, file.parent);
-        await SketchStore(file).save(source.sketch);
-      },
-    );
+  Future<void> _import(Directory dir, {bool staged = false}) async {
+    late final GalleryProject project;
+    try {
+      final source = await importNativeDrawing(dir);
+      project = await store.create(
+        source.name,
+        initializeDrawing: (file) async {
+          await persistImportedMedia(source.sketch, file.parent);
+          await SketchStore(file).save(source.sketch);
+        },
+      );
+    } finally {
+      if (staged) {
+        try {
+          await dir.delete(recursive: true);
+        } on FileSystemException {
+          // iOS may already have purged the temporary copy.
+        }
+      }
+    }
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(

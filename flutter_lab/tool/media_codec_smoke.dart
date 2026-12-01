@@ -7,12 +7,22 @@ import 'package:image/image.dart' as img;
 import 'package:path_provider/path_provider.dart';
 import 'package:tipstroke_media/tipstroke_media.dart';
 import 'package:ink_lab/mp4_export.dart';
+import 'recorded_brush_scene.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final root = await getApplicationSupportDirectory();
   final report = File('${root.path}/codec-smoke.txt');
   try {
+    final temporary = await root.createTemp('recorded-brush-input-');
+    try {
+      final pixels = await recordedBrushScene(temporary);
+      await File(
+        '${root.path}/brush-scene.argb',
+      ).writeAsBytes(pixels, flush: true);
+    } finally {
+      await temporary.delete(recursive: true);
+    }
     const n = 65;
     Uint8List solid(int r, int b) {
       final color = Uint8List(n * n * 4);

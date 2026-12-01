@@ -148,10 +148,8 @@ class PhotoLayer {
           );
         final codec = await descriptor.instantiateCodec();
         try {
-          if (codec.frameCount != 1)
-            throw const FormatException(
-              'Animated image sources must be opened in the native editor.',
-            );
+          // Photo layers display the first image as the native bitmap reader does.
+          // Original GIF bytes remain editable/exportable, and timeline clips play all frames.
           return (await codec.getNextFrame()).image;
         } finally {
           codec.dispose();

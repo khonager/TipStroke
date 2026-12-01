@@ -70,7 +70,9 @@ extension SketchTimeline on Sketch {
     _restoreTimeline(metadata);
     for (final l in _layers) {
       final tiles = l.cels.remove(prior);
+      final photo = l.photoPoses.remove(prior);
       l.frameId = frameId(selected);
+      if (photo != null) l.photoPoses[l.frameId] = photo;
       if (tiles != null) l.cels[l.frameId] = tiles;
     }
   }
@@ -86,15 +88,18 @@ extension SketchTimeline on Sketch {
     final layer = _layers[index];
     final frame = layer.frameId;
     final initial = layer.backgroundTiles;
+    final oldPhoto = layer.photo, activePhoto = layer.activePhoto;
     final current = layer.cels[frame];
     final visible = Map<int, Uint32List>.of(layer.tiles);
     var applied = false;
     void swap() {
       layer.tiles.keys.forEach(_touch);
       if (!applied) {
+        if (enabled) layer.photo = activePhoto;
         layer.backgroundTiles = enabled ? visible : null;
-        if (!enabled) layer.cels[frame] = visible;
+        if (!enabled) layer.cels[frame] = current ?? visible;
       } else {
+        layer.photo = oldPhoto;
         layer.backgroundTiles = initial;
         if (current == null) {
           layer.cels.remove(frame);

@@ -103,14 +103,14 @@ void _addNativeDrawing(Archive output, String id, ProjectPackageInput request) {
       ? null
       : frames[(timeline?['selected'] ?? 0) as int]['id'] as String;
   final separateMasks = image.layers.any(
-    (l) => l.metadata.containsKey('photoMaskSets'),
+    (l) =>
+        l.metadata.containsKey('photoMaskSets') ||
+        (l.metadata['timelineBackground'] == true &&
+            l.metadata.containsKey('photoPoses')),
   );
   if (separateMasks && frames.isNotEmpty) {
     json('$root/ios-photo-masks/frames.json', {
-      'frames': [
-        for (final f in frames)
-          if (f['id'] != selectedFrame) f['id'],
-      ],
+      'frames': [for (final f in frames) f['id']],
     });
   }
   final layers = <Map<String, dynamic>>[];
@@ -169,15 +169,9 @@ void _addNativeDrawing(Archive output, String id, ProjectPackageInput request) {
       if (separateMasks) {
         for (final f in frames) {
           final fid = f['id'] as String;
-          if (fid != selectedFrame &&
-              (shared ||
-                  (layer.metadata['photoPoses'] as Map? ?? {}).containsKey(
-                    fid,
-                  ))) {
-            writeMasks(
-              '$root/ios-photo-masks/$id/$fid',
-              shared ? base : sources.forFrame(fid),
-            );
+          if ((fid != selectedFrame || shared) &&
+              (layer.metadata['photoPoses'] as Map? ?? {}).containsKey(fid)) {
+            writeMasks('$root/ios-photo-masks/$id/$fid', sources.forFrame(fid));
           }
         }
       }
@@ -195,7 +189,7 @@ void _addNativeDrawing(Archive output, String id, ProjectPackageInput request) {
     'selectedLayerId': layers[image.active]['id'],
     'backgroundColor': image.backgroundColor.toSigned(32),
     'backgroundOpacity': image.backgroundOpacity,
-    'galleryRotationQuarterTurns': 0,
+    'galleryRotationQuarterTurns': image.galleryRotationQuarterTurns,
     'layers': layers,
   };
   if (timeline != null && _usesTimeline(image, timeline)) {
@@ -215,10 +209,7 @@ void _addNativeDrawing(Archive output, String id, ProjectPackageInput request) {
           if (l.metadata['timelineBackground'] == true) l.metadata['id'],
       ],
       'imageCels': [
-        for (final l in image.layers.where(
-          (l) =>
-              l.photoBytes != null && l.metadata['timelineBackground'] != true,
-        ))
+        for (final l in image.layers.where((l) => l.photoBytes != null))
           {
             'layerId': l.metadata['id'],
             'frames': [
@@ -226,7 +217,8 @@ void _addNativeDrawing(Archive output, String id, ProjectPackageInput request) {
                 if ((l.metadata['photoPoses'] as Map? ?? {}).containsKey(
                       f['id'],
                     ) ||
-                    (f['id'] == frames[selected]['id']
+                    (l.metadata['timelineBackground'] != true &&
+                            f['id'] == frames[selected]['id']
                         ? l.tiles.isNotEmpty
                         : l.cels[f['id']]?.isNotEmpty == true))
                   {
@@ -282,11 +274,14 @@ void _addNativeDrawing(Archive output, String id, ProjectPackageInput request) {
       };
     }
     for (final l in image.layers) {
-      if (l.photoBytes != null || l.metadata['timelineBackground'] == true)
-        continue;
+      if (l.photoBytes != null) continue;
       for (final frame in frames) {
         final fid = frame['id'] as String;
-        final cel = fid == frames[selected]['id'] ? l.tiles : l.cels[fid];
+        final cel =
+            l.metadata['timelineBackground'] != true &&
+                fid == frames[selected]['id']
+            ? l.tiles
+            : l.cels[fid];
         if (cel != null)
           tiles('$root/animation/cels/${l.metadata['id']}/$fid', cel);
       }
@@ -325,7 +320,10 @@ void _addNativeDrawing(Archive output, String id, ProjectPackageInput request) {
       );
     }
   }
-  bytes('$root/thumbnail.png', img.encodePng(thumb));
+  final oriented = image.galleryRotationQuarterTurns == 0
+      ? thumb
+      : img.copyRotate(thumb, angle: image.galleryRotationQuarterTurns * 90);
+  bytes('$root/thumbnail.png', img.encodePng(oriented));
 }
 
 bool _usesTimeline(SketchDiskImage image, Map<String, dynamic> timeline) {

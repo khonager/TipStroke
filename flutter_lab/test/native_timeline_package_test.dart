@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
@@ -10,6 +11,52 @@ import 'dart:ui';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  test(
+    'a native selected cel loads from its frame directory, with legacy base fallback',
+    () async {
+      final temp = await Directory.systemTemp.createTemp('native-selected-cel');
+      addTearDown(() => temp.delete(recursive: true));
+      await File('${temp.path}/manifest.json').writeAsString(
+        jsonEncode({
+          'schemaVersion': 14,
+          'name': 'Cel locations',
+          'widthPx': 12,
+          'heightPx': 12,
+          'layers': [
+            {'id': 'ink', 'kind': 'raster', 'name': 'Ink'},
+          ],
+          'animation': {
+            'frames': [
+              {'id': 'a'},
+              {'id': 'b'},
+            ],
+            'selectedIndex': 1,
+          },
+        }),
+      );
+      final tiles = img.Image(width: 256, height: 256, numChannels: 4);
+      Future<File> tile(String path, int x) async {
+        tiles.clear();
+        tiles.setPixelRgba(x, 6, 48, 96, 160, 255);
+        final file = File('${temp.path}/$path/0_0.png');
+        await file.parent.create(recursive: true);
+        return file.writeAsBytes(img.encodePng(tiles));
+      }
+
+      await tile('layers/ink/tiles', 8);
+      await tile('animation/cels/ink/a', 2);
+      final current = await tile('animation/cels/ink/b', 4);
+      final doc = (await importNativeDrawing(temp)).sketch;
+      expect(doc.read(4, 6), 0xff3060a0);
+      expect(doc.read(8, 6), 0);
+      doc.selectFrame(0);
+      expect(doc.read(2, 6), 0xff3060a0);
+      await current.delete();
+      final legacy = (await importNativeDrawing(temp)).sketch;
+      expect(legacy.read(8, 6), 0xff3060a0);
+      expect(legacy.read(4, 6), 0);
+    },
+  );
   test('editable exchange preserves an owned single-frame timeline', () async {
     final temp = await Directory.systemTemp.createTemp('single-frame-package');
     addTearDown(() => temp.delete(recursive: true));
@@ -21,7 +68,9 @@ void main() {
       ..setTimelineBackground(0, true)
       ..setFrameMediaTiming(0, sourceTimeUs: 20000, durationUs: 100000);
     final file = File('${temp.path}/drawing.tipstroke');
-    await file.writeAsBytes(encodeNativePackage((drawing: art.snapshotForDisk(), name: 'Title card')));
+    await file.writeAsBytes(
+      encodeNativePackage((drawing: art.snapshotForDisk(), name: 'Title card')),
+    );
     final read = (await openNativePackage(file)).single.sketch;
     expect(read.frameCount, 1);
     expect(read.frameExposure(0), 4);

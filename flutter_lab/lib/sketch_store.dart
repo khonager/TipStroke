@@ -171,6 +171,8 @@ class SketchStore {
         index['active'] as int,
         layers,
         timeline: index['timeline'] as Map<String, dynamic>?,
+        galleryRotationQuarterTurns:
+            index['galleryRotationQuarterTurns'] as int? ?? 0,
         backgroundColor: (index['backgroundColor'] ?? 0xffffffff) as int,
         backgroundOpacity: ((index['backgroundOpacity'] ?? 1) as num)
             .toDouble(),
@@ -299,6 +301,7 @@ class SketchStore {
           'active': image.active,
           'layers': layers,
           'timeline': image.timeline,
+          'galleryRotationQuarterTurns': image.galleryRotationQuarterTurns,
           'backgroundColor': image.backgroundColor,
           'backgroundOpacity': image.backgroundOpacity,
         }),

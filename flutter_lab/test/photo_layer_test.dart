@@ -13,6 +13,35 @@ import 'package:ink_lab/sketch_store.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   test(
+    'a still photo layer displays the first GIF frame and keeps all source bytes',
+    () async {
+      img.Image frame(int r, int b) =>
+          img.Image(width: 4, height: 4, numChannels: 4)
+            ..clear(img.ColorRgba8(r, 0, b, 255));
+      final gif = img.GifEncoder()
+        ..addFrame(frame(255, 0))
+        ..addFrame(frame(0, 255));
+      final bytes = gif.finish()!;
+      final p = PhotoLayer.fromMetadata({
+        'imageBytes': bytes.length,
+        'width': 4,
+        'height': 4,
+        'x': 2,
+        'y': 2,
+        'scale': 1,
+        'angle': 0,
+        'stretchX': 1,
+        'stretchY': 1,
+        'filtered': false,
+        'masks': [],
+      }, bytes);
+      final doc = Sketch(width: 8, height: 8);
+      await doc.placePhoto(0, p);
+      expect(doc.read(1, 1), 0xffff0000);
+      expect(doc.snapshotForDisk().layers.single.photoBytes, bytes);
+    },
+  );
+  test(
     'editable source and mask survive transform, undo, save, reopen and source deletion',
     () async {
       final dir = await Directory.systemTemp.createTemp('photo-fixture');

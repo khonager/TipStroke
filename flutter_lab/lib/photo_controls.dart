@@ -12,15 +12,14 @@ Future<bool> editPhotoTransform(
   if (photo == null) return false;
   final next = await showDialog<PhotoLayer>(
     context: context,
-    builder: (_) => _PhotoDialog(photo, sketch.frameCount == 1),
+    builder: (_) => _PhotoDialog(photo),
   );
   if (next == null) return false;
   return sketch.placePhoto(index, next);
 }
 
 class _PhotoDialog extends StatefulWidget {
-  const _PhotoDialog(this.photo, this.allowMask);
-  final bool allowMask;
+  const _PhotoDialog(this.photo);
   final PhotoLayer photo;
   @override
   State<_PhotoDialog> createState() => _PhotoDialogState();
@@ -68,11 +67,7 @@ class _PhotoDialogState extends State<_PhotoDialog> {
             ),
           TextButton(
             onPressed: () async {
-              final result = await editPhotoShape(
-                context,
-                shape,
-                allowMask: widget.allowMask,
-              );
+              final result = await editPhotoShape(context, shape);
               if (result != null && mounted) setState(() => shape = result);
             },
             child: const Text('Edit crop, warp or mask'),

@@ -5,16 +5,19 @@ import 'package:flutter/foundation.dart' show compute;
 import 'package:image/image.dart' as img;
 import 'sketch.dart';
 
-typedef _Preview = ({int width, int height, Uint8List bytes});
-Uint8List _encode(_Preview p) => img.encodePng(
-  img.Image.fromBytes(
+typedef _Preview = ({int width, int height, Uint8List bytes, int turns});
+Uint8List _encode(_Preview p) {
+  final image = img.Image.fromBytes(
     width: p.width,
     height: p.height,
     bytes: p.bytes.buffer,
     numChannels: 4,
     order: img.ChannelOrder.rgba,
-  ),
-);
+  );
+  return img.encodePng(
+    p.turns == 0 ? image : img.copyRotate(image, angle: p.turns * 90),
+  );
+}
 
 Future<void> saveGalleryThumbnail(Sketch doc, File project) async {
   const longest = 144;
@@ -35,7 +38,12 @@ Future<void> saveGalleryThumbnail(Sketch doc, File project) async {
       bytes[i + 3] = pixel >>> 24;
     }
   }
-  final png = await compute(_encode, (width: w, height: h, bytes: bytes));
+  final png = await compute(_encode, (
+    width: w,
+    height: h,
+    bytes: bytes,
+    turns: doc.galleryRotationQuarterTurns,
+  ));
   final file = File('${project.parent.path}/thumbnail.png');
   final temp = File('${file.path}.tmp');
   await temp.writeAsBytes(png, flush: true);

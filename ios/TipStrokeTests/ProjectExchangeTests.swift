@@ -14,14 +14,16 @@ final class ProjectExchangeTests: XCTestCase {
         doc.pixels[doc.activeLayer] = [TileKey(x: 0, y: 0): try XCTUnwrap(context.makeImage())]
         try store.save(doc.snapshot())
         let stage = try store.stageFlutterCopy(doc.record.id)
-        let staged = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("drawings").appendingPathComponent(stage)
+        let staged = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("tipstroke-native-copy").appendingPathComponent(stage)
         defer { try? FileManager.default.removeItem(at: staged) }
         let manifest = try XCTUnwrap(try JSONSerialization.jsonObject(with: Data(contentsOf: staged.appendingPathComponent("manifest.json"))) as? [String: Any])
         XCTAssertEqual(manifest["name"] as? String, "iOS test sketch")
         let layer = try XCTUnwrap((manifest["layers"] as? [[String: Any]])?.first?["id"] as? String)
         XCTAssertTrue(FileManager.default.fileExists(atPath: staged.appendingPathComponent("layers/\(layer)/tiles/0_0.png").path))
-        XCTAssertEqual(try store.stageFlutterCopy(doc.record.id), stage)
+        let next = try store.stageFlutterCopy(doc.record.id)
+        defer { try? FileManager.default.removeItem(at: staged.deletingLastPathComponent().appendingPathComponent(next)) }
+        XCTAssertNotEqual(next, stage)
         XCTAssertEqual(try store.metadata(doc.record.id).name, "iOS test sketch")
     }
 

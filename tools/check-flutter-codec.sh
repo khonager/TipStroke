@@ -14,6 +14,7 @@ case "$1" in
         activity=$(sed -n "s/^launchable-activity: name='\([^']*\)'.*/\1/p" "$out/android-package.txt")
         adb shell am start -W -n "$pkg/$activity"
         read_report() { adb exec-out run-as "$pkg" cat files/codec-smoke.txt 2>/dev/null; }
+        read_scene() { adb exec-out run-as "$pkg" cat files/brush-scene.argb; }
         diagnostics() { adb logcat -d -s AndroidRuntime:E flutter:I MediaCodec:E > "$out/runtime.log"; }
         ;;
     ios)
@@ -27,6 +28,7 @@ case "$1" in
         xcrun simctl launch "$device" "$pkg"
         sandbox=$(xcrun simctl get_app_container "$device" "$pkg" data)
         read_report() { cat "$sandbox/Library/Application Support/codec-smoke.txt" 2>/dev/null; }
+        read_scene() { cat "$sandbox/Library/Application Support/brush-scene.argb"; }
         diagnostics() { xcrun simctl spawn "$device" log show --last 3m --predicate 'process == "Runner"' > "$out/runtime.log"; }
         ;;
     *) exit 2 ;;
@@ -34,6 +36,8 @@ esac
 for ((i=0; i<90; i++)); do
     read_report > "$out/report.txt" || true
     if grep -q '^passed ' "$out/report.txt"; then
+        read_scene > "$out/brush-scene.argb"
+        test "$(wc -c < "$out/brush-scene.argb")" -eq 262144
         cat "$out/report.txt"
         exit 0
     fi

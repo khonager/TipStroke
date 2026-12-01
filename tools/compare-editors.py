@@ -34,11 +34,11 @@ def screenshot():
     return Image.open(io.BytesIO(data)).convert("RGB")
 
 
-def tree():
+def tree(*, check_errors=True):
     shell("uiautomator", "dump", "/sdcard/comparison-ui.xml")
     xml = shell("cat", "/sdcard/comparison-ui.xml")
     (OUTPUT / "last-ui.xml").write_text(xml)
-    if "could not be saved" in xml or "could not be opened" in xml:
+    if check_errors and ("could not be saved" in xml or "could not be opened" in xml):
         raise RuntimeError("Editor displayed a storage error")
     root = ET.fromstring(xml)
     if "Viewing full screen" in xml:
@@ -78,8 +78,14 @@ def tap(label):
     shell("input", "tap", *center(find(label)))
 
 
-def start():
-    shell("am", "start", "-W", "-n", PACKAGE + "/.MainActivity")
+def start(*, launcher):
+    # The host routes ordinary launcher starts to Flutter. Addressing MainActivity
+    # without the LAUNCHER category opens the native editor cold, so this sample
+    # does not retain Flutter runtime allocations from a visit to its gallery.
+    args = ["am", "start", "-W", "-a", "android.intent.action.MAIN"]
+    if launcher:
+        args.extend(["-c", "android.intent.category.LAUNCHER"])
+    shell(*args, "-n", PACKAGE + "/.MainActivity")
 
 
 def open_settings():
@@ -103,15 +109,15 @@ def native_fixture(side):
     adb("push", str(local), path + "/shared_prefs/canvas-presets.xml")
     shell("chown", "-R", f"{uid}:{uid}", path + "/shared_prefs")
     shell("restorecon", "-RF", path + "/shared_prefs")
-    start()
+    start(launcher=False)
     tap("New drawing")
     tap("Create")
     find("Layers")
 
 
 def lab_fixture(side):
-    start()
-    tap("Open Flutter editor")
+    start(launcher=True)
+    find("Native gallery")  # The back button identifies the shared gallery.
     tap("New drawing")
     tap("Create")
     tap("Pen")
@@ -214,7 +220,7 @@ def saved_geometry(native, side, count):
             tile_counts = [len(shell("find", f"{folder}/layers/{layer['id']}/tiles",
                                      "-name", "'*.png'").splitlines()) for layer in manifest["layers"]]
         else:
-            paths = shell("find", files, "-name", "sketch.bin").splitlines()
+            paths = shell("find", files + "/flutter-ink-lab/projects", "-name", "sketch.bin").splitlines()
             if len(paths) != 1:
                 continue
             packed = subprocess.check_output(["adb", "exec-out", "cat", paths[0]], timeout=30)
@@ -251,7 +257,7 @@ def trial(editor, side, layer_count):
     else:
         lab_fixture(side)
     for layer in range(2, layer_count + 1):
-        stroke(710 + layer * 7, 180)
+        stroke(405 - layer * 5, 180)
         add_layer(native, layer)
     # Capture undo anchors only after a real edit has enabled them.
     before = memory()
@@ -327,7 +333,7 @@ def main():
             traceback.print_exc()
             results.append(dict(editor=editor, error=str(exc)))
             screenshot().save(OUTPUT / f"{editor}-error.png")
-            (OUTPUT / f"{editor}-error-ui.xml").write_text(ET.tostring(tree(), encoding="unicode"))
+            (OUTPUT / f"{editor}-error-ui.xml").write_text(ET.tostring(tree(check_errors=False), encoding="unicode"))
         finally:
             (OUTPUT / "results.json").write_text(json.dumps(results, indent=2))
             print(json.dumps(results[-1]), flush=True)

@@ -425,20 +425,18 @@ extension ProjectStore {
     /// Stage the standard raster interchange for the embedded editor; the native revision stays independent.
     func stageFlutterCopy(_ id: UUID) throws -> String {
         let fm = FileManager.default
-        let support = try fm.url(for: .applicationSupportDirectory, in: .userDomainMask,
-                                 appropriateFor: nil, create: true)
-        let directory = support.appendingPathComponent("drawings", isDirectory: true)
-        let staging = directory.appendingPathComponent(".stage-" + UUID().uuidString, isDirectory: true)
-        let name = id.uuidString
-        let destination = directory.appendingPathComponent(name, isDirectory: true)
-        defer { try? fm.removeItem(at: staging) }
-        try exportDrawing(load(id), base: packageBase(id), to: staging)
-        if fm.fileExists(atPath: destination.path) {
-            _ = try fm.replaceItemAt(destination, withItemAt: staging)
-        } else {
-            try fm.moveItem(at: staging, to: destination)
+        let cache = try fm.url(for: .cachesDirectory, in: .userDomainMask,
+                               appropriateFor: nil, create: true)
+        let name = UUID().uuidString
+        let destination = cache.appendingPathComponent("tipstroke-native-copy", isDirectory: true)
+            .appendingPathComponent(name, isDirectory: true)
+        do {
+            try exportDrawing(load(id), base: packageBase(id), to: destination)
+            return name
+        } catch {
+            try? fm.removeItem(at: destination)
+            throw error
         }
-        return name
     }
 
     func exportPackage(_ drawings: [UUID], layout: GalleryStacks? = nil) throws -> URL {

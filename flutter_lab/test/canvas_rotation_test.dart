@@ -78,15 +78,24 @@ void main() {
           await cycle();
         }
         expect(file.existsSync(), isTrue);
-        var complete = false;
-        final read = SketchStore(
-          file,
-        ).open(restored).then((_) => complete = true);
-        for (var i = 0; i < 100 && !complete; i++) {
-          await cycle();
+        // A camera-only autosave may finish before the later stroke is committed.
+        // Wait for that stroke's revision before checking its document position.
+        for (
+          var revision = 0;
+          revision < 5 && restored.allocatedTileCount == 0;
+          revision++
+        ) {
+          var complete = false;
+          final read = SketchStore(
+            file,
+          ).open(restored).then((_) => complete = true);
+          for (var i = 0; i < 100 && !complete; i++) {
+            await cycle();
+          }
+          expect(complete, isTrue);
+          await read;
         }
-        expect(complete, isTrue);
-        await read;
+        expect(restored.galleryRotationQuarterTurns, locked ? 0 : 1);
         expect(restored.read(locked ? 384 : 484, locked ? 612 : 512), isNot(0));
         expect(restored.read(locked ? 484 : 384, locked ? 512 : 612), 0);
         await tester.pumpWidget(const SizedBox.shrink());
