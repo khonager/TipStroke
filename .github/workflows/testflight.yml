@@ -171,6 +171,36 @@ jobs:
             esac
           done
 
+      - name: Check trial six on the final Android build before uploading
+        timeout-minutes: 90
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          core_sha=7c5f66f5f4e844643d0d4db966ef56345f45be06
+          endpoint="repos/$GITHUB_REPOSITORY/actions/runs/46624866877"
+          metadata=$(gh api "$endpoint")
+          [[ $(jq -r '.head_sha' <<<"$metadata") == "$core_sha" ]]
+          [[ $(jq -r '.path' <<<"$metadata") == '.github/workflows/flutter-drawing-lab.yml' ]]
+          while true; do
+            passed=$(gh api "$endpoint/jobs" --jq '.jobs[] | select(.name == "compare / trial (8192, 1)") | .conclusion')
+            if [[ "$passed" == success ]]; then
+              echo "The final signed 8192-pixel Android comparison passed on $core_sha"
+              break
+            fi
+            if [[ $(gh release view flutter-lab-6 --json isDraft --jq '.isDraft' 2>/dev/null || true) == false ]]; then
+              git fetch --no-tags --depth=1 origin refs/tags/flutter-lab-6
+              [[ $(git rev-parse 'FETCH_HEAD^{commit}') == "$core_sha" ]]
+              echo "Verified the published Android trial six commit"
+              break
+            fi
+            if [[ $(gh api "$endpoint" --jq .status) == completed ]]; then
+              echo "::error::The final Android run ended without a successful 8192-pixel check or a matching Core release"
+              exit 1
+            fi
+            sleep 30
+          done
+
       - name: Upload to TestFlight
         env:
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
