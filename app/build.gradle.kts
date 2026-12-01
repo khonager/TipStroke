@@ -37,7 +37,11 @@ android {
         manifestPlaceholders["appLabel"] = "TipStroke"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
-    if (flutterLab) sourceSets.getByName("release").manifest.srcFile("src/flutterLab/AndroidManifest.xml")
+    if (flutterLab) {
+        for (variant in listOf("debug", "release")) {
+            sourceSets.getByName(variant).manifest.srcFile("src/flutterLab/AndroidManifest.xml")
+        }
+    }
     buildFeatures { compose = true; buildConfig = true }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     kotlinOptions { jvmTarget = "17" }
@@ -78,14 +82,17 @@ android {
 // AGP aligns the compile classpath with the runtime. The host sources use Kotlin 2.2,
 // while Flutter's precompiled library ships a newer Kotlin runtime in the APK.
 if (flutterLab) {
-    configurations.matching { it.name == "releaseCompileClasspath" }.configureEach {
+    configurations.matching { it.name.endsWith("CompileClasspath") }.configureEach {
         resolutionStrategy.force("org.jetbrains.kotlin:kotlin-stdlib:2.2.21")
     }
 }
 
 dependencies {
     // Android opens FlutterActivity by class name. Only the packaged runtime needs the AAR.
-    if (flutterLab) add("releaseRuntimeOnly", "dev.tipstroke.ink_lab:flutter_release:1.0")
+    if (flutterLab) {
+        add("debugRuntimeOnly", "dev.tipstroke.ink_lab:flutter_debug:1.0")
+        add("releaseRuntimeOnly", "dev.tipstroke.ink_lab:flutter_release:1.0")
+    }
     implementation(project(":shared-ui"))
     implementation(project(":core")); implementation(project(":drawing-android"))
     val composeBom = platform("androidx.compose:compose-bom:2026.04.01")

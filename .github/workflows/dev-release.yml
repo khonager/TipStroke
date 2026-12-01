@@ -50,6 +50,8 @@ jobs:
           echo "TIPSTROKE_KEYSTORE_FILE=$keystore_file" >> "$GITHUB_ENV"
 
       - uses: ./.github/actions/build-flutter-aar
+        with:
+          variants: both
 
       - name: Test and build signed dev APK
         run: |

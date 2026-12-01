@@ -226,6 +226,12 @@ class PixelTransform {
       scaleX > 0 &&
       scaleY.isFinite &&
       scaleY > 0 &&
+      _sx.isFinite &&
+      _sy.isFinite &&
+      center.dx.isFinite &&
+      center.dy.isFinite &&
+      offset.dx.isFinite &&
+      offset.dy.isFinite &&
       degrees.isFinite &&
       (mesh == null || (sourceBounds != null && !sourceBounds!.isEmpty));
   bool get translationOnly =>
@@ -255,6 +261,11 @@ class PixelTransform {
     final uv = mesh!.inverse(_unit(pre));
     return uv == null ? null : _document(uv);
   }
+
+  /// An affine point always has an inverse. Warped points outside the mesh use
+  /// [sourceAt] when the caller needs to handle the empty area.
+  Offset inverse(Offset p) =>
+      sourceAt(p) ?? (throw RangeError('Point lies outside the mesh'));
 
   /// Each mapped edge is linear within a source triangle. Split exactly where an
   /// edge crosses the mesh's vertical, horizontal or diagonal boundaries.

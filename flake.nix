@@ -1,5 +1,5 @@
 {
-  description = "TipStroke Android and desktop development shell";
+  description = "TipStroke Flutter and Android emulator development shell";
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
   outputs = { self, nixpkgs }:
     let system = "x86_64-linux"; pkgs = import nixpkgs { inherit system; };
@@ -7,7 +7,7 @@
       devShells.${system}.default = pkgs.mkShell {
         # Android Studio and Gradle are intentionally omitted: the former is
         # unfree in nixpkgs and the repository already carries a Gradle wrapper.
-        packages = with pkgs; [ jdk17 python3 scrcpy ];
+        packages = with pkgs; [ flutterPackages.v3_50 jdk17 python3 scrcpy ];
         shellHook = ''
           export JAVA_HOME="${pkgs.jdk17}"
           export TIPSTROKE_NIX_SHELL=1

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Prepare the opt-in Flutter workspace beside the regular TipStroke Xcode project.
+# Prepare the shared editor workspace from the native TipStroke host project.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 (cd flutter_lab && flutter pub get && flutter precache --ios)

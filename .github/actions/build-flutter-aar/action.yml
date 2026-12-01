@@ -1,5 +1,10 @@
 name: Build the shared TipStroke Android editor
-description: Prepare the release AAR repository used by the TipStroke Android host.
+description: Prepare the Flutter AAR repository used by the TipStroke Android host.
+inputs:
+  variants:
+    description: 'Android build variants (debug, release or both)'
+    required: false
+    default: release
 runs:
   using: composite
   steps:
@@ -8,9 +13,7 @@ runs:
         flutter-version: 3.50.1
         cache: true
     - name: Build Flutter and mobile plugins
-      working-directory: flutter_lab
       shell: bash
-      run: |
-        flutter pub get
-        bash ../tools/configure-flutter-android.sh
-        flutter build aar --no-debug --no-profile --build-number=1.0
+      env:
+        AAR_VARIANTS: ${{ inputs.variants }}
+      run: bash tools/build-flutter-aar.sh "$AAR_VARIANTS"

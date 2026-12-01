@@ -56,7 +56,7 @@ Future<void> main() async {
         throw StateError('Incorrect video color at ${entry.$1}: $pixel');
     }
     await report.writeAsString(
-      'passed $ms ms ${mp4.length} bytes',
+      'passed $ms ms ${mp4.length} bytes, native photo copy and outside pen stroke reopened',
       flush: true,
     );
   } catch (e, stack) {

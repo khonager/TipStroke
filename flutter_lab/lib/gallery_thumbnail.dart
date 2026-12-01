@@ -4,6 +4,9 @@ import 'dart:typed_data';
 import 'package:flutter/foundation.dart' show compute;
 import 'package:image/image.dart' as img;
 import 'sketch.dart';
+import 'sketch_store.dart';
+import 'motion_export.dart' show renderClipFrame;
+import 'video_renderer.dart';
 
 typedef _Preview = ({int width, int height, Uint8List bytes, int turns});
 Uint8List _encode(_Preview p) {
@@ -45,11 +48,42 @@ _Preview _sample(Sketch doc, int longest) {
   );
 }
 
-Uint8List galleryArtworkBytes(Sketch doc, int maxEdge) =>
-    _encode(_sample(doc, maxEdge));
+Future<Uint8List> galleryArtworkFile(File file, int maxEdge) async {
+  final doc = Sketch();
+  await SketchStore(file).open(doc);
+  return _renderArtwork(doc, file, maxEdge);
+}
+
+Future<Uint8List> _renderArtwork(Sketch doc, File file, int maxEdge) async {
+  final scale = math.min(1.0, maxEdge / math.max(doc.width, doc.height));
+  final w = math.max(1, (doc.width * scale).round()),
+      h = math.max(1, (doc.height * scale).round());
+  final media = await videoFrameRgba(
+    doc,
+    file.parent,
+    doc.videoPositionUs,
+    w,
+    h,
+  );
+  final rgba = await renderClipFrame(
+    doc,
+    w,
+    h,
+    video: media,
+    backgroundOnly: doc.videoEdit != null && !doc.mediaDrawingActive,
+  );
+  return compute(_encode, (
+    width: w,
+    height: h,
+    bytes: rgba,
+    turns: doc.galleryRotationQuarterTurns,
+  ));
+}
 
 Future<void> saveGalleryThumbnail(Sketch doc, File project) async {
-  final png = await compute(_encode, _sample(doc, 144));
+  final png = doc.videoEdit != null && doc.previewBase == null
+      ? await _renderArtwork(doc, project, 144)
+      : await compute(_encode, _sample(doc, 144));
   final file = File('${project.parent.path}/thumbnail.png');
   final temp = File('${file.path}.tmp');
   await temp.writeAsBytes(png, flush: true);

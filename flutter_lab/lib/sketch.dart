@@ -6,6 +6,7 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui';
 import 'photo_layer.dart';
+import 'photo_mask_projection.dart';
 import 'layer_blend.dart';
 import 'layer_filters.dart';
 export 'layer_filters.dart' show RasterFilter, FilterSettings, ColorizeInputs;
@@ -494,13 +495,17 @@ class Sketch {
   DrawingTool tool = DrawingTool.pencil;
   InkNib nib = InkNib.pressure;
   PixelTip? pixelTip;
+  bool usePixelEraser = true;
   PixelTip? get activePixelTip =>
-      tool == DrawingTool.pen || tool == DrawingTool.eraser ? pixelTip : null;
+      tool == DrawingTool.pen || tool == DrawingTool.eraser && usePixelEraser
+      ? pixelTip
+      : null;
   double _pixelSize = 1, _pixelOpacity = 1;
   Offset? _pixelAnchor;
   void choosePixelTip(PixelTip tip) {
     if (pixelTip == null) _pixelOpacity = 1;
     pixelTip = tip;
+    usePixelEraser = true;
     tool = DrawingTool.pen;
     size = _pixelSize;
   }
@@ -514,6 +519,9 @@ class Sketch {
       ? eraserBrush
       : null;
   PhotoMaskCoverage? _photoMask;
+  PhotoLayer? _imageErase;
+  bool get erasingPhoto => _imageErase != null;
+
   factory Sketch.forPhotoMask(
     PhotoMaskCoverage mask,
     LibraryBrush? tip, {
@@ -609,6 +617,7 @@ class Sketch {
   _TileState? _strokeBase;
   PixelSelection? _region, _lastRegion, _previewSource;
   _SelectionPixels? _previewPixels;
+  _FloatingMove? _floatingMove;
   PixelSelection? get region => _region;
   set region(PixelSelection? value) {
     if (value != null) _lastRegion = value;
@@ -909,15 +918,25 @@ class Sketch {
   }) {
     cancel();
     _strokeDiameter = diameterAtScale(canvasScale);
-    if (!activeLayerVisible ||
-        _layers[_active].locked ||
-        _layers[_active].photo != null)
+    final layer = _layers[_active];
+    if (!activeLayerVisible || layer.locked) return;
+    if (layer.photo != null) {
+      final photo = photoAtFrame(_active, _selectedFrame);
+      if (tool != DrawingTool.eraser ||
+          photo == null ||
+          layer.alphaLocked ||
+          layer.reference ||
+          !_hasActiveCel)
+        return;
+      _imageErase = photo;
+      _photoMask = PhotoMaskCoverage(width, height);
+    } else if (!_ensureWritableVideoCel()) {
       return;
-    if (!_ensureWritableVideoCel()) return;
+    }
     _captureInput(point, pressure, tilt, direction, first: true);
     _before = {};
     _strokeBase = tipOpacity < 1 ? _before : null;
-    if (tool != DrawingTool.smudge) {
+    if (tool != DrawingTool.smudge && !erasingPhoto) {
       beginPaintInside();
       if (aids.hasRuler) {
         _magnet = MagneticRuler(
@@ -1053,7 +1072,9 @@ class Sketch {
     double stampOpacity = 1,
     int? strokeColor,
   }) {
-    final count = tool == DrawingTool.smudge ? 1 : aids.mirrorCopies;
+    final count = tool == DrawingTool.smudge || erasingPhoto
+        ? 1
+        : aids.mirrorCopies;
     for (int copy = 0; copy < count; copy++) {
       _drawDab(
         copy == 0 ? center : aids.copyPoint(center, copy, documentSize),
@@ -1161,16 +1182,7 @@ class Sketch {
         if (edge <= 0) continue;
         final old = read(x, y);
         if (tool == DrawingTool.eraser && brush == null) {
-          if (_photoMask case final mask?) {
-            mask.deposit(x, y, edge * opacity, accumulate: false);
-            continue;
-          }
-          final original = opacity == 1 ? old : _beforePixel(x, y, old);
-          final a = math.min(
-            old >>> 24,
-            ((original >>> 24) * (1 - edge * opacity)).round(),
-          );
-          _write(x, y, a == 0 ? 0 : (old & 0xffffff) | (a << 24));
+          _eraseAt(x, y, edge * opacity, accumulate: opacity == 1);
         } else if (pickup != null) {
           final picked = pickup[(y - top) * (right - left) + x - left];
           // Mix premultiplied colors so wet pigment can also be lifted off paper.
@@ -1201,13 +1213,7 @@ class Sketch {
                 : (.08 + grain / 255 * .28) * (.3 + .7 * pressure);
           }
           if (tool == DrawingTool.eraser) {
-            if (_photoMask case final mask?) {
-              mask.deposit(x, y, amount, accumulate: true);
-              continue;
-            }
-            // Destination-out uses precisely the deposited tip coverage, including grain and dynamic stamps.
-            final alpha = ((old >>> 24) * (1 - amount.clamp(0, 1))).round();
-            _write(x, y, alpha == 0 ? 0 : (old & 0xffffff) | (alpha << 24));
+            _eraseAt(x, y, amount, accumulate: true);
           } else if (brush == null && opacity < 1) {
             final target = _inkOver(_beforePixel(x, y, old), color, opacity);
             _write(
@@ -1220,6 +1226,54 @@ class Sketch {
           }
         }
       }
+    }
+  }
+
+  void _eraseAt(int x, int y, double amount, {required bool accumulate}) {
+    if (_photoMask case final mask?) {
+      mask.deposit(x, y, amount, accumulate: accumulate);
+      if (!erasingPhoto) return;
+    }
+    final old = read(x, y);
+    final original = accumulate ? old : _beforePixel(x, y, old);
+    final alpha = math.min(
+      old >>> 24,
+      ((original >>> 24) * (1 - amount.clamp(0, 1))).round(),
+    );
+    _write(
+      x,
+      y,
+      alpha == 0 ? 0 : (old & 0xffffff) | (alpha << 24),
+      strokeCoverage: !erasingPhoto,
+    );
+  }
+
+  /// Replace the wet rendered pixels with an editable mask in the original
+  /// image's coordinate system, retaining one history step for the gesture.
+  Future<bool> finishPhotoEraser() async {
+    final photo = _imageErase, documentMask = _photoMask, layerIndex = _active;
+    if (photo == null || documentMask == null) return false;
+    PhotoMaskCoverage? source;
+    try {
+      if (_before?.isNotEmpty != true) return false;
+      source = sourceMaskFromCanvas(photo, documentMask);
+      if (source.keys.isEmpty) return false;
+      final next = await photo.editedMask([
+        PhotoMaskStroke(const [], 1, false, coverage: source),
+      ]);
+      if (_photoMask != documentMask) return false;
+      return await placePhoto(
+        layerIndex,
+        next,
+        prepareCommit: () {
+          if (_photoMask != documentMask) return false;
+          cancel(); // Restore the original tiles before placePhoto captures undo.
+          return true;
+        },
+      );
+    } finally {
+      if (_photoMask == documentMask) cancel();
+      source?.dispose();
     }
   }
 
@@ -1283,6 +1337,10 @@ class Sketch {
   }
 
   bool finish({PixelSelection? selectedBefore, PixelSelection? selectedAfter}) {
+    if (erasingPhoto) {
+      cancel();
+      return false;
+    }
     _pushPoint = null;
     _pushBuffer = null;
     _pixelAnchor = null;
@@ -1327,6 +1385,12 @@ class Sketch {
   }
 
   void cancel() {
+    _floatingMove = null;
+    if (erasingPhoto) {
+      _photoMask?.dispose();
+      _photoMask = null;
+      _imageErase = null;
+    }
     _previewPixels = null;
     _pushPoint = null;
     _pushBuffer = null;
@@ -1347,6 +1411,10 @@ class Sketch {
   }
 
   void undo() {
+    if (hasFloatingMove) {
+      cancelFloatingMove();
+      return;
+    }
     cancel();
     if (canUndo) {
       final edit = _undo.removeLast();
@@ -1359,6 +1427,10 @@ class Sketch {
   }
 
   void redo() {
+    if (hasFloatingMove) {
+      cancelFloatingMove();
+      return;
+    }
     cancel();
     if (canRedo) {
       final edit = _redo.removeLast();
@@ -1761,6 +1833,7 @@ class Sketch {
     PhotoLayer next, {
     bool importing = false,
     bool backgroundCel = false,
+    bool Function()? prepareCommit,
   }) async {
     final layer = _layers[index], prior = layer.photo;
     if (!importing &&
@@ -1775,7 +1848,8 @@ class Sketch {
         (!importing && !mediaDrawingActive && layer.backgroundTiles == null) ||
         layer.frameId != frame ||
         width != w ||
-        height != h)
+        height != h ||
+        (prepareCommit != null && !prepareCommit()))
       return false;
     final painted = {
       for (final entry in rendered.entries)

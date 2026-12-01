@@ -587,6 +587,7 @@ extension StrokeReveal on Sketch {
       ..size = diameter ?? size
       ..tool = tool
       ..pixelTip = pixelTip
+      ..usePixelEraser = usePixelEraser
       .._pixelOpacity = _pixelOpacity
       ..nib = nib
       ..libraryBrush = libraryBrush

@@ -24,18 +24,11 @@
 - The Android Emulator presents an ordinary host click as a touchscreen contact. On emulator builds, a single such contact is treated as a full-pressure mouse stroke; adding a second simulated contact cancels the provisional stroke and switches to normal multi-touch navigation.
 - Pen tablets use full pressure, tilt, orientation, eraser, and side-button data whenever Android reports `TOOL_TYPE_STYLUS`/`TOOL_TYPE_ERASER`. A host or emulator that reduces the tablet to mouse events can still draw, but only at full pressure.
 
-## Linux desktop
+## Linux input
 
-Fit mode follows window resizes, including the initial size assigned by a tiling
-window manager. Manual panning or zooming leaves fit mode; pressing Fit restores
-it. Native drawing-pad pressure/tilt input remains a desktop integration task;
-the current AWT surface receives compatibility mouse events.
+The Linux launcher runs the Android APK in an emulator. A resizable scrcpy window forwards pointer events to the Android drawing surface. When the input path supplies a mouse event, drawing uses mouse pressure. Check pressure, tilt and eraser behavior on the intended pad and host configuration. [Linux setup](LINUX.md)
 
-- Primary mouse or tablet-pointer drag draws. The desktop JVM receives these as pointer events and currently uses constant pressure.
-- Middle drag, secondary drag, or Space + primary drag pans.
-- Wheel and two-finger trackpad scroll pan. Shift + wheel pans horizontally. Ctrl/Meta + wheel zooms around the pointer.
-- Ctrl/Meta+Z undoes, Ctrl/Meta+Shift+Z or Ctrl/Meta+Y redoes, and Ctrl/Meta+0 fits the canvas.
-- Linux tablet pressure, tilt, eraser-end identification, and pad buttons require a future native input bridge; AWT does not expose those fields consistently. Their authoritative behavior remains in Android's `MotionEvent` route.
+## Original Android stylus handling
 
 Stylus has priority. Once a stylus stroke is active, touch cannot navigate or corrupt it. `ACTION_CANCEL` cancels the active wet renderer and drops pending samples. `requestUnbufferedDispatch` and Jetpack motion prediction are used for lower latency.
 
@@ -173,6 +166,8 @@ Color Drop and finger smudging require Reference strokes to be off. Color Drop
 shows an explanation instead of filling outside the reference. Feathering and selection expansion are not included in this selection toolset.
 
 In the shared Flutter editor, open **Select** to choose Rectangle, Freehand, Ellipse or Polygon, then choose Replace, Add, Subtract or Intersect. Add can join separate areas into one editing selection. For a polygon, tap three or more corners and tap its first dot to close it. During a rectangle or ellipse drag, hold another finger on the canvas to constrain it to a square or circle. **Selection actions** includes Move selection, Select all, Invert, Reselect previous area, Copy to layer, Cut to layer and Erase selected pixels. Hold the shape selector to recall the last area.
+
+In Flutter, moving a raster selection keeps the original layer pixels available across drags, including when part of the selection leaves the canvas. Transparent areas show the paint beneath them. **Place selection** commits one undoable edit. **Cancel move** or Undo restores the original artwork, and an autosave taken during the preview retains the last committed placement.
 
 ### Select tool controls and layer clipping
 

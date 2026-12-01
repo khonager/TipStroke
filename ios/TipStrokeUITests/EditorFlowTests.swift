@@ -1,11 +1,22 @@
 import XCTest
 
 final class EditorFlowTests: XCTestCase {
+    private func launchNativeGallery(_ app: XCUIApplication) {
+        app.launch()
+        #if TIPSTROKE_FLUTTER_HOST
+        let gallery = app.descendants(matching: .any).matching(
+            NSPredicate(format: "label == %@ OR identifier == %@", "Native gallery", "Native gallery")
+        ).firstMatch
+        XCTAssertTrue(gallery.waitForExistence(timeout: 25))
+        gallery.tap()
+        #endif
+    }
+
     func testCreateDrawUndoRedoSaveReopenAndRotate() throws {
         continueAfterFailure = false
         XCUIDevice.shared.orientation = .portrait
         let app = XCUIApplication()
-        app.launch()
+        launchNativeGallery(app)
         app.navigationBars.buttons["Add"].tap()
         let create = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Create")).firstMatch
         XCTAssertTrue(create.waitForExistence(timeout: 10))
@@ -193,7 +204,7 @@ final class EditorFlowTests: XCTestCase {
         gallery.tap()
         let savedDrawing = app.cells["gallery-\(drawingID.uuidString)"]
         XCTAssertTrue(savedDrawing.waitForExistence(timeout: 15))
-        app.terminate(); app.launch()
+        app.terminate(); launchNativeGallery(app)
         let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == true AND hittable == true"), object: savedDrawing)
         XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 15), .completed, "Saved drawing should be available in the gallery")
         savedDrawing.tap()

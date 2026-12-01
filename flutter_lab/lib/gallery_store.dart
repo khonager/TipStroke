@@ -57,15 +57,25 @@ class GalleryStore {
 
   Future<List<GalleryProject>> list({bool trash = false}) async {
     final results = <GalleryProject>[];
+    final batch = <Directory>[];
+    Future<GalleryProject?> summary(Directory dir) async =>
+        await File('${dir.path}/name.txt').exists() ? await _read(dir) : null;
+    Future<void> collect() async {
+      results.addAll(
+        (await Future.wait(batch.map(summary))).whereType<GalleryProject>(),
+      );
+      batch.clear();
+    }
+
     await for (final entry in (trash ? _trash : _projects).list(
       followLinks: false,
     )) {
-      if (entry is Directory &&
-          !entry.path.split('/').last.startsWith('.') &&
-          await File('${entry.path}/name.txt').exists()) {
-        results.add(await _read(entry));
-      }
+      if (entry is! Directory || entry.path.split('/').last.startsWith('.'))
+        continue;
+      batch.add(entry);
+      if (batch.length == 16) await collect();
     }
+    await collect();
     return results..sort((a, b) {
       final byDate = b.modified.compareTo(a.modified);
       return byDate == 0 ? a.name.compareTo(b.name) : byDate;

@@ -1,16 +1,21 @@
 import 'dart:io';
+import 'dart:math' as math;
+import 'gallery_inspection.dart';
 import 'package:flutter/material.dart';
 import 'package:path_provider/path_provider.dart';
 
 import 'package:flutter/services.dart' show SystemNavigator;
 import 'gallery_store.dart';
+import 'gallery_thumbnail.dart';
 import 'gallery_export.dart';
 import 'gallery_layout.dart';
 import 'new_drawing_dialog.dart';
 import 'sketch.dart';
 import 'native_import.dart';
+import 'copy_paint_layer.dart';
 import 'native_package_picker.dart';
 import 'sketch_store.dart';
+part 'gallery_grid.dart';
 
 class GalleryPage extends StatefulWidget {
   const GalleryPage({
@@ -31,7 +36,20 @@ class _GalleryPageState extends State<GalleryPage> {
   late GalleryStore store;
   late GalleryLayout layout;
   String? stack;
-  bool selecting = false;
+  bool selecting = false, reordering = false;
+  final inspectionCache = InspectionCache();
+  EdgeDraggingAutoScroller? dragScroller;
+  void _stopDragScroll() {
+    dragScroller?.stopAutoScroll();
+    dragScroller = null;
+  }
+
+  @override
+  void dispose() {
+    _stopDragScroll();
+    super.dispose();
+  }
+
   final selected = <String>{};
   var projects = <GalleryProject>[];
   var busy = true, trash = false, initialized = false;
@@ -113,14 +131,34 @@ class _GalleryPageState extends State<GalleryPage> {
         builder: (_) => _NameDialog(title: title, action: action, value: value),
       );
 
+  void _toggleGroup(List<String> group, bool checked) => setState(() {
+    if (checked) {
+      selected.removeAll(group);
+    } else {
+      selected.addAll(group);
+    }
+  });
+  void _openStack(String id) => setState(() => stack = id);
+
+  Future<void> _saveNewSketch(File file, Sketch sketch) async {
+    await SketchStore(file).save(sketch);
+    try {
+      await saveGalleryThumbnail(sketch, file);
+    } catch (error) {
+      // A lazy grid preview can recover independently of the saved artwork.
+      debugPrint('Saving gallery thumbnail failed: $error');
+    }
+  }
+
   Future<void> _new() => _perform(() async {
     final choice = await showNewDrawingDialog(context, store.root);
     if (choice == null) return;
     final project = await store.create(
       choice.name,
-      initializeDrawing: (file) => SketchStore(
+      initializeDrawing: (file) => _saveNewSketch(
         file,
-      ).save(Sketch(width: choice.width, height: choice.height)),
+        Sketch(width: choice.width, height: choice.height),
+      ),
     );
     if (stack != null) {
       layout.move(project.id, stack);
@@ -131,13 +169,15 @@ class _GalleryPageState extends State<GalleryPage> {
 
   Future<void> _import(Directory dir, {bool staged = false}) async {
     late final GalleryProject project;
+    String? drawingNotice;
     try {
-      final source = await importNativeDrawing(dir);
+      final source = await importEditableNativeCopy(dir);
+      drawingNotice = source.notice;
       project = await store.create(
         source.name,
         initializeDrawing: (file) async {
           await persistImportedMedia(source.sketch, file.parent);
-          await SketchStore(file).save(source.sketch);
+          await _saveNewSketch(file, source.sketch);
         },
       );
     } finally {
@@ -151,9 +191,12 @@ class _GalleryPageState extends State<GalleryPage> {
     }
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
+      SnackBar(
         content: Text(
-          'Created an editable raster copy. Drawing replay and undo history stay in the original.',
+          [
+            'Created an editable copy.',
+            if (drawingNotice != null) drawingNotice,
+          ].join(' '),
         ),
       ),
     );
@@ -171,7 +214,7 @@ class _GalleryPageState extends State<GalleryPage> {
               drawing.name,
               initializeDrawing: (file) async {
                 await persistImportedMedia(drawing.sketch, file.parent);
-                await SketchStore(file).save(drawing.sketch);
+                await _saveNewSketch(file, drawing.sketch);
               },
             );
             created.add(project);
@@ -291,11 +334,7 @@ class _GalleryPageState extends State<GalleryPage> {
     }
     await _perform(() async {
       if (action == 'duplicate') {
-        final copy = await store.duplicate(p);
-        if (stack != null) {
-          layout.move(copy.id, stack);
-          await layout.save();
-        }
+        await _duplicateProject(p);
       } else {
         final moved = await store.move(p, toTrash: !trash);
         if (mounted && !trash)
@@ -314,9 +353,64 @@ class _GalleryPageState extends State<GalleryPage> {
     });
   }
 
+  Future<void> _changeSelection({required bool duplicate}) async {
+    final chosen = projects.where((p) => selected.contains(p.id)).toList();
+    if (busy || chosen.isEmpty) return;
+    if (!duplicate) {
+      final proceed = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: Text(
+            'Move ${chosen.length} selected ${chosen.length == 1 ? 'drawing' : 'drawings'} to Trash?',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Move to Trash'),
+            ),
+          ],
+        ),
+      );
+      if (proceed != true || !mounted) return;
+    }
+    await _perform(() async {
+      Object? firstError;
+      for (final p in chosen) {
+        try {
+          if (duplicate) {
+            await _duplicateProject(p);
+          } else {
+            await store.move(p, toTrash: true);
+          }
+          selected.remove(p.id);
+        } catch (e) {
+          firstError ??= e;
+        }
+      }
+      selecting = selected.isNotEmpty;
+      if (firstError != null) throw firstError;
+    });
+  }
+
+  Future<void> _duplicateProject(GalleryProject project) async {
+    final copy = await store.duplicate(project);
+    if (stack != null) {
+      layout.move(copy.id, stack);
+      await layout.save();
+    }
+  }
+
   Future<void> _toggleTrash() => _perform(() async => trash = !trash);
 
   void _back() {
+    if (reordering) {
+      setState(() => reordering = false);
+      return;
+    }
     if (selecting) {
       setState(() {
         selecting = false;
@@ -341,8 +435,11 @@ class _GalleryPageState extends State<GalleryPage> {
         : trash
         ? byId.keys.toList()
         : layout.visibleIds(projects, stack);
+    final visibleDrawings = stack == null ? byId.keys : ids;
+    final allSelected =
+        visibleDrawings.isNotEmpty && visibleDrawings.every(selected.contains);
     return PopScope<void>(
-      canPop: !selecting && !trash && stack == null,
+      canPop: !selecting && !reordering && !trash && stack == null,
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop) _back();
       },
@@ -360,6 +457,8 @@ class _GalleryPageState extends State<GalleryPage> {
           leading: IconButton(
             tooltip: selecting
                 ? 'Cancel selection'
+                : reordering
+                ? 'Done reordering'
                 : trash || stack != null
                 ? 'Back to drawings'
                 : 'Native gallery',
@@ -369,15 +468,15 @@ class _GalleryPageState extends State<GalleryPage> {
           actions: [
             if (selecting) ...[
               IconButton(
-                tooltip: byId.isNotEmpty && byId.keys.every(selected.contains)
-                    ? 'Clear selection'
-                    : 'Select whole gallery',
+                tooltip: allSelected
+                    ? 'Clear visible selection'
+                    : 'Select visible drawings',
                 icon: const Icon(Icons.select_all),
                 onPressed: () => setState(() {
-                  if (byId.keys.every(selected.contains)) {
-                    selected.clear();
+                  if (allSelected) {
+                    selected.removeAll(visibleDrawings);
                   } else {
-                    selected.addAll(byId.keys);
+                    selected.addAll(visibleDrawings);
                   }
                 }),
               ),
@@ -391,21 +490,57 @@ class _GalleryPageState extends State<GalleryPage> {
                         projects.where((p) => selected.contains(p.id)).toList(),
                       ),
               ),
+              PopupMenuButton<String>(
+                tooltip: 'Selection actions',
+                enabled: !busy && selected.isNotEmpty,
+                onSelected: (value) =>
+                    _changeSelection(duplicate: value == 'duplicate'),
+                itemBuilder: (_) => const [
+                  PopupMenuItem(
+                    value: 'duplicate',
+                    child: Text('Duplicate selected drawings'),
+                  ),
+                  PopupMenuItem(
+                    value: 'trash',
+                    child: Text('Move selected drawings to Trash'),
+                  ),
+                ],
+              ),
             ],
             if (initialized && !trash && !selecting)
               PopupMenuButton<String>(
                 tooltip: 'Gallery options',
                 enabled: !busy,
-                onSelected: (s) => s == 'select'
-                    ? setState(() => selecting = true)
-                    : s == 'trash'
-                    ? _toggleTrash()
-                    : s == 'package'
-                    ? _importPackage()
-                    : s == 'native'
-                    ? _back()
-                    : _chooseImport(),
+                onSelected: (s) {
+                  if (s == 'select') {
+                    setState(() {
+                      selecting = true;
+                      reordering = false;
+                    });
+                  } else if (s == 'size') {
+                    _sizePicker();
+                  } else if (s == 'reorder') {
+                    setState(() => reordering = !reordering);
+                  } else if (s == 'trash') {
+                    reordering = false;
+                    _toggleTrash();
+                  } else if (s == 'package') {
+                    _importPackage();
+                  } else if (s == 'native') {
+                    _back();
+                  } else {
+                    _chooseImport();
+                  }
+                },
                 itemBuilder: (_) => [
+                  const PopupMenuItem(
+                    value: 'size',
+                    child: Text('Preview size'),
+                  ),
+                  PopupMenuItem(
+                    value: 'reorder',
+                    child: Text(reordering ? 'Done reordering' : 'Reorder'),
+                  ),
                   const PopupMenuItem(
                     value: 'select',
                     child: Text('Select drawings'),
@@ -429,7 +564,7 @@ class _GalleryPageState extends State<GalleryPage> {
               ),
           ],
         ),
-        floatingActionButton: initialized && !trash && !selecting
+        floatingActionButton: initialized && !trash && !selecting && !reordering
             ? FloatingActionButton.extended(
                 onPressed: busy ? null : _new,
                 icon: const Icon(Icons.add),
@@ -465,144 +600,7 @@ class _GalleryPageState extends State<GalleryPage> {
                               : 'No drawings yet',
                         ),
                       )
-                    : ReorderableListView.builder(
-                        padding: const EdgeInsets.only(bottom: 88),
-                        buildDefaultDragHandles: false,
-                        onReorderItem: (a, b) {
-                          if (!busy && !trash)
-                            _perform(() async {
-                              layout.reorder(ids, a, b);
-                              await layout.save();
-                            });
-                        },
-                        itemCount: ids.length,
-                        itemBuilder: (context, i) {
-                          final id = ids[i], p = byId[id];
-                          final preview = p == null
-                              ? null
-                              : File('${p.directory.path}/thumbnail.png');
-                          final image = preview == null
-                              ? null
-                              : FileImage(preview);
-                          final card = p == null
-                              ? ListTile(
-                                  leading: const Icon(Icons.folder_outlined),
-                                  title: Text(layout.stacks[id]!),
-                                  onTap: busy
-                                      ? null
-                                      : () => setState(() => stack = id),
-                                  trailing: PopupMenuButton<String>(
-                                    tooltip: 'Options for ${layout.stacks[id]}',
-                                    onSelected: (s) => _stackAction(id, s),
-                                    itemBuilder: (_) => const [
-                                      PopupMenuItem(
-                                        value: 'rename',
-                                        child: Text('Rename stack'),
-                                      ),
-                                      PopupMenuItem(
-                                        value: 'unstack',
-                                        child: Text('Unstack'),
-                                      ),
-                                    ],
-                                  ),
-                                )
-                              : ListTile(
-                                  leading:
-                                      image != null && preview!.existsSync()
-                                      ? SizedBox.square(
-                                          dimension: 48,
-                                          child: Image(
-                                            image: image,
-                                            fit: BoxFit.contain,
-                                            errorBuilder: (_, __, ___) =>
-                                                const Icon(Icons.draw_outlined),
-                                          ),
-                                        )
-                                      : const Icon(Icons.draw_outlined),
-                                  title: Text(p.name),
-                                  subtitle: Text(
-                                    MaterialLocalizations.of(
-                                      context,
-                                    ).formatMediumDate(p.modified.toLocal()),
-                                  ),
-                                  onTap: busy || trash
-                                      ? null
-                                      : () => _perform(() async {
-                                          await _open(p);
-                                          if (image != null)
-                                            await image.evict();
-                                        }),
-                                  trailing: trash
-                                      ? IconButton(
-                                          tooltip: 'Restore ${p.name}',
-                                          icon: const Icon(
-                                            Icons.restore_from_trash,
-                                          ),
-                                          onPressed: busy
-                                              ? null
-                                              : () => _action(p, 'restore'),
-                                        )
-                                      : PopupMenuButton<String>(
-                                          tooltip: 'Options for ${p.name}',
-                                          enabled: !busy,
-                                          onSelected: (s) => _action(p, s),
-                                          itemBuilder: (_) => const [
-                                            PopupMenuItem(
-                                              value: 'export',
-                                              child: Text('Export'),
-                                            ),
-                                            PopupMenuItem(
-                                              value: 'rename',
-                                              child: Text('Rename'),
-                                            ),
-                                            PopupMenuItem(
-                                              value: 'duplicate',
-                                              child: Text('Duplicate'),
-                                            ),
-                                            PopupMenuItem(
-                                              value: 'move',
-                                              child: Text('Move to stack'),
-                                            ),
-                                            PopupMenuItem(
-                                              value: 'delete',
-                                              child: Text('Move to Trash'),
-                                            ),
-                                          ],
-                                        ),
-                                );
-                          if (selecting) {
-                            final group = p == null
-                                ? projects
-                                      .where(
-                                        (d) => layout.membership[d.id] == id,
-                                      )
-                                      .map((d) => d.id)
-                                      .toList()
-                                : [id];
-                            final checked =
-                                group.isNotEmpty &&
-                                group.every(selected.contains);
-                            return CheckboxListTile(
-                              key: ValueKey(id),
-                              title: Text(p?.name ?? layout.stacks[id]!),
-                              value: checked,
-                              onChanged: (_) => setState(() {
-                                if (checked) {
-                                  selected.removeAll(group);
-                                } else {
-                                  selected.addAll(group);
-                                }
-                              }),
-                            );
-                          }
-                          return ReorderableDelayedDragStartListener(
-                            key: ValueKey(id),
-                            index: i,
-                            enabled: !busy && !trash,
-                            child: card,
-                          );
-                        },
-                      ),
+                    : _grid(ids, byId),
               ),
             ],
           ),

@@ -1,10 +1,13 @@
 # Linux packages
 
-Pantheon (`khonager/pantheon`) packages the full Android application with an
-Android emulator and scrcpy window. `tipstroke` selects the **stable branch**;
-`tipstroke-unstable` explicitly selects **unstable**. These are branch channels,
-not a claim that the emulator has native Linux tablet input or pressure support.
-The limited Compose desktop preview is not used.
+Pantheon packages the signed Android APK, an Android emulator and a resizable scrcpy window. On x86_64 Linux with KVM access, run one of these commands.
+
+```sh
+nix run github:khonager/pantheon#tipstroke
+nix run github:khonager/pantheon#tipstroke-unstable
+```
+
+The first command follows the stable branch and the second follows unstable. To run the shared editor from this checkout, use `./tipstroke emulator-setup` once and then `./tipstroke laptop`. The checkout supplies the Android APK for the local debug installation. Pressure, tilt and eraser input depend on what the emulator receives from the host.
 
 The Linux package channels workflow builds and tests both branches on pushes,
 reuses existing immutable builds, and publishes signed APKs under

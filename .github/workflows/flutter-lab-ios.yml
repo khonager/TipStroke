@@ -13,7 +13,12 @@ permissions:
   contents: read
 
 jobs:
-  simulator:
+  embedded:
+    name: ${{ matrix.check }}
+    strategy:
+      fail-fast: false
+      matrix:
+        check: [simulator, device]
     runs-on: xcode-27
     timeout-minutes: 60
     steps:
@@ -30,6 +35,7 @@ jobs:
       - name: Prepare embedded Flutter workspace
         run: tools/prepare-ios-flutter-host.sh
       - name: Draw and reopen in the TipStroke iPhone app
+        if: matrix.check == 'simulator'
         run: |
           device=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; print(next(d["udid"] for ds in json.load(sys.stdin)["devices"].values() for d in ds if d["name"].startswith("iPhone") and d["isAvailable"]))')
           xcrun simctl boot "$device"
@@ -58,6 +64,7 @@ jobs:
           assert has_ink, 'Drawing reopened without any saved ink pixels'
           PY
       - name: Archive the embedded editor for iPhone and iPad without signing
+        if: matrix.check == 'device'
         run: |
           xcodebuild archive -workspace ios/TipStrokeFlutter.xcworkspace -scheme TipStroke -configuration Release \
             -destination 'generic/platform=iOS' -derivedDataPath build/ios-flutter \
@@ -65,9 +72,9 @@ jobs:
           app=build/TipStrokeFlutter.xcarchive/Products/Applications/TipStroke.app
           test -s "$app/Frameworks/Flutter.framework/Flutter"
           test -s "$app/Frameworks/App.framework/App"
-          xcrun lipo -verify_arch arm64 "$app/Frameworks/App.framework/App"
+          xcrun lipo "$app/Frameworks/App.framework/App" -verify_arch arm64
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: always() && matrix.check == 'simulator'
         with:
           name: embedded-flutter-iphone
           path: |

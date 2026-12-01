@@ -7,6 +7,7 @@ import 'package:ink_lab/gallery_store.dart';
 import 'package:ink_lab/gallery_thumbnail.dart';
 import 'package:ink_lab/new_drawing_dialog.dart';
 import 'package:ink_lab/sketch.dart';
+import 'package:ink_lab/sketch_store.dart';
 
 void main() {
   late Directory root;
@@ -63,6 +64,39 @@ void main() {
     },
   );
 
+  test(
+    'full preview samples saved original media at the current playhead',
+    () async {
+      final media = await Directory('${root.path}/media').create();
+      final asset = VideoAsset('blue', 'Blue', 'image', 'blue.png', 1000000);
+      await File('${media.path}/blue.png').writeAsBytes(
+        img.encodePng(
+          img.Image(width: 20, height: 10, numChannels: 4)
+            ..clear(img.ColorRgba8(30, 90, 160, 255)),
+        ),
+      );
+      final doc = Sketch(width: 120, height: 60)
+        ..setVideoEdit(
+          VideoEdit(
+            {'blue': asset},
+            [VideoClip('clip', 'blue', 'Clip', 0, 1000000)],
+          ),
+        );
+      doc.videoDirectory = root;
+      final file = File('${root.path}/sketch.bin');
+      await SketchStore(file).save(doc);
+      await saveGalleryThumbnail(doc, file);
+      final thumbnail = img.decodePng(
+        await File('${root.path}/thumbnail.png').readAsBytes(),
+      )!;
+      final thumbPx = thumbnail.getPixel(60, 30);
+      expect([thumbPx.r, thumbPx.g, thumbPx.b], [30, 90, 160]);
+      final preview = img.decodePng(await galleryArtworkFile(file, 60))!;
+      expect((preview.width, preview.height), (60, 30));
+      final px = preview.getPixel(30, 15);
+      expect([px.r, px.g, px.b], [30, 90, 160]);
+    },
+  );
   testWidgets(
     'saved canvas sizes are available in the next New drawing dialog',
     (tester) async {

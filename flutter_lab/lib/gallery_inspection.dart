@@ -1,15 +1,43 @@
 import 'dart:io';
-import 'dart:typed_data';
+import 'dart:ui' as ui;
 import 'dart:math' as math;
-import 'package:flutter/foundation.dart' show compute;
+import 'package:flutter/foundation.dart' show SynchronousFuture;
 import 'package:flutter/material.dart';
 import 'gallery_store.dart';
 import 'gallery_thumbnail.dart';
-import 'sketch.dart';
-import 'sketch_store.dart';
 
-ImageProvider galleryThumbnail(GalleryProject project) =>
-    FileImage(File('${project.directory.path}/thumbnail.png'));
+ImageProvider galleryThumbnail(GalleryProject project) => _GridImage(project);
+
+/// The image cache keys on the saved revision. Legacy projects that predate
+/// gallery thumbnails render a small image lazily as they scroll into view.
+class _GridImage extends ImageProvider<_GridImage> {
+  const _GridImage(this.project);
+  final GalleryProject project;
+  @override
+  Future<_GridImage> obtainKey(ImageConfiguration configuration) =>
+      SynchronousFuture(this);
+  @override
+  ImageStreamCompleter loadImage(_GridImage key, ImageDecoderCallback decode) =>
+      MultiFrameImageStreamCompleter(codec: _decode(decode), scale: 1);
+  Future<ui.Codec> _decode(ImageDecoderCallback decode) async {
+    final file = File('${project.directory.path}/thumbnail.png');
+    final buffer = await file.exists()
+        ? await ui.ImmutableBuffer.fromFilePath(file.path)
+        : await ui.ImmutableBuffer.fromUint8List(
+            await galleryArtworkFile(project.sketchFile, 144),
+          );
+    return decode(buffer);
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is _GridImage &&
+      other.project.directory.path == project.directory.path &&
+      other.project.modified == project.modified;
+  @override
+  int get hashCode => Object.hash(project.directory.path, project.modified);
+}
+
 Widget artworkImage(ImageProvider image) => Image(
   image: image,
   fit: BoxFit.contain,
@@ -24,19 +52,13 @@ class InspectionCache {
     final key = (project.id, project.modified);
     if (_source != key) {
       _source = key;
-      _image = compute(
-        _detail,
-        project.sketchFile.path,
+      _image = galleryArtworkFile(
+        project.sketchFile,
+        2048,
       ).then((data) => MemoryImage(data));
     }
     return _image!;
   }
-}
-
-Future<Uint8List> _detail(String path) async {
-  final doc = Sketch();
-  await SketchStore(File(path)).open(doc);
-  return galleryArtworkBytes(doc, 2048);
 }
 
 Future<void> inspectDrawing(

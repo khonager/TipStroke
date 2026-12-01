@@ -4,6 +4,10 @@ The migration build opens the shared Flutter gallery on Android and iOS. On Andr
 
 Open **Gallery options → Native gallery** to access original projects. Use the edit-copy action on a native drawing to open an independent editable copy in the shared gallery. Subsequent edits belong to that copy. Export a `.tipstroke` file to move the edited drawing between installations.
 
+When an original drawing contains a photo, **Edit copy in Flutter** keeps a usable selected paint layer. If the photo was selected, the copy opens on a writable layer above it, creating one if needed. This lets you draw across the photo or on the paper around it. Previously saved Flutter copies with a photo selected choose the paint layer on the first pen or pencil contact. Select the photo in **Layers** to transform it or erase its mask. At the 64-layer limit the editor uses an available paint layer or explains how to free one.
+
+You can try several positions when moving a selection. Lift and drag again to keep positioning it. Tap the canvas, tap **Select** again, choose a brush or use **Place selection** to finish. The entire move takes one undo step. **Cancel move** restores the drawing to the start of the move.
+
 ## Comparing input on a tablet
 
 1. Open the lab, select Pen, and use Direct round. Draw quick corners, small circles and abrupt stops. Repeat with Stabilized round using the same size, zoom, and speed. The fixed-width tip controls for nib shape and pressure when comparing smoothing.
@@ -21,7 +25,7 @@ Dart now handles the brush math on both platforms. Legacy Jetpack Ink preview pr
 
 ### Build the embedded iOS editor
 
-On macOS with Flutter 3.50.1, CocoaPods, JDK 17 and Xcode installed, run `tools/prepare-ios-flutter-host.sh`. Open `ios/TipStrokeFlutter.xcworkspace` and build the **TipStroke** scheme with your usual signing configuration. The generated workspace links the engine, app assets and plugin registrant into the existing app bundle. **Flutter editor** in the native gallery opens the shared gallery. Its back button returns to TipStroke. The ordinary Xcode project remains the native build entry point.
+On macOS with Flutter 3.50.1, CocoaPods, JDK 17 and Xcode installed, run `./tipstroke ios` to build the embedded editor and `./tipstroke ios-test` to exercise it on the iPhone and iPad simulators. To run from Xcode, prepare the host with `tools/prepare-ios-flutter-host.sh`, then open `ios/TipStrokeFlutter.xcworkspace` and select the **TipStroke** scheme. The workspace links the engine, app assets and plugin registrant into the existing app bundle.
 
 The **Embedded Flutter editor on iPhone** workflow exercises the same native gallery entry on the simulator, creates a drawing, checks the ink after terminating and reopening the app, and examines the saved tile data. Its result bundle includes before-and-after screenshots.
 

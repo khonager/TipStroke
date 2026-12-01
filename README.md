@@ -12,68 +12,42 @@ Tap **Get it on Obtainium** above on an Android device to add TipStroke from its
 
 ## Linux through Pantheon
 
-Install the full app from [Pantheon](https://github.com/khonager/pantheon):
+Pantheon runs the signed Android APK with an Android emulator and a resizable scrcpy window. Choose the channel you want on x86_64 Linux with KVM access.
 
 ```sh
-nix run github:khonager/pantheon#tipstroke           # stable branch
-nix run github:khonager/pantheon#tipstroke-unstable  # development branch
+nix run github:khonager/pantheon#tipstroke           # stable channel
+nix run github:khonager/pantheon#tipstroke-unstable  # development channel
 ```
 
-The package includes an Android emulator and a resizable scrcpy window, plus an
-application-menu entry when installed. It requires x86_64 Linux and KVM access.
-It does not compile the app at launch. See [Linux packaging](docs/LINUX.md) for
-channel updates, persistent data, and how this differs from the desktop preview.
+Each installation keeps its emulator and drawings on disk. [Linux installation and updates](docs/LINUX.md)
 
 ## iPhone and iPad
 
-The native iOS port now links shared Kotlin brush rules and Compose color/size/blend
-controls. Native tools include fill/smudge, pixel and shape drawing, selections,
-affine transforms, custom stamps, layer clipping/reference strokes, palettes,
-local saves, and frame animation with GIF/MP4 export on iOS/iPadOS 16+.
-It is not yet at Android
-feature parity and does not read Android project packages.
+Android, iPhone and iPad open the same Flutter gallery and drawing editor on this branch. The iOS app supports iOS/iPadOS 16 and later. Use **Gallery options → Native gallery** to access older drawings and open an editable copy in the shared editor. Use a `.tipstroke` package to transfer artwork between installations.
 
-Use the **ios-simulator** workflow in [codemagic.yaml](codemagic.yaml) for iPhone
-and iPad checks, or **ios-release** for a signed IPA after configuring Apple
-signing. See [iOS setup and scope](docs/IOS.md). On a Mac, open
-`ios/TipStroke.xcodeproj` or run `./tipstroke ios` and `./tipstroke ios-test`.
-The port requires its first successful Xcode/Codemagic run and device validation;
-it is not an App Store release.
+The GitHub Actions embedded-editor workflow runs the app on an iPhone simulator and archives it for iPhone and iPad. A physical installation requires Apple signing. [iOS setup and TestFlight](docs/IOS.md)
 
 ## Build
 
-Set `ANDROID_HOME`/`ANDROID_SDK_ROOT`, or create an untracked `local.properties` containing `sdk.dir=/path/to/Android/Sdk`.
-
-The Android pixel kernel builds with NDK `28.2.13676358` and CMake `3.22.1`. Install them through the [Android SDK Manager](https://developer.android.com/studio/projects/install-ndk), or let Gradle install the pinned versions after accepting SDK licenses.
-
-The short commands are intentionally similar to Flutter/npm workflows:
+Install Flutter 3.50.1 and JDK 17. For Android, set `ANDROID_HOME` or `ANDROID_SDK_ROOT`, or create a local `local.properties` containing `sdk.dir=/path/to/Android/Sdk`. The native pixel library uses NDK `28.2.13676358` and CMake `3.22.1`. Accept the SDK licenses so Gradle can install missing components.
 
 ```sh
-./tipstroke build    # APK → app/build/outputs/apk/debug/app-debug.apk
-./tipstroke install  # connected Android phone or running emulator
-./tipstroke laptop   # full Android app in the tablet emulator
-./tipstroke desktop-preview # legacy preview (limited features)
-./tipstroke desktop-package # package that legacy preview
-./tipstroke emulator-setup  # Android tablet AVD, one time
-./tipstroke emulator # production Android app in that AVD
-./tipstroke test
-./tipstroke check
-./tipstroke brushes  # native brush regression sheets on a connected device
+./tipstroke build           # Android debug APK with the shared editor
+./tipstroke install         # install it on a connected Android device
+./tipstroke emulator-setup  # create the Android tablet emulator once
+./tipstroke laptop          # build and run the APK in the emulator
+./tipstroke test            # shared Flutter and native tests
+./tipstroke check           # tests, lint and Android build
+./tipstroke brushes         # native brush comparisons on a connected device
+./tipstroke ios             # macOS simulator build with the shared editor
+./tipstroke ios-test        # macOS tests on iPhone and iPad simulators
 ```
 
-Android Studio is optional. To install manually, enable USB debugging on your phone, connect it, confirm it appears in `adb devices`, then run `./tipstroke install`.
+For a USB install, enable USB debugging and confirm the device appears in `adb devices`. Debug builds use `dev.tipstroke.app.debug` and have their own local gallery. The built APK is at `app/build/outputs/apk/debug/app-debug.apk`.
 
-Debug builds install as **TipStroke Debug** (`dev.tipstroke.app.debug`) alongside the signed release app. This avoids version-code and signing-key conflicts with releases and preserves their drawings. Each app has its own local library; export/import projects to transfer drawings between them.
+The laptop launcher runs the same Android app in a resizable scrcpy window. Set `TIPSTROKE_EMULATOR_WINDOW=tablet` to use the emulator's own window. Pen pressure and tilt depend on what the host and emulator pass to Android.
 
-`./tipstroke laptop` (also `desktop` or `emulator`) builds and runs the current Android app in a resizable desktop window backed by the tablet emulator, preserving its local drawings. The Nix shell supplies scrcpy 4.0+ for a flexible virtual display: resizing or tiling the window changes Android’s viewport, so its layout adapts without stretching the artwork. Run `./tipstroke emulator-setup` once first. This is the laptop path with the complete Android feature set while the shared Kotlin editor is being migrated. Use `TIPSTROKE_EMULATOR_WINDOW=tablet ./tipstroke laptop` for the old fixed-screen emulator window. Host GPU rendering is the default; emulator input may reduce a drawing pad to constant-pressure mouse input, so this does not establish professional tablet support.
-
-The target is shared Kotlin Multiplatform product logic and controls with platform drawing surfaces. Android tablets remain the priority. See [the migration status](docs/MULTIPLATFORM.md) for what is shared and what remains unfinished.
-
-`./tipstroke desktop-preview` opens the legacy Compose/Java2D preview. It has only basic tools and PNG support, without Android project/layer/brush parity; it is not the desktop product strategy.
-
-`./tipstroke desktop-package` packages the legacy preview under `desktop/build/compose/binaries/main/app/`, including the required runtime. On NixOS, desktop and emulator commands automatically enter `nix develop` for host libraries. The flake remains optional on conventional Linux distributions.
-
-The migration to shared Kotlin logic and Compose controls is underway; see [Multiplatform architecture and status](docs/MULTIPLATFORM.md). This does not yet give the native desktop or iOS apps Android feature parity.
+The iOS commands use Xcode, CocoaPods and the generated `ios/TipStrokeFlutter.xcworkspace` on macOS. A plain Gradle build of `:app` or the standalone `ios/TipStroke.xcodeproj` builds the original editor for compatibility work. [Shared-editor architecture](docs/MULTIPLATFORM.md)
 
 ### GitHub releases
 
@@ -184,6 +158,6 @@ clips move; they do not follow clips.
 
 Saves and `.tipstroke` packages include the sources, cuts, keyframes, and
 transitions. MP4, GIF, and PNG-sequence export use the edited timeline. MP4 is
-silent; audio editing, automatic image morphing, and iOS/desktop video editing
-are not included. Edited previews decode on a worker and may drop frames on
-slower devices without changing timeline speed or exported timing.
+silent. The shared editor uses the same clip timeline on Android and iOS. Edited
+previews decode on a worker and may drop frames on slower devices without
+changing timeline speed or exported timing.

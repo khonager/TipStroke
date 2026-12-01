@@ -10,14 +10,35 @@ class PhotoMaskCoverage {
   final _tiles = <({int x, int y}), _CoverageTile>{};
   Iterable<({int x, int y})> get keys => _tiles.keys;
 
+  Iterable<Rect> get touchedBounds sync* {
+    for (final entry in _tiles.entries) {
+      final tile = entry.value;
+      final left = entry.key.x * 256, top = entry.key.y * 256;
+      yield Rect.fromLTRB(
+        (left + tile.x0).toDouble(),
+        (top + tile.y0).toDouble(),
+        (left + tile.x1 + 1).toDouble(),
+        (top + tile.y1 + 1).toDouble(),
+      );
+    }
+  }
+
+  int alphaAt(int x, int y) {
+    if (x < 0 || y < 0 || x >= width || y >= height) return 0;
+    return _tiles[(x: x ~/ 256, y: y ~/ 256)]?.alpha[(y % 256) * 256 +
+            x % 256] ??
+        0;
+  }
+
   void deposit(int x, int y, double amount, {required bool accumulate}) {
-    final alpha = (255 * amount.clamp(0, 1)).round();
-    if (alpha == 0) return;
+    if (x < 0 || y < 0 || x >= width || y >= height) return;
+    amount = amount.clamp(0, 1);
+    if ((255 * (1 - amount)).round() == 255) return;
     final tile = _tiles.putIfAbsent((
       x: x ~/ 256,
       y: y ~/ 256,
     ), _CoverageTile.new);
-    tile.add(x % 256, y % 256, alpha, accumulate);
+    tile.add(x % 256, y % 256, amount, accumulate);
   }
 
   void drawTile(Canvas canvas, ({int x, int y}) key, Paint paint) {
@@ -28,7 +49,9 @@ class PhotoMaskCoverage {
     canvas.restore();
   }
 
-  void dispose() {
+  void dispose() => clear();
+
+  void clear() {
     for (final tile in _tiles.values) {
       tile.cached?.dispose();
     }
@@ -40,11 +63,11 @@ class _CoverageTile {
   final alpha = Uint8List(256 * 256);
   int x0 = 256, y0 = 256, x1 = -1, y1 = -1;
   Picture? cached;
-  void add(int x, int y, int amount, bool accumulate) {
+  void add(int x, int y, double amount, bool accumulate) {
     final index = y * 256 + x, old = alpha[index];
     final next = accumulate
-        ? old + ((255 - old) * amount / 255).round()
-        : math.max(old, amount);
+        ? 255 - ((255 - old) * (1 - amount)).round()
+        : math.max(old, 255 - (255 * (1 - amount)).round());
     if (next == old) return;
     alpha[index] = next;
     cached?.dispose();

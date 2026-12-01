@@ -151,7 +151,7 @@ run_app() {
     sleep 1
   done
 
-  ./gradlew :app:assembleDebug
+  ./tipstroke build
   "$ADB" -s "$SERIAL" install -r app/build/outputs/apk/debug/app-debug.apk
   if [ "$EMULATOR_WINDOW" = dynamic ]; then
     printf 'Opening TipStroke in a dynamically resizable Android window.\n'

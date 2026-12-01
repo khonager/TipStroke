@@ -13,6 +13,7 @@ extension PixelStroke on Sketch {
   // Save the old tiles once per stroke. Replacing the provisional line restores
   // its background without touching history or pictures retained by other cels.
   void _restorePixelLine() {
+    if (erasingPhoto) _photoMask?.clear();
     final layer = _layers[_active], base = _strokeBase!, transaction = _before!;
     if (identical(base, transaction)) {
       _swapTiles(layer, transaction);
@@ -39,33 +40,48 @@ extension PixelStroke on Sketch {
     final erasing = tool == DrawingTool.eraser;
     final dither = activePixelTip == PixelTip.dither && !erasing;
     final opacity = tipOpacity;
+    int? prevLeft, prevTop;
     void stamp(int cx, int cy) {
-      final left = cx - offset, top = cy - offset;
+      final left = cx - offset,
+          top = cy - offset,
+          oldLeft = prevLeft,
+          oldTop = prevTop;
+      prevLeft = left;
+      prevTop = top;
       for (
         int y = math.max(top, 0);
         y < math.min(top + diameter, height);
         y++
       ) {
-        for (
-          int x = math.max(left, 0);
-          x < math.min(left + diameter, width);
-          x++
-        ) {
-          if ((dither && (x + y).isOdd) || !selectionContains(x, y)) continue;
-          final original = _beforePixel(x, y, read(x, y));
-          int next;
-          if (erasing) {
-            final alpha = ((original >>> 24) * (1 - opacity)).round();
-            next = alpha == 0 ? 0 : ((alpha << 24) | (original & 0xffffff));
+        int begin = math.max(left, 0), end = math.min(left + diameter, width);
+        // Consecutive integer cells overlap. Only blend the newly covered
+        // strips so large square tips take work proportional to their width.
+        if (oldLeft != null &&
+            oldTop != null &&
+            y >= oldTop &&
+            y < oldTop + diameter) {
+          if (left == oldLeft) continue;
+          if (left > oldLeft) {
+            begin = math.max(begin, oldLeft + diameter);
           } else {
-            next = _inkOver(original, color, opacity);
+            end = math.min(end, oldLeft);
           }
-          _write(x, y, next);
+        }
+        for (int x = begin; x < end; x++) {
+          if ((dither && (x + y).isOdd) || !selectionContains(x, y)) continue;
+          if (erasing) {
+            _eraseAt(x, y, opacity * (color >>> 24) / 255, accumulate: false);
+          } else {
+            final original = _beforePixel(x, y, read(x, y));
+            _write(x, y, _inkOver(original, color, opacity));
+          }
         }
       }
     }
 
-    for (int i = 0; i < aids.mirrorCopies; i++) {
+    for (int i = 0; i < (erasingPhoto ? 1 : aids.mirrorCopies); i++) {
+      prevLeft = null;
+      prevTop = null;
       final a = aids.copyPoint(from, i, documentSize),
           b = aids.copyPoint(to, i, documentSize);
       // Strict Bresenham tie handling matches the native painter. Step only

@@ -14,6 +14,16 @@ enum SelectionTransformMode {
 /// The same 16-by-16 triangulation used by editable native image layers.
 class WarpMesh {
   WarpMesh._(List<Offset> vertices) : points = List.unmodifiable(vertices);
+  factory WarpMesh.fromCoordinates(List<double> coordinates) {
+    if (coordinates.length != side * side * 2 ||
+        coordinates.any((v) => !v.isFinite)) {
+      throw const FormatException('Invalid photo warp mesh.');
+    }
+    return WarpMesh._([
+      for (var i = 0; i < coordinates.length; i += 2)
+        Offset(coordinates[i], coordinates[i + 1]),
+    ]);
+  }
   factory WarpMesh.identity() => _identity;
   static const cells = 16, side = cells + 1;
   static final _identity = WarpMesh._(List.generate(side * side, _uv));
@@ -81,7 +91,10 @@ class WarpMesh {
   }
 
   Offset? inverse(Offset p) {
-    if (p.dx < _bounds.left ||
+    if (_bounds.isEmpty ||
+        !p.dx.isFinite ||
+        !p.dy.isFinite ||
+        p.dx < _bounds.left ||
         p.dx > _bounds.right ||
         p.dy < _bounds.top ||
         p.dy > _bounds.bottom)
@@ -89,12 +102,52 @@ class WarpMesh {
     for (final n in _bins[_row(p.dy) * cells + _column(p.dx)]) {
       final ia = indices[n], ib = indices[n + 1], ic = indices[n + 2];
       final a = points[ia], b = points[ib] - a, c = points[ic] - a, d = p - a;
-      final det = _cross(b, c), u = _cross(d, c) / det, v = _cross(b, d) / det;
+      final det = _cross(b, c);
+      if (det.abs() < 1e-10) continue;
+      final u = _cross(d, c) / det, v = _cross(b, d) / det;
       if (u < -1e-8 || v < -1e-8 || u + v > 1 + 1e-8) continue;
       final origin = _uv(ia);
       return origin + (_uv(ib) - origin) * u + (_uv(ic) - origin) * v;
     }
     return null;
+  }
+
+  /// Conservative original-space rectangles for tiles intersecting a warped unit-space area.
+  /// Inverting only its four corners would miss triangles along a curved edge.
+  Iterable<Rect> sourceBoundsFor(Rect target) sync* {
+    final hit = target.intersect(_bounds);
+    if (hit.isEmpty) return;
+    final faces = <int>{};
+    for (var row = _row(hit.top); row <= _row(hit.bottom); row++) {
+      for (var col = _column(hit.left); col <= _column(hit.right); col++) {
+        faces.addAll(_bins[row * cells + col]);
+      }
+    }
+    for (final n in faces) {
+      final ia = indices[n], ib = indices[n + 1], ic = indices[n + 2];
+      final a = points[ia], b = points[ib] - a, c = points[ic] - a;
+      final det = _cross(b, c);
+      if (det.abs() < 1e-10) continue;
+      final origin = _uv(ia), ub = _uv(ib) - origin, uc = _uv(ic) - origin;
+      Offset project(Offset p) {
+        final d = p - a;
+        return origin + ub * (_cross(d, c) / det) + uc * (_cross(b, d) / det);
+      }
+
+      final box =
+          Rect.fromPoints(
+            project(hit.topLeft),
+            project(hit.bottomRight),
+          ).expandToInclude(
+            Rect.fromPoints(project(hit.topRight), project(hit.bottomLeft)),
+          );
+      final triangle = Rect.fromPoints(
+        _uv(ib),
+        _uv(ic),
+      ).expandToInclude(Rect.fromPoints(origin, origin));
+      final result = box.intersect(triangle);
+      if (!result.isEmpty) yield result;
+    }
   }
 
   WarpMesh _edit(Offset Function(int, Offset) transform) {

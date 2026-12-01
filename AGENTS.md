@@ -17,17 +17,22 @@ TipStroke is a local-first drawing app for Android and iOS. Optimize for “open
 - `:core`: Kotlin Multiplatform document/layer/brush models, transforms, tile math, drawing contracts, undo concepts (`commonMain` / `commonTest`; JVM and iOS targets).
 - `:shared-ui`: Compose Multiplatform controls using core contracts; no native drawing implementation or per-sample pointer state.
 - `:drawing-android`: stylus routing, Jetpack Ink authoring, sparse Android bitmap tiles, compositing, gestures.
-- `:app`: lifecycle and minimal Compose controls around the native surface.
-- `ios/`: native iPhone/iPad canvas and platform adapters, linked to `:core`/`:shared-ui` through `TipStrokeShared.framework`, with local persistence and Xcode tests. See `docs/IOS.md`; builds run in Codemagic or macOS/Xcode.
+- `:app` embeds the Flutter module, Android plugins and the original Compose editor.
+- `ios/` embeds the Flutter module and Apple plugins alongside the original UIKit editor. The original host links `TipStrokeShared.framework` for Kotlin compatibility. See [iOS builds](docs/IOS.md).
 
 ## Commands
 
 ```sh
-./gradlew assembleDebug
-./gradlew test
-./gradlew lint
-adb install -r app/build/outputs/apk/debug/app-debug.apk
+./tipstroke build
+./tipstroke install
+./tipstroke test
+./tipstroke check
+./tipstroke laptop   # Linux, using the Android build
+./tipstroke ios      # macOS, using the Flutter workspace
+./tipstroke ios-test
 ```
+
+Use these entry points for the shared editor. Plain Gradle builds of `:app` provide the original Android editor for compatibility work.
 
 Update the relevant document in `docs/` whenever architecture, input behavior, brush semantics, performance constraints, project format, or roadmap changes.
 

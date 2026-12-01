@@ -1,30 +1,10 @@
 # iPhone and iPad
 
-TipStroke has a native iOS/iPadOS 16+ target in `ios/TipStroke.xcodeproj`, with the
-`TipStroke` scheme and both device families enabled. UIKit/Core Graphics own input
-and sparse raster painting. Xcode builds and links `TipStrokeShared.framework`
-from `:shared-ui`, exporting `:core`. There is no account or network service.
+TipStroke runs on iPhone and iPad with iOS/iPadOS 16 or later. This branch opens the same Flutter gallery and drawing editor as Android. Dart owns the brushes, layers, selection, animation, gallery and project storage. The Apple host supplies file and media integration. Use **Gallery options → Native gallery** to open an original drawing and make an editable Flutter copy. [Shared editor and project transfer](FLUTTER_LAB.md)
 
-UIKit connects a single window scene on launch. Its delegate opens the gallery,
-and the editor saves the current drawing when that scene deactivates.
+## Original UIKit editor
 
-## Shared implementation
-
-- The Compose color picker, saved palette shelf, precision sliders and blend-mode
-  picker are consumed by Android and iOS. Palette storage is platform-specific;
-  colors, validation and palette controls are common code.
-- Built-in presets, pressure/tilt curves, stamp spacing/scatter/dynamics, shape and
-  grain coverage, quick-shape recognition, animation exposures and playback timing
-  come from `core`. Android's stamp renderer now uses the same `BrushTip` coverage
-  generator as UIKit.
-- Brush package/library/pack validation is shared. iOS can import Android custom
-  brushes, create/tune tips, save copies, delete tips and share individual packages.
-  The tip library saves per-tip tuning, named categories and favorites. Favorite
-  tips are available in the editor’s quick shelf.
-  The Android and iOS libraries use the same gallery grid and group manager.
-- Native `NativeBrush`, `NativeStampPath`, `NativeShapeTracker` and `NativeTimeline`
-  adapters expose common rules to Swift. Samples may enter a core algorithm but
-  never Compose state. Core Graphics and Jetpack Ink remain different renderers.
+The original editor uses UIKit for input and Core Graphics for sparse raster painting. Its Xcode target links `TipStrokeShared.framework` from `:shared-ui`, which exports the Kotlin `:core` module. Those modules supply the original editors with color and size controls, brush rules, quick-shape geometry, animation timing and brush package validation. The workflows below describe this original editor.
 
 ## Included native workflows
 
@@ -146,11 +126,13 @@ build uses the workflow run number plus seven. Version 0.1.1 starts with run 2
 (build 9). A rerun appends its attempt number (for example, `9.2`). In App Store Connect, use the existing TipStroke
 record for `de.khonager.tipstroke`.
 
-To send the migration build to TestFlight, dispatch **TipStroke TestFlight** on the
-Flutter migration branch and enable **Build the migration editor with its native
-gallery fallback**. The job archives the same Flutter workspace used by the
-embedded iPhone checks and verifies that the signed IPA contains the Flutter
-engine and compiled Dart app. Automatic `unstable` builds use the native project.
+Changes to `flutter_lab` and iOS sources on `unstable` publish the shared editor.
+Manual runs also default to the Flutter workspace. To test the legacy native
+editor, clear **Build the shared Flutter editor with its native gallery fallback**
+on the manual dispatch. The shared build checks the signed device binaries and
+reports Apple's processing state and linked tester groups. To reuse existing
+internal groups when a build has none, enter the previous build number in the
+optional group field.
 
 Set the following repository Actions secrets once. From Linux with the GitHub
 CLI authenticated in this checkout, substitute the paths to your own files:
@@ -190,7 +172,7 @@ Java. This workflow needs no signing identities or environment variables in
 Codemagic. After a successful build, download `TipStroke-simulator.zip` from
 the build's artifacts.
 
-GitHub Actions runs the requested iPhone and iPad UI suites on separate runners so each family can finish or be retried independently. Locally, `bash tools/ios-test.sh iPad` selects only the iPad suite.
+GitHub Actions runs the requested iPhone and iPad UI suites on separate runners so each family can finish or be retried independently. Locally, `./tipstroke ios-test` runs the embedded app on both device families.
 
 If **Test on iPhone and iPad** fails, check **Simulator test summary** at the
 end of the step for each device's result. Both device families run even if the
@@ -229,18 +211,14 @@ No Codemagic build or Apple submission is performed merely by adding these files
 
 ## Local macOS development
 
-Install JDK 17 and Xcode 27.0 to match Codemagic, then open
-`ios/TipStroke.xcodeproj`, choose **TipStroke**, and run
-an iPhone or iPad simulator. For a physical device, select your Apple development
-team in Signing & Capabilities. Xcode resolves the pinned ZIPFoundation package for project exchange. Gradle downloads Kotlin/Compose
-dependencies during builds; the installed application remains fully offline.
-The `tipstroke.appleOnly=true` Gradle property excludes Android/desktop modules
-and disables the shared UI Android target, so an Android SDK is not needed.
+Install Flutter 3.50.1, CocoaPods, JDK 17 and Xcode 27.0. The regular commands prepare the embedded Flutter workspace and use the **TipStroke** scheme.
 
 ```sh
-./tipstroke ios       # unsigned simulator build
-./tipstroke ios-test  # unit/integration + UI tests on both device families
+./tipstroke ios       # build for the simulator
+./tipstroke ios-test  # run the iPhone and iPad simulator suites
 ```
+
+To debug from Xcode, run `tools/prepare-ios-flutter-host.sh`, open `ios/TipStrokeFlutter.xcworkspace` and choose a simulator or physical device. A physical installation needs a development team under Signing & Capabilities. The standalone `ios/TipStroke.xcodeproj` is the original UIKit build. Apple-only Gradle tasks use `-Ptipstroke.appleOnly=true`.
 
 The checked-in project is generated deterministically using
 `python3 tools/generate-ios-project.py`. Regenerate it after adding Swift files

@@ -1,4 +1,4 @@
-name: Shared Kotlin checks
+name: Shared editor and Apple checks
 
 on:
   push:
@@ -31,16 +31,20 @@ jobs:
           distribution: temurin
           java-version: '17'
       - uses: gradle/actions/setup-gradle@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.1'
+          cache: true
       - name: Verify generated Xcode project
         run: |
           python3 tools/generate-ios-project.py
           git diff --exit-code -- ios/TipStroke.xcodeproj
       - name: Build integrated iOS app
         if: matrix.family == 'Build'
-        run: xcodebuild build -project ios/TipStroke.xcodeproj -scheme TipStroke -configuration Debug -destination 'generic/platform=iOS Simulator' -derivedDataPath build/ios/DerivedData CODE_SIGNING_ALLOWED=NO
+        run: ./tipstroke ios
       - name: Run ${{ matrix.family }} simulator suite
         if: matrix.family != 'Build'
-        run: bash tools/ios-test.sh "${{ matrix.family }}"
+        run: ./tipstroke ios-test "${{ matrix.family }}"
       - name: Check common code and Apple framework
         if: matrix.family != 'iPad'
         run: |

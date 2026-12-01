@@ -5,7 +5,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ink_lab/main.dart';
 import 'package:ink_lab/stroke_filter.dart';
-import 'package:ink_lab/sketch.dart';
 
 void main() {
   test(
@@ -60,7 +59,7 @@ void main() {
         expect(find.text(name), findsOneWidget);
       }
       await tester.tap(
-        find.widgetWithText(CheckedPopupMenuItem<InkNib>, 'Tilt shader'),
+        find.widgetWithText(CheckedPopupMenuItem<Object>, 'Tilt shader'),
       );
       await tester.pumpAndSettle();
       expect(find.text('Touch pen to measure tilt'), findsOneWidget);

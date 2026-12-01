@@ -176,9 +176,10 @@ void main() {
         await tester.pump();
       }
       expect(surface, findsOneWidget);
+      await tester.pumpAndSettle();
       final swatch = find.byTooltip('Colors');
-      final start = tester.getCenter(swatch), end = tester.getCenter(surface);
       Future<TestGesture> hover() async {
+        final start = tester.getCenter(swatch), end = tester.getCenter(surface);
         final gesture = await tester.startGesture(start);
         await gesture.moveTo(Offset.lerp(start, end, .25)!);
         await tester.pump();

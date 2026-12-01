@@ -11,7 +11,7 @@ import jwt
 import requests
 
 
-def get(path, filters=None):
+def request(path, filters=None, *, add_build=None):
     now = int(time.time())
     token = jwt.encode(
         {"iss": os.environ["ASC_ISSUER_ID"], "iat": now, "exp": now + 600, "aud": "appstoreconnect-v1"},
@@ -19,25 +19,35 @@ def get(path, filters=None):
         algorithm="ES256",
         headers={"kid": os.environ["ASC_KEY_ID"]},
     )
-    response = requests.get(
+    response = requests.request(
+        "POST" if add_build else "GET",
         "https://api.appstoreconnect.apple.com/v1/" + path,
         params=filters,
+        json={"data": [{"type": "builds", "id": add_build}]} if add_build else None,
         headers={"Authorization": "Bearer " + token},
         timeout=30,
     )
     response.raise_for_status()
-    return response.json()["data"]
+    return response.json()["data"] if response.content else None
+
+
+def groups_for(build_id):
+    groups = request("betaGroups", {"filter[builds]": build_id,
+                                    "fields[betaGroups]": "isInternalGroup", "limit": 200})
+    return {group["id"]: group["attributes"]["isInternalGroup"] for group in groups}
 
 
 def check(ipa):
     with ZipFile(ipa) as archive:
         info = plistlib.loads(archive.read("Payload/TipStroke.app/Info.plist"))
     version, number = info["CFBundleShortVersionString"], info["CFBundleVersion"]
-    app, = get("apps", {"filter[bundleId]": info["CFBundleIdentifier"]})
+    app, = request("apps", {"filter[bundleId]": info["CFBundleIdentifier"]})
+    previous_number = os.environ.get("INHERIT_INTERNAL_GROUPS_FROM", "").strip()
+    wanted_groups = None
     deadline = time.monotonic() + 40 * 60
     while time.monotonic() < deadline:
         try:
-            builds = get("builds", {"filter[app]": app["id"], "filter[version]": number,
+            builds = request("builds", {"filter[app]": app["id"], "filter[version]": number,
                                    "filter[preReleaseVersion.version]": version})
             if builds:
                 build, = builds
@@ -47,10 +57,22 @@ def check(ipa):
                     sys.exit("Apple could not process this build.")
                 if state == "VALID":
                     path = "builds/" + build["id"]
-                    beta = get(path + "/buildBetaDetail")["attributes"]
-                    groups = get("betaGroups", {"filter[builds]": build["id"],
-                                                 "fields[betaGroups]": "isInternalGroup", "limit": 200})
-                    internal = sum(group["attributes"]["isInternalGroup"] for group in groups)
+                    groups = groups_for(build["id"])
+                    if wanted_groups is None:
+                        if previous_number and not groups:
+                            previous, = request("builds", {"filter[app]": app["id"],
+                                "filter[version]": previous_number, "filter[preReleaseVersion.version]": version})
+                            wanted_groups = {key for key, internal in groups_for(previous["id"]).items() if internal}
+                        else:
+                            wanted_groups = set()
+                    missing = wanted_groups - groups.keys()
+                    if missing:
+                        for group_id in missing:
+                            request(f"betaGroups/{group_id}/relationships/builds", add_build=build["id"])
+                        time.sleep(20)
+                        continue
+                    beta = request(path + "/buildBetaDetail")["attributes"]
+                    internal = sum(groups.values())
                     print(f"Internal: {beta['internalBuildState']} ({internal} linked groups)")
                     print(f"External: {beta['externalBuildState']} ({len(groups) - internal} linked groups)")
                     return

@@ -5,6 +5,13 @@ typedef _SelectionPixels = ({
   _TileState remaining,
 });
 
+class _FloatingMove {
+  _FloatingMove(this.source, this.pixels);
+  final PixelSelection source;
+  final _SelectionPixels pixels;
+  Offset offset = Offset.zero;
+}
+
 extension SelectionEdits on Sketch {
   bool selectionContains(int x, int y) => region?.contains(x, y) ?? true;
   bool canTransformSelection() =>
@@ -112,6 +119,51 @@ extension SelectionEdits on Sketch {
     );
   }
 
+  bool get hasFloatingMove => _floatingMove != null;
+  Offset get floatingMoveOffset => _floatingMove?.offset ?? Offset.zero;
+
+  /// Keep original layer pixels, including their straight alpha, until the
+  /// artist explicitly applies or cancels the move across one or more drags.
+  bool beginFloatingMove() {
+    if (_floatingMove != null) return true;
+    if (!canTransformSelection()) return false;
+    cancel();
+    final selected = _partitionSelection(copy: true, remove: true);
+    if (selected.picked.isEmpty) return false;
+    _floatingMove = _FloatingMove(region!, selected);
+    return true;
+  }
+
+  /// The offset is measured from pickup. Dragging outside the canvas retains
+  /// the complete source so it can be brought back in a later drag.
+  void previewFloatingMove(Offset totalOffset) {
+    final moving = _floatingMove;
+    if (moving == null || !totalOffset.dx.isFinite || !totalOffset.dy.isFinite)
+      return;
+    final snapped = Offset(
+      totalOffset.dx.roundToDouble(),
+      totalOffset.dy.roundToDouble(),
+    );
+    if (moving.offset == snapped) return;
+    _previewSource = moving.source;
+    _previewPixels = moving.pixels;
+    previewSelection(
+      PixelTransform(center: moving.source.bounds.center, offset: snapped),
+    );
+    moving.offset = snapped;
+    _floatingMove = moving;
+  }
+
+  bool commitFloatingMove() {
+    if (_floatingMove == null) return false;
+    _floatingMove = null;
+    return commitSelectionPreview();
+  }
+
+  void cancelFloatingMove() {
+    if (_floatingMove != null) cancel();
+  }
+
   /// Replace the previous preview from the original tiles. The active transaction
   /// remains excluded from save snapshots until committed.
   void previewSelection(PixelTransform transform) {
@@ -120,6 +172,7 @@ extension SelectionEdits on Sketch {
         source == null ||
         !activeLayerVisible ||
         _layers[_active].locked ||
+        _layers[_active].photo != null ||
         _layers[_active].alphaLocked ||
         !transform.valid)
       return;
@@ -145,15 +198,48 @@ extension SelectionEdits on Sketch {
       }
       _touch(entry.key);
     }
+    if (transform.translationOnly &&
+        transform.offset.dx == transform.offset.dx.roundToDouble() &&
+        transform.offset.dy == transform.offset.dy.roundToDouble()) {
+      // Integer placement copies exact ARGB values into a restored destination.
+      // Transparent source pixels leave the destination paint and lower layers visible.
+      final dx = transform.offset.dx.toInt(), dy = transform.offset.dy.toInt();
+      for (final entry in picked.entries) {
+        final ox = (entry.key % Sketch._stride) * Sketch.tileSize + dx,
+            oy = (entry.key ~/ Sketch._stride) * Sketch.tileSize + dy;
+        final left = math.max(0, -ox),
+            right = math.min(Sketch.tileSize, width - ox);
+        final top = math.max(0, -oy),
+            bottom = math.min(Sketch.tileSize, height - oy);
+        for (var y = top; y < bottom; y++) {
+          for (var x = left; x < right; x++) {
+            final pixel = entry.value[y * Sketch.tileSize + x];
+            if (pixel == 0) continue;
+            final xx = ox + x, yy = oy + y;
+            _write(
+              xx,
+              yy,
+              Sketch.blend(read(xx, yy), pixel, 1),
+              strokeCoverage: false,
+            );
+          }
+        }
+      }
+      region = transformed;
+      return;
+    }
     for (final key in picked.keys) {
       final x = (key % Sketch._stride) * Sketch.tileSize,
           y = (key ~/ Sketch._stride) * Sketch.tileSize;
-      final hit = Rect.fromLTWH(
+      final tile = Rect.fromLTWH(
         x.toDouble(),
         y.toDouble(),
         Sketch.tileSize.toDouble(),
         Sketch.tileSize.toDouble(),
-      ).intersect(source.bounds);
+      );
+      final hit = (transform.bilinear ? tile.inflate(.5) : tile).intersect(
+        source.bounds,
+      );
       final area = transform.footprint(hit).intersect(_canvasRect);
       if (area.isEmpty) continue;
       for (
@@ -237,6 +323,7 @@ extension SelectionEdits on Sketch {
   }
 
   bool commitSelectionPreview() {
+    _floatingMove = null;
     final before = _previewSource;
     if (before == null) return false;
     _previewSource = null;

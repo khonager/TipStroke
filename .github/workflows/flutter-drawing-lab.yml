@@ -101,7 +101,11 @@ jobs:
 
           Open TipStroke in Core, choose Development, open Other versions, and select 0.1.0-flutter.5 in App versions. Install it and open TipStroke. This version opens the shared Flutter gallery.
 
-          This build adds pixel tools, quick shapes, magnetic rulers, mirror painting, Color push, Lasso fill and expanded selection tools.
+          Draw immediately after opening a copy of a project that contains photos. The editor keeps a usable paint layer selected or provides one above the image. Your original photo and native project stay available.
+
+          Move a selection, lift, and drag it again to try another position. A canvas tap, a tool change or tapping Select again places it in one undo step. Cancel move restores the starting position. Transparent parts of a selection let the artwork below show through.
+
+          This build also improves thin-stroke visibility on large, zoomed-out canvases, reduces the Android download, and adds pixel tools, quick shapes, magnetic rulers, mirror painting, Color push and Lasso fill.
 
           Use Native gallery to return to the original editor. Your previous lab sketch appears as Lab sketch. Use the native drawing card's Edit copy in Flutter action to open a supported project as an independent editable copy. The source drawing stays accessible in its original editor.
 
