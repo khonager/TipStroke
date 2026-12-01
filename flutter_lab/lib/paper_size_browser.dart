@@ -86,10 +86,15 @@ class _PaperSizeBrowserState extends State<PaperSizeBrowser> {
         : [...choices, preview];
     final index = selected >= 0 ? selected : papers.length - 1;
     final height = MediaQuery.sizeOf(context).height < 500 ? 156.0 : 210.0;
-    final rowHeight = math.max(
-      54.0,
-      MediaQuery.textScalerOf(context).scale(30) + 22,
-    );
+    // The preset name can wrap onto two lines above its pixel dimensions.
+    // Font metrics and accessibility scaling vary between the mobile hosts.
+    final scaler = MediaQuery.textScalerOf(context);
+    final nameStyle = theme.textTheme.labelLarge!;
+    final sizeStyle = theme.textTheme.bodySmall!;
+    double lineHeight(TextStyle style) =>
+        scaler.scale(style.fontSize!) * (style.height ?? 1.25);
+    final rowHeight = (2 * lineHeight(nameStyle) + lineHeight(sizeStyle) + 10)
+        .ceilToDouble();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [

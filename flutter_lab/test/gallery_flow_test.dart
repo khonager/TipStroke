@@ -9,6 +9,7 @@ import 'package:ink_lab/gallery_inspection.dart';
 import 'package:ink_lab/gallery_store.dart';
 import 'package:ink_lab/gallery_thumbnail.dart';
 import 'package:ink_lab/new_drawing_dialog.dart';
+import 'package:ink_lab/paper_size_browser.dart';
 import 'package:ink_lab/sketch.dart';
 import 'package:ink_lab/sketch_store.dart';
 
@@ -19,6 +20,54 @@ void main() {
         root = await Directory.systemTemp.createTemp('tipstroke-ui-gallery'),
   );
   tearDown(() => root.delete(recursive: true));
+
+  testWidgets(
+    'a wrapped paper name and its pixel dimensions fit the selected row',
+    (t) async {
+      const name = 'Max one-layer square';
+      for (final scale in [1.0, 1.6]) {
+        await t.pumpWidget(
+          MaterialApp(
+            theme: ThemeData(platform: TargetPlatform.iOS),
+            home: Builder(
+              builder: (context) => MediaQuery(
+                data: MediaQuery.of(
+                  context,
+                ).copyWith(textScaler: TextScaler.linear(scale)),
+                child: const Material(
+                  child: Center(
+                    child: SizedBox(
+                      width: 260,
+                      child: PaperSizeBrowser(
+                        presets: [(name: name, width: 2304, height: 2304)],
+                        selectedName: name,
+                        customSize: null,
+                        onSelected: null,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        final row = find.ancestor(
+          of: find.text(name),
+          matching: find.byType(InkWell),
+        );
+        final bounds = t.getRect(row);
+        expect(
+          t.getTopLeft(find.text(name)).dy,
+          greaterThanOrEqualTo(bounds.top),
+        );
+        expect(
+          t.getBottomLeft(find.text('2304 × 2304')).dy,
+          lessThanOrEqualTo(bounds.bottom),
+        );
+        expect(t.takeException(), isNull);
+      }
+    },
+  );
 
   test('reorder, stack membership and unstack survive restart', () async {
     final store = GalleryStore(root);
