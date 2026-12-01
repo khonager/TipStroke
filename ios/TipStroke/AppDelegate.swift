@@ -9,7 +9,62 @@ import FlutterPluginRegistrant
 final class AppDelegate: UIResponder, UIApplicationDelegate {}
 
 #if canImport(Flutter) && canImport(FlutterPluginRegistrant)
-private final class SharedEditorController: FlutterViewController {
+private final class SharedEditorController: FlutterViewController, UIPencilInteractionDelegate {
+    private let pencil = UIPencilInteraction()
+    private lazy var stylusCommands = FlutterMethodChannel(
+        name: "dev.tipstroke/stylus", binaryMessenger: binaryMessenger
+    )
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        pencil.isEnabled = false
+        pencil.delegate = self
+        view.addInteraction(pencil)
+        stylusCommands.setMethodCallHandler { [weak self] call, result in
+            guard call.method == "setEditorActive" else {
+                result(FlutterMethodNotImplemented)
+                return
+            }
+            guard let active = call.arguments as? Bool else {
+                result(FlutterError(code: "invalid_argument", message: "Expected an editor activity flag.", details: nil))
+                return
+            }
+            self?.pencil.isEnabled = active
+            result(nil)
+        }
+    }
+
+    func pencilInteractionDidTap(_ interaction: UIPencilInteraction) {
+        sendShortcut(for: UIPencilInteraction.preferredTapAction)
+    }
+
+    @available(iOS 17.5, *)
+    func pencilInteraction(_ interaction: UIPencilInteraction, didReceiveTap tap: UIPencilInteraction.Tap) {
+        sendShortcut(for: UIPencilInteraction.preferredTapAction)
+    }
+
+    @available(iOS 17.5, *)
+    func pencilInteraction(_ interaction: UIPencilInteraction, didReceiveSqueeze squeeze: UIPencilInteraction.Squeeze) {
+        if squeeze.phase == .ended {
+            sendShortcut(for: UIPencilInteraction.preferredSqueezeAction)
+        }
+    }
+
+    private func sendShortcut(for preference: UIPencilPreferredAction) {
+        guard pencil.isEnabled, presentedViewController == nil else { return }
+        let command: String
+        switch preference {
+        case .switchEraser: command = "toggleEraser"
+        case .switchPrevious: command = "previousTool"
+        case .showColorPalette: command = "colors"
+        case .showInkAttributes: command = "adjustTip"
+        default:
+            guard #available(iOS 17.5, *), preference == .showContextualPalette else { return }
+            command = "tools"
+        }
+        stylusCommands.invokeMethod("shortcut", arguments: command)
+    }
+
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
         navigationController?.setNavigationBarHidden(true, animated: animated)

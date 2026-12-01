@@ -1,3 +1,4 @@
+import 'stylus_input.dart';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
@@ -95,12 +96,15 @@ class BrushPreferences {
       File('${directory.path}/brushes.json'),
       LibraryBrush.parse(source),
     );
+    Map<String, dynamic> savedGestures = {};
     if (await result.file.exists()) {
       final prefs =
           jsonDecode(await result.file.readAsString()) as Map<String, dynamic>;
       result.finger = prefs['finger'] as bool? ?? true;
-      if (prefs['gestures'] case final Map<String, dynamic> saved)
+      if (prefs['gestures'] case final Map<String, dynamic> saved) {
+        savedGestures = saved;
         result.gestures.restore(saved);
+      }
       if (prefs['tipAdjustments'] case final Map<String, dynamic> saved) {
         result.tips.restore(saved);
       }
@@ -138,6 +142,15 @@ class BrushPreferences {
           )..restore(values);
         }
       }
+    }
+    if (!savedGestures.containsKey('primary') ||
+        !savedGestures.containsKey('secondary')) {
+      final legacy = await StylusHost.legacyButtonMappings();
+      result.gestures.restore({
+        for (final key in ['primary', 'secondary'])
+          if (!savedGestures.containsKey(key) && legacy.containsKey(key))
+            key: legacy[key],
+      });
     }
     return result;
   }

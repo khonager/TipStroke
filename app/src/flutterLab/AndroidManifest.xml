@@ -4,10 +4,13 @@
         <meta-data android:name="flutterEmbedding" android:value="2" />
         <!-- The runtime-only AAR is outside lint's compile classpath. The APK
              check verifies this activity's actual DEX class definition. -->
-        <activity tools:ignore="MissingClass" android:name="io.flutter.embedding.android.FlutterActivity"
+        <activity tools:ignore="MissingClass" android:name="dev.tipstroke.media.StylusActivity"
             android:exported="false" android:hardwareAccelerated="true"
             android:windowSoftInputMode="adjustResize"
             android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|locale|layoutDirection|fontScale|screenLayout|density|uiMode"
             android:theme="@android:style/Theme.Material.NoActionBar" />
+        <!-- Preserve the explicit component used by both native-gallery entry points. -->
+        <activity-alias android:name="io.flutter.embedding.android.FlutterActivity"
+            android:targetActivity="dev.tipstroke.media.StylusActivity" android:exported="false" />
     </application>
 </manifest>
