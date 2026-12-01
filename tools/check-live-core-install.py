@@ -172,9 +172,6 @@ def install():
         )
         certificates = subprocess.check_output([signer, "verify", "--print-certs", base], text=True)
     source = adb("shell", "pm", "list", "packages", "-i", TIPSTROKE)
-    launch(TIPSTROKE)
-    find(["New drawing"])
-    snapshot("3-installed-flutter-gallery")
     report = (
         f"Core {package_version(CORE)}\nSelected {TARGET} from Development → Other versions.\n"
         f"Replaced {PREVIOUS} with {package_version(TIPSTROKE)} in Android's installer.\n"
@@ -182,6 +179,30 @@ def install():
     )
     (PROOF / "installed.txt").write_text(report)
     print(report, flush=True)
+    # Android can finish the install before it delivers the system-activity
+    # result back to Core. Wait for Core to report the new installed version
+    # before opening the app from the library's real launch button.
+    end = time.monotonic() + 55
+    while time.monotonic() < end:
+        nodes = tree()
+        if any(n.get("package") == CORE
+               and any(f"installed {TARGET}" in label for label in labels(n)) for n in nodes):
+            break
+        done = next((n for n in nodes if n.get("package", "").endswith("packageinstaller")
+                     and "done" in labels(n)), None)
+        if done is not None:
+            tap(done)
+        elif any(n.get("package") == CORE for n in nodes):
+            adb("shell", "input", "swipe", "540", "600", "540", "1550", "350")
+        time.sleep(1)
+    else:
+        raise RuntimeError("Core did not display the updated installed version")
+    snapshot("3-core-installed-version")
+    tap(find(["Back"], tester=lambda n: n.get("package") == CORE))
+    tap(find(["Open TipStroke"], tester=lambda n: n.get("package") == CORE))
+    find(["New drawing"], tester=lambda n: n.get("package") == TIPSTROKE)
+    find(["Native gallery"], tester=lambda n: n.get("package") == TIPSTROKE)
+    snapshot("4-installed-flutter-gallery")
 
 
 if __name__ == "__main__":
