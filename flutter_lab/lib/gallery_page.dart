@@ -327,7 +327,9 @@ class _GalleryPageState extends State<GalleryPage> {
                 : 'Drawings',
           ),
           leading: IconButton(
-            tooltip: trash || stack != null
+            tooltip: selecting
+                ? 'Cancel selection'
+                : trash || stack != null
                 ? 'Back to drawings'
                 : 'Native gallery',
             onPressed: busy ? null : _back,
@@ -361,6 +363,8 @@ class _GalleryPageState extends State<GalleryPage> {
                     ? _toggleTrash()
                     : s == 'package'
                     ? _importPackage()
+                    : s == 'native'
+                    ? _back()
                     : _chooseImport(),
                 itemBuilder: (_) => [
                   const PopupMenuItem(
@@ -377,6 +381,11 @@ class _GalleryPageState extends State<GalleryPage> {
                       child: Text('Copy a native drawing'),
                     ),
                   const PopupMenuItem(value: 'trash', child: Text('Trash')),
+                  if (stack == null)
+                    const PopupMenuItem(
+                      value: 'native',
+                      child: Text('Native gallery'),
+                    ),
                 ],
               ),
           ],
