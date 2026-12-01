@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'sketch.dart';
-import 'photo_motion_dialog.dart';
 
 class TimelinePanel extends StatefulWidget {
   const TimelinePanel({
@@ -11,11 +10,13 @@ class TimelinePanel extends StatefulWidget {
     required this.preview,
     required this.playing,
     this.editClips,
+    this.recordMotion,
     this.close,
   });
   final Sketch doc;
   final VoidCallback change, preview;
   final VoidCallback? editClips, close;
+  final Future<bool> Function(int, RecordingTiming)? recordMotion;
   final ValueChanged<bool> playing;
   @override
   State<TimelinePanel> createState() => _TimelineState();
@@ -297,20 +298,19 @@ class _TimelineState extends State<TimelinePanel>
                       }
                       final range = await showDialog<(int, RecordingTiming)>(
                         context: context,
-                        builder: (_) => _RecordRange(doc),
+                        builder: (_) =>
+                            _RecordRange(doc, motion: action == 'motion'),
                       );
                       if (!mounted || range == null) return;
                       if (action == 'reveal') {
                         doc.armStrokeReveal(range.$1, range.$2);
                         widget.preview();
                       } else if (action == 'motion') {
-                        await recordPhotoGesture(
-                          context,
-                          doc,
+                        final changed = await widget.recordMotion?.call(
                           range.$1,
                           range.$2,
                         );
-                        if (mounted) widget.change();
+                        if (mounted && changed == true) widget.change();
                       }
                     },
                     itemBuilder: (_) => [
@@ -352,7 +352,11 @@ class _TimelineState extends State<TimelinePanel>
                           value: 'reveal',
                           child: Text('Record stroke reveal'),
                         ),
-                      if (!doc.isTimelineBackground(doc.activeLayer) &&
+                      if (widget.recordMotion != null &&
+                          doc.mediaDrawingActive &&
+                          doc.activeLayerVisible &&
+                          !doc.isLayerLocked(doc.activeLayer) &&
+                          doc.selectedFrame + 1 < doc.frameCount &&
                           doc.layerPhoto(doc.activeLayer) != null)
                         const PopupMenuItem(
                           value: 'motion',
@@ -603,7 +607,8 @@ class _TimingState extends State<_Timing> {
 }
 
 class _RecordRange extends StatefulWidget {
-  const _RecordRange(this.doc);
+  const _RecordRange(this.doc, {required this.motion});
+  final bool motion;
   final Sketch doc;
   @override
   State<_RecordRange> createState() => _RecordRangeState();
@@ -663,7 +668,7 @@ class _RecordRangeState extends State<_RecordRange> {
         onPressed: () {
           final n = int.tryParse(end.text);
           if (n == null ||
-              n <= widget.doc.selectedFrame ||
+              n <= widget.doc.selectedFrame + (widget.motion ? 1 : 0) ||
               n > widget.doc.frameCount) {
             setState(() => error = 'Enter a frame within this timeline');
             return;

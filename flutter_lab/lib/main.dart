@@ -20,6 +20,8 @@ import 'tile_overview.dart';
 import 'sketch_store.dart';
 import 'copy_paint_layer.dart';
 import 'timeline_panel.dart';
+import 'photo_layer.dart';
+import 'photo_motion_dialog.dart';
 import 'stroke_filter.dart';
 import 'shape_hold.dart';
 import 'brush_library_panel.dart';
@@ -1459,6 +1461,13 @@ class _DrawingPageState extends State<DrawingPage> {
                   TimelinePanel(
                     doc: doc,
                     editClips: _openVideoPanel,
+                    recordMotion: (end, timing) async {
+                      return await surface.currentState?.recordMotion(
+                            end,
+                            timing,
+                          ) ??
+                          false;
+                    },
                     close: _toggleTimeline,
                     change: _changed,
                     preview: () => setState(() {}),
@@ -2050,6 +2059,94 @@ class _PaperState extends State<_Paper> with SingleTickerProviderStateMixin {
 
   void _schedule() => paintRevision.value++;
 
+  ({PhotoLayer pose, ui.Picture image, double opacity})? motionOverlay;
+
+  Future<bool> recordMotion(int end, RecordingTiming timing) async {
+    final doc = widget.doc, layer = doc.activeLayer;
+    final original = doc.layerPhoto(layer);
+    if (original == null) return false;
+    abort();
+    ui.Picture? artwork;
+    var open = true;
+    Future<void>? lastRender;
+    final onTop =
+        doc.activeLayerOnTop &&
+        doc.layerClip(layer) == null &&
+        !Iterable<int>.generate(
+          doc.layerCount,
+        ).any((i) => doc.layerClip(i) == layer) &&
+        doc.layerBlendMode(layer) == LayerBlendMode.normal &&
+        !original.coverageOnly;
+    Future<void> preview(PhotoLayer pose) async {
+      if (!open || !mounted) return;
+      final source = artwork ??= await original.recordArtwork();
+      if (!open || !mounted) return;
+      if (onTop) {
+        // A single retained source picture tracks the pointer immediately. Its
+        // usual position is removed from the cached stack for this preview.
+        if (motionOverlay == null) doc.previewPhotoTiles(layer, {});
+        setState(
+          () => motionOverlay = (
+            pose: pose,
+            image: source,
+            opacity: doc.layerOpacity(layer),
+          ),
+        );
+      } else {
+        final corners = [
+          Offset.zero,
+          Offset(area.width, 0),
+          Offset(0, area.height),
+          Offset(area.width, area.height),
+        ].map(logical);
+        final xs = corners.map((p) => p.dx), ys = corners.map((p) => p.dy);
+        final bounds = Rect.fromLTRB(
+          xs.reduce(math.min),
+          ys.reduce(math.min),
+          xs.reduce(math.max),
+          ys.reduce(math.max),
+        );
+        final tiles = await pose.render(
+          doc.width,
+          doc.height,
+          Sketch.tileSize,
+          artwork: source,
+          clip: bounds,
+        );
+        if (!open || !mounted) return;
+        doc.previewPhotoTiles(layer, tiles);
+        _schedule();
+      }
+    }
+
+    try {
+      return await recordPhotoGesture(
+        context,
+        doc,
+        end,
+        timing,
+        toDocument: (global, {required starting}) {
+          final box = context.findRenderObject() as RenderBox;
+          final local = box.globalToLocal(global);
+          if (starting && !(Offset.zero & area).contains(local)) return null;
+          return logical(local);
+        },
+        preview: (pose) => lastRender = preview(pose),
+      );
+    } finally {
+      open = false;
+      doc.previewPhotoTiles(layer, null);
+      if (mounted) setState(() => motionOverlay = null);
+      // The control surface already reported rendering errors. Release the
+      // picture after any outstanding tile rasterization has stopped using it.
+      await lastRender?.then<void>(
+        (_) {},
+        onError: (Object _, StackTrace _) {},
+      );
+      artwork?.dispose();
+    }
+  }
+
   ui.Image? imageFor(int index, int step) {
     final revision = widget.doc.revisions[index],
         side = Sketch.tileSize ~/ step;
@@ -2062,6 +2159,7 @@ class _PaperState extends State<_Paper> with SingleTickerProviderStateMixin {
       index,
       includeBackground: widget.doc.needsBackgroundInTiles,
       showOnions: true,
+      showPhotoPreview: true,
     );
     ui.Image? image;
     if (tile != null) {
@@ -2711,6 +2809,7 @@ class _PaperState extends State<_Paper> with SingleTickerProviderStateMixin {
                 widget.doc,
                 mediaImage,
                 nativeVideo,
+                motionOverlay,
                 imageFor,
                 repaint,
                 fillFeedback,
@@ -2735,6 +2834,7 @@ class _CanvasPainter extends CustomPainter {
     this.doc,
     this.mediaImage,
     this.nativeVideo,
+    this.motionOverlay,
     this.imageFor,
     Listenable repaint,
     this.fillFeedback,
@@ -2748,6 +2848,7 @@ class _CanvasPainter extends CustomPainter {
   ) : super(repaint: repaint);
   final ui.Image? mediaImage;
   final bool nativeVideo;
+  final ({PhotoLayer pose, ui.Picture image, double opacity})? motionOverlay;
   final FillFeedback fillFeedback;
   final Sketch doc;
   final ui.Image? Function(int, int) imageFor;
@@ -2844,6 +2945,16 @@ class _CanvasPainter extends CustomPainter {
     }
 
     drawTiles();
+    final motion = motionOverlay;
+    if (motion != null) {
+      // Isolating the source prevents its erasure mask from erasing layers below.
+      canvas.saveLayer(
+        paper,
+        Paint()..color = Colors.white.withValues(alpha: motion.opacity),
+      );
+      motion.pose.drawArtwork(canvas, motion.image);
+      canvas.restore();
+    }
     fillFeedback.drawPreparation(canvas, scale);
     final path = selection;
     if (path != null) {

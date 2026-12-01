@@ -671,44 +671,57 @@ extension ImageMotion on Sketch {
     int end,
     RecordingTiming timing,
   ) async {
-    if (samples.isEmpty || start < 0 || start > end || end >= frameCount)
+    if (samples.length < 2 ||
+        start != selectedFrame ||
+        start >= end ||
+        end >= frameCount)
       return false;
     final layer = _layers[_active];
-    if (layer.photo == null || layer.backgroundTiles != null) return false;
+    if (layer.activePhoto == null ||
+        layer.locked ||
+        !layer.visible ||
+        !mediaDrawingActive)
+      return false;
     final startId = frameId(start), w = width, h = height, layerIndex = _active;
     final ids = [for (var i = start; i <= end; i++) frameId(i)];
     final nextTiles = <String, Map<int, Uint32List>>{};
     final nextPoses = <String, PhotoLayer?>{};
     var cursor = 0;
     final duration = math.max(1, samples.last.micros - samples.first.micros);
-    for (var i = 0; i < ids.length; i++) {
-      final wanted =
-          samples.first.micros +
-          (timing == RecordingTiming.fitRange
-              ? duration * i ~/ math.max(1, ids.length - 1)
-              : i * 1000000 ~/ fps);
-      while (cursor + 1 < samples.length &&
-          samples[cursor + 1].micros <= wanted) {
-        cursor++;
+    final source = samples.first.pose;
+    final image = samples.every((sample) => source.hasSameArtwork(sample.pose))
+        ? await source.recordArtwork()
+        : null;
+    try {
+      for (var i = 0; i < ids.length; i++) {
+        final wanted =
+            samples.first.micros +
+            (timing == RecordingTiming.fitRange
+                ? duration * i ~/ math.max(1, ids.length - 1)
+                : i * 1000000 ~/ fps);
+        while (cursor + 1 < samples.length &&
+            samples[cursor + 1].micros <= wanted) {
+          cursor++;
+        }
+        final a = samples[cursor],
+            b = samples[math.min(cursor + 1, samples.length - 1)];
+        final t = ((wanted - a.micros) / math.max(1, b.micros - a.micros))
+            .clamp(0.0, 1.0);
+        final pose = a.pose.positioned(
+          lerpDouble(a.pose.x, b.pose.x, t)!,
+          lerpDouble(a.pose.y, b.pose.y, t)!,
+          lerpDouble(a.pose.scale, b.pose.scale, t)!,
+          lerpDouble(a.pose.angle, b.pose.angle, t)!,
+        );
+        final tiles = await pose.render(w, h, Sketch.tileSize, artwork: image);
+        nextTiles[ids[i]] = {
+          for (final e in tiles.entries)
+            (e.key ~/ columns) * Sketch._stride + e.key % columns: e.value,
+        };
+        nextPoses[ids[i]] = pose;
       }
-      final a = samples[cursor],
-          b = samples[math.min(cursor + 1, samples.length - 1)];
-      final t = ((wanted - a.micros) / math.max(1, b.micros - a.micros)).clamp(
-        0.0,
-        1.0,
-      );
-      final pose = a.pose.positioned(
-        lerpDouble(a.pose.x, b.pose.x, t)!,
-        lerpDouble(a.pose.y, b.pose.y, t)!,
-        lerpDouble(a.pose.scale, b.pose.scale, t)!,
-        lerpDouble(a.pose.angle, b.pose.angle, t)!,
-      );
-      final tiles = await pose.render(w, h, Sketch.tileSize);
-      nextTiles[ids[i]] = {
-        for (final e in tiles.entries)
-          (e.key ~/ columns) * Sketch._stride + e.key % columns: e.value,
-      };
-      nextPoses[ids[i]] = pose;
+    } finally {
+      image?.dispose();
     }
     if (w != width ||
         h != height ||
@@ -716,9 +729,16 @@ extension ImageMotion on Sketch {
         _layers[_active] != layer ||
         ids.any((id) => !_frames.any((f) => f.id == id)))
       return false;
+    final shared = layer.backgroundTiles != null;
+    Map<int, Uint32List>? alternateBackground;
     void swap() {
       selectFrame(_frames.indexWhere((f) => f.id == startId));
       layer.tiles.keys.forEach(_touch);
+      if (shared) {
+        final previous = layer.backgroundTiles;
+        layer.backgroundTiles = alternateBackground;
+        alternateBackground = previous;
+      }
       for (final id in ids) {
         final old = layer.cels[id] ?? {};
         layer.cels[id] = nextTiles[id]!;

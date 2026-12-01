@@ -131,14 +131,42 @@ class PhotoLayer {
       data['coverageOnly'] == true,
     );
   }
-  PhotoLayer positioned(double x, double y, double scale, double angle) =>
-      PhotoLayer.fromMetadata({
-        ...metadata,
-        'x': x,
-        'y': y,
-        'scale': scale,
-        'angle': angle,
-      }, original);
+  PhotoLayer positioned(double x, double y, double scale, double angle) {
+    if (!x.isFinite ||
+        !y.isFinite ||
+        !scale.isFinite ||
+        scale <= 0 ||
+        !angle.isFinite) {
+      throw const FormatException('Invalid image transform.');
+    }
+    return PhotoLayer._(
+      original,
+      width,
+      height,
+      encodedLength,
+      masks,
+      x,
+      y,
+      scale,
+      angle,
+      stretchX,
+      stretchY,
+      filtered,
+      crop,
+      warp,
+      coverageOnly,
+    );
+  }
+
+  bool hasSameArtwork(PhotoLayer other) =>
+      identical(original, other.original) &&
+      identical(masks, other.masks) &&
+      identical(crop, other.crop) &&
+      identical(warp, other.warp) &&
+      width == other.width &&
+      height == other.height &&
+      encodedLength == other.encodedLength &&
+      filtered == other.filtered;
 
   Future<Image> _decode(Uint8List bytes, int w, int h) async {
     final buffer = await ImmutableBuffer.fromUint8List(bytes);
@@ -165,12 +193,9 @@ class PhotoLayer {
     }
   }
 
-  /// Materialize only tiles intersecting the placed image; the source remains immutable.
-  Future<Map<int, Uint32List>> render(
-    int canvasWidth,
-    int canvasHeight,
-    int tileSize,
-  ) async {
+  /// Draws the cropped, warped and masked source in its own coordinate system.
+  /// Motion previews can reuse this picture for every pose without decoding again.
+  Future<Picture> recordArtwork() async {
     final source = await _decode(
       Uint8List.sublistView(original, 0, encodedLength),
       width,
@@ -251,6 +276,65 @@ class PhotoLayer {
           filterQuality: filtered ? FilterQuality.low : FilterQuality.none,
         );
       }
+      final imagePaint = Paint()
+        ..filterQuality = filtered ? FilterQuality.low : FilterQuality.none;
+      final maskPaint = Paint()
+        ..filterQuality = imagePaint.filterQuality
+        ..blendMode = BlendMode.dstOut;
+      final recorder = PictureRecorder();
+      final c = Canvas(recorder);
+      if (crop != null) {
+        final points = crop!;
+        final path = Path()..moveTo(points[0] * width, points[1] * height);
+        for (var i = 2; i < points.length; i += 2) {
+          path.lineTo(points[i] * width, points[i + 1] * height);
+        }
+        c.clipPath(path..close());
+      }
+      if (mesh != null) {
+        c.drawVertices(mesh, BlendMode.src, Paint()..shader = shader);
+      } else {
+        c.drawImage(source, Offset.zero, imagePaint);
+        for (var i = 0; i < decoded.length; i++) {
+          c.drawImage(
+            decoded[i],
+            Offset(masks[i].x * 256.0, masks[i].y * 256.0),
+            maskPaint,
+          );
+        }
+      }
+      return recorder.endRecording();
+    } finally {
+      mesh?.dispose();
+      shader?.dispose();
+      masked?.dispose();
+      for (final mask in decoded) {
+        mask.dispose();
+      }
+      source.dispose();
+    }
+  }
+
+  void drawArtwork(Canvas canvas, Picture artwork) {
+    canvas.save();
+    canvas.translate(x, y);
+    canvas.rotate(angle * math.pi / 180);
+    canvas.scale(scale * stretchX, scale * stretchY);
+    canvas.translate(-width / 2, -height / 2);
+    canvas.drawPicture(artwork);
+    canvas.restore();
+  }
+
+  /// Materialize only tiles intersecting this pose and the visible document area.
+  Future<Map<int, Uint32List>> render(
+    int canvasWidth,
+    int canvasHeight,
+    int tileSize, {
+    Picture? artwork,
+    Rect? clip,
+  }) async {
+    final picture = artwork ?? await recordArtwork();
+    try {
       final result = <int, Uint32List>{};
       final rad = angle * math.pi / 180,
           sx = scale * stretchX,
@@ -267,16 +351,23 @@ class PhotoLayer {
           hh = (height * sy).abs() * factorY;
       final cw = hw * math.cos(rad).abs() + hh * math.sin(rad).abs(),
           ch = hw * math.sin(rad).abs() + hh * math.cos(rad).abs();
-      final left = (x - cw - 1).clamp(0, canvasWidth).floor() ~/ tileSize,
-          top = (y - ch - 1).clamp(0, canvasHeight).floor() ~/ tileSize;
-      final right = (x + cw + 1).clamp(0, canvasWidth).ceil(),
-          bottom = (y + ch + 1).clamp(0, canvasHeight).ceil();
+      final area = Rect.fromLTWH(
+        0,
+        0,
+        canvasWidth.toDouble(),
+        canvasHeight.toDouble(),
+      );
+      final bounds = Rect.fromLTRB(
+        x - cw - 1,
+        y - ch - 1,
+        x + cw + 1,
+        y + ch + 1,
+      ).intersect(clip == null ? area : area.intersect(clip));
+      if (bounds.isEmpty) return result;
+      final left = bounds.left.floor() ~/ tileSize,
+          top = bounds.top.floor() ~/ tileSize;
+      final right = bounds.right.ceil(), bottom = bounds.bottom.ceil();
       final cols = (canvasWidth + tileSize - 1) ~/ tileSize;
-      final imagePaint = Paint()
-        ..filterQuality = filtered ? FilterQuality.low : FilterQuality.none;
-      final maskPaint = Paint()
-        ..filterQuality = imagePaint.filterQuality
-        ..blendMode = BlendMode.dstOut;
       for (var ty = top; ty * tileSize < bottom; ty++) {
         for (var tx = left; tx * tileSize < right; tx++) {
           final rec = PictureRecorder();
@@ -289,33 +380,11 @@ class PhotoLayer {
               math.min(tileSize, canvasHeight - ty * tileSize).toDouble(),
             ),
           );
-          c.translate(x - tx * tileSize, y - ty * tileSize);
-          c.rotate(rad);
-          c.scale(sx, sy);
-          c.translate(-width / 2, -height / 2);
-          if (crop != null) {
-            final points = crop!;
-            final path = Path()..moveTo(points[0] * width, points[1] * height);
-            for (var i = 2; i < points.length; i += 2) {
-              path.lineTo(points[i] * width, points[i + 1] * height);
-            }
-            c.clipPath(path..close());
-          }
-          if (mesh != null) {
-            c.drawVertices(mesh, BlendMode.src, Paint()..shader = shader);
-          } else {
-            c.drawImage(source, Offset.zero, imagePaint);
-            for (var i = 0; i < decoded.length; i++) {
-              c.drawImage(
-                decoded[i],
-                Offset(masks[i].x * 256.0, masks[i].y * 256.0),
-                maskPaint,
-              );
-            }
-          }
-          final picture = rec.endRecording();
+          c.translate((-tx * tileSize).toDouble(), (-ty * tileSize).toDouble());
+          drawArtwork(c, picture);
+          final raster = rec.endRecording();
           try {
-            final tile = await picture.toImage(tileSize, tileSize);
+            final tile = await raster.toImage(tileSize, tileSize);
             try {
               final rgba = (await tile.toByteData(
                 format: ImageByteFormat.rawStraightRgba,
@@ -332,19 +401,13 @@ class PhotoLayer {
               tile.dispose();
             }
           } finally {
-            picture.dispose();
+            raster.dispose();
           }
         }
       }
       return result;
     } finally {
-      mesh?.dispose();
-      shader?.dispose();
-      masked?.dispose();
-      for (final mask in decoded) {
-        mask.dispose();
-      }
-      source.dispose();
+      if (artwork == null) picture.dispose();
     }
   }
 }

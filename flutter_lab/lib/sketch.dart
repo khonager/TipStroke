@@ -663,13 +663,13 @@ class Sketch {
 
   // Raster masks form acyclic chains; source coverage ignores visibility, opacity
   // and blend as in the native document's clipping semantics.
-  List<Uint32List>? _maskTiles(_Layer layer, int key) {
+  List<Uint32List>? _maskTiles(_Layer layer, int key, {bool preview = false}) {
     var sourceId = layer.clipSourceId;
     final masks = <Uint32List>[];
     while (sourceId != null) {
       final index = _layers.indexWhere((l) => l.id == sourceId);
       if (index < 0) return null;
-      final source = _layers[index], tile = source.tiles[key];
+      final source = _layers[index], tile = _displayTile(source, key, preview);
       if (!mediaDrawingActive && source.backgroundTiles == null) return null;
       if (tile == null) return null;
       masks.add(tile);
@@ -738,10 +738,38 @@ class Sketch {
     return result;
   }
 
+  _Layer? _motionLayer;
+  Map<int, Uint32List>? _motionTiles;
+
+  Uint32List? _displayTile(_Layer layer, int key, bool preview) =>
+      preview && identical(layer, _motionLayer)
+      ? _motionTiles![key]
+      : layer.tiles[key];
+
+  /// Only the on-screen compositor opts into this draft. Saves, exports and
+  /// history continue to read the original cel until the recording is applied.
+  void previewPhotoTiles(int layerIndex, Map<int, Uint32List>? tiles) {
+    final layer = _layers[layerIndex];
+    if (_motionLayer == null && tiles == null) return;
+    if (_motionLayer != null && !identical(layer, _motionLayer)) {
+      _motionLayer!.tiles.keys.forEach(_touch);
+    }
+    (_motionTiles ?? layer.tiles).keys.forEach(_touch);
+    _motionLayer = tiles == null ? null : layer;
+    _motionTiles = tiles == null
+        ? null
+        : {
+            for (final e in tiles.entries)
+              (e.key ~/ columns) * _stride + e.key % columns: e.value,
+          };
+    (_motionTiles ?? layer.tiles).keys.forEach(_touch);
+  }
+
   Uint32List? compositeTile(
     int index, {
     bool includeBackground = false,
     bool showOnions = false,
+    bool showPhotoPreview = false,
   }) {
     final key = (index ~/ columns) * _stride + index % columns;
     Uint32List? result;
@@ -799,9 +827,11 @@ class Sketch {
           ghost(_selectedFrame + d, d, 0x4e95ef);
         }
       }
-      final tile = layer.tiles[key];
+      final tile = _displayTile(layer, key, showPhotoPreview);
       if (tile == null) continue;
-      final masks = layer.clipSourceId == null ? null : _maskTiles(layer, key);
+      final masks = layer.clipSourceId == null
+          ? null
+          : _maskTiles(layer, key, preview: showPhotoPreview);
       if (layer.clipSourceId != null && masks == null) continue;
       hasPainted = true;
       if (result == null &&
