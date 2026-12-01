@@ -34,11 +34,11 @@ def screenshot():
     return Image.open(io.BytesIO(data)).convert("RGB")
 
 
-def tree():
+def tree(*, check_errors=True):
     shell("uiautomator", "dump", "/sdcard/comparison-ui.xml")
     xml = shell("cat", "/sdcard/comparison-ui.xml")
     (OUTPUT / "last-ui.xml").write_text(xml)
-    if "could not be saved" in xml or "could not be opened" in xml:
+    if check_errors and ("could not be saved" in xml or "could not be opened" in xml):
         raise RuntimeError("Editor displayed a storage error")
     root = ET.fromstring(xml)
     if "Viewing full screen" in xml:
@@ -65,25 +65,31 @@ def center(n):
     return ((left + right) // 2, (top + bottom) // 2)
 
 
-def find(label):
+def find(label, *alternatives):
     for _ in range(9):
         for n in tree().iter("node"):
-            if label in labels(n):
+            if labels(n).intersection((label, *alternatives)):
                 return n
         time.sleep(.25)
     raise ValueError(f"Control '{label}' unavailable")
 
 
-def tap(label):
-    shell("input", "tap", *center(find(label)))
+def tap(label, *alternatives):
+    shell("input", "tap", *center(find(label, *alternatives)))
 
 
-def start():
-    shell("am", "start", "-W", "-n", PACKAGE + "/.MainActivity")
+def start(*, launcher):
+    # The host routes ordinary launcher starts to Flutter. Addressing MainActivity
+    # without the LAUNCHER category opens the native editor cold, so this sample
+    # does not retain Flutter runtime allocations from a visit to its gallery.
+    args = ["am", "start", "-W", "-a", "android.intent.action.MAIN"]
+    if launcher:
+        args.extend(["-c", "android.intent.category.LAUNCHER"])
+    shell(*args, "-n", PACKAGE + "/.MainActivity")
 
 
 def open_settings():
-    tap("Show menu")
+    tap("Canvas actions", "Show menu")
     tap("Canvas and layers")
 
 
@@ -103,15 +109,17 @@ def native_fixture(side):
     adb("push", str(local), path + "/shared_prefs/canvas-presets.xml")
     shell("chown", "-R", f"{uid}:{uid}", path + "/shared_prefs")
     shell("restorecon", "-RF", path + "/shared_prefs")
-    start()
+    start(launcher=False)
     tap("New drawing")
     tap("Create")
     find("Layers")
 
 
 def lab_fixture(side):
-    start()
-    tap("Flutter drawing lab")
+    start(launcher=True)
+    find("Native gallery")  # The back button identifies the shared gallery.
+    tap("New drawing")
+    tap("Create")
     tap("Pen")
     open_settings()
     tap(f"{side} square")
@@ -139,9 +147,16 @@ def stroke(y, duration):
     shell("input", "stylus", "swipe", 295, y, 473, y, duration)
 
 
-def batch_tap(point, count):
-    x, y = point
-    shell(f"for n in $(seq 1 {count}); do input tap {x} {y}; sleep .08; done")
+def exercise_history(label, limit):
+    # Counting attempts overstates history when the app has evicted large strokes.
+    # Inspect the shipped control after every tap, outside the measured workload.
+    accepted = 0
+    node = find(label)
+    while node.get("enabled") == "true" and accepted < limit:
+        shell("input", "tap", *center(node))
+        accepted += 1
+        node = find(label)
+    return {"enabled_taps": accepted, "more_available": node.get("enabled") == "true"}
 
 
 def memory():
@@ -212,19 +227,29 @@ def saved_geometry(native, side, count):
             tile_counts = [len(shell("find", f"{folder}/layers/{layer['id']}/tiles",
                                      "-name", "'*.png'").splitlines()) for layer in manifest["layers"]]
         else:
-            paths = shell("find", files, "-name", "sketch.bin").splitlines()
+            paths = shell("find", files + "/flutter-ink-lab/projects", "-name", "sketch.bin").splitlines()
             if len(paths) != 1:
                 continue
             packed = subprocess.check_output(["adb", "exec-out", "cat", paths[0]], timeout=30)
-            raw = zlib.decompress(packed)
-            assert raw[:6] == b"TSLAB\x02"
-            width, height, layers = struct.unpack_from("<III", raw, 8)
-            offset, tile_counts = 24, []
-            for _ in range(layers):
-                _, tiles = struct.unpack_from("<II", raw, offset)
-                tile_counts.append(tiles)
-                offset += 8 + tiles * (4 + 128 * 128 * 4)
-            assert offset == len(raw)
+            if packed.startswith(b"{"):
+                manifest = json.loads(packed)
+                assert manifest["format"] == "tipstroke.tiles" and manifest["version"] == 1
+                width, height = manifest["width"], manifest["height"]
+                blobs = set(shell("ls", "-1", paths[0] + ".tiles").splitlines())
+                tile_counts = []
+                for layer in manifest["layers"]:
+                    assert set(layer["tiles"].values()) <= blobs
+                    tile_counts.append(len(layer["tiles"]))
+            else:
+                raw = zlib.decompress(packed)
+                assert raw[:6] == b"TSLAB\x02"
+                width, height, layers = struct.unpack_from("<III", raw, 8)
+                offset, tile_counts = 24, []
+                for _ in range(layers):
+                    _, tiles = struct.unpack_from("<II", raw, offset)
+                    tile_counts.append(tiles)
+                    offset += 8 + tiles * (4 + 128 * 128 * 4)
+                assert offset == len(raw)
         if (width, height, len(tile_counts)) == (side, side, count) and all(tile_counts):
             return dict(width=width, height=height, tiles_per_layer=tile_counts)
     raise AssertionError("Saved project did not contain the requested dimensions and painted layers")
@@ -239,12 +264,12 @@ def trial(editor, side, layer_count):
     else:
         lab_fixture(side)
     for layer in range(2, layer_count + 1):
-        stroke(710 + layer * 7, 180)
+        stroke(405 - layer * 5, 180)
         add_layer(native, layer)
     # Capture undo anchors only after a real edit has enabled them.
     before = memory()
     frames = profile(editor)
-    undo = center(find("Undo"))
+    find("Undo")
     baseline = screenshot()
     baseline.save(OUTPUT / f"{editor}-before.png")
     shell("dumpsys", "SurfaceFlinger", "--timestats", "-clear")
@@ -263,12 +288,11 @@ def trial(editor, side, layer_count):
     if painted_pixels < 100:
         raise ValueError(f"Input did not paint the measured region ({painted_pixels} changed pixels)")
     after = memory()
-    batch_tap(undo, STROKES)
+    undo = exercise_history("Undo", STROKES)
     time.sleep(1)
     undone = screenshot()
     undone.save(OUTPUT / f"{editor}-undone.png")
-    redo = center(find("Redo"))
-    batch_tap(redo, STROKES)
+    redo = exercise_history("Redo", undo["enabled_taps"])
     time.sleep(1)
     redone = screenshot()
     redone.save(OUTPUT / f"{editor}-redone.png")
@@ -279,7 +303,7 @@ def trial(editor, side, layer_count):
         side=side, painted_layers=layer_count, stress_strokes=STROKES,
         resident_pss_mib_before=before, resident_pss_mib_after=after,
         changed_pixels=painted_pixels, drawing_process_cpu_seconds=round(cpu_seconds, 2),
-        painted_bands=len(valid),
+        undo=undo, redo=redo, painted_bands=len(valid),
         bands_back_to_baseline_after_undo=sum(changed(undone, baseline, b) == 0 for b in valid),
         bands_back_to_painted_after_redo=sum(changed(redone, painted, b) == 0 for b in valid),
         remaining_vs_baseline_after_undo=changed(undone, baseline),
@@ -315,7 +339,7 @@ def main():
             traceback.print_exc()
             results.append(dict(editor=editor, error=str(exc)))
             screenshot().save(OUTPUT / f"{editor}-error.png")
-            (OUTPUT / f"{editor}-error-ui.xml").write_text(ET.tostring(tree(), encoding="unicode"))
+            (OUTPUT / f"{editor}-error-ui.xml").write_text(ET.tostring(tree(check_errors=False), encoding="unicode"))
         finally:
             (OUTPUT / "results.json").write_text(json.dumps(results, indent=2))
             print(json.dumps(results[-1]), flush=True)
