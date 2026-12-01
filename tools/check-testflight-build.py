@@ -48,7 +48,8 @@ def check(ipa):
                 if state == "VALID":
                     path = "builds/" + build["id"]
                     beta = get(path + "/buildBetaDetail")["attributes"]
-                    groups = get(path + "/betaGroups", {"limit": 200})
+                    groups = get("betaGroups", {"filter[builds]": build["id"],
+                                                 "fields[betaGroups]": "isInternalGroup", "limit": 200})
                     internal = sum(group["attributes"]["isInternalGroup"] for group in groups)
                     print(f"Internal: {beta['internalBuildState']} ({internal} linked groups)")
                     print(f"External: {beta['externalBuildState']} ({len(groups) - internal} linked groups)")
