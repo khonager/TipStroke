@@ -258,7 +258,7 @@ void main() {
           await tester.runAsync(
             () => Future<void>.delayed(const Duration(milliseconds: 20)),
           );
-          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 20));
         }
         expect(condition(), true);
       }
