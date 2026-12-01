@@ -37,7 +37,8 @@ The native iOS target links shared Kotlin rules and Compose controls. Manual nat
 ports now include fill/smudge, pixel/shape tools, selections and affine transforms,
 layer clipping/reference strokes/merge, editable custom stamps, source import/capture,
 saved palettes, gallery thumbnails, bounded frame animation and GIF/MP4 export.
-Apple SDK compilation, simulator execution and device validation remain required.
+Simulator suites exercise the native editor on both device families. Physical
+pen response still requires validation on hardware.
 
 The shared Flutter editor now provides the source-backed image editor, warp
 sessions, media and timeline controls, process replay and editable project

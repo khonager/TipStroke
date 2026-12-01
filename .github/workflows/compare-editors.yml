@@ -32,7 +32,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release download flutter-lab-5 --pattern 'TipStroke-Flutter-Lab.apk*'
+          gh release download flutter-lab-6 --pattern 'TipStroke-Flutter-Lab.apk*'
       - name: Verify the comparison APK
         run: sha256sum -c TipStroke-Flutter-Lab.apk.sha256
       - name: Install trace processor and image reader
