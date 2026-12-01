@@ -136,7 +136,7 @@ jobs:
           app="$RUNNER_TEMP/verified-ipa/Payload/TipStroke.app"
           codesign --verify --deep --strict "$app"
           for binary in TipStroke Frameworks/App.framework/App Frameworks/Flutter.framework/Flutter; do
-            xcrun lipo -verify_arch arm64 "$app/$binary"
+            xcrun lipo "$app/$binary" -verify_arch arm64
           done
 
       - name: Upload to TestFlight
