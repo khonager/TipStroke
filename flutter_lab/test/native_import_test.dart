@@ -57,6 +57,12 @@ void main() {
       expect(reopened.layerName(0), 'Edited copy');
       expect(reopened.read(130, 135), 0xff00ff00);
       expect(await manifest.readAsBytes(), before);
+      final unshared = Sketch()..restoreFromDisk(sketch.snapshotForDisk());
+      expect(unshared.layerPhoto(2)!.x, 36);
+      unshared.setTimelineBackground(2, false);
+      expect(unshared.layerPhoto(2)!.x, 26);
+      unshared.selectFrame(0);
+      expect(unshared.layerPhoto(2)!.x, 12);
       await File('${fixture}_edited.tipstroke').writeAsBytes(
         encodeNativePackage((
           drawing: sketch.snapshotForDisk(),

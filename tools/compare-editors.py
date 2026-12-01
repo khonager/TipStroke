@@ -147,9 +147,16 @@ def stroke(y, duration):
     shell("input", "stylus", "swipe", 295, y, 473, y, duration)
 
 
-def batch_tap(point, count):
-    x, y = point
-    shell(f"for n in $(seq 1 {count}); do input tap {x} {y}; sleep .08; done")
+def exercise_history(label, limit):
+    # Counting attempts overstates history when the app has evicted large strokes.
+    # Inspect the shipped control after every tap, outside the measured workload.
+    accepted = 0
+    node = find(label)
+    while node.get("enabled") == "true" and accepted < limit:
+        shell("input", "tap", *center(node))
+        accepted += 1
+        node = find(label)
+    return {"enabled_taps": accepted, "more_available": node.get("enabled") == "true"}
 
 
 def memory():
@@ -262,7 +269,7 @@ def trial(editor, side, layer_count):
     # Capture undo anchors only after a real edit has enabled them.
     before = memory()
     frames = profile(editor)
-    undo = center(find("Undo"))
+    find("Undo")
     baseline = screenshot()
     baseline.save(OUTPUT / f"{editor}-before.png")
     shell("dumpsys", "SurfaceFlinger", "--timestats", "-clear")
@@ -281,12 +288,11 @@ def trial(editor, side, layer_count):
     if painted_pixels < 100:
         raise ValueError(f"Input did not paint the measured region ({painted_pixels} changed pixels)")
     after = memory()
-    batch_tap(undo, STROKES)
+    undo = exercise_history("Undo", STROKES)
     time.sleep(1)
     undone = screenshot()
     undone.save(OUTPUT / f"{editor}-undone.png")
-    redo = center(find("Redo"))
-    batch_tap(redo, STROKES)
+    redo = exercise_history("Redo", undo["enabled_taps"])
     time.sleep(1)
     redone = screenshot()
     redone.save(OUTPUT / f"{editor}-redone.png")
@@ -297,7 +303,7 @@ def trial(editor, side, layer_count):
         side=side, painted_layers=layer_count, stress_strokes=STROKES,
         resident_pss_mib_before=before, resident_pss_mib_after=after,
         changed_pixels=painted_pixels, drawing_process_cpu_seconds=round(cpu_seconds, 2),
-        painted_bands=len(valid),
+        undo=undo, redo=redo, painted_bands=len(valid),
         bands_back_to_baseline_after_undo=sum(changed(undone, baseline, b) == 0 for b in valid),
         bands_back_to_painted_after_redo=sum(changed(redone, painted, b) == 0 for b in valid),
         remaining_vs_baseline_after_undo=changed(undone, baseline),

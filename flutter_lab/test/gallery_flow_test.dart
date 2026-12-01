@@ -95,15 +95,30 @@ void main() {
       await tester.enterText(find.widgetWithText(TextField, 'Width'), '333');
       await tester.enterText(find.widgetWithText(TextField, 'Height'), '444');
       await tester.pump();
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Preset name (optional)'),
+        'Comic draft',
+      );
+      await tester.pump();
       await tester.tap(find.text('Save as preset'));
+      await advance();
+      await tester.tap(find.text('Set as default'));
+      await advance();
+      await tester.tap(find.byTooltip('Pin preset'));
       await advance();
       await tester.tap(find.text('Create'));
       await advance();
       expect(created, (name: 'Untitled', width: 333, height: 444));
       await tester.tap(find.text('Open'));
       await advance();
-      await tester.tap(find.text('333 × 444'));
-      await tester.pump();
+      expect(
+        tester
+            .widget<DropdownButton<String>>(find.byType(DropdownButton<String>))
+            .value,
+        'Comic draft',
+      );
+      expect(find.widgetWithText(ActionChip, 'Comic draft'), findsOneWidget);
+      expect(find.text('Default size'), findsOneWidget);
       await tester.tap(find.text('Create'));
       await advance();
       expect(created, (name: 'Untitled', width: 333, height: 444));

@@ -58,6 +58,7 @@ extension SketchTimeline on Sketch {
     required int selected,
   }) {
     final metadata = {
+      'animationEnabled': true,
       'frames': [
         for (final f in frames) {'id': f.id, 'exposure': f.exposure},
       ],
@@ -377,7 +378,25 @@ extension SketchTimeline on Sketch {
     return true;
   }
 
+  bool get hasAnimationTimeline {
+    final frame = _frames.first;
+    return _explicitTimeline ||
+        frameCount > 1 ||
+        _videoEdit != null ||
+        frame.id != 'frame-1' ||
+        frame.exposure != 1 ||
+        frame.sourceTimeUs != null ||
+        frame.durationUs != null ||
+        _fps != 12 ||
+        _playbackMode != PlaybackMode.loop ||
+        _onionBefore != 1 ||
+        _onionAfter != 1 ||
+        _onionOpacity != .3 ||
+        _layers.any((l) => l.backgroundTiles != null);
+  }
+
   Map<String, dynamic> get _timelineMetadata => {
+    if (_explicitTimeline) 'animationEnabled': true,
     if (_videoEdit != null) 'videoEdit': _videoEdit!.json,
     if (_videoEdit != null) 'videoPositionUs': _videoPositionUs,
     'fps': _fps,
@@ -399,6 +418,7 @@ extension SketchTimeline on Sketch {
 
   void _restoreTimeline(Map<String, dynamic>? data) {
     _mediaCoverage = null;
+    _explicitTimeline = data?['animationEnabled'] == true;
     final rawVideo = data?['videoEdit'];
     _videoEdit = rawVideo == null
         ? null
@@ -540,6 +560,8 @@ extension StrokeReveal on Sketch {
       ..tool = tool
       ..nib = nib
       ..libraryBrush = libraryBrush
+      ..tips = tips
+      ..smudgeStrength = smudgeStrength
       ..color = color;
     final first = samples.first;
     scratch.start(first.point, first.pressure, first.tilt, first.direction);

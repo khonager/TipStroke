@@ -11,17 +11,25 @@ Open **Gallery options → Native gallery** to access original projects. Use the
 3. In the lab choose Tilt shader. Hold pressure steady, shade upright, lower the pen toward the glass, then rotate the barrel's leaning direction. Watch the reported angle and mark width. On Android the regular editor's Pencil has a shading transition around 45 degrees. More canvas actions → Diagnostics displays its raw tilt in radians.
 4. Increase canvas size in the lab's **Canvas and layers** menu. Try more visible layers with marks on each one, a wide brush, repeated undo/redo, and a close/reopen. A large empty canvas uses very little tile memory. A large covered canvas, compositing multiple painted layers, and undoing a broad edit exercise different limits.
 
-## Growing the shared editor
+## What moves with the drawing
 
-The existing Android gallery can host an entire Flutter editor while native projects remain available. Each new slice can be compared in the same installation. A shared scene with recorded input can check pixels, layer state, undo/redo and save/reopen behavior. Physical pen measurements cover the input and presentation work around the shared engine.
+The shared gallery and editor own brush sampling, sparse raster compositing, layers, selection, color, animation, replay and artwork export on both phones and tablets. Pressure, tilt and orientation come from OS pointer events. Native plugins provide file pickers, video frame decoding and H.264 encoding.
 
-The native iOS gallery offers **Edit a Flutter copy** in the menu for a drawing. Compatible raster projects are staged in Application Support and copied into the shared gallery, where the copy has its own autosave.
+The transfer path keeps the native source. Raster paint, original photos, supported image transforms and masks, layered animation and source media are editable in the copy. Original native undo history and process recordings belong to the original project. An exported editable package can be opened in either native host subject to its own feature support. For example, the older Android editor only applies a shared photo erase mask, while the shared editor supports a different mask for each animation frame. See [project format](PROJECT_FORMAT.md).
+
+Dart now handles the brush math on both platforms. Legacy Jetpack Ink preview prediction and the old Apple brush renderer can produce different marks from newly painted Flutter strokes. Imported raster ink retains its original pixels.
 
 ### Build the embedded iOS editor
 
 On macOS with Flutter 3.50.1, CocoaPods, JDK 17 and Xcode installed, run `tools/prepare-ios-flutter-host.sh`. Open `ios/TipStrokeFlutter.xcworkspace` and build the **TipStroke** scheme with your usual signing configuration. The generated workspace links the engine, app assets and plugin registrant into the existing app bundle. **Flutter editor** in the native gallery opens the shared gallery. Its back button returns to TipStroke. The ordinary Xcode project remains the native build entry point.
 
 The **Embedded Flutter editor on iPhone** workflow exercises the same native gallery entry on the simulator, creates a drawing, checks the ink after terminating and reopening the app, and examines the saved tile data. Its result bundle includes before-and-after screenshots.
+
+## Measuring this migration
+
+Run `flutter test` from `flutter_lab` for the shared regression suite and `flutter test tool/incremental_save_benchmark_test.dart -r expanded` for the autosave workload. On an 8192² sparse canvas with 368 allocated tiles, 12 successive single-tile edits in one Linux run took 7.3 ms median and 14.5 ms maximum to save incrementally. The former full-image snapshot path took 99.7 ms median in the same run. This measures save time on a cloud CPU.
+
+The mobile workflow replays recorded pressure, tilt and direction samples through every stock tip and each pen nib. It tests pencil, smudge, eraser, compositing and undo/redo, saves and reopens the picture on each OS, then compares the full 256² ARGB buffers byte for byte. It also checks native H.264 encode/decode with known video frames. The signed Android upgrade and embedded iPhone gallery checks exercise actual app entry points and persistence.
 
 ## Capacity measurements for 0.1.0-flutter.3
 

@@ -145,6 +145,9 @@ void main() {
           ),
         ),
       );
+      expect(find.text('10 fps · Hold 3'), findsNothing);
+      await t.tap(find.byTooltip('Expand timeline'));
+      await t.pumpAndSettle();
       await t.tap(find.text('10 fps · Hold 3'));
       await t.pumpAndSettle();
       await t.enterText(find.byType(TextFormField).first, '20');

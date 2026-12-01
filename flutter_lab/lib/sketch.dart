@@ -11,6 +11,7 @@ import 'layer_filters.dart';
 export 'layer_filters.dart' show RasterFilter, FilterSettings, ColorizeInputs;
 export 'layer_blend.dart' show LayerBlendMode;
 import 'brush_catalog.dart';
+import 'tip_adjustments.dart';
 
 import 'selection_geometry.dart';
 import 'canvas_resize.dart';
@@ -233,6 +234,7 @@ class Sketch {
   int _onionBefore = 1, _onionAfter = 1;
   double _onionOpacity = .3;
   bool _onionPreview = false;
+  bool _explicitTimeline = false;
   _RevealCapture? _capture;
   _LiveRecording? _live;
   final _frames = [_Frame('frame-1')];
@@ -495,6 +497,36 @@ class Sketch {
   double smudgeStrength = .45;
   int color = 0xff292725;
   double size = 10;
+  TipAdjustments tips = TipAdjustments();
+  String get _tipKey => tool == DrawingTool.pen ? 'pen.${nib.name}' : tool.name;
+  double get preferredSize =>
+      activeBrush?.size ??
+      tips.sizes[_tipKey] ??
+      switch (tool) {
+        DrawingTool.pencil => 9,
+        DrawingTool.eraser || DrawingTool.smudge => 34,
+        _ => 10,
+      };
+  void changeTipSize(double value) {
+    size = value;
+    if (activeBrush case final brush?) {
+      brush.size = value;
+    } else {
+      tips.sizes[_tipKey] = value;
+    }
+  }
+
+  double get tipOpacity => activeBrush?.opacity ?? tips.opacities[_tipKey] ?? 1;
+  set tipOpacity(double value) {
+    if (activeBrush case final brush?) {
+      brush.opacity = value;
+    } else {
+      tips.opacities[_tipKey] = value;
+    }
+  }
+
+  // Partial opacity applies to a whole pen pass, independent of sample spacing.
+  _TileState? _strokeBase;
   PixelSelection? region, _previewSource;
   Rect? get selection => region?.bounds;
   set selection(Rect? rect) =>
@@ -742,6 +774,10 @@ class Sketch {
     if ((tile?[offset] ?? 0) == value) return;
     final before = _before!;
     if (!before.containsKey(key)) {
+      // A progressive animation frame can start a new undo transaction midstroke.
+      if (_strokeBase != null && !identical(before, _strokeBase)) {
+        _strokeBase!.putIfAbsent(key, () => tile);
+      }
       before[key] = tile;
       tile = layer.tiles[key] = tile == null
           ? Uint32List(tilePixels)
@@ -776,6 +812,7 @@ class Sketch {
     if (!_ensureWritableVideoCel()) return;
     _captureInput(point, pressure, tilt, direction, first: true);
     _before = {};
+    _strokeBase = tipOpacity < 1 ? _before : null;
     _last = point;
     _pressure = pressure;
     _tilt = tilt;
@@ -908,6 +945,7 @@ class Sketch {
             : pencil
             ? 1 + 1.7 * tilt
             : 1);
+    final opacity = tipOpacity;
     final baseOpacity = brush == null
         ? 1.0
         : brush.opacityAt(pressure) *
@@ -943,31 +981,21 @@ class Sketch {
         if (edge <= 0) continue;
         final old = read(x, y);
         if (tool == DrawingTool.eraser) {
-          final a = ((old >>> 24) * (1 - edge)).round();
+          final original = opacity == 1 ? old : _beforePixel(x, y, old);
+          final a = math.min(
+            old >>> 24,
+            ((original >>> 24) * (1 - edge * opacity)).round(),
+          );
           _write(x, y, a == 0 ? 0 : (old & 0xffffff) | (a << 24));
         } else if (pickup != null) {
           final picked = pickup[(y - top) * (right - left) + x - left];
           // Mix premultiplied colors so wet pigment can also be lifted off paper.
           final t =
               (smudgeStrength / .45 * .65).clamp(0, 1) *
+              opacity *
               edge *
               (1 - math.min(1.0, d * d));
-          final a = (old >>> 24) * (1 - t),
-              b = (picked >>> 24) * t,
-              alpha = a + b;
-          if (alpha < .5) {
-            _write(x, y, 0);
-            continue;
-          }
-          int mix(int shift) =>
-              ((((old >> shift) & 255) * a + ((picked >> shift) & 255) * b) /
-                      alpha)
-                  .round();
-          _write(
-            x,
-            y,
-            (alpha.round() << 24) | (mix(16) << 16) | (mix(8) << 8) | mix(0),
-          );
+          _write(x, y, _mixPixels(old, picked, t));
         } else {
           var amount = edge * baseOpacity * stampOpacity;
           if (brush != null) {
@@ -988,7 +1016,12 @@ class Sketch {
                 ? .025
                 : (.08 + grain / 255 * .28) * (.3 + .7 * pressure);
           }
-          _write(x, y, blend(old, strokeColor ?? color, amount));
+          if (brush == null && opacity < 1) {
+            final target = blend(_beforePixel(x, y, old), color, opacity);
+            _write(x, y, _mixPixels(old, target, amount));
+          } else {
+            _write(x, y, blend(old, strokeColor ?? color, amount));
+          }
         }
       }
     }
@@ -1022,7 +1055,29 @@ class Sketch {
     }
   }
 
+  static int _mixPixels(int old, int target, double amount) {
+    if (amount == 1 || old == target) return target;
+    final a = (old >>> 24) * (1 - amount), b = (target >>> 24) * amount;
+    final alpha = a + b;
+    if (alpha < .5) return 0;
+    int channel(int shift) =>
+        ((((old >> shift) & 255) * a + ((target >> shift) & 255) * b) / alpha)
+            .round();
+    return (alpha.round() << 24) |
+        (channel(16) << 16) |
+        (channel(8) << 8) |
+        channel(0);
+  }
+
+  int _beforePixel(int x, int y, int current) {
+    final key = (y ~/ tileSize) * _stride + x ~/ tileSize;
+    final before = _strokeBase;
+    if (before == null || !before.containsKey(key)) return current;
+    return before[key]?[(y % tileSize) * tileSize + x % tileSize] ?? 0;
+  }
+
   bool finish() {
+    _strokeBase = null;
     _referenceTransaction = null;
     _strokeReference = null;
     final capture = _capture;
@@ -1055,6 +1110,7 @@ class Sketch {
   }
 
   void cancel() {
+    _strokeBase = null;
     _referenceTransaction = null;
     _strokeReference = null;
     if (_previewSource != null) {

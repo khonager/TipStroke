@@ -1,5 +1,6 @@
 package dev.tipstroke.media;
 
+import android.app.ActivityManager;
 import android.graphics.Bitmap;
 import android.media.MediaMetadataRetriever;
 import android.os.Handler;
@@ -14,11 +15,14 @@ import io.flutter.plugin.common.MethodChannel;
 /** The platform decodes one requested video frame at a time, off the UI thread. */
 public final class TipStrokeMediaPlugin implements FlutterPlugin, MethodChannel.MethodCallHandler {
     private MethodChannel channel;
+    private long canvasLayerBytes;
     private ExecutorService worker;
     private final Handler ui = new Handler(Looper.getMainLooper());
 
     @Override public void onAttachedToEngine(FlutterPluginBinding binding) {
         channel = new MethodChannel(binding.getBinaryMessenger(), "dev.tipstroke/media");
+        ActivityManager manager = binding.getApplicationContext().getSystemService(ActivityManager.class);
+        canvasLayerBytes = (manager == null ? 256L : manager.getMemoryClass()) * 1024 * 1024 / 8;
         worker = Executors.newSingleThreadExecutor();
         channel.setMethodCallHandler(this);
     }
@@ -29,6 +33,10 @@ public final class TipStrokeMediaPlugin implements FlutterPlugin, MethodChannel.
     }
 
     @Override public void onMethodCall(MethodCall call, MethodChannel.Result result) {
+        if (call.method.equals("canvasLayerBytes")) {
+            result.success(canvasLayerBytes);
+            return;
+        }
         if (!call.method.equals("duration") && !call.method.equals("frame")) {
             result.notImplemented();
             return;

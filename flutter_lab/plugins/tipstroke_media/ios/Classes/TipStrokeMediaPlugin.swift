@@ -9,6 +9,11 @@ public final class TipStrokeMediaPlugin: NSObject, FlutterPlugin {
         registrar.addMethodCallDelegate(TipStrokeMediaPlugin(), channel: channel)
     }
     public func handle(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
+        if call.method == "canvasLayerBytes" {
+            let bytes = min(UInt64(512 / 3 * 256 * 256 * 4), ProcessInfo.processInfo.physicalMemory / 128)
+            result(Int64(bytes))
+            return
+        }
         guard ["duration", "frame"].contains(call.method), let args = call.arguments as? [String: Any],
               let path = args["path"] as? String else { result(FlutterMethodNotImplemented); return }
         queue.async {

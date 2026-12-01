@@ -102,7 +102,11 @@ class GalleryStore {
   Future<void> _copy(Directory from, Directory to) async {
     await to.create(recursive: true);
     await for (final entry in from.list(followLinks: false)) {
-      final path = '${to.path}/${entry.path.split('/').last}';
+      final name = entry.uri.pathSegments.where((p) => p.isNotEmpty).last;
+      if (name == 'sketch.bin.timeline-visible' ||
+          name == 'sketch.bin.timeline-visible.tmp')
+        continue;
+      final path = '${to.path}/$name';
       if (entry is File) await entry.copy(path);
       if (entry is Directory) await _copy(entry, Directory(path));
     }

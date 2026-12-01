@@ -27,17 +27,8 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - uses: subosito/flutter-action@v2
-        with:
-          flutter-version: 3.50.1
-          cache: true
       - uses: gradle/actions/setup-gradle@v4
-      - name: Build Flutter library for the Android host
-        working-directory: flutter_lab
-        run: |
-          flutter pub get
-          bash ../tools/configure-flutter-android.sh
-          flutter build aar --no-debug --no-profile --build-number=1.0
+      - uses: ./.github/actions/build-flutter-aar
       - name: Build signed TipStroke with both editors
         env:
           SIGNING_KEY: ${{ secrets.TIPSTROKE_SIGNING_KEY }}

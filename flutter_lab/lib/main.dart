@@ -12,6 +12,7 @@ import 'video_renderer.dart';
 import 'artwork_export.dart';
 import 'color_tools.dart';
 import 'drawing_palette.dart';
+import 'fill_feedback.dart';
 import 'sketch_store.dart';
 import 'timeline_panel.dart';
 import 'stroke_filter.dart';
@@ -21,6 +22,7 @@ import 'gesture_options.dart';
 import 'gesture_panel.dart';
 import 'brush_catalog.dart';
 import 'brush_preferences.dart';
+import 'tip_controls.dart';
 import 'document_settings.dart';
 import 'selection_geometry.dart';
 import 'selection_panel.dart';
@@ -52,7 +54,7 @@ class InkLab extends StatelessWidget {
         colorSchemeSeed: const Color(0xffa5c3b2),
         useMaterial3: true,
       ),
-      // Android can launch the embedded editor with a native-copy route.
+      // Both mobile hosts can launch the editor with a native-copy route.
       // Give that request to the one gallery instead of expanding URL segments.
       onGenerateInitialRoutes: (_) => [
         MaterialPageRoute<void>(
@@ -60,7 +62,7 @@ class InkLab extends StatelessWidget {
           builder: (_) => gallery,
         ),
       ],
-      home: gallery,
+      routes: {'/': (_) => gallery},
     );
   }
 }
@@ -106,13 +108,17 @@ class _DrawingPageState extends State<DrawingPage> {
   @override
   void dispose() {
     _paletteTimer?.cancel();
+    _clearFillHover();
+    _pendingFill?.cancel();
     tiltDegrees.dispose();
     super.dispose();
   }
 
-  bool timelineVisible = false, animationPlaying = false;
+  bool? timelinePreference;
+  bool get timelineVisible => timelinePreference ?? doc.hasAnimationTimeline;
+  bool animationPlaying = false;
+  Future<void> preferenceWrite = Future.value();
   final surface = GlobalKey<_PaperState>();
-  final sizes = <double>[9, 10, 34, 34, 0];
   BrushPreferences? brushPrefs;
   bool finger = true, freehand = false;
   final initialGestures = GestureOptions();
@@ -161,6 +167,8 @@ class _DrawingPageState extends State<DrawingPage> {
       if (mounted)
         setState(() {
           brushPrefs = result;
+          doc.tips = result.tips;
+          doc.size = doc.preferredSize;
           finger = result.finger;
           doc.smudgeStrength = result.gestures.smudge;
         });
@@ -190,7 +198,7 @@ class _DrawingPageState extends State<DrawingPage> {
     if (!mounted || chosen == null) return;
     setState(() {
       doc.libraryBrush = chosen;
-      sizes[DrawingTool.pen.index] = doc.size = chosen.size;
+      doc.size = chosen.size;
     });
   }
 
@@ -204,7 +212,7 @@ class _DrawingPageState extends State<DrawingPage> {
       finger,
       (v) => brushPrefs!.finger = finger = v,
       () {
-        setState(() => sizes[DrawingTool.pen.index] = doc.size = brush.size);
+        setState(() => doc.size = brush.size);
       },
     );
     await _saveBrushPreferences();
@@ -242,6 +250,17 @@ class _DrawingPageState extends State<DrawingPage> {
       final opened = SketchStore(file);
       await opened.open(doc);
       store = opened;
+      final preference = File('${file.path}.timeline-visible');
+      try {
+        if (await preference.exists()) {
+          timelinePreference = bool.tryParse(
+            (await preference.readAsString()).trim(),
+          );
+        }
+      } on FileSystemException catch (e) {
+        debugPrint('Reading timeline preference failed: $e');
+      }
+      doc.setOnionPreview(timelineVisible);
       try {
         final history = ProgressRecording(Directory('${file.path}.progress'));
         await history.open(doc);
@@ -333,27 +352,81 @@ class _DrawingPageState extends State<DrawingPage> {
   int tolerance = 0;
   bool filling = false;
 
-  void _dropColor(DragTargetDetails<int> drop) {
-    final canvas = surface.currentState;
-    final box = surface.currentContext?.findRenderObject();
+  Timer? _hoverTimer;
+  PreparedFill? _hoverFill, _pendingFill;
+  Offset? _hoverPosition;
+  bool _hoverAttempted = false;
+
+  void _clearFillHover({bool resetAttempt = true}) {
+    _hoverTimer?.cancel();
+    _hoverFill?.cancel();
+    _hoverFill = null;
+    _hoverPosition = null;
+    if (resetAttempt) _hoverAttempted = false;
+  }
+
+  Offset? _dropPoint(Offset global) {
+    final canvas = surface.currentState,
+        box = surface.currentContext?.findRenderObject();
     if (canvas == null ||
         box is! RenderBox ||
         filling ||
         animationPlaying ||
         canvas.active != null)
-      return;
-    final point = canvas.logical(box.globalToLocal(drop.offset));
-    if (point.dx < 0 ||
-        point.dy < 0 ||
-        point.dx >= doc.width ||
-        point.dy >= doc.height)
-      return;
-    doc.color = drop.data;
-    colorAction = 'fill';
-    applyColorAction(point);
+      return null;
+    final point = canvas.logical(box.globalToLocal(global));
+    return point.dx >= 0 &&
+            point.dy >= 0 &&
+            point.dx < doc.width &&
+            point.dy < doc.height
+        ? point
+        : null;
   }
 
-  Future<void> applyColorAction(Offset point) async {
+  void _hoverColor(DragTargetDetails<int> drop) {
+    final point = _dropPoint(drop.offset);
+    if (point == null) {
+      _clearFillHover(resetAttempt: false);
+      return;
+    }
+    if (_hoverPosition != null &&
+        (drop.offset - _hoverPosition!).distance <= 12)
+      return;
+    _clearFillHover(resetAttempt: false);
+    if (_hoverAttempted) return;
+    _hoverPosition = drop.offset;
+    _hoverTimer = Timer(const Duration(milliseconds: 125), () {
+      if (!mounted || _dropPoint(drop.offset) != point) return;
+      _hoverAttempted = true;
+      _hoverFill = doc.prepareFill(
+        point.dx.floor(),
+        point.dy.floor(),
+        drop.data,
+        tolerance: tolerance,
+      );
+      _hoverFill?.warm();
+    });
+  }
+
+  void _dropColor(DragTargetDetails<int> drop) {
+    final point = _dropPoint(drop.offset);
+    final prepared = _hoverFill;
+    if (point != null &&
+        _hoverPosition != null &&
+        (drop.offset - _hoverPosition!).distance <= 14) {
+      _hoverFill = null;
+    }
+    _clearFillHover();
+    if (point == null) return;
+    doc.color = drop.data;
+    colorAction = 'fill';
+    applyColorAction(
+      point,
+      prepared: prepared?.cancelled == false ? prepared : null,
+    );
+  }
+
+  Future<void> applyColorAction(Offset point, {PreparedFill? prepared}) async {
     final action = colorAction;
     if (action == null || filling) return;
     final x = point.dx.floor(), y = point.dy.floor();
@@ -367,19 +440,81 @@ class _DrawingPageState extends State<DrawingPage> {
         ),
       );
     } else {
+      final canvas = surface.currentState;
+      canvas?.fillFeedback.begin(
+        doc,
+        point,
+        doc.color,
+        canvas.images,
+        canvas.versions,
+      );
+      var changed = false;
       setState(() => filling = true);
       try {
-        if (await doc.fillAt(x, y, tolerance: tolerance)) {
+        changed = await doc.fillAt(
+          x,
+          y,
+          tolerance: tolerance,
+          prepared: prepared,
+          onPreparing: (plan) => _pendingFill = plan,
+        );
+        if (changed) {
           colors.record(doc.color);
           _changed();
         }
       } finally {
-        if (mounted) setState(() => filling = false);
+        _pendingFill = null;
+        if (mounted) {
+          if (canvas?.mounted == true)
+            canvas!.fillFeedback.finish(
+              doc,
+              changed,
+              (brushPrefs?.gestures ?? initialGestures).fillAnimationMs,
+            );
+          setState(() => filling = false);
+        }
       }
     }
   }
 
+  Future<void> _toggleTimeline() async {
+    surface.currentState?.abort();
+    final visible = !timelineVisible;
+    if (doc.stopLiveRecording()) _changed();
+    setState(() {
+      timelinePreference = visible;
+      animationPlaying = false;
+      doc.setOnionPreview(visible);
+    });
+    final sketch = store?.file;
+    if (sketch == null) return;
+    preferenceWrite = preferenceWrite
+        .then((_) async {
+          final file = File('${sketch.path}.timeline-visible');
+          final temp = File('${file.path}.tmp');
+          await file.parent.create(recursive: true);
+          await temp.writeAsString(visible.toString(), flush: true);
+          await temp.rename(file.path);
+        })
+        .catchError((Object error) {
+          if (mounted)
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(
+                content: Text('Could not save the timeline preference.'),
+              ),
+            );
+        });
+    await preferenceWrite;
+  }
+
+  Future<void> _openVideoPanel() async {
+    final dir = doc.videoDirectory;
+    if (dir != null)
+      await showVideoPanel(context, doc, dir, _changed, () => setState(() {}));
+  }
+
   void _changed() {
+    doc.setOnionPreview(timelineVisible && !animationPlaying);
     _queueDrawingPalette();
     recording?.capture(doc);
     if (mounted) setState(() {});
@@ -390,7 +525,7 @@ class _DrawingPageState extends State<DrawingPage> {
     surface.currentState?.abort();
     setState(() {
       doc.tool = value;
-      doc.size = sizes[value.index];
+      doc.size = doc.preferredSize;
     });
   }
 
@@ -401,6 +536,7 @@ class _DrawingPageState extends State<DrawingPage> {
     exiting = true;
     try {
       await _flushPending();
+      await preferenceWrite;
       await recording?.drained;
       final project = widget.sketchFile;
       if (ready && store != null && project != null) {
@@ -447,9 +583,9 @@ class _DrawingPageState extends State<DrawingPage> {
 
   @override
   Widget build(BuildContext context) {
-    final wide =
-        MediaQuery.sizeOf(context).width >
-        MediaQuery.sizeOf(context).height * 1.35;
+    final screen = MediaQuery.sizeOf(context);
+    final tablet = screen.shortestSide >= 600;
+    final wide = tablet || screen.width > screen.height * 1.35;
     final tools = Wrap(
       alignment: WrapAlignment.center,
       spacing: 4,
@@ -491,10 +627,9 @@ class _DrawingPageState extends State<DrawingPage> {
       onSelected: (nib) {
         surface.currentState?.abort();
         setState(() {
-          if (doc.libraryBrush != null)
-            sizes[DrawingTool.pen.index] = doc.size = 10;
           doc.libraryBrush = null;
           doc.nib = nib;
+          doc.size = doc.preferredSize;
         });
       },
       itemBuilder: (_) => [
@@ -557,33 +692,23 @@ class _DrawingPageState extends State<DrawingPage> {
         drawn: _drawingColors,
         selected: doc.color,
         openPicker: _openColors,
+        onDropEnded: _clearFillHover,
         onSourceChanged: () => setState(colors.switchSource),
         onSelected: (ink) => setState(() => doc.color = ink),
       ),
     );
+    final tipControls = TipControls(
+      doc: doc,
+      vertical: tablet,
+      onChanged: () => setState(() {}),
+      onFinished: _saveBrushPreferences,
+    );
     final paintSettings = Row(
-      mainAxisSize: MainAxisSize.min,
+      mainAxisAlignment: MainAxisAlignment.spaceEvenly,
       children: [
-        if (!wide) inkControls,
-        if (doc.tool != DrawingTool.select) ...[
-          Expanded(
-            child: Slider(
-              value: doc.size,
-              min: 2,
-              max: doc.activeBrush != null ? math.max(512.0, doc.size) : 72,
-              semanticFormatterCallback: (v) => '${v.round()} pixels',
-              onChanged: (v) => setState(() {
-                doc.size = v;
-                sizes[doc.tool.index] = v;
-                doc.activeBrush?.size = v;
-              }),
-              onChangeEnd: doc.activeBrush == null
-                  ? null
-                  : (_) => _saveBrushPreferences(),
-            ),
-          ),
-          Text('${doc.size.round()} px', style: const TextStyle(fontSize: 12)),
-        ],
+        if (!wide) Flexible(child: inkControls),
+        if (!tablet && doc.tool != DrawingTool.select)
+          Flexible(child: tipControls),
       ],
     );
     final selectionControls = Wrap(
@@ -680,16 +805,36 @@ class _DrawingPageState extends State<DrawingPage> {
           )
         : const Center(child: CircularProgressIndicator());
     final paper = DragTarget<int>(
+      onMove: _hoverColor,
+      onLeave: (_) => _clearFillHover(resetAttempt: false),
       onAcceptWithDetails: _dropColor,
-      builder: (_, _, _) => drawingSurface,
+      builder: (_, _, _) => !tablet || doc.tool == DrawingTool.select
+          ? drawingSurface
+          : Stack(
+              fit: StackFit.expand,
+              children: [
+                drawingSurface,
+                Positioned(
+                  top: 0,
+                  bottom: 0,
+                  right: 0,
+                  width: 84,
+                  child: tipControls,
+                ),
+              ],
+            ),
     );
     return PopScope<void>(
       canPop: false,
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop && Navigator.canPop(context)) _exitEditor();
       },
-      child: AbsorbPointer(
-        absorbing: filling,
+      child: _FillGuard(
+        filling: filling,
+        cancel: () {
+          _pendingFill?.cancel();
+          doc.cancel();
+        },
         child: Scaffold(
           backgroundColor: const Color(0xff363b3d),
           appBar: AppBar(
@@ -723,27 +868,13 @@ class _DrawingPageState extends State<DrawingPage> {
                 icon: const Icon(Icons.redo),
               ),
               PopupMenuButton<String>(
+                tooltip: 'Canvas actions',
                 onSelected: (v) async {
                   if (filling) return;
                   if (v == 'video') {
-                    final dir = doc.videoDirectory;
-                    if (dir != null)
-                      await showVideoPanel(
-                        context,
-                        doc,
-                        dir,
-                        _changed,
-                        () => setState(() {}),
-                      );
+                    await _openVideoPanel();
                   } else if (v == 'timeline') {
-                    surface.currentState?.abort();
-                    setState(() {
-                      if (doc.stopLiveRecording()) _changed();
-                      timelineVisible = !timelineVisible;
-                      animationPlaying = false;
-                      doc.setOnionPreview(timelineVisible);
-                    });
-                    _save();
+                    await _toggleTimeline();
                   } else if (v == 'colors') {
                     await _openColors();
                   } else if (v == 'pick' || v == 'fill') {
@@ -881,6 +1012,8 @@ class _DrawingPageState extends State<DrawingPage> {
                 if (timelineVisible)
                   TimelinePanel(
                     doc: doc,
+                    editClips: _openVideoPanel,
+                    close: _toggleTimeline,
                     change: _changed,
                     preview: () => setState(() {}),
                     playing: (v) {
@@ -927,6 +1060,37 @@ class _DrawingPageState extends State<DrawingPage> {
   }
 }
 
+class _FillGuard extends StatelessWidget {
+  const _FillGuard({
+    required this.filling,
+    required this.cancel,
+    required this.child,
+  });
+  final bool filling;
+  final VoidCallback cancel;
+  final Widget child;
+  @override
+  Widget build(BuildContext context) => Stack(
+    fit: StackFit.expand,
+    children: [
+      AbsorbPointer(absorbing: filling, child: child),
+      if (filling)
+        SafeArea(
+          child: Align(
+            alignment: Alignment.topRight,
+            child: Padding(
+              padding: const EdgeInsets.all(4),
+              child: FilledButton(
+                onPressed: cancel,
+                child: const Text('Cancel fill'),
+              ),
+            ),
+          ),
+        ),
+    ],
+  );
+}
+
 class _Paper extends StatefulWidget {
   const _Paper({
     super.key,
@@ -952,7 +1116,12 @@ class _Paper extends StatefulWidget {
   State<_Paper> createState() => _PaperState();
 }
 
-class _PaperState extends State<_Paper> {
+class _PaperState extends State<_Paper> with SingleTickerProviderStateMixin {
+  late final fillFeedback = FillFeedback(this);
+  late final repaint = Listenable.merge([
+    paintRevision,
+    fillFeedback.animation,
+  ]);
   final images = <int, ui.Image>{};
   final versions = <int, int>{};
   final pending = <int>{};
@@ -967,6 +1136,7 @@ class _PaperState extends State<_Paper> {
   void restoreTool() {
     if (temporaryOriginal case final tool?) {
       widget.doc.tool = tool;
+      widget.doc.size = widget.doc.preferredSize;
       temporaryOriginal = null;
     }
   }
@@ -1131,6 +1301,7 @@ class _PaperState extends State<_Paper> {
     super.didUpdateWidget(old);
     requestMedia();
     if (generation != widget.doc.generation) {
+      fillFeedback.clear();
       for (final image in images.values) {
         image.dispose();
       }
@@ -1217,6 +1388,7 @@ class _PaperState extends State<_Paper> {
 
   @override
   void dispose() {
+    fillFeedback.dispose();
     widget.doc.previewBase = null;
     mediaImage?.dispose();
     holdTimer?.cancel();
@@ -1308,6 +1480,7 @@ class _PaperState extends State<_Paper> {
       if (widget.gestures.drag == FingerDrag.smudge) {
         temporaryOriginal = widget.doc.tool;
         widget.doc.tool = DrawingTool.smudge;
+        widget.doc.size = widget.doc.preferredSize;
       }
     }
     final p = logical(e.localPosition);
@@ -1525,7 +1698,8 @@ class _PaperState extends State<_Paper> {
             widget.doc,
             mediaImage,
             imageFor,
-            paintRevision,
+            repaint,
+            fillFeedback,
             widget.gestures.hover ? hoverPoint : null,
             origin,
             base * zoom,
@@ -1549,6 +1723,7 @@ class _CanvasPainter extends CustomPainter {
     this.mediaImage,
     this.imageFor,
     Listenable repaint,
+    this.fillFeedback,
     this.hoverPoint,
     this.origin,
     this.scale,
@@ -1557,6 +1732,7 @@ class _CanvasPainter extends CustomPainter {
     this.move,
   ) : super(repaint: repaint);
   final ui.Image? mediaImage;
+  final FillFeedback fillFeedback;
   final Sketch doc;
   final ui.Image? Function(int) imageFor;
   final Offset origin, move;
@@ -1595,24 +1771,47 @@ class _CanvasPainter extends CustomPainter {
       final firstY = (visible.top / Sketch.tileSize).floor();
       final lastX = (visible.right / Sketch.tileSize).ceil();
       final lastY = (visible.bottom / Sketch.tileSize).ceil();
+      final circle = fillFeedback.revealedCircle;
+      final inside = circle == null ? null : (Path()..addOval(circle));
+      final outside = circle == null
+          ? null
+          : (Path()
+              ..fillType = PathFillType.evenOdd
+              ..addRect(paper)
+              ..addOval(circle));
       for (var y = firstY; y < lastY; y++) {
         for (var x = firstX; x < lastX; x++) {
-          final image = imageFor(y * doc.columns + x);
-          if (image != null) {
-            canvas.drawImage(
-              image,
-              Offset(
-                (x * Sketch.tileSize).toDouble(),
-                (y * Sketch.tileSize).toDouble(),
-              ),
-              ink,
-            );
+          final index = y * doc.columns + x;
+          final image = imageFor(index);
+          final offset = Offset(
+            (x * Sketch.tileSize).toDouble(),
+            (y * Sketch.tileSize).toDouble(),
+          );
+          if (inside != null &&
+              outside != null &&
+              fillFeedback.affects(index, doc.revisions[index])) {
+            final old = fillFeedback.beforeImage(index);
+            if (old != null) {
+              canvas.save();
+              canvas.clipPath(outside);
+              canvas.drawImage(old, offset, ink);
+              canvas.restore();
+            }
+            if (image != null) {
+              canvas.save();
+              canvas.clipPath(inside);
+              canvas.drawImage(image, offset, ink);
+              canvas.restore();
+            }
+          } else if (image != null) {
+            canvas.drawImage(image, offset, ink);
           }
         }
       }
     }
 
     drawTiles();
+    fillFeedback.drawPreparation(canvas, scale);
     final path = selection;
     if (path != null) {
       final outline = path.shift(move);

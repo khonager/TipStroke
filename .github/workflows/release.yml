@@ -40,7 +40,7 @@ jobs:
             exit 1
           fi
 
-          version_name=$(sed -n 's/^[[:space:]]*versionName = "\([^"]*\)"/\1/p' app/build.gradle.kts)
+          version_name=$(sed -n 's/^[[:space:]]*versionName = .*"\([^"]*\)"/\1/p' app/build.gradle.kts)
           if [[ "v${version_name}" != "${GITHUB_REF_NAME}" ]]; then
             echo "Tag ${GITHUB_REF_NAME} does not match app version ${version_name}." >&2
             exit 1
@@ -59,12 +59,15 @@ jobs:
           printf '%s' "$TIPSTROKE_SIGNING_KEY" | base64 --decode > "$keystore_file"
           echo "TIPSTROKE_KEYSTORE_FILE=$keystore_file" >> "$GITHUB_ENV"
 
+      - uses: ./.github/actions/build-flutter-aar
+
       - name: Test and build signed APK
         # CI APKs use a build-time code so stable and dev installs can update each other.
         # Keep the human-facing stable version in app/build.gradle.kts.
         run: |
           export TIPSTROKE_VERSION_CODE=$(( $(date -u +%s) - 1577836800 ))
-          ./gradlew test lint assembleRelease
+          (cd flutter_lab && flutter test --no-pub)
+          ./gradlew -Ptipstroke.flutterLab=true test lint assembleRelease
 
       - name: Verify and prepare release files
         run: |

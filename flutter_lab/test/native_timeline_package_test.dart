@@ -6,8 +6,6 @@ import 'package:ink_lab/native_import.dart';
 import 'package:ink_lab/native_package.dart';
 import 'package:ink_lab/native_package_picker.dart';
 import 'package:ink_lab/sketch.dart';
-import 'package:ink_lab/video_edit.dart';
-import 'dart:ui';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();

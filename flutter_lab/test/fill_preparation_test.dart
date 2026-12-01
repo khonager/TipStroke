@@ -1,0 +1,93 @@
+import 'dart:ui';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:ink_lab/fill_feedback.dart';
+import 'package:ink_lab/sketch.dart';
+
+void main() {
+  test(
+    'warm fill leaves artwork and history intact until one commit',
+    () async {
+      final s = Sketch(width: 1200, height: 28)..color = 0xff6480ff;
+      final plan = s.prepareFill(3, 10, s.color)!;
+      await plan.warm();
+      expect(s.undoCount, 0);
+      expect(s.read(3, 10), 0);
+      expect(await s.fillAt(8, 10, prepared: plan), true);
+      expect(s.read(1199, 27), s.color);
+      expect(s.undoCount, 1);
+      s.undo();
+      expect(s.read(3, 10), 0);
+      s.redo();
+      expect(s.read(1199, 27), s.color);
+    },
+  );
+
+  test('restarting across a nearby barrier uses the released region', () async {
+    final s = Sketch(width: 64, height: 64);
+    s.selection = const Rect.fromLTWH(32, 0, 1, 64);
+    s.color = 0xff000001;
+    await s.fillAt(32, 0);
+    s.selection = null;
+    s.color = 0xffff0000;
+    final plan = s.prepareFill(31, 32, s.color)!;
+    await plan.warm();
+    final work = <PreparedFill>[];
+    expect(await s.fillAt(33, 32, prepared: plan, onPreparing: work.add), true);
+    expect(work, hasLength(2));
+    expect(s.read(31, 32), 0);
+    expect(s.read(32, 32), 0xff000001);
+    expect(s.read(33, 32), s.color);
+  });
+
+  test(
+    'a large speculative fill pauses and cancellation drops all edits',
+    () async {
+      final s = Sketch(width: 6000, height: 6000);
+      final plan = s.prepareFill(2000, 2000, s.color)!;
+      await plan.warm();
+      expect(plan.complete, false);
+      final committing = s.fillAt(2000, 2000, prepared: plan);
+      plan.cancel();
+      expect(await committing, false);
+      expect(s.undoCount, 0);
+      expect(s.read(2000, 2000), 0);
+    },
+  );
+
+  test('revision and selection changes invalidate cached regions', () async {
+    final s = Sketch(width: 12, height: 12);
+    final old = s.prepareFill(1, 1, s.color)!;
+    await old.warm();
+    s.selection = const Rect.fromLTWH(2, 2, 4, 4);
+    expect(await s.fillAt(3, 3, prepared: old), true);
+    expect(s.read(1, 1), 0);
+    expect(s.read(3, 3), s.color);
+    final other = s.prepareFill(3, 3, 0xff556688)!;
+    await other.warm();
+    s.undo();
+    expect(other.matches(s, 0xff556688, 0), false);
+  });
+
+  testWidgets(
+    'a committed fill reveals over time and undo invalidates the overlay',
+    (tester) async {
+      final s = Sketch(width: 20, height: 20);
+      final feedback = FillFeedback(const TestVSync());
+      addTearDown(feedback.dispose);
+      feedback.begin(s, const Offset(10, 10), s.color, {}, {});
+      expect(feedback.revealedCircle, isNull);
+      await s.fillAt(10, 10);
+      feedback.finish(s, true, 500);
+      expect(s.read(0, 0), s.color);
+      expect(feedback.affects(0, s.revisions.first), true);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(feedback.revealedCircle!.width, closeTo(14.14, .2));
+      s.undo();
+      expect(feedback.affects(0, s.revisions.first), false);
+      expect(s.read(0, 0), 0);
+      await tester.pump(const Duration(milliseconds: 266));
+      expect(feedback.revealedCircle, isNull);
+    },
+  );
+}

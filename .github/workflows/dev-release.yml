@@ -49,11 +49,14 @@ jobs:
           printf '%s' "$TIPSTROKE_SIGNING_KEY" | base64 --decode > "$keystore_file"
           echo "TIPSTROKE_KEYSTORE_FILE=$keystore_file" >> "$GITHUB_ENV"
 
+      - uses: ./.github/actions/build-flutter-aar
+
       - name: Test and build signed dev APK
         run: |
           export TIPSTROKE_VERSION_CODE=$(( $(date -u +%s) - 1577836800 ))
           export TIPSTROKE_VERSION_NAME=dev
-          ./gradlew test lint assembleRelease
+          (cd flutter_lab && flutter test --no-pub)
+          ./gradlew -Ptipstroke.flutterLab=true test lint assembleRelease
 
       - name: Verify and prepare dev APK
         run: |

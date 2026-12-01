@@ -38,6 +38,9 @@ class FlutterTransferFixtureTest {
             assertEquals(18, animation.fps)
             assertEquals(3, animation.frames[1].exposure)
             assertEquals(PlaybackMode.PING_PONG, animation.playbackMode)
+            val poses = animation.imageCels.getValue(LayerId("image"))
+            assertEquals(12f, poses.getValue(FrameId("first")).centerX, 0f)
+            assertEquals(26f, poses.getValue(FrameId("second")).centerX, 0f)
             val cels = animation.rasterCels.getValue(LayerId("ink"))
             assertEquals(Color.MAGENTA, cels.getValue(FrameId("first")).getValue(TileCoordinate(0, 0)).getPixel(10, 9))
             assertEquals(Color.argb(128, 255, 0, 0), cels.getValue(FrameId("second")).getValue(TileCoordinate(1, 0)).getPixel(9, 12))
@@ -78,7 +81,10 @@ class FlutterTransferFixtureTest {
                 first to mapOf(TileCoordinate(0, 0) to firstTile),
                 second to mapOf(TileCoordinate(1, 0) to upper),
             )),
-            imageCels = emptyMap(),
+            imageCels = mapOf(LayerId("image") to mapOf(
+                first to ImageTransform(12f, 16f, 1f, filtered = false),
+                second to ImageTransform(26f, 16f, 1f, filtered = false),
+            )),
         )
         val snapshot = DrawingSnapshot(270, 180, ink, listOf(
             SavedRasterSnapshot(paper, "Guide", false, 1f, mapOf(TileCoordinate(0, 0) to lower)),

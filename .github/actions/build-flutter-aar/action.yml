@@ -1,0 +1,16 @@
+name: Build the shared TipStroke Android editor
+description: Prepare the release AAR repository used by the TipStroke Android host.
+runs:
+  using: composite
+  steps:
+    - uses: subosito/flutter-action@v2
+      with:
+        flutter-version: 3.50.1
+        cache: true
+    - name: Build Flutter and mobile plugins
+      working-directory: flutter_lab
+      shell: bash
+      run: |
+        flutter pub get
+        bash ../tools/configure-flutter-android.sh
+        flutter build aar --no-debug --no-profile --build-number=1.0

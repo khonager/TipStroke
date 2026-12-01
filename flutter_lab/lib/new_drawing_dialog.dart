@@ -1,38 +1,28 @@
-import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/material.dart';
+import 'canvas_presets.dart';
 
-import 'sketch.dart';
-
-typedef DrawingPreset = ({int width, int height});
 typedef NewDrawing = ({String name, int width, int height});
 
 Future<NewDrawing?> showNewDrawingDialog(
   BuildContext context,
   Directory root,
 ) async {
-  final file = File('${root.path}/canvas-presets.json');
-  final presets = <DrawingPreset>[];
-  if (await file.exists()) {
-    for (final pair in jsonDecode(await file.readAsString()) as List) {
-      if (pair is List &&
-          pair.length == 2 &&
-          pair.every((n) => n is int && n > 0 && n <= Sketch.maxDimension)) {
-        presets.add((width: pair[0] as int, height: pair[1] as int));
-      }
-    }
-  }
+  final display = View.of(context).physicalSize;
+  final presets = CanvasPresets(File('${root.path}/canvas-presets.json'));
+  final builtIns = await CanvasPresets.standard(display);
+  await presets.load();
   if (!context.mounted) return null;
   return showDialog<NewDrawing>(
     context: context,
-    builder: (_) => _NewDrawingDialog(file, presets),
+    builder: (_) => _NewDrawingDialog(presets, builtIns),
   );
 }
 
 class _NewDrawingDialog extends StatefulWidget {
-  const _NewDrawingDialog(this.file, this.presets);
-  final File file;
-  final List<DrawingPreset> presets;
+  const _NewDrawingDialog(this.preferences, this.builtIns);
+  final CanvasPresets preferences;
+  final List<DrawingPreset> builtIns;
   @override
   State<_NewDrawingDialog> createState() => _NewDrawingState();
 }
@@ -40,42 +30,59 @@ class _NewDrawingDialog extends StatefulWidget {
 class _NewDrawingState extends State<_NewDrawingDialog> {
   final name = TextEditingController(text: 'Untitled')
     ..selection = const TextSelection(baseOffset: 0, extentOffset: 8);
-  final width = TextEditingController(text: '768'),
-      height = TextEditingController(text: '1024');
+  final width = TextEditingController(),
+      height = TextEditingController(),
+      presetName = TextEditingController();
+  late String? selected;
   String? error;
   bool saving = false;
-  DrawingPreset? get size {
+  CanvasPresets get prefs => widget.preferences;
+  List<DrawingPreset> get options => [...prefs.custom, ...widget.builtIns];
+
+  @override
+  void initState() {
+    super.initState();
+    choose(
+      options.firstWhere(
+        (p) => p.name == prefs.defaultName,
+        orElse: () => widget.builtIns[1],
+      ),
+    );
+  }
+
+  void choose(DrawingPreset p) {
+    selected = p.name;
+    width.text = p.width.toString();
+    height.text = p.height.toString();
+    presetName.clear();
+  }
+
+  CanvasSize? get size {
     final w = int.tryParse(width.text), h = int.tryParse(height.text);
-    if (w == null ||
-        h == null ||
-        w < 1 ||
-        h < 1 ||
-        w > Sketch.maxDimension ||
-        h > Sketch.maxDimension)
+    if (w == null || h == null || w < 1 || h < 1 || w > 8192 || h > 8192)
       return null;
     return (width: w, height: h);
   }
 
-  Future<void> changePresets(DrawingPreset value, bool remove) async {
-    final next = [...widget.presets];
-    if (remove) {
-      next.remove(value);
-    } else if (!next.contains(value)) {
-      next.add(value);
-    }
-    setState(() => saving = true);
-    try {
-      final temp = File('${widget.file.path}.tmp');
-      await temp.writeAsString(
-        jsonEncode(next.map((p) => [p.width, p.height]).toList()),
-        flush: true,
-      );
-      await temp.rename(widget.file.path);
-      widget.presets
-        ..clear()
-        ..addAll(next);
+  Future<void> persist(VoidCallback change) async {
+    final oldCustom = [...prefs.custom], oldPins = [...prefs.favorites];
+    final oldDefault = prefs.defaultName, oldSelected = selected;
+    setState(() {
+      saving = true;
       error = null;
+      change();
+    });
+    try {
+      await prefs.save();
     } on FileSystemException catch (e) {
+      prefs.custom
+        ..clear()
+        ..addAll(oldCustom);
+      prefs.favorites
+        ..clear()
+        ..addAll(oldPins);
+      prefs.defaultName = oldDefault;
+      selected = oldSelected;
       error = e.message;
     } finally {
       if (mounted) setState(() => saving = false);
@@ -84,21 +91,18 @@ class _NewDrawingState extends State<_NewDrawingDialog> {
 
   @override
   void dispose() {
-    name.dispose();
-    width.dispose();
-    height.dispose();
+    for (final c in [name, width, height, presetName]) {
+      c.dispose();
+    }
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    final dims = size;
-    const defaults = [
-      (width: 768, height: 1024),
-      (width: 1024, height: 1024),
-      (width: 2048, height: 2048),
-      (width: 4096, height: 4096),
-    ];
+    final dims = size, item = selected;
+    final label = presetName.text.trim().isNotEmpty
+        ? presetName.text.trim()
+        : '${dims?.width} × ${dims?.height}';
     return AlertDialog(
       title: const Text('New drawing'),
       content: SingleChildScrollView(
@@ -111,6 +115,38 @@ class _NewDrawingState extends State<_NewDrawingDialog> {
               decoration: const InputDecoration(labelText: 'Drawing name'),
               onChanged: (_) => setState(() {}),
             ),
+            DropdownButton<String>(
+              isExpanded: true,
+              hint: const Text('Custom size'),
+              value: item,
+              items: options
+                  .map(
+                    (p) => DropdownMenuItem(
+                      value: p.name,
+                      child: Text(p.name, overflow: TextOverflow.ellipsis),
+                    ),
+                  )
+                  .toList(),
+              onChanged: saving
+                  ? null
+                  : (v) => setState(
+                      () => choose(options.firstWhere((p) => p.name == v)),
+                    ),
+            ),
+            if (prefs.favorites.isNotEmpty)
+              Wrap(
+                children: [
+                  for (final p in options.where(
+                    (p) => prefs.favorites.contains(p.name),
+                  ))
+                    ActionChip(
+                      label: Text(p.name),
+                      onPressed: saving
+                          ? null
+                          : () => setState(() => choose(p)),
+                    ),
+                ],
+              ),
             Row(
               children: [
                 for (final field in [('Width', width), ('Height', height)])
@@ -124,42 +160,88 @@ class _NewDrawingState extends State<_NewDrawingDialog> {
                           labelText: field.$1,
                           suffixText: 'px',
                         ),
-                        onChanged: (_) => setState(() {}),
+                        onChanged: (_) => setState(() {
+                          selected = null;
+                        }),
                       ),
                     ),
                   ),
               ],
             ),
-            if (dims == null)
-              Text('Choose 1–${Sketch.maxDimension} pixels per side.'),
-            Wrap(
-              spacing: 4,
-              children: [
-                for (final preset in {...defaults, ...widget.presets})
-                  InputChip(
-                    label: Text('${preset.width} × ${preset.height}'),
-                    selected: dims == preset,
-                    onSelected: (_) => setState(() {
-                      width.text = '${preset.width}';
-                      height.text = '${preset.height}';
-                    }),
-                    onDeleted: !saving && widget.presets.contains(preset)
-                        ? () => changePresets(preset, true)
-                        : null,
-                  ),
-              ],
-            ),
-            if (dims != null &&
-                !defaults.contains(dims) &&
-                !widget.presets.contains(dims))
+            if (dims == null) const Text('Choose 1–8192 pixels per side.'),
+            if (item == null && dims != null) ...[
+              TextField(
+                controller: presetName,
+                maxLength: 64,
+                decoration: const InputDecoration(
+                  labelText: 'Preset name (optional)',
+                ),
+                onChanged: (_) => setState(() {}),
+              ),
               TextButton(
-                onPressed: saving
+                onPressed: saving || options.any((p) => p.name == label)
                     ? null
-                    : () {
-                        final current = size;
-                        if (current != null) changePresets(current, false);
-                      },
+                    : () => persist(() {
+                        prefs.custom.add((
+                          name: label,
+                          width: dims.width,
+                          height: dims.height,
+                        ));
+                        selected = label;
+                      }),
                 child: const Text('Save as preset'),
+              ),
+            ],
+            if (item != null)
+              Wrap(
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  TextButton(
+                    onPressed: saving || prefs.defaultName == item
+                        ? null
+                        : () => persist(() {
+                            prefs.defaultName = item;
+                          }),
+                    child: Text(
+                      prefs.defaultName == item
+                          ? 'Default size'
+                          : 'Set as default',
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: prefs.favorites.contains(item)
+                        ? 'Unpin preset'
+                        : 'Pin preset',
+                    icon: Icon(
+                      prefs.favorites.contains(item)
+                          ? Icons.star
+                          : Icons.star_border,
+                    ),
+                    onPressed:
+                        saving ||
+                            (!prefs.favorites.contains(item) &&
+                                prefs.favorites.length >= 8)
+                        ? null
+                        : () => persist(() {
+                            if (!prefs.favorites.remove(item))
+                              prefs.favorites.add(item);
+                          }),
+                  ),
+                  if (prefs.custom.any((p) => p.name == item))
+                    IconButton(
+                      tooltip: 'Delete preset',
+                      icon: const Icon(Icons.delete_outline),
+                      onPressed: saving
+                          ? null
+                          : () => persist(() {
+                              prefs.custom.removeWhere((p) => p.name == item);
+                              prefs.favorites.remove(item);
+                              if (prefs.defaultName == item)
+                                prefs.defaultName = 'Max one-layer square';
+                              selected = null;
+                            }),
+                    ),
+                ],
               ),
             if (error != null) Text(error!),
           ],
@@ -173,15 +255,11 @@ class _NewDrawingState extends State<_NewDrawingDialog> {
         FilledButton(
           onPressed: saving || dims == null || name.text.trim().isEmpty
               ? null
-              : () {
-                  final current = size;
-                  if (current != null && name.text.trim().isNotEmpty)
-                    Navigator.pop(context, (
-                      name: name.text.trim(),
-                      width: current.width,
-                      height: current.height,
-                    ));
-                },
+              : () => Navigator.pop(context, (
+                  name: name.text.trim(),
+                  width: dims.width,
+                  height: dims.height,
+                )),
           child: const Text('Create'),
         ),
       ],

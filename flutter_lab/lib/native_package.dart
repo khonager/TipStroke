@@ -328,7 +328,10 @@ void _addNativeDrawing(Archive output, String id, ProjectPackageInput request) {
 
 bool _usesTimeline(SketchDiskImage image, Map<String, dynamic> timeline) {
   final frames = timeline['frames'] as List;
-  if (frames.length != 1 || timeline['videoEdit'] != null) return true;
+  if (timeline['animationEnabled'] == true ||
+      frames.length != 1 ||
+      timeline['videoEdit'] != null)
+    return true;
   final frame = frames.single;
   return frame['id'] != 'frame-1' ||
       frame['exposure'] != 1 ||

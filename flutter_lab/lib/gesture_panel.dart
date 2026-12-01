@@ -77,6 +77,14 @@ Future<void> showGestureSettings(
                 value: g.hover,
                 onChanged: (v) => setState(() => g.hover = v),
               ),
+              Text('Fill animation ${g.fillAnimationMs} ms'),
+              Slider(
+                min: 250,
+                max: 5000,
+                divisions: 19,
+                value: g.fillAnimationMs.toDouble(),
+                onChanged: (v) => setState(() => g.fillAnimationMs = v.round()),
+              ),
               Text('Smudge strength ${(g.smudge * 100).round()}%'),
               Slider(
                 value: g.smudge,

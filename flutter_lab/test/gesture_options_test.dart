@@ -40,6 +40,7 @@ void main() {
     () {
       final g = GestureOptions()
         ..drag = FingerDrag.navigate
+        ..fillAnimationMs = 1250
         ..two = PenShortcut.pick
         ..secondary = PenShortcut.redo
         ..rejectPalm = false;
@@ -50,6 +51,9 @@ void main() {
       expect(restored.secondary, PenShortcut.redo);
       expect(restored.rejectPalm, false);
       expect(restored.holdMs, 1500);
+      expect(restored.fillAnimationMs, 1250);
+      restored.restore({'fillAnimationMs': 99999});
+      expect(restored.fillAnimationMs, 5000);
     },
   );
   testWidgets(

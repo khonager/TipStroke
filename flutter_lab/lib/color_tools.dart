@@ -516,12 +516,14 @@ class QuickColorShelf extends StatelessWidget {
     required this.selected,
     required this.openPicker,
     required this.onSourceChanged,
+    this.onDropEnded,
     required this.onSelected,
   });
   final ArtistColors colors;
   final List<int> drawn;
   final int selected;
   final VoidCallback openPicker, onSourceChanged;
+  final VoidCallback? onDropEnded;
   final ValueChanged<int> onSelected;
 
   Widget _swatch(
@@ -567,6 +569,7 @@ class QuickColorShelf extends StatelessWidget {
           data: selected,
           dragAnchorStrategy: pointerDragAnchorStrategy,
           maxSimultaneousDrags: 1,
+          onDragEnd: (_) => onDropEnded?.call(),
           feedback: FractionalTranslation(
             translation: const Offset(-.5, -.5),
             child: DecoratedBox(

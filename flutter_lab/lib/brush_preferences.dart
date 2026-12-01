@@ -4,6 +4,7 @@ import 'dart:math';
 import 'dart:typed_data';
 import 'brush_exchange.dart';
 import 'gesture_options.dart';
+import 'tip_adjustments.dart';
 import 'package:flutter/services.dart';
 import 'brush_catalog.dart';
 
@@ -14,6 +15,7 @@ class BrushPreferences {
   final favorites = <String>{}, custom = <String>{};
   final categories = <String, Set<String>>{};
   final gestures = GestureOptions();
+  final tips = TipAdjustments();
   bool get finger => gestures.drag == FingerDrag.draw;
   set finger(bool enabled) {
     if (finger == enabled) return;
@@ -85,6 +87,9 @@ class BrushPreferences {
       result.finger = prefs['finger'] as bool? ?? true;
       if (prefs['gestures'] case final Map<String, dynamic> saved)
         result.gestures.restore(saved);
+      if (prefs['tipAdjustments'] case final Map<String, dynamic> saved) {
+        result.tips.restore(saved);
+      }
       final entries = prefs['custom'] as List? ?? [];
       if (entries.length > 200 - result.brushes.length)
         throw const FormatException('Too many saved tips.');
@@ -118,6 +123,7 @@ class BrushPreferences {
     final json = jsonEncode({
       'finger': finger,
       'gestures': gestures.toJson(),
+      'tipAdjustments': tips.toJson(),
       'custom': [
         for (final b in brushes)
           if (custom.contains(b.id)) b.source,
