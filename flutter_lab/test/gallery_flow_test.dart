@@ -1,8 +1,11 @@
 import 'dart:io';
+import 'dart:async';
+import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
 import 'package:ink_lab/gallery_layout.dart';
+import 'package:ink_lab/gallery_inspection.dart';
 import 'package:ink_lab/gallery_store.dart';
 import 'package:ink_lab/gallery_thumbnail.dart';
 import 'package:ink_lab/new_drawing_dialog.dart';
@@ -61,6 +64,51 @@ void main() {
       expect([image.width, image.height], [64, 32]);
       final pixel = image.getPixel(32, 16);
       expect([pixel.r, pixel.g, pixel.b], [192, 32, 16]);
+    },
+  );
+
+  test(
+    'an upgrade reconstructs a legacy white thumbnail from the saved artwork',
+    () async {
+      final store = GalleryStore(root);
+      await store.initialize();
+      final doc = Sketch(width: 288, height: 288)
+        ..tool = DrawingTool.pen
+        ..size = 6
+        ..color = 0xff25232b;
+      doc.start(const Offset(20, 145), 1, 0, 0);
+      doc.extend(const Offset(260, 145), 1, 0, 0);
+      doc.finish();
+      final project = await store.create(
+        'Legacy',
+        initializeDrawing: (file) => SketchStore(file).save(doc),
+      );
+      final old = img.Image(width: 144, height: 144, numChannels: 4)
+        ..clear(img.ColorRgba8(255, 255, 255, 255));
+      await File(
+        '${project.directory.path}/thumbnail.png',
+      ).writeAsBytes(img.encodePng(old));
+      final stream = galleryThumbnail(
+        project,
+      ).resolve(ImageConfiguration.empty);
+      final seen = Completer<ImageInfo>();
+      final listener = ImageStreamListener(
+        (info, _) => seen.complete(info),
+        onError: (Object error, StackTrace? stack) =>
+            seen.completeError(error, stack),
+      );
+      stream.addListener(listener);
+      final info = await seen.future;
+      try {
+        final bytes = (await info.image.toByteData(
+          format: ui.ImageByteFormat.rawRgba,
+        ))!;
+        expect(bytes.getUint8((72 * 144 + 70) * 4), lessThan(90));
+        expect(bytes.getUint8((12 * 144 + 70) * 4), 255);
+      } finally {
+        stream.removeListener(listener);
+        info.dispose();
+      }
     },
   );
 

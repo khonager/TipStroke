@@ -37,6 +37,8 @@ The **Embedded Flutter editor on iPhone** workflow exercises the same native gal
 
 Run `flutter test` from `flutter_lab` for the shared regression suite and `flutter test tool/incremental_save_benchmark_test.dart -r expanded` for the autosave workload. On an 8192² sparse canvas with 368 allocated tiles, 12 successive single-tile edits in one Linux run took 7.3 ms median and 14.5 ms maximum to save incrementally. The former full-image snapshot path took 99.7 ms median in the same run. This measures save time on a cloud CPU.
 
+At fit zoom, each screen pixel can cover many original ink pixels. The shared editor averages premultiplied color and alpha in each occupied tile before uploading its reduced texture. Zooming back in reads the original tile again. Gallery thumbnails and full-screen previews average the saved artwork over each output pixel. These views can show fine strokes between sample centers without allocating an 8192² display bitmap.
+
 The mobile workflow replays recorded pressure, tilt and direction samples through every stock tip and each pen nib. It tests pencil, smudge, eraser, compositing and undo/redo, saves and reopens the picture on each OS, then compares the full 256² ARGB buffers byte for byte. It also checks native H.264 encode/decode with known video frames. The signed Android upgrade and embedded iPhone gallery checks exercise actual app entry points and persistence.
 
 ## Signed Android comparison for 0.1.0-flutter.5
