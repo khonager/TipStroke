@@ -73,13 +73,13 @@ class _VideoPanelState extends State<_VideoPanel> {
 
   void _preview() {
     revision++;
-    if (widget.playback.appliesTo(doc)) return;
+    if (widget.playback.active != null) return;
     if (!decoding) unawaited(_decode());
   }
 
   Future<void> _decode() async {
     decoding = true;
-    while (mounted && !widget.playback.appliesTo(doc)) {
+    while (mounted && widget.playback.active == null) {
       final version = revision,
           scale = math.min(1.0, 360 / math.max(doc.width, doc.height));
       try {
@@ -90,7 +90,7 @@ class _VideoPanelState extends State<_VideoPanel> {
           math.max(1, (doc.width * scale).round()),
           math.max(1, (doc.height * scale).round()),
         );
-        if (!mounted || widget.playback.appliesTo(doc)) {
+        if (!mounted || widget.playback.active != null) {
           next?.dispose();
           break;
         }
@@ -318,9 +318,7 @@ class _VideoPanelState extends State<_VideoPanel> {
             0,
             clip.durationUs - 1,
           );
-    final nativeSample = widget.playback.appliesTo(doc)
-        ? edit!.samples(doc.videoPositionUs).single
-        : null;
+    final texturePose = widget.playback.activePose;
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
       children: [
@@ -346,13 +344,13 @@ class _VideoPanelState extends State<_VideoPanel> {
             height: 150,
             child: ColoredBox(
               color: Colors.black,
-              child: nativeSample != null
+              child: texturePose != null
                   ? Center(
                       child: AspectRatio(
                         aspectRatio: doc.width / doc.height,
                         child: ClipTexture(
                           player: widget.playback.active!,
-                          pose: nativeSample.clip.poseAt(nativeSample.localUs),
+                          pose: texturePose,
                         ),
                       ),
                     )

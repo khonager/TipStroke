@@ -17,7 +17,7 @@ You can try several positions when moving a selection. Lift and drag again to ke
 
 ## What moves with the drawing
 
-The shared gallery and editor own brush sampling, sparse raster compositing, layers, selection, color, animation, replay and artwork export on both phones and tablets. Pressure, tilt and orientation come from OS pointer events. Native plugins provide file pickers, video frame decoding and H.264 encoding.
+The shared gallery and editor own brush sampling, sparse raster compositing, layers, selection, color, animation, replay and artwork export on both phones and tablets. Pressure, tilt and orientation come from OS pointer events. Native plugins provide file pickers, video playback, frame decoding and H.264 encoding. During playback, an ordinary video clip uses a muted native texture underneath the drawing layers. The canvas and clip panel share its decoder and use the exact compositor’s fitted placement, rotation and opacity. Scrubbing, exports, crossfades, GIFs, live recording and drawing layers that blend with the video still use the frame compositor. Unsupported player formats also fall back to frame decoding.
 
 The transfer path keeps the native source. Raster paint, original photos, supported image transforms and masks, layered animation and source media are editable in the copy. Original native undo history and process recordings belong to the original project. An exported editable package can be opened in either native host subject to its own feature support. For example, the older Android editor only applies a shared photo erase mask, while the shared editor supports a different mask for each animation frame. See [project format](PROJECT_FORMAT.md).
 
