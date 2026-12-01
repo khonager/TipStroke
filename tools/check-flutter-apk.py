@@ -31,10 +31,19 @@ def defines_class(dex, descriptor):
 def check_apk(apk, debug=False):
     flutter_abis = ("armeabi-v7a", "arm64-v8a", "x86_64")
     with zipfile.ZipFile(apk) as archive, tempfile.TemporaryDirectory() as work:
-        activity = b"Lio/flutter/embedding/android/FlutterActivity;"
-        dex_files = (name for name in archive.namelist() if re.fullmatch(r"classes(?:[0-9]+)?\.dex", name))
-        if not any(defines_class(archive.read(name), activity) for name in dex_files):
-            raise ValueError("The Android host is missing its embedded FlutterActivity.")
+        activities = {
+            b"Lio/flutter/embedding/android/FlutterActivity;",
+            b"Ldev/tipstroke/media/StylusActivity;",
+        }
+        for name in archive.namelist():
+            if re.fullmatch(r"classes(?:[0-9]+)?\.dex", name):
+                dex = archive.read(name)
+                activities = {item for item in activities if not defines_class(dex, item)}
+                if not activities:
+                    break
+        if activities:
+            missing = ", ".join(sorted(item.decode() for item in activities))
+            raise ValueError(f"The Android host is missing activity definitions: {missing}")
         for abi in (*flutter_abis, "x86"):
             archive.getinfo(f"lib/{abi}/libtipstroke_pixels.so")
         archive.getinfo("assets/flutter_assets/assets/brushes/android_presets.json")
