@@ -26,9 +26,13 @@ on:
         type: string
         required: false
       simulator_run_id:
-        description: Wait for this embedded iPhone check before uploading the matching app
+        description: Embedded iPhone check for the final candidate
         type: string
-        required: false
+        required: true
+      android_run_id:
+        description: Signed Android migration build for the same final candidate
+        type: string
+        required: true
 
 permissions:
   actions: read
@@ -160,7 +164,7 @@ jobs:
           tested=$(jq -r '.head_sha' <<<"$run")
           if [[ "$tested" != "$GITHUB_SHA" ]]; then
             git fetch --no-tags --depth=1 origin "$tested"
-            git diff --exit-code "$tested" HEAD -- . ':(exclude).github/workflows/testflight.yml'
+            git diff --exit-code "$tested" HEAD -- . ':(exclude).github/workflows/testflight.yml' ':(exclude)tools/check-testflight-build.py'
           fi
           while true; do
             result=$(gh api "$endpoint/jobs" --jq '.jobs[] | select(.name == "simulator") | (.conclusion // .status)')
@@ -169,6 +173,39 @@ jobs:
               in_progress|queued|waiting|pending) sleep 30 ;;
               *) echo "::error::Simulator check ended with status $result"; exit 1 ;;
             esac
+          done
+
+          echo "TESTED_APP_SHA=$tested" >> "$GITHUB_ENV"
+
+      - name: Verify the final trial seven Android build
+        timeout-minutes: 90
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ANDROID_RUN_ID: ${{ inputs.android_run_id }}
+        run: |
+          set -euo pipefail
+          [[ "$ANDROID_RUN_ID" =~ ^[0-9]+$ ]]
+          endpoint="repos/$GITHUB_REPOSITORY/actions/runs/$ANDROID_RUN_ID"
+          metadata=$(gh api "$endpoint")
+          [[ $(jq -r '.path' <<<"$metadata") == '.github/workflows/flutter-drawing-lab.yml' ]]
+          [[ $(jq -r '.head_sha' <<<"$metadata") == "$TESTED_APP_SHA" ]]
+          while true; do
+            passed=$(gh api "$endpoint/jobs" --jq '.jobs[] | select(.name == "compare / trial (8192, 1)") | .conclusion')
+            if [[ "$passed" == success ]]; then
+              echo "The signed 8192-pixel Android comparison passed on $TESTED_APP_SHA"
+              break
+            fi
+            if [[ $(gh release view flutter-lab-7 --json isDraft --jq '.isDraft' 2>/dev/null || true) == false ]]; then
+              git fetch --no-tags --depth=1 origin refs/tags/flutter-lab-7
+              [[ $(git rev-parse 'FETCH_HEAD^{commit}') == "$TESTED_APP_SHA" ]]
+              echo "Verified the published Android trial seven commit"
+              break
+            fi
+            if [[ $(gh api "$endpoint" --jq .status) == completed ]]; then
+              echo "::error::The final Android run ended without a passing 8192-pixel check or a matching Core release"
+              exit 1
+            fi
+            sleep 30
           done
 
       - name: Upload to TestFlight
