@@ -1,0 +1,99 @@
+import 'dart:math' as math;
+import 'dart:typed_data';
+import 'sketch.dart';
+
+/// Stream sparse source rows into a fixed-size thumbnail. A fitted preview must
+/// credit every original pixel, including a fine line between pixel centers.
+Future<Uint8List> resampleGallery(
+  Sketch source,
+  int w,
+  int h,
+  Uint8List? video,
+) async {
+  // Completed tile buffers are immutable, so the preview can yield without
+  // copying a canvas or following a stroke committed later in the editor.
+  final doc = Sketch()
+    ..restoreFromDisk(source.snapshotForDisk(currentFrameOnly: true));
+  final paper = doc.effectiveBackground;
+  int base(int x, int y) {
+    if (video == null) return paper;
+    final i = (y * w + x) * 4;
+    return Sketch.blend(
+      paper,
+      (video[i + 3] << 24) |
+          (video[i] << 16) |
+          (video[i + 1] << 8) |
+          video[i + 2],
+      1,
+    );
+  }
+
+  if (video != null) {
+    doc.previewBase = (x, y) => base(
+      (x * w ~/ doc.width).clamp(0, w - 1),
+      (y * h ~/ doc.height).clamp(0, h - 1),
+    );
+  }
+  final xs = Int32List(doc.width), counts = Int32List(w);
+  for (int x = 0; x < doc.width; x++) {
+    xs[x] = x * w ~/ doc.width;
+    counts[xs[x]]++;
+  }
+  final rgba = Uint8List(w * h * 4),
+      sums = Int64List(w * 4),
+      backdrop = Uint32List(w);
+  const side = Sketch.tileSize;
+  var sourceRow = -1;
+  final tiles = <(int, Uint32List)>[];
+  final work = Stopwatch()..start();
+  for (int y = 0; y < h; y++) {
+    final start = (y * doc.height + h - 1) ~/ h,
+        end = ((y + 1) * doc.height + h - 1) ~/ h;
+    for (int x = 0; x < w; x++) backdrop[x] = base(x, y);
+    sums.fillRange(0, sums.length, 0);
+    for (int sy = start; sy < end; sy++) {
+      final row = sy ~/ side;
+      if (row != sourceRow) {
+        sourceRow = row;
+        tiles.clear();
+        for (int col = 0; col < doc.columns; col++) {
+          final index = row * doc.columns + col;
+          if (doc.revisions[index] == 0) continue;
+          final pixels = doc.compositeTile(index, includeBackground: true);
+          if (pixels != null) tiles.add((col * side, pixels));
+        }
+      }
+      for (final (left, pixels) in tiles) {
+        final right = math.min(left + side, doc.width),
+            offset = (sy % side) * side - left;
+        for (int sx = left; sx < right; sx++) {
+          final x = xs[sx], pixel = pixels[sx + offset], bg = backdrop[x];
+          if (pixel == bg) continue;
+          final a = pixel >>> 24, ba = bg >>> 24, i = x * 4;
+          sums[i] += ((pixel >>> 16) & 255) * a - ((bg >>> 16) & 255) * ba;
+          sums[i + 1] += ((pixel >>> 8) & 255) * a - ((bg >>> 8) & 255) * ba;
+          sums[i + 2] += (pixel & 255) * a - (bg & 255) * ba;
+          sums[i + 3] += a - ba;
+        }
+      }
+    }
+    for (int x = 0; x < w; x++) {
+      final n = counts[x] * (end - start),
+          bg = backdrop[x],
+          ba = (bg >>> 24) * n,
+          i = x * 4,
+          out = (y * w + x) * 4;
+      final a = ba + sums[i + 3];
+      if (a <= 0) continue;
+      rgba[out] = (((bg >>> 16) & 255) * ba + sums[i] + (a >> 1)) ~/ a;
+      rgba[out + 1] = (((bg >>> 8) & 255) * ba + sums[i + 1] + (a >> 1)) ~/ a;
+      rgba[out + 2] = ((bg & 255) * ba + sums[i + 2] + (a >> 1)) ~/ a;
+      rgba[out + 3] = (a + (n >> 1)) ~/ n;
+    }
+    if (work.elapsedMilliseconds >= 8) {
+      await Future<void>.delayed(Duration.zero);
+      work.reset();
+    }
+  }
+  return rgba;
+}

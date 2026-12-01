@@ -21,7 +21,9 @@ class _GridImage extends ImageProvider<_GridImage> {
       MultiFrameImageStreamCompleter(codec: _decode(decode), scale: 1);
   Future<ui.Codec> _decode(ImageDecoderCallback decode) async {
     final file = File('${project.directory.path}/thumbnail.png');
-    final buffer = await file.exists()
+    final buffer =
+        await galleryAreaMarker(project.directory).exists() &&
+            await file.exists()
         ? await ui.ImmutableBuffer.fromFilePath(file.path)
         : await ui.ImmutableBuffer.fromUint8List(
             await galleryArtworkFile(project.sketchFile, 144),
