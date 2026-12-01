@@ -1,0 +1,35 @@
+name: Verify Android pen and keyboard Page Up
+on:
+  push:
+    branches: [verify/flutter-stylus-source-device]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  signed-device-trial:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch the signed integrated Android release candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download 46621987597 -n tipstroke-flutter-lab --repo "$GITHUB_REPOSITORY"
+          sha256sum -c TipStroke-Flutter-Lab.apk.sha256
+          python3 -m pip install pillow perfetto
+          sudo chmod a+rw /dev/kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          ram-size: 3072M
+          heap-size: 256M
+          disable-animations: true
+          script: python3 tools/verify-stylus-source.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: signed-stylus-source-check
+          path: comparison-output/
