@@ -37,6 +37,19 @@ Run `flutter test` from `flutter_lab` for the shared regression suite and `flutt
 
 The mobile workflow replays recorded pressure, tilt and direction samples through every stock tip and each pen nib. It tests pencil, smudge, eraser, compositing and undo/redo, saves and reopens the picture on each OS, then compares the full 256² ARGB buffers byte for byte. It also checks native H.264 encode/decode with known video frames. The signed Android upgrade and embedded iPhone gallery checks exercise actual app entry points and persistence.
 
+## Signed Android comparison for 0.1.0-flutter.5
+
+These runs used the universal APK from Core on API 35. Each editor received the same 32 measured stylus swipes after four warm-up strokes. Memory is total process PSS after the workload. CPU time includes rendering and autosave.
+
+| Canvas | Painted layers | Native / Flutter memory | Native / Flutter CPU | Native / Flutter undo steps accepted out of 32 |
+| --- | ---: | ---: | ---: | --- |
+| 1024 × 1024 | 4 | 89.2 / 142.8 MiB | 3.38 / 3.25 s | 32 / 32 |
+| 2048 × 2048 | 1 | 123.3 / 143.7 MiB | 1.92 / 3.74 s | 32 / 32 |
+| 4096 × 4096 | 1 | 146.9 / 152.3 MiB | 2.19 / 4.63 s | 32 / 24 |
+| 8192 × 8192 | 1 | 137.7 / 176.2 MiB | 1.86 / 4.83 s | Flutter undo could not be measured visually |
+
+Both editors displayed the strokes again after redo through 4096². At 8192² the Flutter drawing looked blank at fit-to-screen zoom on this emulator, including after a cold reopen. All 36 strokes were present in storage, with 948,480 painted pixels across 532 tiles. This is a display defect in the published `.5` build. [Signed APK and upgrade check](https://github.com/khonager/TipStroke/releases/tag/flutter-lab-5) · [Matched emulator measurements](https://github.com/khonager/TipStroke/actions/runs/46615287571)
+
 ## Capacity measurements for 0.1.0-flutter.3
 
 The Flutter engine trial replays real brush operations, rewinds and reapplies every retained edit, and compares the serialized document byte for byte after redoing and reopening it. Run `flutter test tool/capacity_benchmark_test.dart -r expanded` inside `flutter_lab`. The measurements below come from one Linux Flutter test process.
