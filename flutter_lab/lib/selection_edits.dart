@@ -5,22 +5,36 @@ typedef _SelectionPixels = ({
   _TileState remaining,
 });
 
-class _FloatingMove {
-  _FloatingMove(this.source, this.pixels);
+class _SelectionEdit {
+  _SelectionEdit(this.source, this.frame, this.floating);
   final PixelSelection source;
-  final _SelectionPixels pixels;
+  final String frame;
+  final bool floating;
+  final pixels = <_Layer, _SelectionPixels>{};
+  final photos = <_Layer, PhotoLayer>{};
+  final before = <_Layer, _TileState>{};
   Offset offset = Offset.zero;
+  Offset? renderedOffset, requestedOffset;
+  Future<bool>? rendering;
 }
 
 extension SelectionEdits on Sketch {
   bool selectionContains(int x, int y) => region?.contains(x, y) ?? true;
-  bool canTransformSelection() =>
-      _hasActiveCel &&
+
+  bool get canMoveSelection =>
       region != null &&
-      activeLayerVisible &&
-      !_layers[_active].locked &&
-      _layers[_active].photo == null &&
-      !_layers[_active].alphaLocked;
+      _selectedLayers.every(
+        (l) =>
+            (mediaDrawingActive || l.backgroundTiles != null) &&
+            l.visible &&
+            !l.locked &&
+            (l.photo != null
+                ? photoAtFrame(_layers.indexOf(l), selectedFrame) != null
+                : !l.alphaLocked),
+      );
+  bool canTransformSelection() =>
+      canMoveSelection && _selectedLayers.every((l) => l.photo == null);
+
   Rect get _canvasRect =>
       Rect.fromLTWH(0, 0, width.toDouble(), height.toDouble());
 
@@ -40,18 +54,22 @@ extension SelectionEdits on Sketch {
 
   bool get canCopySelection =>
       region != null &&
-      _hasActiveCel &&
-      _layers[_active].photo == null &&
-      activeLayerVisible &&
-      layerCount < Sketch.maxLayers;
+      _selectedLayers.every(
+        (l) =>
+            (mediaDrawingActive || l.backgroundTiles != null) &&
+            l.visible &&
+            l.photo == null,
+      ) &&
+      layerCount + selectedLayerCount <= Sketch.maxLayers;
 
-  _SelectionPixels _partitionSelection({
+  _SelectionPixels _partitionSelection(
+    _Layer layer, {
     required bool copy,
     required bool remove,
   }) {
     final selection = region!;
     final picked = <int, Uint32List>{}, remaining = <int, Uint32List?>{};
-    for (final entry in _layers[_active].tiles.entries) {
+    for (final entry in layer.tiles.entries) {
       final ox = entry.key % Sketch._stride * Sketch.tileSize;
       final oy = entry.key ~/ Sketch._stride * Sketch.tileSize;
       final area = selection.bounds.intersect(
@@ -84,110 +102,291 @@ extension SelectionEdits on Sketch {
   bool eraseSelectedPixels() {
     if (!canTransformSelection()) return false;
     cancel();
-    final selected = _partitionSelection(copy: false, remove: true);
-    if (selected.remaining.isEmpty) return false;
-    final target = _layers[_active].tiles, frame = frameId(selectedFrame);
+    final changes = <_Layer, _TileState>{};
+    for (final layer in _selectedLayers) {
+      final result = _partitionSelection(layer, copy: false, remove: true);
+      if (result.remaining.isNotEmpty) changes[layer] = result.remaining;
+    }
+    if (changes.isEmpty) return false;
+    final id = frameId(selectedFrame);
     void swap() {
-      final index = _frames.indexWhere((f) => f.id == frame);
-      if (index >= 0) selectFrame(index);
-      _swapTileMap(target, selected.remaining);
+      selectFrame(_frames.indexWhere((f) => f.id == id));
+      for (final entry in changes.entries) _swapTiles(entry.key, entry.value);
     }
 
     swap();
-    _remember(selected.remaining.length, swap);
+    _remember(changes.values.fold<int>(0, (n, m) => n + m.length), swap);
     return true;
   }
 
   bool copySelectionToLayer({bool cut = false}) {
     if (!canCopySelection || cut && !canTransformSelection()) return false;
     cancel();
-    final src = _layers[_active],
-        target = src.tiles,
-        frame = frameId(selectedFrame);
-    final selected = _partitionSelection(copy: true, remove: cut);
-    if (selected.picked.isEmpty) return false;
-    final dst = _Layer(name: '${src.name} selection')..frameId = frame;
-    dst.tiles.addAll(selected.picked);
-    return _insertLayer(
-      dst,
-      extraHistoryTiles: selected.remaining.length,
+    final selected = _selectedLayers, frame = frameId(selectedFrame);
+    final copies = <_Layer>[], cuts = <_Layer, _TileState>{};
+    var primary = 0;
+    for (final src in selected) {
+      final pixels = _partitionSelection(src, copy: true, remove: cut);
+      if (pixels.picked.isEmpty) continue;
+      if (src == _layers[_active]) primary = copies.length;
+      copies.add(
+        _Layer(name: '${src.name} selection')
+          ..frameId = frame
+          ..blendMode = src.blendMode
+          ..opacity = src.opacity
+          ..tiles.addAll(pixels.picked),
+      );
+      if (cut) cuts[src] = pixels.remaining;
+    }
+    return _insertLayers(
+      copies,
+      _layers.indexOf(selected.last) + 1,
+      primary,
+      extraHistoryTiles: cuts.values.fold<int>(0, (n, m) => n + m.length),
       onToggle: (_) {
-        final index = _frames.indexWhere((f) => f.id == frame);
-        if (index >= 0) selectFrame(index);
-        if (cut) _swapTileMap(target, selected.remaining);
+        selectFrame(_frames.indexWhere((f) => f.id == frame));
+        for (final e in cuts.entries) _swapTiles(e.key, e.value);
       },
     );
   }
 
-  bool get hasFloatingMove => _floatingMove != null;
-  Offset get floatingMoveOffset => _floatingMove?.offset ?? Offset.zero;
+  bool get hasFloatingMove => _selectionEdit?.floating == true;
+  bool get floatingPhotos => _selectionEdit?.photos.isNotEmpty == true;
+  Offset get floatingMoveOffset => _selectionEdit?.offset ?? Offset.zero;
 
-  /// Keep original layer pixels, including their straight alpha, until the
-  /// artist explicitly applies or cancels the move across one or more drags.
-  bool beginFloatingMove() {
-    if (_floatingMove != null) return true;
-    if (!canTransformSelection()) return false;
-    cancel();
-    final selected = _partitionSelection(copy: true, remove: true);
-    if (selected.picked.isEmpty) return false;
-    _floatingMove = _FloatingMove(region!, selected);
-    return true;
+  _SelectionEdit? _captureSelection({required bool floating}) {
+    if (!(floating ? canMoveSelection : canTransformSelection())) return null;
+    final edit = _SelectionEdit(region!, frameId(selectedFrame), floating);
+    for (final layer in _selectedLayers) {
+      if (layer.activePhoto case final photo?) {
+        edit.photos[layer] = photo;
+        // Move the entire image. Keep the current raster for the responsive
+        // preview. Placement rerenders the original to recover off-canvas detail.
+        edit.pixels[layer] = (
+          picked: Map.of(layer.tiles),
+          remaining: {for (final k in layer.tiles.keys) k: null},
+        );
+      } else {
+        final pixels = _partitionSelection(layer, copy: true, remove: true);
+        if (pixels.picked.isNotEmpty) edit.pixels[layer] = pixels;
+      }
+    }
+    return edit.pixels.isEmpty ? null : edit;
   }
 
-  /// The offset is measured from pickup. Dragging outside the canvas retains
-  /// the complete source so it can be brought back in a later drag.
+  bool beginFloatingMove() {
+    if (hasFloatingMove) return true;
+    cancel();
+    _selectionEdit = _captureSelection(floating: true);
+    return hasFloatingMove;
+  }
+
   void previewFloatingMove(Offset totalOffset) {
-    final moving = _floatingMove;
-    if (moving == null || !totalOffset.dx.isFinite || !totalOffset.dy.isFinite)
+    final edit = _selectionEdit;
+    if (edit == null ||
+        !edit.floating ||
+        !totalOffset.dx.isFinite ||
+        !totalOffset.dy.isFinite)
       return;
-    final snapped = Offset(
+    final offset = Offset(
       totalOffset.dx.roundToDouble(),
       totalOffset.dy.roundToDouble(),
     );
-    if (moving.offset == snapped) return;
-    _previewSource = moving.source;
-    _previewPixels = moving.pixels;
-    previewSelection(
-      PixelTransform(center: moving.source.bounds.center, offset: snapped),
+    if (offset == edit.offset) return;
+    edit.offset = offset;
+    edit.renderedOffset = null;
+    _previewTransform(
+      edit,
+      PixelTransform(center: edit.source.bounds.center, offset: offset),
     );
-    moving.offset = snapped;
-    _floatingMove = moving;
   }
 
-  bool commitFloatingMove() {
-    if (_floatingMove == null) return false;
-    _floatingMove = null;
-    return commitSelectionPreview();
+  /// Refine translated photo rasters against their original encoded image and
+  /// mask. Rendering can finish after another drag or cancellation.
+  Future<bool> renderFloatingPhotos() {
+    final edit = _selectionEdit;
+    if (edit == null) return Future.value(false);
+    if (edit.rendering case final pending?) {
+      if (edit.requestedOffset == edit.offset) return pending;
+      final wanted = edit.offset;
+      // Coalesce rapid pickups and releases to one source-image decode at a time.
+      return pending.then((_) {
+        if (_selectionEdit != edit || edit.offset != wanted) return false;
+        return renderFloatingPhotos();
+      });
+    }
+    final requested = edit.offset;
+    edit.requestedOffset = requested;
+    return edit.rendering = _renderFloatingPhotos().whenComplete(() {
+      if (edit.requestedOffset == requested) edit.rendering = null;
+    });
   }
 
+  Future<bool> _renderFloatingPhotos() async {
+    final edit = _selectionEdit;
+    if (edit == null || !edit.floating) return false;
+    final offset = edit.offset;
+    if (edit.photos.isEmpty ||
+        offset == Offset.zero ||
+        offset == edit.renderedOffset)
+      return true;
+    final exact = <_Layer, Map<int, Uint32List>>{};
+    for (final entry in edit.photos.entries) {
+      final src = entry.value;
+      final pose = src.positioned(
+        src.x + offset.dx,
+        src.y + offset.dy,
+        src.scale,
+        src.angle,
+      );
+      final tiles = await pose.render(width, height, Sketch.tileSize);
+      if (_selectionEdit != edit || edit.offset != offset) return false;
+      exact[entry.key] = {
+        for (final tile in tiles.entries)
+          tile.key ~/ columns * Sketch._stride + tile.key % columns: tile.value,
+      };
+    }
+    for (final entry in exact.entries) {
+      final base = entry.key.tiles,
+          before = edit.before.putIfAbsent(entry.key, () => {});
+      for (final key in {...base.keys, ...entry.value.keys}) {
+        if (!before.containsKey(key)) before[key] = base[key];
+        _touch(key);
+      }
+      base
+        ..clear()
+        ..addAll(entry.value);
+    }
+    edit.renderedOffset = offset;
+    return true;
+  }
+
+  bool commitFloatingMove() => hasFloatingMove && commitSelectionPreview();
   void cancelFloatingMove() {
-    if (_floatingMove != null) cancel();
+    if (hasFloatingMove) cancel();
   }
 
-  /// Replace the previous preview from the original tiles. The active transaction
-  /// remains excluded from save snapshots until committed.
+  void _restoreSelectionTiles(_SelectionEdit edit) {
+    for (final e in edit.before.entries) _swapTiles(e.key, e.value);
+    edit.before.clear();
+  }
+
+  void _cancelSelectionPreview() {
+    final edit = _selectionEdit;
+    if (edit == null) return;
+    _restoreSelectionTiles(edit);
+    region = edit.source;
+    _selectionEdit = null;
+  }
+
   void previewSelection(PixelTransform transform) {
-    final source = _previewSource ?? region;
-    if (!_hasActiveCel ||
-        source == null ||
-        !activeLayerVisible ||
-        _layers[_active].locked ||
-        _layers[_active].photo != null ||
-        _layers[_active].alphaLocked ||
-        !transform.valid)
-      return;
-    final cached = _previewPixels;
-    cancel();
+    if (!transform.valid) return;
+    _selectionEdit ??= _captureSelection(floating: false);
+    final edit = _selectionEdit;
+    if (edit != null && !edit.floating) _previewTransform(edit, transform);
+  }
+
+  void _previewTransform(_SelectionEdit edit, PixelTransform transform) {
+    _restoreSelectionTiles(edit);
+    region = edit.source;
     if (transform.translationOnly && transform.offset == Offset.zero) return;
-    final original = cached ?? _partitionSelection(copy: true, remove: true);
-    if (original.picked.isEmpty) return;
-    _previewSource = source;
-    _previewPixels = original;
-    final before = _before = {};
-    final transformed = source.transformed(transform, _canvasRect);
-    final base = _layers[_active].tiles,
-        picked = original.picked,
-        destinations = <int>{};
+    final transformed = edit.source.transformed(transform, _canvasRect);
+    for (final entry in edit.pixels.entries) {
+      final before = edit.before[entry.key] = {};
+      if (edit.photos.containsKey(entry.key)) {
+        _translatePhotoPreview(
+          entry.key,
+          entry.value.picked,
+          edit.offset,
+          before,
+        );
+        continue;
+      }
+      _transformPixels(
+        edit.source,
+        transformed,
+        entry.key,
+        entry.value,
+        transform,
+        before,
+      );
+    }
+    region = transformed;
+  }
+
+  // Photo layers move as a unit, so copy contiguous scanlines instead of
+  // blending each pixel into a transparent destination.
+  void _translatePhotoPreview(
+    _Layer layer,
+    Map<int, Uint32List> source,
+    Offset offset,
+    _TileState before,
+  ) {
+    final dest = layer.tiles;
+    before.addAll(dest);
+    dest.clear();
+    const size = Sketch.tileSize;
+    for (final entry in source.entries) {
+      final left = entry.key % Sketch._stride * size + offset.dx.toInt();
+      final top = entry.key ~/ Sketch._stride * size + offset.dy.toInt();
+      final x0 = math.max(0, left), x1 = math.min(width, left + size);
+      if (x0 >= x1) continue;
+      final y0 = math.max(0, top), y1 = math.min(height, top + size);
+      if (y0 >= y1) continue;
+      if (left % size == 0 &&
+          top % size == 0 &&
+          x1 - x0 == size &&
+          y1 - y0 == size) {
+        final key = top ~/ size * Sketch._stride + left ~/ size;
+        before.putIfAbsent(key, () => null);
+        dest[key] = entry.value;
+        continue;
+      }
+      for (var y = y0; y < y1; y++) {
+        for (var x = x0; x < x1;) {
+          final key = y ~/ size * Sketch._stride + x ~/ size;
+          before.putIfAbsent(key, () => null);
+          final tile = dest.putIfAbsent(
+            key,
+            () => Uint32List(Sketch.tilePixels),
+          );
+          final destIndex = y % size * size + x % size;
+          final n = math.min(x1 - x, size - x % size);
+          tile.setRange(
+            destIndex,
+            destIndex + n,
+            entry.value,
+            (y - top) * size + x - left,
+          );
+          x += n;
+        }
+      }
+    }
+    before.keys.forEach(_touch);
+  }
+
+  void _transformPixels(
+    PixelSelection source,
+    PixelSelection transformed,
+    _Layer layer,
+    _SelectionPixels original,
+    PixelTransform transform,
+    _TileState before,
+  ) {
+    final base = layer.tiles, picked = original.picked, destinations = <int>{};
+    void write(int x, int y, int pixel) {
+      final key = y ~/ Sketch.tileSize * Sketch._stride + x ~/ Sketch.tileSize;
+      final index = y % Sketch.tileSize * Sketch.tileSize + x % Sketch.tileSize;
+      var tile = base[key];
+      if (!before.containsKey(key)) {
+        before[key] = tile;
+        if (tile != null) base[key] = tile = Uint32List.fromList(tile);
+      }
+      tile ??= base[key] = Uint32List(Sketch.tilePixels);
+      tile[index] = Sketch.blend(tile[index], pixel, 1);
+      _touch(key);
+    }
+
     for (final entry in original.remaining.entries) {
       before[entry.key] = base[entry.key];
       if (entry.value == null) {
@@ -216,16 +415,10 @@ extension SelectionEdits on Sketch {
             final pixel = entry.value[y * Sketch.tileSize + x];
             if (pixel == 0) continue;
             final xx = ox + x, yy = oy + y;
-            _write(
-              xx,
-              yy,
-              Sketch.blend(read(xx, yy), pixel, 1),
-              strokeCoverage: false,
-            );
+            write(xx, yy, pixel);
           }
         }
       }
-      region = transformed;
       return;
     }
     for (final key in picked.keys) {
@@ -308,26 +501,66 @@ extension SelectionEdits on Sketch {
             final original = transform.sourceAt(Offset(xx + .5, yy + .5));
             if (original == null) continue;
             final value = sample(original);
-            if (value != 0)
-              _write(
-                xx,
-                yy,
-                Sketch.blend(read(xx, yy), value, 1),
-                strokeCoverage: false,
-              );
+            if (value != 0) write(xx, yy, value);
           }
         }
       }
     }
-    region = transformed;
   }
 
   bool commitSelectionPreview() {
-    _floatingMove = null;
-    final before = _previewSource;
-    if (before == null) return false;
-    _previewSource = null;
-    _previewPixels = null;
-    return finish(selectedBefore: before, selectedAfter: region);
+    final edit = _selectionEdit;
+    if (edit == null) return false;
+    if (edit.photos.isNotEmpty &&
+        edit.offset != Offset.zero &&
+        edit.renderedOffset != edit.offset)
+      return false;
+    _selectionEdit = null;
+    if (edit.before.isEmpty) return false;
+    final after = region;
+    final poses = <_Layer, PhotoLayer?>{}, oldCels = <_Layer, PhotoLayer?>{};
+    for (final entry in edit.photos.entries) {
+      final l = entry.key,
+          p = entry.value,
+          next = p.positioned(
+            p.x + edit.offset.dx,
+            p.y + edit.offset.dy,
+            p.scale,
+            p.angle,
+          );
+      if (l.backgroundTiles != null) {
+        poses[l] = l.photo;
+        l.photo = next;
+      } else {
+        oldCels[l] = l.photoPoses[edit.frame];
+        l.photoPoses[edit.frame] = next;
+      }
+    }
+    void swap() {
+      selectFrame(_frames.indexWhere((f) => f.id == edit.frame));
+      for (final e in edit.before.entries) _swapTiles(e.key, e.value);
+      for (final layer in poses.keys.toList()) {
+        final other = layer.photo;
+        layer.photo = poses[layer];
+        poses[layer] = other;
+      }
+      for (final layer in oldCels.keys.toList()) {
+        final other = layer.photoPoses.remove(edit.frame);
+        if (oldCels[layer] case final pose?)
+          layer.photoPoses[edit.frame] = pose;
+        oldCels[layer] = other;
+      }
+    }
+
+    // Drop captured selection pixels as soon as the move enters history.
+    edit.pixels.clear();
+    edit.photos.clear();
+    _remember(
+      edit.before.values.fold<int>(0, (n, s) => n + s.length),
+      swap,
+      selectedBefore: edit.source,
+      selectedAfter: after,
+    );
+    return true;
   }
 }

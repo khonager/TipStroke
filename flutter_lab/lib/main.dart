@@ -582,7 +582,10 @@ class _DrawingPageState extends State<DrawingPage> {
   double _lastBrushOpacity = 1;
   _DrawingAction? drawingAction;
 
-  void _selectPixelTip(PixelTip tip) {
+  Future<void> _selectPixelTip(PixelTip tip) async {
+    if (doc.hasFloatingMove && await surface.currentState?.placeMove() != true)
+      return;
+    if (!mounted) return;
     surface.currentState?.abort();
     setState(() {
       drawingAction = null;
@@ -652,13 +655,15 @@ class _DrawingPageState extends State<DrawingPage> {
       _select(DrawingTool.values.byName(choice));
       return;
     }
-    _select(
-      action == _DrawingAction.colorPush
-          ? DrawingTool.smudge
-          : (doc.tool == DrawingTool.pencil
-                ? DrawingTool.pencil
-                : DrawingTool.pen),
-    );
+    if (!await _select(
+          action == _DrawingAction.colorPush
+              ? DrawingTool.smudge
+              : (doc.tool == DrawingTool.pencil
+                    ? DrawingTool.pencil
+                    : DrawingTool.pen),
+        ) ||
+        !mounted)
+      return;
     setState(() {
       doc.pixelTip = null;
       doc.size = doc.preferredSize;
@@ -685,8 +690,10 @@ class _DrawingPageState extends State<DrawingPage> {
     }
   }
 
-  void _select(DrawingTool value) {
-    surface.currentState?.placeMove();
+  Future<bool> _select(DrawingTool value) async {
+    if (doc.hasFloatingMove && await surface.currentState?.placeMove() != true)
+      return false;
+    if (!mounted) return false;
     if (doc.tool == DrawingTool.pen || doc.tool == DrawingTool.pencil)
       _lastBrushOpacity = doc.tipOpacity;
     surface.currentState?.abort();
@@ -697,6 +704,7 @@ class _DrawingPageState extends State<DrawingPage> {
       doc.tool = value;
       doc.size = doc.preferredSize;
     });
+    return true;
   }
 
   bool exiting = false;
@@ -1074,6 +1082,7 @@ class _DrawingPageState extends State<DrawingPage> {
             onOrientationChanged: _save,
             onPhotoErase: _finishPhotoErase,
             clipPlayback: clipPlayback,
+            onPlacingPhotos: (busy) => setState(() => committingPhoto = busy),
             pixelShortcut: pixelShortcut,
             shadowOpacity: _lastBrushOpacity,
             onChanged: () {
@@ -1178,7 +1187,11 @@ class _DrawingPageState extends State<DrawingPage> {
                 tooltip: 'Canvas actions',
                 onSelected: (v) async {
                   if (filling) return;
-                  if (v != 'fit') surface.currentState?.placeMove();
+                  if (v != 'fit' &&
+                      doc.hasFloatingMove &&
+                      await surface.currentState?.placeMove() != true)
+                    return;
+                  if (!mounted) return;
                   if (v == 'tools') {
                     await _openDrawingTools();
                   } else if (v == 'video') {
@@ -1414,6 +1427,7 @@ class _Paper extends StatefulWidget {
     required this.onOrientationChanged,
     required this.onPhotoErase,
     required this.clipPlayback,
+    required this.onPlacingPhotos,
     required this.pixelShortcut,
     required this.shadowOpacity,
     required this.tiltDegrees,
@@ -1438,6 +1452,7 @@ class _Paper extends StatefulWidget {
   final VoidCallback onSelection;
   final ValueChanged<Offset>? onColorPoint;
   final VoidCallback onChanged, onOrientationChanged, onPhotoErase;
+  final ValueChanged<bool> onPlacingPhotos;
   @override
   State<_Paper> createState() => _PaperState();
 }
@@ -1646,9 +1661,31 @@ class _PaperState extends State<_Paper> with SingleTickerProviderStateMixin {
     });
   }
 
-  bool placeMove() {
+  bool placingMove = false;
+  Future<bool> placeMove() async {
     if (!widget.doc.hasFloatingMove) return false;
+    if (placingMove) return false;
     flushMove();
+    if (widget.doc.floatingPhotos) {
+      placingMove = true;
+      widget.onPlacingPhotos(true);
+      try {
+        if (!await widget.doc.renderFloatingPhotos() || !mounted) return false;
+      } catch (_) {
+        if (mounted)
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text(
+                'Could not place the image. Retry or cancel the move.',
+              ),
+            ),
+          );
+        return false;
+      } finally {
+        placingMove = false;
+        if (mounted) widget.onPlacingPhotos(false);
+      }
+    }
     final changed = widget.doc.commitFloatingMove();
     widget.doc.selection = null;
     moving = false;
@@ -1940,7 +1977,7 @@ class _PaperState extends State<_Paper> with SingleTickerProviderStateMixin {
   bool selectionMoveArmed = false;
   void armSelectionMove() {
     abort();
-    if (!widget.doc.canTransformSelection()) return;
+    if (!widget.doc.canMoveSelection) return;
     selectionMoveArmed = true;
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(content: Text('Drag to move the selected pixels.')),
@@ -2393,7 +2430,18 @@ class _PaperState extends State<_Paper> with SingleTickerProviderStateMixin {
           if (moving) {
             dragMove(logical(e.localPosition));
             flushMove();
-            if (!moveDragged && pickedUpPreviously) placeMove();
+            if (!moveDragged && pickedUpPreviously) {
+              placeMove();
+            } else if (widget.doc.floatingPhotos) {
+              widget.doc
+                  .renderFloatingPhotos()
+                  .then((changed) {
+                    if (changed && mounted) _schedule();
+                  })
+                  .catchError((Object error) {
+                    // Placement retries the render and reports a failure there.
+                  });
+            }
           } else {
             final point = logical(e.localPosition);
             if (widget.selectionShape == SelectionShape.polygon) {

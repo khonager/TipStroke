@@ -256,8 +256,11 @@ class Sketch {
     for (final layer in _layers) {
       final tiles = Map.of(layer.tiles);
       // A save started during the next gesture must contain only finished edits.
-      if (identical(layer, _layers[_active]) && _before != null) {
-        for (final e in _before!.entries) {
+      final provisional =
+          _selectionEdit?.before[layer] ??
+          (identical(layer, _layers[_active]) ? _before : null);
+      if (provisional != null) {
+        for (final e in provisional.entries) {
           if (e.value == null) {
             tiles.remove(e.key);
           } else {
@@ -376,6 +379,7 @@ class Sketch {
     _undo.clear();
     _redo.clear();
     _before = null;
+    _selectionEdit = null;
     _last = null;
     selection = null;
     _setGeometry(image.width, image.height);
@@ -615,9 +619,9 @@ class Sketch {
 
   // Partial opacity applies to a whole pen pass, independent of sample spacing.
   _TileState? _strokeBase;
-  PixelSelection? _region, _lastRegion, _previewSource;
-  _SelectionPixels? _previewPixels;
-  _FloatingMove? _floatingMove;
+  PixelSelection? _region, _lastRegion;
+  _SelectionEdit? _selectionEdit;
+  final _additionalLayers = <_Layer>{};
   PixelSelection? get region => _region;
   set region(PixelSelection? value) {
     if (value != null) _lastRegion = value;
@@ -639,6 +643,7 @@ class Sketch {
 
   void _setGeometry(int w, int h) {
     _lastRegion = null;
+    _additionalLayers.removeWhere((layer) => !_layers.contains(layer));
     _mediaCoverage = null;
     _width = w;
     _height = h;
@@ -825,10 +830,17 @@ class Sketch {
     return result;
   }
 
-  int read(int x, int y) {
-    if (!_hasActiveCel || x < 0 || x >= width || y < 0 || y >= height) return 0;
-    final tile =
-        _layers[_active].tiles[(y ~/ tileSize) * _stride + x ~/ tileSize];
+  int read(int x, int y) => layerPixel(_active, x, y);
+
+  int layerPixel(int i, int x, int y) {
+    final layer = _layers[i];
+    if ((!mediaDrawingActive && layer.backgroundTiles == null) ||
+        x < 0 ||
+        x >= width ||
+        y < 0 ||
+        y >= height)
+      return 0;
+    final tile = layer.tiles[(y ~/ tileSize) * _stride + x ~/ tileSize];
     return tile?[(y % tileSize) * tileSize + x % tileSize] ?? 0;
   }
 
@@ -1385,13 +1397,12 @@ class Sketch {
   }
 
   void cancel() {
-    _floatingMove = null;
+    _cancelSelectionPreview();
     if (erasingPhoto) {
       _photoMask?.dispose();
       _photoMask = null;
       _imageErase = null;
     }
-    _previewPixels = null;
     _pushPoint = null;
     _pushBuffer = null;
     _pixelAnchor = null;
@@ -1400,10 +1411,6 @@ class Sketch {
     _strokeBase = null;
     _referenceTransaction = null;
     _strokeReference = null;
-    if (_previewSource != null) {
-      region = _previewSource;
-      _previewSource = null;
-    }
     final before = _before;
     if (before != null) _swapTiles(_layers[_active], before);
     _before = null;
@@ -1442,10 +1449,37 @@ class Sketch {
     }
   }
 
+  List<_Layer> get _selectedLayers => [
+    for (final layer in _layers)
+      if (identical(layer, _layers[_active]) ||
+          _additionalLayers.contains(layer))
+        layer,
+  ];
+  int get selectedLayerCount => _selectedLayers.length;
+  bool isLayerSelected(int i) =>
+      i == _active || _additionalLayers.contains(_layers[i]);
+
+  bool toggleLayerSelection(int index) {
+    if (!_validLayer(index)) return false;
+    final target = _layers[index];
+    if (index == _active && selectedLayerCount == 1) return false;
+    cancel();
+    if (index == _active) {
+      final next = _layers.firstWhere((l) => _additionalLayers.contains(l));
+      _additionalLayers.remove(next);
+      _active = _layers.indexOf(next);
+    } else if (!_additionalLayers.remove(target)) {
+      _additionalLayers.add(target);
+    }
+    return true;
+  }
+
   bool selectLayer(int index) {
-    if (index < 0 || index >= layerCount || index == _active) return false;
+    if (!_validLayer(index) || index == _active && _additionalLayers.isEmpty)
+      return false;
     cancel();
     selection = null;
+    _additionalLayers.clear();
     _active = index;
     return true;
   }
@@ -1464,35 +1498,111 @@ class Sketch {
     void Function(bool added)? onToggle,
     int extraHistoryTiles = 0,
   }) {
+    layer.groupId = _layers[_active].groupId;
+    return _insertLayers(
+      [layer],
+      _active + 1,
+      0,
+      onToggle: onToggle,
+      extraHistoryTiles: extraHistoryTiles,
+    );
+  }
+
+  bool _insertLayers(
+    List<_Layer> added,
+    int index,
+    int primary, {
+    void Function(bool added)? onToggle,
+    int extraHistoryTiles = 0,
+  }) {
+    if (added.isEmpty || layerCount + added.length > maxLayers) return false;
     cancel();
     selection = null;
-    final prior = _active, index = prior + 1;
-    layer.id = _unusedLayerId(_layers);
-    layer.groupId = _layers[prior].groupId;
+    final prior = _layers[_active], previousSelection = _selectedLayers;
+    final allocated = List.of(_layers);
+    for (final layer in added) {
+      if (layer.id.isEmpty) layer.id = _unusedLayerId(allocated);
+      allocated.add(layer);
+    }
     void toggle() {
-      if (_layers.remove(layer)) {
-        _active = prior;
+      _additionalLayers.clear();
+      if (_layers.contains(added.first)) {
+        _layers.removeWhere(added.contains);
+        _active = _layers.indexOf(prior);
+        _additionalLayers.addAll(previousSelection.where((l) => l != prior));
       } else {
-        layer.frameId = frameId(_selectedFrame);
-        _layers.insert(index, layer);
-        _active = index;
+        for (final layer in added) layer.frameId = frameId(_selectedFrame);
+        _layers.insertAll(index, added);
+        _active = index + primary;
+        _additionalLayers.addAll(added.where((l) => l != added[primary]));
       }
-      onToggle?.call(_layers.contains(layer));
-      for (final l in _layers) {
-        l.tiles.keys.forEach(_touch);
-      }
-      layer.tiles.keys.forEach(_touch);
+      onToggle?.call(_layers.contains(added.first));
+      for (final layer in added) layer.tiles.keys.forEach(_touch);
     }
 
     toggle();
-    _remember(layer.tiles.length + extraHistoryTiles, toggle);
+    _remember(
+      added.fold<int>(extraHistoryTiles, (sum, l) => sum + l.tiles.length),
+      toggle,
+    );
     return true;
   }
 
   bool duplicateLayer(int index) {
-    if (layerCount >= maxLayers || !_validLayer(index)) return false;
-    selectLayer(index);
-    final source = _layers[index];
+    if (!_validLayer(index)) return false;
+    final originals = isLayerSelected(index)
+        ? _selectedLayers
+        : [_layers[index]];
+    if (layerCount + originals.length > maxLayers) return false;
+    cancel();
+    final allocated = List.of(_layers),
+        copies = <_Layer>[],
+        ids = <String, String>{};
+    for (final source in originals) {
+      final copy = _copyLayer(source)..id = _unusedLayerId(allocated);
+      allocated.add(copy);
+      copies.add(copy);
+      ids[source.id] = copy.id;
+    }
+    final groupIds = <String, String>{},
+        occupied = _layers.map((l) => l.groupId).toSet();
+    for (final copy in copies) {
+      copy.clipSourceId = ids[copy.clipSourceId] ?? copy.clipSourceId;
+      copy.filterSourceId = ids[copy.filterSourceId] ?? copy.filterSourceId;
+      if (copy.colorize case final mask?) {
+        copy.colorize = ColorizeInputs.fromMetadata({
+          ...mask.metadata,
+          'lineArtId': ids[mask.lineArtId] ?? mask.lineArtId,
+          'hintsId': ids[mask.hintsId] ?? mask.hintsId,
+        });
+      }
+      final group = copy.groupId;
+      if (group != null && copies.length > 1) {
+        if (originals.where((l) => l.groupId == group).length < 2) {
+          copy.groupId = null;
+        } else {
+          copy.groupId = groupIds.putIfAbsent(group, () {
+            var n = 1;
+            while (!occupied.add('group-$n')) n++;
+            return 'group-$n';
+          });
+        }
+      }
+    }
+    var insert = _layers.indexOf(originals.last) + 1;
+    if (copies.length > 1 && originals.last.groupId != null) {
+      while (insert < layerCount &&
+          _layers[insert].groupId == originals.last.groupId)
+        insert++;
+    }
+    return _insertLayers(
+      copies,
+      insert,
+      originals.indexOf(_layers[_active]).clamp(0, originals.length - 1),
+    );
+  }
+
+  _Layer _copyLayer(_Layer source) {
     final copy = _Layer()
       ..restoreMetadata(source.metadata(), photoBytes: source.photo?.original);
     copy.locked = false;
@@ -1508,7 +1618,7 @@ class Sketch {
     for (final entry in source.tiles.entries) {
       copy.tiles[entry.key] = Uint32List.fromList(entry.value);
     }
-    return _insertLayer(copy);
+    return copy;
   }
 
   bool deleteLayer(int index) {
@@ -1516,7 +1626,9 @@ class Sketch {
       return false;
     cancel();
     selection = null;
-    final deleted = _layers[index], prior = _layers[_active];
+    final deleted = _layers[index],
+        prior = _layers[_active],
+        previousSelection = _selectedLayers;
     final clipped = _layers.where((l) => l.clipSourceId == deleted.id).toList();
     final group = _layers
         .where(
@@ -1525,6 +1637,7 @@ class Sketch {
         )
         .toList();
     void toggle() {
+      _additionalLayers.clear();
       if (_layers.remove(deleted)) {
         for (final l in clipped) {
           l.clipSourceId = null;
@@ -1533,6 +1646,9 @@ class Sketch {
         _active = deleted == prior
             ? math.min(index, layerCount - 1)
             : _layers.indexOf(prior);
+        _additionalLayers.addAll(
+          previousSelection.where((l) => l != deleted && l != _layers[_active]),
+        );
       } else {
         deleted.frameId = frameId(_selectedFrame);
         _layers.insert(index, deleted);
@@ -1541,6 +1657,7 @@ class Sketch {
         }
         if (group.length == 1) group.single.groupId = deleted.groupId;
         _active = _layers.indexOf(prior);
+        _additionalLayers.addAll(previousSelection.where((l) => l != prior));
       }
       for (final l in _layers) {
         l.tiles.keys.forEach(_touch);
@@ -2304,6 +2421,7 @@ class Sketch {
     _redo.clear();
     _last = null;
     _before = null;
+    _selectionEdit = null;
     selection = null;
     _restoreTimeline(null);
     _setGeometry(w, h);

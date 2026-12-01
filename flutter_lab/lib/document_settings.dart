@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import 'sketch.dart';
@@ -35,6 +36,13 @@ class _DocumentSettingsState extends State<_DocumentSettings> {
       widget.onChanged();
       setState(() {});
     }
+  }
+
+  void toggleSelection(int index) {
+    final prior = doc.activeLayer;
+    if (!doc.toggleLayerSelection(index)) return;
+    if (doc.activeLayer != prior) widget.onChanged();
+    setState(() {});
   }
 
   Future<void> reduce() async {
@@ -205,6 +213,17 @@ class _DocumentSettingsState extends State<_DocumentSettings> {
                     style: theme.titleMedium,
                   ),
                 ),
+                if (doc.selectedLayerCount > 1)
+                  IconButton(
+                    tooltip:
+                        'Duplicate ${doc.selectedLayerCount} selected layers',
+                    icon: const Icon(Icons.copy_all),
+                    onPressed:
+                        doc.layerCount + doc.selectedLayerCount <=
+                            Sketch.maxLayers
+                        ? () => update(doc.duplicateLayer(doc.activeLayer))
+                        : null,
+                  ),
                 TextButton.icon(
                   icon: const Icon(Icons.add),
                   label: const Text('Add layer'),
@@ -216,11 +235,35 @@ class _DocumentSettingsState extends State<_DocumentSettings> {
             ),
             for (int i = doc.layerCount - 1; i >= 0; i--)
               ListTile(
-                selected: doc.activeLayer == i,
-                leading: Icon(
-                  doc.activeLayer == i
-                      ? Icons.radio_button_checked
-                      : Icons.radio_button_off,
+                selected: doc.isLayerSelected(i),
+                onLongPress: () => toggleSelection(i),
+                leading: Tooltip(
+                  message:
+                      '${doc.isLayerSelected(i) ? 'Remove' : 'Add'} ${doc.layerName(i)} ${doc.isLayerSelected(i) ? 'from' : 'to'} selection',
+                  child: IconButton(
+                    onPressed: () => toggleSelection(i),
+                    icon: Stack(
+                      clipBehavior: Clip.none,
+                      children: [
+                        CustomPaint(
+                          size: const Size.square(32),
+                          painter: _LayerThumbnail(doc, i),
+                        ),
+                        if (doc.isLayerSelected(i))
+                          Positioned(
+                            right: -4,
+                            bottom: -4,
+                            child: Icon(
+                              doc.activeLayer == i
+                                  ? Icons.check_circle
+                                  : Icons.check_box,
+                              color: Theme.of(context).colorScheme.primary,
+                              size: 16,
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
                 ),
                 title: Text(doc.layerName(i)),
                 contentPadding: EdgeInsets.only(
@@ -345,8 +388,17 @@ class _DocumentSettingsState extends State<_DocumentSettings> {
                         ),
                         PopupMenuItem(
                           value: 'copy',
-                          enabled: doc.layerCount < Sketch.maxLayers,
-                          child: const Text('Duplicate'),
+                          enabled:
+                              doc.layerCount +
+                                  (doc.isLayerSelected(i)
+                                      ? doc.selectedLayerCount
+                                      : 1) <=
+                              Sketch.maxLayers,
+                          child: Text(
+                            doc.isLayerSelected(i) && doc.selectedLayerCount > 1
+                                ? 'Duplicate selected layers'
+                                : 'Duplicate',
+                          ),
                         ),
                         PopupMenuItem(
                           value: 'delete',
@@ -560,4 +612,57 @@ class _PaperSettingsState extends State<_PaperSettings> {
       ),
     ],
   );
+}
+
+class _LayerThumbnail extends CustomPainter {
+  const _LayerThumbnail(this.doc, this.index);
+  final Sketch doc;
+  final int index;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final width = math.max(
+      1,
+      (size.width * math.min(1, doc.width / doc.height)).round(),
+    );
+    final height = math.max(
+      1,
+      (size.height * math.min(1, doc.height / doc.width)).round(),
+    );
+    canvas.save();
+    canvas.translate((size.width - width) / 2, (size.height - height) / 2);
+    final paint = Paint()..isAntiAlias = false;
+    for (var y = 0; y < height; y++) {
+      final sy = ((y + .5) * doc.height / height).floor();
+      int colorAt(int x) {
+        final paper = ((x ~/ 4 + y ~/ 4).isEven ? 0xffc7c7c7 : 0xffeeeeee);
+        return Sketch.blend(
+          paper,
+          doc.layerPixel(index, ((x + .5) * doc.width / width).floor(), sy),
+          1,
+        );
+      }
+
+      var start = 0, color = colorAt(0);
+      for (var x = 1; x <= width; x++) {
+        final next = x == width ? 0 : colorAt(x);
+        if (next == color) continue;
+        canvas.drawRect(
+          Rect.fromLTWH(
+            start.toDouble(),
+            y.toDouble(),
+            (x - start).toDouble(),
+            1,
+          ),
+          paint..color = Color(color),
+        );
+        start = x;
+        color = next;
+      }
+    }
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(_LayerThumbnail old) => true;
 }

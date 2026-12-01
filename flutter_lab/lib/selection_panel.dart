@@ -104,7 +104,7 @@ class SelectionControls extends StatelessWidget {
           itemBuilder: (_) => [
             PopupMenuItem(
               value: 'move',
-              enabled: doc.canTransformSelection(),
+              enabled: doc.canMoveSelection,
               child: const Text('Move selection'),
             ),
             const PopupMenuItem(value: 'all', child: Text('Select all')),
