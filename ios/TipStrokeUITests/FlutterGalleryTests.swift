@@ -80,9 +80,9 @@ final class FlutterGalleryTests: XCTestCase {
         item("Export animation").tap()
         item("Share").tap()
         let saveToFiles = item("Save to Files")
-        let copy = item("Copy")
+        let copyAction = item("Copy")
         let shareSheet = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-            saveToFiles.exists || copy.exists
+            saveToFiles.exists || copyAction.exists
         }, object: nil)
         XCTAssertEqual(XCTWaiter.wait(for: [shareSheet], timeout: 20), .completed, app.debugDescription)
         let close = app.buttons["Close"].firstMatch
