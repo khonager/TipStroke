@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'brush_catalog.dart';
 import 'brush_exchange.dart';
 import 'brush_preferences.dart';
+import 'export_destination.dart';
 
 class BrushShelf extends StatefulWidget {
   const BrushShelf({
@@ -109,15 +110,21 @@ class _BrushShelfState extends State<BrushShelf> {
     group = '/custom';
   }
 
-  Future<void> export(List<LibraryBrush> list, {String? label}) async {
+  Future<void> export(
+    List<LibraryBrush> list, {
+    String? label,
+    bool share = false,
+  }) async {
     final base = (label ?? list.single.name).replaceAll(
       RegExp(r'[/\\\x00-\x1f]'),
       '_',
     );
-    await FilePicker.saveFile(
-      fileName: '$base.${label == null ? 'tipbrush' : 'tipbrushpack'}',
-      mimeType: 'application/json',
-      bytes: encodeBrushFile(list, group: label),
+    await deliverExport(
+      context,
+      share ? ExportDestination.share : ExportDestination.files,
+      '$base.${label == null ? 'tipbrush' : 'tipbrushpack'}',
+      encodeBrushFile(list, group: label),
+      'application/json',
     );
   }
 
@@ -248,8 +255,8 @@ class _BrushShelfState extends State<BrushShelf> {
                         current = b;
                         if (value == '/new') {
                           await create(b);
-                        } else if (value == '/export') {
-                          await export([b]);
+                        } else if (value == '/export' || value == '/share') {
+                          await export([b], share: value == '/share');
                         } else if (value == '/earlier' || value == '/later') {
                           shelf.movePin(b.id, value == '/earlier' ? -1 : 1);
                         } else {
@@ -261,6 +268,10 @@ class _BrushShelfState extends State<BrushShelf> {
                         const PopupMenuItem(
                           value: '/new',
                           child: Text('Duplicate and edit'),
+                        ),
+                        const PopupMenuItem(
+                          value: '/share',
+                          child: Text('Share tip'),
                         ),
                         const PopupMenuItem(
                           value: '/export',
