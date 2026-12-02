@@ -218,11 +218,22 @@ Future<bool> tuneLibraryBrush(
                                   : brush.shadeStart) *
                               180 /
                               math.pi,
-                          5,
-                          brush.gradualTilt ? 69 : 63,
+                          .08 * 180 / math.pi,
+                          (brush.gradualTilt ? 1.2 : brush.latestShadeStart) *
+                              180 /
+                              math.pi,
                           (v) => brush.calibrateTilt(v * math.pi / 180),
                           unit: '°',
                         ),
+                        if (!brush.gradualTilt)
+                          slider(
+                            'Full shading',
+                            brush.shadeEnd * 180 / math.pi,
+                            (brush.shadeStart + .035) * 180 / math.pi,
+                            1.2 * 180 / math.pi,
+                            (v) => brush.setShadeEnd(v * math.pi / 180),
+                            unit: '°',
+                          ),
                         Listener(
                           behavior: HitTestBehavior.opaque,
                           onPointerHover: (event) {

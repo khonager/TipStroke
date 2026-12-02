@@ -163,6 +163,28 @@ void main() {
     expect(restored.movePin(custom.id, 1), isTrue);
     expect(restored.pinnedTips[1].id, custom.id);
   });
+  test(
+    'switch shading preserves its end angle and supports old high transitions',
+    () {
+      final p = brush('pencil-v1');
+      final previousEnd = p.shadeEnd;
+      p.calibrateTilt(.42);
+      expect(p.shadeEnd, closeTo(previousEnd, 1e-9));
+      p.setShadeEnd(.70);
+      expect(p.shadeAt(.42), 0);
+      expect(p.shadeAt(.56), closeTo(.5, 1e-9));
+      expect(p.shadeAt(.70), 1);
+      p.calibrateTilt(.8);
+      expect(p.shadeEnd - p.shadeStart, closeTo(.035, 1e-9));
+      p.shadeStart = 1.1;
+      p.shadeTransition = 1.0;
+      expect(p.shadeAt(1.2), 1);
+      expect(
+        LibraryBrush.fromPackage(p.package()).shadeAt(1.15),
+        closeTo(.5, 1e-9),
+      );
+    },
+  );
   test('Pencil tilt calibration survives preferences and brush exchange', () {
     final pencil = brush('pencil-v1');
     final defaultStart = pencil.shadeStart;

@@ -242,12 +242,24 @@ class LibraryBrush {
   late double shadeStart, shadeTransition, tiltSensitivity;
   double get fullShadeAngle => 1.2 - (1.2 - .08) * tiltSensitivity;
 
+  double get shadeEnd => (shadeStart + shadeTransition).clamp(.115, 1.2);
+  double get latestShadeStart => (shadeEnd - .035).clamp(.08, 1.1);
+
+  void setShadeEnd(double radians) {
+    if (radians.isFinite) {
+      shadeTransition = (radians.clamp(shadeStart + .035, 1.2) - shadeStart)
+          .clamp(.035, 1.12);
+    }
+  }
+
   void calibrateTilt(double radians) {
     if (!radians.isFinite) return;
     if (gradualTilt) {
       tiltSensitivity = (1.2 - radians.clamp(.08, 1.2)) / (1.2 - .08);
     } else {
-      shadeStart = radians.clamp(.08, 1.1);
+      final end = shadeEnd;
+      shadeStart = radians.clamp(.08, latestShadeStart);
+      setShadeEnd(end);
     }
   }
 
@@ -339,7 +351,7 @@ class LibraryBrush {
       final t = ((tilt - .02) / (full - .02)).clamp(0.0, 1.0);
       return 1 - math.pow(1 - t, 3).toDouble();
     }
-    final t = ((tilt - shadeStart) / shadeTransition).clamp(0.0, 1.0);
+    final t = ((tilt - shadeStart) / (shadeEnd - shadeStart)).clamp(0.0, 1.0);
     return t * t * (3 - 2 * t);
   }
 
