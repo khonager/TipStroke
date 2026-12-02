@@ -20,15 +20,14 @@ class ThumbnailBins {
 /// Stream sparse source rows into a fixed-size thumbnail. A fitted preview must
 /// credit every original pixel, including a fine line between pixel centers.
 Future<Uint8List> resampleGallery(
-  Sketch source,
+  SketchDiskImage source,
   int w,
   int h,
   Uint8List? video,
 ) async {
   // Completed tile buffers are immutable, so the preview can yield without
   // copying a canvas or following a stroke committed later in the editor.
-  final doc = Sketch()
-    ..restoreFromDisk(source.snapshotForDisk(currentFrameOnly: true));
+  final doc = Sketch()..restoreFromDisk(source);
   final paper = doc.effectiveBackground;
   int base(int x, int y) {
     if (video == null) return paper;

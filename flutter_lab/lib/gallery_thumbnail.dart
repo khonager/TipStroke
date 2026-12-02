@@ -41,7 +41,12 @@ Future<Uint8List> _renderArtwork(Sketch doc, File file, int maxEdge) async {
     h,
   );
   final rgba = scale < 1
-      ? await resampleGallery(doc, w, h, media)
+      ? await resampleGallery(
+          doc.snapshotForDisk(currentFrameOnly: true),
+          w,
+          h,
+          media,
+        )
       : await renderClipFrame(
           doc,
           w,

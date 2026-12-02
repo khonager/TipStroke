@@ -10,6 +10,57 @@ void paintPixel(Sketch doc, int index, int pixel, {int offset = 0}) {
 
 void main() {
   test(
+    'merge down flattens visible pixels and restores the original on undo',
+    () {
+      final doc = Sketch(width: 128, height: 128)
+        ..renameLayer(0, 'Paint below');
+      final lowerId = doc.layerId(0);
+      paintPixel(doc, 0, 0xff224466);
+      doc
+        ..addLayer()
+        ..renameLayer(1, 'Glaze')
+        ..setLayerOpacity(1, .5);
+      paintPixel(doc, 1, 0xffcc4400);
+      doc.addLayer();
+      doc.setLayerClip(2, 1);
+      final before = doc.encode();
+      final pixel = doc.compositeTile(0)![0], history = doc.undoCount;
+      expect(doc.mergeLayerDown(1), isTrue);
+      expect(doc.layerCount, 2);
+      expect(doc.layerId(0), lowerId);
+      expect(doc.layerName(0), 'Paint below');
+      expect(doc.layerClip(1), 0);
+      expect(doc.compositeTile(0)![0], pixel);
+      expect(doc.activeLayer, 0);
+      expect(doc.undoCount, history + 1);
+      final merged = doc.encode();
+      doc.undo();
+      expect(doc.encode(), before);
+      doc.redo();
+      expect(doc.encode(), merged);
+      final restored = Sketch()..load(merged);
+      expect(restored.compositeTile(0)![0], pixel);
+    },
+  );
+
+  test(
+    'merge down respects the lower lock and keeps a visible upper layer',
+    () {
+      final doc = Sketch(width: 128, height: 128)..addLayer();
+      paintPixel(doc, 0, 0xffaa4400);
+      paintPixel(doc, 1, 0xff337744);
+      doc.setLayerLocked(0, true);
+      expect(doc.mergeLayerDown(1), isFalse);
+      doc
+        ..setLayerLocked(0, false)
+        ..setLayerVisible(0, false);
+      expect(doc.mergeLayerDown(1), isTrue);
+      expect(doc.isLayerVisible(0), isTrue);
+      expect(doc.compositeTile(0)![0], 0xff337744);
+    },
+  );
+
+  test(
     'reorder, duplicate, delete and metadata undo/redo address persistent layers',
     () {
       final doc = Sketch(width: 128, height: 128);

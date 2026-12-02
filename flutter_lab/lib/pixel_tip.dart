@@ -13,8 +13,8 @@ extension PixelStroke on Sketch {
   // Save the old tiles once per stroke. Replacing the provisional line restores
   // its background without touching history or pictures retained by other cels.
   void _restorePixelLine() {
-    if (erasingPhoto) _photoMask?.clear();
-    final layer = _layers[_active], base = _strokeBase!, transaction = _before!;
+    if (_imageErase != null) _photoMask?.clear();
+    final layer = _paintingLayer, base = _strokeBase!, transaction = _before!;
     if (identical(base, transaction)) {
       _swapTiles(layer, transaction);
       transaction.clear();
@@ -34,7 +34,12 @@ extension PixelStroke on Sketch {
     }
   }
 
-  void _pixelSegment(Offset from, Offset to) {
+  void _pixelSegment(Offset from, Offset to, {bool replace = false}) {
+    if (_eraseTargets != null && _eraseTarget == null) {
+      _forEraseTargets(() => _pixelSegment(from, to, replace: replace));
+      return;
+    }
+    if (replace) _restorePixelLine();
     final diameter = _strokeDiameter.round().clamp(1, 32);
     final offset = (diameter - 1) ~/ 2;
     final erasing = tool == DrawingTool.eraser;
@@ -79,7 +84,7 @@ extension PixelStroke on Sketch {
       }
     }
 
-    for (int i = 0; i < (erasingPhoto ? 1 : aids.mirrorCopies); i++) {
+    for (int i = 0; i < (_imageErase != null ? 1 : aids.mirrorCopies); i++) {
       prevLeft = null;
       prevTop = null;
       final a = aids.copyPoint(from, i, documentSize),

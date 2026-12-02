@@ -171,6 +171,11 @@ void main() {
       await t.pumpAndSettle();
       expect(doc.selectedLayerCount, 2);
       expect(find.byTooltip('Duplicate 2 selected layers'), findsOneWidget);
+      await t.tap(find.byTooltip('Expand settings for Layer 1'));
+      await t.pumpAndSettle();
+      expect(find.byTooltip('Choose blend mode'), findsOneWidget);
+      expect(find.byTooltip('Clip to layer'), findsOneWidget);
+      expect(find.byTooltip('Use as Reference strokes'), findsOneWidget);
       await t.tap(find.byTooltip('Options for Layer 1'));
       await t.pumpAndSettle();
       expect(find.text('Layer settings'), findsOneWidget);
@@ -179,6 +184,14 @@ void main() {
       expect(find.widgetWithText(TextField, 'Layer name'), findsOneWidget);
       await t.tap(find.text('Cancel'));
       await t.pumpAndSettle();
+      final name = find.byType(TextField);
+      await t.enterText(name, '  Sketch lines  ');
+      await t.testTextInput.receiveAction(TextInputAction.done);
+      await t.pumpAndSettle();
+      expect(doc.layerName(0), 'Sketch lines');
+      await t.tap(find.byTooltip('Collapse settings for Sketch lines'));
+      await t.pumpAndSettle();
+      expect(find.byTooltip('Choose blend mode'), findsNothing);
       await t.tapAt(const Offset(60, 300));
       await t.pumpAndSettle();
       expect(palette, findsNothing);

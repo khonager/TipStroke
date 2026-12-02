@@ -34,6 +34,7 @@ import 'brush_preferences.dart';
 import 'tip_controls.dart';
 import 'tool_dock.dart';
 import 'editor_chrome.dart';
+import 'canvas_preview.dart';
 import 'brush_aids_panel.dart';
 import 'document_settings.dart';
 import 'selection_geometry.dart';
@@ -118,6 +119,8 @@ class _DrawingPageState extends State<DrawingPage> {
   final pixelShortcut = ValueNotifier(false);
   final layerThumbnails = LayerThumbnailCache();
   Timer? _thumbnailWarmup;
+  final _previewRevision = ValueNotifier(0);
+  bool _previewOpen = false, _controlsHidden = false;
 
   late final stylusHost = StylusHost(_hostShortcut);
   DrawingTool lastDrawingTip = DrawingTool.pen;
@@ -230,6 +233,7 @@ class _DrawingPageState extends State<DrawingPage> {
     tiltDegrees.dispose();
     _thumbnailWarmup?.cancel();
     layerThumbnails.dispose();
+    _previewRevision.dispose();
     super.dispose();
   }
 
@@ -679,6 +683,7 @@ class _DrawingPageState extends State<DrawingPage> {
     doc.setOnionPreview(timelineVisible && !animationPlaying);
     _queueDrawingPalette();
     _warmLayerThumbnails();
+    if (mounted && _previewOpen) _previewRevision.value++;
     recording?.capture(doc);
     if (mounted) setState(() {});
     _save();
@@ -702,6 +707,7 @@ class _DrawingPageState extends State<DrawingPage> {
     if (!mounted) return;
     clipPlayback.sync(doc, playing: animationPlaying || clipPanelPlaying);
     surface.currentState?._schedule();
+    if (_previewOpen) _previewRevision.value++;
   }
 
   double _lastBrushOpacity = 1;
@@ -895,6 +901,10 @@ class _DrawingPageState extends State<DrawingPage> {
       );
     } else if (v == 'fit') {
       surface.currentState?.fit();
+    } else if (v == 'canvas-preview') {
+      setState(() => _previewOpen = !_previewOpen);
+    } else if (v == 'hide-controls') {
+      setState(() => _controlsHidden = true);
     } else if (v == 'gestures' && brushPrefs != null) {
       await showGestureSettings(context, brushPrefs!.gestures);
       if (!mounted) return;
@@ -1183,7 +1193,10 @@ class _DrawingPageState extends State<DrawingPage> {
       },
       close: _toggleTimeline,
       change: _changed,
-      preview: () => setState(() {}),
+      preview: () {
+        if (_previewOpen) _previewRevision.value++;
+        setState(() {});
+      },
       playing: (v) {
         surface.currentState?.abort();
         setState(() {
@@ -1192,9 +1205,30 @@ class _DrawingPageState extends State<DrawingPage> {
         });
       },
     );
-    final paintArea = IgnorePointer(
-      ignoring: animationPlaying && !doc.liveRecording,
-      child: paper,
+    final paintArea = Stack(
+      fit: StackFit.expand,
+      children: [
+        IgnorePointer(
+          ignoring: animationPlaying && !doc.liveRecording,
+          child: paper,
+        ),
+        if (_previewOpen)
+          CanvasPreview(
+            doc: doc,
+            changes: _previewRevision,
+            onRemove: () => setState(() => _previewOpen = false),
+          ),
+        if (_controlsHidden)
+          Positioned(
+            top: 8,
+            right: 8,
+            child: IconButton.filledTonal(
+              tooltip: 'Show drawing controls',
+              icon: const Icon(Icons.more_horiz),
+              onPressed: () => setState(() => _controlsHidden = false),
+            ),
+          ),
+      ],
     );
     final preset =
         (doc.tool == DrawingTool.pen || doc.tool == DrawingTool.eraser) &&
@@ -1214,6 +1248,10 @@ class _DrawingPageState extends State<DrawingPage> {
       canPop: false,
       onPopInvokedWithResult: (didPop, _) {
         if (didPop || committingPhoto) return;
+        if (_controlsHidden) {
+          setState(() => _controlsHidden = false);
+          return;
+        }
         if (surface.currentState?.cancelMove() == true) return;
         if (doc.region != null) {
           surface.currentState?.abort();
@@ -1234,125 +1272,139 @@ class _DrawingPageState extends State<DrawingPage> {
           body: SafeArea(
             child: Column(
               children: [
-                CanvasHeader(
-                  title: widget.title,
-                  exit: Navigator.canPop(context) ? _exitEditor : null,
-                  layerName: doc.layerName(doc.activeLayer),
-                  openLayers: (anchor) =>
-                      _canvasAction('layers', anchor: anchor),
-                  undo:
-                      doc.canUndo ||
-                          doc.hasFloatingMove ||
-                          surface.currentState?.shadow != null
-                      ? () => _shortcut(PenShortcut.undo, Offset.zero)
-                      : null,
-                  redo: doc.canRedo
-                      ? () => _shortcut(PenShortcut.redo, Offset.zero)
-                      : null,
-                  exportMenu: (withLabel) => Semantics(
-                    identifier: 'editor-export',
-                    child: PopupMenuButton<String>(
-                      tooltip: 'Export',
-                      onSelected: _canvasAction,
-                      itemBuilder: (_) => [
-                        const PopupMenuItem(
-                          value: 'export',
-                          child: Text('Export artwork'),
-                        ),
-                        const PopupMenuItem(
-                          value: 'projectExport',
-                          child: Text('Export editable project'),
-                        ),
-                        PopupMenuItem(
-                          value: 'export-animation',
-                          enabled: doc.frameCount > 1 || doc.videoEdit != null,
-                          child: const Text('Export animation'),
-                        ),
-                      ],
-                      child: Padding(
-                        padding: EdgeInsets.symmetric(
-                          horizontal: withLabel ? 8 : 4,
-                        ),
-                        child: SizedBox(
-                          height: screen.width < 390 ? 40 : 46,
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              const Icon(Icons.ios_share, size: 18),
-                              if (withLabel) ...[
-                                const SizedBox(width: 6),
-                                const Flexible(
-                                  child: FittedBox(
-                                    fit: BoxFit.scaleDown,
-                                    child: Text(
-                                      'Export',
-                                      style: TextStyle(
-                                        fontSize: 13,
-                                        fontWeight: FontWeight.w600,
+                if (!_controlsHidden)
+                  CanvasHeader(
+                    title: widget.title,
+                    exit: Navigator.canPop(context) ? _exitEditor : null,
+                    layerName: doc.layerName(doc.activeLayer),
+                    openLayers: (anchor) =>
+                        _canvasAction('layers', anchor: anchor),
+                    undo:
+                        doc.canUndo ||
+                            doc.hasFloatingMove ||
+                            surface.currentState?.shadow != null
+                        ? () => _shortcut(PenShortcut.undo, Offset.zero)
+                        : null,
+                    redo: doc.canRedo
+                        ? () => _shortcut(PenShortcut.redo, Offset.zero)
+                        : null,
+                    exportMenu: (withLabel) => Semantics(
+                      identifier: 'editor-export',
+                      child: PopupMenuButton<String>(
+                        tooltip: 'Export',
+                        onSelected: _canvasAction,
+                        itemBuilder: (_) => [
+                          const PopupMenuItem(
+                            value: 'export',
+                            child: Text('Export artwork'),
+                          ),
+                          const PopupMenuItem(
+                            value: 'projectExport',
+                            child: Text('Export editable project'),
+                          ),
+                          PopupMenuItem(
+                            value: 'export-animation',
+                            enabled:
+                                doc.frameCount > 1 || doc.videoEdit != null,
+                            child: const Text('Export animation'),
+                          ),
+                        ],
+                        child: Padding(
+                          padding: EdgeInsets.symmetric(
+                            horizontal: withLabel ? 8 : 4,
+                          ),
+                          child: SizedBox(
+                            height: screen.width < 390 ? 40 : 46,
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                const Icon(Icons.ios_share, size: 18),
+                                if (withLabel) ...[
+                                  const SizedBox(width: 6),
+                                  const Flexible(
+                                    child: FittedBox(
+                                      fit: BoxFit.scaleDown,
+                                      child: Text(
+                                        'Export',
+                                        style: TextStyle(
+                                          fontSize: 13,
+                                          fontWeight: FontWeight.w600,
+                                        ),
                                       ),
                                     ),
                                   ),
-                                ),
+                                ],
                               ],
-                            ],
+                            ),
                           ),
                         ),
                       ),
                     ),
+                    more: PopupMenuButton<String>(
+                      tooltip: 'Canvas actions',
+                      icon: const Icon(Icons.more_horiz),
+                      onSelected: _canvasAction,
+                      itemBuilder: (_) => [
+                        const PopupMenuItem(
+                          value: 'document',
+                          child: Text('Canvas and layers'),
+                        ),
+                        const PopupMenuItem(
+                          value: 'fit',
+                          child: Text('Fit canvas'),
+                        ),
+                        PopupMenuItem(
+                          value: 'canvas-preview',
+                          child: Text(
+                            _previewOpen
+                                ? 'Hide canvas preview'
+                                : 'Canvas preview',
+                          ),
+                        ),
+                        const PopupMenuItem(
+                          value: 'tools',
+                          child: Text('Drawing tools'),
+                        ),
+                        PopupMenuItem(
+                          value: 'gestures',
+                          enabled: brushPrefs != null,
+                          child: const Text('Gestures and pen'),
+                        ),
+                        const PopupMenuDivider(),
+                        const PopupMenuItem(
+                          value: 'pick',
+                          child: Text('Pick color from canvas'),
+                        ),
+                        const PopupMenuItem(
+                          value: 'fill',
+                          child: Text('Fill connected area'),
+                        ),
+                        const PopupMenuDivider(),
+                        const PopupMenuItem(
+                          value: 'timeline',
+                          child: Text('Animation timeline'),
+                        ),
+                        const PopupMenuItem(
+                          value: 'video',
+                          child: Text('Video clips'),
+                        ),
+                        const PopupMenuItem(
+                          value: 'progress',
+                          child: Text('Replay drawing progress'),
+                        ),
+                        const PopupMenuDivider(),
+                        const PopupMenuItem(
+                          value: 'clear',
+                          child: Text('Clear active layer'),
+                        ),
+                        const PopupMenuItem(
+                          value: 'hide-controls',
+                          child: Text('Hide controls'),
+                        ),
+                      ],
+                    ),
                   ),
-                  more: PopupMenuButton<String>(
-                    tooltip: 'Canvas actions',
-                    icon: const Icon(Icons.more_horiz),
-                    onSelected: _canvasAction,
-                    itemBuilder: (_) => [
-                      const PopupMenuItem(
-                        value: 'document',
-                        child: Text('Canvas and layers'),
-                      ),
-                      const PopupMenuItem(
-                        value: 'fit',
-                        child: Text('Fit canvas'),
-                      ),
-                      const PopupMenuItem(
-                        value: 'tools',
-                        child: Text('Drawing tools'),
-                      ),
-                      PopupMenuItem(
-                        value: 'gestures',
-                        enabled: brushPrefs != null,
-                        child: const Text('Gestures and pen'),
-                      ),
-                      const PopupMenuDivider(),
-                      const PopupMenuItem(
-                        value: 'pick',
-                        child: Text('Pick color from canvas'),
-                      ),
-                      const PopupMenuItem(
-                        value: 'fill',
-                        child: Text('Fill connected area'),
-                      ),
-                      const PopupMenuDivider(),
-                      const PopupMenuItem(
-                        value: 'timeline',
-                        child: Text('Animation timeline'),
-                      ),
-                      const PopupMenuItem(
-                        value: 'video',
-                        child: Text('Video clips'),
-                      ),
-                      const PopupMenuItem(
-                        value: 'progress',
-                        child: Text('Replay drawing progress'),
-                      ),
-                      const PopupMenuDivider(),
-                      const PopupMenuItem(
-                        value: 'clear',
-                        child: Text('Clear active layer'),
-                      ),
-                    ],
-                  ),
-                ),
                 if (filling || committingPhoto) const LinearProgressIndicator(),
                 if (colorAction != null)
                   Row(
@@ -1411,16 +1463,18 @@ class _DrawingPageState extends State<DrawingPage> {
                   ),
                 if (error != null) Text(error!),
                 if (timelineVisible)
-                  if (landscapeRails)
-                    ConstrainedBox(
-                      constraints: BoxConstraints(
-                        maxHeight: screen.height * .36,
-                      ),
-                      child: SingleChildScrollView(child: timeline),
-                    )
-                  else
-                    timeline,
-                if (landscapeRails)
+                  Offstage(
+                    offstage: _controlsHidden,
+                    child: landscapeRails
+                        ? ConstrainedBox(
+                            constraints: BoxConstraints(
+                              maxHeight: screen.height * .36,
+                            ),
+                            child: SingleChildScrollView(child: timeline),
+                          )
+                        : timeline,
+                  ),
+                if (landscapeRails && !_controlsHidden)
                   Expanded(
                     child: LandscapeCanvasWorkspace(
                       canvas: paintArea,
@@ -1438,7 +1492,7 @@ class _DrawingPageState extends State<DrawingPage> {
                       fit: StackFit.expand,
                       children: [
                         paintArea,
-                        if (tablet && selection == null)
+                        if (!_controlsHidden && tablet && selection == null)
                           Align(
                             alignment: Alignment.centerRight,
                             child: Padding(
@@ -1455,14 +1509,15 @@ class _DrawingPageState extends State<DrawingPage> {
                       ],
                     ),
                   ),
-                  CanvasFooter(
-                    tools: tools,
-                    colors: inkControls,
-                    brush: preset,
-                    selection: selection,
-                    tip: phoneTip,
-                    deselect: deselect,
-                  ),
+                  if (!_controlsHidden)
+                    CanvasFooter(
+                      tools: tools,
+                      colors: inkControls,
+                      brush: preset,
+                      selection: selection,
+                      tip: phoneTip,
+                      deselect: deselect,
+                    ),
                 ],
               ],
             ),
