@@ -5,6 +5,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
 import 'package:ink_lab/photo_layer.dart';
+import 'package:ink_lab/photo_snapping.dart';
+import 'package:ink_lab/gesture_options.dart';
 import 'package:ink_lab/sketch.dart';
 import 'package:ink_lab/sketch_store.dart';
 import 'package:ink_lab/warp_mesh.dart';
@@ -66,6 +68,41 @@ Future<Sketch> scene({required bool foreground}) async {
 }
 
 void main() {
+  test(
+    'photo snapping follows warped bounds, zoom and neighboring rotation',
+    () async {
+      final doc = await scene(foreground: false);
+      final photo = doc.layerPhoto(1)!;
+      final canvas = PhotoSnapping(const Rect.fromLTWH(0, 0, 96, 96), []);
+      // This mesh shifts the source four document pixels to the right.
+      final raw = photo.positioned(45, 50, 1, 1);
+      final snapped = canvas.align(raw, 15, .5, 1);
+      expect([snapped.x, snapped.y, snapped.angle], [44, 48, 0]);
+      final zoomed = canvas.align(raw, 15, .5, 20);
+      expect([zoomed.x, zoomed.y], [45, 50]);
+      final neighbor = photo.positioned(200, 190, 1, 18);
+      final targets = PhotoSnapping(const Rect.fromLTWH(0, 0, 96, 96), [
+        neighbor,
+      ]);
+      final aligned = targets.align(
+        photo.positioned(201, 191, 1, 377),
+        90,
+        1,
+        1,
+      );
+      expect(aligned.angle, 378);
+      expect(aligned.x, closeTo(200, 1e-8));
+      expect(aligned.y, closeTo(190, 1e-8));
+      expect(GestureOptions().imageSnapping, isFalse);
+      final prefs = GestureOptions()
+        ..imageSnapping = true
+        ..imageSnapAngle = 90
+        ..imageSnapStrength = .75;
+      final restored = GestureOptions()..restore(prefs.toJson());
+      expect(restored.toJson(), prefs.toJson());
+    },
+  );
+
   testWidgets('a layer can be transformed on the canvas as a single edit', (
     tester,
   ) async {
@@ -86,6 +123,14 @@ void main() {
       find.byKey(const ValueKey('transform-photo-on-canvas')),
       findsOneWidget,
     );
+    await tester.tap(find.byTooltip('Image snapping'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Snap to canvas and images'));
+    await tester.tap(find.text('45°'));
+    await tester.tap(find.text('Done'));
+    await tester.pumpAndSettle();
+    expect(view.paper.widget.gestures.imageSnapping, isTrue);
+    expect(view.paper.widget.gestures.imageSnapAngle, 45);
     final gesture = await tester.startGesture(view.screen(28, 56));
     await gesture.moveTo(view.screen(34, 56));
     await tester.pump();

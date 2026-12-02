@@ -1,6 +1,8 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'photo_layer.dart';
+import 'gesture_options.dart';
+import 'photo_snapping.dart';
 import 'sketch.dart';
 
 /// Record over the existing canvas. It retains its pan, zoom, rotation and
@@ -10,6 +12,9 @@ Future<bool> recordPhotoGesture(
   Sketch doc,
   int? end,
   RecordingTiming timing, {
+  required GestureOptions gestures,
+  required Future<void> Function() saveGestures,
+  required double Function() viewScale,
   required Offset? Function(Offset global, {required bool starting}) toDocument,
   required Future<void> Function(PhotoLayer pose) preview,
 }) async =>
@@ -17,8 +22,16 @@ Future<bool> recordPhotoGesture(
       context: context,
       barrierColor: Colors.transparent,
       transitionDuration: Duration.zero,
-      pageBuilder: (_, _, _) =>
-          _PhotoMotion(doc, end, timing, toDocument, preview),
+      pageBuilder: (_, _, _) => _PhotoMotion(
+        doc,
+        end,
+        timing,
+        toDocument,
+        preview,
+        gestures,
+        saveGestures,
+        viewScale,
+      ),
     ) ??
     false;
 
@@ -29,7 +42,13 @@ class _PhotoMotion extends StatefulWidget {
     this.timing,
     this.toDocument,
     this.preview,
+    this.gestures,
+    this.saveGestures,
+    this.viewScale,
   );
+  final GestureOptions gestures;
+  final Future<void> Function() saveGestures;
+  final double Function() viewScale;
   final Sketch doc;
   final int? end;
   final RecordingTiming timing;
@@ -43,6 +62,19 @@ class _PhotoMotionState extends State<_PhotoMotion>
     with WidgetsBindingObserver {
   late final start = widget.doc.selectedFrame;
   late PhotoLayer pose = widget.doc.layerPhoto(widget.doc.activeLayer)!;
+  late final targets = PhotoSnapping(
+    Rect.fromLTWH(
+      0,
+      0,
+      widget.doc.width.toDouble(),
+      widget.doc.height.toDouble(),
+    ),
+    [
+      for (var i = 0; i < widget.doc.layerCount; i++)
+        if (i != widget.doc.activeLayer && widget.doc.isLayerVisible(i))
+          if (widget.doc.photoAtFrame(i, start) case final photo?) photo,
+    ],
+  );
   late PhotoLayer initial;
   Offset? down;
   final clock = Stopwatch();
@@ -126,6 +158,15 @@ class _PhotoMotionState extends State<_PhotoMotion>
     final rawAngle = initial.angle + details.rotation * 180 / math.pi;
     final angle = rawAngle + ((pose.angle - rawAngle) / 360).round() * 360;
     pose = initial.positioned(center.dx, center.dy, scale, angle);
+    final settings = widget.gestures;
+    if (widget.end == null && settings.imageSnapping) {
+      pose = targets.align(
+        pose,
+        settings.imageSnapAngle,
+        settings.imageSnapStrength,
+        widget.viewScale(),
+      );
+    }
     if (samples.length >= 2048) {
       final reduced = [for (var i = 0; i < samples.length; i += 2) samples[i]];
       samples
@@ -136,6 +177,60 @@ class _PhotoMotionState extends State<_PhotoMotion>
     queued = pose;
     showLatest();
     if (samples.length == 2) setState(() {});
+  }
+
+  Future<void> snappingSettings() async {
+    final settings = widget.gestures;
+    final save = widget.saveGestures;
+    await showDialog<void>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, change) => AlertDialog(
+          title: const Text('Image snapping'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Snap to canvas and images'),
+                  value: settings.imageSnapping,
+                  onChanged: (v) => change(() => settings.imageSnapping = v),
+                ),
+                const Text('Angle spacing'),
+                Wrap(
+                  children: [
+                    for (final angle in GestureOptions.snapAngles)
+                      ChoiceChip(
+                        label: Text('$angle°'),
+                        selected: angle == settings.imageSnapAngle,
+                        onSelected: (_) =>
+                            change(() => settings.imageSnapAngle = angle),
+                      ),
+                  ],
+                ),
+                Text(
+                  'Snap strength ${(settings.imageSnapStrength * 100).round()}%',
+                ),
+                Slider(
+                  value: settings.imageSnapStrength,
+                  onChanged: (v) =>
+                      change(() => settings.imageSnapStrength = v),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Done'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (mounted) setState(() {});
+    await save();
   }
 
   Future<void> apply() async {
@@ -210,6 +305,14 @@ class _PhotoMotionState extends State<_PhotoMotion>
                     Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
+                        if (widget.end == null)
+                          IconButton(
+                            tooltip: 'Image snapping',
+                            isSelected: widget.gestures.imageSnapping,
+                            icon: const Icon(Icons.grid_off),
+                            selectedIcon: const Icon(Icons.grid_on),
+                            onPressed: applying ? null : snappingSettings,
+                          ),
                         TextButton(
                           onPressed: applying
                               ? null

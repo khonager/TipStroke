@@ -22,6 +22,10 @@ enum PenShortcut {
 }
 
 class GestureOptions {
+  static const snapAngles = [5, 15, 30, 45, 90];
+  bool imageSnapping = false;
+  int imageSnapAngle = 15;
+  double imageSnapStrength = .5;
   FingerDrag drag = FingerDrag.draw;
   PenShortcut hold = PenShortcut.pick,
       two = PenShortcut.undo,
@@ -32,6 +36,9 @@ class GestureOptions {
   double smudge = .45;
   bool rejectPalm = true, hover = true, rotationLocked = false;
   Map<String, dynamic> toJson() => {
+    'imageSnapping': imageSnapping,
+    'imageSnapAngle': imageSnapAngle,
+    'imageSnapStrength': imageSnapStrength,
     'drag': drag.name,
     'hold': hold.name,
     'two': two.name,
@@ -48,6 +55,11 @@ class GestureOptions {
   void restore(Map<String, dynamic> json) {
     T readEnum<T extends Enum>(List<T> values, String key, T fallback) =>
         values.where((v) => v.name == json[key]).firstOrNull ?? fallback;
+    if (json['imageSnapping'] case final bool v) imageSnapping = v;
+    if (json['imageSnapAngle'] case final int v when snapAngles.contains(v))
+      imageSnapAngle = v;
+    if (json['imageSnapStrength'] case final num v when v.isFinite)
+      imageSnapStrength = v.toDouble().clamp(0, 1);
     drag = readEnum(FingerDrag.values, 'drag', drag);
     hold = readEnum(PenShortcut.values, 'hold', hold);
     two = readEnum(PenShortcut.values, 'two', two);

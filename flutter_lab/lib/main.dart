@@ -1314,6 +1314,7 @@ class _DrawingPageState extends State<DrawingPage> {
             doc: doc,
             onOrientationChanged: _save,
             onPhotoErase: _finishPhotoErase,
+            saveGestures: _saveBrushPreferences,
             clipPlayback: clipPlayback,
             onPlacingPhotos: (busy) => setState(() => committingPhoto = busy),
             pixelShortcut: pixelShortcut,
@@ -1774,6 +1775,7 @@ class _Paper extends StatefulWidget {
     required this.onChanged,
     required this.onOrientationChanged,
     required this.onPhotoErase,
+    required this.saveGestures,
     required this.clipPlayback,
     required this.onPlacingPhotos,
     required this.pixelShortcut,
@@ -1800,6 +1802,7 @@ class _Paper extends StatefulWidget {
   final DrawingAction? drawingAction;
   final double shadowOpacity;
   final GestureOptions gestures;
+  final Future<void> Function() saveGestures;
   final void Function(PenShortcut, Offset) onShortcut;
   final VoidCallback onSelection;
   final ValueChanged<Offset>? onColorPoint;
@@ -2534,6 +2537,9 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin {
         doc,
         end,
         timing,
+        gestures: widget.gestures,
+        saveGestures: widget.saveGestures,
+        viewScale: () => base * zoom,
         toDocument: (global, {required starting}) {
           final box = context.findRenderObject() as RenderBox;
           final local = box.globalToLocal(global);
