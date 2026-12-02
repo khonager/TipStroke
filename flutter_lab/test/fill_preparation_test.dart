@@ -42,11 +42,11 @@ void main() {
   test(
     'a large speculative fill pauses and cancellation drops all edits',
     () async {
-      final s = Sketch(width: 6000, height: 6000);
-      final plan = s.prepareFill(2000, 2000, s.color)!;
+      final s = Sketch(width: 8192, height: 8192);
+      final plan = s.prepareFill(2000, 2000, s.color, gap: 4)!;
       await plan.warm();
       expect(plan.complete, false);
-      final committing = s.fillAt(2000, 2000, prepared: plan);
+      final committing = s.fillAt(2000, 2000, gap: 4, prepared: plan);
       plan.cancel();
       expect(await committing, false);
       expect(s.undoCount, 0);

@@ -2,7 +2,13 @@ part of 'sketch.dart';
 
 extension FloodFill on Sketch {
   /// Speculative preparation reads the current cel without creating one or changing history.
-  PreparedFill? prepareFill(int x, int y, int ink, {int tolerance = 0}) {
+  PreparedFill? prepareFill(
+    int x,
+    int y,
+    int ink, {
+    int tolerance = 0,
+    int gap = 0,
+  }) {
     final layer = _layers[_active];
     if (_before != null ||
         !_hasActiveCel ||
@@ -17,7 +23,7 @@ extension FloodFill on Sketch {
         y >= height ||
         !selectionContains(x, y))
       return null;
-    return PreparedFill._(this, layer, x, y, ink, tolerance);
+    return PreparedFill._(this, layer, x, y, ink, tolerance, gap.clamp(0, 4));
   }
 
   /// Four-connected fill on the active paint layer. Yields periodically so even
@@ -26,25 +32,34 @@ extension FloodFill on Sketch {
     int startX,
     int startY, {
     int tolerance = 0,
+    int gap = 0,
     PreparedFill? prepared,
     void Function(PreparedFill)? onPreparing,
   }) async {
-    if (prepared != null && !prepared.matches(this, color, tolerance)) {
+    gap = gap.clamp(0, 4);
+    if (prepared != null && !prepared.matches(this, color, tolerance, gap)) {
       prepared.cancel();
       prepared = null;
     }
     var plan =
-        prepared ?? prepareFill(startX, startY, color, tolerance: tolerance);
+        prepared ??
+        prepareFill(startX, startY, color, tolerance: tolerance, gap: gap);
     if (plan != null) {
       onPreparing?.call(plan);
       await plan.finishPreparation();
-      if (!plan.matches(this, color, tolerance)) return false;
+      if (!plan.matches(this, color, tolerance, gap)) return false;
       // A tiny move can cross a closed line. Only reuse the hover seed when it
       // actually reaches the released pixel and both seeds have the same color.
       if ((plan.x != startX || plan.y != startY) &&
           !plan.containsSeed(startX, startY)) {
         plan.cancel();
-        plan = prepareFill(startX, startY, color, tolerance: tolerance);
+        plan = prepareFill(
+          startX,
+          startY,
+          color,
+          tolerance: tolerance,
+          gap: gap,
+        );
         if (plan == null) return false;
         onPreparing?.call(plan);
         await plan.finishPreparation();
@@ -64,7 +79,25 @@ extension FloodFill on Sketch {
     if (!_ensureWritableVideoCel()) return false;
     final target = read(startX, startY);
     if (tolerance == 0 && target == color) return false;
+    final boundary = _FillBoundary(
+      Map.of(_layers[_active].tiles),
+      startX,
+      startY,
+      width,
+      height,
+      target,
+      tolerance,
+      gap,
+    );
     final visited = <int, Uint8List>{};
+    void underpaint(int x, int y, int value) {
+      final tile = y ~/ Sketch.tileSize * columns + x ~/ Sketch.tileSize;
+      final bit = y % Sketch.tileSize * Sketch.tileSize + x % Sketch.tileSize;
+      (visited[tile] ??= Uint8List(Sketch.tilePixels ~/ 8))[bit >> 3] |=
+          1 << (bit & 7);
+      _write(x, y, Sketch.blend(color, value, 1));
+    }
+
     bool available(int x, int y) {
       if (x < 0 ||
           x >= width ||
@@ -76,15 +109,7 @@ extension FloodFill on Sketch {
       final bit = (y % Sketch.tileSize) * Sketch.tileSize + x % Sketch.tileSize;
       if (((visited[index]?[bit >> 3] ?? 0) & (1 << (bit & 7))) != 0)
         return false;
-      final value = read(x, y);
-      if (value == target) return true;
-      if (tolerance == 0) return false;
-      for (final shift in [0, 8, 16, 24]) {
-        if ((((value >>> shift) & 255) - ((target >>> shift) & 255)).abs() >
-            tolerance)
-          return false;
-      }
-      return true;
+      return boundary.allows(x, y, underpaint);
     }
 
     final transaction = _before = <int, Uint32List?>{};
@@ -130,8 +155,15 @@ extension FloodFill on Sketch {
 /// Copy-on-write scanline fill. Hover and drop advance the same resumable work;
 /// the sketch only sees complete, validated tiles when the drop commits.
 class PreparedFill {
-  PreparedFill._(this.doc, this.layer, this.x, this.y, this.ink, this.tolerance)
-    : source = Map.of(layer.tiles),
+  PreparedFill._(
+    this.doc,
+    this.layer,
+    this.x,
+    this.y,
+    this.ink,
+    this.tolerance,
+    this.gap,
+  ) : source = Map.of(layer.tiles),
       generation = doc.generation,
       frame = layer.frameId,
       selection = doc.region,
@@ -143,11 +175,21 @@ class PreparedFill {
   }
   final Sketch doc;
   final _Layer layer;
-  final int x, y, ink, tolerance, width, height, generation, target;
+  final int x, y, ink, tolerance, gap, width, height, generation, target;
   final String frame;
   final PixelSelection? selection;
   final List<int> revisions;
   final Map<int, Uint32List> source;
+  late final boundary = _FillBoundary(
+    source,
+    x,
+    y,
+    width,
+    height,
+    target,
+    tolerance,
+    gap,
+  );
   final _after = <int, Uint32List>{};
   final visited = <int, Uint8List>{};
   final pending = <int>[];
@@ -161,10 +203,11 @@ class PreparedFill {
     pending.clear();
     _after.clear();
     visited.clear();
+    boundary.closed.clear();
     source.clear();
   }
 
-  bool matches(Sketch current, int color, int margin) {
+  bool matches(Sketch current, int color, int margin, [int gapSize = 0]) {
     if (_cancelled ||
         !identical(current, doc) ||
         doc.generation != generation ||
@@ -180,6 +223,7 @@ class PreparedFill {
         doc._layers.any((l) => l.reference) ||
         color != ink ||
         tolerance != margin ||
+        gap != gapSize ||
         revisions.length != doc.revisions.length)
       return false;
     for (var i = 0; i < revisions.length; i++) {
@@ -209,15 +253,21 @@ class PreparedFill {
       return false;
     final key = _key(px, py), bit = _bit(px, py);
     if (((visited[key]?[bit >> 3] ?? 0) & (1 << (bit & 7))) != 0) return false;
-    final value = source[key]?[bit] ?? 0;
-    if (value == target) return true;
-    if (tolerance == 0) return false;
-    for (final shift in [0, 8, 16, 24]) {
-      if ((((value >>> shift) & 255) - ((target >>> shift) & 255)).abs() >
-          tolerance)
-        return false;
+    return boundary.allows(px, py, _underpaint);
+  }
+
+  void _underpaint(int x, int y, int sourceValue) {
+    _setPixel(_key(x, y), _bit(x, y), Sketch.blend(ink, sourceValue, 1));
+  }
+
+  void _setPixel(int key, int bit, int value) {
+    final tile = source[key];
+    if ((tile?[bit] ?? 0) != value) {
+      (_after[key] ??= tile == null
+              ? Uint32List(Sketch.tilePixels)
+              : Uint32List.fromList(tile))[bit] =
+          value;
     }
-    return true;
   }
 
   void _line() {
@@ -242,13 +292,7 @@ class PreparedFill {
       final key = _key(col, row), bit = _bit(col, row);
       (visited[key] ??= Uint8List(Sketch.tilePixels ~/ 8))[bit >> 3] |=
           (1 << (bit & 7));
-      final tile = source[key];
-      if ((tile?[bit] ?? 0) != ink) {
-        (_after[key] ??= tile == null
-                ? Uint32List(Sketch.tilePixels)
-                : Uint32List.fromList(tile))[bit] =
-            ink;
-      }
+      _setPixel(key, bit, ink);
       final up = _available(col, row - 1), down = _available(col, row + 1);
       if (up && !above) pending.add((row - 1) * width + col);
       if (down && !below) pending.add((row + 1) * width + col);
@@ -274,7 +318,8 @@ class PreparedFill {
         _line();
         if (hover &&
             (_after.length * Sketch.tilePixels * 4 +
-                    visited.length * (Sketch.tilePixels ~/ 8)) >=
+                    (visited.length + boundary.closedTileCount) *
+                        (Sketch.tilePixels ~/ 8)) >=
                 8 * 1024 * 1024)
           return;
       } while (!complete && slice.elapsedMicroseconds < 3500);
@@ -285,7 +330,7 @@ class PreparedFill {
   }
 
   bool commit() {
-    if (!complete || !matches(doc, doc.color, tolerance) || _after.isEmpty)
+    if (!complete || !matches(doc, doc.color, tolerance, gap) || _after.isEmpty)
       return false;
     doc._before = {for (final key in _after.keys) key: source[key]};
     for (final entry in _after.entries) {
@@ -293,5 +338,165 @@ class PreparedFill {
       doc._touch(entry.key);
     }
     return doc.finish();
+  }
+}
+
+/// Match the original ink. A bounded morphological closing of the contour
+/// supplies temporary barriers for narrow breaks without changing any line art.
+class _FillBoundary {
+  _FillBoundary(
+    this.source,
+    this.seedX,
+    this.seedY,
+    this.width,
+    this.height,
+    this.target,
+    this.tolerance,
+    this.gap,
+  );
+  final Map<int, Uint32List> source;
+  final int seedX, seedY, width, height, target, tolerance, gap;
+  late final bool _seedInGap = _isGap(seedX, seedY);
+  final closed = <int, Uint8List?>{};
+  int closedTileCount = 0;
+
+  bool _matches(int value) {
+    if (value == target) return true;
+    if (tolerance == 0) return false;
+    for (final shift in const [0, 8, 16, 24]) {
+      if ((((value >>> shift) & 255) - ((target >>> shift) & 255)).abs() >
+          tolerance)
+        return false;
+    }
+    return true;
+  }
+
+  bool allows(int x, int y, void Function(int, int, int) underpaint) {
+    const side = Sketch.tileSize;
+    final tx = x ~/ side, ty = y ~/ side, key = ty * Sketch._stride + tx;
+    final bit = y % side * side + x % side;
+    final value = source[key]?[bit] ?? 0;
+    if (!_matches(value)) {
+      // Only the fringe touching the chosen transparent region gets backing
+      // color. Preserve its original coverage and pigment over that color.
+      final alpha = value >>> 24;
+      if (target >>> 24 == 0 && alpha > 0 && alpha < 255)
+        underpaint(x, y, value);
+      return false;
+    }
+    // A deliberately tapped narrow channel remains paintable, even when it
+    // would act as a closed break when filling from outside.
+    return gap == 0 || _isGap(x, y) == _seedInGap;
+  }
+
+  bool _isGap(int x, int y) {
+    const side = Sketch.tileSize;
+    final tx = x ~/ side, ty = y ~/ side, bit = y % side * side + x % side;
+    final mask = closed.putIfAbsent(
+      ty * Sketch._stride + tx,
+      () => _closeTile(tx, ty),
+    );
+    return ((mask?[bit >> 3] ?? 0) & (1 << (bit & 7))) != 0;
+  }
+
+  Uint8List? _closeTile(int tx, int ty) {
+    const side = Sketch.tileSize;
+    // Include a halo so boundaries connect across sparse tile seams. Empty
+    // neighborhoods have no contours to close.
+    final halo = gap + 1;
+    final extent = side + 2 * halo;
+    final left = tx * side - halo, top = ty * side - halo;
+    Uint8List? input;
+    for (int sy = math.max(0, ty - 1); sy <= ty + 1; sy++) {
+      for (int sx = math.max(0, tx - 1); sx <= tx + 1; sx++) {
+        final tile = source[sy * Sketch._stride + sx];
+        if (tile == null) continue;
+        final ox = sx * side, oy = sy * side;
+        final x0 = math.max(left, ox),
+            x1 = math.min(math.min(left + extent, ox + side), width);
+        final y0 = math.max(top, oy),
+            y1 = math.min(math.min(top + extent, oy + side), height);
+        input ??= Uint8List(extent * extent)
+          ..fillRange(0, extent * extent, _matches(0) ? 0 : 1);
+        for (int y = y0; y < y1; y++) {
+          var src = (y - oy) * side + x0 - ox,
+              dst = (y - top) * extent + x0 - left;
+          for (int x = x0; x < x1; x++) {
+            input[dst++] = _matches(tile[src++]) ? 0 : 1;
+          }
+        }
+      }
+    }
+    if (input == null) return null;
+    Uint8List? mask;
+    // A diagonal one-pixel stroke is a valid four-connected fill barrier.
+    // Square morphology alone can leave a missing pixel in a thin diagonal.
+    // Require a continuation at one end to avoid bridging two sides of a
+    // normal right-angle corner.
+    final diagonals = [extent - 1, extent + 1];
+    for (int y = 0; y < side; y++) {
+      for (int x = 0; x < side; x++) {
+        final i = (y + halo) * extent + x + halo;
+        if (input[i] != 0) continue;
+        for (final step in diagonals) {
+          var back = 1;
+          while (back <= gap && input[i - back * step] == 0) {
+            back++;
+          }
+          if (back > gap) continue;
+          var forward = 1;
+          while (back + forward <= gap + 1 && input[i + forward * step] == 0) {
+            forward++;
+          }
+          if (back + forward <= gap + 1 &&
+              (input[i - (back + 1) * step] != 0 ||
+                  input[i + (forward + 1) * step] != 0)) {
+            final bit = y * side + x;
+            (mask ??= Uint8List(Sketch.tilePixels ~/ 8))[bit >> 3] |=
+                1 << (bit & 7);
+            break;
+          }
+        }
+      }
+    }
+    // Sliding binary windows keep each pass linear, independent of gap size.
+    final scratch = Uint8List(input.length);
+    void pass(
+      Uint8List from,
+      Uint8List to, {
+      required bool horizontal,
+      required bool expand,
+    }) {
+      final stride = horizontal ? 1 : extent;
+      for (int line = 0; line < extent; line++) {
+        var index = horizontal ? line * extent : line;
+        if (!expand) index += (extent - 1) * stride;
+        final step = expand ? stride : -stride;
+        var count = 0;
+        for (int n = 0; n < extent; n++, index += step) {
+          count += from[index];
+          if (n > gap) count -= from[index - (gap + 1) * step];
+          to[index] = (expand ? count != 0 : count == gap + 1) ? 1 : 0;
+        }
+      }
+    }
+
+    pass(input, scratch, horizontal: true, expand: true);
+    pass(scratch, input, horizontal: false, expand: true);
+    pass(input, scratch, horizontal: true, expand: false);
+    pass(scratch, input, horizontal: false, expand: false);
+    final tile = source[ty * Sketch._stride + tx];
+    for (int y = 0; y < side; y++) {
+      for (int x = 0; x < side; x++) {
+        final bit = y * side + x;
+        if (input[(y + halo) * extent + x + halo] == 0 ||
+            !_matches(tile?[bit] ?? 0))
+          continue;
+        (mask ??= Uint8List(Sketch.tilePixels ~/ 8))[bit >> 3] |=
+            1 << (bit & 7);
+      }
+    }
+    if (mask != null) closedTileCount++;
+    return mask;
   }
 }

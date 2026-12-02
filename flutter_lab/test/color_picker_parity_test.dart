@@ -177,6 +177,31 @@ void main() {
       }
       expect(surface, findsOneWidget);
       await tester.pumpAndSettle();
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      for (final viewport in [const Size(320, 568), const Size(640, 320)]) {
+        tester.view.physicalSize = viewport;
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('dock-tools')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Bucket fill'));
+        await tester.pumpAndSettle();
+        final cancel = find.byTooltip('Cancel');
+        expect(cancel.hitTestable(), findsOneWidget);
+        expect(
+          find.byTooltip('Close outline gaps').hitTestable(),
+          findsOneWidget,
+        );
+        await tester.tap(find.byTooltip('Close outline gaps'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Close up to 2 px'));
+        await tester.pumpAndSettle();
+        expect(find.text('Gaps 2 px'), findsOneWidget);
+        await tester.tap(cancel);
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+      }
       final swatch = find.byTooltip('Colors');
       Future<TestGesture> hover() async {
         final start = tester.getCenter(swatch), end = tester.getCenter(surface);

@@ -362,6 +362,14 @@ Future<String?> showDrawingToolsTray(
                 spacing: 8,
                 runSpacing: 8,
                 children: [
+                  SizedBox(
+                    width: width,
+                    child: choice(
+                      'Bucket fill',
+                      const Icon(Icons.format_color_fill_outlined),
+                      'fill',
+                    ),
+                  ),
                   for (final item in DrawingAction.values)
                     SizedBox(
                       width: width,

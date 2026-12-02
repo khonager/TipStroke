@@ -12,6 +12,8 @@ When an original drawing contains a photo, **Edit copy in Flutter** keeps a usab
 
 You can try several positions when moving a selection. Lift and drag again to keep positioning it. Tap the canvas, tap **Select** again, choose a brush or use **Place selection** to finish. The entire move takes one undo step. **Cancel move** restores the drawing to the start of the move.
 
+Open **Tools → Bucket fill** to fill an enclosed area. **Gaps** sets the largest break to close in canvas pixels (1 px initially, up to 4 px). Choose **Off** to let color flow through every opening. Dragging the color swatch onto the drawing uses the same setting. When filling empty paint up to an anti-aliased stroke, the fill color extends beneath the touching translucent edge. The fill undoes in one step.
+
 ## Comparing input on a tablet
 
 1. Open the lab, select Pen, and use Direct round. Draw quick corners, small circles and abrupt stops. Repeat with Stabilized round using the same size, zoom, and speed. The fixed-width tip controls for nib shape and pressure when comparing smoothing.

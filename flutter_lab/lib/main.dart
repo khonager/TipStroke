@@ -484,7 +484,7 @@ class _DrawingPageState extends State<DrawingPage> {
   }
 
   String? colorAction;
-  int tolerance = 0;
+  int tolerance = 0, fillGap = 1;
   bool filling = false, committingPhoto = false;
 
   Future<void> _finishPhotoErase() async {
@@ -553,6 +553,7 @@ class _DrawingPageState extends State<DrawingPage> {
         point.dy.floor(),
         drop.data,
         tolerance: tolerance,
+        gap: fillGap,
       );
       _hoverFill?.warm();
     });
@@ -605,6 +606,7 @@ class _DrawingPageState extends State<DrawingPage> {
           x,
           y,
           tolerance: tolerance,
+          gap: fillGap,
           prepared: prepared,
           onPreparing: (plan) => _pendingFill = plan,
         );
@@ -701,6 +703,10 @@ class _DrawingPageState extends State<DrawingPage> {
         .firstOrNull;
     if (pixel != null) {
       _selectPixelTip(pixel);
+      return;
+    }
+    if (choice == 'fill') {
+      setState(() => colorAction = 'fill');
       return;
     }
     if (choice == 'aids') {
@@ -1325,6 +1331,33 @@ class _DrawingPageState extends State<DrawingPage> {
                             label: 'Tolerance $tolerance',
                             onChanged: (v) =>
                                 setState(() => tolerance = v.round()),
+                          ),
+                        ),
+                      if (colorAction == 'fill')
+                        PopupMenuButton<int>(
+                          tooltip: 'Close outline gaps',
+                          initialValue: fillGap,
+                          onSelected: (gap) {
+                            _clearFillHover();
+                            setState(() => fillGap = gap);
+                          },
+                          itemBuilder: (_) => [
+                            for (int gap = 0; gap <= 4; gap++)
+                              PopupMenuItem(
+                                value: gap,
+                                child: Text(
+                                  gap == 0 ? 'Off' : 'Close up to $gap px',
+                                ),
+                              ),
+                          ],
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 10,
+                            ),
+                            child: Text(
+                              fillGap == 0 ? 'Gaps off' : 'Gaps $fillGap px',
+                            ),
                           ),
                         ),
                       IconButton(
