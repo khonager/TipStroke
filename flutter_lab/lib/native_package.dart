@@ -7,13 +7,17 @@ import 'photo_layer.dart';
 import 'sketch.dart';
 
 typedef ProjectPackageInput = ({SketchDiskImage drawing, String name});
+typedef ProjectPackageStack = ({String name, List<int> members});
 
 /// Create the same interchange layout as Android ProjectTransfer and iOS ProjectExchange.
 Uint8List encodeNativePackage(ProjectPackageInput request) {
   return encodeNativePackages([request]);
 }
 
-Uint8List encodeNativePackages(List<ProjectPackageInput> projects) {
+Uint8List encodeNativePackages(
+  List<ProjectPackageInput> projects, {
+  List<ProjectPackageStack> stacks = const [],
+}) {
   if (projects.isEmpty)
     throw const FormatException('Select at least one drawing.');
   final output = Archive();
@@ -22,6 +26,15 @@ Uint8List encodeNativePackages(List<ProjectPackageInput> projects) {
     final id = 'drawing-${DateTime.now().microsecondsSinceEpoch}-${ids.length}';
     _addNativeDrawing(output, id, project);
     ids.add(id);
+  }
+  final groups = <int, ProjectPackageStack>{};
+  for (final stack in stacks) {
+    for (final member in stack.members) {
+      if (member < 0 || member >= ids.length || groups.containsKey(member)) {
+        throw const FormatException('Invalid package stack membership.');
+      }
+      groups[member] = stack;
+    }
   }
   output.addFile(
     ArchiveFile.bytes(
@@ -38,7 +51,18 @@ Uint8List encodeNativePackages(List<ProjectPackageInput> projects) {
         jsonEncode({
           'schemaVersion': 1,
           'items': [
-            for (final id in ids) {'kind': 'drawing', 'id': id},
+            for (var i = 0; i < ids.length; i++)
+              if (!groups.containsKey(i))
+                {'kind': 'drawing', 'id': ids[i]}
+              else if (groups[i]!.members.first == i)
+                {
+                  'kind': 'stack',
+                  'id': 'stack-${ids[i]}',
+                  'name': groups[i]!.name,
+                  'drawingIds': [
+                    for (final member in groups[i]!.members) ids[member],
+                  ],
+                },
           ],
         }),
       ),

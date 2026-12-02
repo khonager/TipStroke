@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart' show compute;
 import 'package:flutter/material.dart';
 
 import 'artwork_export.dart';
+import 'gallery_layout.dart';
 import 'gallery_store.dart';
 import 'motion_export.dart';
 import 'native_package.dart';
@@ -43,8 +44,9 @@ Future<({Uint8List bytes, String name, String mime})> encodeGallerySelection(
   List<GalleryProject> projects,
   BatchFormat format,
   int edge,
-  void Function(int, String) progress,
-) async {
+  void Function(int, String) progress, {
+  List<ProjectPackageStack> stacks = const [],
+}) async {
   if (projects.isEmpty) throw StateError('Select a drawing to export.');
   final temp = await Directory.systemTemp.createTemp('tipstroke-batch-');
   final package = <ProjectPackageInput>[];
@@ -116,7 +118,11 @@ Future<({Uint8List bytes, String name, String mime})> encodeGallerySelection(
       await file.delete();
     }
     if (package.isNotEmpty) {
-      final bytes = await compute(encodeNativePackages, package);
+      final bytes = await compute(
+        (request) =>
+            encodeNativePackages(request.projects, stacks: request.stacks),
+        (projects: package, stacks: stacks),
+      );
       return (
         bytes: bytes,
         name:
@@ -139,16 +145,41 @@ Future<({Uint8List bytes, String name, String mime})> encodeGallerySelection(
 
 Future<void> exportGallerySelection(
   BuildContext context,
-  List<GalleryProject> projects,
-) => showDialog<void>(
-  context: context,
-  barrierDismissible: false,
-  builder: (_) => _Batch(projects),
-);
+  List<GalleryProject> projects, {
+  GalleryLayout? layout,
+}) {
+  final byId = {for (final project in projects) project.id: project};
+  final ordered = <GalleryProject>[];
+  final stacks = <ProjectPackageStack>[];
+  if (layout == null) {
+    ordered.addAll(projects);
+  } else {
+    for (final id in layout.visibleIds(projects, null)) {
+      final name = layout.stacks[id];
+      if (name == null) {
+        ordered.add(byId[id]!);
+        continue;
+      }
+      final members = layout.visibleIds(projects, id);
+      if (members.isEmpty) continue;
+      stacks.add((
+        name: name,
+        members: [for (var i = 0; i < members.length; i++) ordered.length + i],
+      ));
+      ordered.addAll(members.map((member) => byId[member]!));
+    }
+  }
+  return showDialog<void>(
+    context: context,
+    barrierDismissible: false,
+    builder: (_) => _Batch(ordered, stacks),
+  );
+}
 
 class _Batch extends StatefulWidget {
-  const _Batch(this.projects);
+  const _Batch(this.projects, this.stacks);
   final List<GalleryProject> projects;
+  final List<ProjectPackageStack> stacks;
   @override
   State<_Batch> createState() => _BatchState();
 }
@@ -177,6 +208,7 @@ class _BatchState extends State<_Batch> {
               current = s;
             });
         },
+        stacks: widget.stacks,
       );
       final output = await FilePicker.saveFile(
         fileName: result.name,

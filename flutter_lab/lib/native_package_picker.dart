@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:archive/archive_io.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart' show compute;
+import 'gallery_order.dart';
 import 'native_import.dart';
 import 'sketch.dart';
 
@@ -69,42 +70,74 @@ Future<List<String>> _unpack(({String file, String dest}) request) async {
   }
 }
 
-Future<List<({String name, Sketch sketch})>> openNativePackage(
-  File file, {
-  Future<void> Function(List<({String name, Sketch sketch})>)? persist,
-}) async {
+Future<T> _withPackage<T>(
+  File file,
+  Future<T> Function(Directory directory, List<String> ids) use,
+) async {
   final tmp = await Directory.systemTemp.createTemp('tipstroke-package');
   try {
     final ids = await compute(_unpack, (file: file.path, dest: tmp.path));
-    final drawings = [
-      for (final id in ids)
-        await importNativeDrawing(Directory('${tmp.path}/drawings/$id')),
-    ];
-    if (persist != null) {
-      await persist(drawings);
-    } else if (drawings.any((d) => d.sketch.pendingVideoSources.isNotEmpty)) {
-      throw const FormatException(
-        'Use the gallery importer to keep video assets with a project.',
-      );
-    }
-    return drawings;
+    return await use(tmp, ids);
   } finally {
     await tmp.delete(recursive: true);
   }
 }
 
-Future<List<({String name, Sketch sketch})>> chooseNativePackage({
+Future<List<({String name, Sketch sketch})>> openNativePackage(
+  File file, {
   Future<void> Function(List<({String name, Sketch sketch})>)? persist,
-}) async {
+}) => _withPackage(file, (directory, ids) async {
+  final drawings = [
+    for (final id in ids)
+      await importNativeDrawing(Directory('${directory.path}/drawings/$id')),
+  ];
+  if (persist != null) {
+    await persist(drawings);
+  } else if (drawings.any((d) => d.sketch.pendingVideoSources.isNotEmpty)) {
+    throw const FormatException(
+      'Use the gallery importer to keep video assets with a project.',
+    );
+  }
+  return drawings;
+});
+
+typedef NativeDrawingVisitor =
+    Future<void> Function(
+      GallerySourceDrawing item,
+      String name,
+      Sketch sketch,
+      String? stackName,
+    );
+
+/// Read and persist each drawing in turn so a whole album needn't fit in RAM.
+Future<void> visitNativePackage(File file, NativeDrawingVisitor visit) =>
+    _withPackage(file, (directory, ids) async {
+      final layout = readGalleryOrder({
+        for (final id in ids) id: id,
+      }, await readGalleryOrderFile(File('${directory.path}/gallery.json')));
+      for (final item in layout.drawings) {
+        final drawing = await importNativeDrawing(
+          Directory('${directory.path}/drawings/${item.id}'),
+        );
+        await visit(
+          item,
+          drawing.name,
+          drawing.sketch,
+          layout.stacks[item.stackId],
+        );
+      }
+    });
+
+Future<void> chooseNativePackage(NativeDrawingVisitor visit) async {
   final picked = await FilePicker.pickFile(
     dialogTitle: 'Import TipStroke project',
   );
-  if (picked == null) return [];
+  if (picked == null) return;
   final temp = await Directory.systemTemp.createTemp('tipstroke-picked');
   try {
     final file = File('${temp.path}/drawing.tipstroke');
     await picked.readAsByteStream().cast<List<int>>().pipe(file.openWrite());
-    return await openNativePackage(file, persist: persist);
+    await visitNativePackage(file, visit);
   } finally {
     await temp.delete(recursive: true);
   }

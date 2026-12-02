@@ -9,6 +9,7 @@ import 'gallery_store.dart';
 import 'gallery_thumbnail.dart';
 import 'gallery_export.dart';
 import 'gallery_layout.dart';
+import 'gallery_order.dart';
 import 'legacy_gallery.dart';
 import 'new_drawing_dialog.dart';
 import 'media_import.dart';
@@ -288,34 +289,55 @@ class _GalleryPageState extends State<GalleryPage> {
   }
 
   Future<void> _importPackage() => _perform(() async {
-    final created = <GalleryProject>[];
-    await chooseNativePackage(
-      persist: (incoming) async {
-        try {
-          for (final drawing in incoming) {
-            final project = await store.create(
-              drawing.name,
-              initializeDrawing: (file) async {
-                await persistImportedMedia(drawing.sketch, file.parent);
-                await _saveNewSketch(file, drawing.sketch);
-              },
-            );
-            created.add(project);
-          }
-        } catch (_) {
-          // Keep partial imports recoverable without presenting an incomplete batch as successful.
-          for (final project in created) {
-            await store.move(project, toTrash: true);
-          }
-          rethrow;
-        }
-      },
-    );
-    if (created.length == 1) await _open(created.single);
-    if (created.length > 1 && mounted)
+    final copied =
+        <({GalleryProject project, String? stackId, String? stackName})>[];
+    try {
+      await chooseNativePackage((item, name, sketch, stackName) async {
+        final project = await store.create(
+          _importTitle(name, 'Untitled drawing'),
+          initializeDrawing: (file) async {
+            await persistImportedMedia(sketch, file.parent);
+            if (sketch.pendingVideoSources.isNotEmpty) {
+              sketch.videoDirectory = file.parent;
+            }
+            await _saveNewSketch(file, sketch);
+          },
+        );
+        copied.add((
+          project: project,
+          stackId: item.stackId,
+          stackName: stackName,
+        ));
+      });
+    } catch (_) {
+      // A partial import is recoverable from Trash.
+      for (final item in copied) {
+        await store.move(item.project, toTrash: true);
+      }
+      rethrow;
+    }
+    if (copied.isEmpty) return;
+    final importedStacks = <String, String>{};
+    for (final item in copied) {
+      final sourceId = item.stackId;
+      if (sourceId != null && item.stackName != null) {
+        final destination = importedStacks.putIfAbsent(sourceId, () {
+          final id = 'stack-${item.project.id}';
+          layout.stacks[id] = item.stackName!;
+          layout.order.add(id);
+          return id;
+        });
+        layout.move(item.project.id, destination);
+      }
+      layout.order.add(item.project.id);
+    }
+    await layout.save();
+    if (copied.length == 1) await _open(copied.single.project);
+    if (copied.length > 1 && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Imported ${created.length} drawings.')),
+        SnackBar(content: Text('Imported ${copied.length} drawings.')),
       );
+    }
   });
 
   Future<void> _chooseImport() => _perform(() async {
@@ -681,6 +703,7 @@ class _GalleryPageState extends State<GalleryPage> {
                     : () => exportGallerySelection(
                         context,
                         projects.where((p) => selected.contains(p.id)).toList(),
+                        layout: layout,
                       ),
               ),
               PopupMenuButton<String>(
@@ -796,7 +819,7 @@ class _LegacyDrawingPicker extends StatefulWidget {
     required this.stackNames,
     required this.hasOriginals,
   });
-  final List<LegacyDrawing> drawings;
+  final List<GallerySourceDrawing> drawings;
   final Map<String, String> stackNames;
   final bool hasOriginals;
 

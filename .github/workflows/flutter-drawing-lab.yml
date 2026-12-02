@@ -109,6 +109,8 @@ jobs:
           In the shared gallery, use Import → Copy existing drawings to select older drawings on Android or iOS. The editable copies keep their stack names and order. The original drawings remain available under Gallery options → Native gallery.
 
           Import → Photo creates an editable canvas with paint above the photo. Import → GIF or video opens a canvas on the first frame with the original clip attached. Gallery options → Gestures and pen opens shared settings before you start drawing.
+
+          Editable project bundles keep the names and order of selected stacks when transferred between devices.
           NOTES
           if [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/experiment/flutter-drawing" --jq .object.sha)" != "$GITHUB_SHA" ]]; then
             echo "A newer candidate is being tested."

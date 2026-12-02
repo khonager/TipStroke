@@ -16,6 +16,8 @@ Tap **Get it on Obtainium** above on an Android device to add TipStroke from its
 
 In the shared gallery, choose **Import → Copy existing drawings**. Select one drawing to open it immediately or select several to bring them into the gallery together. The original stack names and order carry over when you copy a stack together. The source projects are available under **Gallery options → Native gallery**.
 
+An editable `.tipstroke` export from the selection toolbar preserves the selected drawings' organization, including stack names and drawing order.
+
 Use **Import → Photo** to start a canvas with a paint layer above the photo. **GIF or video** starts a canvas with the clip attached. **Gallery options → Gestures and pen** opens the same controls you can use while drawing.
 
 To reposition a selection, drag it, lift, and try another position. Tap the canvas, tap **Select** again, or choose another drawing tool to place it. One undo restores the entire move. [Shared editor controls and migration notes](docs/FLUTTER_LAB.md)

@@ -1,4 +1,3 @@
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
@@ -6,9 +5,8 @@ import 'package:path_provider/path_provider.dart';
 
 import 'gallery_layout.dart';
 import 'gallery_store.dart';
+import 'gallery_order.dart';
 import 'native_import.dart';
-
-typedef LegacyDrawing = ({String id, String name, String? stackId});
 
 class LegacyGallery {
   const LegacyGallery(this.support);
@@ -16,8 +14,7 @@ class LegacyGallery {
   final Directory support;
   static const _host = MethodChannel('dev.tipstroke/legacy-gallery');
 
-  Future<({List<LegacyDrawing> drawings, Map<String, String> stacks})>
-  list() async {
+  Future<GallerySourceOrder> list() async {
     final Map<String, String> names;
     final List<dynamic> items;
     if (Platform.isIOS) {
@@ -31,53 +28,10 @@ class LegacyGallery {
               drawing.name,
       };
       final file = File('${support.path}/drawings/gallery.json');
-      items = await _readLayout(file);
+      items = await readGalleryOrderFile(file);
     }
 
-    final drawings = <LegacyDrawing>[];
-    final stacks = <String, String>{};
-    final seen = <String>{};
-    void add(Object? id, String? stackId) {
-      if (id is! String || !isNativeDrawingId(id) || !names.containsKey(id))
-        return;
-      if (seen.add(id))
-        drawings.add((id: id, name: names[id]!, stackId: stackId));
-    }
-
-    for (final item in items.whereType<Map>()) {
-      final id = item['id'];
-      if (item['kind'] == 'drawing') {
-        add(id, null);
-      } else if (item['kind'] == 'stack' &&
-          id is String &&
-          isNativeDrawingId(id) &&
-          item['name'] is String &&
-          item['drawingIds'] is List) {
-        stacks[id] = item['name'] as String;
-        for (final member in item['drawingIds'] as List) {
-          add(member, id);
-        }
-      }
-    }
-    final unlisted = [
-      for (final id in names.keys)
-        if (isNativeDrawingId(id) && !seen.contains(id))
-          (id: id, name: names[id]!, stackId: null),
-    ];
-    return (drawings: [...unlisted, ...drawings], stacks: stacks);
-  }
-
-  Future<List<dynamic>> _readLayout(File file) async {
-    try {
-      if (!await file.exists() || await file.length() > 8 * 1024 * 1024)
-        return [];
-      final data = jsonDecode(await file.readAsString());
-      return data is Map && data['items'] is List ? data['items'] as List : [];
-    } on FormatException {
-      return [];
-    } on FileSystemException {
-      return [];
-    }
+    return readGalleryOrder(names, items);
   }
 
   Future<({Directory directory, bool staged})> open(String id) async {
@@ -104,7 +58,7 @@ class LegacyGallery {
 void organizeLegacyCopy(
   GalleryLayout layout,
   GalleryProject project,
-  LegacyDrawing source,
+  GallerySourceDrawing source,
   Map<String, String> stackNames,
 ) {
   final stack = source.stackId;

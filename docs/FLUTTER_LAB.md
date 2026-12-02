@@ -6,6 +6,8 @@ Choose **Import → Copy existing drawings** in the shared gallery to copy one d
 
 **Import → Photo** uses the photo's dimensions (fitted to the canvas limit where needed) and places editable paint above it. **Import → GIF or video** uses the media's oriented dimensions, opens on the first frame and keeps a local copy of the source. **Gallery options → Gestures and pen** uses the same preferences as the editor.
 
+Editable gallery exports include the names and order of selected stacks. Importing a `.tipstroke` album reads one drawing at a time and recreates its stacks in the shared gallery.
+
 Choose **+ New drawing** to browse the original stack of paper sizes. Scroll the size wheel or tap a preset to bring its sheet forward. A single scale shows the relative sizes of the sheets. Typing a custom width and height previews that paper too. Use **✓ Create** to confirm.
 
 In the editor, **Export** sits beside **Back**, and **Undo** and **Redo** share a separate group across the screen. **Layers** shows the active layer and opens a floating panel for switching layers or importing a photo. Imported photos keep their source pixels and a writable paint layer above them. **Tools** holds the additional drawing tools, and **Eraser** stays in its own spot.
