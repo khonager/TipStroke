@@ -146,16 +146,24 @@ class SketchStore {
       };
       tiles.addAll(await compute(_readTiles, paths));
     }
+    // Duplicated photo layers can refer to the same immutable attachment.
+    // Keep ownership shared after reopening, as it was before saving.
+    final attachments = <String, Uint8List>{};
+    Future<Uint8List> attachment(String name) async {
+      final existing = attachments[name];
+      if (existing != null) return existing;
+      final data = await File('${_blobs.path}/$name').readAsBytes();
+      _stored[data] = name;
+      return attachments[name] = data;
+    }
+
     final layers = <SketchDiskLayer>[];
     for (final layer in index['layers'] as List) {
       Map<int, Uint32List> readMap(Map<String, dynamic> value) => {
         for (final e in value.entries) int.parse(e.key): tiles[e.value]!,
       };
       final photo = preview ? null : layer['photoFile'] as String?;
-      final bytes = photo == null
-          ? null
-          : await File('${_blobs.path}/$photo').readAsBytes();
-      if (bytes != null) _stored[bytes] = photo;
+      final bytes = photo == null ? null : await attachment(photo);
       final masks = <String, Uint8List>{};
       final metadata = layer['metadata'] as Map<String, dynamic>;
       if (preview) {
@@ -173,9 +181,7 @@ class SketchStore {
             in (layer['photoMaskFiles'] as Map<String, dynamic>? ?? {})
                 .entries) {
           final name = entry.value as String;
-          final data = await File('${_blobs.path}/$name').readAsBytes();
-          _stored[data] = name;
-          masks[entry.key] = data;
+          masks[entry.key] = await attachment(name);
         }
       }
       final result = SketchDiskLayer(

@@ -32,6 +32,29 @@ Uint8List photoBytes(int width, int height) => img.encodePng(
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   test(
+    'duplicate photo layers share a single original after reopening',
+    () async {
+      final dir = Directory.systemTemp.createTempSync('photo-duplicates-');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final file = File('${dir.path}/sketch');
+      final source = photoBytes(120, 80);
+      final doc = await photoDrawingBytes(source, 'Original');
+      doc.selectLayer(0);
+      expect(doc.duplicateLayer(0), true);
+      await SketchStore(file).save(doc);
+      final opened = Sketch();
+      await SketchStore(file).open(opened);
+      expect(opened.layerPhoto(0)!.original, source);
+      expect(
+        opened.layerPhoto(1)!.original,
+        same(opened.layerPhoto(0)!.original),
+      );
+      expect(opened.layerPhoto(0), isNot(same(opened.layerPhoto(1))));
+      expect(opened.layerPixel(0, 60, 40), opened.layerPixel(1, 60, 40));
+    },
+  );
+
+  test(
     'a gallery photo starts on an editable canvas at its source size',
     () async {
       final original = photoBytes(160, 92);
