@@ -1,6 +1,6 @@
 # Flutter migration build
 
-The migration build opens the shared Flutter gallery on Android and iOS. On Android it uses the usual TipStroke package and signing key. In Core, open **TipStroke → Development → Other versions**, choose **0.1.0-flutter.19** in **App versions**, and tap **Install**. A sketch from the single-canvas prototype appears as **Lab sketch**.
+The migration build opens the shared Flutter gallery on Android and iOS. On Android it uses the usual TipStroke package and signing key. In Core, open **TipStroke → Development → Other versions**, choose **0.1.0-flutter.20** in **App versions**, and tap **Install**. A sketch from the single-canvas prototype appears as **Lab sketch**.
 
 In Gallery, open **Settings → Export destination** for **Ask every time**, **Photos** (iOS) or **Gallery** (Android), and **Files**. Canvas actions also opens this setting. Ask every time is the default for images, GIFs and MP4s. When exporting several drawings as images or movies, Photos and Gallery receive separate assets. Choosing Files saves a ZIP. Editable drawings and ZIPs go through the Files picker. If the photo library denies access, Save to Files keeps the encoded export available.
 
