@@ -84,7 +84,7 @@ introduced.
 
 ## Favorites and pinned shortcuts
 
-Hold and drag a brush row to reorder it. All, Favorites, Pinned and each category remember their own order after reopening. A filtered search moves the brush relative to the target in its section.
+Each brush row shows a stroke rendered with its own settings, pressure variation and pencil tilt. Visible rows request samples from a background worker and reuse them when scrolling back. Hold and drag a brush row to reorder it. All, Favorites, Pinned and each category remember their own order after reopening. A filtered search moves the brush relative to the target in its section.
 
 In the shared brush library, open a tip’s options and choose **Share tip** to send its editable `.tipbrush` file through the system share sheet. **Export tip** saves the same file to Files. **Delete tip** removes a custom brush after confirmation. If it occupied a pin, the shortcut restores an available previous tip. Painted artwork stays in its drawing.
 

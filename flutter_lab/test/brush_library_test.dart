@@ -4,6 +4,7 @@ import 'dart:ui';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ink_lab/brush_catalog.dart';
 import 'package:ink_lab/brush_preferences.dart';
+import 'package:ink_lab/brush_specimen.dart';
 import 'package:ink_lab/sketch.dart';
 
 void main() {
@@ -15,6 +16,20 @@ void main() {
     );
   });
   LibraryBrush brush(String id) => brushes.singleWhere((b) => b.id == id);
+  test(
+    'the library previews draw pressure samples for every stock tip',
+    () async {
+      for (final brush in brushes) {
+        final rgba = await renderBrushSample(brush);
+        expect(rgba.length, 216 * 60 * 4, reason: brush.name);
+        var painted = 0;
+        for (var i = 3; i < rgba.length; i += 4) {
+          if (rgba[i] > 0) painted++;
+        }
+        expect(painted, greaterThan(0), reason: brush.name);
+      }
+    },
+  );
   test(
     'deleting a custom tip restores its pin and clears library references',
     () async {

@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'brush_catalog.dart';
 import 'brush_exchange.dart';
 import 'brush_preferences.dart';
+import 'brush_specimen.dart';
 import 'export_destination.dart';
 
 class BrushShelf extends StatefulWidget {
@@ -27,6 +28,25 @@ class _BrushShelfState extends State<BrushShelf> {
   late String? group = widget.forPin
       ? (shelf.favorites.isEmpty ? '/pins' : '/stars')
       : null;
+  final _samples = <LibraryBrush, Future<Uint8List>>{};
+  Future<void> _sampleQueue = Future.value();
+
+  Future<Uint8List> _shelfSample(LibraryBrush brush) {
+    final cached = _samples.remove(brush);
+    if (cached != null) return _samples[brush] = cached;
+    if (_samples.length >= 32) _samples.remove(_samples.keys.first);
+    final result = _sampleQueue.then((_) async {
+      if (!mounted || !_samples.containsKey(brush)) return Uint8List(0);
+      return renderBrushSample(brush);
+    });
+    _samples[brush] = result;
+    _sampleQueue = result.then<void>(
+      (_) {},
+      onError: (Object _, StackTrace _) {},
+    );
+    return result;
+  }
+
   String? error;
   String query = '';
   bool busy = false;
@@ -254,6 +274,12 @@ class _BrushShelfState extends State<BrushShelf> {
                   ListTile(
                     key: ValueKey(b.id),
                     title: Text(b.name),
+                    subtitle: BrushSpecimen(
+                      brush: b,
+                      revision: 0,
+                      height: 28,
+                      sample: _shelfSample,
+                    ),
                     selected: b.id == current.id,
                     onTap: busy ? null : () => Navigator.pop(context, b),
                     leading: IconButton(
