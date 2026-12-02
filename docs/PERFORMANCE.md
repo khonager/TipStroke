@@ -118,6 +118,11 @@ Each trial also compared the displayed ink before drawing, after undo and after
 redo, and checked the saved canvas dimensions and painted layer count.
 [All four comparison runs](https://github.com/khonager/TipStroke/actions/runs/46950914911)
 
+The first `.17` Android candidate reserved an entire dense layer for undo
+budgeting. It retained 32 operations at 4096² but only eight at 8192².
+The replacement charges occupied cels and photo sources and reserves space for
+the viewport. [8K candidate run](https://github.com/khonager/TipStroke/actions/runs/46956594869/job/143744685989)
+
 A sparse 8192 × 8192 history fixture repeats 32 strokes across 3,967 document
 pixels with a 24 px Direct brush. With the fixed 16 MiB fallback, seven edits
 could be undone and redone. With a 32 MiB host layer allowance and undo charged

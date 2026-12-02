@@ -113,7 +113,7 @@ jobs:
 
           Choose Gallery or Photos to save selected images and animations as individual items. Choosing Files saves a multi-selection as a ZIP. If library access is denied you can keep the same exports in Files.
 
-          Drawing tools → Colorize mask creates linked line art, hints and generated colors. Preview the colors before applying them. Undo restores the previous output and hint visibility. Layers explains when a selection exceeds the layer limit and shows device memory warnings. Opacity previews reuse per-alpha coverage. Undo adapts to the canvas size and the host memory allowance.
+          Drawing tools → Colorize mask creates linked line art, hints and generated colors. Preview the colors before applying them. Undo restores the previous output and hint visibility. Layers explains when a selection exceeds the layer limit and shows device memory warnings. Opacity previews reuse per-alpha coverage. Undo accounts for occupied paint tiles, photos and the host memory allowance. Closing the timeline keeps completed frame previews. Copied performance reports include the device model and installed app build.
           NOTES
           if [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/experiment/flutter-drawing" --jq .object.sha)" != "$GITHUB_SHA" ]]; then
             echo "A newer candidate is being tested."
