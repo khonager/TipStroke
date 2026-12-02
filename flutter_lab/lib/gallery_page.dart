@@ -2,6 +2,8 @@ import 'dart:io';
 import 'dart:math' as math;
 import 'gallery_inspection.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/gestures.dart' show HitTestResult;
+import 'package:flutter/rendering.dart' show BoxHitTestEntry, RenderMetaData;
 import 'package:path_provider/path_provider.dart';
 
 import 'package:flutter/services.dart' show SystemNavigator;
@@ -45,14 +47,19 @@ class _GalleryPageState extends State<GalleryPage> {
   bool selecting = false, reordering = false;
   final inspectionCache = InspectionCache();
   EdgeDraggingAutoScroller? dragScroller;
+  Offset? _dragPoint;
+  final _dropHighlight = ValueNotifier<String?>(null);
   void _stopDragScroll() {
     dragScroller?.stopAutoScroll();
     dragScroller = null;
+    _dragPoint = null;
+    _dropHighlight.value = null;
   }
 
   @override
   void dispose() {
     _stopDragScroll();
+    _dropHighlight.dispose();
     super.dispose();
   }
 

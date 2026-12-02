@@ -102,6 +102,51 @@ void main() {
         t.getTopLeft(find.text('Page 0')).dy,
         lessThan(t.getTopLeft(find.text('Page 1')).dy),
       );
+      // The grid starts below the app bar. A held drag must scroll when
+      // the finger reaches its visible bottom edge in window coordinates.
+      final gridScroll = t.state<ScrollableState>(
+        find
+            .descendant(
+              of: find.byType(GridView),
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
+      final viewport = t.getRect(find.byType(GridView));
+      final held = await t.startGesture(t.getCenter(find.text('Page 0')));
+      await t.pump(const Duration(milliseconds: 600));
+      await held.moveTo(Offset(viewport.center.dx, viewport.bottom - 3));
+      await t.pump();
+      for (var i = 0; i < 8; i++)
+        await t.pump(const Duration(milliseconds: 120));
+      expect(gridScroll.position.pixels, greaterThan(60));
+      await held.cancel();
+      await ready();
+      gridScroll.position.jumpTo(0);
+      await t.pumpAndSettle();
+      final moveToLast = await t.startGesture(t.getCenter(find.text('Page 0')));
+      await t.pump(const Duration(milliseconds: 600));
+      // Leave the pointer stationary while cards scroll underneath it. Its
+      // source eventually leaves the materialized portion of the grid.
+      await moveToLast.moveTo(Offset(viewport.center.dx, viewport.bottom - 12));
+      for (var i = 0; i < 220 && gridScroll.position.extentAfter > 0; i++) {
+        await t.pump(const Duration(milliseconds: 120));
+      }
+      expect(gridScroll.position.extentAfter, 0);
+      await moveToLast.up();
+      await ready();
+      final reordered = GalleryLayout(store.root);
+      await t.runAsync(reordered.load);
+      expect(reordered.order.last, projects.first.id);
+      // Restore the fixture order for the following in-stack actions.
+      await t.runAsync(() async {
+        reordered.order
+          ..clear()
+          ..addAll(projects.map((p) => p.id));
+        await reordered.save();
+      });
+      await t.pumpWidget(const SizedBox.shrink());
+      await launch();
       await menu('Preview size');
       await t.tap(find.text('Compact'));
       await ready();
