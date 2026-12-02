@@ -150,6 +150,20 @@ final class FlutterGalleryTests: XCTestCase {
         importButton.tap()
         originals.tap()
         XCTAssertTrue(item("These drawings already have editable copies.").waitForExistence(timeout: 10))
+        app.terminate()
+        try openSharedGallery()
+        item("Gallery options").tap()
+        item("Select drawings").tap()
+        item("Select visible drawings").tap()
+        item("Export selected drawings").tap()
+        item("Editable TipStroke project").tap()
+        item("PNG").tap()
+        item("Save").tap()
+        item("Photos").tap()
+        let batchSaved = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            !item("Export 2 drawings").exists && item("Export selected drawings").isHittable
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [batchSaved], timeout: 40), .completed, app.debugDescription)
     }
 
     private func countDarkCenterPixels(_ source: XCUIScreenshot) throws -> Int {

@@ -53,14 +53,19 @@ jobs:
           import ImageIO
           let root = URL(fileURLWithPath: CommandLine.arguments[1])
           let files = FileManager.default.enumerator(at: root, includingPropertiesForKeys: nil)!
-          for case let url as URL in files where url.pathExtension.lowercased() == "gif" {
+          var animated = false, drawings = 0
+          for case let url as URL in files {
+              if url.pathExtension.lowercased() == "png", let png = CGImageSourceCreateWithURL(url as CFURL, nil),
+                 CGImageSourceCreateImageAtIndex(png, 0, nil) != nil { drawings += 1 }
+              guard url.pathExtension.lowercased() == "gif" else { continue }
               if let image = CGImageSourceCreateWithURL(url as CFURL, nil),
                  CGImageSourceGetCount(image) >= 2 {
                   print("Verified an animated GIF in the simulator photo library")
-                  exit(0)
+                  animated = true
               }
           }
-          exit(1)
+          print("Verified \(drawings) exported PNG assets in Photos")
+          exit(animated && drawings >= 2 ? 0 : 1)
           SWIFT
           swift "$RUNNER_TEMP/check-export.swift" "$HOME/Library/Developer/CoreSimulator/Devices/$device/data/Media/DCIM"
           container=$(xcrun simctl get_app_container "$device" de.khonager.tipstroke data)

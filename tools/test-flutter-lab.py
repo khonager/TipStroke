@@ -228,3 +228,29 @@ adb("shell", "input", "keyevent", "BACK")
 find("Import", tap=True)
 find("Copy existing drawings", tap=True)
 find("These drawings already have editable copies.")
+
+# Save the new drawing and native copy as individual media assets in one export.
+adb("shell", "input", "keyevent", "BACK")
+find("Gallery options", tap=True)
+find("Select drawings", tap=True)
+find("Select visible drawings", tap=True)
+find("Export selected drawings", tap=True)
+find("Editable TipStroke project", tap=True)
+find("PNG", tap=True)
+find("Save", tap=True)
+before_pngs = set(re.findall(r"_id=(\d+), mime_type=image/png",
+    adb("shell", "content", "query", "--uri", collection, "--projection", "_id:mime_type")))
+find("Gallery", tap=True)
+for _ in range(40):
+    rows = adb("shell", "content", "query", "--uri", collection, "--projection", "_id:mime_type")
+    added = set(re.findall(r"_id=(\d+), mime_type=image/png", rows)) - before_pngs
+    if len(added) >= 2:
+        for entry in added:
+            encoded = subprocess.check_output(["adb", "exec-out", "content", "read", "--uri", collection + "/" + entry])
+            with Image.open(BytesIO(encoded)) as drawing:
+                assert drawing.format == "PNG"
+                drawing.verify()
+        break
+    time.sleep(1)
+else:
+    raise AssertionError("The selected drawings did not reach Gallery as separate images")
