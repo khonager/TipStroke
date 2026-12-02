@@ -1,6 +1,6 @@
 # Flutter migration build
 
-The migration build opens the shared Flutter gallery on Android and iOS. On Android it uses the usual TipStroke package and signing key. In Core, open **TipStroke → Development → Other versions**, choose **0.1.0-flutter.7** in **App versions**, and tap **Install**. A sketch from the single-canvas prototype appears as **Lab sketch**.
+The migration build opens the shared Flutter gallery on Android and iOS. On Android it uses the usual TipStroke package and signing key. In Core, open **TipStroke → Development → Other versions**, choose **0.1.0-flutter.8** in **App versions**, and tap **Install**. A sketch from the single-canvas prototype appears as **Lab sketch**.
 
 Open **Gallery options → Native gallery** to access original projects. Use the edit-copy action on a native drawing to open an independent editable copy in the shared gallery. Subsequent edits belong to that copy. Export a `.tipstroke` file to move the edited drawing between installations.
 
