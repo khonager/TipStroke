@@ -1,3 +1,4 @@
+import 'export_destination.dart';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -149,6 +150,8 @@ class _ExportDialogState extends State<_ExportDialog> {
       error = null;
     });
     try {
+      final destination = await chooseExportDestination(context, format.mime);
+      if (destination == null || !mounted) return;
       final bytes = await compute(encodeArtwork, (
         document: widget.doc.encode(),
         format: format,
@@ -159,12 +162,9 @@ class _ExportDialogState extends State<_ExportDialog> {
       final name = widget.title
           .replaceAll(RegExp(r'[/\\\x00-\x1f]'), '_')
           .trim();
-      final result = await FilePicker.saveFile(
-        fileName: '${name.isEmpty ? "Drawing" : name}.${format.extension}',
-        bytes: bytes,
-        mimeType: format.mime,
-      );
-      if (mounted && result != null) Navigator.pop(context);
+      if (!mounted) return;
+      final saved = await deliverExport(context, destination, '${name.isEmpty ? "Drawing" : name}.${format.extension}', bytes, format.mime);
+      if (saved && mounted) Navigator.pop(context);
     } catch (e) {
       if (mounted) setState(() => error = 'Could not export this drawing. $e');
     } finally {
@@ -221,7 +221,7 @@ class _ExportDialogState extends State<_ExportDialog> {
       ),
       FilledButton(
         onPressed: busy ? null : save,
-        child: const Text('Save file'),
+        child: const Text('Save'),
       ),
     ],
   );

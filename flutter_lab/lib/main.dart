@@ -1,3 +1,4 @@
+import 'export_destination.dart';
 import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
@@ -990,6 +991,8 @@ class _DrawingPageState extends State<DrawingPage> {
         () =>
             _measurements = _measurements == null ? CanvasMeasurements() : null,
       );
+    } else if (v == 'export-settings') {
+      await showExportSettings(context);
     } else if (v == 'gestures' && brushPrefs != null) {
       await showGestureSettings(context, brushPrefs!.gestures);
       if (!mounted) return;
@@ -1560,6 +1563,7 @@ class _DrawingPageState extends State<DrawingPage> {
                           value: 'tools',
                           child: Text('Drawing tools'),
                         ),
+                        const PopupMenuItem(value: 'export-settings', child: Text('Export destination')),
                         PopupMenuItem(
                           value: 'gestures',
                           enabled: brushPrefs != null,

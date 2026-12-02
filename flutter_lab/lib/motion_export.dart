@@ -1,9 +1,9 @@
+import 'export_destination.dart';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
 import 'package:archive/archive_io.dart';
-import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart' show compute;
 import 'package:flutter/material.dart';
 import 'package:image/image.dart' as img;
@@ -314,6 +314,8 @@ class _ClipDialogState extends State<_ClipDialog> {
       complete = 0;
     });
     try {
+      final destination = await chooseExportDestination(context, format.mime);
+      if (destination == null || !mounted) return;
       final bytes = await encodeClip(
         widget.source,
         format,
@@ -323,12 +325,9 @@ class _ClipDialogState extends State<_ClipDialog> {
         },
       );
       final name = widget.title.replaceAll(RegExp(r'[/\\\x00-\x1f]'), '_');
-      final result = await FilePicker.saveFile(
-        fileName: '$name.${format.extension}',
-        bytes: bytes,
-        mimeType: format.mime,
-      );
-      if (result != null && mounted) Navigator.pop(context);
+      if (!mounted) return;
+      final saved = await deliverExport(context, destination, '$name.${format.extension}', bytes, format.mime);
+      if (saved && mounted) Navigator.pop(context);
     } catch (e) {
       if (mounted) setState(() => error = 'Export failed. $e');
     } finally {
@@ -385,7 +384,7 @@ class _ClipDialogState extends State<_ClipDialog> {
         ),
         FilledButton(
           onPressed: busy ? null : save,
-          child: const Text('Save file'),
+          child: const Text('Save'),
         ),
       ],
     ),

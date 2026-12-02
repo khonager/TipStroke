@@ -1,4 +1,5 @@
 import AVFoundation
+import Photos
 import Flutter
 import UIKit
 
@@ -9,6 +10,42 @@ public final class TipStrokeMediaPlugin: NSObject, FlutterPlugin {
         registrar.addMethodCallDelegate(TipStrokeMediaPlugin(), channel: channel)
     }
     public func handle(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
+        if call.method == "saveToLibrary" {
+            guard let args = call.arguments as? [String: Any],
+                  let path = args["path"] as? String,
+                  let mime = args["mime"] as? String,
+                  let name = args["name"] as? String else {
+                result(FlutterError(code: "invalid_export", message: "Missing export data.", details: nil))
+                return
+            }
+            func save() {
+                PHPhotoLibrary.shared().performChanges {
+                    let options = PHAssetResourceCreationOptions()
+                    options.originalFilename = name
+                    PHAssetCreationRequest.forAsset().addResource(
+                        with: mime == "video/mp4" ? .video : .photo,
+                        fileURL: URL(fileURLWithPath: path), options: options)
+                } completionHandler: { success, error in
+                    DispatchQueue.main.async {
+                        if success { result(nil) }
+                        else { result(FlutterError(code: "save_media", message: error?.localizedDescription ?? "Photos could not save this item.", details: nil)) }
+                    }
+                }
+            }
+            if #available(iOS 14, *) {
+                PHPhotoLibrary.requestAuthorization(for: .addOnly) { status in
+                    if status == .authorized || status == .limited { save() }
+                    else {
+                        DispatchQueue.main.async {
+                            result(FlutterError(code: "permission", message: "Allow TipStroke to add photos in Settings, or save this export to Files.", details: nil))
+                        }
+                    }
+                }
+            } else {
+                save()
+            }
+            return
+        }
         if call.method == "canvasLayerBytes" {
             let bytes = min(UInt64(512 / 3 * 256 * 256 * 4), ProcessInfo.processInfo.physicalMemory / 128)
             result(Int64(bytes))

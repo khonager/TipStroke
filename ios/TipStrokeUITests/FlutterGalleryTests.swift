@@ -73,6 +73,27 @@ final class FlutterGalleryTests: XCTestCase {
         XCTAssertLessThanOrEqual(abs(try countDarkCenterPixels(reopened) - ink), max(20, (ink - clean) / 20))
         keep(reopened, "Reopened Flutter drawing")
 
+        item("Canvas actions").tap()
+        item("Animation timeline").tap()
+        item("Add blank frame").tap()
+        export.tap()
+        item("Export animation").tap()
+        item("Save").tap()
+        let photos = item("Photos")
+        XCTAssertTrue(photos.waitForExistence(timeout: 6))
+        photos.tap()
+        let permissions = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.firstMatch
+        if permissions.waitForExistence(timeout: 8) {
+            let allow = permissions.buttons.matching(NSPredicate(format: "label BEGINSWITH[c] 'Allow' OR label BEGINSWITH[c] 'Add'")).firstMatch
+            XCTAssertTrue(allow.exists, permissions.debugDescription)
+            allow.tap()
+        }
+        let finished = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in !item("Export motion").exists }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [finished], timeout: 30), .completed, app.debugDescription)
+        item("Undo").tap()
+        item("Canvas actions").tap()
+        item("Animation timeline").tap()
+
         if app.frame.width < 600 {
             // A half turn keeps the same logical width and height. The rails
             // must still exchange edges without re-opening the editor.

@@ -165,6 +165,28 @@ finally:
             adb("shell", "settings", "delete", "system", key)
         else:
             adb("shell", "settings", "put", "system", key, value)
+find("Canvas actions", tap=True)
+find("Animation timeline", tap=True)
+find("Add blank frame", tap=True)
+find("Export", identifier="editor-export", tap=True)
+find("Export animation", tap=True)
+find("Save", tap=True)
+find("Gallery", tap=True)
+collection = "content://media/external/images/media"
+for _ in range(30):
+    media = adb("shell", "content", "query", "--uri", collection, "--projection", "_id:mime_type")
+    match = re.search(r"_id=(\d+), mime_type=image/gif", media)
+    if match:
+        exported = subprocess.check_output(["adb", "exec-out", "content", "read", "--uri", collection + "/" + match[1]])
+        with Image.open(BytesIO(exported)) as gif:
+            assert gif.format == "GIF" and gif.n_frames >= 2, "Gallery lost animation frames"
+        break
+    time.sleep(1)
+else:
+    raise AssertionError("Animation did not appear in Android MediaStore")
+find("Undo", tap=True)
+find("Canvas actions", tap=True)
+find("Animation timeline", tap=True)
 find("Export", identifier="editor-export", tap=True)
 find("Export artwork")
 adb("shell", "input", "keyevent", "BACK")

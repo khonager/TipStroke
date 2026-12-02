@@ -48,6 +48,21 @@ jobs:
             -only-testing:TipStrokeUITests/FlutterGalleryTests -derivedDataPath build/ios-flutter \
             -resultBundlePath build/ios-flutter-test.xcresult \
             'OTHER_SWIFT_FLAGS=$(inherited) -D TIPSTROKE_FLUTTER_HOST' CODE_SIGNING_ALLOWED=NO
+          cat > "$RUNNER_TEMP/check-export.swift" <<'SWIFT'
+          import Foundation
+          import ImageIO
+          let root = URL(fileURLWithPath: CommandLine.arguments[1])
+          let files = FileManager.default.enumerator(at: root, includingPropertiesForKeys: nil)!
+          for case let url as URL in files where url.pathExtension.lowercased() == "gif" {
+              if let image = CGImageSourceCreateWithURL(url as CFURL, nil),
+                 CGImageSourceGetCount(image) >= 2 {
+                  print("Verified an animated GIF in the simulator photo library")
+                  exit(0)
+              }
+          }
+          exit(1)
+          SWIFT
+          swift "$RUNNER_TEMP/check-export.swift" "$HOME/Library/Developer/CoreSimulator/Devices/$device/data/Media/DCIM"
           container=$(xcrun simctl get_app_container "$device" de.khonager.tipstroke data)
           python3 - "$container" <<'PY'
           from pathlib import Path

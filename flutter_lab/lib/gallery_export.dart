@@ -1,8 +1,8 @@
+import 'export_destination.dart';
 import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:archive/archive_io.dart';
-import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart' show compute;
 import 'package:flutter/material.dart';
 
@@ -197,6 +197,8 @@ class _BatchState extends State<_Batch> {
       error = null;
     });
     try {
+      final destination = await chooseExportDestination(context, widget.projects.length == 1 ? format.mime : 'application/zip');
+      if (destination == null || !mounted) return;
       final result = await encodeGallerySelection(
         widget.projects,
         format,
@@ -210,12 +212,9 @@ class _BatchState extends State<_Batch> {
         },
         stacks: widget.stacks,
       );
-      final output = await FilePicker.saveFile(
-        fileName: result.name,
-        bytes: result.bytes,
-        mimeType: result.mime,
-      );
-      if (output != null && mounted) Navigator.pop(context);
+      if (!mounted) return;
+      final saved = await deliverExport(context, destination, result.name, result.bytes, result.mime);
+      if (saved && mounted) Navigator.pop(context);
     } catch (e) {
       if (mounted) setState(() => error = 'Could not export selection. $e');
     } finally {
@@ -269,7 +268,7 @@ class _BatchState extends State<_Batch> {
         ),
         FilledButton(
           onPressed: busy ? null : save,
-          child: const Text('Save file'),
+          child: const Text('Save'),
         ),
       ],
     ),

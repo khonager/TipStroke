@@ -1,6 +1,15 @@
 package dev.tipstroke.media;
 
 import android.app.ActivityManager;
+import android.content.ContentResolver;
+import android.content.ContentValues;
+import android.net.Uri;
+import android.os.Environment;
+import android.provider.MediaStore;
+import java.io.File;
+import java.io.IOException;
+import java.io.OutputStream;
+import java.nio.file.Files;
 import android.graphics.Bitmap;
 import android.media.MediaMetadataRetriever;
 import android.os.Handler;
@@ -18,6 +27,7 @@ import io.flutter.plugin.common.MethodChannel;
 public final class TipStrokeMediaPlugin implements FlutterPlugin, MethodChannel.MethodCallHandler {
     private MethodChannel channel;
     private long canvasLayerBytes;
+    private ContentResolver resolver;
     private ExecutorService worker;
     private final Handler ui = new Handler(Looper.getMainLooper());
 
@@ -25,6 +35,7 @@ public final class TipStrokeMediaPlugin implements FlutterPlugin, MethodChannel.
         channel = new MethodChannel(binding.getBinaryMessenger(), "dev.tipstroke/media");
         ActivityManager manager = binding.getApplicationContext().getSystemService(ActivityManager.class);
         canvasLayerBytes = (manager == null ? 256L : manager.getMemoryClass()) * 1024 * 1024 / 8;
+        resolver = binding.getApplicationContext().getContentResolver();
         worker = Executors.newSingleThreadExecutor();
         channel.setMethodCallHandler(this);
     }
@@ -35,6 +46,17 @@ public final class TipStrokeMediaPlugin implements FlutterPlugin, MethodChannel.
     }
 
     @Override public void onMethodCall(MethodCall call, MethodChannel.Result result) {
+        if (call.method.equals("saveToLibrary")) {
+            worker.execute(() -> {
+                try {
+                    saveToLibrary(call.argument("path"), call.argument("name"), call.argument("mime"));
+                    ui.post(() -> result.success(null));
+                } catch (Exception e) {
+                    ui.post(() -> result.error("save_media", e.getMessage(), null));
+                }
+            });
+            return;
+        }
         if (call.method.equals("canvasLayerBytes")) {
             result.success(canvasLayerBytes);
             return;
@@ -86,4 +108,36 @@ public final class TipStrokeMediaPlugin implements FlutterPlugin, MethodChannel.
             }
         });
     }
+    private void saveToLibrary(String path, String name, String mime) throws IOException {
+        boolean video = "video/mp4".equals(mime);
+        if (!video && (mime == null || !mime.startsWith("image/"))) {
+            throw new IOException("Unsupported media format.");
+        }
+        Uri collection = video ? MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+                               : MediaStore.Images.Media.EXTERNAL_CONTENT_URI;
+        ContentValues values = new ContentValues();
+        values.put(MediaStore.MediaColumns.DISPLAY_NAME, name);
+        values.put(MediaStore.MediaColumns.MIME_TYPE, mime);
+        values.put(MediaStore.MediaColumns.RELATIVE_PATH,
+                (video ? Environment.DIRECTORY_MOVIES : Environment.DIRECTORY_PICTURES) + "/TipStroke");
+        values.put(MediaStore.MediaColumns.IS_PENDING, 1);
+        Uri entry = resolver.insert(collection, values);
+        if (entry == null) throw new IOException("Gallery could not create this item.");
+        boolean published = false;
+        try {
+            try (OutputStream stream = resolver.openOutputStream(entry)) {
+                if (stream == null) throw new IOException("Gallery could not open this item.");
+                Files.copy(new File(path).toPath(), stream);
+            }
+            values.clear();
+            values.put(MediaStore.MediaColumns.IS_PENDING, 0);
+            if (resolver.update(entry, values, null, null) != 1) {
+                throw new IOException("Gallery could not finish saving this item.");
+            }
+            published = true;
+        } finally {
+            if (!published) resolver.delete(entry, null, null);
+        }
+    }
+
 }
