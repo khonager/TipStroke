@@ -116,6 +116,31 @@ void main() {
   );
 
   test(
+    'deleting a blank active cel clears neighboring onion ink and budgets all retained frames',
+    () {
+      final s = Sketch()..addLayer();
+      dot(s, 70, 0xff2255ff);
+      s.addFrame();
+      dot(s, 35, 0xffee3311);
+      s.addFrame();
+      s.setOnionPreview(true);
+      expect(s.compositeTile(0, showOnions: true), isNotNull);
+      final revision = s.revisions[0], weight = s.undoTileWeight;
+      expect(s.deleteLayer(1), true);
+      expect(s.revisions[0], greaterThan(revision));
+      expect(s.compositeTile(0, showOnions: true), isNull);
+      expect(s.undoTileWeight - weight, 2);
+      final deleted = s.revisions[0];
+      s.undo();
+      expect(s.revisions[0], greaterThan(deleted));
+      expect(s.compositeTile(0, showOnions: true), isNotNull);
+      expect(s.compositeTile(0), isNull);
+      s.selectFrame(0);
+      expect(s.read(70, 20), 0xff2255ff);
+    },
+  );
+
+  test(
     'onion previews are tinted, skip the background and never enter saved pixels',
     () async {
       final s = Sketch();

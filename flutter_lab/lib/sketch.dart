@@ -2199,7 +2199,7 @@ class Sketch {
         _additionalLayers.addAll(added.where((l) => l != added[primary]));
       }
       onToggle?.call(_layers.contains(added.first));
-      for (final layer in added) layer.tiles.keys.forEach(_touch);
+      added.forEach(_touchLayerAppearance);
     }
 
     toggle();
@@ -2321,14 +2321,20 @@ class Sketch {
         _active = _layers.indexOf(prior);
         _additionalLayers.addAll(previousSelection.where((l) => l != prior));
       }
-      for (final l in _layers) {
-        l.tiles.keys.forEach(_touch);
-      }
-      deleted.tiles.keys.forEach(_touch);
+      _touchDisplay();
+      _touchLayerAppearance(deleted);
     }
 
     toggle();
-    _remember(deleted.tiles.length, toggle);
+    // Undo owns the removed layer, including cels outside the visible frame.
+    final buffers = Set<TypedData>.identity();
+    for (final cel in deleted.cels.values) { buffers.addAll(cel.values); }
+    if (deleted.backgroundTiles case final tiles?) buffers.addAll(tiles.values);
+    if (deleted.photo case final photo?) buffers.add(photo.original);
+    for (final pose in deleted.photoPoses.values) { buffers.add(pose.original); }
+    final bytes = buffers.fold<int>(0, (sum, buffer) => sum + buffer.lengthInBytes);
+    const tileBytes = tilePixels * 4;
+    _remember((bytes + tileBytes - 1) ~/ tileBytes, toggle);
     return true;
   }
 
