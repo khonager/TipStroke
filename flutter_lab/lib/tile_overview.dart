@@ -31,11 +31,18 @@ Uint8List tileBgra(Uint32List tile, int edge, int step) {
       if (a == 255) {
         words.setUint32(i * 4, c, Endian.little);
       } else {
-        final k = i * 4;
-        output[k] = ((c & 255) * a + 127) ~/ 255;
-        output[k + 1] = (((c >>> 8) & 255) * a + 127) ~/ 255;
-        output[k + 2] = (((c >>> 16) & 255) * a + 127) ~/ 255;
-        output[k + 3] = a;
+        // Red and blue occupy separate 16-bit lanes. The largest product
+        // including rounding bias is 65152, so the lanes cannot overflow.
+        final rb = (c & 0x00ff00ff) * a + 0x007f007f;
+        final g = ((c >>> 8) & 255) * a + 127;
+        final redBlue =
+            ((rb + 0x00010001 + ((rb >>> 8) & 0x00ff00ff)) >>> 8) & 0x00ff00ff;
+        final green = (g + 1 + (g >>> 8)) & 0xff00;
+        words.setUint32(
+          i * 4,
+          (c & 0xff000000) | redBlue | green,
+          Endian.little,
+        );
       }
     }
     return output;

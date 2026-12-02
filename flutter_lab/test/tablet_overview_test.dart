@@ -40,6 +40,26 @@ Sketch specimen(bool light) {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   test(
+    'full-scale texture bytes match straight alpha conversion for every alpha and channel value',
+    () {
+      final pixels = Uint32List(256 * 256);
+      final expected = Uint8List(pixels.length * 4);
+      for (var alpha = 0; alpha < 256; alpha++) {
+        for (var channel = 0; channel < 256; channel++) {
+          final i = alpha * 256 + channel;
+          final r = 255 - channel, g = channel ^ 0x55, b = channel;
+          pixels[i] = alpha << 24 | r << 16 | g << 8 | b;
+          expected[i * 4] = (b * alpha + 127) ~/ 255;
+          expected[i * 4 + 1] = (g * alpha + 127) ~/ 255;
+          expected[i * 4 + 2] = (r * alpha + 127) ~/ 255;
+          expected[i * 4 + 3] = alpha;
+        }
+      }
+      expect(tileBgra(pixels, 256, 1), expected);
+    },
+  );
+
+  test(
     'area texture weights premultiplied color and alpha independently of GPU filtering',
     () {
       final tile = Uint32List.fromList([
