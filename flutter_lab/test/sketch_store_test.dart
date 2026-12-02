@@ -27,6 +27,35 @@ void main() {
   Map<String, dynamic> tileNames() =>
       (manifest()['layers'] as List).first['tiles'] as Map<String, dynamic>;
 
+  test('gallery artwork loads only the saved frame and shared paint', () async {
+    final doc = Sketch(width: 128, height: 128);
+    mark(doc, 20, 20, 0xffff2200);
+    doc.addFrame();
+    mark(doc, 20, 20, 0xff2244cc);
+    doc.addFrame();
+    mark(doc, 20, 20, 0xff22bb44);
+    doc.addLayer();
+    doc.setTimelineBackground(1, true);
+    mark(doc, 64, 64, 0xff552277);
+    doc.selectFrame(1);
+    await SketchStore(file).save(doc);
+
+    final preview = Sketch();
+    await SketchStore(file).readArtwork(preview);
+    expect(preview.selectedFrame, 1);
+    expect(preview.frameCount, 3);
+    expect(preview.allocatedTileCount, 2);
+    expect(preview.snapshotForDisk().layers.first.cels, isEmpty);
+    expect(preview.compositePixel(20, 20), 0xff2244cc);
+    expect(preview.compositePixel(64, 64), 0xff552277);
+
+    final reopened = Sketch();
+    await SketchStore(file).open(reopened);
+    expect(reopened.snapshotForDisk().layers.first.cels.length, 2);
+    reopened.selectFrame(0);
+    expect(reopened.compositePixel(20, 20), 0xffff2200);
+  });
+
   test(
     'commits only changed tile files and preserves read snapshots during concurrent edits',
     () async {

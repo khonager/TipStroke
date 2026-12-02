@@ -97,16 +97,18 @@ class SketchStore {
     return 'legacy-${stat.size}-${stat.modified.microsecondsSinceEpoch}';
   }
 
-  Set<String> _references(Map<String, dynamic>? index) {
+  Set<String> _references(Map<String, dynamic>? index, {bool preview = false}) {
     if (index == null) return {};
     final names = <String>{};
     for (final layer in index['layers'] as List) {
       final cels = (layer['cels'] as Map?) ?? {};
       for (final value in [
         ...(layer['tiles'] as Map).values,
-        for (final cel in cels.values) ...(cel as Map).values,
-        if (layer['photoFile'] != null) layer['photoFile'],
-        ...(layer['photoMaskFiles'] as Map? ?? {}).values,
+        if (!preview) ...[
+          for (final cel in cels.values) ...(cel as Map).values,
+          if (layer['photoFile'] != null) layer['photoFile'],
+          ...(layer['photoMaskFiles'] as Map? ?? {}).values,
+        ],
       ]) {
         if (value is! String || !_validName.hasMatch(value))
           throw const FormatException('Invalid tile filename');
@@ -116,7 +118,7 @@ class SketchStore {
     return names;
   }
 
-  Future<void> _load(Sketch doc, File source) async {
+  Future<void> _load(Sketch doc, File source, {bool preview = false}) async {
     doc.videoDirectory = file.parent;
     final index = await _manifest(source);
     if (index == null) {
@@ -124,7 +126,17 @@ class SketchStore {
       _currentBlobs = {};
       return;
     }
-    final references = _references(index);
+    final references = _references(index, preview: preview);
+    final timeline = index['timeline'] as Map<String, dynamic>?;
+    String? selected;
+    if (preview && timeline != null) {
+      final frames = timeline['frames'] as List;
+      final active = (timeline['selected'] ?? 0) as int;
+      if (active < 0 || active >= frames.length) {
+        throw const FormatException('Invalid preview frame');
+      }
+      selected = (frames[active] as Map)['id'] as String;
+    }
     final tiles = <String, Uint32List>{};
     final names = references.where((n) => n.endsWith('.z')).toList();
     for (int i = 0; i < names.length; i += _batchSize) {
@@ -139,28 +151,44 @@ class SketchStore {
       Map<int, Uint32List> readMap(Map<String, dynamic> value) => {
         for (final e in value.entries) int.parse(e.key): tiles[e.value]!,
       };
-      final photo = layer['photoFile'] as String?;
+      final photo = preview ? null : layer['photoFile'] as String?;
       final bytes = photo == null
           ? null
           : await File('${_blobs.path}/$photo').readAsBytes();
       if (bytes != null) _stored[bytes] = photo;
       final masks = <String, Uint8List>{};
-      for (final entry
-          in (layer['photoMaskFiles'] as Map<String, dynamic>? ?? {}).entries) {
-        final name = entry.value as String;
-        final data = await File('${_blobs.path}/$name').readAsBytes();
-        _stored[data] = name;
-        masks[entry.key] = data;
+      final metadata = layer['metadata'] as Map<String, dynamic>;
+      if (preview) {
+        final source = metadata.remove('photo') as Map?;
+        final poses = metadata.remove('photoPoses') as Map?;
+        final pose = metadata['timelineBackground'] == true
+            ? null
+            : poses?[selected] as Map?;
+        metadata.remove('photoMaskSets');
+        if ((pose?['coverageOnly'] ?? source?['coverageOnly']) == true) {
+          metadata['visible'] = false;
+        }
+      } else {
+        for (final entry
+            in (layer['photoMaskFiles'] as Map<String, dynamic>? ?? {})
+                .entries) {
+          final name = entry.value as String;
+          final data = await File('${_blobs.path}/$name').readAsBytes();
+          _stored[data] = name;
+          masks[entry.key] = data;
+        }
       }
       final result = SketchDiskLayer(
-        layer['metadata'] as Map<String, dynamic>,
+        metadata,
         readMap(layer['tiles'] as Map<String, dynamic>),
         photoBytes: bytes,
         maskBytes: masks,
       );
-      for (final cel
-          in ((layer['cels'] as Map<String, dynamic>?) ?? {}).entries) {
-        result.cels[cel.key] = readMap(cel.value as Map<String, dynamic>);
+      if (!preview) {
+        for (final cel
+            in ((layer['cels'] as Map<String, dynamic>?) ?? {}).entries) {
+          result.cels[cel.key] = readMap(cel.value as Map<String, dynamic>);
+        }
       }
       layers.add(result);
     }
@@ -170,7 +198,7 @@ class SketchStore {
         index['height'] as int,
         index['active'] as int,
         layers,
-        timeline: index['timeline'] as Map<String, dynamic>?,
+        timeline: timeline,
         galleryRotationQuarterTurns:
             index['galleryRotationQuarterTurns'] as int? ?? 0,
         backgroundColor: (index['backgroundColor'] ?? 0xffffffff) as int,
@@ -183,6 +211,18 @@ class SketchStore {
     }
     _currentBlobs = references;
   }
+
+  /// Read the pixels needed for a gallery still without inflating dormant cels
+  /// or reading original image sources. The editable open validates all blobs.
+  Future<void> readArtwork(Sketch doc) => _exclusive(() async {
+    if (!await file.exists() && !await _previous.exists()) return;
+    try {
+      await _load(doc, file, preview: true);
+    } on Object {
+      if (!await _previous.exists()) rethrow;
+      await _load(doc, _previous, preview: true);
+    }
+  });
 
   Future<bool> open(Sketch doc) => _exclusive(() async {
     if (!await file.exists() && !await _previous.exists()) return false;

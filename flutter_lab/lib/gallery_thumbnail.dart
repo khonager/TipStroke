@@ -25,7 +25,7 @@ Uint8List _encode(_Preview p) {
 
 Future<Uint8List> galleryArtworkFile(File file, int maxEdge) async {
   final doc = Sketch();
-  await SketchStore(file).open(doc);
+  await SketchStore(file).readArtwork(doc);
   return _renderArtwork(doc, file, maxEdge);
 }
 

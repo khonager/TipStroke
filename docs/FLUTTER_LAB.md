@@ -51,6 +51,8 @@ Run `flutter test` from `flutter_lab` for the shared regression suite and `flutt
 
 At fit zoom, each screen pixel can cover many original ink pixels. The shared editor averages premultiplied color and alpha in each occupied tile before uploading its reduced texture. Zooming back in reads the original tile again. Gallery thumbnails and full-screen previews average the saved artwork over each output pixel. These views can show fine strokes between sample centers without allocating an 8192² display bitmap.
 
+When opening a saved gallery preview, the reader inflates the visible frame and shared paint. The preview uses the already rendered photo tiles. When opening the editable drawing, the store still loads the document's other cels, source photos and masks.
+
 The mobile workflow replays recorded pressure, tilt and direction samples through every stock tip and each pen nib. It tests pencil, smudge, eraser, compositing and undo/redo, saves and reopens the picture on each OS, then compares the full 256² ARGB buffers byte for byte. It also checks native H.264 encode/decode with known video frames. The signed Android upgrade and embedded iPhone gallery checks exercise actual app entry points and persistence.
 
 ## Large brushes in the eighth trial
