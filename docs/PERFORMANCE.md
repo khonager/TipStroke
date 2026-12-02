@@ -123,6 +123,12 @@ budgeting. It retained 32 operations at 4096² but only eight at 8192².
 The replacement charges occupied cels and photo sources and reserves space for
 the viewport. [8K candidate run](https://github.com/khonager/TipStroke/actions/runs/46956594869/job/143744685989)
 
+The corrected signed `.17` build retained all 32 undo steps on the same
+8192² fixture and replayed all 32. After redo, the measured canvas region
+matched the painted screenshot exactly. Process PSS after drawing was
+177.0 MiB, compared with 166.2 MiB for the 16-step `.16` run.
+[Corrected 8K comparison](https://github.com/khonager/TipStroke/actions/runs/46961549315/job/143762390287)
+
 A sparse 8192 × 8192 history fixture repeats 32 strokes across 3,967 document
 pixels with a 24 px Direct brush. With the fixed 16 MiB fallback, seven edits
 could be undone and redone. With a 32 MiB host layer allowance and undo charged
