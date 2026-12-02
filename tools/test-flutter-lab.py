@@ -112,7 +112,7 @@ find("Pen")
 ink_on_paper()
 adb("shell", "am", "force-stop", PACKAGE)
 
-measure_large_brush("15", PACKAGE, adb, launch, find)
+measure_large_brush("16", PACKAGE, adb, launch, find)
 
 # Verify the new release opens both generations of user data.
 adb("install", "-r", "TipStroke-Flutter-Lab.apk")
@@ -204,7 +204,7 @@ Path("flutter-paper-chooser.png").write_bytes(
     subprocess.check_output(["adb", "exec-out", "screencap", "-p"])
 )
 
-measure_large_brush("16", PACKAGE, adb, launch, find)
+measure_large_brush("17", PACKAGE, adb, launch, find)
 
 # Create an original with the compatibility editor, then copy it from the
 # shared gallery. The signed app must reopen the same copy without duplicating it.
