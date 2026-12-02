@@ -251,6 +251,24 @@ class _DocumentSettingsState extends State<_DocumentSettings> {
   }
 }
 
+class _LayerPreviewFrame {
+  int? _callback;
+
+  void schedule(VoidCallback draw) {
+    _callback ??= WidgetsBinding.instance.scheduleFrameCallback((_) {
+      _callback = null;
+      draw();
+    });
+  }
+
+  void cancel() {
+    if (_callback case final callback?) {
+      WidgetsBinding.instance.cancelFrameCallbackWithId(callback);
+      _callback = null;
+    }
+  }
+}
+
 class _LayerSettings extends StatefulWidget {
   const _LayerSettings({
     required this.doc,
@@ -270,7 +288,8 @@ class _LayerSettingsState extends State<_LayerSettings> {
   late final name = TextEditingController(
     text: widget.doc.layerName(widget.index),
   );
-  late double opacity = widget.doc.layerOpacity(widget.index);
+  late final opacity = ValueNotifier(widget.doc.layerOpacity(widget.index));
+  final _previewFrame = _LayerPreviewFrame();
   late bool locked = widget.doc.isAlphaLocked(widget.index);
   late bool editLock = widget.doc.isLayerLocked(widget.index);
   late bool reference = widget.doc.isReferenceLayer(widget.index);
@@ -279,14 +298,20 @@ class _LayerSettingsState extends State<_LayerSettings> {
   late final blendScroll = FixedExtentScrollController(initialItem: mode.index);
   bool comparingBlends = false;
 
-  void _preview() {
-    widget.doc.previewLayerAppearance(widget.index, opacity, mode);
+  void _preview() => _previewFrame.schedule(() {
+    widget.doc.previewLayerAppearance(widget.index, opacity.value, mode);
     widget.onPreview?.call();
+  });
+
+  void _clearPreview() {
+    _previewFrame.cancel();
+    if (widget.doc.clearLayerAppearancePreview()) widget.onPreview?.call();
   }
 
   @override
   void dispose() {
-    if (widget.doc.clearLayerAppearancePreview()) widget.onPreview?.call();
+    _clearPreview();
+    opacity.dispose();
     blendScroll.dispose();
     name.dispose();
     super.dispose();
@@ -306,14 +331,22 @@ class _LayerSettingsState extends State<_LayerSettings> {
             onChanged: (_) => setState(() {}),
           ),
           const SizedBox(height: 12),
-          Text('Opacity ${(opacity * 100).round()}%'),
-          Slider(
-            value: opacity,
-            onChanged: (v) {
-              setState(() => opacity = v);
-              _preview();
-            },
-            semanticFormatterCallback: (v) => '${(v * 100).round()}%',
+          ValueListenableBuilder<double>(
+            valueListenable: opacity,
+            builder: (_, value, _) => Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text('Opacity ${(value * 100).round()}%'),
+                Slider(
+                  value: value,
+                  onChanged: (v) {
+                    opacity.value = v;
+                    _preview();
+                  },
+                  semanticFormatterCallback: (v) => '${(v * 100).round()}%',
+                ),
+              ],
+            ),
           ),
           TextButton(
             onPressed: () => setState(() => comparingBlends = !comparingBlends),
@@ -372,7 +405,10 @@ class _LayerSettingsState extends State<_LayerSettings> {
     ),
     actions: [
       TextButton(
-        onPressed: () => Navigator.pop(context),
+        onPressed: () {
+          _clearPreview();
+          Navigator.pop(context);
+        },
         child: const Text('Cancel'),
       ),
       FilledButton(
@@ -380,10 +416,11 @@ class _LayerSettingsState extends State<_LayerSettings> {
             ? null
             : () {
                 final doc = widget.doc, index = widget.index;
-                if (doc.clearLayerAppearancePreview()) widget.onPreview?.call();
+                _clearPreview();
                 var changed = doc.renameLayer(index, name.text);
                 changed =
-                    doc.setLayerAppearance(index, opacity, mode) || changed;
+                    doc.setLayerAppearance(index, opacity.value, mode) ||
+                    changed;
                 changed = doc.setLayerLocked(index, editLock) || changed;
                 changed = doc.setReferenceLayer(index, reference) || changed;
                 changed = doc.setAlphaLocked(index, locked) || changed;

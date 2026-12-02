@@ -325,6 +325,55 @@ void main() {
       expect(find.byKey(const ValueKey('layers-palette')), findsNothing);
     },
   );
+
+  testWidgets(
+    'layer settings previews one value per frame and applies the latest draft',
+    (t) async {
+      final doc = Sketch()
+        ..addImportedTiles(0, {
+          0: Uint32List(Sketch.tilePixels)..[0] = 0xffaa3311,
+        });
+      var previews = 0;
+      await openLayers(t, doc, const Size(780, 940), preview: () => previews++);
+      await t.tap(find.byTooltip('Expand settings for Layer 1'));
+      await t.pumpAndSettle();
+      final dialog = find.byType(AlertDialog);
+      final slider = find.descendant(of: dialog, matching: find.byType(Slider));
+
+      Future<void> openSettings() async {
+        await t.tap(find.byTooltip('Options for Layer 1'));
+        await t.pumpAndSettle();
+        await t.tap(find.text('Layer settings'));
+        await t.pumpAndSettle();
+      }
+
+      await openSettings();
+      final change = t.widget<Slider>(slider).onChanged!;
+      change(.65);
+      change(.25);
+      expect(previews, 0);
+      await t.pump();
+      expect(previews, 1);
+      expect(doc.compositeTile(0, showAppearancePreview: true)![0] >>> 24, 64);
+      expect(doc.layerOpacity(0), 1);
+
+      change(.72);
+      await t.tap(find.text('Cancel'));
+      await t.pumpAndSettle();
+      expect(doc.compositeTile(0, showAppearancePreview: true)![0], 0xffaa3311);
+      expect(doc.undoCount, 0);
+      expect(previews, 2);
+
+      await openSettings();
+      t.widget<Slider>(slider).onChanged!(.72);
+      await t.tap(find.text('Apply'));
+      await t.pumpAndSettle();
+      expect(doc.layerOpacity(0), .72);
+      expect(doc.undoCount, 1);
+      expect(previews, 2);
+    },
+  );
+
   testWidgets(
     'short landscape surfaces can scroll the palette on large text without overflowing',
     (t) async {
