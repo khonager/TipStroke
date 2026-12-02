@@ -121,123 +121,164 @@ class _NewDrawingState extends State<_NewDrawingDialog> {
       customSize: dims,
       onSelected: saving ? null : (p) => setState(() => choose(p)),
     );
-    final fields = <Widget>[
-      if (prefs.favorites.isNotEmpty)
-        SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          child: Row(
-            children: [
-              for (final p in options.where(
-                (p) => prefs.favorites.contains(p.name),
-              ))
-                Padding(
-                  padding: const EdgeInsets.only(right: 6),
-                  child: ActionChip(
-                    avatar: const Icon(Icons.star, size: 15),
-                    tooltip: '${p.width} × ${p.height} px',
-                    label: Text(p.name),
-                    onPressed: saving ? null : () => setState(() => choose(p)),
-                  ),
-                ),
-            ],
-          ),
-        ),
-      const SizedBox(height: 8),
-      Row(
-        children: [
-          for (final field in [('Width', width), ('Height', height)])
-            Expanded(
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 3),
-                child: TextField(
-                  controller: field.$2,
-                  keyboardType: TextInputType.number,
-                  decoration: InputDecoration(
-                    labelText: field.$1,
-                    suffixText: 'px',
-                  ),
-                  onChanged: (_) => setState(() {
-                    selected = null;
-                  }),
-                ),
-              ),
-            ),
-        ],
-      ),
-      if (dims == null) const Text('Choose 1–8192 pixels per side.'),
-      if (item == null && dims != null) ...[
-        TextField(
-          controller: presetName,
-          maxLength: 64,
-          decoration: const InputDecoration(
-            labelText: 'Preset name (optional)',
-          ),
-          onChanged: (_) => setState(() {}),
-        ),
-        TextButton(
-          onPressed: saving || options.any((p) => p.name == label)
-              ? null
-              : () => persist(() {
-                  prefs.custom.add((
-                    name: label,
-                    width: dims.width,
-                    height: dims.height,
-                  ));
-                  selected = label;
-                }),
-          child: const Text('Save as preset'),
-        ),
-      ],
-      if (item != null)
-        Wrap(
-          alignment: WrapAlignment.start,
-          crossAxisAlignment: WrapCrossAlignment.center,
+    final fields = LayoutBuilder(
+      builder: (context, constraints) {
+        final capacity = ((constraints.maxWidth + 8) / 112).floor().clamp(0, 8);
+        final byName = {for (final preset in options) preset.name: preset};
+        final pinned = [
+          for (final name in prefs.favorites)
+            if (byName[name] case final preset?) preset,
+        ];
+        final visible = pinned.take(capacity).toList();
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            TextButton(
-              onPressed: saving || prefs.defaultName == item
-                  ? null
-                  : () => persist(() {
-                      prefs.defaultName = item;
-                    }),
-              child: Text(
-                prefs.defaultName == item ? 'Default size' : 'Set as default',
+            if (visible.isNotEmpty)
+              Row(
+                spacing: 8,
+                children: [
+                  for (final preset in visible)
+                    Expanded(
+                      child: OutlinedButton(
+                        style: OutlinedButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 4,
+                            vertical: 6,
+                          ),
+                        ),
+                        onPressed: saving
+                            ? null
+                            : () => setState(() => choose(preset)),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              preset.name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            Text(
+                              '${preset.width} × ${preset.height}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: Theme.of(context).textTheme.labelSmall,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                ],
               ),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                for (final field in [('Width', width), ('Height', height)])
+                  Expanded(
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 3),
+                      child: TextField(
+                        controller: field.$2,
+                        keyboardType: TextInputType.number,
+                        decoration: InputDecoration(
+                          labelText: field.$1,
+                          suffixText: 'px',
+                        ),
+                        onChanged: (_) => setState(() {
+                          selected = null;
+                        }),
+                      ),
+                    ),
+                  ),
+              ],
             ),
-            IconButton(
-              tooltip: prefs.favorites.contains(item)
-                  ? 'Unpin preset'
-                  : 'Pin preset',
-              icon: Icon(
-                prefs.favorites.contains(item) ? Icons.star : Icons.star_border,
+            if (dims == null) const Text('Choose 1–8192 pixels per side.'),
+            if (item == null && dims != null) ...[
+              TextField(
+                controller: presetName,
+                maxLength: 64,
+                decoration: const InputDecoration(
+                  labelText: 'Preset name (optional)',
+                ),
+                onChanged: (_) => setState(() {}),
               ),
-              onPressed:
-                  saving ||
-                      (!prefs.favorites.contains(item) &&
-                          prefs.favorites.length >= 8)
-                  ? null
-                  : () => persist(() {
-                      if (!prefs.favorites.remove(item))
-                        prefs.favorites.add(item);
-                    }),
-            ),
-            if (prefs.custom.any((p) => p.name == item))
-              IconButton(
-                tooltip: 'Delete preset',
-                icon: const Icon(Icons.delete_outline),
-                onPressed: saving
+              TextButton(
+                onPressed: saving || options.any((p) => p.name == label)
                     ? null
                     : () => persist(() {
-                        prefs.custom.removeWhere((p) => p.name == item);
-                        prefs.favorites.remove(item);
-                        if (prefs.defaultName == item)
-                          prefs.defaultName = 'Max one-layer square';
-                        selected = null;
+                        prefs.custom.add((
+                          name: label,
+                          width: dims.width,
+                          height: dims.height,
+                        ));
+                        selected = label;
                       }),
+                child: const Text('Save as preset'),
               ),
+            ],
+            if (item != null)
+              Wrap(
+                alignment: WrapAlignment.start,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  TextButton(
+                    onPressed: saving || prefs.defaultName == item
+                        ? null
+                        : () => persist(() {
+                            prefs.defaultName = item;
+                          }),
+                    child: Text(
+                      prefs.defaultName == item
+                          ? 'Default size'
+                          : 'Set as default',
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: prefs.favorites.contains(item)
+                        ? 'Unpin preset'
+                        : pinned.length >= capacity
+                        ? 'Shortcut row full'
+                        : 'Pin preset',
+                    icon: Icon(
+                      prefs.favorites.contains(item)
+                          ? Icons.star
+                          : Icons.star_border,
+                    ),
+                    onPressed:
+                        saving ||
+                            (!prefs.favorites.contains(item) &&
+                                pinned.length >= capacity)
+                        ? null
+                        : () => persist(() {
+                            if (!prefs.favorites.remove(item))
+                              prefs.favorites.add(item);
+                          }),
+                  ),
+                  if (prefs.custom.any((p) => p.name == item))
+                    IconButton(
+                      tooltip: 'Delete preset',
+                      icon: const Icon(Icons.delete_outline),
+                      onPressed: saving
+                          ? null
+                          : () => persist(() {
+                              prefs.custom.removeWhere((p) => p.name == item);
+                              prefs.favorites.remove(item);
+                              if (prefs.defaultName == item)
+                                prefs.defaultName = 'Max one-layer square';
+                              selected = null;
+                            }),
+                    ),
+                ],
+              ),
+            if (pinned.isNotEmpty)
+              Text(
+                '${visible.length} / $capacity shortcuts${pinned.length > capacity ? ' · More appear when there is room' : ''}',
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            if (error != null) Text(error!),
           ],
-        ),
-      if (error != null) Text(error!),
-    ];
+        );
+      },
+    );
     return AlertDialog(
       title: const Text('New drawing'),
       insetPadding: EdgeInsets.symmetric(
@@ -265,7 +306,7 @@ class _NewDrawingState extends State<_NewDrawingDialog> {
                       flex: 5,
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
-                        children: [nameField, ...fields],
+                        children: [nameField, fields],
                       ),
                     ),
                   ],
@@ -277,7 +318,7 @@ class _NewDrawingState extends State<_NewDrawingDialog> {
                     nameField,
                     const SizedBox(height: 16),
                     browser,
-                    ...fields,
+                    fields,
                   ],
                 ),
         ),

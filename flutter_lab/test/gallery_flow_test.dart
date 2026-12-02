@@ -254,6 +254,62 @@ void main() {
     },
   );
   testWidgets(
+    'pinned paper sizes keep pin order when a phone hides extra shortcuts',
+    (tester) async {
+      const names = ['4K UHD', 'Small icon', 'Square', 'Manga panel'];
+      final file = File('${root.path}/canvas-presets.json');
+      await tester.runAsync(
+        () =>
+            file.writeAsString(jsonEncode({'custom': [], 'favorites': names})),
+      );
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(360, 740);
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Builder(
+            builder: (ctx) => TextButton(
+              onPressed: () => showNewDrawingDialog(ctx, root),
+              child: const Text('Open'),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Open'));
+      final first = find.widgetWithText(OutlinedButton, names.first);
+      for (var i = 0; i < 80 && first.evaluate().isEmpty; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 10)),
+        );
+        await tester.pump(const Duration(milliseconds: 20));
+      }
+      expect(first, findsOneWidget);
+      expect(find.widgetWithText(OutlinedButton, names[1]), findsOneWidget);
+      expect(find.widgetWithText(OutlinedButton, names[2]), findsNothing);
+      expect(find.byTooltip('Shortcut row full'), findsOneWidget);
+      tester.view.physicalSize = const Size(900, 1000);
+      await tester.pumpAndSettle();
+      final centers = [
+        for (final name in names)
+          tester.getCenter(find.widgetWithText(OutlinedButton, name)),
+      ];
+      for (var i = 1; i < centers.length; i++) {
+        expect(centers[i].dx, greaterThan(centers[i - 1].dx));
+        expect(centers[i].dy, centers.first.dy);
+      }
+      await tester.tap(find.widgetWithText(OutlinedButton, names.last));
+      await tester.pumpAndSettle();
+      expect(
+        find.bySemanticsLabel('Manga panel paper, 1200 by 1800 pixels'),
+        findsOneWidget,
+      );
+      expect(find.text('Comics'), findsOneWidget);
+      expect((jsonDecode(file.readAsStringSync()) as Map)['favorites'], names);
+    },
+  );
+
+  testWidgets(
     'saved canvas sizes are available in the next New drawing dialog',
     (tester) async {
       NewDrawing? created;
@@ -334,7 +390,10 @@ void main() {
         find.bySemanticsLabel('Comic draft paper, 333 by 444 pixels'),
         findsOneWidget,
       );
-      expect(find.widgetWithText(ActionChip, 'Comic draft'), findsOneWidget);
+      expect(
+        find.widgetWithText(OutlinedButton, 'Comic draft'),
+        findsOneWidget,
+      );
       expect(find.text('Default size'), findsOneWidget);
       await tester.tap(find.text('Create'));
       await advance();

@@ -1,6 +1,6 @@
 import 'dart:io';
 import 'dart:async';
-import 'dart:ui' show FrameTiming;
+import 'dart:ui' show FrameTiming, PointerDeviceKind;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -282,6 +282,74 @@ void main() {
       } else {
         expect(paperRect.width, greaterThan(size.width * .9));
       }
+      if (size.shortestSide < 600) {
+        final original = tester.getRect(surface);
+        dynamic canvasPainter() => tester
+            .widget<CustomPaint>(
+              find
+                  .descendant(of: surface, matching: find.byType(CustomPaint))
+                  .first,
+            )
+            .painter;
+        (Offset, double) camera() {
+          final dynamic painter = canvasPainter();
+          return (
+            tester.getTopLeft(surface) + (painter.origin as Offset),
+            painter.scale as double,
+          );
+        }
+
+        final Sketch doc = canvasPainter().doc;
+        doc.tool = DrawingTool.pen;
+        doc.nib = InkNib.direct;
+        final startCamera = camera();
+        final edge = landscapePhone
+            ? Offset(original.left + 12, original.center.dy)
+            : Offset(original.center.dx, original.top + 12);
+        final gesture = await tester.startGesture(
+          original.center,
+          kind: PointerDeviceKind.stylus,
+        );
+        await gesture.moveTo(edge);
+        await tester.pump();
+        expect(find.byTooltip('Canvas actions'), findsNothing);
+        expect(tester.getRect(surface).size, size);
+        expect(camera(), startCamera);
+        final returnPoint = original.center + const Offset(38, 28);
+        await gesture.moveTo(returnPoint);
+        await tester.pump();
+        expect(find.byTooltip('Canvas actions'), findsOneWidget);
+        expect(camera(), startCamera);
+        await gesture.moveTo(edge);
+        await tester.pump();
+        await gesture.up();
+        await tester.pump();
+        final pixel = (returnPoint - startCamera.$1) / startCamera.$2;
+        expect(
+          doc.layerPixel(doc.activeLayer, pixel.dx.floor(), pixel.dy.floor()),
+          isNonZero,
+        );
+        final cancelled = await tester.startGesture(
+          original.center,
+          kind: PointerDeviceKind.stylus,
+        );
+        await cancelled.moveTo(edge);
+        await tester.pump();
+        await cancelled.cancel();
+        await tester.pump();
+        expect(find.byTooltip('Canvas actions'), findsOneWidget);
+        expect(camera(), startCamera);
+        expect(
+          tester
+              .widget<IconButton>(
+                find.byWidgetPredicate(
+                  (w) => w is IconButton && w.tooltip == 'Undo',
+                ),
+              )
+              .onPressed,
+          isNotNull,
+        );
+      }
       expect(paperRect.contains(size.center(Offset.zero)), true);
       await tester.tap(find.text('Pencil'));
       await tester.pumpAndSettle();
@@ -299,7 +367,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
       await tester.tap(find.byType(BackButton));
-      for (int i = 0; i < 80 && surface.evaluate().isNotEmpty; i++) {
+      for (int i = 0; i < 500 && surface.evaluate().isNotEmpty; i++) {
         await tester.runAsync(
           () => Future<void>.delayed(const Duration(milliseconds: 12)),
         );

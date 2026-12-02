@@ -132,6 +132,8 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
   Timer? _thumbnailWarmup;
   final _previewRevision = ValueNotifier(0);
   bool _previewOpen = false, _controlsHidden = false;
+  final _deskKey = GlobalKey();
+  Rect? _strokeViewport;
   CanvasMeasurements? _measurements;
 
   late final stylusHost = StylusHost(_hostShortcut);
@@ -1466,6 +1468,14 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     final drawingSurface = ready
         ? _Paper(
             key: surface,
+            edgeAxis: tablet || _controlsHidden ? null : landscapeRails ? Axis.horizontal : Axis.vertical,
+            fitViewport: _strokeViewport,
+            onStrokeEdge: (viewport) {
+              final box = _deskKey.currentContext?.findRenderObject() as RenderBox?;
+              final rect = viewport == null || box == null
+                  ? null : viewport.shift(-box.localToGlobal(Offset.zero));
+              if (_strokeViewport != rect) setState(() => _strokeViewport = rect);
+            },
             doc: doc,
             onOrientationChanged: _save,
             onPhotoErase: _finishPhotoErase,
@@ -1596,8 +1606,9 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
           backgroundColor: canvasDesk,
           body: SafeArea(
             child: Column(
+              key: _deskKey,
               children: [
-                if (!_controlsHidden)
+                if (!_controlsHidden && _strokeViewport == null)
                   CanvasHeader(
                     title: widget.title,
                     exit: Navigator.canPop(context) ? _exitEditor : null,
@@ -1799,10 +1810,10 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
                       ),
                     ],
                   ),
-                if (error != null) Text(error!),
+                if (error != null && _strokeViewport == null) Text(error!),
                 if (timelineVisible)
                   Offstage(
-                    offstage: _controlsHidden,
+                    offstage: _controlsHidden || _strokeViewport != null,
                     child: landscapeRails
                         ? ConstrainedBox(
                             constraints: BoxConstraints(
@@ -1815,6 +1826,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
                 if (landscapeRails && !_controlsHidden)
                   Expanded(
                     child: LandscapeCanvasWorkspace(
+                      hideRails: _strokeViewport != null,
                       canvas: paintArea,
                       tools: tools,
                       colors: inkControls,
@@ -1847,7 +1859,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
                       ],
                     ),
                   ),
-                  if (!_controlsHidden)
+                  if (!_controlsHidden && _strokeViewport == null)
                     CanvasFooter(
                       tools: tools,
                       colors: inkControls,
@@ -1934,6 +1946,9 @@ class _Paper extends StatefulWidget {
     required this.onChanged,
     required this.onOrientationChanged,
     required this.onPhotoErase,
+    required this.edgeAxis,
+    required this.fitViewport,
+    required this.onStrokeEdge,
     required this.saveGestures,
     required this.clipPlayback,
     required this.onPlacingPhotos,
@@ -1950,6 +1965,9 @@ class _Paper extends StatefulWidget {
     required this.onSelection,
     this.onColorPoint,
   });
+  final Axis? edgeAxis;
+  final Rect? fitViewport;
+  final ValueChanged<Rect?> onStrokeEdge;
   final Sketch doc;
   final ClipPlayback clipPlayback;
   final ValueNotifier<bool> pixelShortcut;
@@ -2138,6 +2156,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
 
   late int generation;
   bool navigating = false;
+  Offset _navigationOrigin = Offset.zero;
   int? active;
   bool stylus = false, moving = false;
   final pointers = <int, Offset>{};
@@ -2442,11 +2461,13 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
     widget.onOrientationChanged();
   }
 
+  Rect get _fitViewport => widget.fitViewport ?? (Offset.zero & area);
+
   double _fitScale(int turns) => math
       .min(
-        (area.width - 16) /
+        (_fitViewport.width - 16) /
             (turns.isOdd ? widget.doc.height : widget.doc.width),
-        (area.height - 16) /
+        (_fitViewport.height - 16) /
             (turns.isOdd ? widget.doc.width : widget.doc.height),
       )
       .clamp(.01, 10);
@@ -2517,7 +2538,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
         rotation = math.atan2(math.sin(rotation), math.cos(rotation));
       }
       origin = endCenter - rotate(before * (base * zoom), rotation);
-      pan = origin + rotate(scaledCenter, rotation) - area.center(Offset.zero);
+      pan = origin + rotate(scaledCenter, rotation) - _fitViewport.center;
     });
   }
 
@@ -2684,6 +2705,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
   @override
   void didUpdateWidget(_Paper old) {
     super.didUpdateWidget(old);
+    if (old.fitViewport != widget.fitViewport) _edgeInputTransform = null;
     requestMedia();
     if (generation != widget.doc.generation) {
       _interruptFit();
@@ -3008,7 +3030,41 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
 
   int? placingPointer;
 
+  Rect? _contactViewport;
+  bool _edgeHidden = false;
+  Matrix4? _edgeInputTransform;
+
+  void _updateStrokeEdge(Offset global) {
+    final viewport = _contactViewport;
+    if (viewport == null) return;
+    const margin = 36.0;
+    final near = widget.edgeAxis == Axis.horizontal
+        ? global.dx <= viewport.left + margin || global.dx >= viewport.right - margin
+        : global.dy <= viewport.top + margin || global.dy >= viewport.bottom - margin;
+    if (near == _edgeHidden) return;
+    _edgeHidden = near;
+    widget.onStrokeEdge(near ? viewport : null);
+  }
+
+  void _finishStrokeEdge() {
+    _contactViewport = null;
+    if (!_edgeHidden) return;
+    _edgeHidden = false;
+    widget.onStrokeEdge(null);
+  }
+
+  // Flutter retains the hit-test transform from pointer down. Once the
+  // controls move aside, the same contact still arrives in that coordinate
+  // system. Map it to the current paper before interpreting the sample.
+  T _paperEvent<T extends PointerEvent>(T e) {
+    if (_contactViewport == null || widget.fitViewport == null) return e;
+    final box = context.findRenderObject() as RenderBox;
+    final transform = _edgeInputTransform ??= (box.getTransformTo(null)..invert());
+    return e.transformed(transform) as T;
+  }
+
   void abort() {
+    _finishStrokeEdge();
     selectionMoveArmed = false;
     placingPointer = null;
     clearShape();
@@ -3114,7 +3170,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
     _clearStylusHover();
     if (barrelAction(e)) return;
     if (e.kind == PointerDeviceKind.touch) {
-      chord.down(e.pointer, e.localPosition, e.timeStamp);
+      chord.down(e.pointer, e.position, e.timeStamp);
       holdTimer?.cancel();
       if (chord.peak == 1 && widget.gestures.hold != PenShortcut.none) {
         holdTimer = Timer(Duration(milliseconds: widget.gestures.holdMs), () {
@@ -3126,9 +3182,12 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
         });
       }
     }
-    pointers[e.pointer] = e.localPosition;
+    pointers[e.pointer] = e.position;
     if (e.kind == PointerDeviceKind.touch) touchPointers.add(e.pointer);
     if (pointers.length >= 2) {
+      if (!navigating) {
+        _navigationOrigin = _contactViewport?.topLeft ?? e.position - e.localPosition;
+      }
       if (!navigating && pointers.length == 2 && touchPointers.length == 2) {
         quickFit.begin(
           (pointers.values.first - pointers.values.last).distance,
@@ -3258,6 +3317,11 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
         canvasScale: base * zoom,
       );
       final doc = widget.doc;
+      if (widget.edgeAxis != null && doc.wetStroke) {
+        final box = context.findRenderObject() as RenderBox;
+        _contactViewport = box.localToGlobal(Offset.zero) & box.size;
+        _updateStrokeEdge(e.position);
+      }
       if (doc.wetStroke &&
           !doc.erasingPhoto &&
           !doc.liveRecording &&
@@ -3268,7 +3332,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
         shapeStart = e.timeStamp;
         shapeHold.begin(
           _shapeSample(p, e),
-          e.localPosition,
+          e.position,
           base * zoom,
           elastic: doc.aids.elasticLine,
         );
@@ -3279,6 +3343,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
   }
 
   void drag(PointerMoveEvent e) {
+    e = _paperEvent(e);
     if (e.pointer == mousePanPointer) {
       _navigate(mousePanPoint, e.localPosition, 1, 0);
       mousePanPoint = e.localPosition;
@@ -3287,11 +3352,11 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
     if (!pointers.containsKey(e.pointer)) return;
     if (barrelAction(e)) return;
     if (e.kind == PointerDeviceKind.touch) {
-      chord.move(e.pointer, e.localPosition);
+      chord.move(e.pointer, e.position);
       if (chord.moved) holdTimer?.cancel();
     }
     final previous = pointers.values.take(2).toList();
-    pointers[e.pointer] = e.localPosition;
+    pointers[e.pointer] = e.position;
     if (navigating && previous.length == 2) {
       final now = pointers.values.take(2).toList();
       final oldCenter = (previous[0] + previous[1]) / 2;
@@ -3300,8 +3365,8 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
       quickFit.update(newVector.distance, e.timeStamp);
       if (oldVector.distance > 1 && newVector.distance > 1) {
         _navigate(
-          oldCenter,
-          newCenter,
+          oldCenter - _navigationOrigin,
+          newCenter - _navigationOrigin,
           newVector.distance / oldVector.distance,
           newVector.direction - oldVector.direction,
         );
@@ -3313,10 +3378,11 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
         e.kind == PointerDeviceKind.touch &&
         widget.gestures.drag == FingerDrag.navigate &&
         previous.length == 1) {
-      setState(() => pan += e.localPosition - previous.first);
+      setState(() => pan += e.position - previous.first);
       return;
     }
     if (active != e.pointer) return;
+    _updateStrokeEdge(e.position);
     widget.diagnostics?.sample(pressure(e), e.tilt.abs());
     recordTilt(e);
     final raw = logical(e.localPosition);
@@ -3368,13 +3434,14 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
       } else {
         widget.doc.extend(p, pressure(e), e.tilt.abs(), _lastDirection);
         if (shapeHold.tracking)
-          shapeHold.sampleInput(_shapeSample(raw, e), e.localPosition);
+          shapeHold.sampleInput(_shapeSample(raw, e), e.position);
       }
       _schedule();
     }
   }
 
   void end(PointerEvent e, {bool cancel = false}) {
+    e = _paperEvent(e);
     if (e.pointer == mousePanPointer) {
       mousePanPointer = null;
       return;
@@ -3429,6 +3496,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
       return;
     }
     if (active == e.pointer) {
+      _finishStrokeEdge();
       if (cancel) {
         abort();
       } else {
@@ -3528,7 +3596,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
     builder: (ctx, c) {
       area = c.biggest;
       base = _fitScale(fittedTurns);
-      origin = area.center(Offset.zero) + pan - rotate(scaledCenter, rotation);
+      origin = _fitViewport.center + pan - rotate(scaledCenter, rotation);
       final physicalZoom = base * zoom * View.of(ctx).devicePixelRatio;
       final highZoom = physicalZoom >= 8,
           percent = (physicalZoom * 100).round();

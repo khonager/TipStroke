@@ -156,10 +156,22 @@ class _PaperSizeBrowserState extends State<PaperSizeBrowser> {
                             ),
                             Padding(
                               padding: const EdgeInsets.fromLTRB(4, 2, 4, 10),
-                              child: Text(
-                                '${preview.width} × ${preview.height} px',
-                                textAlign: TextAlign.center,
-                                style: theme.textTheme.labelMedium,
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(
+                                    '${preview.width} × ${preview.height} px',
+                                    textAlign: TextAlign.center,
+                                    style: theme.textTheme.labelMedium,
+                                  ),
+                                  Text(
+                                    selected >= 0
+                                        ? CanvasPresets.category(preview)
+                                        : 'Custom',
+                                    textAlign: TextAlign.center,
+                                    style: theme.textTheme.labelSmall,
+                                  ),
+                                ],
                               ),
                             ),
                           ],
