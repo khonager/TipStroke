@@ -25,6 +25,51 @@ extension SketchEffects on Sketch {
   FilterSettings? layerFilter(int i) => _layers[i].filter;
   int indexOfLayerId(String id) => _layers.indexWhere((l) => l.id == id);
 
+  int get activeColorizeOutput {
+    final active = _layers[_active];
+    if (active.colorize != null) return _active;
+    return _layers.indexWhere(
+      (layer) =>
+          layer.colorize?.lineArtId == active.id ||
+          layer.colorize?.hintsId == active.id,
+    );
+  }
+
+  bool createColorizeMask() {
+    if (hasAnimationTimeline ||
+        layerCount + 2 > Sketch.maxLayers ||
+        _layers[_active].photo != null ||
+        activeColorizeOutput >= 0)
+      return false;
+    final line = _layers[_active];
+    final hints = _Layer(name: 'Colorize hints')..groupId = line.groupId;
+    final output = _Layer(name: 'Colorize mask')..groupId = line.groupId;
+    return _insertLayers(
+      [output, hints],
+      _active + 1,
+      1,
+      onToggle: (added) {
+        if (!added) return;
+        output.colorize = ColorizeInputs(line.id, hints.id);
+        _layers.remove(output);
+        _layers.insert(_layers.indexOf(line), output);
+        _active = _layers.indexOf(hints);
+        _additionalLayers.clear();
+      },
+    );
+  }
+
+  bool editColorizeHints(int outputIndex) {
+    if (!_validLayer(outputIndex)) return false;
+    final mask = _layers[outputIndex].colorize;
+    if (mask == null) return false;
+    final hints = indexOfLayerId(mask.hintsId);
+    if (hints < 0 || _layers[hints].locked) return false;
+    setLayerVisible(hints, true);
+    selectLayer(hints);
+    return true;
+  }
+
   bool setColorizeInputs(
     int output,
     int lines,
@@ -107,6 +152,7 @@ extension SketchEffects on Sketch {
       return false;
     if (create) {
       final result = _Layer(name: '${source.name} · ${settings.kind.label}')
+        ..groupId = source.groupId
         ..opacity = source.opacity
         ..blendMode = source.blendMode
         ..clipSourceId = source.clipSourceId
@@ -129,6 +175,25 @@ extension SketchEffects on Sketch {
     double threshold = .2,
     int transparentColor = 0xffff00ff,
   }) async {
+    final preview = await prepareColors(
+      lines,
+      hints,
+      updateOutput: updateOutput,
+      gap: gap,
+      threshold: threshold,
+      transparentColor: transparentColor,
+    );
+    return preview?.apply() ?? false;
+  }
+
+  Future<ColorizePreview?> prepareColors(
+    int lines,
+    int hints, {
+    int? updateOutput,
+    int gap = 1,
+    double threshold = .2,
+    int transparentColor = 0xffff00ff,
+  }) async {
     if (!_validLayer(lines) ||
         !_validLayer(hints) ||
         lines == hints ||
@@ -136,10 +201,9 @@ extension SketchEffects on Sketch {
             (!_validLayer(updateOutput) ||
                 updateOutput == hints ||
                 updateOutput == lines)))
-      return false;
+      return null;
     if (updateOutput == null && layerCount >= Sketch.maxLayers)
       throw const FormatException('The layer limit has been reached.');
-    cancel();
     final a = _layers[lines],
         b = _layers[hints],
         target = updateOutput == null ? null : _layers[updateOutput];
@@ -157,16 +221,28 @@ extension SketchEffects on Sketch {
         prior = target == null ? null : _capture(target);
     final af = a.frameId, bf = b.frameId, tf = target?.frameId;
     final output = await colorizeInWorker(ink, seeds, data);
-    if (!_current(a, af, ink) ||
-        !_current(b, bf, seeds) ||
-        (target != null && !_current(target, tf!, prior!)))
-      return false;
-    if (target != null)
-      return _replaceGenerated(target, output, colorize: data);
-    return _installGenerated(
-      _Layer(name: 'Colorize')..colorize = data,
-      output,
-      math.min(_layers.indexOf(a), _layers.indexOf(b)),
+    bool current() =>
+        _current(a, af, ink) &&
+        _current(b, bf, seeds) &&
+        (target == null || _current(target, tf!, prior!));
+    if (!current()) return null;
+    return ColorizePreview._(
+      FilterInput(ink.width, ink.height, ink.tileSize, ink.stride, output),
+      () {
+        if (!current() || (target?.locked ?? false)) return false;
+        cancel();
+        if (target != null) {
+          return _replaceGenerated(target, output, colorize: data, hide: b);
+        }
+        return _installGenerated(
+          _Layer(name: 'Colorize')
+            ..groupId = a.groupId
+            ..colorize = data,
+          output,
+          _layers.indexOf(a),
+          hide: b,
+        );
+      },
     );
   }
 
@@ -175,10 +251,18 @@ extension SketchEffects on Sketch {
     SparsePixels next, {
     FilterSettings? filter,
     ColorizeInputs? colorize,
+    _Layer? hide,
   }) {
+    var nextVisibility = false;
     final frame = target.frameId;
     Map<int, Uint32List> replacement = next;
     void swap() {
+      if (hide != null && hide.visible != nextVisibility) {
+        final previous = hide.visible;
+        hide.visible = nextVisibility;
+        nextVisibility = previous;
+        _touchLayerAppearance(hide);
+      }
       final old = target.cels[frame] ?? {};
       target.cels[frame] = replacement;
       for (final k in {...old.keys, ...replacement.keys}) _touch(k);
@@ -206,7 +290,6 @@ extension SketchEffects on Sketch {
     final previous = _layers[_active], wasVisible = hide?.visible ?? false;
     generated.id = Sketch._unusedLayerId(_layers);
     generated.frameId = previous.frameId;
-    generated.groupId = hide?.groupId;
     generated.tiles.addAll(pixels);
     void swap() {
       if (_layers.remove(generated)) {
@@ -217,13 +300,44 @@ extension SketchEffects on Sketch {
         _active = pos;
         if (hide != null) hide.visible = false;
       }
-      for (final layer in [..._layers, generated])
-        layer.tiles.keys.forEach(_touch);
+      _touchLayerAppearance(generated);
+      if (hide != null) _touchLayerAppearance(hide);
     }
 
     selection = null;
     swap();
     _remember(pixels.length, swap);
     return true;
+  }
+}
+
+class ColorizePreview {
+  ColorizePreview._(this._result, this._commit);
+  final FilterInput _result;
+  bool Function()? _commit;
+
+  (int, int, Uint32List) thumbnail(int maxEdge) {
+    final scale = math.min(
+      1.0,
+      maxEdge / math.max(_result.width, _result.height),
+    );
+    final w = math.max(1, (_result.width * scale).round());
+    final h = math.max(1, (_result.height * scale).round());
+    final pixels = Uint32List(w * h);
+    for (var y = 0; y < h; y++) {
+      for (var x = 0; x < w; x++) {
+        pixels[y * w + x] = _result.read(
+          ((x + .5) * _result.width / w).floor(),
+          ((y + .5) * _result.height / h).floor(),
+        );
+      }
+    }
+    return (w, h, pixels);
+  }
+
+  bool apply() {
+    final commit = _commit;
+    _commit = null;
+    return commit?.call() ?? false;
   }
 }

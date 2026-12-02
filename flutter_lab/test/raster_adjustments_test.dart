@@ -1,11 +1,82 @@
 import 'dart:io';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ink_lab/tip_controls.dart';
+import 'support/canvas_snapshot.dart';
 import 'package:ink_lab/layer_filters.dart';
 import 'package:ink_lab/sketch.dart';
 
 void main() {
+  testWidgets(
+    'Drawing tools creates hints and previews colors without changing the saved layers',
+    (t) async {
+      final canvas = CanvasSnapshot(t);
+      await canvas.open(Sketch(width: 32, height: 32));
+      final doc = t.widget<TipControls>(find.byType(TipControls)).doc;
+      Future<void> openMask() async {
+        await t.longPress(find.text('Eraser'));
+        await t.pumpAndSettle();
+        await t.ensureVisible(find.text('Colorize mask'));
+        await t.tap(find.text('Colorize mask'));
+        await t.pumpAndSettle();
+      }
+
+      await openMask();
+      await t.tap(find.text('Create mask'));
+      await t.pumpAndSettle();
+      expect(doc.activeLayer, 2);
+      expect(doc.tool, DrawingTool.pen);
+      await t.tapAt(canvas.screen(15, 15));
+      await t.pumpAndSettle();
+      final count = doc.undoCount;
+      await openMask();
+      await t.tap(find.text('Preview colors'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Preview'));
+      for (var i = 0; i < 160 && find.text('Apply').evaluate().isEmpty; i++) {
+        await canvas.cycle();
+      }
+      expect(find.text('Apply'), findsOneWidget);
+      expect(doc.undoCount, count);
+      await t.tap(find.text('Cancel'));
+      await t.pumpAndSettle();
+      expect(doc.undoCount, count);
+      expect(doc.isLayerVisible(2), isTrue);
+      await t.pumpWidget(const SizedBox());
+      await canvas.cycle();
+    },
+  );
+
+  test(
+    'creating a mask preserves the line art and reopens its editable hints',
+    () {
+      final doc = Sketch(width: 8, height: 8);
+      final line = doc.layerId(0);
+      expect(doc.createColorizeMask(), true);
+      expect(doc.indexOfLayerId(line), 1);
+      expect(doc.activeLayer, 2);
+      expect(doc.selectedLayerCount, 1);
+      expect(doc.activeColorizeOutput, 0);
+      expect(doc.createColorizeMask(), false);
+      final saved = doc.encode();
+      doc.undo();
+      expect(doc.layerCount, 1);
+      doc.redo();
+      expect(doc.encode(), saved);
+      final reopened = Sketch()..load(saved);
+      reopened.setLayerVisible(2, false);
+      reopened.selectLayer(1);
+      expect(reopened.activeColorizeOutput, 0);
+      expect(reopened.editColorizeHints(0), true);
+      expect(reopened.activeLayer, 2);
+      expect(reopened.isLayerVisible(2), true);
+      final motion = Sketch()..addFrame();
+      expect(motion.createColorizeMask(), false);
+    },
+  );
+
   test(
     'all four patches match the Kotlin RasterEffects fixture within a channel step',
     () {
@@ -121,7 +192,14 @@ void main() {
         ..[128 + 5] = 0xffff00ff;
       doc.addImportedTiles(1, {0: seeds});
       final original = doc.encode();
-      expect(await doc.generateColors(0, 1, gap: 0), true);
+      final preview = (await doc.prepareColors(0, 1, gap: 0))!;
+      final (w, h, shown) = preview.thumbnail(32);
+      expect((w, h), (7, 7));
+      expect(shown[2 * w + 2], 0xffee2424);
+      expect(shown[2 * w + 5], 0);
+      expect(doc.encode(), original);
+      expect(preview.apply(), true);
+      expect(preview.apply(), false);
       expect(doc.layerCount, 3);
       expect(doc.read(2, 2), 0xffee2424);
       expect(doc.read(3, 2), 0);
@@ -135,16 +213,29 @@ void main() {
       final mask = restored.colorizeInputs(0)!;
       final line = restored.indexOfLayerId(mask.lineArtId),
           hint = restored.indexOfLayerId(mask.hintsId);
+      expect(restored.isLayerVisible(hint), isFalse);
+      restored.setLayerVisible(hint, true);
       final newSeeds = Uint32List(Sketch.tilePixels)..[128 + 5] = 0xff0022aa;
+      final stale = (await restored.prepareColors(
+        line,
+        hint,
+        updateOutput: 0,
+        gap: 0,
+      ))!;
       restored.addImportedTiles(hint, {0: newSeeds});
+      final edited = restored.encode();
+      expect(stale.apply(), false);
+      expect(restored.encode(), edited);
       expect(
         await restored.generateColors(line, hint, updateOutput: 0, gap: 0),
         true,
       );
+      expect(restored.isLayerVisible(hint), isFalse);
       restored.selectLayer(0);
       expect(restored.read(5, 2), 0xff0022aa);
       expect(restored.read(2, 2), 0);
       restored.undo();
+      expect(restored.isLayerVisible(hint), isTrue);
       expect(restored.read(2, 2), 0xffee2424);
     },
   );

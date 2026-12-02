@@ -370,6 +370,14 @@ Future<String?> showDrawingToolsTray(
                       'fill',
                     ),
                   ),
+                  SizedBox(
+                    width: width,
+                    child: choice(
+                      'Colorize mask',
+                      const Icon(Icons.palette_outlined),
+                      'colorize',
+                    ),
+                  ),
                   for (final item in DrawingAction.values)
                     SizedBox(
                       width: width,

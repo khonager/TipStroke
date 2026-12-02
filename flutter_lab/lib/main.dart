@@ -42,6 +42,7 @@ import 'canvas_preview.dart';
 import 'canvas_diagnostics.dart';
 import 'brush_aids_panel.dart';
 import 'document_settings.dart';
+import 'filter_dialogs.dart';
 import 'selection_geometry.dart';
 import 'selection_panel.dart';
 import 'gallery_page.dart';
@@ -824,6 +825,10 @@ class _DrawingPageState extends State<DrawingPage> {
       setState(() => colorAction = 'fill');
       return;
     }
+    if (choice == 'colorize') {
+      await _openColorizeMask();
+      return;
+    }
     if (choice == 'aids') {
       await _openBrushAids();
       return;
@@ -843,6 +848,76 @@ class _DrawingPageState extends State<DrawingPage> {
                 : DrawingTool.pen),
       action: action,
     );
+  }
+
+  Future<void> _openColorizeMask() async {
+    if (doc.hasFloatingMove && await surface.currentState?.placeMove() != true)
+      return;
+    if (!mounted) return;
+    final output = doc.activeColorizeOutput;
+    final action = await showDialog<String>(
+      context: context,
+      builder: (ctx) => SimpleDialog(
+        title: const Text('Colorize mask'),
+        children: [
+          if (output < 0)
+            ListTile(
+              title: const Text('Create mask'),
+              subtitle: const Text(
+                'Add color hints above your line art and generated colors below it.',
+              ),
+              onTap: () => Navigator.pop(ctx, 'create'),
+            )
+          else
+            for (final (label, value) in [
+              ('Edit hints', 'edit'),
+              ('Transparent hint', 'transparent'),
+              ('Preview colors', 'preview'),
+            ])
+              ListTile(
+                title: Text(label),
+                onTap: () => Navigator.pop(ctx, value),
+              ),
+          SimpleDialogOption(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cancel'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || action == null) return;
+    if (action == 'preview') {
+      if (await editColorize(context, doc, output) && mounted) _changed();
+      return;
+    }
+    final created = action == 'create';
+    if (!(created ? doc.createColorizeMask() : doc.editColorizeHints(output))) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            created
+                ? 'Choose a paint layer in a still drawing with room for two more layers.'
+                : 'The hints layer is missing or locked.',
+          ),
+        ),
+      );
+      return;
+    }
+    await _select(DrawingTool.pen);
+    if (!mounted) return;
+    final ink = brushPrefs?.brushes.where((b) => b.id == 'ink-v1').firstOrNull;
+    if (ink != null) _equipBrush(ink, erasing: false);
+    doc.selection = null;
+    doc.aids
+      ..paintInside = false
+      ..mirrorCopies = 1
+      ..ruler = RulerMode.off
+      ..elasticLine = false
+      ..placing = null;
+    colorAction = null;
+    if (action == 'transparent')
+      doc.color = doc.colorizeInputs(output)!.transparentColor;
+    _changed();
   }
 
   Future<void> _openBrushAids() async {

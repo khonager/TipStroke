@@ -268,15 +268,7 @@ class _PreviewState extends State<_FilterPreview> {
         intensity: v.intensity,
       );
       final rendered = filterPatch(pixels, w, h, scaled, width: w, height: h);
-      final bytes = Uint8List(w * h * 4);
-      for (int i = 0; i < rendered.length; i++) {
-        final c = rendered[i], a = c >>> 24;
-        bytes[i * 4] = ((c >>> 16) & 255) * a ~/ 255;
-        bytes[i * 4 + 1] = ((c >>> 8) & 255) * a ~/ 255;
-        bytes[i * 4 + 2] = (c & 255) * a ~/ 255;
-        bytes[i * 4 + 3] = a;
-      }
-      ui.decodeImageFromPixels(bytes, w, h, ui.PixelFormat.rgba8888, (result) {
+      _decodePreview(w, h, rendered, (result) {
         if (!mounted || version != revision) {
           result.dispose();
           return;
@@ -304,6 +296,23 @@ class _PreviewState extends State<_FilterPreview> {
       child: RawImage(image: image, fit: BoxFit.contain),
     ),
   );
+}
+
+void _decodePreview(
+  int w,
+  int h,
+  Uint32List rendered,
+  void Function(ui.Image) complete,
+) {
+  final bytes = Uint8List(w * h * 4);
+  for (int i = 0; i < rendered.length; i++) {
+    final c = rendered[i], a = c >>> 24;
+    bytes[i * 4] = ((c >>> 16) & 255) * a ~/ 255;
+    bytes[i * 4 + 1] = ((c >>> 8) & 255) * a ~/ 255;
+    bytes[i * 4 + 2] = (c & 255) * a ~/ 255;
+    bytes[i * 4 + 3] = a;
+  }
+  ui.decodeImageFromPixels(bytes, w, h, ui.PixelFormat.rgba8888, complete);
 }
 
 class _ColorizeEditor extends StatefulWidget {
@@ -338,10 +347,23 @@ class _ColorizeState extends State<_ColorizeEditor> {
         .toRadixString(16)
         .padLeft(6, '0'),
   );
+  ColorizePreview? preview;
+  ui.Image? image;
+  void change(VoidCallback update) {
+    setState(() {
+      update();
+      preview = null;
+      error = null;
+      image?.dispose();
+      image = null;
+    });
+  }
+
   bool busy = false;
   String? error;
   @override
   void dispose() {
+    image?.dispose();
     hex.dispose();
     super.dispose();
   }
@@ -379,15 +401,28 @@ class _ColorizeState extends State<_ColorizeEditor> {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                pick('Line art', line, (v) => setState(() => line = v)),
-                pick('Color hints', hints, (v) => setState(() => hints = v)),
+                if (image != null)
+                  Semantics(
+                    label: 'Generated colors preview',
+                    image: true,
+                    child: ColoredBox(
+                      color: Color(widget.doc.effectiveBackground),
+                      child: RawImage(
+                        image: image,
+                        height: 128,
+                        fit: BoxFit.contain,
+                      ),
+                    ),
+                  ),
+                pick('Line art', line, (v) => change(() => line = v)),
+                pick('Color hints', hints, (v) => change(() => hints = v)),
                 _ValueSlider(
                   'Close gaps',
                   gap,
                   0,
                   4,
                   '${gap.round()}',
-                  (v) => setState(() => gap = v),
+                  (v) => change(() => gap = v),
                 ),
                 _ValueSlider(
                   'Ink threshold',
@@ -395,14 +430,14 @@ class _ColorizeState extends State<_ColorizeEditor> {
                   .02,
                   1,
                   '${(threshold * 100).round()}%',
-                  (v) => setState(() => threshold = v),
+                  (v) => change(() => threshold = v),
                 ),
                 TextField(
                   controller: hex,
                   decoration: const InputDecoration(
                     labelText: 'Transparent hint color (RGB hex)',
                   ),
-                  onChanged: (_) => setState(() {}),
+                  onChanged: (_) => change(() {}),
                 ),
                 if (choices.length < 2)
                   const Text(
@@ -430,7 +465,15 @@ class _ColorizeState extends State<_ColorizeEditor> {
                 : () async {
                     setState(() => busy = true);
                     try {
-                      final ok = await widget.doc.generateColors(
+                      if (preview case final prepared?) {
+                        if (!prepared.apply())
+                          throw const FormatException(
+                            'The drawing changed. Preview again.',
+                          );
+                        if (context.mounted) Navigator.pop(context, true);
+                        return;
+                      }
+                      final result = await widget.doc.prepareColors(
                         line!,
                         hints!,
                         updateOutput: original == null ? null : widget.index,
@@ -438,22 +481,38 @@ class _ColorizeState extends State<_ColorizeEditor> {
                         threshold: threshold,
                         transparentColor: transparent,
                       );
-                      if (!ok)
+                      if (result == null)
                         throw const FormatException(
                           'The drawing changed. Reopen Colorize.',
                         );
-                      if (context.mounted) Navigator.pop(context, true);
+                      if (!mounted) return;
+                      final (w, h, pixels) = result.thumbnail(256);
+                      final decoded = Completer<ui.Image>();
+                      _decodePreview(w, h, pixels, decoded.complete);
+                      final frame = await decoded.future;
+                      if (!mounted) {
+                        frame.dispose();
+                        return;
+                      }
+                      setState(() {
+                        preview = result;
+                        image = frame;
+                        busy = false;
+                      });
                     } catch (e) {
                       if (mounted)
                         setState(() {
                           busy = false;
+                          preview = null;
+                          image?.dispose();
+                          image = null;
                           error = e is FormatException
                               ? e.message
                               : e.toString();
                         });
                     }
                   },
-            child: Text(original == null ? 'Generate' : 'Regenerate'),
+            child: Text(preview == null ? 'Preview' : 'Apply'),
           ),
         ],
       ),
