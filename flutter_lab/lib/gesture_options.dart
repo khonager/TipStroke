@@ -23,6 +23,7 @@ enum PenShortcut {
 
 class GestureOptions {
   static const snapAngles = [5, 15, 30, 45, 90];
+  bool holdToolPicker = true;
   bool imageSnapping = false;
   int imageSnapAngle = 15;
   double imageSnapStrength = .5;
@@ -36,6 +37,7 @@ class GestureOptions {
   double smudge = .45;
   bool rejectPalm = true, hover = true, rotationLocked = false;
   Map<String, dynamic> toJson() => {
+    'holdToolPicker': holdToolPicker,
     'imageSnapping': imageSnapping,
     'imageSnapAngle': imageSnapAngle,
     'imageSnapStrength': imageSnapStrength,
@@ -55,6 +57,7 @@ class GestureOptions {
   void restore(Map<String, dynamic> json) {
     T readEnum<T extends Enum>(List<T> values, String key, T fallback) =>
         values.where((v) => v.name == json[key]).firstOrNull ?? fallback;
+    if (json['holdToolPicker'] case final bool v) holdToolPicker = v;
     if (json['imageSnapping'] case final bool v) imageSnapping = v;
     if (json['imageSnapAngle'] case final int v when snapAngles.contains(v))
       imageSnapAngle = v;

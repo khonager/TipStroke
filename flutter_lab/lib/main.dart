@@ -222,17 +222,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
         _openDrawingTools();
       case 'adjustTip':
         paper.finishPenContact();
-        if (doc.activeBrush != null) {
-          _tuneBrush();
-        } else if (doc.tool != DrawingTool.select) {
-          TipControls.showSheet(
-            context,
-            doc: doc,
-            colorPush: drawingAction == DrawingAction.colorPush,
-            onChanged: _tipAdjusted,
-            onFinished: _finishTipAdjustment,
-          );
-        }
+        _adjustTip();
     }
   }
 
@@ -858,7 +848,29 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       action: drawingAction,
       pixel: doc.activePixelTip,
     );
-    if (!mounted || choice == null) return;
+    if (mounted && choice != null) await _chooseDrawingTool(choice);
+  }
+
+  Future<void> _adjustTip() async {
+    if (doc.activeBrush != null) {
+      await _tuneBrush();
+    } else if (doc.tool != DrawingTool.select) {
+      await TipControls.showSheet(context, doc: doc,
+          colorPush: drawingAction == DrawingAction.colorPush,
+          onChanged: _tipAdjusted, onFinished: _finishTipAdjustment);
+    }
+  }
+
+  Future<void> _chooseDrawingTool(String choice) async {
+    surface.currentState?.abort();
+    if (choice == 'filter') {
+      if (await editFilter(context, doc, doc.activeLayer) && mounted) _changed();
+      return;
+    }
+    if (choice == 'adjust') {
+      await _adjustTip();
+      return;
+    }
     final pixel = PixelTip.values
         .where((tip) => tip.label == choice)
         .firstOrNull;
@@ -1212,6 +1224,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       action: drawingAction,
       onSelect: _select,
       onTools: _openDrawingTools,
+      onHeldTool: gestures.holdToolPicker ? _chooseDrawingTool : null,
       showPixelShortcut: pixelShortcut,
       onSelectPixelTip: _selectPixelTip,
     );
