@@ -8,6 +8,8 @@ import xml.etree.ElementTree as ET
 
 from PIL import Image
 
+from large_brush_probe import measure_large_brush
+
 PACKAGE = "dev.tipstroke.app"
 
 
@@ -109,6 +111,8 @@ find("Pen")
 ink_on_paper()
 adb("shell", "am", "force-stop", PACKAGE)
 
+measure_large_brush("7", PACKAGE, adb, launch, find)
+
 # Verify the new release opens both generations of user data.
 adb("install", "-r", "TipStroke-Flutter-Lab.apk")
 launch()
@@ -152,3 +156,5 @@ find("Create")
 Path("flutter-paper-chooser.png").write_bytes(
     subprocess.check_output(["adb", "exec-out", "screencap", "-p"])
 )
+
+measure_large_brush("8", PACKAGE, adb, launch, find)

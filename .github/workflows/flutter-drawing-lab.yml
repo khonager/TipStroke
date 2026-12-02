@@ -78,6 +78,7 @@ jobs:
             flutter-drawing-lab.png
             flutter-drawing-layers.png
             flutter-paper-chooser.png
+            large-brush-*.json
           if-no-files-found: error
 
   compare:
