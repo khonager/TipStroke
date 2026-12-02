@@ -85,6 +85,52 @@ void main() {
     expect(tester.widget<RawImage>(first).image, same(a));
   });
 
+  testWidgets(
+    'holding a frame at the edge scrolls through a long timeline before release',
+    (t) async {
+      final doc = Sketch();
+      for (var i = 1; i < 36; i++) {
+        doc.addFrame();
+      }
+      doc.selectFrame(0);
+      final source = doc.frameId(0);
+      var changes = 0;
+      await t.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: TimelinePanel(
+              doc: doc,
+              change: () => changes++,
+              preview: () {},
+              playing: (_) {},
+            ),
+          ),
+        ),
+      );
+      final list = find.byType(ListView);
+      final scroll = t.state<ScrollableState>(
+        find.descendant(of: list, matching: find.byType(Scrollable)),
+      );
+      final drag = await t.startGesture(
+        t.getCenter(find.widgetWithText(ChoiceChip, '1')),
+      );
+      await t.pump(const Duration(milliseconds: 550));
+      final edge = t.getRect(list);
+      await drag.moveTo(Offset(edge.right - 12, edge.center.dy));
+      for (var i = 0; i < 150 && scroll.position.extentAfter > 0; i++) {
+        await t.pump(const Duration(milliseconds: 100));
+      }
+      expect(scroll.position.extentAfter, 0);
+      expect(doc.frameId(0), source);
+      await drag.up();
+      await t.pumpAndSettle();
+      expect(doc.frameId(doc.frameCount - 1), source);
+      expect(changes, 1);
+      doc.undo();
+      expect(doc.frameId(0), source);
+    },
+  );
+
   testWidgets('a frame drag shows a target and moves one frame on release', (
     tester,
   ) async {

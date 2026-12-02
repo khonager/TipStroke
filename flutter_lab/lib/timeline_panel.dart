@@ -1,7 +1,14 @@
+import 'dart:math' as math;
+import 'package:flutter/gestures.dart' show HitTestResult;
+import 'package:flutter/rendering.dart' show BoxHitTestEntry, RenderMetaData;
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'frame_thumbnail.dart';
 import 'sketch.dart';
+
+class _FrameChipId extends ValueKey<String> {
+  const _FrameChipId(super.value);
+}
 
 class TimelinePanel extends StatefulWidget {
   const TimelinePanel({
@@ -28,7 +35,49 @@ class _TimelineState extends State<TimelinePanel>
   late final Ticker ticker = createTicker(onTick);
   int startTick = 0, videoStart = 0;
   bool expanded = false, scrubber = false;
-  String? draggedFrame;
+  String? draggedFrame, dropFrame;
+  Offset? dragPoint;
+  EdgeDraggingAutoScroller? dragScroll;
+
+  String? frameAt(Offset global) {
+    final hit = HitTestResult();
+    WidgetsBinding.instance.hitTestInView(hit, global, View.of(context).viewId);
+    for (final entry in hit.path.whereType<BoxHitTestEntry>()) {
+      if (entry.target case final RenderMetaData box) {
+        if (box.metaData case final _FrameChipId id) return id.value;
+      }
+    }
+    return null;
+  }
+
+  void updateDrop() {
+    final point = dragPoint, scroller = dragScroll;
+    if (!mounted || point == null || scroller == null) return;
+    final id = frameAt(point);
+    final next = id == draggedFrame ? null : id;
+    if (dropFrame != next) setState(() => dropFrame = next);
+    final box = scroller.scrollable.context.findRenderObject()! as RenderBox;
+    scroller.startAutoScrollIfNecessary(
+      Rect.fromCenter(
+        center: point,
+        width: math.min(88, box.size.width),
+        height: 1,
+      ),
+    );
+  }
+
+  void leaveDrop() {
+    dragPoint = null;
+    dragScroll?.stopAutoScroll();
+    if (mounted && dropFrame != null) setState(() => dropFrame = null);
+  }
+
+  void endDrop() {
+    leaveDrop();
+    dragScroll = null;
+    if (mounted && draggedFrame != null) setState(() => draggedFrame = null);
+  }
+
   final thumbnails = FrameThumbnailCache();
   Sketch get doc => widget.doc;
   bool get running => ticker.isActive;
@@ -78,6 +127,7 @@ class _TimelineState extends State<TimelinePanel>
 
   @override
   void dispose() {
+    dragScroll?.stopAutoScroll();
     ticker.dispose();
     thumbnails.dispose();
     super.dispose();
@@ -97,7 +147,7 @@ class _TimelineState extends State<TimelinePanel>
         );
     final coverage = doc.videoEdit == null ? null : doc.drawingCoverage;
     final nextUndrawn = coverage?.nextUndrawn(doc.videoPositionUs, doc.fps);
-    final frames = SizedBox(
+    final frameList = SizedBox(
       height: 52,
       child: ListView.separated(
         padding: const EdgeInsets.symmetric(horizontal: 8),
@@ -182,71 +232,83 @@ class _TimelineState extends State<TimelinePanel>
           if (doc.videoEdit != null || doc.frameCount < 2 || running) {
             return content;
           }
-          return DragTarget<String>(
+          final source = draggedFrame;
+          final target = dropFrame == id ? _frameBefore(source, id) : null;
+          return MetaData(
             key: ValueKey(id),
-            onWillAcceptWithDetails: (detail) =>
-                detail.data == draggedFrame && detail.data != id,
-            onAcceptWithDetails: (detail) {
-              int indexOf(String target) {
-                for (var index = 0; index < doc.frameCount; index++) {
-                  if (doc.frameId(index) == target) return index;
-                }
-                return -1;
-              }
-
-              if (doc.moveFrame(indexOf(detail.data), indexOf(id))) {
-                widget.change();
-              }
-            },
-            builder: (context, candidates, _) {
-              final source = draggedFrame;
-              final target = candidates.isNotEmpty
-                  ? _frameBefore(source, id)
-                  : null;
-              return Stack(
-                fit: StackFit.passthrough,
-                children: [
-                  LongPressDraggable<String>(
-                    data: id,
-                    maxSimultaneousDrags: source == null || source == id
-                        ? 1
-                        : 0,
-                    onDragStarted: () => setState(() => draggedFrame = id),
-                    onDragEnd: (_) {
-                      if (mounted) setState(() => draggedFrame = null);
-                    },
-                    feedback: Material(
-                      color: const Color(0xff34363c),
-                      borderRadius: BorderRadius.circular(7),
-                      clipBehavior: Clip.antiAlias,
-                      child: label(),
-                    ),
-                    child: Semantics(
-                      hint: 'Hold to reorder',
-                      label: 'Frame ${i + 1}, hold $hold',
-                      child: Opacity(
-                        opacity: source == id ? .3 : 1,
-                        child: content,
-                      ),
+            metaData: _FrameChipId(id),
+            behavior: HitTestBehavior.opaque,
+            child: Stack(
+              fit: StackFit.passthrough,
+              children: [
+                LongPressDraggable<_FrameChipId>(
+                  data: _FrameChipId(id),
+                  maxSimultaneousDrags: source == null || source == id ? 1 : 0,
+                  dragAnchorStrategy: pointerDragAnchorStrategy,
+                  onDragStarted: () {
+                    dragScroll = EdgeDraggingAutoScroller(
+                      Scrollable.of(context),
+                      velocityScalar: 9,
+                      onScrollViewScrolled: updateDrop,
+                    );
+                    setState(() => draggedFrame = id);
+                  },
+                  onDraggableCanceled: (_, _) => endDrop(),
+                  feedback: Material(
+                    color: const Color(0xff34363c),
+                    borderRadius: BorderRadius.circular(7),
+                    clipBehavior: Clip.antiAlias,
+                    child: label(),
+                  ),
+                  child: Semantics(
+                    hint: 'Hold to reorder',
+                    label: 'Frame ${i + 1}, hold $hold',
+                    child: Opacity(
+                      opacity: source == id ? .3 : 1,
+                      child: content,
                     ),
                   ),
-                  if (target != null)
-                    PositionedDirectional(
-                      key: const ValueKey('frame-drop-indicator'),
-                      top: 3,
-                      bottom: 3,
-                      start: target ? null : 0,
-                      end: target ? 0 : null,
-                      width: 3,
-                      child: const IgnorePointer(
-                        child: ColoredBox(color: Color(0xff75a7ff)),
-                      ),
+                ),
+                if (target != null)
+                  PositionedDirectional(
+                    key: const ValueKey('frame-drop-indicator'),
+                    top: 3,
+                    bottom: 3,
+                    start: target ? null : 0,
+                    end: target ? 0 : null,
+                    width: 3,
+                    child: const IgnorePointer(
+                      child: ColoredBox(color: Color(0xff75a7ff)),
                     ),
-                ],
-              );
-            },
+                  ),
+              ],
+            ),
           );
         },
+      ),
+    );
+    final frames = Listener(
+      onPointerCancel: (_) => endDrop(),
+      child: DragTarget<_FrameChipId>(
+        onWillAcceptWithDetails: (d) => !running && doc.videoEdit == null,
+        onMove: (d) {
+          dragPoint = d.offset;
+          updateDrop();
+        },
+        onLeave: (_) => leaveDrop(),
+        onAcceptWithDetails: (d) {
+          final destination = frameAt(d.offset);
+          endDrop();
+          if (destination == null || destination == d.data.value) return;
+          var from = -1, to = -1;
+          for (var i = 0; i < doc.frameCount; i++) {
+            final id = doc.frameId(i);
+            if (id == d.data.value) from = i;
+            if (id == destination) to = i;
+          }
+          if (from >= 0 && to >= 0 && doc.moveFrame(from, to)) widget.change();
+        },
+        builder: (_, _, _) => frameList,
       ),
     );
     final playButton = IconButton(
