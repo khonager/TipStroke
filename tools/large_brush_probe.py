@@ -1,6 +1,7 @@
 """Measure the same large brush inside two signed Android builds on one emulator."""
 from io import BytesIO
 import json
+import re
 from pathlib import Path
 import subprocess
 import tempfile
@@ -25,7 +26,12 @@ def _span(center, limit, matches):
     return start, end
 
 
-def measure_large_brush(version, package, adb, launch, find):
+def measure_large_brush(package, adb, launch, find):
+    installed = adb("shell", "dumpsys", "package", package)
+    match = re.search(r"^\s*versionName=([a-zA-Z0-9_.+-]+)\s*$", installed, re.MULTILINE)
+    if not match:
+        raise ValueError(f"Could not identify installed {package} for brush timing")
+    version = match.group(1)
     # Use a separate gallery and preferences on this CI emulator. Its previous
     # drawings must still pass the independent upgrade/open tests.
     app = f"/data/user/0/{package}"
