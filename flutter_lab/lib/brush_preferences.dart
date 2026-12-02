@@ -14,6 +14,9 @@ class BrushPreferences {
   final File file;
   final List<LibraryBrush> brushes;
   final favorites = <String>{}, custom = <String>{};
+  final _ownedDefaults = <String>{};
+  bool ownsDefault(LibraryBrush brush) => _ownedDefaults.contains(brush.id);
+
   final _libraryOrder = <String>[];
 
   // Section keys are internal. User category names may also be "/pins" or "/share".
@@ -182,12 +185,14 @@ class BrushPreferences {
     });
     brushes.add(b);
     custom.add(b.id);
+    _ownedDefaults.add(b.id);
     return b;
   }
 
   bool deleteCustom(String id) {
     if (!custom.remove(id)) return false;
     brushes.removeWhere((brush) => brush.id == id);
+    _ownedDefaults.remove(id);
     favorites.remove(id);
     _libraryOrder.remove(id);
     _eraserTips.remove(id);
@@ -310,6 +315,11 @@ class BrushPreferences {
         result.brushes.add(brush);
         result.custom.add(brush.id);
       }
+      result._ownedDefaults.addAll(
+        (prefs['ownedDefaults'] as List? ?? []).whereType<String>().where(
+          result.custom.contains,
+        ),
+      );
       result._libraryOrder.addAll(
         (prefs['libraryOrder'] as List? ?? []).whereType<String>(),
       );
@@ -362,6 +372,7 @@ class BrushPreferences {
       'eraserTips': {
         for (final e in _eraserTips.entries) e.key: e.value.preferences(),
       },
+      'ownedDefaults': _ownedDefaults.toList(),
       'custom': [
         for (final b in brushes)
           if (custom.contains(b.id)) b.source,

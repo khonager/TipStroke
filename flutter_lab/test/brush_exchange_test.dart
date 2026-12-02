@@ -18,6 +18,76 @@ void main() {
       File('assets/brushes/android_presets.json').readAsStringSync(),
     ),
   );
+  testWidgets(
+    'only accepting the owned tip default changes its reset across reopen',
+    (tester) async {
+      final dir = Directory.systemTemp.createTempSync('tip-default');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final prefs = BrushPreferences(File('${dir.path}/brushes.json'), stock);
+      final brush = prefs.create('My pen', stock.first);
+      final initial = brush.size;
+      final altered = initial == 31 ? 32.0 : 31.0;
+      expect(prefs.ownsDefault(stock.first), isFalse);
+      expect(prefs.ownsDefault(brush), isTrue);
+      expect(
+        prefs.ownsDefault(prefs.importFile(encodeBrushFile([brush])).single),
+        isFalse,
+      );
+      late BuildContext host;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Builder(
+            builder: (c) {
+              host = c;
+              return const Scaffold();
+            },
+          ),
+        ),
+      );
+      for (final accept in [false, true]) {
+        brush.size = altered;
+        final result = tuneLibraryBrush(
+          host,
+          brush,
+          true,
+          (_) {},
+          () {},
+          canReplaceDefault: prefs.ownsDefault(brush),
+        );
+        await tester.pumpAndSettle();
+        final toggle = find.text('Use these settings as my default');
+        await tester.scrollUntilVisible(
+          toggle,
+          260,
+          scrollable: find
+              .descendant(
+                of: find.byType(ListView),
+                matching: find.byType(Scrollable),
+              )
+              .first,
+        );
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(toggle);
+        await tester.pumpAndSettle();
+        await tester.tap(toggle);
+        await tester.tap(find.text(accept ? 'Done' : 'Cancel'));
+        await tester.pumpAndSettle();
+        expect(await result, accept);
+        brush.reset();
+        expect(brush.size, accept ? altered : initial);
+      }
+      brush.size = 62;
+      await tester.runAsync(() => prefs.save());
+      final reopened = (await tester.runAsync(
+        () => BrushPreferences.load(dir),
+      ))!;
+      final restored = reopened.brushes.singleWhere((b) => b.id == brush.id);
+      expect(reopened.ownsDefault(restored), isTrue);
+      expect(restored.size, 62);
+      restored.reset();
+      expect(restored.size, altered);
+    },
+  );
   test(
     'imported category names can match actions and retain order after rename',
     () async {

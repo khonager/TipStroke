@@ -117,6 +117,7 @@ class _BrushShelfState extends State<BrushShelf> {
       (value) => shelf.finger = value,
       () {},
       editMetadata: true,
+      canReplaceDefault: !duplicate && shelf.ownsDefault(brush),
     );
     if (!accepted || !mounted) return;
     if (duplicate) {

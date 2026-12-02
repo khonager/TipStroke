@@ -14,9 +14,11 @@ Future<bool> tuneLibraryBrush(
   void Function(bool) setFinger,
   VoidCallback changed, {
   bool editMetadata = false,
+  bool canReplaceDefault = false,
 }) async {
   final previous = brush.preferences(), previousFinger = finger;
   int revision = 0;
+  bool replaceDefault = false;
   double? hoverTilt;
   var title = brush.name;
   var author = brush.source['author'] as String? ?? '';
@@ -407,8 +409,19 @@ Future<bool> tuneLibraryBrush(
                                 : '',
                           ),
                       ],
+                      if (canReplaceDefault)
+                        CheckboxListTile(
+                          contentPadding: EdgeInsets.zero,
+                          title: const Text('Use these settings as my default'),
+                          value: replaceDefault,
+                          onChanged: (v) =>
+                              setState(() => replaceDefault = v == true),
+                        ),
                       OutlinedButton(
-                        onPressed: () => update(brush.reset),
+                        onPressed: () => update(() {
+                          brush.reset();
+                          replaceDefault = false;
+                        }),
                         child: const Text('Reset brush'),
                       ),
                     ],
@@ -431,6 +444,9 @@ Future<bool> tuneLibraryBrush(
     brush.source['name'] = title.trim();
     brush.source['author'] = author.trim();
     brush.source['description'] = description.trim();
+  }
+  if (canReplaceDefault && replaceDefault) {
+    brush.source.addAll(brush.package());
   }
   return true;
 }

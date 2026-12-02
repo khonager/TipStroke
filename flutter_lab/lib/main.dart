@@ -424,6 +424,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       () {
         setState(() => doc.size = brush.size);
       },
+      canReplaceDefault: doc.tool != DrawingTool.eraser && brushPrefs!.ownsDefault(brush),
     );
     await _saveBrushPreferences();
   }
