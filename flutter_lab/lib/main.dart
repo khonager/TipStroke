@@ -2600,7 +2600,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin {
     }
   }
 
-  ui.Image? imageFor(int index, int step) {
+  ui.Image? imageFor(int index, int step, bool includeBackground) {
     final fitting = fitStart != null;
     final level = fitting ? _fitTileStep ?? step : step;
     final revision = widget.doc.revisions[index],
@@ -2620,7 +2620,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin {
     }
     final tile = widget.doc.compositeTile(
       index,
-      includeBackground: widget.doc.displayNeedsBackgroundInTiles,
+      includeBackground: includeBackground,
       showOnions: true,
       showPhotoPreview: true,
       showAppearancePreview: true,
@@ -2669,6 +2669,15 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin {
   }
 
   void _beginTilePaint() {
+    final measures = widget.diagnostics;
+    if (measures != null) {
+      final activity = fitStart != null ? 'Pinch to fit' :
+        widget.doc.previewingLayerOpacity ? 'Layer opacity' :
+        active != null && !navigating ? 'Stroke' : null;
+      if (activity != null) {
+        measures.markFrame(WidgetsBinding.instance.platformDispatcher.frameData.frameNumber, activity);
+      }
+    }
     _fitTileRefinements = 0;
     _fitTilesDeferred = false;
   }
@@ -3402,7 +3411,7 @@ class _CanvasPainter extends CustomPainter {
   final ({PhotoLayer pose, ui.Picture image, double opacity})? motionOverlay;
   final FillFeedback fillFeedback;
   final Sketch doc;
-  final ui.Image? Function(int, int) imageFor;
+  final ui.Image? Function(int, int, bool) imageFor;
   final VoidCallback beginTilePaint, endTilePaint;
   final Offset origin;
   final Offset? hoverPoint;
@@ -3451,7 +3460,8 @@ class _CanvasPainter extends CustomPainter {
       canvas.drawImageRect(image, src, offset & Size(tileEdge, tileEdge), ink);
     }
 
-    if (doc.displayNeedsBackgroundInTiles) ink.blendMode = BlendMode.src;
+    final includeBackground = doc.displayNeedsBackgroundInTiles;
+    if (includeBackground) ink.blendMode = BlendMode.src;
     void drawTiles() {
       final visible = canvas.getLocalClipBounds().intersect(paper);
       if (visible.isEmpty) return;
@@ -3475,7 +3485,7 @@ class _CanvasPainter extends CustomPainter {
           // backdrop are already painted, including during quick-fit.
           final revision = doc.revisions[index];
           if (revision == 0) continue;
-          final image = imageFor(index, step);
+          final image = imageFor(index, step, includeBackground);
           final revealing =
               inside != null && outside != null && fillFeedback.affects(index, revision);
           if (image == null && !revealing) continue;

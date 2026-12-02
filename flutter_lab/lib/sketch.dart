@@ -538,6 +538,9 @@ class Sketch {
       _layers.any((l) => l.visible && l.blendMode != LayerBlendMode.normal);
 
   ({_Layer layer, double opacity, LayerBlendMode mode})? _layerPreview;
+  bool get previewingLayerOpacity =>
+      _layerPreview != null && _layerPreview!.opacity != _layerPreview!.layer.opacity;
+
   static const _opacityCacheTileLimit = 128;
   _Layer? _opacityPrefixLayer;
   final _opacityPrefix = <int, Uint32List?>{};

@@ -47,19 +47,18 @@ void main() {
   testWidgets('diagnostics reports recent frame stages at the display rate', (
     tester,
   ) async {
+    final measures = CanvasMeasurements();
     tester.view.display.refreshRate = 120;
     addTearDown(tester.view.display.resetRefreshRate);
     await tester.pumpWidget(
       MaterialApp(
-        home: CanvasDiagnostics(
-          doc: Sketch(),
-          measurements: CanvasMeasurements(),
-        ),
+        home: CanvasDiagnostics(doc: Sketch(), measurements: measures),
       ),
     );
     expect(find.textContaining('Waiting for frame timings'), findsOneWidget);
 
-    FrameTiming frame(int build, int raster) => FrameTiming(
+    FrameTiming frame(int build, int raster, {int number = -1}) => FrameTiming(
+      frameNumber: number,
       vsyncStart: 0,
       buildStart: 0,
       buildFinish: build,
@@ -67,13 +66,25 @@ void main() {
       rasterFinish: build + raster,
       rasterFinishWallTime: build + raster,
     );
+    measures.markFrame(9, 'Layer opacity');
+    measures.markFrame(10, 'Pinch to fit');
     tester.platformDispatcher.onReportTimings!([
+      frame(10000, 2500, number: 9),
+      frame(3000, 2000, number: 10),
       frame(50000, 50000),
       ...List.filled(114, frame(5000, 7000)),
       ...List.filled(3, frame(9000, 7000)),
       ...List.filled(3, frame(5000, 9000)),
     ]);
     await tester.pump(const Duration(milliseconds: 500));
+    expect(
+      find.textContaining('Layer opacity · p95 10.0 / 2.5 ms'),
+      findsOneWidget,
+    );
+    expect(
+      find.textContaining('Pinch to fit · p95 3.0 / 2.0 ms'),
+      findsOneWidget,
+    );
     expect(
       find.textContaining('p95 build 5.0 ms · raster 7.0 ms'),
       findsOneWidget,

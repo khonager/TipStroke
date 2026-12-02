@@ -53,6 +53,23 @@ void main() {
       expect(overviewStep(1, 128), 1);
     },
   );
+  test(
+    'native-size textures own their bytes and preserve premultiplied edges',
+    () {
+      final source = Uint32List.fromList([
+        0xffabcdef,
+        0xff123456,
+        0xff000000,
+        0xffabcdef,
+      ]);
+      final opaque = tileBgra(source, 2, 1);
+      source[3] = 0x807f32ff;
+      final mixed = tileBgra(source, 2, 1);
+      expect(opaque.sublist(12), [0xef, 0xcd, 0xab, 0xff]);
+      expect(mixed.sublist(12), [128, 25, 64, 128]);
+      expect(mixed.sublist(0, 12), opaque.sublist(0, 12));
+    },
+  );
   for (final light in [false, true]) {
     test(
       'gallery thumbnail credits all 36 recorded 8K bands, light ink = $light',

@@ -15,8 +15,17 @@ int overviewStep(double physicalScale, int edge) {
 Uint8List tileBgra(Uint32List tile, int edge, int step) {
   final side = edge ~/ step, output = Uint8List(side * side * 4);
   if (step == 1) {
+    int i = 0;
+    if (Endian.host == Endian.little) {
+      // Opaque ARGB words already have BGRA byte order. Copy before decoding
+      // so an asynchronous upload never observes a subsequent brush stroke.
+      while (i < tile.length && tile[i] >= 0xff000000) {
+        i++;
+      }
+      if (i > 0) output.setRange(0, i * 4, Uint8List.sublistView(tile, 0, i));
+    }
     final words = ByteData.sublistView(output);
-    for (int i = 0; i < tile.length; i++) {
+    for (; i < tile.length; i++) {
       final c = tile[i], a = c >>> 24;
       if (a == 0) continue;
       if (a == 255) {
