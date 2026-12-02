@@ -2,6 +2,8 @@
 
 ## Shared editor frame pacing
 
+After an edit the drawing-color shelf waits for a pause, then samples visible layers on the native 72 × 72 grid. It yields between rows after about two milliseconds of work. For a detailed image a worker clusters the small color histogram, and a newer request discards any stale result. The picker and shelf use the same sampling and clustering rules.
+
 The Galaxy S25 report for `0.1.0-flutter.12` identified visible lag in the quick
 pinch-to-fit animation and while dragging layer opacity. Treat these as separate
 performance checks. Signed emulator comparisons cover artwork state and total

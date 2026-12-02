@@ -61,6 +61,52 @@ void main() {
   );
 
   test(
+    'background palette matches the picker on a multicolor photograph',
+    () async {
+      final doc = Sketch(width: 72, height: 72);
+      final image = img.Image(width: 72, height: 72, numChannels: 4);
+      for (final p in image) {
+        p.setRgba(p.x * 3, p.y * 3, (p.x + p.y) % 256, 255);
+      }
+      final bytes = img.encodePng(image);
+      final photo = PhotoLayer.fromMetadata({
+        'width': 72,
+        'height': 72,
+        'imageBytes': bytes.length,
+        'masks': [],
+        'x': 36,
+        'y': 36,
+        'scale': 1,
+        'angle': 0,
+        'stretchX': 1,
+        'stretchY': 1,
+        'filtered': false,
+      }, bytes);
+      await doc.placePhoto(0, photo, importing: true);
+      final expected = drawingPalette(doc, 8);
+      expect(expected, hasLength(8));
+      expect(
+        await backgroundDrawingPalette(
+          doc,
+          8,
+          originalImageColors: false,
+          cancelled: () => false,
+        ),
+        expected,
+      );
+      expect(
+        await backgroundDrawingPalette(
+          doc,
+          8,
+          originalImageColors: false,
+          cancelled: () => true,
+        ),
+        isNull,
+      );
+    },
+  );
+
+  test(
     'original image colors ignore photo opacity and respect visibility',
     () async {
       final doc = Sketch(width: 8, height: 8);

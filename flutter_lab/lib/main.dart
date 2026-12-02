@@ -509,6 +509,7 @@ class _DrawingPageState extends State<DrawingPage> {
   final colors = ArtistColors();
   List<int> _drawingColors = [];
   Timer? _paletteTimer;
+  int _paletteRequest = 0;
 
   List<int> _sampleDrawingPalette(int count) {
     return _drawingColors = drawingPalette(
@@ -520,12 +521,23 @@ class _DrawingPageState extends State<DrawingPage> {
 
   void _queueDrawingPalette() {
     _paletteTimer?.cancel();
-    _paletteTimer = Timer(const Duration(milliseconds: 300), () {
-      if (mounted) setState(() => _sampleDrawingPalette(colors.drawingCount));
+    final request = ++_paletteRequest;
+    bool cancelled() => !mounted || request != _paletteRequest;
+    _paletteTimer = Timer(const Duration(milliseconds: 300), () async {
+      final result = await backgroundDrawingPalette(
+        doc,
+        colors.drawingCount,
+        originalImageColors: colors.originalImageColors,
+        cancelled: cancelled,
+      );
+      if (!cancelled() && result != null) {
+        setState(() => _drawingColors = result);
+      }
     });
   }
 
   Future<void> _openColors() async {
+    _paletteRequest++;
     _paletteTimer?.cancel();
     final picked = await chooseArtistColor(
       context,
