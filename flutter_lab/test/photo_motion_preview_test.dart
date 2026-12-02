@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
@@ -5,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
 import 'package:ink_lab/photo_layer.dart';
 import 'package:ink_lab/sketch.dart';
+import 'package:ink_lab/sketch_store.dart';
 import 'package:ink_lab/warp_mesh.dart';
 
 import 'support/canvas_snapshot.dart';
@@ -119,6 +121,19 @@ void main() {
       }, original.original);
       await doc.placePhoto(1, coverage);
       doc.setLayerClip(2, 1);
+      final directory = Directory.systemTemp.createTempSync(
+        'photo-gallery-preview',
+      );
+      addTearDown(() => directory.deleteSync(recursive: true));
+      final store = SketchStore(File('${directory.path}/sketch'));
+      await store.save(doc);
+      final previewDoc = Sketch();
+      await store.readArtwork(previewDoc);
+      expect(previewDoc.layerPhoto(1), isNull);
+      expect(
+        previewDoc.compositeTile(0, includeBackground: true),
+        doc.compositeTile(0, includeBackground: true),
+      );
       final before = doc.undoCount;
       final moved = coverage.positioned(52, 56, 1, 0);
       final picture = await coverage.recordArtwork();
