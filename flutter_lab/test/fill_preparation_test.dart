@@ -5,6 +5,25 @@ import 'package:ink_lab/sketch.dart';
 
 void main() {
   test(
+    'fill preparation shows partial coverage without editing the drawing',
+    () async {
+      // At 513 px wide each preview cell covers three document pixels per axis.
+      final doc = Sketch(width: 513, height: 7)
+        ..selection = const Rect.fromLTWH(0, 0, 513, 1);
+      final fill = doc.prepareFill(0, 0, 0xffff0000)!;
+      await fill.finishPreparation();
+      final preview = fill.preparationMask();
+      expect(preview.keys, [24]);
+      expect(preview[24]!.contains(const Offset(512.5, .5)), isTrue);
+      expect(preview[24]!.contains(const Offset(12.5, 3.5)), isFalse);
+      expect(doc.read(0, 0), 0);
+      expect(doc.undoCount, 0);
+      fill.cancel();
+      expect(fill.preparationMask(), isEmpty);
+    },
+  );
+
+  test(
     'warm fill leaves artwork and history intact until one commit',
     () async {
       final s = Sketch(width: 1200, height: 28)..color = 0xff6480ff;

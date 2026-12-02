@@ -195,7 +195,10 @@ class EditableFill {
         identical(doc.region, _initial.selection);
   }
 
-  Future<bool> finish({VoidCallback? beforeCommit}) async {
+  Future<bool> finish({
+    VoidCallback? beforeCommit,
+    void Function(Map<int, Path>?)? onProgress,
+  }) async {
     final doc = _initial.doc;
     final ink = _initial.ink,
         tolerance = _initial.tolerance,
@@ -223,6 +226,7 @@ class EditableFill {
         final candidate = plan;
         await candidate.finishPreparation(
           continueWork: () => matches(candidate),
+          onProgress: onProgress,
         );
         if (matches(candidate) && candidate.complete) {
           if ((candidate.x == _x && candidate.y == _y) ||
@@ -232,6 +236,7 @@ class EditableFill {
           }
         }
         candidate.cancel();
+        onProgress?.call(null);
         _plan = null;
       }
       return false;
@@ -282,6 +287,63 @@ class PreparedFill {
     gap,
     selection,
   );
+  // Accumulate coarse coverage by scanline, once for each reached span.
+  // An 8K drawing has the same 256-square upper bound as the native preview.
+  late final _cell = (math.max(width, height) + 255) ~/ 256;
+  late final _previewWidth = (width + _cell - 1) ~/ _cell;
+  late final _previewHeight = (height + _cell - 1) ~/ _cell;
+  Uint32List? _coverage;
+
+  void _markSpan(int row, int first, int end) {
+    if (end <= first) return;
+    final coverage = _coverage ??= Uint32List(_previewWidth * _previewHeight);
+    final offset = row ~/ _cell * _previewWidth;
+    for (var x = first; x < end;) {
+      final column = x ~/ _cell;
+      final next = math.min(end, (column + 1) * _cell);
+      coverage[offset + column] += next - x;
+      x = next;
+    }
+  }
+
+  /// Groups scanline runs by their final display alpha. A thin visited strip
+  /// contributes only its covered fraction of a cell, including edge cells.
+  Map<int, Path> preparationMask() {
+    final paths = <int, Path>{};
+    final coverage = _coverage;
+    if (coverage == null) return paths;
+    for (var y = 0; y < _previewHeight; y++) {
+      final row = y * _previewWidth, top = y * _cell;
+      final bottom = math.min(height, top + _cell);
+      int opacity(int x) {
+        final count = coverage[row + x];
+        if (count == 0) return 0;
+        final area = math.min(width - x * _cell, _cell) * (bottom - top);
+        return (count * 72 + area ~/ 2) ~/ area;
+      }
+
+      var x = 0;
+      while (x < _previewWidth) {
+        final first = x, alpha = opacity(x++);
+        if (alpha == 0) continue;
+        while (x < _previewWidth && opacity(x) == alpha) {
+          x++;
+        }
+        paths
+            .putIfAbsent(alpha, Path.new)
+            .addRect(
+              Rect.fromLTRB(
+                (first * _cell).toDouble(),
+                top.toDouble(),
+                math.min(width, x * _cell).toDouble(),
+                bottom.toDouble(),
+              ),
+            );
+      }
+    }
+    return paths;
+  }
+
   final _after = <int, Uint32List>{};
   final visited = <int, Uint8List>{};
   final pending = <int>[];
@@ -294,6 +356,7 @@ class PreparedFill {
     _cancelled = true;
     pending.clear();
     _after.clear();
+    _coverage = null;
     visited.clear();
     boundary.closed.clear();
     boundary._expandedEdges.clear();
@@ -375,12 +438,13 @@ class PreparedFill {
         return;
       }
     }
+    final first = col;
     remaining = 512;
     bool above = false, below = false;
     while (_available(col, row)) {
       if (remaining-- == 0) {
         pending.add(row * width + col);
-        return;
+        break;
       }
       final key = _key(col, row), bit = _bit(col, row);
       (visited[key] ??= Uint8List(Sketch.tilePixels ~/ 8))[bit >> 3] |=
@@ -393,27 +457,39 @@ class PreparedFill {
       below = down;
       col++;
     }
+    _markSpan(row, first, col);
   }
 
   /// Bound speculative time and storage. Preserve progress when either limit is
   /// reached, then finish the same scan after release.
   Future<void> warm() => _warming ??= _advance(hover: true);
-  Future<void> finishPreparation({bool Function()? continueWork}) async {
+  Future<void> finishPreparation({
+    bool Function()? continueWork,
+    void Function(Map<int, Path>?)? onProgress,
+  }) async {
     if (_warming != null) await _warming;
-    if (!complete) await _advance(hover: false, continueWork: continueWork);
+    if (!complete)
+      await _advance(
+        hover: false,
+        continueWork: continueWork,
+        onProgress: onProgress,
+      );
   }
 
   Future<void> _advance({
     required bool hover,
     bool Function()? continueWork,
+    void Function(Map<int, Path>?)? onProgress,
   }) async {
+    final feedbackClock = Stopwatch()..start();
     int cpuMicros = 0;
     while (!complete && !_cancelled && (continueWork?.call() ?? true)) {
       final slice = Stopwatch()..start();
       do {
         _line();
         if (hover &&
-            (_after.length * Sketch.tilePixels * 4 +
+            ((_coverage?.lengthInBytes ?? 0) +
+                    _after.length * Sketch.tilePixels * 4 +
                     (visited.length +
                             boundary.closedTileCount +
                             boundary._expandedEdges.length) *
@@ -423,7 +499,13 @@ class PreparedFill {
       } while (!complete && slice.elapsedMicroseconds < 3500);
       cpuMicros += slice.elapsedMicroseconds;
       if (hover && cpuMicros >= 150000) return;
-      if (!complete) await Future<void>.delayed(Duration.zero);
+      if (!complete) {
+        if (onProgress != null && feedbackClock.elapsedMilliseconds >= 80) {
+          onProgress(preparationMask());
+          feedbackClock.reset();
+        }
+        await Future<void>.delayed(Duration.zero);
+      }
     }
   }
 

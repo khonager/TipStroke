@@ -21,6 +21,7 @@ class FillFeedback {
   ui.Offset? _origin;
   ui.Color _ink = const ui.Color(0);
   bool preparing = false;
+  Map<int, ui.Path>? preparationMask;
   double _radius = 0;
 
   void begin(
@@ -73,6 +74,7 @@ class FillFeedback {
       clear();
       return;
     }
+    preparationMask = null;
     preparing = false;
     for (int i = 0; i < doc.revisions.length; i++) {
       if (_unreadyTiles.contains(i) ||
@@ -122,6 +124,16 @@ class FillFeedback {
 
   void drawPreparation(ui.Canvas canvas, double scale) {
     if (preparing && _origin != null) {
+      if (preparationMask case final mask? when mask.isNotEmpty) {
+        final paint = ui.Paint()..isAntiAlias = false;
+        for (final entry in mask.entries) {
+          canvas.drawPath(
+            entry.value,
+            paint..color = _ink.withAlpha(entry.key),
+          );
+        }
+        return;
+      }
       canvas.drawCircle(
         _origin!,
         (3 + 9 * animation.value) / scale,
@@ -139,6 +151,7 @@ class FillFeedback {
     _originalRevisions = [];
     _unreadyTiles = {};
     _origin = null;
+    preparationMask = null;
     preparing = false;
     _radius = 0;
   }

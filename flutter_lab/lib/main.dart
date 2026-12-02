@@ -655,6 +655,11 @@ class _DrawingPageState extends State<DrawingPage> {
       try {
         changed = editable != null
             ? await editable.finish(
+                onProgress: (mask) {
+                  if (canvas?.mounted != true) return;
+                  canvas!.fillFeedback.preparationMask = mask;
+                  canvas._schedule();
+                },
                 beforeCommit: () => canvas?.fillFeedback.captureBackdrop(
                   doc,
                   canvas.images,
