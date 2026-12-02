@@ -2,6 +2,7 @@ import 'dart:io';
 import 'dart:async';
 import 'dart:ui' show FrameTiming;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ink_lab/canvas_diagnostics.dart';
 import 'package:ink_lab/editor_chrome.dart';
@@ -47,6 +48,14 @@ void main() {
   testWidgets('diagnostics reports recent frame stages at the display rate', (
     tester,
   ) async {
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    const channel = MethodChannel('dev.tipstroke/media');
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      expect(call.method, 'diagnosticDevice');
+      return 'SM-S931B · Android 16 · test build';
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
     final measures = CanvasMeasurements();
     tester.view.display.refreshRate = 120;
     addTearDown(tester.view.display.resetRefreshRate);
@@ -55,6 +64,8 @@ void main() {
         home: CanvasDiagnostics(doc: Sketch(), measurements: measures),
       ),
     );
+    await tester.pump();
+    expect(measures.report, contains('SM-S931B · Android 16 · test build'));
     expect(find.textContaining('Waiting for frame timings'), findsOneWidget);
 
     FrameTiming frame(int build, int raster, {int number = -1}) => FrameTiming(

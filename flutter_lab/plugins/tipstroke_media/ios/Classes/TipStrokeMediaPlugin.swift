@@ -1,4 +1,5 @@
 import AVFoundation
+import Darwin
 import Photos
 import Flutter
 import UIKit
@@ -52,6 +53,18 @@ public final class TipStrokeMediaPlugin: NSObject, FlutterPlugin {
             } else {
                 save()
             }
+            return
+        }
+        if call.method == "diagnosticDevice" {
+            var system = utsname()
+            uname(&system)
+            let hardware = withUnsafeBytes(of: &system.machine) { raw in
+                String(decoding: raw.prefix { $0 != 0 }, as: UTF8.self)
+            }
+            let model = ProcessInfo.processInfo.environment["SIMULATOR_MODEL_IDENTIFIER"] ?? hardware
+            let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
+            let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "?"
+            result("\(model) · iOS \(UIDevice.current.systemVersion) · \(version) (\(build))")
             return
         }
         if call.method == "canvasLayerBytes" {

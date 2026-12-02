@@ -2,6 +2,10 @@ package dev.tipstroke.media;
 
 import android.app.ActivityManager;
 import android.content.ContentResolver;
+import android.content.Context;
+import android.content.pm.PackageInfo;
+import android.content.pm.PackageManager;
+import android.os.Build;
 import android.content.ContentProviderOperation;
 import android.content.ContentValues;
 import android.net.Uri;
@@ -32,6 +36,7 @@ public final class TipStrokeMediaPlugin implements FlutterPlugin, MethodChannel.
     private MethodChannel channel;
     private long canvasLayerBytes;
     private ContentResolver resolver;
+    private Context context;
     private ExecutorService worker;
     private final Handler ui = new Handler(Looper.getMainLooper());
 
@@ -39,7 +44,8 @@ public final class TipStrokeMediaPlugin implements FlutterPlugin, MethodChannel.
         channel = new MethodChannel(binding.getBinaryMessenger(), "dev.tipstroke/media");
         ActivityManager manager = binding.getApplicationContext().getSystemService(ActivityManager.class);
         canvasLayerBytes = (manager == null ? 256L : manager.getMemoryClass()) * 1024 * 1024 / 8;
-        resolver = binding.getApplicationContext().getContentResolver();
+        context = binding.getApplicationContext();
+        resolver = context.getContentResolver();
         worker = Executors.newSingleThreadExecutor();
         channel.setMethodCallHandler(this);
     }
@@ -69,6 +75,16 @@ public final class TipStrokeMediaPlugin implements FlutterPlugin, MethodChannel.
                     ui.post(() -> result.error("save_media", e.getMessage(), null));
                 }
             });
+            return;
+        }
+        if (call.method.equals("diagnosticDevice")) {
+            try {
+                PackageInfo info = context.getPackageManager().getPackageInfo(context.getPackageName(), 0);
+                result.success(Build.MODEL + " · Android " + Build.VERSION.RELEASE + " · "
+                        + info.versionName + " (" + info.getLongVersionCode() + ")");
+            } catch (PackageManager.NameNotFoundException e) {
+                result.error("package_info", e.getMessage(), null);
+            }
             return;
         }
         if (call.method.equals("canvasLayerBytes")) {

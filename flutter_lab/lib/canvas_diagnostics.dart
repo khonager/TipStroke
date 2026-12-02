@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/scheduler.dart' show FrameTiming, SchedulerBinding;
 
 import 'sketch.dart';
@@ -47,6 +48,20 @@ class _CanvasDiagnosticsState extends State<CanvasDiagnostics> {
   int paints = 0, samples = 0, textures = 0, memory = 0;
   int _lastTextureCount = 0;
   String frameStats = 'Waiting for frame timings';
+  String device = Platform.operatingSystem;
+
+  Future<void> readDevice() async {
+    try {
+      final label = await const MethodChannel(
+        'dev.tipstroke/media',
+      ).invokeMethod<String>('diagnosticDevice');
+      if (mounted && label != null) setState(() => device = label);
+    } on MissingPluginException {
+      // Desktop renderers keep reporting their operating system.
+    } on PlatformException {
+      // Frame measurements remain available without package information.
+    }
+  }
 
   @override
   void initState() {
@@ -55,6 +70,7 @@ class _CanvasDiagnosticsState extends State<CanvasDiagnostics> {
       ..paints = 0
       ..samples = 0;
     _lastTextureCount = widget.measurements.textures;
+    readDevice();
     SchedulerBinding.instance.addTimingsCallback(recordFrames);
     timer = Timer.periodic(const Duration(milliseconds: 500), (_) => read());
   }
@@ -152,7 +168,7 @@ class _CanvasDiagnosticsState extends State<CanvasDiagnostics> {
         '${doc.allocatedTileCount} paint tiles · ${doc.undoCount} undo edits\n'
         'Undo estimate ${undo.toStringAsFixed(1)} MiB / ${(doc.undoBudgetTiles * Sketch.tilePixels * 4 / mib).round()} MiB budget · Process ${(memory / mib).toStringAsFixed(1)} MiB';
     counters.report =
-        'TipStroke · ${Platform.operatingSystem} · ${doc.width} × ${doc.height} · Layers ${doc.layerCount} · Frames ${doc.frameCount}\n$report';
+        'TipStroke · $device · ${doc.width} × ${doc.height} · Layers ${doc.layerCount} · Frames ${doc.frameCount}\n$report';
     return IgnorePointer(
       child: DecoratedBox(
         decoration: BoxDecoration(

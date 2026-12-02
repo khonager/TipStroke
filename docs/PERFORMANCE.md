@@ -10,7 +10,7 @@ workload costs. Measure gesture frame delivery and input response separately.
 Use the shared editor's **Diagnostics** overlay in profile or release builds
 to read p95 Flutter build and raster times over the latest 120 reported frames.
 It also counts frames where either stage exceeds the interval from the reported
-display refresh rate. Timings are local and the overlay is off by default. Flutter
+display refresh rate. Timings are local and the overlay is off by default. Copy diagnostics includes the hardware model, operating system version, and installed app version and build, so reports from different releases can be compared. Flutter
 can deliver timings in batches. The overlay measures engine work. Use Android
 FrameTimeline/Perfetto or Instruments and physical input-to-display measurements
 to check when frames and ink become visible, and confirm the active refresh rate
