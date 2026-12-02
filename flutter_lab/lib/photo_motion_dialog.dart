@@ -8,7 +8,7 @@ import 'sketch.dart';
 Future<bool> recordPhotoGesture(
   BuildContext context,
   Sketch doc,
-  int end,
+  int? end,
   RecordingTiming timing, {
   required Offset? Function(Offset global, {required bool starting}) toDocument,
   required Future<void> Function(PhotoLayer pose) preview,
@@ -31,7 +31,7 @@ class _PhotoMotion extends StatefulWidget {
     this.preview,
   );
   final Sketch doc;
-  final int end;
+  final int? end;
   final RecordingTiming timing;
   final Offset? Function(Offset global, {required bool starting}) toDocument;
   final Future<void> Function(PhotoLayer pose) preview;
@@ -141,12 +141,16 @@ class _PhotoMotionState extends State<_PhotoMotion>
   Future<void> apply() async {
     setState(() => applying = true);
     try {
-      if (!await widget.doc.recordImageMotion(
-        samples,
-        start,
-        widget.end,
-        widget.timing,
-      )) {
+      final end = widget.end;
+      final result = end == null
+          ? await widget.doc.placePhoto(widget.doc.activeLayer, pose)
+          : await widget.doc.recordImageMotion(
+              samples,
+              start,
+              end,
+              widget.timing,
+            );
+      if (!result) {
         throw StateError('The recording range changed.');
       }
       if (mounted) Navigator.pop(context, true);
@@ -154,7 +158,9 @@ class _PhotoMotionState extends State<_PhotoMotion>
       if (mounted)
         setState(() {
           applying = false;
-          error = 'Motion could not be recorded.';
+          error = widget.end == null
+              ? 'The image transform could not be applied.'
+              : 'Motion could not be recorded.';
         });
     }
   }
@@ -166,7 +172,11 @@ class _PhotoMotionState extends State<_PhotoMotion>
       children: [
         Positioned.fill(
           child: GestureDetector(
-            key: const ValueKey('record-photo-on-canvas'),
+            key: ValueKey(
+              widget.end == null
+                  ? 'transform-photo-on-canvas'
+                  : 'record-photo-on-canvas',
+            ),
             behavior: HitTestBehavior.opaque,
             onScaleStart: applying ? null : begin,
             onScaleUpdate: applying ? null : update,
@@ -211,7 +221,11 @@ class _PhotoMotionState extends State<_PhotoMotion>
                               applying || samples.length < 2 || error != null
                               ? null
                               : apply,
-                          child: const Text('Apply motion'),
+                          child: Text(
+                            widget.end == null
+                                ? 'Apply transform'
+                                : 'Apply motion',
+                          ),
                         ),
                       ],
                     ),

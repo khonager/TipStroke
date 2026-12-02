@@ -3,9 +3,11 @@ import 'dart:math' as math;
 import 'dart:ui';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ink_lab/brush_catalog.dart';
+import 'package:ink_lab/brush_preferences.dart';
 import 'package:ink_lab/sketch.dart';
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
   late List<LibraryBrush> brushes;
   setUp(() {
     brushes = LibraryBrush.parse(
@@ -13,6 +15,50 @@ void main() {
     );
   });
   LibraryBrush brush(String id) => brushes.singleWhere((b) => b.id == id);
+  test('pinning restores the last available tip in the former slot', () async {
+    final directory = Directory.systemTemp.createTempSync('tipstroke-pins');
+    addTearDown(() => directory.deleteSync(recursive: true));
+    final prefs = BrushPreferences(
+      File('${directory.path}/brushes.json'),
+      brushes,
+    );
+    final pencil = brush('pencil-v1');
+    final custom = prefs.create('Pencil copy', pencil);
+    expect(prefs.assignPin(0, custom.id), true);
+    expect(prefs.assignPin(1, custom.id), true);
+    expect(prefs.pinnedTips[0].id, 'ink-v1');
+    expect(prefs.pinnedTips[1].id, custom.id);
+    expect(prefs.favorites, isEmpty);
+    await prefs.save();
+    final restored = await BrushPreferences.load(directory);
+    expect(restored.pinnedTips[1].id, custom.id);
+    expect(restored.assignPin(0, custom.id), isTrue);
+    expect(restored.pinnedTips[0].id, custom.id);
+    expect(restored.pinnedTips[1].id, pencil.id);
+    expect(restored.movePin(custom.id, 1), isTrue);
+    expect(restored.pinnedTips[1].id, custom.id);
+  });
+  test('Pencil tilt calibration survives preferences and brush exchange', () {
+    final pencil = brush('pencil-v1');
+    final defaultStart = pencil.shadeStart;
+    pencil.calibrateTilt(.48);
+    expect(pencil.shadeAt(.47), 0);
+    expect(pencil.shadeAt(.55), greaterThan(0));
+    final transferred = LibraryBrush.fromPackage(pencil.package());
+    expect(transferred.shadeStart, .48);
+    pencil
+      ..gradualTilt = true
+      ..calibrateTilt(.6);
+    expect(pencil.fullShadeAngle, closeTo(.6, 1e-10));
+    expect(pencil.shadeAt(.6), closeTo(1, 1e-10));
+    transferred.restore(pencil.preferences());
+    expect(transferred.gradualTilt, isTrue);
+    expect(transferred.fullShadeAngle, closeTo(.6, 1e-10));
+    transferred.reset();
+    expect(transferred.shadeStart, .48);
+    pencil.reset();
+    expect(pencil.shadeStart, defaultStart);
+  });
   test(
     'the native preset packages cover all engines and all bundled manga masks',
     () {

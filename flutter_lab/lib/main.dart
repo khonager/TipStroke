@@ -2,11 +2,13 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
+
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart'
     show HardwareKeyboard, HapticFeedback, LogicalKeyboardKey;
 import 'package:flutter/material.dart';
 import 'package:path_provider/path_provider.dart';
+
 import 'sketch.dart';
 import 'video_panel.dart';
 import 'video_renderer.dart';
@@ -35,6 +37,7 @@ import 'tip_controls.dart';
 import 'tool_dock.dart';
 import 'editor_chrome.dart';
 import 'canvas_preview.dart';
+import 'canvas_diagnostics.dart';
 import 'brush_aids_panel.dart';
 import 'document_settings.dart';
 import 'selection_geometry.dart';
@@ -117,10 +120,12 @@ class _DrawingPageState extends State<DrawingPage> {
     ..color = 0xff25232b;
   final tiltDegrees = ValueNotifier<int?>(null);
   final pixelShortcut = ValueNotifier(false);
+  final zoomPercent = ValueNotifier(100);
   final layerThumbnails = LayerThumbnailCache();
   Timer? _thumbnailWarmup;
   final _previewRevision = ValueNotifier(0);
   bool _previewOpen = false, _controlsHidden = false;
+  CanvasMeasurements? _measurements;
 
   late final stylusHost = StylusHost(_hostShortcut);
   DrawingTool lastDrawingTip = DrawingTool.pen;
@@ -231,6 +236,7 @@ class _DrawingPageState extends State<DrawingPage> {
     _pendingFill?.cancel();
     _editableFill?.cancel();
     pixelShortcut.dispose();
+    zoomPercent.dispose();
     tiltDegrees.dispose();
     _thumbnailWarmup?.cancel();
     layerThumbnails.dispose();
@@ -320,32 +326,50 @@ class _DrawingPageState extends State<DrawingPage> {
     }
   }
 
-  Future<void> _pickLibraryBrush() async {
+  Future<void> _pickLibraryBrush({int? pin}) async {
     final prefs = brushPrefs;
     if (prefs == null) return;
     surface.currentState?.abort();
-    final erasing = doc.tool == DrawingTool.eraser;
+    final erasing = pin == null && doc.tool == DrawingTool.eraser;
     final chosen = await showModalBottomSheet<LibraryBrush>(
       context: context,
       showDragHandle: true,
       isScrollControlled: true,
-      builder: (_) =>
-          BrushShelf(library: prefs, active: doc.activeBrush, erasing: erasing),
+      builder: (_) => BrushShelf(
+        library: prefs,
+        active: pin == null ? doc.activeBrush : prefs.pinnedTips[pin],
+        erasing: erasing,
+        forPin: pin != null,
+      ),
     );
-    if (!mounted || chosen == null) return;
+    if (!mounted) return;
+    if (chosen == null) {
+      setState(() {});
+      return;
+    }
+    if (pin != null) prefs.assignPin(pin, chosen.id);
+    _equipBrush(chosen, erasing: erasing);
+  }
+
+  void _equipBrush(LibraryBrush brush, {required bool erasing}) {
+    final prefs = brushPrefs;
+    if (prefs == null) return;
+    surface.currentState?.abort();
     _changeTool(() {
+      drawingAction = null;
       if (erasing) {
         doc.usePixelEraser = false;
-        prefs.eraserId = chosen.id;
+        prefs.eraserId = brush.id;
         doc.eraserBrush = prefs.eraserTip;
       } else {
+        doc.tool = lastDrawingTip = DrawingTool.pen;
         doc.pixelTip = null;
-        prefs.penId = chosen.id;
-        doc.libraryBrush = chosen;
+        prefs.penId = brush.id;
+        doc.libraryBrush = brush;
       }
       doc.size = doc.preferredSize;
     });
-    await _saveBrushPreferences();
+    _saveBrushPreferences();
   }
 
   Future<void> _tuneBrush() async {
@@ -936,6 +960,11 @@ class _DrawingPageState extends State<DrawingPage> {
       setState(() => _previewOpen = !_previewOpen);
     } else if (v == 'hide-controls') {
       setState(() => _controlsHidden = true);
+    } else if (v == 'diagnostics') {
+      setState(
+        () =>
+            _measurements = _measurements == null ? CanvasMeasurements() : null,
+      );
     } else if (v == 'gestures' && brushPrefs != null) {
       await showGestureSettings(context, brushPrefs!.gestures);
       if (!mounted) return;
@@ -953,6 +982,17 @@ class _DrawingPageState extends State<DrawingPage> {
         anchor: anchor,
         thumbnails: layerThumbnails,
         onPreview: _redrawAppearance,
+        onCanvasTransform: (id) async {
+          if (!mounted) return;
+          final layer = Iterable<int>.generate(
+            doc.layerCount,
+          ).where((index) => doc.layerId(index) == id).firstOrNull;
+          if (layer == null || doc.isLayerLocked(layer)) return;
+          if (doc.selectLayer(layer)) _changed();
+          if (await surface.currentState?.transformPhoto() == true && mounted) {
+            _changed();
+          }
+        },
       );
     } else if (v == 'document') {
       surface.currentState?.abort();
@@ -973,6 +1013,30 @@ class _DrawingPageState extends State<DrawingPage> {
     final screen = MediaQuery.sizeOf(context);
     final tablet = screen.shortestSide >= 600;
     final landscapeRails = !tablet && screen.width > screen.height * 1.35;
+    final gestures = brushPrefs?.gestures ?? initialGestures;
+    final touchMode = IconButton(
+      tooltip: switch (gestures.drag) {
+        FingerDrag.draw => 'Touch draws; switch to navigation',
+        FingerDrag.navigate => 'Touch navigates; switch to drawing',
+        _ => 'Touch mode: ${gestures.drag.label}; switch to drawing',
+      },
+      icon: Icon(
+        gestures.drag == FingerDrag.draw
+            ? Icons.draw_outlined
+            : Icons.pan_tool_outlined,
+        size: 19,
+      ),
+      onPressed: !ready || brushPrefs == null
+          ? null
+          : () {
+              surface.currentState?.abort();
+              setState(() {
+                brushPrefs!.finger = !brushPrefs!.finger;
+                finger = brushPrefs!.finger;
+              });
+              _saveBrushPreferences();
+            },
+    );
     final tools = ToolDock(
       currentTool: doc.tool,
       vertical: landscapeRails,
@@ -1107,6 +1171,49 @@ class _DrawingPageState extends State<DrawingPage> {
             ],
           ),
         ),
+        if (brushPrefs case final prefs? when doc.tool == DrawingTool.pen)
+          ConstrainedBox(
+            constraints: BoxConstraints(
+              maxWidth: screen.width < 400 ? 140 : 235,
+            ),
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  for (final (index, brush) in prefs.pinnedTips.indexed)
+                    Tooltip(
+                      message: 'Pinned brush: ${brush.name}',
+                      child: TextButton(
+                        onPressed: () {
+                          if (doc.libraryBrush?.id == brush.id) {
+                            _pickLibraryBrush(pin: index);
+                          } else {
+                            _equipBrush(brush, erasing: false);
+                          }
+                        },
+                        onLongPress: () => _pickLibraryBrush(pin: index),
+                        style: TextButton.styleFrom(
+                          minimumSize: const Size(36, 34),
+                          padding: const EdgeInsets.symmetric(horizontal: 6),
+                          foregroundColor: doc.libraryBrush?.id == brush.id
+                              ? canvasAccent
+                              : null,
+                        ),
+                        child: Icon(switch (brush.id) {
+                          'pencil-v1' => Icons.edit_outlined,
+                          'airbrush-v1' => Icons.blur_on,
+                          'hard-airbrush-v1' => Icons.grain,
+                          'calligraphy-v1' => Icons.gesture,
+                          'ink-v1' => Icons.show_chart,
+                          _ => Icons.brush_outlined,
+                        }, size: 15),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
         if (doc.activeBrush?.pencil == true ||
             (doc.tool == DrawingTool.pen &&
                 doc.libraryBrush == null &&
@@ -1194,6 +1301,8 @@ class _DrawingPageState extends State<DrawingPage> {
             clipPlayback: clipPlayback,
             onPlacingPhotos: (busy) => setState(() => committingPhoto = busy),
             pixelShortcut: pixelShortcut,
+            zoomPercent: zoomPercent,
+            diagnostics: _measurements,
             shadowOpacity: _lastBrushOpacity,
             onChanged: () {
               if (doc.tool == DrawingTool.pen || doc.tool == DrawingTool.pencil)
@@ -1202,7 +1311,7 @@ class _DrawingPageState extends State<DrawingPage> {
             },
             onColorPoint: colorAction == null ? null : applyColorAction,
             tiltDegrees: tiltDegrees,
-            gestures: brushPrefs?.gestures ?? initialGestures,
+            gestures: gestures,
             onShortcut: _shortcut,
             selectionShape: selectionShape,
             selectionOperation: selectionOperation,
@@ -1259,6 +1368,16 @@ class _DrawingPageState extends State<DrawingPage> {
               onPressed: () => setState(() => _controlsHidden = false),
             ),
           ),
+        if (_measurements case final counters?)
+          Positioned(
+            top: 8,
+            left: 8,
+            right: 8,
+            child: Align(
+              alignment: Alignment.topLeft,
+              child: CanvasDiagnostics(doc: doc, measurements: counters),
+            ),
+          ),
       ],
     );
     final preset =
@@ -1310,6 +1429,8 @@ class _DrawingPageState extends State<DrawingPage> {
                     title: widget.title,
                     exit: Navigator.canPop(context) ? _exitEditor : null,
                     layerName: doc.layerName(doc.activeLayer),
+                    touchMode: touchMode,
+                    zoomPercent: zoomPercent,
                     openLayers: (anchor) =>
                         _canvasAction('layers', anchor: anchor),
                     undo:
@@ -1435,6 +1556,14 @@ class _DrawingPageState extends State<DrawingPage> {
                           value: 'hide-controls',
                           child: Text('Hide controls'),
                         ),
+                        PopupMenuItem(
+                          value: 'diagnostics',
+                          child: Text(
+                            _measurements == null
+                                ? 'Diagnostics'
+                                : 'Hide diagnostics',
+                          ),
+                        ),
                       ],
                     ),
                   ),
@@ -1550,6 +1679,7 @@ class _DrawingPageState extends State<DrawingPage> {
                       selection: selection,
                       tip: phoneTip,
                       deselect: deselect,
+                      touchMode: screen.width < 360 ? touchMode : null,
                     ),
                 ],
               ],
@@ -1631,6 +1761,8 @@ class _Paper extends StatefulWidget {
     required this.clipPlayback,
     required this.onPlacingPhotos,
     required this.pixelShortcut,
+    required this.zoomPercent,
+    required this.diagnostics,
     required this.shadowOpacity,
     required this.tiltDegrees,
     required this.gestures,
@@ -1644,6 +1776,8 @@ class _Paper extends StatefulWidget {
   final Sketch doc;
   final ClipPlayback clipPlayback;
   final ValueNotifier<bool> pixelShortcut;
+  final ValueNotifier<int> zoomPercent;
+  final CanvasMeasurements? diagnostics;
   final ValueNotifier<int?> tiltDegrees;
   final SelectionShape selectionShape;
   final SelectionOperation selectionOperation;
@@ -1968,6 +2102,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin {
   )..addListener(_animateFit);
   ({double scale, double angle, Offset pan})? fitStart;
   bool? _reportedPixelShortcut;
+  int? _reportedZoom;
   Offset origin = Offset.zero;
   Size area = Size.zero;
   Offset rotate(Offset p, double angle) {
@@ -2259,7 +2394,13 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin {
 
   ({PhotoLayer pose, ui.Picture image, double opacity})? motionOverlay;
 
-  Future<bool> recordMotion(int end, RecordingTiming timing) async {
+  Future<bool> recordMotion(int end, RecordingTiming timing) =>
+      _photoGesture(end, timing);
+
+  Future<bool> transformPhoto() =>
+      _photoGesture(null, RecordingTiming.fitRange);
+
+  Future<bool> _photoGesture(int? end, RecordingTiming timing) async {
     final doc = widget.doc, layer = doc.activeLayer;
     final original = doc.layerPhoto(layer);
     if (original == null) return false;
@@ -2791,6 +2932,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin {
       return;
     }
     if (active != e.pointer) return;
+    widget.diagnostics?.sample(pressure(e), e.tilt.abs());
     recordTilt(e);
     final raw = logical(e.localPosition);
     if (fillingLasso case final stroke?) {
@@ -3002,12 +3144,17 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin {
       area = c.biggest;
       base = _fitScale(fittedTurns);
       origin = area.center(Offset.zero) + pan - rotate(scaledCenter, rotation);
-      final highZoom = base * zoom * View.of(ctx).devicePixelRatio >= 8;
-      if (_reportedPixelShortcut != highZoom) {
+      final physicalZoom = base * zoom * View.of(ctx).devicePixelRatio;
+      final highZoom = physicalZoom >= 8,
+          percent = (physicalZoom * 100).round();
+      if (_reportedPixelShortcut != highZoom || _reportedZoom != percent) {
         _reportedPixelShortcut = highZoom;
+        _reportedZoom = percent;
         WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted && _reportedPixelShortcut == highZoom)
+          if (!mounted) return;
+          if (_reportedPixelShortcut == highZoom)
             widget.pixelShortcut.value = highZoom;
+          if (_reportedZoom == percent) widget.zoomPercent.value = percent;
         });
       }
       final texture = widget.clipPlayback.active;
@@ -3065,6 +3212,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin {
                 rotation,
                 selectionOutline,
                 List.of(polygonCorners),
+                widget.diagnostics,
               ),
             ),
           ],
@@ -3090,6 +3238,7 @@ class _CanvasPainter extends CustomPainter {
     this.rotation,
     this.selection,
     this.polygonCorners,
+    this.diagnostics,
   ) : super(repaint: repaint);
   final ui.Image? mediaImage;
   final bool nativeVideo;
@@ -3102,8 +3251,10 @@ class _CanvasPainter extends CustomPainter {
   final double scale, devicePixelRatio, rotation;
   final Path? selection;
   final List<Offset> polygonCorners;
+  final CanvasMeasurements? diagnostics;
   @override
   void paint(Canvas canvas, Size size) {
+    if (diagnostics case final measurements?) measurements.paints++;
     canvas.save();
     canvas.clipRect(Offset.zero & size);
     canvas.translate(origin.dx, origin.dy);

@@ -7,6 +7,55 @@ import 'package:ink_lab/sketch.dart';
 import 'package:ink_lab/sketch_store.dart';
 
 void main() {
+  testWidgets('the touch mode switches between drawing and navigation', (
+    tester,
+  ) async {
+    final directory = Directory.systemTemp.createTempSync('tipstroke-touch');
+    addTearDown(() => directory.deleteSync(recursive: true));
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: tipStrokeTheme(),
+        home: DrawingPage(
+          sketchFile: File('${directory.path}/sketch'),
+          brushDirectory: directory,
+        ),
+      ),
+    );
+    final surface = find.byKey(const ValueKey('drawing-surface'));
+    Finder icon(String label) =>
+        find.byWidgetPredicate((w) => w is IconButton && w.tooltip == label);
+    final draws = icon('Touch draws; switch to navigation');
+    final navigates = icon('Touch navigates; switch to drawing');
+    final undo = icon('Undo');
+    for (var i = 0; i < 100; i++) {
+      if (surface.evaluate().isNotEmpty &&
+          draws.evaluate().isNotEmpty &&
+          tester.widget<IconButton>(draws).onPressed != null) {
+        break;
+      }
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 12)),
+      );
+      await tester.pump();
+    }
+    expect(
+      find.bySemanticsLabel(RegExp(r'Canvas zoom \d+ percent')),
+      findsOneWidget,
+    );
+    await tester.tap(draws);
+    await tester.pump();
+    await tester.tapAt(tester.getCenter(surface));
+    await tester.pump();
+    expect(tester.widget<IconButton>(undo).onPressed, isNull);
+    await tester.tap(navigates);
+    await tester.pump();
+    await tester.tapAt(tester.getCenter(surface));
+    await tester.pump();
+    expect(tester.widget<IconButton>(undo).onPressed, isNotNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+  });
+
   for (final size in [
     const Size(320, 568),
     const Size(360, 700),

@@ -9,6 +9,7 @@ Future<void> showLayersPanel(
   Rect? anchor,
   LayerThumbnailCache? thumbnails,
   VoidCallback? onPreview,
+  Future<void> Function(String layerId)? onCanvasTransform,
 }) {
   final overlay = Navigator.of(
     context,
@@ -88,6 +89,7 @@ Future<void> showLayersPanel(
                     doc: doc,
                     thumbnails: thumbnails,
                     onPreview: onPreview,
+                    onCanvasTransform: onCanvasTransform,
                     onChanged: onChanged,
                     floating: true,
                     height: maxHeight,
@@ -109,6 +111,7 @@ class _LayerControls extends StatefulWidget {
     this.thumbnails,
     this.onPreview,
     this.onImporting,
+    this.onCanvasTransform,
     this.floating = false,
     this.height = double.infinity,
   });
@@ -117,6 +120,7 @@ class _LayerControls extends StatefulWidget {
   final LayerThumbnailCache? thumbnails;
   final VoidCallback? onPreview;
   final ValueChanged<bool>? onImporting;
+  final Future<void> Function(String layerId)? onCanvasTransform;
   final bool floating;
   final double height;
 
@@ -723,11 +727,7 @@ class _LayerControlsState extends State<_LayerControls>
                     actionIcon(
                       'Move, resize or rotate image',
                       Icons.open_with,
-                      () async {
-                        if (await editPhotoTransform(context, doc, i) &&
-                            mounted)
-                          update(true);
-                      },
+                      doc.isLayerLocked(i) ? null : () => _transformPhoto(i),
                     ),
                   ],
                 ),
@@ -773,6 +773,22 @@ class _LayerControlsState extends State<_LayerControls>
                         ),
                         color: doc.isReferenceLayer(i) ? dropColor : null,
                       ),
+                    if (photo != null) ...[
+                      actionIcon(
+                        'Fit image to canvas',
+                        Icons.fit_screen_outlined,
+                        doc.isLayerLocked(i)
+                            ? null
+                            : () => _resizePhoto(i, fit: true),
+                      ),
+                      actionIcon(
+                        'Original image size',
+                        Icons.photo_size_select_actual_outlined,
+                        doc.isLayerLocked(i)
+                            ? null
+                            : () => _resizePhoto(i, fit: false),
+                      ),
+                    ],
                     actionIcon(
                       'Merge down',
                       Icons.merge_outlined,
@@ -819,6 +835,43 @@ class _LayerControlsState extends State<_LayerControls>
     }
   }
 
+  Future<void> _transformPhoto(int index) async {
+    final transform = widget.onCanvasTransform;
+    if (transform == null) {
+      if (await editPhotoTransform(context, doc, index) && mounted)
+        update(true);
+      return;
+    }
+    final id = doc.layerId(index);
+    Navigator.pop(context);
+    await transform(id);
+  }
+
+  Future<void> _resizePhoto(int index, {required bool fit}) async {
+    final photo = doc.layerPhoto(index);
+    if (photo == null || importing) return;
+    final x = doc.width / 2, y = doc.height / 2;
+    final scale = fit
+        ? math.min(doc.width / photo.width, doc.height / photo.height)
+        : 1.0;
+    if (photo.x == x && photo.y == y && photo.scale == scale) return;
+    setState(() => importing = true);
+    try {
+      if (await doc.placePhoto(
+            index,
+            photo.positioned(x, y, scale, photo.angle),
+          ) &&
+          mounted) {
+        update(true);
+      }
+    } catch (error) {
+      if (mounted)
+        setState(() => importError = 'Could not resize the image. $error');
+    } finally {
+      if (mounted) setState(() => importing = false);
+    }
+  }
+
   Widget menu(int i) => PopupMenuButton<String>(
     tooltip: 'Options for ${doc.layerName(i)}',
     constraints: const BoxConstraints(minWidth: 180),
@@ -832,6 +885,8 @@ class _LayerControlsState extends State<_LayerControls>
         case 'colorize':
           if (await editColorize(context, doc, i) && mounted) update(true);
         case 'photo':
+          await _transformPhoto(i);
+        case 'photo-details':
           if (await editPhotoTransform(context, doc, i) && mounted)
             update(true);
         case 'settings':
@@ -862,8 +917,19 @@ class _LayerControlsState extends State<_LayerControls>
         value: 'colorize',
         child: Text('Colorize from hints'),
       ),
-      if (doc.layerPhoto(i) != null)
-        const PopupMenuItem(value: 'photo', child: Text('Transform image')),
+      if (doc.layerPhoto(i) != null) ...[
+        PopupMenuItem(
+          value: 'photo',
+          enabled: !doc.isLayerLocked(i),
+          child: const Text('Transform image'),
+        ),
+        if (widget.onCanvasTransform != null)
+          PopupMenuItem(
+            value: 'photo-details',
+            enabled: !doc.isLayerLocked(i),
+            child: const Text('Edit image values and mask'),
+          ),
+      ],
       if (i > 0 &&
           (doc.layerGroup(i) == null ||
               doc.layerGroup(i) != doc.layerGroup(i - 1)))

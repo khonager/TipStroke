@@ -84,6 +84,8 @@ introduced.
 
 ## Favorites and pinned shortcuts
 
+The shared Flutter editor shows five ordered brush shortcuts when using the pen. Tap a shortcut to equip it. Hold it, or tap the equipped shortcut again, to replace that slot from All, Favorites, Pinned, Custom or a category. The library menu can move a pin earlier or later. Each slot remembers its previous tips independently from Favorites.
+
 Tap a dock swatch to draw with its tip. Tap the active swatch again, or hold any swatch,
 to browse All, Favorites, Pinned, or a group. Choosing a tip replaces the swatch in that
 position and equips it immediately. Favorites are independent of the dock. Use a tip’s

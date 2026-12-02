@@ -11,6 +11,7 @@ import 'canvas_resize_panel.dart';
 import 'photo_import.dart';
 import 'layer_thumbnail.dart';
 import 'layer_drop.dart';
+import 'hsv_surface.dart';
 
 part 'layers_panel.dart';
 
@@ -433,6 +434,8 @@ class _PaperSettings extends StatefulWidget {
 }
 
 class _PaperSettingsState extends State<_PaperSettings> {
+  late HSVColor hsv = HSVColor.fromColor(Color(widget.doc.backgroundColor));
+  bool wheel = true;
   late final hex = TextEditingController(
     text: widget.doc.backgroundColor
         .toRadixString(16)
@@ -464,6 +467,19 @@ class _PaperSettingsState extends State<_PaperSettings> {
     widget.onPreview?.call();
   }
 
+  void _pick(HSVColor next) {
+    setState(() {
+      hsv = next;
+      hex.text = next
+          .toColor()
+          .toARGB32()
+          .toRadixString(16)
+          .padLeft(8, '0')
+          .toUpperCase();
+    });
+    _preview();
+  }
+
   @override
   Widget build(BuildContext context) => AlertDialog(
     title: const Text('Canvas background'),
@@ -471,6 +487,27 @@ class _PaperSettingsState extends State<_PaperSettings> {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
+          SegmentedButton<bool>(
+            segments: const [
+              ButtonSegment(value: true, label: Text('Wheel')),
+              ButtonSegment(value: false, label: Text('Classic')),
+            ],
+            selected: {wheel},
+            onSelectionChanged: (choice) =>
+                setState(() => wheel = choice.single),
+          ),
+          const SizedBox(height: 8),
+          SizedBox.square(
+            dimension: (MediaQuery.sizeOf(context).width - 128).clamp(96, 216),
+            child: HsvSurface(wheel: wheel, color: hsv, onChanged: _pick),
+          ),
+          if (!wheel)
+            Slider(
+              value: hsv.hue,
+              max: 360,
+              semanticFormatterCallback: (v) => 'Hue ${v.round()} degrees',
+              onChanged: (hue) => _pick(hsv.withHue(hue)),
+            ),
           TextField(
             controller: hex,
             decoration: InputDecoration(
@@ -479,7 +516,10 @@ class _PaperSettingsState extends State<_PaperSettings> {
               prefixIcon: Icon(Icons.circle, color: Color(argb ?? 0)),
             ),
             onChanged: (_) {
-              setState(() {});
+              setState(() {
+                if (argb case final value?)
+                  hsv = HSVColor.fromColor(Color(value));
+              });
               _preview();
             },
           ),

@@ -64,6 +64,50 @@ Future<Sketch> scene({required bool foreground}) async {
 }
 
 void main() {
+  testWidgets('a layer can be transformed on the canvas as a single edit', (
+    tester,
+  ) async {
+    final doc = (await tester.runAsync(() => scene(foreground: true)))!;
+    final view = CanvasSnapshot(tester);
+    await view.open(doc);
+    final live = view.paper.widget.doc as Sketch;
+    final layer = live.layerName(1);
+    final original = live.layerPhoto(1)!;
+    final before = live.undoCount;
+    await tester.tap(find.bySemanticsIdentifier('editor-layers'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Expand settings for $layer'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Move, resize or rotate image'));
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('transform-photo-on-canvas')),
+      findsOneWidget,
+    );
+    final gesture = await tester.startGesture(view.screen(28, 56));
+    await gesture.moveTo(view.screen(34, 56));
+    await tester.pump();
+    await gesture.moveTo(view.screen(56, 56));
+    await tester.pump();
+    await gesture.up();
+    expect(live.layerPhoto(1)!.x, original.x);
+    expect(live.undoCount, before);
+    await tester.tap(find.text('Apply transform'));
+    for (
+      var i = 0;
+      i < 80 && find.text('Apply transform').evaluate().isNotEmpty;
+      i++
+    ) {
+      await view.cycle();
+    }
+    expect(find.text('Apply transform'), findsNothing);
+    expect(live.layerPhoto(1)!.x, greaterThan(40));
+    expect(live.layerPhoto(1)!.original, original.original);
+    expect(live.undoCount, before + 1);
+    live.undo();
+    expect(live.layerPhoto(1)!.x, original.x);
+  });
+
   test(
     'a moving coverage-only masked photo clips foreground paint without modifying its saved frame',
     () async {

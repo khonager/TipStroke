@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 
 // Colors from the native TipStroke canvas chrome.
@@ -80,11 +81,15 @@ class CanvasHeader extends StatelessWidget {
     required this.more,
     required this.layerName,
     required this.openLayers,
+    required this.touchMode,
+    required this.zoomPercent,
   });
   final String title, layerName;
   final VoidCallback? exit, undo, redo;
   final Widget Function(bool withLabel) exportMenu;
   final Widget more;
+  final Widget touchMode;
+  final ValueListenable<int> zoomPercent;
   final ValueChanged<Rect> openLayers;
 
   @override
@@ -220,6 +225,10 @@ class CanvasHeader extends StatelessWidget {
                 ),
               ),
               SizedBox(width: width < 360 ? 4 : 7),
+              if (width >= 360) ...[
+                ChromeIsland(child: touchMode),
+                const SizedBox(width: 4),
+              ],
               ChromeIsland(
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
@@ -234,6 +243,18 @@ class CanvasHeader extends StatelessWidget {
                       onPressed: redo,
                       icon: const Icon(Icons.redo),
                     ),
+                    if (width >= 600)
+                      ValueListenableBuilder<int>(
+                        valueListenable: zoomPercent,
+                        builder: (context, percent, _) => Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 6),
+                          child: Text(
+                            '$percent%',
+                            semanticsLabel: 'Canvas zoom $percent percent',
+                            style: const TextStyle(fontSize: 11),
+                          ),
+                        ),
+                      ),
                     more,
                   ],
                 ),
@@ -257,9 +278,11 @@ class CanvasFooter extends StatelessWidget {
     this.tip,
     this.selection,
     this.deselect,
+    this.touchMode,
   });
   final Widget tools, colors;
   final Widget? brush, tip, selection, deselect;
+  final Widget? touchMode;
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
@@ -280,6 +303,7 @@ class CanvasFooter extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
+                if (touchMode != null) touchMode!,
                 ConstrainedBox(
                   constraints: BoxConstraints(
                     maxWidth: optionWidth < 350 ? 83 : 108,

@@ -197,6 +197,9 @@ class LibraryBrush {
     'speedTaper': speedTaper,
     'shadeSize': shadeSize,
     'shadeOpacity': shadeOpacity,
+    'shadeStart': shadeStart,
+    'shadeTransition': shadeTransition,
+    'tiltSensitivity': tiltSensitivity,
     'tiltMode': gradualTilt ? 'GRADUAL' : 'SHADING_SWITCH',
   };
   Map<String, dynamic> get _tipValues => {
@@ -231,8 +234,18 @@ class LibraryBrush {
       shadeSize = 1,
       shadeOpacity = .62;
   bool gradualTilt = false;
-  double get shadeStart => number('shadeStart');
-  double get shadeTransition => number('shadeTransition');
+  late double shadeStart, shadeTransition, tiltSensitivity;
+  double get fullShadeAngle => 1.2 - (1.2 - .08) * tiltSensitivity;
+
+  void calibrateTilt(double radians) {
+    if (!radians.isFinite) return;
+    if (gradualTilt) {
+      tiltSensitivity = (1.2 - radians.clamp(.08, 1.2)) / (1.2 - .08);
+    } else {
+      shadeStart = radians.clamp(.08, 1.1);
+    }
+  }
+
   double number(String name) => (source[name] as num).toDouble();
   void reset() {
     _setTip(source);
@@ -248,6 +261,9 @@ class LibraryBrush {
     speedTaper = number('speedTaper');
     shadeSize = number('shadeSize');
     shadeOpacity = number('shadeOpacity');
+    shadeStart = number('shadeStart');
+    shadeTransition = number('shadeTransition');
+    tiltSensitivity = number('tiltSensitivity');
     gradualTilt = source['tiltMode'] == 'GRADUAL';
   }
 
@@ -264,6 +280,9 @@ class LibraryBrush {
     'speedTaper': speedTaper,
     'shadeSize': shadeSize,
     'shadeOpacity': shadeOpacity,
+    'shadeStart': shadeStart,
+    'shadeTransition': shadeTransition,
+    'tiltSensitivity': tiltSensitivity,
     'gradualTilt': gradualTilt,
   };
   void restore(Map<String, dynamic> prefs) {
@@ -286,6 +305,9 @@ class LibraryBrush {
     speedTaper = value('speedTaper', speedTaper, 0, 1);
     shadeSize = value('shadeSize', shadeSize, 0, 4);
     shadeOpacity = value('shadeOpacity', shadeOpacity, .2, 1);
+    shadeStart = value('shadeStart', shadeStart, .0799, 1.1001);
+    shadeTransition = value('shadeTransition', shadeTransition, .0349, 1.121);
+    tiltSensitivity = value('tiltSensitivity', tiltSensitivity, 0, 1);
     if (prefs['gradualTilt'] is bool)
       gradualTilt = prefs['gradualTilt'] as bool;
   }
@@ -298,7 +320,7 @@ class LibraryBrush {
           (1 - minOpacity) * math.pow(pressure.clamp(0, 1), opacityExponent));
   double shadeAt(double tilt) {
     if (gradualTilt) {
-      final full = 1.2 - (1.2 - .08) * number('tiltSensitivity');
+      final full = fullShadeAngle;
       final t = ((tilt - .02) / (full - .02)).clamp(0.0, 1.0);
       return 1 - math.pow(1 - t, 3).toDouble();
     }

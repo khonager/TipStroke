@@ -11,8 +11,10 @@ class BrushShelf extends StatefulWidget {
     required this.library,
     required this.active,
     this.erasing = false,
+    this.forPin = false,
   });
   final bool erasing;
+  final bool forPin;
   final BrushPreferences library;
   final LibraryBrush? active;
   @override
@@ -21,17 +23,24 @@ class BrushShelf extends StatefulWidget {
 
 class _BrushShelfState extends State<BrushShelf> {
   late LibraryBrush current = widget.active ?? widget.library.brushes.first;
-  String? group, error;
+  late String? group = widget.forPin
+      ? (shelf.favorites.isEmpty ? '/pins' : '/stars')
+      : null;
+  String? error;
+  String query = '';
   bool busy = false;
   BrushPreferences get shelf => widget.library;
-  Iterable<LibraryBrush> get visible => shelf.brushes.where(
-    (b) => switch (group) {
-      null => true,
-      '/stars' => shelf.favorites.contains(b.id),
-      '/custom' => shelf.custom.contains(b.id),
-      final name => shelf.categories[name]?.contains(b.id) ?? false,
-    },
-  );
+  Iterable<LibraryBrush> get visible =>
+      (group == '/pins' ? shelf.pinnedTips : shelf.brushes).where(
+        (b) =>
+            b.name.toLowerCase().contains(query) &&
+            (switch (group) {
+              null || '/pins' => true,
+              '/stars' => shelf.favorites.contains(b.id),
+              '/custom' => shelf.custom.contains(b.id),
+              final name => shelf.categories[name]?.contains(b.id) ?? false,
+            }),
+      );
   Future<String?> name(String title, String initial, int limit) async {
     String input = initial;
     return showDialog<String>(
@@ -180,6 +189,7 @@ class _BrushShelfState extends State<BrushShelf> {
                 for (final e in <(String?, String)>[
                   (null, 'All'),
                   ('/stars', 'Favorites'),
+                  ('/pins', 'Pinned'),
                   ('/custom', 'Custom'),
                   ...shelf.categories.keys.map((k) => (k, k)),
                 ])
@@ -192,6 +202,17 @@ class _BrushShelfState extends State<BrushShelf> {
                     ),
                   ),
               ],
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 3),
+            child: TextField(
+              decoration: const InputDecoration(
+                labelText: 'Search brushes',
+                prefixIcon: Icon(Icons.search),
+              ),
+              onChanged: (value) =>
+                  setState(() => query = value.trim().toLowerCase()),
             ),
           ),
           if (error != null) Text(error!),
@@ -229,6 +250,8 @@ class _BrushShelfState extends State<BrushShelf> {
                           await create(b);
                         } else if (value == '/export') {
                           await export([b]);
+                        } else if (value == '/earlier' || value == '/later') {
+                          shelf.movePin(b.id, value == '/earlier' ? -1 : 1);
                         } else {
                           final ids = shelf.categories[value]!;
                           if (!ids.remove(b.id)) ids.add(b.id);
@@ -243,6 +266,18 @@ class _BrushShelfState extends State<BrushShelf> {
                           value: '/export',
                           child: Text('Export tip'),
                         ),
+                        if (shelf.pinnedTips.indexOf(b) > 0)
+                          const PopupMenuItem(
+                            value: '/earlier',
+                            child: Text('Move pin earlier'),
+                          ),
+                        if (shelf.pinnedTips.indexOf(b) >= 0 &&
+                            shelf.pinnedTips.indexOf(b) + 1 <
+                                shelf.pinnedTips.length)
+                          const PopupMenuItem(
+                            value: '/later',
+                            child: Text('Move pin later'),
+                          ),
                         for (final e in shelf.categories.entries)
                           CheckedPopupMenuItem(
                             value: e.key,

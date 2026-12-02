@@ -14,6 +14,19 @@ class BrushPreferences {
   final File file;
   final List<LibraryBrush> brushes;
   final favorites = <String>{}, custom = <String>{};
+  static const starterPins = [
+    'ink-v1',
+    'pencil-v1',
+    'airbrush-v1',
+    'hard-airbrush-v1',
+    'calligraphy-v1',
+  ];
+  final _pins = List<String>.of(starterPins);
+  final _pinHistory = List.generate(starterPins.length, (_) => <String>[]);
+  List<LibraryBrush> get pinnedTips => [
+    for (final id in _pins)
+      if (brushes.where((b) => b.id == id).firstOrNull case final tip?) tip,
+  ];
   final categories = <String, Set<String>>{};
   final gestures = GestureOptions();
   final tips = TipAdjustments();
@@ -35,6 +48,69 @@ class BrushPreferences {
   set finger(bool enabled) {
     if (finger == enabled) return;
     gestures.drag = enabled ? FingerDrag.draw : FingerDrag.navigate;
+  }
+
+  bool assignPin(int slot, String id) {
+    if (slot < 0 ||
+        slot >= _pins.length ||
+        _pins[slot] == id ||
+        !brushes.any((brush) => brush.id == id)) {
+      return false;
+    }
+    final earlier = _pins.indexOf(id);
+    final previous = _pins[slot];
+    final history = _pinHistory[slot];
+    history.remove(previous);
+    history.add(previous);
+    if (history.length > 20) history.removeAt(0);
+    _pins[slot] = id;
+    if (earlier >= 0) {
+      final occupied = _pins.toSet();
+      _pins[earlier] =
+          [
+                ..._pinHistory[earlier].reversed,
+                ...starterPins,
+                ...brushes.map((brush) => brush.id),
+              ]
+              .where(
+                (candidate) =>
+                    !occupied.contains(candidate) &&
+                    brushes.any((brush) => brush.id == candidate),
+              )
+              .firstOrNull ??
+          previous;
+    }
+    return true;
+  }
+
+  bool movePin(String id, int direction) {
+    final from = _pins.indexOf(id), to = from + direction;
+    if (from < 0 || direction.abs() != 1 || to < 0 || to >= _pins.length) {
+      return false;
+    }
+    _pins[from] = _pins[to];
+    _pins[to] = id;
+    return true;
+  }
+
+  void _restorePins(Object? ids, Object? history) {
+    final available = brushes.map((brush) => brush.id).toSet();
+    final saved = ids is List
+        ? ids.whereType<String>().where(available.contains)
+        : const <String>[];
+    final selected = {...saved, ...starterPins.where(available.contains)};
+    _pins
+      ..clear()
+      ..addAll(selected.take(starterPins.length));
+    if (history is List) {
+      for (var i = 0; i < history.length && i < _pinHistory.length; i++) {
+        if (history[i] case final List entries) {
+          _pinHistory[i].addAll(
+            entries.whereType<String>().where(available.contains).take(20),
+          );
+        }
+      }
+    }
   }
 
   String _id() =>
@@ -121,6 +197,7 @@ class BrushPreferences {
       result.favorites.addAll(
         (prefs['favorites'] as List? ?? []).whereType<String>(),
       );
+      result._restorePins(prefs['pins'], prefs['pinHistory']);
       for (final entry
           in (prefs['categories'] as Map<String, dynamic>? ?? {}).entries) {
         result.category(entry.key);
@@ -171,6 +248,8 @@ class BrushPreferences {
           if (custom.contains(b.id)) b.source,
       ],
       'favorites': favorites.toList(),
+      'pins': _pins,
+      'pinHistory': _pinHistory,
       'categories': {
         for (final e in categories.entries) e.key: e.value.toList(),
       },

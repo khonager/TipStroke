@@ -804,6 +804,7 @@ class Sketch {
   bool get canUndo => _undo.isNotEmpty;
   bool get canRedo => _redo.isNotEmpty;
   int get undoCount => _undo.length;
+  int get undoTileWeight => _undo.fold(0, (total, edit) => total + edit.weight);
   int get redoCount => _redo.length;
 
   static bool _validSize(int w, int h) =>

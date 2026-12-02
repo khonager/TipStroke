@@ -1,6 +1,8 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'brush_catalog.dart';
+import 'brush_specimen.dart';
 import 'stamp_dynamics.dart';
 
 Future<void> tuneLibraryBrush(
@@ -11,6 +13,8 @@ Future<void> tuneLibraryBrush(
   VoidCallback changed,
 ) async {
   final previous = brush.preferences(), previousFinger = finger;
+  int revision = 0;
+  double? hoverTilt;
   final done = await showModalBottomSheet<bool>(
     context: context,
     showDragHandle: true,
@@ -18,7 +22,10 @@ Future<void> tuneLibraryBrush(
     builder: (context) => StatefulBuilder(
       builder: (context, setState) {
         void update(VoidCallback change) {
-          setState(change);
+          setState(() {
+            change();
+            revision++;
+          });
           changed();
         }
 
@@ -56,222 +63,292 @@ Future<void> tuneLibraryBrush(
         return FractionallySizedBox(
           heightFactor: .78,
           child: SafeArea(
-            child: ListView(
-              padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+            child: Column(
               children: [
-                Text(brush.name, style: Theme.of(context).textTheme.titleLarge),
-                slider(
-                  'Size',
-                  brush.size,
-                  2,
-                  512,
-                  (v) => brush.size = v,
-                  pixels: true,
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 10),
+                  child: BrushSpecimen(brush: brush, revision: revision),
                 ),
-                slider(
-                  'Opacity',
-                  brush.opacity,
-                  .05,
-                  1,
-                  (v) => brush.opacity = v,
-                ),
-                if (brush.soft || brush.source['stamp'] != null)
-                  slider(
-                    'Edge hardness',
-                    brush.hardness,
-                    0,
-                    1,
-                    (v) => brush.hardness = v,
-                  ),
-                SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text('Draw with finger'),
-                  value: finger,
-                  onChanged: (v) => update(() {
-                    finger = v;
-                    setFinger(v);
-                  }),
-                ),
-                slider(
-                  'Light-pressure size',
-                  brush.minWidth,
-                  .01,
-                  1,
-                  (v) => brush.minWidth = v,
-                ),
-                slider(
-                  'Light-pressure opacity',
-                  brush.minOpacity,
-                  .01,
-                  1,
-                  (v) => brush.minOpacity = v,
-                ),
-                if (brush.pencil) ...[
-                  SwitchListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: const Text('Gradual tilt'),
-                    value: brush.gradualTilt,
-                    onChanged: (v) => update(() => brush.gradualTilt = v),
-                  ),
-                  slider(
-                    'Tilted size boost',
-                    brush.shadeSize,
-                    0,
-                    4,
-                    (v) => brush.shadeSize = v,
-                  ),
-                  slider(
-                    'Side opacity',
-                    brush.shadeOpacity,
-                    .2,
-                    1,
-                    (v) => brush.shadeOpacity = v,
-                  ),
-                ],
-                slider(
-                  'Spacing',
-                  brush.spacing,
-                  .001,
-                  2,
-                  (v) => brush.spacing = v,
-                ),
-                slider(
-                  'Stabilization',
-                  brush.stabilization,
-                  0,
-                  1,
-                  (v) => brush.stabilization = v,
-                ),
-                slider(
-                  'Speed taper',
-                  brush.speedTaper,
-                  0,
-                  1,
-                  (v) => brush.speedTaper = v,
-                ),
-                if (brush.source['stamp'] != null) ...[
-                  DropdownButtonFormField<String>(
-                    initialValue: brush.shape,
-                    decoration: const InputDecoration(labelText: 'Stamp shape'),
-                    items: [
-                      for (final v in [
-                        'ROUND',
-                        'SQUARE',
-                        'OVAL',
-                        'BRISTLES',
-                        if (brush.shapePixels != null) 'IMAGE',
-                      ])
-                        DropdownMenuItem(
-                          value: v,
-                          child: Text(v.toLowerCase()),
+                Expanded(
+                  child: ListView(
+                    padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+                    children: [
+                      Text(
+                        brush.name,
+                        style: Theme.of(context).textTheme.titleLarge,
+                      ),
+                      slider(
+                        'Size',
+                        brush.size,
+                        2,
+                        512,
+                        (v) => brush.size = v,
+                        pixels: true,
+                      ),
+                      slider(
+                        'Opacity',
+                        brush.opacity,
+                        .05,
+                        1,
+                        (v) => brush.opacity = v,
+                      ),
+                      if (brush.soft || brush.source['stamp'] != null)
+                        slider(
+                          'Edge hardness',
+                          brush.hardness,
+                          0,
+                          1,
+                          (v) => brush.hardness = v,
                         ),
-                    ],
-                    onChanged: (v) => update(() => brush.shape = v!),
-                  ),
-                  DropdownButtonFormField<String>(
-                    initialValue: brush.grainType,
-                    decoration: const InputDecoration(labelText: 'Grain'),
-                    items: [
-                      for (final v in [
-                        'NONE',
-                        'NOISE',
-                        'PAPER',
-                        'LINES',
-                        if (brush.mask != null) 'IMAGE',
-                      ])
-                        DropdownMenuItem(
-                          value: v,
-                          child: Text(v.toLowerCase()),
+                      SwitchListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: const Text('Draw with finger'),
+                        value: finger,
+                        onChanged: (v) => update(() {
+                          finger = v;
+                          setFinger(v);
+                        }),
+                      ),
+                      slider(
+                        'Light-pressure size',
+                        brush.minWidth,
+                        .01,
+                        1,
+                        (v) => brush.minWidth = v,
+                      ),
+                      slider(
+                        'Light-pressure opacity',
+                        brush.minOpacity,
+                        .01,
+                        1,
+                        (v) => brush.minOpacity = v,
+                      ),
+                      if (brush.pencil) ...[
+                        SwitchListTile(
+                          contentPadding: EdgeInsets.zero,
+                          title: const Text('Gradual tilt'),
+                          value: brush.gradualTilt,
+                          onChanged: (v) => update(() => brush.gradualTilt = v),
                         ),
+                        slider(
+                          brush.gradualTilt
+                              ? 'Full shading angle'
+                              : 'Shading starts',
+                          (brush.gradualTilt
+                                  ? brush.fullShadeAngle
+                                  : brush.shadeStart) *
+                              180 /
+                              math.pi,
+                          5,
+                          brush.gradualTilt ? 69 : 63,
+                          (v) => brush.calibrateTilt(v * math.pi / 180),
+                          unit: '°',
+                        ),
+                        Listener(
+                          behavior: HitTestBehavior.opaque,
+                          onPointerHover: (event) {
+                            if (event.kind != PointerDeviceKind.stylus ||
+                                !event.tilt.isFinite)
+                              return;
+                            setState(() => hoverTilt = event.tilt.abs());
+                          },
+                          child: Container(
+                            constraints: const BoxConstraints(minHeight: 52),
+                            alignment: Alignment.center,
+                            decoration: BoxDecoration(
+                              border: Border.all(
+                                color: const Color(0xff696773),
+                              ),
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: Text(
+                              hoverTilt == null
+                                  ? 'Hover your pen to measure tilt'
+                                  : 'Measured tilt ${(hoverTilt! * 180 / math.pi).round()}°',
+                            ),
+                          ),
+                        ),
+                        TextButton(
+                          onPressed: hoverTilt == null
+                              ? null
+                              : () => update(
+                                  () => brush.calibrateTilt(hoverTilt!),
+                                ),
+                          child: const Text('Use measured angle'),
+                        ),
+                        slider(
+                          'Tilted size boost',
+                          brush.shadeSize,
+                          0,
+                          4,
+                          (v) => brush.shadeSize = v,
+                        ),
+                        slider(
+                          'Side opacity',
+                          brush.shadeOpacity,
+                          .2,
+                          1,
+                          (v) => brush.shadeOpacity = v,
+                        ),
+                      ],
+                      slider(
+                        'Spacing',
+                        brush.spacing,
+                        .001,
+                        2,
+                        (v) => brush.spacing = v,
+                      ),
+                      slider(
+                        'Stabilization',
+                        brush.stabilization,
+                        0,
+                        1,
+                        (v) => brush.stabilization = v,
+                      ),
+                      slider(
+                        'Speed taper',
+                        brush.speedTaper,
+                        0,
+                        1,
+                        (v) => brush.speedTaper = v,
+                      ),
+                      if (brush.source['stamp'] != null) ...[
+                        DropdownButtonFormField<String>(
+                          initialValue: brush.shape,
+                          decoration: const InputDecoration(
+                            labelText: 'Stamp shape',
+                          ),
+                          items: [
+                            for (final v in [
+                              'ROUND',
+                              'SQUARE',
+                              'OVAL',
+                              'BRISTLES',
+                              if (brush.shapePixels != null) 'IMAGE',
+                            ])
+                              DropdownMenuItem(
+                                value: v,
+                                child: Text(v.toLowerCase()),
+                              ),
+                          ],
+                          onChanged: (v) => update(() => brush.shape = v!),
+                        ),
+                        DropdownButtonFormField<String>(
+                          initialValue: brush.grainType,
+                          decoration: const InputDecoration(labelText: 'Grain'),
+                          items: [
+                            for (final v in [
+                              'NONE',
+                              'NOISE',
+                              'PAPER',
+                              'LINES',
+                              if (brush.mask != null) 'IMAGE',
+                            ])
+                              DropdownMenuItem(
+                                value: v,
+                                child: Text(v.toLowerCase()),
+                              ),
+                          ],
+                          onChanged: (v) => update(() => brush.grainType = v!),
+                        ),
+                        slider(
+                          'Grain scale',
+                          brush.grainScale,
+                          2,
+                          512,
+                          (v) => brush.grainScale = v,
+                          pixels: true,
+                        ),
+                        slider(
+                          'Grain depth',
+                          brush.grainDepth,
+                          0,
+                          1,
+                          (v) => brush.grainDepth = v,
+                        ),
+                        SwitchListTile(
+                          contentPadding: EdgeInsets.zero,
+                          title: const Text('Anchor grain to canvas'),
+                          value: brush.grainOnCanvas,
+                          onChanged: (v) =>
+                              update(() => brush.grainOnCanvas = v),
+                        ),
+                      ],
+                      if (brush.source['stamp'] != null ||
+                          brush.usesInkMesh) ...[
+                        slider(
+                          'Aspect ratio',
+                          brush.aspect,
+                          .1,
+                          1,
+                          (v) => brush.aspect = v,
+                        ),
+                        slider(
+                          'Rotation',
+                          brush.angle * 180 / math.pi,
+                          -180,
+                          180,
+                          (v) => brush.angle = v * math.pi / 180,
+                          unit: '°',
+                        ),
+                        slider(
+                          'Flow',
+                          brush.flow,
+                          .01,
+                          1,
+                          (v) => brush.flow = v,
+                        ),
+                        slider(
+                          'Tilt size',
+                          brush.tiltSize,
+                          0,
+                          3,
+                          (v) => brush.tiltSize = v,
+                        ),
+                      ],
+                      if (brush.dynamics case final motion?) ...[
+                        SwitchListTile(
+                          contentPadding: EdgeInsets.zero,
+                          title: const Text('Follow stroke direction'),
+                          value: motion.followDirection,
+                          onChanged: (v) =>
+                              update(() => motion.followDirection = v),
+                        ),
+                        for (final e in StampDynamics.ranges.entries)
+                          slider(
+                            e.value.$1,
+                            motion.value(e.key),
+                            e.value.$2,
+                            e.value.$3,
+                            (v) => motion.values[e.key] = e.key == 'count'
+                                ? v.roundToDouble()
+                                : v,
+                            unit: e.key == 'rotationJitter'
+                                ? '°'
+                                : e.key.endsWith('Px')
+                                ? ' px'
+                                : '',
+                          ),
+                      ],
+                      OutlinedButton(
+                        onPressed: () => update(brush.reset),
+                        child: const Text('Reset brush'),
+                      ),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.end,
+                        children: [
+                          TextButton(
+                            onPressed: () => Navigator.pop(context, false),
+                            child: const Text('Cancel'),
+                          ),
+                          FilledButton(
+                            onPressed: () => Navigator.pop(context, true),
+                            child: const Text('Done'),
+                          ),
+                        ],
+                      ),
                     ],
-                    onChanged: (v) => update(() => brush.grainType = v!),
                   ),
-                  slider(
-                    'Grain scale',
-                    brush.grainScale,
-                    2,
-                    512,
-                    (v) => brush.grainScale = v,
-                    pixels: true,
-                  ),
-                  slider(
-                    'Grain depth',
-                    brush.grainDepth,
-                    0,
-                    1,
-                    (v) => brush.grainDepth = v,
-                  ),
-                  SwitchListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: const Text('Anchor grain to canvas'),
-                    value: brush.grainOnCanvas,
-                    onChanged: (v) => update(() => brush.grainOnCanvas = v),
-                  ),
-                ],
-                if (brush.source['stamp'] != null || brush.usesInkMesh) ...[
-                  slider(
-                    'Aspect ratio',
-                    brush.aspect,
-                    .1,
-                    1,
-                    (v) => brush.aspect = v,
-                  ),
-                  slider(
-                    'Rotation',
-                    brush.angle * 180 / math.pi,
-                    -180,
-                    180,
-                    (v) => brush.angle = v * math.pi / 180,
-                    unit: '°',
-                  ),
-                  slider('Flow', brush.flow, .01, 1, (v) => brush.flow = v),
-                  slider(
-                    'Tilt size',
-                    brush.tiltSize,
-                    0,
-                    3,
-                    (v) => brush.tiltSize = v,
-                  ),
-                ],
-                if (brush.dynamics case final motion?) ...[
-                  SwitchListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: const Text('Follow stroke direction'),
-                    value: motion.followDirection,
-                    onChanged: (v) => update(() => motion.followDirection = v),
-                  ),
-                  for (final e in StampDynamics.ranges.entries)
-                    slider(
-                      e.value.$1,
-                      motion.value(e.key),
-                      e.value.$2,
-                      e.value.$3,
-                      (v) => motion.values[e.key] = e.key == 'count'
-                          ? v.roundToDouble()
-                          : v,
-                      unit: e.key == 'rotationJitter'
-                          ? '°'
-                          : e.key.endsWith('Px')
-                          ? ' px'
-                          : '',
-                    ),
-                ],
-                OutlinedButton(
-                  onPressed: () => update(brush.reset),
-                  child: const Text('Reset brush'),
-                ),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.end,
-                  children: [
-                    TextButton(
-                      onPressed: () => Navigator.pop(context, false),
-                      child: const Text('Cancel'),
-                    ),
-                    FilledButton(
-                      onPressed: () => Navigator.pop(context, true),
-                      child: const Text('Done'),
-                    ),
-                  ],
                 ),
               ],
             ),

@@ -1,0 +1,92 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+
+import 'sketch.dart';
+
+class CanvasMeasurements {
+  int samples = 0, paints = 0;
+  double pressure = 0, tilt = 0;
+
+  void sample(double pressure, double tilt) {
+    samples++;
+    this.pressure = pressure;
+    this.tilt = tilt;
+  }
+}
+
+class CanvasDiagnostics extends StatefulWidget {
+  const CanvasDiagnostics({
+    super.key,
+    required this.doc,
+    required this.measurements,
+  });
+  final Sketch doc;
+  final CanvasMeasurements measurements;
+
+  @override
+  State<CanvasDiagnostics> createState() => _CanvasDiagnosticsState();
+}
+
+class _CanvasDiagnosticsState extends State<CanvasDiagnostics> {
+  late final Timer timer;
+  final clock = Stopwatch()..start();
+  int paints = 0, samples = 0, memory = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.measurements.paints = widget.measurements.samples = 0;
+    timer = Timer.periodic(const Duration(milliseconds: 500), (_) => read());
+  }
+
+  void read() {
+    final counters = widget.measurements;
+    final seconds = clock.elapsedMicroseconds / 1000000;
+    if (seconds == 0) return;
+    clock.reset();
+    setState(() {
+      paints = (counters.paints / seconds).round();
+      samples = (counters.samples / seconds).round();
+      counters.paints = counters.samples = 0;
+      memory = ProcessInfo.currentRss;
+    });
+  }
+
+  @override
+  void dispose() {
+    timer.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final doc = widget.doc, counters = widget.measurements;
+    const mib = 1024 * 1024;
+    final undo = doc.undoTileWeight * Sketch.tilePixels * 4 / mib;
+    return IgnorePointer(
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(9),
+          color: const Color(0xe617181b),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.all(8),
+          child: Text(
+            '$paints canvas paints/s · $samples input samples/s\n'
+            '${doc.tool.name} · pressure ${counters.pressure.toStringAsFixed(2)}'
+            ' · tilt ${counters.tilt.toStringAsFixed(2)} rad\n'
+            '${doc.allocatedTileCount} paint tiles · ${doc.undoCount} undo edits\n'
+            'Undo estimate ${undo.toStringAsFixed(1)} MiB · Process ${(memory / mib).toStringAsFixed(1)} MiB',
+            style: const TextStyle(
+              color: Color(0xffdddce0),
+              fontSize: 11,
+              height: 1.4,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
