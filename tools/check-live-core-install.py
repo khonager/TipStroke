@@ -110,7 +110,24 @@ def install():
     card = find(["TipStroke"], tester=lambda n: n.get("class") != "android.widget.EditText")
     tap(card)
     tap(find(["Development"]))
-    tap(find(["Other versions"], scroll=True, timeout=70))
+    try:
+        other = find(["Other versions"], scroll=True, timeout=30)
+    except RuntimeError:
+        # Anonymous GitHub IP limits are shared across hosted runners. If Core
+        # reports a reset, refresh once after its displayed minute has elapsed.
+        xml = (PROOF / "last-ui.xml").read_text()
+        reset = re.search(r"GitHub rate limit reached. Try again after (\d\d):(\d\d)", xml)
+        if not reset:
+            raise
+        hour, minute, second = map(int, adb("shell", "date", "+%H:%M:%S").split(":"))
+        wait = ((int(reset[1]) * 60 + int(reset[2]) - hour * 60 - minute + 1) * 60 - second) % 86400
+        if wait > 22 * 60:
+            raise
+        print(f"Core reported a public API reset; waiting {wait}s before refresh.", flush=True)
+        time.sleep(wait + 2)
+        tap(find(["Refresh project"], scroll=True))
+        other = find(["Other versions"], scroll=True, timeout=90)
+    tap(other)
     find(["App versions"])
     find([PREVIOUS])
     target = find([TARGET])
