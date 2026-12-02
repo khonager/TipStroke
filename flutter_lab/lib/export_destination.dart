@@ -22,10 +22,14 @@ Future<File> _setting() async => File(
 );
 
 Future<ExportDestination> _preference() async {
-  final file = await _setting();
-  if (!await file.exists()) return ExportDestination.ask;
-  final name = await file.readAsString();
-  return ExportDestination.values.asNameMap()[name] ?? ExportDestination.ask;
+  try {
+    final name = await (await _setting()).readAsString();
+    return ExportDestination.values.asNameMap()[name] ?? ExportDestination.ask;
+  } on FileSystemException {
+    return ExportDestination.ask;
+  } on FormatException {
+    return ExportDestination.ask;
+  }
 }
 
 Future<void> showExportSettings(BuildContext context) async {
@@ -47,10 +51,25 @@ Future<void> showExportSettings(BuildContext context) async {
     ),
   );
   if (choice == null || choice == previous) return;
-  final file = await _setting();
-  final tmp = File('${file.path}.tmp');
-  await tmp.writeAsString(choice.name, flush: true);
-  await tmp.rename(file.path);
+  try {
+    final file = await _setting();
+    final staging = await file.parent.createTemp('tipstroke-export-pref-');
+    try {
+      final draft = File('${staging.path}/destination');
+      await draft.writeAsString(choice.name, flush: true);
+      await draft.rename(file.path);
+    } finally {
+      await staging.delete(recursive: true);
+    }
+  } on FileSystemException {
+    if (context.mounted) {
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        const SnackBar(
+          content: Text('Could not save your export destination.'),
+        ),
+      );
+    }
+  }
 }
 
 Future<ExportDestination?> chooseExportDestination(

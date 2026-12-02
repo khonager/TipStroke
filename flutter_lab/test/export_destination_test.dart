@@ -143,6 +143,13 @@ void main() {
         await t.tap(find.text('Cancel'));
         await t.pumpAndSettle();
         expect(await first, isNull);
+        final settingFile = File('${dir.path}/tipstroke-export-destination');
+        settingFile.writeAsBytesSync([0xff, 0xfd]);
+        final corrupt = chooseExportDestination(ctx, 'image/gif');
+        await waitFor(library);
+        await t.tap(find.text(library));
+        await t.pumpAndSettle();
+        expect(await finish(corrupt), ExportDestination.library);
         for (final preferred in [
           ExportDestination.library,
           ExportDestination.files,
