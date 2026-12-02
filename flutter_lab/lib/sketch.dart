@@ -538,6 +538,7 @@ class Sketch {
       _layers.any((l) => l.visible && l.blendMode != LayerBlendMode.normal);
 
   ({_Layer layer, double opacity, LayerBlendMode mode})? _layerPreview;
+  _Layer? _opacityPrefixLayer;
   final _opacityPrefix = <int, Uint32List?>{};
   (int, double)? _paperPreview;
 
@@ -577,8 +578,9 @@ class Sketch {
     final previous = _layerPreview;
     final next = (layer: layer, opacity: opacity.clamp(0.0, 1.0), mode: mode);
     if (previous == next) return;
-    if (!identical(previous?.layer, layer) || previous?.mode != mode) {
+    if (!identical(_opacityPrefixLayer, layer)) {
       _opacityPrefix.clear();
+      _opacityPrefixLayer = layer;
     }
     final usedBackdrop = displayNeedsBackgroundInTiles;
     _layerPreview = next;
@@ -595,15 +597,19 @@ class Sketch {
   bool clearLayerAppearancePreview() {
     final previous = _layerPreview;
     if (previous == null) return false;
-    _opacityPrefix.clear();
     final usedBackdrop = displayNeedsBackgroundInTiles;
     _layerPreview = null;
     if (usedBackdrop != needsBackgroundInTiles) {
       _touchDisplay();
     } else {
-      _touchLayerAppearance(previous.layer);
+      _touchLayerAppearance(previous.layer, preview: true);
     }
     return true;
+  }
+
+  void releaseOpacityPreviewCache() {
+    _opacityPrefix.clear();
+    _opacityPrefixLayer = null;
   }
 
   void previewPaper(int color, double opacity) {
@@ -821,7 +827,7 @@ class Sketch {
     _lastRegion = null;
     _additionalLayers.removeWhere((layer) => !_layers.contains(layer));
     _mediaCoverage = null;
-    _opacityPrefix.clear();
+    releaseOpacityPreviewCache();
     _width = w;
     _height = h;
     generation++;
@@ -970,6 +976,7 @@ class Sketch {
             !_onionPreview &&
             _motionLayer == null &&
             _videoEdit == null &&
+            identical(_opacityPrefixLayer, layerPreview.layer) &&
             layerPreview.mode == layerPreview.layer.blendMode
         ? _layers.indexOf(layerPreview.layer)
         : -1;
@@ -2628,7 +2635,11 @@ class Sketch {
       if (usedBackdrop != needsBackgroundInTiles) {
         _touchDisplay();
       } else {
-        _touchLayerAppearance(layer);
+        // Changing the selected layer's appearance leaves the lower stack intact.
+        _touchLayerAppearance(
+          layer,
+          preview: identical(_opacityPrefixLayer, layer),
+        );
       }
     }
 

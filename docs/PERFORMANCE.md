@@ -67,6 +67,10 @@ quick-fit widget checks warm an 8K canvas, verify that the fit animation reuses
 its textures, and check the four-tile refinement at the end of the animation.
 Layer settings and the floating palette apply the latest draft at most once per
 frame. Apply and Cancel discard any callback still waiting for the next frame.
+The first four-layer update in the `.13` probe took about 35–36 ms with an empty
+prefix cache. The follow-up keeps the lower-layer composite between adjustments
+to the same layer and releases it when the panel closes. The initial adjustment
+on a newly opened dense drawing still needs a device trace.
 
 The large-brush benchmark also includes a dense multicolor paint fixture and
 checks its final Smudge pixels against `.12`. Run `flutter test

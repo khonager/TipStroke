@@ -311,6 +311,7 @@ class _LayerSettingsState extends State<_LayerSettings> {
   @override
   void dispose() {
     _clearPreview();
+    widget.doc.releaseOpacityPreviewCache();
     opacity.dispose();
     blendScroll.dispose();
     name.dispose();

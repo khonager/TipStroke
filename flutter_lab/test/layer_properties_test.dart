@@ -42,6 +42,9 @@ void main() {
 
       compare(2, .07);
       compare(2, .55);
+      expect(doc.clearLayerAppearancePreview(), isTrue);
+      expect(doc.setLayerOpacity(2, .55), isTrue);
+      compare(2, .32);
       paintPixel(doc, 0, 0x80338145, offset: 7);
       compare(2, .88);
       compare(2, 0);
@@ -49,6 +52,8 @@ void main() {
       compare(1, .61);
       compare(2, .27);
       compare(0, .74);
+      doc.releaseOpacityPreviewCache();
+      compare(0, .28);
       expect(doc.clearLayerAppearancePreview(), isTrue);
       expect(
         doc.compositeTile(0, showAppearancePreview: true),

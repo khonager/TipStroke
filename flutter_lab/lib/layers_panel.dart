@@ -160,6 +160,7 @@ class _LayerControlsState extends State<_LayerControls>
     _clearDrag();
     _dragTicker.dispose();
     clearOpacity();
+    doc.releaseOpacityPreviewCache();
     draftOpacity.dispose();
     scroll.dispose();
     super.dispose();
