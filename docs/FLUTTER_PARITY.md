@@ -23,6 +23,15 @@ Quick pinch-to-fit and live layer opacity felt laggy on a Galaxy S25 running `.1
 
 Use the native entry points when checking an interaction against the baseline. Android editor chrome starts in [CanvasScreen.kt](../app/src/main/kotlin/dev/tipstroke/app/CanvasScreen.kt), reusable menus and panels are in [shared-ui](../shared-ui/src/commonMain/kotlin/dev/tipstroke/ui), and stylus and rendering code is in [drawing-android](../drawing-android). Apple editor, layers, file exchange and platform services are in [ios/TipStroke](../ios/TipStroke). The shared tests live in [flutter_lab/test](../flutter_lab/test). The cloud release checks are described in [TESTING.md](TESTING.md) and [FLUTTER_LAB.md](FLUTTER_LAB.md).
 
+The `.16` Android package passed the real Core version-picker upgrade from
+`.15`. Its signed Android test read the saved GIF from MediaStore. On iPhone
+and iPad, the embedded editor exported to Photos and ImageIO confirmed there
+were multiple frames in the library file.
+[Core install](https://github.com/khonager/TipStroke/actions/runs/46950926635) ·
+[Android export](https://github.com/khonager/TipStroke/actions/runs/46950914911/job/143711566896) ·
+[iPhone export](https://github.com/khonager/TipStroke/actions/runs/46950920641/job/143711592388) ·
+[iPad export](https://github.com/khonager/TipStroke/actions/runs/46950920641/job/143711591829)
+
 ## Checks for each workflow
 
 Use the same saved artwork, settings, canvas size and action order in both editors. For editable operations, compare before the gesture, during any preview, after confirmation, after Cancel, after Undo and Redo, and after reopening. Record separate results for layouts and platform capabilities that a single emulator run cannot cover.
