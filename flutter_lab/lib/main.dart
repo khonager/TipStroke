@@ -1839,7 +1839,7 @@ class _Paper extends StatefulWidget {
   State<_Paper> createState() => _PaperState();
 }
 
-class _PaperState extends State<_Paper> with TickerProviderStateMixin {
+class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBindingObserver {
   String? initialPaintLayer;
   late final fillFeedback = FillFeedback(this);
   late final repaint = Listenable.merge([
@@ -1849,6 +1849,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin {
   final images = <int, ui.Image>{};
   final versions = <int, int>{};
   final pending = <int>{};
+  int texturePressureEpoch = 0;
   bool syncImagesSupported = true;
   final paintRevision = ValueNotifier<int>(0);
   final filter = StrokeFilter();
@@ -2198,6 +2199,28 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin {
   Timer? _opacityWarmDelay;
   int? _opacityWarmFrame;
 
+  bool _tileOnScreen(int index, Rect visible) {
+    final columns = widget.doc.columns;
+    const side = Sketch.tileSize;
+    return visible.overlaps(Rect.fromLTWH(
+      (index % columns * side).toDouble(), (index ~/ columns * side).toDouble(),
+      side.toDouble(), side.toDouble()));
+  }
+
+  @override
+  void didHaveMemoryPressure() {
+    texturePressureEpoch++;
+    cancelOpacityWarmup();
+    widget.doc.releaseOpacityPreviewCache();
+    final visible = area.isEmpty ? Rect.zero : _visibleDocumentRect();
+    images.removeWhere((index, image) {
+      if (_tileOnScreen(index, visible)) return false;
+      image.dispose();
+      versions.remove(index);
+      return true;
+    });
+  }
+
   void queueOpacityWarmup() {
     cancelOpacityWarmup();
     if (!mounted) return;
@@ -2482,6 +2505,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     widget.clipPlayback.addListener(_playbackChanged);
     initialPaintLayer = widget.doc.layerId(widget.doc.activeLayer);
     generation = widget.doc.generation;
@@ -2649,7 +2673,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin {
       }
       if (!syncImagesSupported) {
         pending.add(index);
-        final requestedGeneration = generation;
+        final requestedGeneration = generation, pressureEpoch = texturePressureEpoch;
         ui.decodeImageFromPixels(bytes, side, side, ui.PixelFormat.bgra8888, (
           result,
         ) {
@@ -2658,6 +2682,10 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin {
             return;
           }
           pending.remove(index);
+          if (pressureEpoch != texturePressureEpoch && !_tileOnScreen(index, _visibleDocumentRect())) {
+            result.dispose();
+            return;
+          }
           images.remove(index)?.dispose();
           images[index] = result;
           versions[index] = revision;
@@ -2700,6 +2728,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     widget.clipPlayback.removeListener(_playbackChanged);
     clearPushFrame();
     _hideTipStamp?.cancel();

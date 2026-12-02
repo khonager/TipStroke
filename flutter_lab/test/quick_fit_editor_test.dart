@@ -14,6 +14,48 @@ import 'support/canvas_snapshot.dart';
 
 void main() {
   testWidgets(
+    'memory pressure frees offscreen display textures and fitting restores their artwork',
+    (t) async {
+      final doc = Sketch(width: 1024, height: 1024);
+      final stroke = Uint32List(Sketch.tilePixels)
+        ..fillRange(0, Sketch.tilePixels, 0xffbb2800);
+      final middle = doc.columns * 4 + 4;
+      doc.addImportedTiles(0, {0: stroke, middle: stroke});
+      final view = CanvasSnapshot(t);
+      await view.open(doc);
+      Future<void> warm() async {
+        for (var i = 0; i < 80 && view.paper.pending.isNotEmpty; i++) {
+          await view.cycle();
+        }
+        expect(view.paper.pending, isEmpty);
+      }
+
+      await warm();
+      expect(view.paper.images.containsKey(0), true);
+      final center = t.getCenter(view.canvas);
+      final a = await t.startGesture(center - const Offset(60, 0));
+      final b = await t.startGesture(center + const Offset(60, 0));
+      await a.moveTo(center - const Offset(240, 0));
+      await b.moveTo(center + const Offset(240, 0));
+      await a.up();
+      await b.up();
+      await t.pump();
+      await warm();
+      final visible = view.paper.images[middle];
+      expect(visible, isNotNull);
+      t.binding.handleMemoryPressure();
+      expect(view.paper.images[middle], same(visible));
+      expect(view.paper.images.containsKey(0), false);
+      expect(view.paper.widget.doc.read(1, 1), 0xffbb2800);
+      view.paper.fit();
+      await t.pumpAndSettle();
+      await warm();
+      expect(view.paper.images.containsKey(0), true);
+      await t.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  testWidgets(
     'quick fit reuses a warmed 8K canvas and refines tiles in batches',
     (tester) async {
       tester.view.devicePixelRatio = 1;
