@@ -69,8 +69,10 @@ class LayerThumbnailCache {
     _trim();
   }
 
-  void _trim() {
-    while (_entries.length > Sketch.maxLayers) {
+  void releaseUnused() => _trim(limit: 0);
+
+  void _trim({int limit = Sketch.maxLayers}) {
+    while (_entries.length > limit) {
       final evict = _entries.keys
           .where((key) => _entries[key]!.users == 0)
           .firstOrNull;

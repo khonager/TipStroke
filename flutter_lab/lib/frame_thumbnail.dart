@@ -45,8 +45,10 @@ class FrameThumbnailCache {
     _trim();
   }
 
-  void _trim() {
-    while (_entries.length > 32) {
+  void releaseUnused() => _trim(limit: 0);
+
+  void _trim({int limit = 32}) {
+    while (_entries.length > limit) {
       final evict = _entries.entries
           .where((e) => e.value.users == 0)
           .firstOrNull;

@@ -119,7 +119,7 @@ class DrawingPage extends StatefulWidget {
   State<DrawingPage> createState() => _DrawingPageState();
 }
 
-class _DrawingPageState extends State<DrawingPage> {
+class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
   final doc = Sketch()
     ..tool = DrawingTool.pen
     ..nib = InkNib.direct
@@ -235,7 +235,15 @@ class _DrawingPageState extends State<DrawingPage> {
   }
 
   @override
+  void didHaveMemoryPressure() {
+    _thumbnailWarmup?.cancel();
+    layerThumbnails.releaseUnused();
+    frameThumbnails.releaseUnused();
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     clipPlayback.dispose();
     stylusHost.setActive(false);
     _paletteTimer?.cancel();
@@ -417,6 +425,7 @@ class _DrawingPageState extends State<DrawingPage> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _load();
     _readBrushPreferences();
     colors

@@ -98,6 +98,17 @@ void main() {
     final updated = await waitForImage(second, b);
     expect(await channel(updated, 1), 255);
     expect(tester.widget<RawImage>(first).image, same(a));
+    cache.releaseUnused();
+    expect(tester.widget<RawImage>(second).image, same(updated));
+    open = false;
+    refresh();
+    await tester.pump();
+    cache.releaseUnused();
+    open = true;
+    refresh();
+    await tester.pump();
+    final rebuilt = await waitForImage(second, updated);
+    expect(await channel(rebuilt, 1), 255);
   });
 
   testWidgets(
