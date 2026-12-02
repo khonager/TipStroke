@@ -1,13 +1,26 @@
 name: Verify published Android update from Core
-run-name: Install TipStroke Flutter .13 through the Core version picker
+run-name: Install TipStroke Flutter .14 through the Core version picker
 on:
   push:
-    branches: [verify/core-picker-flutter-thirteen]
+    branches: [verify/core-picker-flutter-fourteen]
 permissions:
   contents: read
 
 jobs:
+  wait-for-release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - name: Wait for the development release in the list read by Core
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          until gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[].tag_name' | grep -Fxq flutter-lab-14; do
+            sleep 60
+          done
+
   install-from-core:
+    needs: wait-for-release
     runs-on: ubuntu-latest
     timeout-minutes: 32
     steps:
@@ -21,9 +34,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release download dev --repo khonager/core --pattern app-x86_64-release.apk --dir core
-          gh release download flutter-lab-12 --pattern 'TipStroke-Flutter-Lab.apk*' --dir previous
+          gh release download flutter-lab-13 --pattern 'TipStroke-Flutter-Lab.apk*' --dir previous
           (cd previous && sha256sum -c TipStroke-Flutter-Lab.apk.sha256)
-          gh release download flutter-lab-13 --pattern TipStroke-Flutter-Lab.apk.sha256 --dir expected
+          gh release download flutter-lab-14 --pattern TipStroke-Flutter-Lab.apk.sha256 --dir expected
           sudo chmod a+rw /dev/kvm
       - uses: reactivecircus/android-emulator-runner@v2
         with:
