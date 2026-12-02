@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'gesture_options.dart';
 import 'export_destination.dart';
+import 'photo_import.dart';
 
 Future<void> showGestureSettings(
   BuildContext context,
@@ -35,6 +36,12 @@ Future<void> showGestureSettings(
                 contentPadding: EdgeInsets.zero,
                 title: const Text('Export destination'),
                 onTap: () => showExportSettings(context),
+              ),
+              ListTile(
+                leading: const Icon(Icons.add_photo_alternate_outlined),
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Image import picker'),
+                onTap: () => showImageImportSettings(context),
               ),
               Text(
                 'Gestures and pen',

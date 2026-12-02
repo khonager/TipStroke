@@ -7,9 +7,17 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
 import 'package:ink_lab/main.dart';
+import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
 import 'package:ink_lab/sketch.dart';
 import 'package:ink_lab/sketch_store.dart';
 import 'package:ink_lab/tip_controls.dart';
+
+class _Paths extends PathProviderPlatform {
+  _Paths(this.path);
+  final String path;
+  @override
+  Future<String?> getApplicationSupportPath() async => path;
+}
 
 final class _Photo extends PlatformFile {
   _Photo(this.bytes);
@@ -64,6 +72,9 @@ void main() {
     (t) async {
       final directory = Directory.systemTemp.createTempSync('layer-import');
       addTearDown(() => directory.deleteSync(recursive: true));
+      final previousPaths = PathProviderPlatform.instance;
+      PathProviderPlatform.instance = _Paths(directory.path);
+      addTearDown(() => PathProviderPlatform.instance = previousPaths);
       final file = File('${directory.path}/sketch.bin');
       final store = SketchStore(file);
       await t.runAsync(() => store.save(Sketch(width: 128, height: 128)));
@@ -92,8 +103,8 @@ void main() {
       await t.pumpAndSettle();
       final importAction = find.text('Import photo');
       await t.tap(importAction);
+      await waitFor(t, () => picker.visits == 1);
       await t.pumpAndSettle();
-      expect(picker.visits, 1);
       expect(
         (doc.layerCount, doc.undoCount, doc.layerId(doc.activeLayer)),
         (1, undoCount, paint),

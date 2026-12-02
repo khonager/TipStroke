@@ -3,6 +3,10 @@ import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
+
+import 'media_preferences.dart';
 
 import 'photo_layer.dart';
 import 'sketch.dart';
@@ -32,13 +36,49 @@ Future<bool> importLayerPhoto(Sketch doc) async {
   return _place(doc, await _readPhoto(file), file.name, target);
 }
 
-Future<PlatformFile?> choosePhoto() => FilePicker.pickFile(
-  dialogTitle: 'Import photo',
-  type: FileType.image,
-  darwinOptions: const DarwinOptions(
-    assetRepresentationMode: DarwinAssetRepresentationMode.current,
-  ),
-);
+enum ImageImportPicker { library, files }
+
+String _sourceLabel(ImageImportPicker value) => value == ImageImportPicker.files
+    ? 'Files'
+    : defaultTargetPlatform == TargetPlatform.iOS
+    ? 'Photos'
+    : 'Gallery';
+
+Future<void> showImageImportSettings(BuildContext context) =>
+    MediaPreference.importPicker.choose(
+      context,
+      title: 'Image import picker',
+      values: ImageImportPicker.values,
+      label: _sourceLabel,
+    );
+
+Future<PlatformFile?> choosePhoto() async {
+  final files =
+      await MediaPreference.importPicker.read() == ImageImportPicker.files.name;
+  return FilePicker.pickFile(
+    dialogTitle: 'Import photo',
+    type: files ? FileType.custom : FileType.image,
+    allowedExtensions: files
+        ? [
+            'png',
+            'jpg',
+            'jpeg',
+            'gif',
+            'webp',
+            'bmp',
+            'heic',
+            'heif',
+            'avif',
+            'tif',
+            'tiff',
+          ]
+        : null,
+    darwinOptions: const DarwinOptions(
+      assetRepresentationMode: DarwinAssetRepresentationMode.current,
+    ),
+  );
+}
+
 Future<Uint8List> _readPhoto(PlatformFile file) async {
   final length = await file.length();
   if (length != null && length > 128 * 1024 * 1024) {

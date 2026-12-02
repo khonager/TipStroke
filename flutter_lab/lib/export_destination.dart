@@ -5,7 +5,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:path_provider/path_provider.dart';
+import 'media_preferences.dart';
 import 'package:share_plus/share_plus.dart';
 
 enum ExportDestination { ask, library, files, share }
@@ -25,60 +25,17 @@ String _label(ExportDestination value) => switch (value) {
   ExportDestination.share => 'Share',
 };
 
-Future<File> _setting() async => File(
-  '${(await getApplicationSupportDirectory()).path}/tipstroke-export-destination',
-);
+Future<ExportDestination> _preference() async =>
+    _saveChoices.asNameMap()[await MediaPreference.exportDestination.read()] ??
+    ExportDestination.ask;
 
-Future<ExportDestination> _preference() async {
-  try {
-    final name = await (await _setting()).readAsString();
-    return _saveChoices.asNameMap()[name] ?? ExportDestination.ask;
-  } on FileSystemException {
-    return ExportDestination.ask;
-  } on FormatException {
-    return ExportDestination.ask;
-  }
-}
-
-Future<void> showExportSettings(BuildContext context) async {
-  final previous = await _preference();
-  if (!context.mounted) return;
-  final choice = await showDialog<ExportDestination>(
-    context: context,
-    builder: (ctx) => SimpleDialog(
-      title: const Text('Export destination'),
-      children: [
-        for (final value in _saveChoices)
-          ListTile(
-            title: Text(_label(value)),
-            selected: value == previous,
-            trailing: value == previous ? const Icon(Icons.check) : null,
-            onTap: () => Navigator.pop(ctx, value),
-          ),
-      ],
-    ),
-  );
-  if (choice == null || choice == previous) return;
-  try {
-    final file = await _setting();
-    final staging = await file.parent.createTemp('tipstroke-export-pref-');
-    try {
-      final draft = File('${staging.path}/destination');
-      await draft.writeAsString(choice.name, flush: true);
-      await draft.rename(file.path);
-    } finally {
-      await staging.delete(recursive: true);
-    }
-  } on FileSystemException {
-    if (context.mounted) {
-      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-        const SnackBar(
-          content: Text('Could not save your export destination.'),
-        ),
-      );
-    }
-  }
-}
+Future<void> showExportSettings(BuildContext context) =>
+    MediaPreference.exportDestination.choose(
+      context,
+      title: 'Export destination',
+      values: _saveChoices,
+      label: _label,
+    );
 
 Future<ExportDestination?> chooseExportDestination(
   BuildContext context,

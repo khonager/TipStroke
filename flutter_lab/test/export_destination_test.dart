@@ -10,6 +10,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ink_lab/export_destination.dart';
 import 'package:ink_lab/motion_export.dart';
+import 'package:ink_lab/photo_import.dart';
 import 'package:ink_lab/sketch.dart';
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
 
@@ -22,6 +23,27 @@ class _Paths extends PathProviderPlatform {
 
 class _Files extends FilePickerPlatform {
   Uint8List? saved;
+  FileType? picked;
+  List<String>? extensions;
+  @override
+  Future<PlatformFile?> pickFile({
+    String? dialogTitle,
+    String? initialDirectory,
+    FileType type = FileType.any,
+    List<String>? allowedExtensions,
+    Function(FilePickerStatus)? onFileLoading,
+    int compressionQuality = 0,
+    AndroidOptions androidOptions = const AndroidOptions(),
+    DarwinOptions darwinOptions = const DarwinOptions(),
+    WindowsOptions windowsOptions = const WindowsOptions(),
+    LinuxOptions linuxOptions = const LinuxOptions(),
+    WebOptions webOptions = const WebOptions(),
+  }) async {
+    picked = type;
+    extensions = allowedExtensions;
+    return null;
+  }
+
   @override
   Future<Uri?> saveFile({
     required String fileName,
@@ -199,6 +221,17 @@ void main() {
         final files = _Files();
         FilePickerPlatform.instance = files;
         addTearDown(() => FilePickerPlatform.instance = previousFiles);
+        await finish(choosePhoto());
+        expect(files.picked, FileType.image);
+        final importSetting = showImageImportSettings(ctx);
+        await waitFor('Image import picker');
+        await t.tap(find.text('Files'));
+        await t.pumpAndSettle();
+        await finish(importSetting);
+        await finish(choosePhoto());
+        expect(files.picked, FileType.custom);
+        expect(files.extensions, containsAll(['png', 'gif']));
+        expect(settingFile.readAsStringSync(), 'ask');
         messenger.setMockMethodCallHandler(channel, (_) async {
           throw PlatformException(code: 'permission', message: 'Access denied');
         });

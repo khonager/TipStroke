@@ -114,6 +114,8 @@ jobs:
 
           On phones, drawing near the toolbar moves it aside while keeping the paper under your pen. Lift the pen or draw back toward the center to bring the controls back.
 
+          Settings includes a separate Image import picker for new photo drawings and photo layers. Choose Gallery or Files. Export destination still defaults to Ask every time.
+
           Pinned paper sizes show their dimensions in a single row. Wider windows reveal more of your saved pins in the order you chose them.
 
           When adjusting layer opacity, the canvas can reuse textures where the layer has no overlapping artwork. Reopening Layers reuses unchanged previews. Android requests the display's higher refresh rate during editor input when the current resolution and power settings allow it.
