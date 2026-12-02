@@ -60,6 +60,38 @@ Future<void> openLayers(
 }
 
 void main() {
+  testWidgets(
+    'paper swatch in Layers previews numeric and harmony colors before one commit',
+    (t) async {
+      final doc = Sketch();
+      var changes = 0;
+      await openLayers(t, doc, const Size(400, 800), change: () => changes++);
+      await t.tap(find.byTooltip('Canvas background'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Values'));
+      await t.pumpAndSettle();
+      final red = find.widgetWithText(TextField, 'R');
+      await t.enterText(red, '0');
+      await t.pump();
+      expect(doc.displayBackground, 0xff00ffff);
+      expect(doc.backgroundColor, 0xffffffff);
+      await t.testTextInput.receiveAction(TextInputAction.done);
+      await t.tap(find.text('Harmony'));
+      await t.pumpAndSettle();
+      await t.tap(find.byTooltip('#FF0000'));
+      await t.pump();
+      expect(doc.displayBackground, 0xffff0000);
+      expect(doc.undoCount, 0);
+      await t.tap(find.text('Apply'));
+      await t.pumpAndSettle();
+      expect(changes, 1);
+      expect(doc.backgroundColor, 0xffff0000);
+      expect(doc.undoCount, 1);
+      doc.undo();
+      expect(doc.backgroundColor, 0xffffffff);
+    },
+  );
+
   testWidgets('the editor warms visible opacity tiles after Layers opens', (
     t,
   ) async {

@@ -243,40 +243,7 @@ class _ColorPanelState extends State<_ColorPanel> {
   @override
   Widget build(BuildContext context) {
     final c = hsv.toColor();
-    final shifts = switch (harmony) {
-      'Analogous' => <double>[30, -30],
-      'Split complementary' => <double>[150, 210],
-      'Triadic' => <double>[120, 240],
-      'Tetradic' => <double>[90, 180, 270],
-      _ => <double>[180],
-    };
     final shelf = widget.colors;
-    final rgb = [
-      for (final (label, shift) in [('R', 16), ('G', 8), ('B', 0)])
-        (
-          label,
-          (argb >> shift) & 255,
-          255,
-          (int v) => apply(
-            HSVColor.fromColor(Color((argb & ~(255 << shift)) | (v << shift))),
-          ),
-        ),
-    ];
-    final hsvValues = [
-      ('H', hsv.hue.round(), 360, (int v) => apply(hsv.withHue(v.toDouble()))),
-      (
-        'S',
-        (100 * hsv.saturation).round(),
-        100,
-        (int v) => apply(hsv.withSaturation(v / 100)),
-      ),
-      (
-        'V',
-        (100 * hsv.value).round(),
-        100,
-        (int v) => apply(hsv.withValue(v / 100)),
-      ),
-    ];
     void useColor() {
       if (error == null) Navigator.pop(context, argb);
     }
@@ -366,29 +333,7 @@ class _ColorPanelState extends State<_ColorPanel> {
             ),
           ],
           if (shelf.mode == 'Values')
-            for (final (title, channels) in [
-              ('RGB', rgb),
-              ('HSV', hsvValues),
-            ]) ...[
-              Text(title),
-              Row(
-                children: [
-                  for (final (label, value, max, change) in channels)
-                    Expanded(
-                      child: Padding(
-                        padding: const EdgeInsets.all(3),
-                        child: _ChannelValue(
-                          key: ValueKey(label),
-                          label: label,
-                          value: value,
-                          max: max,
-                          onChange: change,
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-            ],
+            ColorValueFields(color: hsv, onChanged: apply),
           if (shelf.mode == 'Harmony') ...[
             surface(true, harmonyAnchor, (v) {
               harmonyAnchor = v;
@@ -397,19 +342,13 @@ class _ColorPanelState extends State<_ColorPanel> {
             DropdownButton<String>(
               value: harmony,
               items: [
-                for (final name in [
-                  'Complementary',
-                  'Split complementary',
-                  'Analogous',
-                  'Triadic',
-                  'Tetradic',
-                ])
+                for (final name in harmonySchemes)
                   DropdownMenuItem(value: name, child: Text(name)),
               ],
               onChanged: (v) => setState(() => harmony = v!),
             ),
             swatches(
-              [0.0, ...shifts].map(
+              [0.0, ...harmonyOffsets(harmony)].map(
                 (s) => harmonyAnchor
                     .withHue((harmonyAnchor.hue + s) % 360)
                     .toColor()
@@ -717,6 +656,92 @@ class QuickColorShelf extends StatelessWidget {
               ),
             ),
           ),
+      ],
+    );
+  }
+}
+
+const harmonySchemes = [
+  'Complementary',
+  'Split complementary',
+  'Analogous',
+  'Triadic',
+  'Tetradic',
+];
+List<double> harmonyOffsets(String harmony) => switch (harmony) {
+  'Analogous' => <double>[30, -30],
+  'Split complementary' => <double>[150, 210],
+  'Triadic' => <double>[120, 240],
+  'Tetradic' => <double>[90, 180, 270],
+  _ => <double>[180],
+};
+
+class ColorValueFields extends StatelessWidget {
+  const ColorValueFields({
+    super.key,
+    required this.color,
+    required this.onChanged,
+  });
+  final HSVColor color;
+  final ValueChanged<HSVColor> onChanged;
+  @override
+  Widget build(BuildContext context) {
+    final hsv = color;
+    final argb = hsv.toColor().toARGB32();
+    final rgb = [
+      for (final (label, shift) in [('R', 16), ('G', 8), ('B', 0)])
+        (
+          label,
+          (argb >> shift) & 255,
+          255,
+          (int v) => onChanged(
+            HSVColor.fromColor(Color((argb & ~(255 << shift)) | (v << shift))),
+          ),
+        ),
+    ];
+    final hsvValues = [
+      (
+        'H',
+        hsv.hue.round(),
+        360,
+        (int v) => onChanged(hsv.withHue(v.toDouble())),
+      ),
+      (
+        'S',
+        (100 * hsv.saturation).round(),
+        100,
+        (int v) => onChanged(hsv.withSaturation(v / 100)),
+      ),
+      (
+        'V',
+        (100 * hsv.value).round(),
+        100,
+        (int v) => onChanged(hsv.withValue(v / 100)),
+      ),
+    ];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        for (final (title, channels) in [('RGB', rgb), ('HSV', hsvValues)]) ...[
+          Text(title),
+          Row(
+            children: [
+              for (final (label, value, max, change) in channels)
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.all(3),
+                    child: _ChannelValue(
+                      key: ValueKey(label),
+                      label: label,
+                      value: value,
+                      max: max,
+                      onChange: change,
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ],
       ],
     );
   }

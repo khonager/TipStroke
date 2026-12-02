@@ -1098,6 +1098,26 @@ class _LayerControlsState extends State<_LayerControls>
                   : null,
             ),
           if (floating)
+            IconButton(
+              tooltip: 'Canvas background',
+              icon: DecoratedBox(
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: Color(doc.effectiveBackground),
+                  border: Border.all(color: Colors.white70),
+                ),
+                child: const SizedBox.square(dimension: 20),
+              ),
+              onPressed: () async {
+                final changed = await _editPaper(
+                  context,
+                  doc,
+                  widget.onPreview,
+                );
+                if (mounted) update(changed);
+              },
+            ),
+          if (floating)
             actionIcon(
               'Close layers',
               Icons.close,

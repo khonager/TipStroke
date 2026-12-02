@@ -13,6 +13,7 @@ import 'photo_import.dart';
 import 'layer_thumbnail.dart';
 import 'layer_drop.dart';
 import 'hsv_surface.dart';
+import 'color_tools.dart';
 
 part 'layers_panel.dart';
 
@@ -207,13 +208,8 @@ class _DocumentSettingsState extends State<_DocumentSettings> {
       ),
       TextButton.icon(
         onPressed: () async {
-          final result = await showDialog<(int, double)>(
-            context: context,
-            builder: (_) =>
-                _PaperSettings(doc: doc, onPreview: widget.onPreview),
-          );
-          if (result != null && mounted)
-            update(doc.setBackground(result.$1, result.$2));
+          final changed = await _editPaper(context, doc, widget.onPreview);
+          if (mounted) update(changed);
         },
         icon: Icon(Icons.circle, color: Color(doc.effectiveBackground)),
         label: const Text('Canvas background'),
@@ -497,6 +493,18 @@ class _BlendWheel extends StatelessWidget {
   );
 }
 
+Future<bool> _editPaper(
+  BuildContext context,
+  Sketch doc,
+  VoidCallback? preview,
+) async {
+  final result = await showDialog<(int, double)>(
+    context: context,
+    builder: (_) => _PaperSettings(doc: doc, onPreview: preview),
+  );
+  return result != null && doc.setBackground(result.$1, result.$2);
+}
+
 class _PaperSettings extends StatefulWidget {
   const _PaperSettings({required this.doc, this.onPreview});
   final Sketch doc;
@@ -507,7 +515,8 @@ class _PaperSettings extends StatefulWidget {
 
 class _PaperSettingsState extends State<_PaperSettings> {
   late HSVColor hsv = HSVColor.fromColor(Color(widget.doc.backgroundColor));
-  bool wheel = true;
+  String mode = 'Wheel', harmony = 'Complementary';
+  late HSVColor anchor = hsv;
   late final hex = TextEditingController(
     text: widget.doc.backgroundColor
         .toRadixString(16)
@@ -559,21 +568,66 @@ class _PaperSettingsState extends State<_PaperSettings> {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          SegmentedButton<bool>(
-            segments: const [
-              ButtonSegment(value: true, label: Text('Wheel')),
-              ButtonSegment(value: false, label: Text('Classic')),
+          Wrap(
+            spacing: 4,
+            children: [
+              for (final name in ArtistColors.modes)
+                ChoiceChip(
+                  label: Text(name),
+                  selected: mode == name,
+                  onSelected: (_) => setState(() {
+                    mode = name;
+                    anchor = hsv;
+                  }),
+                ),
             ],
-            selected: {wheel},
-            onSelectionChanged: (choice) =>
-                setState(() => wheel = choice.single),
           ),
           const SizedBox(height: 8),
-          SizedBox.square(
-            dimension: (MediaQuery.sizeOf(context).width - 128).clamp(96, 216),
-            child: HsvSurface(wheel: wheel, color: hsv, onChanged: _pick),
-          ),
-          if (!wheel)
+          if (mode == 'Values')
+            ColorValueFields(color: hsv, onChanged: _pick)
+          else
+            SizedBox.square(
+              dimension: (MediaQuery.sizeOf(context).width - 128).clamp(
+                96,
+                216,
+              ),
+              child: HsvSurface(
+                wheel: mode != 'Classic',
+                color: mode == 'Harmony' ? anchor : hsv,
+                onChanged: (v) {
+                  anchor = v;
+                  _pick(v);
+                },
+              ),
+            ),
+          if (mode == 'Harmony') ...[
+            DropdownButton<String>(
+              value: harmony,
+              isExpanded: true,
+              items: [
+                for (final name in harmonySchemes)
+                  DropdownMenuItem(value: name, child: Text(name)),
+              ],
+              onChanged: (v) => setState(() => harmony = v!),
+            ),
+            Wrap(
+              children: [
+                for (final shift in [0.0, ...harmonyOffsets(harmony)])
+                  Builder(
+                    builder: (_) {
+                      final color = anchor.withHue((anchor.hue + shift) % 360);
+                      return IconButton(
+                        tooltip:
+                            '#${color.toColor().toARGB32().toRadixString(16).substring(2).toUpperCase()}',
+                        icon: Icon(Icons.circle, color: color.toColor()),
+                        onPressed: () => _pick(color),
+                      );
+                    },
+                  ),
+              ],
+            ),
+          ],
+          if (mode == 'Classic')
             Slider(
               value: hsv.hue,
               max: 360,
