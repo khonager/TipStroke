@@ -39,6 +39,9 @@ void main() {
     expect(restored.drawingCount, 6);
     expect(restored.mode, 'Classic');
     expect(restored.quickColors([2, 4, 3]), [1, 2, 5, 9]);
+    await restored.load(directory);
+    expect(restored.palette, [1, 2]);
+    expect(restored.recent, [2, 5, 9]);
   });
 
   test(
@@ -84,6 +87,53 @@ void main() {
       expect(doc.compositePixel(4, 4, originalImageColors: true), 0xff0000ff);
       doc.setLayerVisible(0, false);
       expect(drawingPalette(doc, 3, originalImageColors: true), isEmpty);
+    },
+  );
+
+  testWidgets(
+    'RGB and HSV stay in sync and removing a saved swatch keeps the chosen ink',
+    (tester) async {
+      final shelf = ArtistColors()
+        ..changeMode('Values')
+        ..toggle(0xff0000ff);
+      int? selected;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Builder(
+            builder: (context) => TextButton(
+              onPressed: () async {
+                selected = await chooseArtistColor(context, 0xffff0000, shelf);
+              },
+              child: const Text('Open picker'),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Open picker'));
+      await tester.pumpAndSettle();
+      Finder field(String label) => find.byWidgetPredicate(
+        (w) => w is TextField && w.decoration?.labelText == label,
+      );
+      String value(String label) =>
+          tester.widget<TextField>(field(label)).controller!.text;
+      await tester.ensureVisible(field('G'));
+      await tester.enterText(field('G'), '255');
+      await tester.pump();
+      expect(value('H'), '60');
+      await tester.ensureVisible(field('H'));
+      await tester.enterText(field('H'), '120');
+      await tester.pump();
+      expect(value('R'), '0');
+      expect(value('G'), '255');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      final remove = find.byTooltip('Remove #0000FF from palette');
+      await tester.ensureVisible(remove);
+      await tester.tap(remove);
+      await tester.pumpAndSettle();
+      expect(shelf.palette, isEmpty);
+      await tester.tap(find.text('Use color'));
+      await tester.pumpAndSettle();
+      expect(selected, 0xff00ff00);
     },
   );
 

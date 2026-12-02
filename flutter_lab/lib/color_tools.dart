@@ -77,6 +77,7 @@ class ArtistColors {
       ('palette', palette, 64),
       ('recent', recent, 10),
     ]) {
+      target.clear();
       target.addAll(
         (json[key] as List? ?? [])
             .whereType<int>()
@@ -164,7 +165,6 @@ class _ColorPanelState extends State<_ColorPanel> {
   late HSVColor hsv, harmonyAnchor;
   late List<int> drawn;
   late final TextEditingController hex;
-  bool rgb = false; // Values mode can display either set of numerical channels.
   String harmony = 'Complementary';
   String? error;
   int get argb => hsv.toColor().toARGB32();
@@ -251,40 +251,32 @@ class _ColorPanelState extends State<_ColorPanel> {
       _ => <double>[180],
     };
     final shelf = widget.colors;
-    final channels = rgb
-        ? [
-            for (final (label, shift) in [('R', 16), ('G', 8), ('B', 0)])
-              (
-                label,
-                (argb >> shift) & 255,
-                255,
-                (int v) => apply(
-                  HSVColor.fromColor(
-                    Color((argb & ~(255 << shift)) | (v << shift)),
-                  ),
-                ),
-              ),
-          ]
-        : [
-            (
-              'H',
-              hsv.hue.round(),
-              360,
-              (int v) => apply(hsv.withHue(v.toDouble())),
-            ),
-            (
-              'S',
-              (100 * hsv.saturation).round(),
-              100,
-              (int v) => apply(hsv.withSaturation(v / 100)),
-            ),
-            (
-              'V',
-              (100 * hsv.value).round(),
-              100,
-              (int v) => apply(hsv.withValue(v / 100)),
-            ),
-          ];
+    final rgb = [
+      for (final (label, shift) in [('R', 16), ('G', 8), ('B', 0)])
+        (
+          label,
+          (argb >> shift) & 255,
+          255,
+          (int v) => apply(
+            HSVColor.fromColor(Color((argb & ~(255 << shift)) | (v << shift))),
+          ),
+        ),
+    ];
+    final hsvValues = [
+      ('H', hsv.hue.round(), 360, (int v) => apply(hsv.withHue(v.toDouble()))),
+      (
+        'S',
+        (100 * hsv.saturation).round(),
+        100,
+        (int v) => apply(hsv.withSaturation(v / 100)),
+      ),
+      (
+        'V',
+        (100 * hsv.value).round(),
+        100,
+        (int v) => apply(hsv.withValue(v / 100)),
+      ),
+    ];
     void useColor() {
       if (error == null) Navigator.pop(context, argb);
     }
@@ -358,15 +350,6 @@ class _ColorPanelState extends State<_ColorPanel> {
           if (shelf.mode == 'Wheel' || shelf.mode == 'Classic')
             surface(shelf.mode == 'Wheel', hsv, apply),
 
-          if (shelf.mode == 'Values')
-            SegmentedButton<bool>(
-              segments: const [
-                ButtonSegment(value: false, label: Text('HSV')),
-                ButtonSegment(value: true, label: Text('RGB')),
-              ],
-              selected: {rgb},
-              onSelectionChanged: (v) => setState(() => rgb = v.single),
-            ),
           if (shelf.mode == 'Classic') ...[
             slider('H', hsv.hue, 360, (v) => apply(hsv.withHue(v))),
             slider(
@@ -383,23 +366,29 @@ class _ColorPanelState extends State<_ColorPanel> {
             ),
           ],
           if (shelf.mode == 'Values')
-            Row(
-              children: [
-                for (final (label, value, max, change) in channels)
-                  Expanded(
-                    child: Padding(
-                      padding: const EdgeInsets.all(3),
-                      child: _ChannelValue(
-                        key: ValueKey(label),
-                        label: label,
-                        value: value,
-                        max: max,
-                        onChange: change,
+            for (final (title, channels) in [
+              ('RGB', rgb),
+              ('HSV', hsvValues),
+            ]) ...[
+              Text(title),
+              Row(
+                children: [
+                  for (final (label, value, max, change) in channels)
+                    Expanded(
+                      child: Padding(
+                        padding: const EdgeInsets.all(3),
+                        child: _ChannelValue(
+                          key: ValueKey(label),
+                          label: label,
+                          value: value,
+                          max: max,
+                          onChange: change,
+                        ),
                       ),
                     ),
-                  ),
-              ],
-            ),
+                ],
+              ),
+            ],
           if (shelf.mode == 'Harmony') ...[
             surface(true, harmonyAnchor, (v) {
               harmonyAnchor = v;
@@ -488,23 +477,33 @@ class _ColorPanelState extends State<_ColorPanel> {
               ),
             ],
           ),
+          Text('Saved palette · ${shelf.palette.length}/64'),
           TextButton.icon(
-            icon: Icon(
-              shelf.palette.contains(argb)
-                  ? Icons.bookmark_remove
-                  : Icons.bookmark_add,
-            ),
-            label: Text(
-              shelf.palette.contains(argb)
-                  ? 'Remove from palette'
-                  : 'Save to palette',
-            ),
+            icon: const Icon(Icons.bookmark_add),
+            label: const Text('Save current color'),
             onPressed:
-                !shelf.palette.contains(argb) && shelf.palette.length >= 64
+                shelf.palette.contains(argb) || shelf.palette.length >= 64
                 ? null
                 : () => setState(() => shelf.toggle(argb)),
           ),
-          if (shelf.palette.isNotEmpty) swatches(shelf.palette),
+          if (shelf.palette.isNotEmpty)
+            Wrap(
+              spacing: 4,
+              children: [
+                for (final color in shelf.palette)
+                  Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      swatches([color]),
+                      IconButton(
+                        tooltip: 'Remove #${code(color)} from palette',
+                        icon: const Icon(Icons.remove_circle_outline, size: 18),
+                        onPressed: () => setState(() => shelf.toggle(color)),
+                      ),
+                    ],
+                  ),
+              ],
+            ),
           if (shelf.recent.isNotEmpty) ...[
             const Text('Recently drawn'),
             swatches(shelf.recent),
