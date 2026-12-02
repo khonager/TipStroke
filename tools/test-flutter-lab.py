@@ -54,10 +54,11 @@ def launch():
         "-c", "android.intent.category.LAUNCHER", "-n", PACKAGE + "/.MainActivity")
 
 
-def draw():
+def draw(stylus=False):
     size = adb("shell", "wm", "size")
     width, height = map(int, re.findall(r"(\d+)x(\d+)", size)[-1])
-    adb("shell", "input", "swipe", str(width // 3), str(height // 2),
+    source = ["stylus"] if stylus else []
+    adb("shell", "input", *source, "swipe", str(width // 3), str(height // 2),
         str(width * 2 // 3), str(height // 2), "250")
 
 
@@ -111,7 +112,7 @@ find("Pen")
 ink_on_paper()
 adb("shell", "am", "force-stop", PACKAGE)
 
-measure_large_brush("7", PACKAGE, adb, launch, find)
+measure_large_brush("8", PACKAGE, adb, launch, find)
 
 # Verify the new release opens both generations of user data.
 adb("install", "-r", "TipStroke-Flutter-Lab.apk")
@@ -157,4 +158,27 @@ Path("flutter-paper-chooser.png").write_bytes(
     subprocess.check_output(["adb", "exec-out", "screencap", "-p"])
 )
 
-measure_large_brush("8", PACKAGE, adb, launch, find)
+measure_large_brush("9", PACKAGE, adb, launch, find)
+
+# Create an original with the compatibility editor, then copy it from the
+# shared gallery. The signed app must reopen the same copy without duplicating it.
+adb("shell", "am", "force-stop", PACKAGE)
+adb("shell", "am", "start", "-W", "-n", PACKAGE + "/.MainActivity")
+find("New drawing", tap=True)
+find("Create", tap=True)
+find("Layers")
+draw(stylus=True)
+adb("shell", "input", "keyevent", "BACK")
+find("New drawing")
+adb("shell", "am", "force-stop", PACKAGE)
+launch()
+find("Import", tap=True)
+find("Copy existing drawings", tap=True)
+find("Select all", tap=True)
+find("Copy 1", tap=True)
+find("Pen")
+ink_on_paper()
+adb("shell", "input", "keyevent", "BACK")
+find("Import", tap=True)
+find("Copy existing drawings", tap=True)
+find("These drawings already have editable copies.")

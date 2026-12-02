@@ -17,6 +17,8 @@ final class _Photo extends PlatformFile {
   @override
   String get name => 'Ocean.png';
   @override
+  Future<int?> length() async => bytes.length;
+  @override
   Future<Uint8List> readAsBytes() async => bytes;
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);

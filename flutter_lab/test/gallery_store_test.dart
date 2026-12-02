@@ -76,4 +76,23 @@ void main() {
     expect(await gallery.list(), isEmpty);
     expect(await Directory('${root.path}/projects').list().toList(), isEmpty);
   });
+
+  test('identified legacy copies are reused without restoring Trash', () async {
+    await gallery.initialize();
+    Future<void> write(File file) => file.writeAsString('source');
+    final copy = await gallery.createNativeCopy('source-id', 'Copy', write);
+    await copy.sketchFile.writeAsString('edited');
+    final same = await GalleryStore(
+      root,
+    ).createNativeCopy('source-id', 'Copy', write);
+    expect(same.id, copy.id);
+    expect(await same.sketchFile.readAsString(), 'edited');
+    await gallery.move(same, toTrash: true);
+    await expectLater(
+      gallery.createNativeCopy('source-id', 'Copy', write),
+      throwsFormatException,
+    );
+    expect(await gallery.list(), isEmpty);
+    expect((await gallery.list(trash: true)).single.id, copy.id);
+  });
 }

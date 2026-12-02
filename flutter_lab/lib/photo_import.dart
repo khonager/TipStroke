@@ -27,21 +27,43 @@ void _checkTarget(Sketch doc) {
 Future<bool> importLayerPhoto(Sketch doc) async {
   _checkTarget(doc);
   final target = _target(doc);
-  final file = await FilePicker.pickFile(
-    dialogTitle: 'Import photo',
-    type: FileType.image,
-    darwinOptions: const DarwinOptions(
-      assetRepresentationMode: DarwinAssetRepresentationMode.current,
-    ),
-  );
+  final file = await choosePhoto();
   if (file == null) return false;
-  final Uint8List bytes;
+  return _place(doc, await _readPhoto(file), file.name, target);
+}
+
+Future<PlatformFile?> choosePhoto() => FilePicker.pickFile(
+  dialogTitle: 'Import photo',
+  type: FileType.image,
+  darwinOptions: const DarwinOptions(
+    assetRepresentationMode: DarwinAssetRepresentationMode.current,
+  ),
+);
+Future<Uint8List> _readPhoto(PlatformFile file) async {
+  final length = await file.length();
+  if (length != null && length > 128 * 1024 * 1024) {
+    throw const FormatException('The selected photo exceeds 128 MiB.');
+  }
   try {
-    bytes = await file.readAsBytes();
+    return await file.readAsBytes();
   } on Exception {
     throw const FormatException('The selected photo could not be read.');
   }
-  return _place(doc, bytes, file.name, target);
+}
+
+Future<Sketch> photoDrawing(PlatformFile file) async =>
+    photoDrawingBytes(await _readPhoto(file), file.name);
+
+Future<Sketch> photoDrawingBytes(Uint8List bytes, String name) async {
+  final (width, height) = await _photoSize(bytes);
+  final ratio = math.min(1.0, Sketch.maxDimension / math.max(width, height));
+  final doc = Sketch(
+    width: (width * ratio).round().clamp(16, Sketch.maxDimension),
+    height: (height * ratio).round().clamp(16, Sketch.maxDimension),
+  );
+  await _insert(doc, bytes, name, width, height);
+  doc.resetHistory();
+  return doc;
 }
 
 Future<bool> importLayerPhotoBytes(
@@ -59,23 +81,35 @@ Future<bool> _place(
   _Target target,
 ) async {
   _checkTarget(doc);
+  final (width, height) = await _photoSize(bytes);
+  if (_target(doc) != target) {
+    throw const FormatException('The drawing changed. Import the photo again.');
+  }
+  return _insert(doc, bytes, name, width, height);
+}
+
+Future<(int, int)> _photoSize(Uint8List bytes) async {
   ui.ImmutableBuffer? buffer;
   ui.ImageDescriptor? descriptor;
-  late final int width, height;
   try {
     buffer = await ui.ImmutableBuffer.fromUint8List(bytes);
     descriptor = await ui.ImageDescriptor.encoded(buffer);
-    width = descriptor.width;
-    height = descriptor.height;
+    return (descriptor.width, descriptor.height);
   } on Exception {
     throw const FormatException('This file could not be opened as an image.');
   } finally {
     descriptor?.dispose();
     buffer?.dispose();
   }
-  if (_target(doc) != target) {
-    throw const FormatException('The drawing changed. Import the photo again.');
-  }
+}
+
+Future<bool> _insert(
+  Sketch doc,
+  Uint8List bytes,
+  String name,
+  int width,
+  int height,
+) async {
   final photo = PhotoLayer.fromMetadata({
     'width': width,
     'height': height,

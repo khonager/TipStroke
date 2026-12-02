@@ -1,8 +1,10 @@
 # Flutter migration build
 
-The migration build opens the shared Flutter gallery on Android and iOS. On Android it uses the usual TipStroke package and signing key. In Core, open **TipStroke → Development → Other versions**, choose **0.1.0-flutter.8** in **App versions**, and tap **Install**. A sketch from the single-canvas prototype appears as **Lab sketch**.
+The migration build opens the shared Flutter gallery on Android and iOS. On Android it uses the usual TipStroke package and signing key. In Core, open **TipStroke → Development → Other versions**, choose **0.1.0-flutter.9** in **App versions**, and tap **Install**. A sketch from the single-canvas prototype appears as **Lab sketch**.
 
-Open **Gallery options → Native gallery** to access original projects. Use the edit-copy action on a native drawing to open an independent editable copy in the shared gallery. Subsequent edits belong to that copy. Export a `.tipstroke` file to move the edited drawing between installations.
+Choose **Import → Copy existing drawings** in the shared gallery to copy one drawing or a set. Copies keep each stack name and the original order when imported together. A copy made from this version is reused on subsequent attempts, including after a rename. A trashed copy can be restored in **Trash**. **Gallery options → Native gallery** opens the compatibility gallery and its original files. Export a `.tipstroke` file to move the edited drawing between installations.
+
+**Import → Photo** uses the photo's dimensions (fitted to the canvas limit where needed) and places editable paint above it. **Import → GIF or video** uses the media's oriented dimensions, opens on the first frame and keeps a local copy of the source. **Gallery options → Gestures and pen** uses the same preferences as the editor.
 
 Choose **+ New drawing** to browse the original stack of paper sizes. Scroll the size wheel or tap a preset to bring its sheet forward. A single scale shows the relative sizes of the sheets. Typing a custom width and height previews that paper too. Use **✓ Create** to confirm.
 

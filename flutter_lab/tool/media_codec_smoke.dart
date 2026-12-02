@@ -46,6 +46,10 @@ Future<void> main() async {
     final ms = await MediaDecoder.durationMs(movie.path);
     if (ms < 1500 || ms > 2550)
       throw StateError('Unexpected encoded duration: $ms');
+    final metadata = await MediaDecoder.videoInfo(movie.path);
+    if (metadata != (durationMs: ms, width: 66, height: 66)) {
+      throw StateError('Unexpected dimensions or duration: $metadata');
+    }
     for (final entry in [(200, true), (1400, false)]) {
       final image = img.decodePng(
         await MediaDecoder.frame(movie.path, entry.$1, 66),

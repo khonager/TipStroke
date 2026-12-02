@@ -6,6 +6,8 @@ import android.media.MediaMetadataRetriever;
 import android.os.Handler;
 import android.os.Looper;
 import java.io.ByteArrayOutputStream;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import io.flutter.embedding.engine.plugins.FlutterPlugin;
@@ -37,7 +39,8 @@ public final class TipStrokeMediaPlugin implements FlutterPlugin, MethodChannel.
             result.success(canvasLayerBytes);
             return;
         }
-        if (!call.method.equals("duration") && !call.method.equals("frame")) {
+        if (!call.method.equals("duration") && !call.method.equals("frame") &&
+            !call.method.equals("videoInfo")) {
             result.notImplemented();
             return;
         }
@@ -50,20 +53,30 @@ public final class TipStrokeMediaPlugin implements FlutterPlugin, MethodChannel.
                 if (call.method.equals("duration")) {
                     value = Long.parseLong(source.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION));
                 } else {
-                    Number at = call.argument("ms"), edge = call.argument("maxEdge");
                     int width = Integer.parseInt(source.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH));
                     int height = Integer.parseInt(source.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT));
-                    int rotation = Integer.parseInt(source.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION));
+                    String orientation = source.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION);
+                    int rotation = orientation == null ? 0 : Integer.parseInt(orientation);
                     if (rotation % 180 != 0) { int swap = width; width = height; height = swap; }
-                    float scale = Math.min(1f, edge.intValue() / (float)Math.max(width, height));
-                    Bitmap bitmap = source.getScaledFrameAtTime(at.longValue()*1000, MediaMetadataRetriever.OPTION_CLOSEST,
-                        Math.max(1, Math.round(width*scale)), Math.max(1, Math.round(height*scale)));
-                    if (bitmap == null) throw new IllegalStateException("No image at requested time.");
-                    try (ByteArrayOutputStream output = new ByteArrayOutputStream()) {
-                        if (!bitmap.compress(Bitmap.CompressFormat.PNG, 100, output))
-                            throw new IllegalStateException("Frame encoding failed.");
-                        value = output.toByteArray();
-                    } finally { bitmap.recycle(); }
+                    if (call.method.equals("videoInfo")) {
+                        Map<String, Object> metadata = new HashMap<>();
+                        metadata.put("width", width);
+                        metadata.put("height", height);
+                        metadata.put("durationMs", Long.parseLong(
+                            source.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)));
+                        value = metadata;
+                    } else {
+                        Number at = call.argument("ms"), edge = call.argument("maxEdge");
+                        float scale = Math.min(1f, edge.intValue() / (float)Math.max(width, height));
+                        Bitmap bitmap = source.getScaledFrameAtTime(at.longValue()*1000, MediaMetadataRetriever.OPTION_CLOSEST,
+                            Math.max(1, Math.round(width*scale)), Math.max(1, Math.round(height*scale)));
+                        if (bitmap == null) throw new IllegalStateException("No image at requested time.");
+                        try (ByteArrayOutputStream output = new ByteArrayOutputStream()) {
+                            if (!bitmap.compress(Bitmap.CompressFormat.PNG, 100, output))
+                                throw new IllegalStateException("Frame encoding failed.");
+                            value = output.toByteArray();
+                        } finally { bitmap.recycle(); }
+                    }
                 }
                 ui.post(() -> result.success(value));
             } catch (Exception e) {

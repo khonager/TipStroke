@@ -3,9 +3,8 @@ import 'dart:io';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
-import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
-import 'package:tipstroke_media/tipstroke_media.dart';
+import 'media_import.dart';
 import 'sketch.dart';
 import 'video_renderer.dart';
 import 'video_playback.dart';
@@ -29,8 +28,6 @@ Future<void> showVideoPanel(
 );
 
 String _seconds(int us) => (us / 1000000).toStringAsFixed(2);
-String _id() =>
-    '${DateTime.now().microsecondsSinceEpoch.toRadixString(36)}-${math.Random.secure().nextInt(1 << 30).toRadixString(36)}';
 
 class _VideoPanel extends StatefulWidget {
   const _VideoPanel(
@@ -191,91 +188,15 @@ class _VideoPanelState extends State<_VideoPanel> {
     File? staged;
     bool installed = false;
     try {
-      final picked = await FilePicker.pickFile(
-        type: FileType.custom,
-        allowedExtensions: [
-          'mp4',
-          'mov',
-          'm4v',
-          'webm',
-          'mkv',
-          '3gp',
-          'gif',
-          'png',
-          'jpg',
-          'jpeg',
-          'webp',
-        ],
-      );
-      if (picked == null || picked.path == null || !mounted) return;
-      final suffix = picked.name.split('.').last.toLowerCase();
-      if (!RegExp(r'^[a-z0-9]{1,12}$').hasMatch(suffix))
-        throw const FormatException('Invalid media extension.');
-      final kind = suffix == 'gif'
-          ? 'gif'
-          : ['png', 'jpg', 'jpeg', 'webp'].contains(suffix)
-          ? 'image'
-          : 'video';
-      final id = _id(), basename = '$id.$suffix';
-      final dir = await Directory(
-        '${widget.project.path}/media',
-      ).create(recursive: true);
-      staged = await File(picked.path!).copy('${dir.path}/$basename');
-      int duration;
-      final native = <String, dynamic>{};
-      if (kind == 'video') {
-        duration = (await MediaDecoder.durationMs(staged.path)) * 1000;
-      } else {
-        final buffer = await ui.ImmutableBuffer.fromFilePath(staged.path);
-        try {
-          final descriptor = await ui.ImageDescriptor.encoded(buffer);
-          try {
-            native.addAll({
-              'width': descriptor.width,
-              'height': descriptor.height,
-            });
-            duration = 3000000;
-            if (kind == 'gif') {
-              final codec = await descriptor.instantiateCodec(targetWidth: 1);
-              try {
-                duration = 0;
-                for (int i = 0; i < codec.frameCount; i++) {
-                  final f = await codec.getNextFrame();
-                  duration += math.max(1000, f.duration.inMicroseconds);
-                  f.image.dispose();
-                }
-              } finally {
-                codec.dispose();
-              }
-            }
-          } finally {
-            descriptor.dispose();
-          }
-        } finally {
-          buffer.dispose();
-        }
-      }
+      final picked = await chooseClip();
+      if (picked == null || !mounted) return;
+      final path = picked.path;
+      if (path == null) throw const FormatException('Could not read the file.');
+      final incoming = await ImportedClip.read(File(path), picked.name);
+      final edit = incoming.appendTo(doc.videoEdit);
       if (!mounted) return;
-      final asset = VideoAsset(
-        id,
-        picked.name,
-        kind,
-        basename,
-        duration,
-        nativeMetadata: native.isEmpty ? null : native,
-      );
-      final old = doc.videoEdit,
-          clip = VideoClip(
-            _id(),
-            id,
-            picked.name.substring(0, math.min(120, picked.name.length)),
-            0,
-            duration,
-          );
-      final edit = VideoEdit(
-        {...?old?.assets, id: asset},
-        [...?old?.clips, clip],
-      );
+      staged = await incoming.copyInto(widget.project);
+      if (!mounted) return;
       doc.videoDirectory = widget.project;
       _commit(edit, select: edit.clips.length - 1);
       installed = true;
@@ -411,7 +332,7 @@ class _VideoPanelState extends State<_VideoPanel> {
               TextButton(
                 onPressed: local > 0 && local < clip.durationUs
                     ? () => _commit(
-                        edit.split(selected, local, _id()),
+                        edit.split(selected, local, mediaId()),
                         select: selected + 1,
                       )
                     : null,

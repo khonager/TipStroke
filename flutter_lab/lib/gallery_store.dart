@@ -1,6 +1,8 @@
 import 'dart:io';
 import 'dart:math';
 
+import 'native_import.dart' show isNativeDrawingId;
+
 class GalleryProject {
   GalleryProject(this.directory, this.name, this.modified);
   final Directory directory;
@@ -89,6 +91,47 @@ class GalleryStore {
     if (initializeDrawing != null)
       await initializeDrawing(File('${dir.path}/sketch.bin'));
   });
+
+  String nativeCopyId(String sourceId) {
+    if (!isNativeDrawingId(sourceId)) {
+      throw const FormatException('Invalid drawing ID.');
+    }
+    return 'native-$sourceId';
+  }
+
+  Future<GalleryProject?> nativeCopy(
+    String sourceId, {
+    bool trash = false,
+  }) async {
+    final id = nativeCopyId(sourceId);
+    final folder = Directory('${(trash ? _trash : _projects).path}/$id');
+    return await folder.exists() ? _read(folder) : null;
+  }
+
+  Future<GalleryProject> createNativeCopy(
+    String sourceId,
+    String name,
+    Future<void> Function(File) initializeDrawing,
+  ) async {
+    final id = nativeCopyId(sourceId);
+    final existing = await nativeCopy(sourceId);
+    if (existing != null) return existing;
+    if (await nativeCopy(sourceId, trash: true) != null) {
+      throw const FormatException('Restore the editable copy from Trash.');
+    }
+    try {
+      return await _stage(
+        name,
+        id,
+        (dir) => initializeDrawing(File('${dir.path}/sketch.bin')),
+      );
+    } on FileSystemException {
+      // Another host activity can win the atomic directory rename.
+      final existing = await nativeCopy(sourceId);
+      if (existing != null) return existing;
+      rethrow;
+    }
+  }
 
   Future<GalleryProject> _stage(
     String name,

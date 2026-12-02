@@ -32,6 +32,25 @@ Uint8List photoBytes(int width, int height) => img.encodePng(
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   test(
+    'a gallery photo starts on an editable canvas at its source size',
+    () async {
+      final original = photoBytes(160, 92);
+      final sketch = await photoDrawingBytes(original, 'Photo.png');
+      expect((sketch.width, sketch.height), (160, 92));
+      expect(sketch.layerPhoto(0)!.original, original);
+      expect(sketch.activeLayer, 1);
+      expect(sketch.undoCount, 0);
+      sketch
+        ..tool = DrawingTool.pen
+        ..nib = InkNib.direct
+        ..color = 0xffaa2420
+        ..start(const Offset(80, 46), 1, 0, 0)
+        ..finish();
+      expect(sketch.layerPixel(1, 80, 46), 0xffaa2420);
+      expect(sketch.layerPixel(0, 80, 46), 0xff1e4678);
+    },
+  );
+  test(
     'placed photo is centered, editable, and adds one undoable layer',
     () async {
       final doc = Sketch(width: 128, height: 128);

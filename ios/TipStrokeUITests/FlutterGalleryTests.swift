@@ -11,8 +11,14 @@ final class FlutterGalleryTests: XCTestCase {
         }
         func openSharedGallery() throws {
             app.launch()
-            XCTAssertTrue(item("Native gallery").waitForExistence(timeout: 25), app.debugDescription)
+            XCTAssertTrue(item("Gallery options").waitForExistence(timeout: 25), app.debugDescription)
             XCTAssertTrue(item("New drawing").waitForExistence(timeout: 8), app.debugDescription)
+        }
+        func openNativeGallery() {
+            item("Gallery options").tap()
+            let native = item("Native gallery")
+            XCTAssertTrue(native.waitForExistence(timeout: 8), app.debugDescription)
+            native.tap()
         }
         try openSharedGallery()
         item("New drawing").tap()
@@ -49,7 +55,7 @@ final class FlutterGalleryTests: XCTestCase {
         closeLayers.tap()
         item("Back").tap()
         XCTAssertTrue(item("New drawing").waitForExistence(timeout: 12))
-        item("Native gallery").tap()
+        openNativeGallery()
         XCTAssertTrue(app.buttons["Open Flutter editor"].waitForExistence(timeout: 10))
         app.terminate()
 
@@ -65,7 +71,7 @@ final class FlutterGalleryTests: XCTestCase {
         keep(reopened, "Reopened Flutter drawing")
 
         item("Back").tap()
-        item("Native gallery").tap()
+        openNativeGallery()
         XCTAssertTrue(app.navigationBars.buttons["Add"].waitForExistence(timeout: 8))
         app.navigationBars.buttons["Add"].tap()
         XCTAssertTrue(item("Create").waitForExistence(timeout: 12))
@@ -73,15 +79,27 @@ final class FlutterGalleryTests: XCTestCase {
         let nativeBack = app.buttons["Gallery"]
         XCTAssertTrue(nativeBack.waitForExistence(timeout: 15), app.debugDescription)
         nativeBack.tap()
-        let actions = app.buttons["Drawing actions"].firstMatch
-        XCTAssertTrue(actions.waitForExistence(timeout: 12), app.debugDescription)
-        actions.tap()
-        let copy = item("Edit a Flutter copy")
+        let sharedEditor = app.buttons["Open Flutter editor"]
+        XCTAssertTrue(sharedEditor.waitForExistence(timeout: 12), app.debugDescription)
+        sharedEditor.tap()
+        let importButton = item("Import")
+        XCTAssertTrue(importButton.waitForExistence(timeout: 12), app.debugDescription)
+        importButton.tap()
+        let originals = item("Copy existing drawings")
+        XCTAssertTrue(originals.waitForExistence(timeout: 8), app.debugDescription)
+        originals.tap()
+        let select = item("Select all")
+        XCTAssertTrue(select.waitForExistence(timeout: 12), app.debugDescription)
+        select.tap()
+        let copy = item("Copy 1")
         XCTAssertTrue(copy.waitForExistence(timeout: 8))
         copy.tap()
         XCTAssertTrue(pen.waitForExistence(timeout: 20), app.debugDescription)
         item("Back").tap()
         XCTAssertTrue(item("New drawing").waitForExistence(timeout: 10), app.debugDescription)
+        importButton.tap()
+        originals.tap()
+        XCTAssertTrue(item("These drawings already have editable copies.").waitForExistence(timeout: 10))
     }
 
     private func countDarkCenterPixels(_ source: XCUIScreenshot) throws -> Int {

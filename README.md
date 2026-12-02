@@ -14,7 +14,9 @@ Tap **Get it on Obtainium** above on an Android device to add TipStroke from its
 
 ## Editing an existing drawing
 
-Open **Gallery options → Native gallery** and choose **Edit copy in Flutter** on the drawing. A project with an imported image can take pen strokes immediately. **Layers** shows which layer receives the ink. Choose a paint layer above a photo to draw over it, or select the photo to transform it or edit its erase mask. The source project stays in the native gallery.
+In the shared gallery, choose **Import → Copy existing drawings**. Select one drawing to open it immediately or select several to bring them into the gallery together. The original stack names and order carry over when you copy a stack together. The source projects are available under **Gallery options → Native gallery**.
+
+Use **Import → Photo** to start a canvas with a paint layer above the photo. **GIF or video** starts a canvas with the clip attached. **Gallery options → Gestures and pen** opens the same controls you can use while drawing.
 
 To reposition a selection, drag it, lift, and try another position. Tap the canvas, tap **Select** again, or choose another drawing tool to place it. One undo restores the entire move. [Shared editor controls and migration notes](docs/FLUTTER_LAB.md)
 
@@ -31,7 +33,7 @@ Each installation keeps its emulator and drawings on disk. [Linux installation a
 
 ## iPhone and iPad
 
-Android, iPhone and iPad open the same Flutter gallery and drawing editor on this branch. The iOS app supports iOS/iPadOS 16 and later. Use **Gallery options → Native gallery** to access older drawings and open an editable copy in the shared editor. Use a `.tipstroke` package to transfer artwork between installations.
+Android, iPhone and iPad open the same Flutter gallery and drawing editor on this branch. The iOS app supports iOS/iPadOS 16 and later. Use **Import → Copy existing drawings** to bring older art into the shared gallery on either mobile platform. Use a `.tipstroke` package to transfer artwork between installations.
 
 The GitHub Actions embedded-editor workflow runs the app on an iPhone simulator and archives it for iPhone and iPad. A physical installation requires Apple signing. [iOS setup and TestFlight](docs/IOS.md)
 

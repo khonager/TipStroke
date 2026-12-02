@@ -1,0 +1,132 @@
+import 'dart:io';
+import 'dart:math' as math;
+import 'dart:ui' as ui;
+
+import 'package:file_picker/file_picker.dart';
+import 'package:tipstroke_media/tipstroke_media.dart';
+
+import 'sketch.dart';
+
+const _videos = ['mp4', 'mov', 'm4v', 'webm', 'mkv', '3gp'];
+const _images = ['png', 'jpg', 'jpeg', 'webp'];
+
+Future<PlatformFile?> chooseClip({bool includePhotos = true}) =>
+    FilePicker.pickFile(
+      dialogTitle: 'Choose media',
+      type: FileType.custom,
+      allowedExtensions: [..._videos, 'gif', if (includePhotos) ..._images],
+    );
+
+String mediaId() =>
+    '${DateTime.now().microsecondsSinceEpoch.toRadixString(36)}-'
+    '${math.Random.secure().nextInt(1 << 30).toRadixString(36)}';
+
+class ImportedClip {
+  const ImportedClip(
+    this.source,
+    this.asset,
+    this.clip,
+    this.width,
+    this.height,
+  );
+
+  final File source;
+  final VideoAsset asset;
+  final VideoClip clip;
+  final int width, height;
+
+  static Future<ImportedClip> read(File file, String name) async {
+    final dot = name.lastIndexOf('.');
+    final suffix = dot < 0 ? '' : name.substring(dot + 1).toLowerCase();
+    final String kind;
+    if (suffix == 'gif') {
+      kind = 'gif';
+    } else if (_images.contains(suffix)) {
+      kind = 'image';
+    } else if (_videos.contains(suffix)) {
+      kind = 'video';
+    } else {
+      throw const FormatException('Choose a supported photo, GIF or video.');
+    }
+
+    final size = await file.length();
+    if (size <= 0 || size > (kind == 'gif' ? 32 : 512) * 1024 * 1024) {
+      throw const FormatException('The media file is empty or too large.');
+    }
+    late final int duration, width, height;
+    if (kind == 'video') {
+      final info = await MediaDecoder.videoInfo(file.path);
+      duration = info.durationMs * 1000;
+      width = info.width;
+      height = info.height;
+    } else {
+      final buffer = await ui.ImmutableBuffer.fromFilePath(file.path);
+      try {
+        final descriptor = await ui.ImageDescriptor.encoded(buffer);
+        try {
+          width = descriptor.width;
+          height = descriptor.height;
+          if (width * height > 16 * 1024 * 1024) {
+            throw const FormatException(
+              'Media images can use up to 16 megapixels.',
+            );
+          }
+          if (kind == 'gif') {
+            final codec = await descriptor.instantiateCodec(targetWidth: 1);
+            try {
+              var elapsed = 0;
+              for (int i = 0; i < codec.frameCount; i++) {
+                final frame = await codec.getNextFrame();
+                elapsed += math.max(1000, frame.duration.inMicroseconds);
+                frame.image.dispose();
+              }
+              duration = elapsed;
+            } finally {
+              codec.dispose();
+            }
+          } else {
+            duration = 3000000;
+          }
+        } finally {
+          descriptor.dispose();
+        }
+      } finally {
+        buffer.dispose();
+      }
+    }
+    final id = mediaId();
+    final title = name.substring(0, math.min(120, name.length));
+    return ImportedClip(
+      file,
+      VideoAsset(
+        id,
+        title,
+        kind,
+        '$id.$suffix',
+        duration,
+        nativeMetadata: {'width': width, 'height': height},
+      ),
+      VideoClip(mediaId(), id, title, 0, duration),
+      width,
+      height,
+    );
+  }
+
+  Future<File> copyInto(Directory project) async {
+    final dir = await Directory(
+      '${project.path}/media',
+    ).create(recursive: true);
+    final file = File('${dir.path}/${asset.fileName}');
+    try {
+      return await source.copy(file.path);
+    } catch (_) {
+      if (await file.exists()) await file.delete();
+      rethrow;
+    }
+  }
+
+  VideoEdit appendTo(VideoEdit? current) => VideoEdit(
+    {...?current?.assets, asset.id: asset},
+    [...?current?.clips, clip],
+  );
+}

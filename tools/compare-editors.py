@@ -118,7 +118,7 @@ def native_fixture(side):
 
 def lab_fixture(side):
     start(launcher=True)
-    find("Native gallery")  # The back button identifies the shared gallery.
+    find("Gallery options")
     tap("New drawing")
     tap("Create")
     tap("Pen")
@@ -267,7 +267,7 @@ def diagnose_blank(editor, native, baseline, painted):
         if native:
             find("New drawing")
         else:
-            find("Native gallery")
+            find("Gallery options")
         result["saved_pixels"] = inspect_project(native, (shell, adb, files), OUTPUT, editor)
     except Exception as exc:
         result["inspect_error"] = str(exc)

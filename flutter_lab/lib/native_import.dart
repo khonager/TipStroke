@@ -10,11 +10,19 @@ import 'photo_layer.dart';
 final _id = RegExp(r'^[a-zA-Z0-9_-]+$');
 final _tileName = RegExp(r'^(\d+)_(\d+)\.png$');
 
+bool isNativeDrawingId(String id) => _id.hasMatch(id);
+
 String? nativeDrawingIdFromRoute(String route) {
   const prefix = '/native-copy/';
   if (!route.startsWith(prefix)) return null;
   final id = route.substring(prefix.length);
-  return _id.hasMatch(id) ? id : null;
+  return isNativeDrawingId(id) ? id : null;
+}
+
+Future<String?> readNativeDrawingId(Directory directory) async {
+  final manifest = await _readJson(File('${directory.path}/manifest.json'));
+  final id = manifest['id'];
+  return id is String && isNativeDrawingId(id) ? id : null;
 }
 
 Future<Map<String, dynamic>> _readJson(File f) async {

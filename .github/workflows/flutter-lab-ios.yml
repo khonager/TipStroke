@@ -1,4 +1,4 @@
-name: Embedded Flutter editor on iPhone
+name: Embedded Flutter editor on iPhone and iPad
 on:
   push:
     branches: [experiment/flutter-drawing, experiment/flutter-ios-host]
@@ -18,7 +18,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        check: [simulator, device]
+        check: [iPhone, iPad, device]
     runs-on: xcode-27
     timeout-minutes: 60
     steps:
@@ -34,10 +34,12 @@ jobs:
           cache: true
       - name: Prepare embedded Flutter workspace
         run: tools/prepare-ios-flutter-host.sh
-      - name: Draw and reopen in the TipStroke iPhone app
-        if: matrix.check == 'simulator'
+      - name: Draw and reopen in the TipStroke app
+        if: matrix.check != 'device'
+        env:
+          SIMULATOR_FAMILY: ${{ matrix.check }}
         run: |
-          device=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; print(next(d["udid"] for ds in json.load(sys.stdin)["devices"].values() for d in ds if d["name"].startswith("iPhone") and d["isAvailable"]))')
+          device=$(xcrun simctl list devices available -j | python3 -c 'import json,os,sys; print(next(d["udid"] for ds in json.load(sys.stdin)["devices"].values() for d in ds if d["name"].startswith(os.environ["SIMULATOR_FAMILY"]) and d["isAvailable"]))')
           xcrun simctl boot "$device"
           xcrun simctl bootstatus "$device" -b
           xcodebuild test -workspace ios/TipStrokeFlutter.xcworkspace -scheme TipStroke -configuration Debug \
@@ -74,8 +76,8 @@ jobs:
           test -s "$app/Frameworks/App.framework/App"
           xcrun lipo "$app/Frameworks/App.framework/App" -verify_arch arm64
       - uses: actions/upload-artifact@v4
-        if: always() && matrix.check == 'simulator'
+        if: always() && matrix.check != 'device'
         with:
-          name: embedded-flutter-iphone
+          name: embedded-flutter-${{ matrix.check }}
           path: |
             build/ios-flutter-test.xcresult

@@ -14,6 +14,9 @@ private final class SharedEditorController: FlutterViewController, UIPencilInter
     private lazy var stylusCommands = FlutterMethodChannel(
         name: "dev.tipstroke/stylus", binaryMessenger: binaryMessenger
     )
+    private lazy var legacyGallery = FlutterMethodChannel(
+        name: "dev.tipstroke/legacy-gallery", binaryMessenger: binaryMessenger
+    )
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -31,6 +34,49 @@ private final class SharedEditorController: FlutterViewController, UIPencilInter
             }
             self?.pencil.isEnabled = active
             result(nil)
+        }
+        legacyGallery.setMethodCallHandler { call, result in
+            let store = ProjectStore.shared
+            switch call.method {
+            case "list":
+                store.queue.async {
+                    let reply: Any
+                    do {
+                        let records = try store.list()
+                        var layout = UserDefaults.standard.data(forKey: "gallery.stacks")
+                            .flatMap { try? JSONDecoder().decode(GalleryStacks.self, from: $0) } ?? GalleryStacks()
+                        layout.reconcile(records.map(\.id))
+                        let items = layout.order.map { id -> [String: Any] in
+                            if let stack = layout.stacks[id] {
+                                return ["kind": "stack", "id": id.uuidString, "name": stack.name,
+                                        "drawingIds": stack.members.map(\.uuidString)]
+                            }
+                            return ["kind": "drawing", "id": id.uuidString]
+                        }
+                        reply = ["items": items, "drawings": Dictionary(uniqueKeysWithValues:
+                            records.map { ($0.id.uuidString, $0.name) })]
+                    } catch {
+                        reply = FlutterError(code: "legacy_list", message: error.localizedDescription, details: nil)
+                    }
+                    DispatchQueue.main.async { result(reply) }
+                }
+            case "stage":
+                guard let text = call.arguments as? String, let id = UUID(uuidString: text) else {
+                    result(FlutterError(code: "legacy_id", message: "Invalid drawing ID.", details: nil))
+                    return
+                }
+                store.queue.async {
+                    let reply: Any
+                    do {
+                        reply = try store.stageFlutterCopy(id)
+                    } catch {
+                        reply = FlutterError(code: "legacy_copy", message: error.localizedDescription, details: nil)
+                    }
+                    DispatchQueue.main.async { result(reply) }
+                }
+            default:
+                result(FlutterMethodNotImplemented)
+            }
         }
     }
 
