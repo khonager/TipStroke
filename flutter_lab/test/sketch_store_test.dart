@@ -27,6 +27,40 @@ void main() {
   Map<String, dynamic> tileNames() =>
       (manifest()['layers'] as List).first['tiles'] as Map<String, dynamic>;
 
+  test(
+    'gallery skips invisible paint but retains hidden clipping sources',
+    () async {
+      final doc = Sketch(width: 128, height: 128);
+      mark(doc, 20, 20, 0xff000000);
+      doc.addLayer();
+      mark(doc, 20, 20, 0xffff0000);
+      expect(doc.setLayerClip(1, 0), isTrue);
+      doc.setLayerVisible(0, false);
+      doc.addLayer();
+      mark(doc, 50, 50, 0xff00ff00);
+      doc.setLayerOpacity(2, 0);
+      doc.addLayer();
+      mark(doc, 90, 90, 0xff0000ff);
+      doc.setLayerVisible(3, false);
+      await SketchStore(file).save(doc);
+      final preview = Sketch();
+      await SketchStore(file).readArtwork(preview);
+      expect(preview.allocatedTileCount, 2);
+      for (final point in [20, 50, 90]) {
+        expect(
+          preview.compositePixel(point, point),
+          doc.compositePixel(point, point),
+        );
+      }
+      expect(preview.compositePixel(20, 20), 0xffff0000);
+      final editable = Sketch();
+      await SketchStore(file).open(editable);
+      expect(editable.allocatedTileCount, 4);
+      editable.setLayerVisible(3, true);
+      expect(editable.compositePixel(90, 90), 0xff0000ff);
+    },
+  );
+
   test('gallery artwork loads only the saved frame and shared paint', () async {
     final doc = Sketch(width: 128, height: 128);
     mark(doc, 20, 20, 0xffff2200);

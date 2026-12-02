@@ -126,6 +126,20 @@ class SketchStore {
       _currentBlobs = {};
       return;
     }
+    if (preview) {
+      final layers = index['layers'] as List;
+      // Hidden clipping sources still provide raw alpha to visible artwork.
+      final masks = {
+        for (final layer in layers) layer['metadata']['clipSourceId'],
+      }..remove(null);
+      for (final layer in layers) {
+        final meta = layer['metadata'] as Map;
+        if ((meta['visible'] == false || meta['opacity'] == 0) &&
+            !masks.contains(meta['id'])) {
+          layer['tiles'] = <String, dynamic>{};
+        }
+      }
+    }
     final references = _references(index, preview: preview);
     final timeline = index['timeline'] as Map<String, dynamic>?;
     String? selected;

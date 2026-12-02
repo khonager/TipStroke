@@ -32,6 +32,18 @@ were multiple frames in the library file.
 [iPhone export](https://github.com/khonager/TipStroke/actions/runs/46950920641/job/143711592388) ·
 [iPad export](https://github.com/khonager/TipStroke/actions/runs/46950920641/job/143711591829)
 
+TestFlight build 46 passed processing and reached all three existing internal
+groups with the export destination setting. Core then upgraded the installed
+Android app from `.16` to `.17` through its version picker. The signed `.17`
+Android run and both Apple simulator runs verified batch export to the system
+library. Gallery previews on the development branch skip fully transparent or
+hidden paint while retaining clipping sources; editable reopen restores every
+layer.
+[Build 46 distribution](https://github.com/khonager/TipStroke/actions/runs/46951152379) ·
+[Core upgrade](https://github.com/khonager/TipStroke/actions/runs/46956592777) ·
+[Android](https://github.com/khonager/TipStroke/actions/runs/46961549315) ·
+[iPhone and iPad](https://github.com/khonager/TipStroke/actions/runs/46961549136)
+
 ## Checks for each workflow
 
 Use the same saved artwork, settings, canvas size and action order in both editors. For editable operations, compare before the gesture, during any preview, after confirmation, after Cancel, after Undo and Redo, and after reopening. Record separate results for layouts and platform capabilities that a single emulator run cannot cover.
