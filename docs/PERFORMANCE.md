@@ -94,6 +94,15 @@ The large-brush benchmark also includes a dense multicolor paint fixture and
 checks its final Smudge pixels against `.12`. Run `flutter test
 tool/large_brush_benchmark_test.dart -r expanded` from the same directory.
 
+The signed Android emulator compared the same 256 px Direct round brush in
+`.15` and `.16` on a 1024 × 1024 canvas. Six 250 ms swipes used 2.03 seconds
+of process CPU time in each build. This measures the Direct brush workload.
+The shared stock Ink benchmark exercises a different rendering path. For a
+256 px Ink brush on the same canvas size, the 20-update workload took 94 ms
+before the stamp optimization and 23 ms after it, with identical saved pixels.
+Physical S25 input-to-display latency remains open.
+[Signed Android comparison](https://github.com/khonager/TipStroke/actions/runs/46950914911/job/143711566896)
+
 ## Original Android editor
 
 The latency budget belongs to stylus sampling and wet rendering. `MotionEvent`s go directly to the native drawing surface—Jetpack Ink for Pencil and Ink, a native raster preview for Airbrush, and sparse tile transactions for erasing. Compose sees only occasional diagnostics/control state.
