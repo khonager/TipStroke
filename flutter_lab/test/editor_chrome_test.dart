@@ -1,12 +1,55 @@
 import 'dart:io';
+import 'dart:ui' show FrameTiming;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ink_lab/canvas_diagnostics.dart';
 import 'package:ink_lab/editor_chrome.dart';
 import 'package:ink_lab/main.dart';
 import 'package:ink_lab/sketch.dart';
 import 'package:ink_lab/sketch_store.dart';
 
 void main() {
+  testWidgets('diagnostics reports recent frame stages at the display rate', (
+    tester,
+  ) async {
+    tester.view.display.refreshRate = 120;
+    addTearDown(tester.view.display.resetRefreshRate);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: CanvasDiagnostics(
+          doc: Sketch(),
+          measurements: CanvasMeasurements(),
+        ),
+      ),
+    );
+    expect(find.textContaining('Waiting for frame timings'), findsOneWidget);
+
+    FrameTiming frame(int build, int raster) => FrameTiming(
+      vsyncStart: 0,
+      buildStart: 0,
+      buildFinish: build,
+      rasterStart: build,
+      rasterFinish: build + raster,
+      rasterFinishWallTime: build + raster,
+    );
+    tester.platformDispatcher.onReportTimings!([
+      frame(50000, 50000),
+      ...List.filled(114, frame(5000, 7000)),
+      ...List.filled(3, frame(9000, 7000)),
+      ...List.filled(3, frame(5000, 9000)),
+    ]);
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(
+      find.textContaining('p95 build 5.0 ms · raster 7.0 ms'),
+      findsOneWidget,
+    );
+    expect(
+      find.textContaining('6 / 120 over 8.3 ms per stage (120 Hz)'),
+      findsOneWidget,
+    );
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets('the touch mode switches between drawing and navigation', (
     tester,
   ) async {

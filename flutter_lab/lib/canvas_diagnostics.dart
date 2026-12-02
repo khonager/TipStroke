@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart' show FrameTiming, SchedulerBinding;
 
 import 'sketch.dart';
 
@@ -32,13 +33,51 @@ class CanvasDiagnostics extends StatefulWidget {
 class _CanvasDiagnosticsState extends State<CanvasDiagnostics> {
   late final Timer timer;
   final clock = Stopwatch()..start();
+  final recentFrames = <FrameTiming>[];
   int paints = 0, samples = 0, memory = 0;
+  String frameStats = 'Waiting for frame timings';
 
   @override
   void initState() {
     super.initState();
     widget.measurements.paints = widget.measurements.samples = 0;
+    SchedulerBinding.instance.addTimingsCallback(recordFrames);
     timer = Timer.periodic(const Duration(milliseconds: 500), (_) => read());
+  }
+
+  void recordFrames(List<FrameTiming> frames) {
+    const sampleLimit = 120;
+    recentFrames.addAll(frames);
+    if (recentFrames.length > sampleLimit) {
+      recentFrames.removeRange(0, recentFrames.length - sampleLimit);
+    }
+  }
+
+  String summarizeFrames(double refreshRate) {
+    if (recentFrames.isEmpty) return 'Waiting for frame timings';
+    final budget = refreshRate.isFinite && refreshRate > 0
+        ? 1000000 / refreshRate
+        : null;
+    final buildTimes = <int>[], rasterTimes = <int>[];
+    var overBudget = 0;
+    for (final frame in recentFrames) {
+      final build = frame.buildDuration.inMicroseconds;
+      final raster = frame.rasterDuration.inMicroseconds;
+      buildTimes.add(build);
+      rasterTimes.add(raster);
+      if (budget != null && (build > budget || raster > budget)) overBudget++;
+    }
+    buildTimes.sort();
+    rasterTimes.sort();
+    final p95 = (recentFrames.length * .95).ceil() - 1;
+    final buildMs = (buildTimes[p95] / 1000).toStringAsFixed(1);
+    final rasterMs = (rasterTimes[p95] / 1000).toStringAsFixed(1);
+    final pacing = budget == null
+        ? '${recentFrames.length} recent frames'
+        : '$overBudget / ${recentFrames.length} over '
+              '${(budget / 1000).toStringAsFixed(1)} ms per stage '
+              '(${refreshRate.toStringAsFixed(0)} Hz)';
+    return 'p95 build $buildMs ms · raster $rasterMs ms\n$pacing';
   }
 
   void read() {
@@ -51,12 +90,14 @@ class _CanvasDiagnosticsState extends State<CanvasDiagnostics> {
       samples = (counters.samples / seconds).round();
       counters.paints = counters.samples = 0;
       memory = ProcessInfo.currentRss;
+      frameStats = summarizeFrames(View.of(context).display.refreshRate);
     });
   }
 
   @override
   void dispose() {
     timer.cancel();
+    SchedulerBinding.instance.removeTimingsCallback(recordFrames);
     super.dispose();
   }
 
@@ -75,6 +116,7 @@ class _CanvasDiagnosticsState extends State<CanvasDiagnostics> {
           padding: const EdgeInsets.all(8),
           child: Text(
             '$paints canvas paints/s · $samples input samples/s\n'
+            '$frameStats\n'
             '${doc.tool.name} · pressure ${counters.pressure.toStringAsFixed(2)}'
             ' · tilt ${counters.tilt.toStringAsFixed(2)} rad\n'
             '${doc.allocatedTileCount} paint tiles · ${doc.undoCount} undo edits\n'

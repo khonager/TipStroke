@@ -1,0 +1,58 @@
+// flutter test tool/opacity_preview_benchmark_test.dart -r expanded
+import 'dart:typed_data';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:ink_lab/sketch.dart';
+import 'package:ink_lab/tile_overview.dart';
+
+void main() {
+  test('cost of rebuilding 16 visible tiles during an opacity preview', () {
+    for (final layers in [1, 4]) {
+      final doc = Sketch(width: 4096, height: 4096);
+      final indices = [
+        for (var y = 14; y < 18; y++)
+          for (var x = 14; x < 18; x++) y * doc.columns + x,
+      ];
+      for (var layer = 0; layer < layers; layer++) {
+        if (layer > 0) expect(doc.addLayer(), isTrue);
+        final alpha = layer == 0 ? 0xff000000 : 0x7f000000;
+        final tiles = <int, Uint32List>{};
+        for (final index in indices) {
+          final pixels = Uint32List(Sketch.tilePixels);
+          for (var i = 0; i < pixels.length; i++) {
+            final pattern =
+                i * 0x7f4a7c15 + index * 0x342ab29f + 0x71bc * layer;
+            pixels[i] = alpha | (pattern & 0xffffff);
+          }
+          tiles[index] = pixels;
+        }
+        doc.addImportedTiles(layer, tiles);
+      }
+
+      for (final step in [1, 4]) {
+        final times = <int>[];
+        int? previousAlpha;
+        for (var i = 0; i < 17; i++) {
+          final clock = Stopwatch()..start();
+          doc.previewLayerAppearance(
+            layers - 1,
+            i.isEven ? .2 : .8,
+            LayerBlendMode.normal,
+          );
+          var alphaSum = 0;
+          for (final index in indices) {
+            final tile = doc.compositeTile(index, showAppearancePreview: true)!;
+            alphaSum += tileBgra(tile, Sketch.tileSize, step)[3];
+          }
+          if (i > 4) times.add(clock.elapsedMicroseconds);
+          if (layers == 1) expect(alphaSum, isNot(previousAlpha));
+          previousAlpha = alphaSum;
+        }
+        times.sort();
+        print(
+          '$layers layers, overview step $step: ${times[times.length ~/ 2]} µs',
+        );
+      }
+    }
+  });
+}

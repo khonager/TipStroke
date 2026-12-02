@@ -1,5 +1,61 @@
 # Performance
 
+## Shared editor frame pacing
+
+The Galaxy S25 report for `0.1.0-flutter.12` identified visible lag in the quick
+pinch-to-fit animation and while dragging layer opacity. Treat these as separate
+performance checks. Signed emulator comparisons cover artwork state and total
+workload costs. Measure gesture frame delivery and input response separately.
+
+Use the shared editor's **Diagnostics** overlay in profile or release builds
+to read p95 Flutter build and raster times over the latest 120 reported frames.
+It also counts frames where either stage exceeds the interval from the reported
+display refresh rate. Timings are local and the overlay is off by default. Flutter
+can deliver timings in batches. The overlay measures engine work. Use Android
+FrameTimeline/Perfetto or Instruments and physical input-to-display measurements
+to check when frames and ink become visible, and confirm the active refresh rate
+in the device trace during the gesture.
+
+1. Establish a profile baseline on the Galaxy S25 or comparable Android hardware
+   and on Apple hardware. Use the same artwork and movement in the original and
+   shared editors. Include a cold open and repeated gestures after warm-up.
+2. Quick-fit from a zoomed and rotated canvas, then repeat an ordinary held pinch.
+   Include a blank canvas and painted 4K/8K documents with one, four and several
+   overlapping layers. Measure the first visible response, p50/p95 frame times,
+   missed presentation intervals and consecutive missed frames. Inspect visible
+   composite tile rebuilds and texture creation as the zoom level changes. Try
+   reusing available tile textures through the animation and refreshing detail
+   after it settles. Check that the end of the animation keeps the exact fit and
+   restores the expected detail.
+3. Sweep the layer opacity slider both ways in the same documents. Include normal
+   and non-normal blend, clipping, photos, and onion skin. Record how soon both the
+   thumb and the artwork follow the finger. Inspect repeated sparse composite work
+   at each slider value. Try using cached input tiles and coalescing preview work to
+   the latest value each display frame. The final pixels and single undo entry must
+   agree with the exact compositor after release, and cancel must restore the
+   original result.
+4. Run the same frame checks while drawing with direct and smoothed ink, eraser,
+   and 256/512 px Pencil and Smudge. Check pen tracking and pressure separately.
+   Check frame presentation against the active display interval, about 8.33 ms at
+   120 Hz and 16.67 ms at 60 Hz. Repeat high-frequency interactions such as opening
+   Layers, scrolling the gallery and scrubbing frames, and use signed emulator runs
+   to catch correctness regressions. Keep parity checks open until shared editor
+   frame delivery, input feel and image correctness have been compared on hardware.
+
+An initial `.12` Linux debug probe measured the CPU path for one opacity update
+across 16 visible painted tiles on a 4K square. The median was about 14 ms with
+one layer and 41 ms with four overlapping layers. Output at one-quarter width and
+height cost nearly the same because the compositor blends full tiles before
+downsampling. Texture upload, display presentation and touch delivery were
+outside this measurement. Repeat with `flutter test
+tool/opacity_preview_benchmark_test.dart -r expanded` from `flutter_lab`.
+
+The large-brush benchmark also includes a dense multicolor paint fixture and
+checks its final Smudge pixels against `.12`. Run `flutter test
+tool/large_brush_benchmark_test.dart -r expanded` from the same directory.
+
+## Original Android editor
+
 The latency budget belongs to stylus sampling and wet rendering. `MotionEvent`s go directly to the native drawing surface—Jetpack Ink for Pencil and Ink, a native raster preview for Airbrush, and sparse tile transactions for erasing. Compose sees only occasional diagnostics/control state.
 
 The old Airbrush approaches either replayed individually blurred segments, producing darker input-sample bands, or stacked native Ink coats, producing concentric outlines. The soft Airbrush now rebuilds only its current in-memory preview silhouette as samples arrive, applies one native blur to that union, and touches no permanent pixels before pen-up. Commit draws the same silhouette only into intersecting sparse tiles. Erasing uses incremental sparse-tile transactions: each display update rasterizes its accumulated new segments and schedules invalidation for that document region. Tile compositing rejects tiles outside the current canvas clip.

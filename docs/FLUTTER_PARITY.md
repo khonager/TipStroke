@@ -4,6 +4,8 @@ The original Android editor is the baseline for common controls and workflows. T
 
 An item is complete once the shared Dart implementation has reproductions for its important edge cases and the embedded behavior has been checked wherever the input or OS integration differs. The rows below describe the extent of the port. Items marked for comparison still need a native side-by-side check.
 
+Frame pacing is the next priority. Quick pinch-to-fit and live layer opacity still felt laggy on a Galaxy S25 running `.12`. The [performance checks](PERFORMANCE.md#shared-editor-frame-pacing) cover both gestures and the drawing paths, with separate measurements for frame delivery and input latency.
+
 | Area | Shared implementation and current checks | Remaining work and acceptance checks |
 | --- | --- | --- |
 | Editor layout | Original paper stack for canvas size. Back and Export together, Undo and Redo separate. Phone, landscape and tablet layouts. Touch drawing has a direct toggle and wide layouts show the current zoom. Hide controls keeps the canvas active and restores chrome using the handle or Back. | Match phone control-edge placement and reversal, compact quick color strip and automatic edge occlusion. Compare option discoverability and touch targets at large text sizes. |
