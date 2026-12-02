@@ -209,12 +209,24 @@ jobs:
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
           ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
         run: |
+          set -o pipefail
           umask 077
           keys="$HOME/.appstoreconnect/private_keys"
           mkdir -p "$keys"
           printf '%s\n' "$ASC_PRIVATE_KEY" > "$keys/AuthKey_${ASC_KEY_ID}.p8"
-          xcrun altool --upload-app -f build/ios/ipa/TipStroke.ipa -t ios \
-            --apiKey "$ASC_KEY_ID" --apiIssuer "$ASC_ISSUER_ID"
+          network_error='NSURLErrorDomain Code=-(1001|1003|1004|1005|1009)([^[:digit:]]|$)'
+          for attempt in 1 2 3; do
+            log="$RUNNER_TEMP/testflight-upload-$attempt.log"
+            if xcrun altool --upload-app -f build/ios/ipa/TipStroke.ipa -t ios \
+                --apiKey "$ASC_KEY_ID" --apiIssuer "$ASC_ISSUER_ID" 2>&1 | tee "$log"; then
+              break
+            fi
+            if [[ "$attempt" == 3 ]] || [[ ! $(< "$log") =~ $network_error ]]; then
+              exit 1
+            fi
+            echo "App Store Connect connection failed during upload. Retrying the signed archive."
+            sleep "$((attempt * 15))"
+          done
 
       - name: Check processing and tester availability in App Store Connect
         if: env.XCODE_CONTAINER_KIND == 'workspace'
