@@ -1,7 +1,7 @@
 name: Verify published Android update from Core
 on:
   push:
-    branches: [verify/core-picker-flutter-eleven]
+    branches: [verify/core-picker-flutter-twelve]
 permissions:
   contents: read
 
@@ -20,9 +20,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release download dev --repo khonager/core --pattern app-x86_64-release.apk --dir core
-          gh release download flutter-lab-10 --pattern 'TipStroke-Flutter-Lab.apk*' --dir previous
+          gh release download flutter-lab-11 --pattern 'TipStroke-Flutter-Lab.apk*' --dir previous
           (cd previous && sha256sum -c TipStroke-Flutter-Lab.apk.sha256)
-          gh release download flutter-lab-11 --pattern TipStroke-Flutter-Lab.apk.sha256 --dir expected
+          gh release download flutter-lab-12 --pattern TipStroke-Flutter-Lab.apk.sha256 --dir expected
           sudo chmod a+rw /dev/kvm
       - uses: reactivecircus/android-emulator-runner@v2
         with:
