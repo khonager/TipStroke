@@ -32,16 +32,7 @@ class _BrushShelfState extends State<BrushShelf> {
   bool busy = false;
   BrushPreferences get shelf => widget.library;
   Iterable<LibraryBrush> get visible =>
-      (group == '/pins' ? shelf.pinnedTips : shelf.brushes).where(
-        (b) =>
-            b.name.toLowerCase().contains(query) &&
-            (switch (group) {
-              null || '/pins' => true,
-              '/stars' => shelf.favorites.contains(b.id),
-              '/custom' => shelf.custom.contains(b.id),
-              final name => shelf.categories[name]?.contains(b.id) ?? false,
-            }),
-      );
+      shelf.brushesIn(group).where((b) => b.name.toLowerCase().contains(query));
   Future<String?> name(String title, String initial, int limit) async {
     String input = initial;
     return showDialog<String>(
@@ -225,10 +216,18 @@ class _BrushShelfState extends State<BrushShelf> {
           if (error != null) Text(error!),
           if (busy) const LinearProgressIndicator(),
           Expanded(
-            child: ListView(
+            child: ReorderableListView(
+              onReorderItem: (from, to) {
+                if (busy || from == to) return;
+                final shown = visible.toList();
+                action(() async {
+                  shelf.moveInShelf(group, shown[from].id, shown[to].id);
+                });
+              },
               children: [
                 for (final b in visible)
                   ListTile(
+                    key: ValueKey(b.id),
                     title: Text(b.name),
                     selected: b.id == current.id,
                     onTap: busy ? null : () => Navigator.pop(context, b),

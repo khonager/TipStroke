@@ -14,6 +14,49 @@ class BrushPreferences {
   final File file;
   final List<LibraryBrush> brushes;
   final favorites = <String>{}, custom = <String>{};
+  final _libraryOrder = <String>[];
+
+  List<LibraryBrush> brushesIn(String? section) {
+    final byId = {for (final brush in brushes) brush.id: brush};
+    final all = {..._libraryOrder, ...byId.keys};
+    final ids = switch (section) {
+      null => all,
+      '/custom' => all.where(custom.contains),
+      '/pins' => _pins,
+      '/stars' => favorites,
+      final name => categories[name] ?? const <String>{},
+    };
+    return [
+      for (final id in ids)
+        if (byId[id] case final brush?) brush,
+    ];
+  }
+
+  bool moveInShelf(String? section, String source, String target) {
+    final ids = switch (section) {
+      '/pins' => List.of(_pins),
+      '/stars' => favorites.toList(),
+      null || '/custom' => brushesIn(null).map((b) => b.id).toList(),
+      final name => categories[name]?.toList() ?? <String>[],
+    };
+    final from = ids.indexOf(source), to = ids.indexOf(target);
+    if (from < 0 || to < 0 || from == to) return false;
+    ids.insert(to, ids.removeAt(from));
+    if (section == '/pins' || section == null || section == '/custom') {
+      // Pin histories belong to the shortcut slots, independently of tip order.
+      final order = section == '/pins' ? _pins : _libraryOrder;
+      order
+        ..clear()
+        ..addAll(ids);
+    } else {
+      final order = section == '/stars' ? favorites : categories[section]!;
+      order
+        ..clear()
+        ..addAll(ids);
+    }
+    return true;
+  }
+
   static const starterPins = [
     'ink-v1',
     'pencil-v1',
@@ -194,6 +237,9 @@ class BrushPreferences {
         result.brushes.add(brush);
         result.custom.add(brush.id);
       }
+      result._libraryOrder.addAll(
+        (prefs['libraryOrder'] as List? ?? []).whereType<String>(),
+      );
       result.favorites.addAll(
         (prefs['favorites'] as List? ?? []).whereType<String>(),
       );
@@ -248,6 +294,7 @@ class BrushPreferences {
           if (custom.contains(b.id)) b.source,
       ],
       'favorites': favorites.toList(),
+      if (_libraryOrder.isNotEmpty) 'libraryOrder': _libraryOrder,
       'pins': _pins,
       'pinHistory': _pinHistory,
       'categories': {

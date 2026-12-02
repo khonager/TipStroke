@@ -17,6 +17,92 @@ void main() {
       File('assets/brushes/android_presets.json').readAsStringSync(),
     ),
   );
+  testWidgets('hold and drag reorders and saves the brush library', (
+    tester,
+  ) async {
+    final dir = Directory.systemTemp.createTempSync('brush-order');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final items = stock.take(4).toList();
+    final prefs = BrushPreferences(File('${dir.path}/brushes.json'), items);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: BrushShelf(library: prefs, active: items.first),
+        ),
+      ),
+    );
+    final from = find.byKey(ValueKey(items[0].id));
+    final to = find.byKey(ValueKey(items[2].id));
+    final start = tester.getCenter(from), end = tester.getCenter(to);
+    final drag = await tester.startGesture(start);
+    await tester.pump(const Duration(milliseconds: 600));
+    await drag.moveBy(const Offset(0, 4));
+    await tester.pump();
+    for (var step = 1; step <= 12; step++) {
+      await drag.moveTo(
+        Offset.lerp(start, end + const Offset(0, 25), step / 12)!,
+      );
+      await tester.pump(const Duration(milliseconds: 40));
+    }
+    await tester.pump(const Duration(milliseconds: 300));
+    await drag.up();
+    await tester.pump(const Duration(milliseconds: 400));
+    for (
+      var i = 0;
+      i < 50 && prefs.brushesIn(null).first.id == items[0].id;
+      i++
+    ) {
+      await tester.pump(const Duration(milliseconds: 20));
+    }
+    expect(prefs.brushesIn(null).map((b) => b.id), [
+      items[1].id,
+      items[2].id,
+      items[0].id,
+      items[3].id,
+    ]);
+    for (var i = 0; !prefs.file.existsSync() && i < 100; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 10)),
+      );
+      await tester.pump();
+    }
+    final saved = jsonDecode(prefs.file.readAsStringSync());
+    expect(saved['libraryOrder'], prefs.brushesIn(null).map((b) => b.id));
+  });
+  test(
+    'favorite, category and pinned orders move independently and reopen',
+    () async {
+      final dir = Directory.systemTemp.createTempSync('tipstroke-brush-order');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final prefs = BrushPreferences(File('${dir.path}/brushes.json'), stock);
+      final ids = stock.take(3).map((b) => b.id).toList();
+      prefs.favorites.addAll(ids);
+      prefs.category('Ink');
+      prefs.categories['Ink']!.addAll(ids);
+      expect(prefs.moveInShelf('/stars', ids.first, ids.last), isTrue);
+      expect(prefs.brushesIn('/stars').map((b) => b.id), [
+        ids[1],
+        ids[2],
+        ids[0],
+      ]);
+      expect(prefs.brushesIn('Ink').map((b) => b.id), ids);
+      expect(prefs.moveInShelf('Ink', ids.last, ids.first), isTrue);
+      expect(prefs.brushesIn('Ink').map((b) => b.id), [ids[2], ids[0], ids[1]]);
+      expect(prefs.brushesIn(null).take(3).map((b) => b.id), ids);
+      final pins = prefs.pinnedTips;
+      expect(prefs.moveInShelf('/pins', pins.first.id, pins.last.id), isTrue);
+      expect(prefs.pinnedTips, [...pins.skip(1), pins.first]);
+      prefs.moveInShelf(null, ids[0], ids[2]);
+      await prefs.save();
+      final reopened = await BrushPreferences.load(dir);
+      for (final section in [null, '/stars', '/pins', 'Ink']) {
+        expect(
+          reopened.brushesIn(section).map((b) => b.id),
+          prefs.brushesIn(section).map((b) => b.id),
+        );
+      }
+    },
+  );
   testWidgets('Share tip hands the selected editable brush to the system', (
     tester,
   ) async {
