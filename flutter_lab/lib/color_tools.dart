@@ -541,8 +541,10 @@ class QuickColorShelf extends StatelessWidget {
     required this.openPicker,
     required this.onSourceChanged,
     this.onDropEnded,
+    this.vertical = false,
     required this.onSelected,
   });
+  final bool vertical;
   final ArtistColors colors;
   final List<int> drawn;
   final int selected;
@@ -586,76 +588,89 @@ class QuickColorShelf extends StatelessWidget {
   Widget build(BuildContext context) {
     final quick = colors.quickColors(drawn);
     final source = colors.useRecent ? 'Recent colors' : 'Drawing colors';
+    final picker = Draggable<int>(
+      data: selected,
+      dragAnchorStrategy: pointerDragAnchorStrategy,
+      maxSimultaneousDrags: 1,
+      onDragEnd: (_) => onDropEnded?.call(),
+      feedback: FractionalTranslation(
+        translation: const Offset(-.5, -.5),
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: Color(selected),
+            shape: BoxShape.circle,
+            border: Border.all(color: Colors.white, width: 2),
+          ),
+          child: const SizedBox.square(dimension: 32),
+        ),
+      ),
+      child: Semantics(
+        hint: 'Drag onto the canvas to fill',
+        child: _swatch('Colors', selected, 32, openPicker, true),
+      ),
+    );
+    final sourceSwitch = Tooltip(
+      message: source,
+      child: Semantics(
+        label: source,
+        hint: colors.useRecent
+            ? 'Switch to drawing colors'
+            : 'Switch to recent colors',
+        button: true,
+        child: InkResponse(
+          onTap: onSourceChanged,
+          child: SizedBox(
+            width: 26,
+            height: 44,
+            child: Icon(
+              colors.useRecent ? Icons.history : Icons.palette_outlined,
+              size: 19,
+            ),
+          ),
+        ),
+      ),
+    );
+    final swatches = SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (int i = 0; i < quick.length; i += 2)
+            Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (final j in [i, if (i + 1 < quick.length) i + 1])
+                  _swatch(
+                    'Quick color ${j + 1}',
+                    quick[j],
+                    17,
+                    () => onSelected(quick[j]),
+                    quick[j] == selected,
+                  ),
+              ],
+            ),
+        ],
+      ),
+    );
+    if (vertical) {
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Row(mainAxisSize: MainAxisSize.min, children: [picker, sourceSwitch]),
+          if (quick.isNotEmpty)
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 48),
+              child: swatches,
+            ),
+        ],
+      );
+    }
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Draggable<int>(
-          data: selected,
-          dragAnchorStrategy: pointerDragAnchorStrategy,
-          maxSimultaneousDrags: 1,
-          onDragEnd: (_) => onDropEnded?.call(),
-          feedback: FractionalTranslation(
-            translation: const Offset(-.5, -.5),
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                color: Color(selected),
-                shape: BoxShape.circle,
-                border: Border.all(color: Colors.white, width: 2),
-              ),
-              child: const SizedBox.square(dimension: 32),
-            ),
-          ),
-          child: Semantics(
-            hint: 'Drag onto the canvas to fill',
-            child: _swatch('Colors', selected, 32, openPicker, true),
-          ),
-        ),
-        Tooltip(
-          message: source,
-          child: Semantics(
-            label: source,
-            hint: colors.useRecent
-                ? 'Switch to drawing colors'
-                : 'Switch to recent colors',
-            button: true,
-            child: InkResponse(
-              onTap: onSourceChanged,
-              child: SizedBox(
-                width: 34,
-                height: 44,
-                child: Icon(
-                  colors.useRecent ? Icons.history : Icons.palette_outlined,
-                  size: 19,
-                ),
-              ),
-            ),
-          ),
-        ),
-        if (quick.isNotEmpty)
-          Flexible(
-            child: SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  for (int i = 0; i < quick.length; i += 2)
-                    Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        for (final j in [i, if (i + 1 < quick.length) i + 1])
-                          _swatch(
-                            'Quick color ${j + 1}',
-                            quick[j],
-                            20,
-                            () => onSelected(quick[j]),
-                            quick[j] == selected,
-                          ),
-                      ],
-                    ),
-                ],
-              ),
-            ),
-          ),
+        picker,
+        sourceSwitch,
+        if (quick.isNotEmpty) Flexible(child: swatches),
       ],
     );
   }

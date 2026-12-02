@@ -1364,6 +1364,7 @@ class _DrawingPageState extends State<DrawingPage> {
       ],
     );
     final inkControls = QuickColorShelf(
+      vertical: landscapeRails,
       colors: colors,
       drawn: _drawingColors,
       selected: doc.color,

@@ -308,40 +308,54 @@ void main() {
     },
   );
 
-  testWidgets('all sixteen shelf slots are reachable in a narrow rail', (
-    tester,
-  ) async {
-    final shelf = ArtistColors()..configureSlots(16);
-    final swatches = List.generate(16, (i) => 0xff000000 + i);
-    for (final value in swatches) {
-      shelf.toggle(value);
-    }
-    int? chosen;
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Material(
-          child: Align(
-            alignment: Alignment.topLeft,
-            child: SizedBox(
-              width: 135,
-              child: QuickColorShelf(
-                colors: shelf,
-                drawn: const [],
-                selected: swatches.first,
-                openPicker: () {},
-                onSourceChanged: () {},
-                onSelected: (c) => chosen = c,
+  for (final vertical in [false, true]) {
+    testWidgets(
+      'all sixteen shelf slots are reachable with vertical = $vertical',
+      (tester) async {
+        final shelf = ArtistColors()..configureSlots(16);
+        final swatches = List.generate(16, (i) => 0xff000000 + i);
+        for (final value in swatches) {
+          shelf.toggle(value);
+        }
+        int? chosen;
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Material(
+              child: Align(
+                alignment: Alignment.topLeft,
+                child: SizedBox(
+                  width: vertical ? 84 : 108,
+                  child: QuickColorShelf(
+                    vertical: vertical,
+                    colors: shelf,
+                    drawn: const [],
+                    selected: swatches.first,
+                    openPicker: () {},
+                    onSourceChanged: () {},
+                    onSelected: (c) => chosen = c,
+                  ),
+                ),
               ),
             ),
           ),
-        ),
-      ),
+        );
+        final picker = tester.getRect(find.byTooltip('Colors'));
+        final first = tester.getRect(find.byTooltip('Quick color 1'));
+        final fourth = tester.getRect(find.byTooltip('Quick color 4'));
+        expect(
+          first.top,
+          vertical
+              ? greaterThanOrEqualTo(picker.bottom)
+              : lessThan(picker.bottom),
+        );
+        expect(fourth.right, lessThanOrEqualTo(vertical ? 84 : 108));
+        await tester.ensureVisible(find.byTooltip('Quick color 16'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byTooltip('Quick color 16'));
+        await tester.pump();
+        expect(chosen, swatches.last);
+        expect(tester.takeException(), isNull);
+      },
     );
-    await tester.ensureVisible(find.byTooltip('Quick color 16'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('Quick color 16'));
-    await tester.pump();
-    expect(chosen, swatches.last);
-    expect(tester.takeException(), isNull);
-  });
+  }
 }
