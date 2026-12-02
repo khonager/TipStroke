@@ -703,15 +703,12 @@ class _LayerControlsState extends State<_LayerControls>
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Row(
-                children: [
-                  Expanded(child: Text(doc.layerBlendMode(i).label)),
-                  actionIcon(
-                    'Choose blend mode',
-                    Icons.blur_on,
-                    () => settings(i),
-                  ),
-                ],
+              _InlineLayerBlend(
+                doc: doc,
+                index: i,
+                begin: clearOpacity,
+                onPreview: widget.onPreview,
+                onChanged: () => update(true),
               ),
               _opacitySlider(i, label: 'Layer opacity'),
               if (photo != null)
@@ -1251,6 +1248,106 @@ class _LayerControlsState extends State<_LayerControls>
         canPop: !importing,
         child: AbsorbPointer(absorbing: importing, child: contents),
       ),
+    );
+  }
+}
+
+class _InlineLayerBlend extends StatefulWidget {
+  const _InlineLayerBlend({
+    required this.doc,
+    required this.index,
+    required this.begin,
+    required this.onChanged,
+    this.onPreview,
+  });
+  final Sketch doc;
+  final int index;
+  final VoidCallback begin, onChanged;
+  final VoidCallback? onPreview;
+
+  @override
+  State<_InlineLayerBlend> createState() => _InlineLayerBlendState();
+}
+
+class _InlineLayerBlendState extends State<_InlineLayerBlend> {
+  FixedExtentScrollController? controller;
+  LayerBlendMode? draft;
+
+  void _discard() {
+    if (draft == null) return;
+    draft = null;
+    if (widget.doc.clearLayerAppearancePreview()) widget.onPreview?.call();
+  }
+
+  void _settle() {
+    if (!mounted || controller == null) return;
+    final mode = draft;
+    if (mode == null) return;
+    _discard();
+    if (widget.doc.setLayerBlendMode(widget.index, mode)) widget.onChanged();
+    setState(() {});
+  }
+
+  void _toggle() {
+    final previous = controller;
+    if (previous != null) {
+      _discard();
+      setState(() => controller = null);
+      WidgetsBinding.instance.addPostFrameCallback((_) => previous.dispose());
+    } else {
+      widget.begin();
+      setState(() {
+        controller = FixedExtentScrollController(
+          initialItem: widget.doc.layerBlendMode(widget.index).index,
+        );
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _discard();
+    controller?.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final mode = draft ?? widget.doc.layerBlendMode(widget.index);
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Row(
+          children: [
+            Expanded(child: Text(mode.label)),
+            IconButton(
+              tooltip: controller == null
+                  ? 'Choose blend mode'
+                  : 'Close blend modes',
+              icon: const Icon(Icons.blur_on, size: 19),
+              onPressed: _toggle,
+            ),
+          ],
+        ),
+        if (controller case final scroll?)
+          _BlendWheel(
+            controller: scroll,
+            mode: mode,
+            onChanged: (next) {
+              if (next == (draft ?? widget.doc.layerBlendMode(widget.index)))
+                return;
+              widget.begin();
+              setState(() => draft = next);
+              widget.doc.previewLayerAppearance(
+                widget.index,
+                widget.doc.layerOpacity(widget.index),
+                next,
+              );
+              widget.onPreview?.call();
+            },
+            onSettled: _settle,
+          ),
+      ],
     );
   }
 }

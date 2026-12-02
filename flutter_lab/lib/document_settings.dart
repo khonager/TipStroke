@@ -320,41 +320,14 @@ class _LayerSettingsState extends State<_LayerSettings> {
             child: Text('Blend · ${mode.label}'),
           ),
           if (comparingBlends)
-            SizedBox(
-              height: 180,
-              child: ListWheelScrollView.useDelegate(
-                controller: blendScroll,
-                itemExtent: 36,
-                physics: const FixedExtentScrollPhysics(),
-                diameterRatio: 40,
-                onSelectedItemChanged: (index) {
-                  final next = LayerBlendMode.values[index];
-                  if (next == mode) return;
-                  setState(() => mode = next);
-                  _preview();
-                },
-                childDelegate: ListWheelChildBuilderDelegate(
-                  childCount: LayerBlendMode.values.length,
-                  builder: (context, index) {
-                    final value = LayerBlendMode.values[index];
-                    return Center(
-                      child: TextButton(
-                        onPressed: () => blendScroll.animateToItem(
-                          index,
-                          duration: const Duration(milliseconds: 150),
-                          curve: Curves.easeOut,
-                        ),
-                        child: Text(
-                          value.label,
-                          style: TextStyle(
-                            fontWeight: value == mode ? FontWeight.bold : null,
-                          ),
-                        ),
-                      ),
-                    );
-                  },
-                ),
-              ),
+            _BlendWheel(
+              controller: blendScroll,
+              mode: mode,
+              onChanged: (next) {
+                if (next == mode) return;
+                setState(() => mode = next);
+                _preview();
+              },
             ),
           DropdownButtonFormField<int>(
             initialValue: clip,
@@ -422,6 +395,66 @@ class _LayerSettingsState extends State<_LayerSettings> {
         child: const Text('Apply'),
       ),
     ],
+  );
+}
+
+class _BlendWheel extends StatelessWidget {
+  const _BlendWheel({
+    required this.controller,
+    required this.mode,
+    required this.onChanged,
+    this.onSettled,
+  });
+
+  final FixedExtentScrollController controller;
+  final LayerBlendMode mode;
+  final ValueChanged<LayerBlendMode> onChanged;
+  final VoidCallback? onSettled;
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    height: 180,
+    child: NotificationListener<ScrollEndNotification>(
+      onNotification: (_) {
+        final settle = onSettled;
+        if (settle != null) {
+          WidgetsBinding.instance.addPostFrameCallback((_) => settle());
+        }
+        return false;
+      },
+      child: ListWheelScrollView.useDelegate(
+        controller: controller,
+        itemExtent: 36,
+        physics: const FixedExtentScrollPhysics(),
+        diameterRatio: 40,
+        onSelectedItemChanged: (index) =>
+            onChanged(LayerBlendMode.values[index]),
+        childDelegate: ListWheelChildBuilderDelegate(
+          childCount: LayerBlendMode.values.length,
+          builder: (context, index) {
+            final value = LayerBlendMode.values[index];
+            return Center(
+              child: TextButton(
+                onPressed: () async {
+                  await controller.animateToItem(
+                    index,
+                    duration: const Duration(milliseconds: 150),
+                    curve: Curves.easeOut,
+                  );
+                  onSettled?.call();
+                },
+                child: Text(
+                  value.label,
+                  style: TextStyle(
+                    fontWeight: value == mode ? FontWeight.bold : null,
+                  ),
+                ),
+              ),
+            );
+          },
+        ),
+      ),
+    ),
   );
 }
 

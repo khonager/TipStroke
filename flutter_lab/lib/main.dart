@@ -645,6 +645,7 @@ class _DrawingPageState extends State<DrawingPage> {
         ink,
         canvas.images,
         canvas.versions,
+        reducedMotion: MediaQuery.disableAnimationsOf(context),
       );
       var changed = false;
       setState(() {
@@ -684,7 +685,9 @@ class _DrawingPageState extends State<DrawingPage> {
             canvas!.fillFeedback.finish(
               doc,
               changed,
-              (brushPrefs?.gestures ?? initialGestures).fillAnimationMs,
+              MediaQuery.disableAnimationsOf(context)
+                  ? 0
+                  : (brushPrefs?.gestures ?? initialGestures).fillAnimationMs,
             );
           setState(() {
             filling = false;

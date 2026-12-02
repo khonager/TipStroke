@@ -137,6 +137,48 @@ void main() {
     expect(t.widget<RawImage>(bitmap).image, same(first));
   });
 
+  testWidgets('the inline blend wheel previews, then commits once', (
+    tester,
+  ) async {
+    final doc = Sketch(width: 128, height: 128);
+    doc.addImportedTiles(0, {
+      0: Uint32List(Sketch.tilePixels)..[0] = 0xffe6c553,
+    });
+    doc.addLayer();
+    doc.addImportedTiles(1, {
+      0: Uint32List(Sketch.tilePixels)..[0] = 0xff326e9b,
+    });
+    final before = doc.undoCount;
+    await openLayers(tester, doc, const Size(1050, 740));
+    await tester.tap(find.byTooltip('Expand settings for Layer 2'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Choose blend mode'));
+    await tester.pumpAndSettle();
+    final wheel = find.byType(ListWheelScrollView);
+    final scroll = await tester.startGesture(tester.getCenter(wheel));
+    await scroll.moveBy(
+      const Offset(0, -22),
+      timeStamp: const Duration(milliseconds: 60),
+    );
+    await scroll.moveBy(
+      const Offset(0, -40),
+      timeStamp: const Duration(milliseconds: 100),
+    );
+    await tester.pump();
+    expect(doc.layerBlendMode(1), LayerBlendMode.normal);
+    expect(
+      doc.compositeTile(0, showAppearancePreview: true)![0],
+      isNot(0xff326e9b),
+    );
+    expect(doc.undoCount, before);
+    await scroll.up(timeStamp: const Duration(milliseconds: 500));
+    await tester.pumpAndSettle();
+    expect(doc.layerBlendMode(1), isNot(LayerBlendMode.normal));
+    expect(doc.undoCount, before + 1);
+    doc.undo();
+    expect(doc.layerBlendMode(1), LayerBlendMode.normal);
+  });
+
   testWidgets('holding a dragged layer at the edge scrolls to later rows', (
     tester,
   ) async {

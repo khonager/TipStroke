@@ -28,15 +28,20 @@ class FillFeedback {
     ui.Offset point,
     int ink,
     Map<int, ui.Image> images,
-    Map<int, int> versions,
-  ) {
+    Map<int, int> versions, {
+    bool reducedMotion = false,
+  }) {
     clear();
     preparing = true;
     _origin = point;
     _ink = ui.Color(ink);
     captureBackdrop(doc, images, versions);
-    animation.duration = const Duration(milliseconds: 120);
-    animation.forward(from: 0);
+    if (reducedMotion) {
+      animation.value = 1;
+    } else {
+      animation.duration = const Duration(milliseconds: 120);
+      animation.forward(from: 0);
+    }
   }
 
   void captureBackdrop(
@@ -62,6 +67,7 @@ class FillFeedback {
   void finish(Sketch doc, bool changed, int durationMs) {
     final origin = _origin;
     if (!changed ||
+        durationMs <= 0 ||
         origin == null ||
         _originalRevisions.length != doc.revisions.length) {
       clear();
