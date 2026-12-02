@@ -32,6 +32,9 @@ Future<Map<String, Uint32List>> _readTiles(Map<String, String> paths) async {
 Uint8List _readLegacy(Uint8List packed) =>
     Uint8List.fromList(zlib.decode(packed));
 
+Map<String, dynamic> _decodeManifest(String text) =>
+    jsonDecode(text) as Map<String, dynamic>;
+
 class SketchStore {
   SketchStore(this.file, {this.retainVersions = false});
   final bool retainVersions;
@@ -81,7 +84,10 @@ class SketchStore {
     }
     if (tag == 0x78) return null; // zlib header used by lab format 1 and 2
     if (tag != 0x7b) throw const FormatException('Unknown sketch format');
-    final map = jsonDecode(await source.readAsString()) as Map<String, dynamic>;
+    final text = await source.readAsString();
+    final map = text.length > 128 * 1024
+        ? await compute(_decodeManifest, text)
+        : _decodeManifest(text);
     if (map['format'] != 'tipstroke.tiles' ||
         map['version'] != 1 ||
         map['revision'] is! String)
@@ -100,31 +106,33 @@ class SketchStore {
   Set<String> _references(Map<String, dynamic>? index, {bool preview = false}) {
     if (index == null) return {};
     final names = <String>{};
-    for (final layer in index['layers'] as List) {
-      final cels = (layer['cels'] as Map?) ?? {};
-      for (final value in [
-        ...(layer['tiles'] as Map).values,
-        if (!preview) ...[
-          for (final cel in cels.values) ...(cel as Map).values,
-          if (layer['photoFile'] != null) layer['photoFile'],
-          ...(layer['photoMaskFiles'] as Map? ?? {}).values,
-        ],
-      ]) {
-        if (value is! String || !_validName.hasMatch(value))
-          throw const FormatException('Invalid tile filename');
-        names.add(value);
+    void add(Object? value) {
+      if (value is! String || !_validName.hasMatch(value)) {
+        throw const FormatException('Invalid tile filename');
       }
+      names.add(value);
+    }
+
+    for (final layer in index['layers'] as List) {
+      (layer['tiles'] as Map).values.forEach(add);
+      if (preview) continue;
+      for (final cel in (layer['cels'] as Map? ?? {}).values) {
+        (cel as Map).values.forEach(add);
+      }
+      final photo = layer['photoFile'];
+      if (photo != null) add(photo);
+      (layer['photoMaskFiles'] as Map? ?? {}).values.forEach(add);
     }
     return names;
   }
 
-  Future<void> _load(Sketch doc, File source, {bool preview = false}) async {
+  Future<String?> _load(Sketch doc, File source, {bool preview = false}) async {
     doc.videoDirectory = file.parent;
     final index = await _manifest(source);
     if (index == null) {
       doc.load(await compute(_readLegacy, await source.readAsBytes()));
       _currentBlobs = {};
-      return;
+      return null;
     }
     if (preview) {
       final layers = index['layers'] as List;
@@ -230,6 +238,7 @@ class SketchStore {
       _stored[e.value] = e.key;
     }
     _currentBlobs = references;
+    return index['revision'] as String;
   }
 
   /// Read the pixels needed for a gallery still without inflating dormant cels
@@ -246,17 +255,22 @@ class SketchStore {
 
   Future<bool> open(Sketch doc) => _exclusive(() async {
     if (!await file.exists() && !await _previous.exists()) return false;
+    String? revision;
+    var recovered = false;
     try {
-      await _load(doc, file);
+      revision = await _load(doc, file);
     } on Object {
       if (!await _previous.exists()) rethrow;
-      await _load(doc, _previous);
+      revision = await _load(doc, _previous);
+      recovered = true;
       await _previous.copy(_staging.path);
       await _staging.rename(file.path);
     }
-    _base = await _identity();
-    _previousBlobs = {};
-    if (await _previous.exists()) {
+    // The exclusive lock covers the entire open and any backup restoration.
+    // Only legacy files need the size and timestamp identity after a copy.
+    _base = revision ?? await _identity();
+    _previousBlobs = recovered ? _currentBlobs : {};
+    if (!recovered && await _previous.exists()) {
       try {
         _previousBlobs = _references(await _manifest(_previous));
       } on FormatException {
