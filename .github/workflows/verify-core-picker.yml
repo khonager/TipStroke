@@ -1,0 +1,38 @@
+name: Verify published Android update from Core
+on:
+  push:
+    branches: [verify/core-picker-flutter-eight]
+permissions:
+  contents: read
+
+jobs:
+  install-from-core:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Fetch released Core, the previous TipStroke, and the new checksum
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download dev --repo khonager/core --pattern app-x86_64-release.apk --dir core
+          gh release download flutter-lab-7 --pattern 'TipStroke-Flutter-Lab.apk*' --dir previous
+          (cd previous && sha256sum -c TipStroke-Flutter-Lab.apk.sha256)
+          gh release download flutter-lab-8 --pattern TipStroke-Flutter-Lab.apk.sha256 --dir expected
+          sudo chmod a+rw /dev/kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          script: python3 tools/check-live-core-install.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: live-core-install
+          path: core-proof/
