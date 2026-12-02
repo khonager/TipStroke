@@ -1,6 +1,4 @@
 // flutter test tool/large_brush_benchmark_test.dart -r expanded
-import 'dart:ui';
-
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ink_lab/sketch.dart';
 

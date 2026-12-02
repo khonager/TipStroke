@@ -106,7 +106,11 @@ jobs:
 
           In Core, open TipStroke, choose Development → Other versions, select 0.1.0-flutter.8, and tap Install. The update opens the shared Flutter gallery and keeps drawings saved in earlier versions.
 
-          This update focuses on large brush strokes and color fill. In New drawing, longer preset names and their pixel dimensions have more room at larger text sizes.
+          Large Direct round, Pencil, Eraser and Smudge strokes take less processing time. Existing brush shapes and saved pixels are preserved.
+
+          Open Tools → Bucket fill to close small outline gaps. The default closes one canvas pixel. Choose Off or up to 4 px under Gaps. Dragging a color swatch onto the canvas uses the same setting.
+
+          In New drawing, longer preset names and their pixel dimensions have more room at larger text sizes.
 
           Open Gallery options → Native gallery to return to the original editor. From a native drawing’s menu, choose Edit copy in Flutter to work on a separate editable copy.
           NOTES
