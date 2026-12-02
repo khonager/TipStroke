@@ -33,15 +33,11 @@ void main() {
       doc.addImportedTiles(0, ink);
       doc.clear();
       expect(doc.undoTileWeight, lessThanOrEqualTo(Sketch.historyTileBudget));
-      expect(
-        (Sketch(
-              width: 8192,
-              height: 8192,
-            )..layerMemoryAllowance = 16 * mib).undoBudgetTiles *
-            Sketch.tilePixels *
-            4,
-        8 * mib,
-      );
+      final large = Sketch(width: 8192, height: 8192)
+        ..layerMemoryAllowance = 16 * mib;
+      expect(large.undoBudgetTiles * Sketch.tilePixels * 4, 48 * mib);
+      large.addImportedTiles(0, {for (var i = 0; i < 1024; i++) i: tile});
+      expect(large.undoBudgetTiles * Sketch.tilePixels * 4, 8 * mib);
     },
   );
 

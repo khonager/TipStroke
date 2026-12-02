@@ -483,12 +483,31 @@ class Sketch {
     final allowance = layerMemoryAllowance;
     if (allowance == null) return historyTileBudget;
     const mib = 1024 * 1024;
-    // The host supplies its working allowance for a single raster layer.
-    // Reserve room for one full layer and the rest of the editor, as on Android.
-    final fullLayer = ((width + 255) ~/ 256) * ((height + 255) ~/ 256) * 256 * 256 * 4;
-    final limit = (allowance * 6 - fullLayer - 32 * mib).clamp(8 * mib, 96 * mib);
-    final tiles = limit ~/ (tilePixels * 4);
-    return _receivedMemoryPressure ? math.min(tiles, historyTileBudget) : tiles;
+    const tileBytes = tilePixels * 4;
+    final maximum = _receivedMemoryPressure ? historyTileBudget : 96 * mib ~/ tileBytes;
+    const minimum = 8 * mib ~/ tileBytes;
+    // Leave room for the editor and viewport. Charge allocated paint rather
+    // than every empty tile position of a large canvas.
+    var remaining = allowance * 6 - 32 * mib - math.min(tileCount * tileBytes, 16 * mib);
+    final countedPhotos = Set<Uint8List>.identity();
+    for (final layer in _layers) {
+      remaining -= (layer.backgroundTiles?.length ?? 0) * tileBytes;
+      for (final cel in layer.cels.values) {
+        remaining -= cel.length * tileBytes;
+        if (remaining <= minimum * tileBytes) return minimum;
+      }
+      void chargePhoto(PhotoLayer? photo) {
+        if (photo != null && countedPhotos.add(photo.original)) {
+          remaining -= photo.original.length;
+        }
+      }
+      chargePhoto(layer.photo);
+      for (final pose in layer.photoPoses.values) {
+        chargePhoto(pose);
+      }
+      if (remaining <= minimum * tileBytes) return minimum;
+    }
+    return (remaining ~/ tileBytes).clamp(minimum, maximum);
   }
 
   void reportMemoryPressure() {
