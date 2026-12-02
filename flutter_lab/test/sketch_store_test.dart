@@ -141,6 +141,48 @@ void main() {
   );
 
   test(
+    'a malformed backup cannot prevent opening and saving the valid current drawing',
+    () async {
+      final doc = Sketch(), store = SketchStore(file);
+      mark(doc, 12, 12, 0xff334455);
+      await store.save(doc);
+      final good = file.readAsStringSync();
+      final backup = File('${file.path}.previous');
+      for (final invalid in [
+        false,
+        [null],
+        [
+          {'tiles': []},
+        ],
+        [
+          {'tiles': {}, 'cels': []},
+        ],
+        [
+          {
+            'tiles': {},
+            'cels': {'a': false},
+          },
+        ],
+        [
+          {'tiles': {}, 'photoMaskFiles': 5},
+        ],
+      ]) {
+        final damaged = jsonDecode(good) as Map;
+        damaged['layers'] = invalid;
+        backup.writeAsStringSync(jsonEncode(damaged));
+        final current = Sketch(), reader = SketchStore(file);
+        expect(await reader.open(current), isTrue);
+        expect(current.read(12, 12), 0xff334455);
+        expect(file.readAsStringSync(), good);
+        await reader.save(current);
+        expect(backup.readAsStringSync(), good);
+        // Use the same committed revision for the next malformed backup fixture.
+        file.writeAsStringSync(good);
+      }
+    },
+  );
+
+  test(
     'repairs a damaged latest generation using previous committed tiles',
     () async {
       final doc = Sketch(), db = SketchStore(file);

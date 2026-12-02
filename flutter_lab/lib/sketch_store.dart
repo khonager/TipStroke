@@ -113,15 +113,27 @@ class SketchStore {
       names.add(value);
     }
 
-    for (final layer in index['layers'] as List) {
-      (layer['tiles'] as Map).values.forEach(add);
+    Iterable<dynamic> entries(Object? map) {
+      if (map is! Map)
+        throw const FormatException('Invalid tile reference map');
+      return map.values;
+    }
+
+    final layers = index['layers'];
+    if (layers is! List) throw const FormatException('Invalid saved layers');
+    for (final layer in layers) {
+      if (layer is! Map) throw const FormatException('Invalid saved layer');
+      entries(layer['tiles']).forEach(add);
       if (preview) continue;
-      for (final cel in (layer['cels'] as Map? ?? {}).values) {
-        (cel as Map).values.forEach(add);
+      if (layer['cels'] case final cels?) {
+        for (final cel in entries(cels)) {
+          entries(cel).forEach(add);
+        }
       }
       final photo = layer['photoFile'];
       if (photo != null) add(photo);
-      (layer['photoMaskFiles'] as Map? ?? {}).values.forEach(add);
+      if (layer['photoMaskFiles'] case final masks?)
+        entries(masks).forEach(add);
     }
     return names;
   }
