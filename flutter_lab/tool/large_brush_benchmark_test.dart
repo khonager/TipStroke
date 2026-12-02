@@ -1,6 +1,19 @@
 // flutter test tool/large_brush_benchmark_test.dart -r expanded
+import 'dart:typed_data';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ink_lab/sketch.dart';
+
+int timeStroke(Sketch doc) {
+  final start = Offset(doc.width / 2 - 60, doc.height / 2);
+  final clock = Stopwatch()..start();
+  doc.start(start, 1, 0, 0);
+  for (int i = 1; i <= 20; i++) {
+    doc.extend(start + Offset(6.0 * i, 0), 1, 0, 0);
+  }
+  doc.finish();
+  return clock.elapsedMicroseconds;
+}
 
 void main() {
   test('large brush processing on the same 20 pointer updates', () {
@@ -16,14 +29,7 @@ void main() {
       }
       doc.tool = tool;
       doc.size = width.toDouble();
-      final start = center - const Offset(60, 0);
-      final clock = Stopwatch()..start();
-      doc.start(start, 1, 0, 0);
-      for (int i = 1; i <= 20; i++) {
-        doc.extend(start + Offset(6.0 * i, 0), 1, 0, 0);
-      }
-      doc.finish();
-      return clock.elapsedMicroseconds;
+      return timeStroke(doc);
     }
 
     for (final side in [1024, 4096]) {
@@ -40,6 +46,45 @@ void main() {
           print('${side}x$side, ${width}px, ${tool.name}: ${times[2]} µs');
         }
       }
+    }
+  });
+
+  test('large smudge over fully painted multicolor tiles', () {
+    const side = 4096;
+    const tileStride = side ~/ Sketch.tileSize;
+    final tiles = <int, Uint32List>{};
+    for (var y = 12; y < 20; y++) {
+      for (var x = 12; x < 20; x++) {
+        final index = y * tileStride + x;
+        final pixels = Uint32List(Sketch.tilePixels);
+        for (var i = 0; i < pixels.length; i++) {
+          pixels[i] =
+              0xff000000 | ((i * 0x7f4a7c15 + index * 0x342ab29f) & 0xffffff);
+        }
+        tiles[index] = pixels;
+      }
+    }
+    // Keep the final artwork identical to the .12 renderer for this workload.
+    const expected = {256: 1090706178, 512: 2949767687};
+    for (final diameter in expected.keys) {
+      final times = <int>[];
+      for (var attempt = 0; attempt < 6; attempt++) {
+        final doc = Sketch(width: side, height: side)
+          ..addImportedTiles(0, tiles)
+          ..tool = DrawingTool.smudge
+          ..size = diameter.toDouble();
+        final elapsed = timeStroke(doc);
+        if (attempt > 0) times.add(elapsed);
+        var digest = 0;
+        for (final tile in doc.tiles) {
+          for (final pixel in tile) {
+            digest = ((digest * 16777619) ^ pixel) & 0xffffffff;
+          }
+        }
+        expect(digest, expected[diameter]);
+      }
+      times.sort();
+      print('${side}x$side dense paint, ${diameter}px, smudge: ${times[2]} µs');
     }
   });
 }

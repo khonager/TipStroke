@@ -651,6 +651,7 @@ class Sketch {
   int _artworkRevision = 0;
   int get artworkRevision => _artworkRevision;
   _TileState? _before;
+  Uint32List? _smudgePickup;
   List<_EraseTarget>? _eraseTargets;
   _EraseTarget? _eraseTarget;
   _Layer get _paintingLayer => _eraseTarget?.layer ?? _layers[_active];
@@ -1444,14 +1445,25 @@ class Sketch {
     final ox = (previous.dx - center.dx).round(),
         oy = (previous.dy - center.dy).round();
     final smudge = tool == DrawingTool.smudge;
+    final pickupWidth = right - left;
+    final smudgeMix = smudge
+        ? (smudgeStrength / .45 * .65).clamp(0, 1) * opacity
+        : 0.0;
     // Snapshot the entire source footprint before changing overlapping destination pixels.
     final tiles = layer.tiles;
     final pickup = smudge
-        ? _pickupPixels(tiles, left + ox, top + oy, right - left, bottom - top)
+        ? _pickupPixels(tiles, left + ox, top + oy, pickupWidth, bottom - top)
         : null;
     final selection = region;
     final square = brush?.shape == 'SQUARE' || brush?.shape == 'IMAGE';
+    final fullEdge = 1 - .5 / radius;
+    final fullEdgeSquared = brush == null && !smudge
+        ? fullEdge * fullEdge - 1e-12
+        : 0.0;
     for (int y = top; y < bottom; y++) {
+      final Y = y + .5 - center.dy;
+      final grainRow = y * 19349663;
+      final pickupRow = (y - top) * pickupWidth - left;
       for (int span = left; span < right;) {
         final key = (y ~/ tileSize) * _stride + span ~/ tileSize;
         final stop = math.min(right, span + tileSize - span % tileSize);
@@ -1460,29 +1472,36 @@ class Sketch {
         var changed = false;
         for (int x = span; x < stop; x++) {
           if (selection != null && !selection.contains(x, y)) continue;
-          final X = x + .5 - center.dx, Y = y + .5 - center.dy;
+          final offset = row + x;
+          // A dab can skip geometry where it picks up the same pigment already
+          // under the tip. Use the independent pickup for overlapping pixels.
+          final picked = pickup?[pickupRow + x];
+          final smudged = pickup != null && unrestricted
+              ? (tile?[offset] ?? 0)
+              : null;
+          if (picked != null && picked == smudged) continue;
+          final X = x + .5 - center.dx;
           final u = (reflected ? -1 : 1) * (X * cs + Y * sn) / wide,
               v = (Y * cs - X * sn) / minor;
+          final lengthSquared = u * u + v * v;
+          // Untextured dabs have full coverage inside this ellipse. Keep the
+          // original distance calculation at the rim.
           final d = square
               ? math.max(u.abs(), v.abs())
-              : math.sqrt(u * u + v * v);
+              : lengthSquared < fullEdgeSquared
+              ? 0.0
+              : math.sqrt(lengthSquared);
           final edge = ((1 - d) * radius + .5).clamp(0.0, 1.0);
           if (edge <= 0) continue;
-          final offset = row + x;
-          // Masked edits may detach the tile via _write instead of the span below.
-          final old = unrestricted ? (tile?[offset] ?? 0) : read(x, y);
+          final old =
+              smudged ?? (unrestricted ? (tile?[offset] ?? 0) : read(x, y));
           int value;
           if (tool == DrawingTool.eraser && brush == null) {
             _eraseAt(x, y, edge * opacity, accumulate: opacity == 1);
             continue;
-          } else if (pickup != null) {
-            final picked = pickup[(y - top) * (right - left) + x - left];
+          } else if (picked != null) {
             // Mix premultiplied colors so wet pigment can also be lifted off paper.
-            final t =
-                (smudgeStrength / .45 * .65).clamp(0, 1) *
-                opacity *
-                edge *
-                (1 - math.min(1.0, d * d));
+            final t = smudgeMix * edge * (1 - math.min(1.0, d * d));
             value = _mixPixels(old, picked, t);
           } else {
             var amount = edge * baseOpacity * stampOpacity;
@@ -1499,7 +1518,7 @@ class Sketch {
               amount *= brush.shapeAt(u, v) * brush.textureAt(x, y, u: u, v: v);
             }
             if (pencil || shading || brush?.graphite == true) {
-              final grain = ((x * 73856093) ^ (y * 19349663)) & 255;
+              final grain = ((x * 73856093) ^ grainRow) & 255;
               amount *= grain < 40
                   ? .025
                   : (.08 + grain / 255 * .28) * (.3 + .7 * pressure);
@@ -1541,7 +1560,11 @@ class Sketch {
     int w,
     int h,
   ) {
-    final pixels = Uint32List(w * h);
+    final length = w * h;
+    final previous = _smudgePickup;
+    final pixels = previous != null && previous.length >= length
+        ? (previous..fillRange(0, length, 0))
+        : (_smudgePickup = Uint32List(length));
     final right = math.min(width, left + w);
     for (int y = math.max(0, top); y < math.min(height, top + h); y++) {
       for (int x = math.max(0, left); x < right;) {
@@ -1789,6 +1812,7 @@ class Sketch {
   }
 
   bool finish({PixelSelection? selectedBefore, PixelSelection? selectedAfter}) {
+    _smudgePickup = null;
     if (erasingPhoto) {
       cancel();
       return false;
@@ -1838,6 +1862,7 @@ class Sketch {
   }
 
   void cancel() {
+    _smudgePickup = null;
     _cancelSelectionPreview();
     _cancelMultiErase();
     if (_imageErase != null) {
