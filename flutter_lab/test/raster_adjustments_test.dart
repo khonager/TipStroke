@@ -37,8 +37,16 @@ void main() {
       await t.tap(find.text('Preview'));
       for (var i = 0; i < 160 && find.text('Apply').evaluate().isEmpty; i++) {
         await canvas.cycle();
+        await t.pump(const Duration(milliseconds: 16));
       }
-      expect(find.text('Apply'), findsOneWidget);
+      expect(
+        find.text('Apply'),
+        findsOneWidget,
+        reason: t
+            .widgetList<Text>(find.byType(Text))
+            .map((w) => w.data)
+            .join(' | '),
+      );
       expect(doc.undoCount, count);
       await t.tap(find.text('Cancel'));
       await t.pumpAndSettle();
@@ -193,10 +201,10 @@ void main() {
       doc.addImportedTiles(1, {0: seeds});
       final original = doc.encode();
       final preview = (await doc.prepareColors(0, 1, gap: 0))!;
-      final (w, h, shown) = preview.thumbnail(32);
-      expect((w, h), (7, 7));
-      expect(shown[2 * w + 2], 0xffee2424);
-      expect(shown[2 * w + 5], 0);
+      final shown = Sketch()..restoreFromDisk(preview.artwork);
+      expect(shown.compositePixel(2, 2), 0xffee2424);
+      expect(shown.compositePixel(3, 2), 0xff000000);
+      expect(shown.compositePixel(5, 2), 0xffffffff);
       expect(doc.encode(), original);
       expect(preview.apply(), true);
       expect(preview.apply(), false);

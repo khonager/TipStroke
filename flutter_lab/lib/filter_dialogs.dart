@@ -5,6 +5,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 
+import 'gallery_resample.dart';
 import 'layer_filters.dart';
 import 'sketch.dart';
 
@@ -403,7 +404,7 @@ class _ColorizeState extends State<_ColorizeEditor> {
               children: [
                 if (image != null)
                   Semantics(
-                    label: 'Generated colors preview',
+                    label: 'Artwork with generated colors',
                     image: true,
                     child: ColoredBox(
                       color: Color(widget.doc.effectiveBackground),
@@ -486,10 +487,16 @@ class _ColorizeState extends State<_ColorizeEditor> {
                           'The drawing changed. Reopen Colorize.',
                         );
                       if (!mounted) return;
-                      final (w, h, pixels) = result.thumbnail(256);
-                      final decoded = Completer<ui.Image>();
-                      _decodePreview(w, h, pixels, decoded.complete);
-                      final frame = await decoded.future;
+                      final artwork = result.artwork;
+                      final scale = math.min(
+                        1.0,
+                        256 / math.max(artwork.width, artwork.height),
+                      );
+                      final w = math.max(1, (artwork.width * scale).round());
+                      final h = math.max(1, (artwork.height * scale).round());
+                      final pixels = await resamplePreview(artwork, w, h, null);
+                      if (pixels == null || !mounted) return;
+                      final frame = await decodePreviewPixels(pixels, w, h);
                       if (!mounted) {
                         frame.dispose();
                         return;

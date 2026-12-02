@@ -226,24 +226,37 @@ extension SketchEffects on Sketch {
         _current(b, bf, seeds) &&
         (target == null || _current(target, tf!, prior!));
     if (!current()) return null;
-    return ColorizePreview._(
-      FilterInput(ink.width, ink.height, ink.tileSize, ink.stride, output),
-      () {
-        if (!current() || (target?.locked ?? false)) return false;
-        cancel();
-        if (target != null) {
-          return _replaceGenerated(target, output, colorize: data, hide: b);
-        }
-        return _installGenerated(
-          _Layer(name: 'Colorize')
-            ..groupId = a.groupId
-            ..colorize = data,
-          output,
-          _layers.indexOf(a),
-          hide: b,
-        );
-      },
-    );
+    final image = snapshotForFramePreview(selectedFrame);
+    image.layers[_layers.indexOf(b)].metadata['visible'] = false;
+    if (target == null) {
+      final displayLayer = _Layer(name: 'Colorize')
+        ..id = Sketch._unusedLayerId(_layers);
+      image.layers.insert(
+        _layers.indexOf(a),
+        SketchDiskLayer(displayLayer.metadata(), output),
+      );
+    } else {
+      final index = _layers.indexOf(target);
+      image.layers[index] = SketchDiskLayer(
+        image.layers[index].metadata,
+        output,
+      );
+    }
+    return ColorizePreview._(image, () {
+      if (!current() || (target?.locked ?? false)) return false;
+      cancel();
+      if (target != null) {
+        return _replaceGenerated(target, output, colorize: data, hide: b);
+      }
+      return _installGenerated(
+        _Layer(name: 'Colorize')
+          ..groupId = a.groupId
+          ..colorize = data,
+        output,
+        _layers.indexOf(a),
+        hide: b,
+      );
+    });
   }
 
   bool _replaceGenerated(
@@ -312,28 +325,9 @@ extension SketchEffects on Sketch {
 }
 
 class ColorizePreview {
-  ColorizePreview._(this._result, this._commit);
-  final FilterInput _result;
+  ColorizePreview._(this.artwork, this._commit);
+  final SketchDiskImage artwork;
   bool Function()? _commit;
-
-  (int, int, Uint32List) thumbnail(int maxEdge) {
-    final scale = math.min(
-      1.0,
-      maxEdge / math.max(_result.width, _result.height),
-    );
-    final w = math.max(1, (_result.width * scale).round());
-    final h = math.max(1, (_result.height * scale).round());
-    final pixels = Uint32List(w * h);
-    for (var y = 0; y < h; y++) {
-      for (var x = 0; x < w; x++) {
-        pixels[y * w + x] = _result.read(
-          ((x + .5) * _result.width / w).floor(),
-          ((y + .5) * _result.height / h).floor(),
-        );
-      }
-    }
-    return (w, h, pixels);
-  }
 
   bool apply() {
     final commit = _commit;
