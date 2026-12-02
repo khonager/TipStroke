@@ -1164,7 +1164,25 @@ class Sketch {
       if (masks == null && mode == LayerBlendMode.normal) {
         for (var i = 0; i < tilePixels; i++) {
           final src = tile[i];
-          if (src != 0) output[i] = blend(output[i], src, opacity);
+          if (src == 0) continue;
+          final dst = output[i], alpha = src >>> 24;
+          if (alpha == 255 && opacity == 1) {
+            output[i] = src;
+          } else if (dst >>> 24 == 255) {
+            // An opaque backdrop keeps output alpha at one. Use the same
+            // floating-point channel operations as blend, without normalizing.
+            final weight = alpha / 255 * opacity, keep = 1 - weight;
+            final red =
+                (((src >>> 16) & 255) * weight + ((dst >>> 16) & 255) * keep)
+                    .round();
+            final green =
+                (((src >>> 8) & 255) * weight + ((dst >>> 8) & 255) * keep)
+                    .round();
+            final blue = ((src & 255) * weight + (dst & 255) * keep).round();
+            output[i] = 0xff000000 | red << 16 | green << 8 | blue;
+          } else {
+            output[i] = blend(dst, src, opacity);
+          }
         }
         continue;
       }

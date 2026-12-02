@@ -78,6 +78,14 @@ Run the opacity benchmark with `--dart-define=TIPSTROKE_OPACITY_CACHE=cold` or
 `--dart-define=TIPSTROKE_OPACITY_CACHE=prepare` to compare first updates without
 and with the preparation work already complete.
 
+Normal layers over fully opaque pixels now skip the source-over alpha
+normalization. A regression test compares the result with the original blend
+calculation across source alphas, mixed backdrops and five slider positions.
+In two alternating before/after runs of the four-layer probe, the median for
+16 warm tiles at full detail was 9.8–10.6 ms before and 7.5–8.8 ms after.
+At overview step 4 it was 10.1–11.3 ms before and 7.8–9.1 ms after. These
+are cloud CPU times for the compositor and pixel conversion.
+
 The large-brush benchmark also includes a dense multicolor paint fixture and
 checks its final Smudge pixels against `.12`. Run `flutter test
 tool/large_brush_benchmark_test.dart -r expanded` from the same directory.

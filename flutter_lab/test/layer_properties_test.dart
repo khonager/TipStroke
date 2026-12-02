@@ -9,6 +9,31 @@ void paintPixel(Sketch doc, int index, int pixel, {int offset = 0}) {
 }
 
 void main() {
+  test('normal layers match source-over at each alpha on mixed backdrops', () {
+    final doc = Sketch(width: 128, height: 128);
+    final lower = Uint32List(Sketch.tilePixels);
+    final upper = Uint32List(Sketch.tilePixels);
+    for (var i = 0; i < upper.length; i++) {
+      final alpha = i & 255;
+      lower[i] =
+          ((i.isEven ? 255 : (i ~/ 256) * 4) << 24) |
+          ((i * 0x7f4a7c15) & 0xffffff);
+      upper[i] = (alpha << 24) | ((i * 0x342ab29f) & 0xffffff);
+    }
+    doc.addImportedTiles(0, {0: lower});
+    doc.addLayer();
+    doc.addImportedTiles(1, {0: upper});
+    for (final opacity in [.01, .2, .5, .8, 1.0]) {
+      doc.previewLayerAppearance(1, opacity, LayerBlendMode.normal);
+      final composited = doc.compositeTile(0, showAppearancePreview: true)!;
+      final expected = Uint32List.fromList([
+        for (var i = 0; i < lower.length; i++)
+          Sketch.blend(lower[i], upper[i], opacity),
+      ]);
+      expect(composited, orderedEquals(expected));
+    }
+  });
+
   test(
     'live opacity reuses lower layers and tracks edits to underneath ink',
     () {
