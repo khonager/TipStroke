@@ -1,8 +1,14 @@
 name: Verify published Android update from Core
-run-name: Install TipStroke Flutter .15 through the Core version picker
+run-name: Install TipStroke Flutter .${{ inputs.version || 15 }} through the Core version picker
 on:
-  push:
-    branches: [verify/core-picker-flutter-fifteen]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Flutter development release number to install over its predecessor
+        type: number
+        required: true
+env:
+  RELEASE_NUMBER: ${{ inputs.version }}
 permissions:
   contents: read
 
@@ -15,7 +21,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          until gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[].tag_name' | grep -Fxq flutter-lab-15; do
+          [[ "$RELEASE_NUMBER" =~ ^[1-9][0-9]*$ ]] || exit 1
+          until gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[].tag_name' | grep -Fxq "flutter-lab-$RELEASE_NUMBER"; do
             sleep 60
           done
 
@@ -34,9 +41,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release download dev --repo khonager/core --pattern app-x86_64-release.apk --dir core
-          gh release download flutter-lab-14 --pattern 'TipStroke-Flutter-Lab.apk*' --dir previous
+          gh release download "flutter-lab-$((RELEASE_NUMBER-1))" --pattern 'TipStroke-Flutter-Lab.apk*' --dir previous
           (cd previous && sha256sum -c TipStroke-Flutter-Lab.apk.sha256)
-          gh release download flutter-lab-15 --pattern TipStroke-Flutter-Lab.apk.sha256 --dir expected
+          gh release download "flutter-lab-$RELEASE_NUMBER" --pattern TipStroke-Flutter-Lab.apk.sha256 --dir expected
           sudo chmod a+rw /dev/kvm
       - uses: reactivecircus/android-emulator-runner@v2
         with:

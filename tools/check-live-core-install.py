@@ -10,8 +10,9 @@ import xml.etree.ElementTree as ET
 
 CORE = "dev.khonager.core.dev"
 TIPSTROKE = "dev.tipstroke.app"
-PREVIOUS = "0.1.0-flutter.14"
-TARGET = "0.1.0-flutter.15"
+RELEASE_NUMBER = int(os.environ["RELEASE_NUMBER"])
+PREVIOUS = f"0.1.0-flutter.{RELEASE_NUMBER - 1}"
+TARGET = f"0.1.0-flutter.{RELEASE_NUMBER}"
 PROOF = Path("core-proof")
 
 
