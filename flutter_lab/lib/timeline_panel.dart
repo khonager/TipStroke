@@ -17,11 +17,13 @@ class TimelinePanel extends StatefulWidget {
     required this.change,
     required this.preview,
     required this.playing,
+    this.thumbnails,
     this.editClips,
     this.recordMotion,
     this.close,
   });
   final Sketch doc;
+  final FrameThumbnailCache? thumbnails;
   final VoidCallback change, preview;
   final VoidCallback? editClips, close;
   final Future<bool> Function(int, RecordingTiming)? recordMotion;
@@ -78,7 +80,9 @@ class _TimelineState extends State<TimelinePanel>
     if (mounted && draggedFrame != null) setState(() => draggedFrame = null);
   }
 
-  final thumbnails = FrameThumbnailCache();
+  FrameThumbnailCache? _localThumbnails;
+  FrameThumbnailCache get thumbnails =>
+      widget.thumbnails ?? (_localThumbnails ??= FrameThumbnailCache());
   Sketch get doc => widget.doc;
   bool get running => ticker.isActive;
   void stop() {
@@ -129,7 +133,7 @@ class _TimelineState extends State<TimelinePanel>
   void dispose() {
     dragScroll?.stopAutoScroll();
     ticker.dispose();
-    thumbnails.dispose();
+    _localThumbnails?.dispose();
     super.dispose();
   }
 

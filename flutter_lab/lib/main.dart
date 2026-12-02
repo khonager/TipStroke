@@ -23,6 +23,7 @@ import 'tile_overview.dart';
 import 'sketch_store.dart';
 import 'copy_paint_layer.dart';
 import 'timeline_panel.dart';
+import 'frame_thumbnail.dart';
 import 'photo_layer.dart';
 import 'photo_motion_dialog.dart';
 import 'stroke_filter.dart';
@@ -126,6 +127,7 @@ class _DrawingPageState extends State<DrawingPage> {
   final pixelShortcut = ValueNotifier(false);
   final zoomPercent = ValueNotifier(100);
   final layerThumbnails = LayerThumbnailCache();
+  final frameThumbnails = FrameThumbnailCache();
   Timer? _thumbnailWarmup;
   final _previewRevision = ValueNotifier(0);
   bool _previewOpen = false, _controlsHidden = false;
@@ -244,6 +246,7 @@ class _DrawingPageState extends State<DrawingPage> {
     tiltDegrees.dispose();
     _thumbnailWarmup?.cancel();
     layerThumbnails.dispose();
+    frameThumbnails.dispose();
     _previewRevision.dispose();
     super.dispose();
   }
@@ -1454,6 +1457,7 @@ class _DrawingPageState extends State<DrawingPage> {
     );
     final timeline = TimelinePanel(
       doc: doc,
+      thumbnails: frameThumbnails,
       editClips: _openVideoPanel,
       recordMotion: (end, timing) async {
         return await surface.currentState?.recordMotion(end, timing) ?? false;

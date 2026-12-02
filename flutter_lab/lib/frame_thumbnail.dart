@@ -36,6 +36,12 @@ class FrameThumbnailCache {
 
   void _detach(_FramePreview entry) {
     entry.users--;
+    if (entry.users == 0 && (entry.pending != null || entry.work != null)) {
+      _queue.remove(entry);
+      entry.pending = null;
+      entry.work?.cancel();
+      entry.invalid = true;
+    }
     _trim();
   }
 
@@ -75,9 +81,13 @@ class FrameThumbnailCache {
             null,
             previewWork: work,
           );
-          if (rgba == null || entry.closed || entry.pending != null) continue;
+          if (rgba == null ||
+              work.cancelled ||
+              entry.closed ||
+              entry.pending != null)
+            continue;
           final image = await decodePreviewPixels(rgba, w, h);
-          if (entry.closed || entry.pending != null) {
+          if (work.cancelled || entry.closed || entry.pending != null) {
             image.dispose();
             continue;
           }

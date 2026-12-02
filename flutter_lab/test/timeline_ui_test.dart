@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ink_lab/main.dart';
+import 'package:ink_lab/frame_thumbnail.dart';
 import 'package:ink_lab/sketch.dart';
 import 'package:ink_lab/sketch_store.dart';
 import 'package:ink_lab/timeline_panel.dart';
@@ -22,6 +23,9 @@ void main() {
       0: Uint32List(Sketch.tilePixels)
         ..fillRange(0, Sketch.tilePixels, 0xff0000ff),
     });
+    final cache = FrameThumbnailCache();
+    addTearDown(cache.dispose);
+    var open = true;
     late VoidCallback refresh;
     await tester.pumpWidget(
       MaterialApp(
@@ -31,8 +35,10 @@ void main() {
             child: StatefulBuilder(
               builder: (_, rebuild) {
                 refresh = () => rebuild(() {});
+                if (!open) return const SizedBox();
                 return TimelinePanel(
                   doc: doc,
+                  thumbnails: cache,
                   change: refresh,
                   preview: refresh,
                   playing: (_) {},
@@ -73,6 +79,15 @@ void main() {
     }
 
     final a = await waitForImage(first), b = await waitForImage(second);
+    open = false;
+    refresh();
+    await tester.pump();
+    expect(first, findsNothing);
+    open = true;
+    refresh();
+    await tester.pump();
+    expect(tester.widget<RawImage>(first).image, same(a));
+    expect(tester.widget<RawImage>(second).image, same(b));
     expect(await channel(a, 0), 255);
     expect(await channel(b, 2), 255);
     doc.addImportedTiles(0, {
