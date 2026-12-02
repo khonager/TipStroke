@@ -78,6 +78,10 @@ Run the opacity benchmark with `--dart-define=TIPSTROKE_OPACITY_CACHE=cold` or
 `--dart-define=TIPSTROKE_OPACITY_CACHE=prepare` to compare first updates without
 and with the preparation work already complete.
 
+The canvas painter also skips texture-cache lookups for untouched tiles. For
+example, the sparse 8K quick-fit fixture contains 24 painted tiles across 4,096
+tile positions. Empty positions need only a revision check when they are visible.
+
 Normal layers over fully opaque pixels now skip the source-over alpha
 normalization. A regression test compares the result with the original blend
 calculation across source alphas, mixed backdrops and five slider positions.

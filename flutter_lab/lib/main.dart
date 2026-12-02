@@ -3425,14 +3425,20 @@ class _CanvasPainter extends CustomPainter {
       for (var y = firstY; y < lastY; y++) {
         for (var x = firstX; x < lastX; x++) {
           final index = y * doc.columns + x;
+          // A zero revision means this tile has never contributed to a
+          // displayed layer in this document generation. The paper and video
+          // backdrop are already painted, including during quick-fit.
+          final revision = doc.revisions[index];
+          if (revision == 0) continue;
           final image = imageFor(index, step);
+          final revealing =
+              inside != null && outside != null && fillFeedback.affects(index, revision);
+          if (image == null && !revealing) continue;
           final offset = Offset(
             (x * Sketch.tileSize).toDouble(),
             (y * Sketch.tileSize).toDouble(),
           );
-          if (inside != null &&
-              outside != null &&
-              fillFeedback.affects(index, doc.revisions[index])) {
+          if (revealing) {
             final old = fillFeedback.beforeImage(index);
             if (old != null) {
               canvas.save();
