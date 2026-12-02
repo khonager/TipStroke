@@ -10,7 +10,7 @@ import tempfile
 import time
 import xml.etree.ElementTree as ET
 
-from PIL import Image
+from PIL import Image, ImageChops
 
 
 def _screen():
@@ -112,6 +112,58 @@ def _measure_layer_opacity(package, adb, find, cpu, point):
             "before_rgb": before, "after_rgb": after, "presentation": timing}
 
 
+def _measure_quick_fit(package, find, draw, left, top, side):
+    import uiautomator2
+
+    find("Canvas actions", tap=True)
+    find("Diagnostics", tap=True)
+    # Capture Flutter's own build/raster stages on a separate gesture, after
+    # the uninstrumented CPU and presentation measurements have finished.
+    draw(top + round(side * .77))
+    time.sleep(.6)
+    device = uiautomator2.connect()
+    try:
+        app = device(packageName=package)
+        if not app.exists:
+            return {"unavailable": "Editor was not visible for the two-finger gesture"}
+        center, y = left + side // 2, top + round(side * .58)
+        def pinch(start, end, steps):
+            if not app.gesture((center - start, y), (center + start, y),
+                               (center - end, y), (center + end, y), steps):
+                raise RuntimeError("Android did not inject the two-finger gesture")
+
+        # The ink/white boundary in the lower canvas is independent of the
+        # diagnostics overlay. Require the outward zoom and exact fit visually.
+        roi = (left + side // 5, top + round(side * .65),
+               left + side * 4 // 5, top + round(side * .98))
+        original = _screen().crop(roi)
+        def changed():
+            diff = ImageChops.difference(original, _screen().crop(roi)).convert("L")
+            return sum(diff.histogram()[18:]) / (diff.width * diff.height)
+        small, large = round(side * .13), round(side * .34)
+        pinch(small, large, 48)
+        time.sleep(.35)
+        zoomed = changed()
+        if zoomed < .05:
+            return {"unavailable": "The outward gesture did not visibly zoom the paper"}
+        # This inward ratio would leave the paper enlarged with ordinary pinch
+        # zoom. Only the quick-fit recognizer can return it to the baseline.
+        pinch(large, round(large * .61), 10)
+        time.sleep(.75)
+        restored = changed()
+        if restored > .02:
+            return {"unavailable": "The quick pinch did not restore the fitted paper",
+                    "zoom_changed_fraction": round(zoomed, 3), "end_changed_fraction": round(restored, 3)}
+        root = ET.fromstring(device.dump_hierarchy())
+        lines = [line.strip() for n in root.iter("node") for key in ("content-desc", "text")
+                 for line in n.get(key, "").splitlines()]
+        timings = [line for line in lines if line.startswith(("Pinch to fit · p95", "Stroke · p95"))]
+        return {"zoom_changed_fraction": round(zoomed, 3), "end_changed_fraction": round(restored, 3),
+                "flutter_stage_timings": timings or {"unavailable": "No Flutter stage timings in the overlay"}}
+    finally:
+        device.stop_uiautomator()
+
+
 def measure_large_brush(package, adb, launch, find):
     installed = adb("shell", "dumpsys", "package", package)
     match = re.search(r"^\s*versionName=([a-zA-Z0-9_.+-]+)\s*$", installed, re.MULTILINE)
@@ -203,6 +255,12 @@ def measure_large_brush(package, adb, launch, find):
                     package, adb, find, cpu, (midpoint_x, top + round(side * .34)))
             except (ValueError, ET.ParseError, RuntimeError, subprocess.SubprocessError) as error:
                 result["layer_opacity"] = {"unavailable": str(error)}
+            try:
+                result["quick_fit"] = _measure_quick_fit(package, find, draw, left, top, side)
+            except Exception as error:
+                # The optional instrumentation server may be unsupported on a
+                # device. Preserve the independently verified brush/opacity results.
+                result["quick_fit"] = {"unavailable": str(error)}
         except (ValueError, RuntimeError, subprocess.SubprocessError) as error:
             # Telemetry cannot approve or block a release. Never report a time
             # when the actual canvas or applied brush width was not verified.

@@ -662,6 +662,21 @@ On iOS, undo and redo exchange the current tile with the retained tile state. A 
 
 iOS composites unmasked affine photos directly into the destination, including small previews. Stroke completion invalidates its touched bounds and autosaves can hard-link immutable photos from the preceding revision.
 
+## Signed emulator interaction checks
+
+A signed upgrade comparison verified that a 450 ms opacity drag changed a dark stroke
+from RGB (37, 35, 43) to approximately (211, 211, 212) in both apps. Process CPU
+time was 0.49 s on released Android .18 and 0.35 s on the development build with
+texture reuse. Six 256 px Direct round strokes used 1.55 s and 1.56 s respectively.
+This single run did not expose Flutter SurfaceView presentation timestamps.
+[Signed emulator comparison](https://github.com/khonager/TipStroke/actions/runs/46993856147)
+
+The quick-fit probe uses a separate two-finger outward zoom, then a short inward
+pinch that would leave the paper enlarged under ordinary zoom. It checks the
+changed artwork after zooming and its return to the fitted screenshot before
+collecting the Flutter diagnostics overlay's stage timings. The physical S25
+and pen comparisons remain open.
+
 ## Shared photo frames
 
 Editable frame transforms share their source photo's validated mask descriptors.
