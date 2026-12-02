@@ -2,25 +2,148 @@ import 'dart:collection';
 import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
-import 'package:flutter/foundation.dart' show mapEquals;
 import 'package:flutter/widgets.dart';
 import 'package:flutter/scheduler.dart';
 import 'gallery_resample.dart' show ThumbnailBins;
 import 'sketch.dart';
 
-/// The thumbnail shows the contents of the current cel independently of layer
-/// opacity and visibility so hidden layers can still be recognized.
+const layerThumbnailSize = 39.0;
+
+typedef _ThumbnailKey = ({
+  Object layer,
+  String? cel,
+  bool covered,
+  int width,
+  int height,
+  int w,
+  int h,
+});
+
+/// Owned by an open drawing so rebuilding or dismissing a panel reuses its
+/// output. Keep weak references to tile buffers so old previews cannot pin cels.
+class LayerThumbnailCache {
+  final _entries = LinkedHashMap<_ThumbnailKey, _LayerPreview>();
+  bool _disposed = false;
+
+  _LayerPreview _prepare(Sketch doc, int index, double size, double ratio) {
+    final side = math.max(doc.width, doc.height);
+    final edge = (size * ratio).round().clamp(1, 128);
+    final w = (doc.width * edge / side).round().clamp(1, doc.width);
+    final h = (doc.height * edge / side).round().clamp(1, doc.height);
+    final identity = doc.layerThumbnailIdentity(index);
+    final key = (
+      layer: identity.layer,
+      cel: identity.cel,
+      covered: identity.covered,
+      width: doc.width,
+      height: doc.height,
+      w: w,
+      h: h,
+    );
+    final entry = _entries.remove(key) ?? _LayerPreview(key);
+    _entries[key] = entry;
+    return entry;
+  }
+
+  _LayerPreview _attach(Sketch doc, int index, double size, double ratio) {
+    final entry = _prepare(doc, index, size, ratio);
+    entry.users++;
+    entry.refresh(doc.layerThumbnailTiles(index));
+    _trim();
+    return entry;
+  }
+
+  void _detach(_LayerPreview entry) {
+    entry.users--;
+    _trim();
+  }
+
+  void warm(Sketch doc, int index, double ratio) {
+    if (_disposed) return;
+    _prepare(
+      doc,
+      index,
+      layerThumbnailSize,
+      ratio,
+    ).refresh(doc.layerThumbnailTiles(index));
+    _trim();
+  }
+
+  void _trim() {
+    while (_entries.length > Sketch.maxLayers) {
+      final evict = _entries.keys
+          .where((key) => _entries[key]!.users == 0)
+          .firstOrNull;
+      if (evict == null) return;
+      _entries.remove(evict)!.dispose();
+    }
+  }
+
+  void dispose() {
+    _disposed = true;
+    for (final entry in _entries.values) {
+      entry.dispose();
+    }
+    _entries.clear();
+  }
+}
+
+class _LayerPreview extends ValueNotifier<ui.Image?> {
+  _LayerPreview(this.key) : super(null);
+  final _ThumbnailKey key;
+  int users = 0;
+  Map<int, WeakReference<Uint32List>> _sources = {};
+  _LayerSampler? _sampler;
+
+  void refresh(Map<int, Uint32List> tiles, {bool force = false}) {
+    if (!force &&
+        tiles.length == _sources.length &&
+        tiles.entries.every(
+          (e) => identical(e.value, _sources[e.key]?.target),
+        )) {
+      return;
+    }
+    _sampler?.cancel();
+    _sources = {for (final e in tiles.entries) e.key: WeakReference(e.value)};
+    if (tiles.isEmpty) {
+      _sampler = null;
+      final previous = value;
+      value = null;
+      previous?.dispose();
+      return;
+    }
+    final sampler = _LayerSampler(tiles, key.width, key.height, key.w, key.h);
+    _sampler = sampler;
+    sampler.start((result) {
+      _sampler = null;
+      final previous = value;
+      value = result;
+      previous?.dispose();
+    });
+  }
+
+  @override
+  void dispose() {
+    _sampler?.cancel();
+    value?.dispose();
+    super.dispose();
+  }
+}
+
+/// Show the cel's artwork independently of its opacity and visibility.
 class LayerArtworkThumbnail extends StatefulWidget {
   const LayerArtworkThumbnail({
     super.key,
     required this.doc,
     required this.index,
     required this.size,
+    this.cache,
     this.revision,
   });
   final Sketch doc;
   final int index;
   final double size;
+  final LayerThumbnailCache? cache;
   final Object? revision;
 
   @override
@@ -28,10 +151,10 @@ class LayerArtworkThumbnail extends StatefulWidget {
 }
 
 class _LayerArtworkThumbnailState extends State<LayerArtworkThumbnail> {
-  ui.Image? image;
-  _LayerSampler? sampler;
-  Map<int, Uint32List>? source;
-  (Sketch, String, int, int, int, int)? key;
+  LayerThumbnailCache? _localCache;
+  LayerThumbnailCache? _attachedCache;
+  _LayerPreview? _entry;
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
@@ -45,55 +168,26 @@ class _LayerArtworkThumbnailState extends State<LayerArtworkThumbnail> {
   }
 
   void _refresh({bool force = false}) {
-    final doc = widget.doc;
-    if (widget.index < 0 || widget.index >= doc.layerCount) return;
-    final side = math.max(doc.width, doc.height);
-    final edge = (widget.size * MediaQuery.devicePixelRatioOf(context))
-        .round()
-        .clamp(1, 128);
-    final w = (doc.width * edge / side).round().clamp(1, doc.width);
-    final h = (doc.height * edge / side).round().clamp(1, doc.height);
-    final nextKey = (
-      doc,
-      doc.layerId(widget.index),
-      doc.width,
-      doc.height,
-      w,
-      h,
-    );
-    final tiles = doc.layerThumbnailTiles(widget.index);
-    if (!force && key == nextKey && mapEquals(source, tiles)) return;
-    sampler?.cancel();
-    if (key != nextKey || tiles.isEmpty) {
-      image?.dispose();
-      image = null;
-    }
-    key = nextKey;
-    source = tiles;
-    if (tiles.isEmpty) {
-      sampler = null;
-      return;
-    }
-    final next = _LayerSampler(tiles, doc.width, doc.height, w, h);
-    sampler = next;
-    next.start((result) {
-      if (!mounted || sampler != next) {
-        result.dispose();
-        return;
-      }
-      final previous = image;
-      setState(() {
-        image = result;
-        sampler = null;
-      });
-      previous?.dispose();
-    });
+    final cache = widget.cache ?? (_localCache ??= LayerThumbnailCache());
+    final doc = widget.doc, index = widget.index;
+    final next = index >= 0 && index < doc.layerCount
+        ? cache._attach(
+            doc,
+            index,
+            widget.size,
+            MediaQuery.devicePixelRatioOf(context),
+          )
+        : null;
+    if (force) next?.refresh(doc.layerThumbnailTiles(index), force: true);
+    if (_entry case final previous?) _attachedCache!._detach(previous);
+    _attachedCache = cache;
+    _entry = next;
   }
 
   @override
   void dispose() {
-    sampler?.cancel();
-    image?.dispose();
+    if (_entry case final entry?) _attachedCache!._detach(entry);
+    _localCache?.dispose();
     super.dispose();
   }
 
@@ -105,12 +199,17 @@ class _LayerArtworkThumbnailState extends State<LayerArtworkThumbnail> {
         aspectRatio: widget.doc.width / widget.doc.height,
         child: CustomPaint(
           painter: const _Checkerboard(),
-          child: image == null
+          child: _entry == null
               ? null
-              : RawImage(
-                  image: image,
-                  fit: BoxFit.fill,
-                  filterQuality: FilterQuality.low,
+              : ValueListenableBuilder<ui.Image?>(
+                  valueListenable: _entry!,
+                  builder: (context, image, child) => image == null
+                      ? const SizedBox()
+                      : RawImage(
+                          image: image,
+                          fit: BoxFit.fill,
+                          filterQuality: FilterQuality.low,
+                        ),
                 ),
         ),
       ),

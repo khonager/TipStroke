@@ -1,6 +1,9 @@
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ink_lab/document_settings.dart';
+import 'package:ink_lab/layer_thumbnail.dart';
 import 'package:ink_lab/sketch.dart';
 
 Future<void> openLayers(
@@ -10,6 +13,7 @@ Future<void> openLayers(
   Alignment anchor = Alignment.topRight,
   double textScale = 1,
   VoidCallback? change,
+  LayerThumbnailCache? thumbnails,
 }) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
@@ -38,6 +42,7 @@ Future<void> openLayers(
                   doc,
                   change ?? () {},
                   anchor: box.localToGlobal(Offset.zero) & box.size,
+                  thumbnails: thumbnails,
                 );
               },
             ),
@@ -51,6 +56,87 @@ Future<void> openLayers(
 }
 
 void main() {
+  testWidgets('layer drag and drop reorders and groups at the shown target', (
+    t,
+  ) async {
+    final doc = Sketch()
+      ..addLayer()
+      ..addLayer()
+      ..selectLayer(0);
+    await openLayers(t, doc, const Size(1050, 740));
+    final steps = doc.undoCount;
+    final start = t.getCenter(find.text('Layer 1'));
+    final top = t.getTopLeft(find.text('Layer 3'));
+    final first = await t.startGesture(start);
+    await t.pump(const Duration(milliseconds: 550));
+    await first.moveTo(Offset(top.dx + 12, top.dy - 2));
+    await t.pump();
+    expect(find.byKey(const ValueKey('layer-insertion-line')), findsOneWidget);
+    expect(doc.layerName(0), 'Layer 1');
+    await first.up();
+    await t.pumpAndSettle();
+    expect(
+      [for (var i = 0; i < 3; i++) doc.layerName(i)],
+      ['Layer 2', 'Layer 3', 'Layer 1'],
+    );
+    expect(doc.undoCount, steps + 1);
+    final second = await t.startGesture(t.getCenter(find.text('Layer 1')));
+    await t.pump(const Duration(milliseconds: 550));
+    final thumbnail = find.byWidgetPredicate(
+      (w) => w is LayerArtworkThumbnail && w.index == 0,
+    );
+    await second.moveTo(t.getCenter(thumbnail));
+    await t.pump();
+    expect(find.byKey(const ValueKey('layer-group-target')), findsOneWidget);
+    await second.up();
+    await t.pumpAndSettle();
+    expect(doc.layerGroup(0), isNotNull);
+    expect(doc.layerGroup(1), doc.layerGroup(0));
+    expect(doc.layerName(1), 'Layer 1');
+    expect(doc.undoCount, steps + 2);
+    await t.tap(find.text('Select group'));
+    await t.pumpAndSettle();
+    expect(doc.selectedLayerCount, 2);
+
+    final cancelled = await t.startGesture(t.getCenter(find.text('Layer 3')));
+    await t.pump(const Duration(milliseconds: 550));
+    await cancelled.moveTo(const Offset(20, 320));
+    await cancelled.up();
+    await t.pumpAndSettle();
+    expect(doc.layerName(2), 'Layer 3');
+    expect(doc.undoCount, steps + 2);
+    doc.undo();
+    expect(doc.layerName(2), 'Layer 1');
+    expect(doc.layerGroup(0), isNull);
+    doc.redo();
+    expect(doc.layerName(1), 'Layer 1');
+  });
+
+  testWidgets('reopening Layers immediately shows the cached preview', (
+    t,
+  ) async {
+    final doc = Sketch(width: 128, height: 128);
+    final tiles = Uint32List(Sketch.tilePixels)
+      ..fillRange(0, Sketch.tilePixels, 0xffaa6600);
+    doc.addImportedTiles(0, {0: tiles});
+    final cache = LayerThumbnailCache();
+    addTearDown(cache.dispose);
+    await openLayers(t, doc, const Size(1050, 740), thumbnails: cache);
+    final bitmap = find.byType(RawImage);
+    for (var i = 0; i < 50 && bitmap.evaluate().isEmpty; i++) {
+      await t.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 5)),
+      );
+      await t.pump(const Duration(milliseconds: 16));
+    }
+    final first = t.widget<RawImage>(bitmap).image;
+    await t.tap(find.byTooltip('Close layers'));
+    await t.pumpAndSettle();
+    await t.tap(find.byTooltip('Layers'));
+    await t.pump();
+    expect(t.widget<RawImage>(bitmap).image, same(first));
+  });
+
   testWidgets(
     'a floating tablet palette leaves the canvas visible and applies layer changes',
     (t) async {
@@ -104,6 +190,10 @@ void main() {
     'the palette opens above a bottom anchor, scrolls to the primary layer and commits opacity once',
     (t) async {
       final doc = Sketch();
+      doc.addImportedTiles(0, {
+        0: Uint32List(Sketch.tilePixels)
+          ..fillRange(0, Sketch.tilePixels, 0xffff0000),
+      });
       for (var i = 1; i < 20; i++) doc.addLayer();
       doc.selectLayer(0);
       await openLayers(
@@ -122,6 +212,11 @@ void main() {
       final gesture = await t.startGesture(start);
       await gesture.moveBy(const Offset(-35, 0));
       await t.pump();
+      final live = doc.compositeTile(0, showAppearancePreview: true)!;
+      expect(live[0] >>> 24, lessThan(255));
+      expect(doc.compositeTile(0)![0], 0xffff0000);
+      expect(doc.snapshotForDisk().layers.first.metadata['opacity'], 1);
+      expect(doc.undoCount, steps);
       await gesture.moveBy(const Offset(14, 0));
       await gesture.up();
       await t.pumpAndSettle();

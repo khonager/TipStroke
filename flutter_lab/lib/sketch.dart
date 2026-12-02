@@ -35,6 +35,7 @@ enum InkNib { pressure, direct, chisel, stabilized, tiltShading }
 
 class _Layer {
   _Layer({this.name = ''});
+  final thumbnailIdentity = Object();
   String name;
   String id = '';
   String? clipSourceId, groupId, filterSourceId;
@@ -282,6 +283,18 @@ class Sketch {
     return _committedLayerTiles(layer, rowMajor: true);
   }
 
+  ({Object layer, String? cel, bool covered}) layerThumbnailIdentity(
+    int index,
+  ) {
+    final layer = _layers[index];
+    final shared = layer.backgroundTiles != null;
+    return (
+      layer: layer.thumbnailIdentity,
+      cel: shared ? null : frameId(_selectedFrame),
+      covered: shared || mediaDrawingActive,
+    );
+  }
+
   SketchDiskImage snapshotForDisk({
     bool currentFrameOnly = false,
     bool backgroundOnly = false,
@@ -471,11 +484,89 @@ class Sketch {
   int get backgroundColor => _backgroundColor;
   double get backgroundOpacity => _backgroundOpacity;
   int get effectiveBackground =>
-      ((_backgroundColor >>> 24) * _backgroundOpacity).round() << 24 |
-      (_backgroundColor & 0xffffff);
+      _paperColor(_backgroundColor, _backgroundOpacity);
+  static int _paperColor(int color, double opacity) =>
+      ((color >>> 24) * opacity).round() << 24 | (color & 0xffffff);
   // Normal source-over layers can be drawn directly onto the paper by the renderer.
   bool get needsBackgroundInTiles =>
       _layers.any((l) => l.visible && l.blendMode != LayerBlendMode.normal);
+
+  ({_Layer layer, double opacity, LayerBlendMode mode})? _layerPreview;
+  (int, double)? _paperPreview;
+
+  int get displayBackground => switch (_paperPreview) {
+    (final color, final opacity) => _paperColor(color, opacity),
+    null => effectiveBackground,
+  };
+
+  bool get displayNeedsBackgroundInTiles {
+    final preview = _layerPreview;
+    if (preview == null) return needsBackgroundInTiles;
+    return _layers.any(
+      (layer) =>
+          layer.visible &&
+          (identical(layer, preview.layer) ? preview.mode : layer.blendMode) !=
+              LayerBlendMode.normal,
+    );
+  }
+
+  void _touchLayerAppearance(_Layer layer) {
+    layer.tiles.keys.forEach(_touch);
+    if (_onionPreview && layer.backgroundTiles == null) {
+      final start = math.max(0, _selectedFrame - _onionBefore);
+      final end = math.min(frameCount - 1, _selectedFrame + _onionAfter);
+      for (var i = start; i <= end; i++) {
+        layer.cels[frameId(i)]?.keys.forEach(_touch);
+      }
+    }
+  }
+
+  void _touchDisplay() => _layers.forEach(_touchLayerAppearance);
+
+  void previewLayerAppearance(int i, double opacity, LayerBlendMode mode) {
+    if (!_validLayer(i) || !opacity.isFinite) return;
+    final layer = _layers[i];
+    final previous = _layerPreview;
+    final next = (layer: layer, opacity: opacity.clamp(0.0, 1.0), mode: mode);
+    if (previous == next) return;
+    final usedBackdrop = displayNeedsBackgroundInTiles;
+    _layerPreview = next;
+    if (usedBackdrop != displayNeedsBackgroundInTiles) {
+      _touchDisplay();
+    } else {
+      if (previous != null && !identical(previous.layer, layer)) {
+        _touchLayerAppearance(previous.layer);
+      }
+      _touchLayerAppearance(layer);
+    }
+  }
+
+  bool clearLayerAppearancePreview() {
+    final previous = _layerPreview;
+    if (previous == null) return false;
+    final usedBackdrop = displayNeedsBackgroundInTiles;
+    _layerPreview = null;
+    if (usedBackdrop != needsBackgroundInTiles) {
+      _touchDisplay();
+    } else {
+      _touchLayerAppearance(previous.layer);
+    }
+    return true;
+  }
+
+  void previewPaper(int color, double opacity) {
+    final next = (color, opacity);
+    if (next == _paperPreview) return;
+    _paperPreview = next;
+    if (displayNeedsBackgroundInTiles) _touchDisplay();
+  }
+
+  bool clearPaperPreview() {
+    if (_paperPreview == null) return false;
+    _paperPreview = null;
+    if (displayNeedsBackgroundInTiles) _touchDisplay();
+    return true;
+  }
 
   bool setBackground(int color, double opacity) {
     if (!opacity.isFinite || opacity < 0 || opacity > 1) return false;
@@ -706,6 +797,7 @@ class Sketch {
     int offset,
     List<Uint32List>? masks, {
     double? opacityOverride,
+    LayerBlendMode? modeOverride,
   }) {
     var opacity = opacityOverride ?? layer.opacity;
     if (masks != null) {
@@ -713,9 +805,10 @@ class Sketch {
         opacity *= (mask[offset] >>> 24) / 255;
       }
     }
-    return layer.blendMode == LayerBlendMode.normal
+    final mode = modeOverride ?? layer.blendMode;
+    return mode == LayerBlendMode.normal
         ? blend(dest, src, opacity)
-        : compositeLayerPixel(dest, src, opacity, layer.blendMode);
+        : compositeLayerPixel(dest, src, opacity, mode);
   }
 
   int compositePixel(
@@ -791,11 +884,15 @@ class Sketch {
     bool includeBackground = false,
     bool showOnions = false,
     bool showPhotoPreview = false,
+    bool showAppearancePreview = false,
   }) {
     final key = (index ~/ columns) * _stride + index % columns;
     Uint32List? result;
     bool owned = false, hasPainted = false;
-    final paper = includeBackground ? effectiveBackground : 0;
+    final paper = includeBackground
+        ? (showAppearancePreview ? displayBackground : effectiveBackground)
+        : 0;
+    final layerPreview = showAppearancePreview ? _layerPreview : null;
     final media = includeBackground ? previewBase : null;
     void fillBackdrop(Uint32List tile) {
       if (media == null) {
@@ -809,9 +906,13 @@ class Sketch {
     }
 
     for (final layer in _layers) {
+      final preview = identical(layer, layerPreview?.layer)
+          ? layerPreview
+          : null;
+      final opacity = preview?.opacity ?? layer.opacity;
       if ((!mediaDrawingActive && layer.backgroundTiles == null) ||
           !layer.visible ||
-          layer.opacity <= 0 ||
+          opacity <= 0 ||
           layer.activePhoto?.coverageOnly == true)
         continue;
       if (showOnions &&
@@ -828,8 +929,7 @@ class Sketch {
             if (!hasPainted) fillBackdrop(result!);
             owned = true;
           }
-          final out = result!,
-              strength = _onionOpacity * layer.opacity / distance;
+          final out = result!, strength = _onionOpacity * opacity / distance;
           for (var i = 0; i < tilePixels; i++) {
             final a = src[i] >>> 24;
             if (a != 0) out[i] = blend(out[i], (a << 24) | tint, strength);
@@ -858,7 +958,7 @@ class Sketch {
       if (result == null &&
           media == null &&
           paper >>> 24 == 0 &&
-          layer.opacity == 1 &&
+          opacity == 1 &&
           masks == null) {
         result = tile;
         continue;
@@ -875,7 +975,17 @@ class Sketch {
       final output = result!;
       for (var i = 0; i < tilePixels; i++) {
         final src = tile[i];
-        if (src != 0) output[i] = _composite(layer, output[i], src, i, masks);
+        if (src != 0) {
+          output[i] = _composite(
+            layer,
+            output[i],
+            src,
+            i,
+            masks,
+            opacityOverride: opacity,
+            modeOverride: preview?.mode,
+          );
+        }
       }
     }
     return result;
@@ -1733,6 +1843,27 @@ class Sketch {
     return true;
   }
 
+  bool selectLayerGroup(int index) {
+    if (!_validLayer(index)) return false;
+    final group = _layers[index].groupId;
+    if (group == null) return false;
+    final members = _layers.where((layer) => layer.groupId == group).toList();
+    final primary = members.contains(_layers[_active])
+        ? _layers[_active]
+        : members.last;
+    if (identical(primary, _layers[_active]) &&
+        _additionalLayers.length == members.length - 1 &&
+        _additionalLayers.every(members.contains)) {
+      return false;
+    }
+    cancel();
+    _active = _layers.indexOf(primary);
+    _additionalLayers
+      ..clear()
+      ..addAll(members.where((layer) => !identical(layer, primary)));
+    return true;
+  }
+
   bool addLayer() {
     if (layerCount >= maxLayers) return false;
     return _insertLayer(_newPaintLayer());
@@ -1946,6 +2077,40 @@ class Sketch {
     return _reorder(order, groups);
   }
 
+  bool dropLayer(int from, int to, {required bool above, required bool group}) {
+    if (!_validLayer(from) || !_validLayer(to) || from == to) return false;
+    final source = _layers[from], target = _layers[to];
+    final sameGroup =
+        source.groupId != null && source.groupId == target.groupId;
+    if (group && sameGroup) return false;
+    final order = List.of(_layers)..removeAt(from);
+    final groups = {for (final layer in _layers) layer: layer.groupId};
+    final targetGroup = target.groupId;
+    var anchor = order.indexOf(target);
+    if (!sameGroup && targetGroup != null) {
+      anchor = above || group
+          ? order.lastIndexWhere((layer) => layer.groupId == targetGroup)
+          : order.indexWhere((layer) => layer.groupId == targetGroup);
+    }
+    if (group) {
+      final id = targetGroup ?? _unusedGroupId();
+      groups[source] = groups[target] = id;
+    } else if (!sameGroup) {
+      groups[source] = null;
+    }
+    final position = anchor + (above || group ? 1 : 0);
+    if (position == from && groups[source] == source.groupId && !group) {
+      return false;
+    }
+    order.insert(position, source);
+    final counts = <String, int>{};
+    for (final id in groups.values.whereType<String>()) {
+      counts.update(id, (count) => count + 1, ifAbsent: () => 1);
+    }
+    groups.updateAll((_, id) => counts[id] == 1 ? null : id);
+    return _reorder(order, groups);
+  }
+
   bool moveGroup(int index, int direction) {
     if (!_validLayer(index) || (direction != 1 && direction != -1))
       return false;
@@ -2048,20 +2213,21 @@ class Sketch {
   }
 
   String? layerGroup(int i) => _layers[i].groupId;
+  String _unusedGroupId() {
+    var n = 1;
+    while (_layers.any((l) => l.groupId == 'group-$n')) {
+      n++;
+    }
+    return 'group-$n';
+  }
+
   bool setLayerGroup(int i, String? id) =>
       _changeLayer<String?>(i, id, (l) => l.groupId, (l, v) => l.groupId = v);
   bool groupWithBelow(int i) {
     if (i <= 0 || !_validLayer(i)) return false;
     final below = _layers[i - 1], target = _layers[i];
     if (target.groupId != null && below.groupId == target.groupId) return false;
-    var identifier = below.groupId;
-    if (identifier == null) {
-      var n = 1;
-      while (_layers.any((l) => l.groupId == 'group-$n')) {
-        n++;
-      }
-      identifier = 'group-$n';
-    }
+    final identifier = below.groupId ?? _unusedGroupId();
     final group = target.groupId;
     final changes = <_Layer, String?>{
       below: identifier,
@@ -2154,21 +2320,35 @@ class Sketch {
       name.trim().isNotEmpty &&
       _changeLayer(i, name.trim(), (l) => l.name, (l, v) => l.name = v);
   bool setLayerOpacity(int i, double value) =>
-      value.isFinite &&
-      _changeLayer(
-        i,
-        value.clamp(0.0, 1.0),
-        (l) => l.opacity,
-        (l, v) => l.opacity = v,
-        redraw: true,
-      );
-  bool setLayerBlendMode(int i, LayerBlendMode mode) => _changeLayer(
-    i,
-    mode,
-    (l) => l.blendMode,
-    (l, v) => l.blendMode = v,
-    redraw: true,
-  );
+      _validLayer(i) && setLayerAppearance(i, value, _layers[i].blendMode);
+
+  bool setLayerBlendMode(int i, LayerBlendMode mode) =>
+      _validLayer(i) && setLayerAppearance(i, _layers[i].opacity, mode);
+
+  bool setLayerAppearance(int i, double opacity, LayerBlendMode mode) {
+    if (!_validLayer(i) || !opacity.isFinite) return false;
+    final layer = _layers[i];
+    var next = (opacity.clamp(0.0, 1.0), mode);
+    if (next == (layer.opacity, layer.blendMode)) return false;
+    cancel();
+    void swap() {
+      final usedBackdrop = needsBackgroundInTiles;
+      final previous = (layer.opacity, layer.blendMode);
+      layer.opacity = next.$1;
+      layer.blendMode = next.$2;
+      next = previous;
+      if (usedBackdrop != needsBackgroundInTiles) {
+        _touchDisplay();
+      } else {
+        _touchLayerAppearance(layer);
+      }
+    }
+
+    swap();
+    _remember(1, swap);
+    return true;
+  }
+
   bool setAlphaLocked(int i, bool locked) => _changeLayer(
     i,
     locked,

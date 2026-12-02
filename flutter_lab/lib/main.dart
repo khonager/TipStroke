@@ -3,7 +3,8 @@ import 'dart:io';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 import 'package:flutter/gestures.dart';
-import 'package:flutter/services.dart' show HapticFeedback;
+import 'package:flutter/services.dart'
+    show HardwareKeyboard, HapticFeedback, LogicalKeyboardKey;
 import 'package:flutter/material.dart';
 import 'package:path_provider/path_provider.dart';
 import 'sketch.dart';
@@ -42,6 +43,8 @@ import 'gallery_thumbnail.dart';
 import 'progress_recording.dart';
 import 'progress_replay.dart';
 import 'motion_export.dart';
+import 'quick_fit_pinch.dart';
+import 'layer_thumbnail.dart';
 
 void main() => runApp(const InkLab());
 
@@ -113,6 +116,8 @@ class _DrawingPageState extends State<DrawingPage> {
     ..color = 0xff25232b;
   final tiltDegrees = ValueNotifier<int?>(null);
   final pixelShortcut = ValueNotifier(false);
+  final layerThumbnails = LayerThumbnailCache();
+  Timer? _thumbnailWarmup;
 
   late final stylusHost = StylusHost(_hostShortcut);
   DrawingTool lastDrawingTip = DrawingTool.pen;
@@ -223,6 +228,8 @@ class _DrawingPageState extends State<DrawingPage> {
     _pendingFill?.cancel();
     pixelShortcut.dispose();
     tiltDegrees.dispose();
+    _thumbnailWarmup?.cancel();
+    layerThumbnails.dispose();
     super.dispose();
   }
 
@@ -410,6 +417,7 @@ class _DrawingPageState extends State<DrawingPage> {
     if (mounted) {
       setState(() => ready = true);
       _queueDrawingPalette();
+      _warmLayerThumbnails();
     }
   }
 
@@ -670,9 +678,30 @@ class _DrawingPageState extends State<DrawingPage> {
   void _changed() {
     doc.setOnionPreview(timelineVisible && !animationPlaying);
     _queueDrawingPalette();
+    _warmLayerThumbnails();
     recording?.capture(doc);
     if (mounted) setState(() {});
     _save();
+  }
+
+  void _warmLayerThumbnails() {
+    _thumbnailWarmup?.cancel();
+    _thumbnailWarmup = Timer(const Duration(milliseconds: 160), () {
+      if (!mounted) return;
+      final ratio = View.of(context).devicePixelRatio;
+      final active = doc.activeLayer;
+      for (final index in [active, active + 1, active - 1]) {
+        if (index >= 0 && index < doc.layerCount) {
+          layerThumbnails.warm(doc, index, ratio);
+        }
+      }
+    });
+  }
+
+  void _redrawAppearance() {
+    if (!mounted) return;
+    clipPlayback.sync(doc, playing: animationPlaying || clipPanelPlaying);
+    surface.currentState?._schedule();
   }
 
   double _lastBrushOpacity = 1;
@@ -876,10 +905,23 @@ class _DrawingPageState extends State<DrawingPage> {
       await _saveBrushPreferences();
     } else if (v == 'layers') {
       surface.currentState?.abort();
-      await showLayersPanel(context, doc, _changed, anchor: anchor);
+      await showLayersPanel(
+        context,
+        doc,
+        _changed,
+        anchor: anchor,
+        thumbnails: layerThumbnails,
+        onPreview: _redrawAppearance,
+      );
     } else if (v == 'document') {
       surface.currentState?.abort();
-      await showDocumentSettings(context, doc, _changed);
+      await showDocumentSettings(
+        context,
+        doc,
+        _changed,
+        thumbnails: layerThumbnails,
+        onPreview: _redrawAppearance,
+      );
     } else if (v == 'clear') {
       _clear();
     }
@@ -1168,7 +1210,7 @@ class _DrawingPageState extends State<DrawingPage> {
             onPressed: () => setState(() => doc.region = null),
           )
         : null;
-    return PopScope<void>(
+    final editor = PopScope<void>(
       canPop: false,
       onPopInvokedWithResult: (didPop, _) {
         if (didPop || committingPhoto) return;
@@ -1428,6 +1470,32 @@ class _DrawingPageState extends State<DrawingPage> {
         ),
       ),
     );
+    return CallbackShortcuts(
+      bindings: {
+        for (final meta in [false, true]) ...{
+          SingleActivator(
+            LogicalKeyboardKey.keyZ,
+            control: !meta,
+            meta: meta,
+          ): () =>
+              _shortcut(PenShortcut.undo, Offset.zero),
+          SingleActivator(
+            LogicalKeyboardKey.keyZ,
+            control: !meta,
+            meta: meta,
+            shift: true,
+          ): () =>
+              _shortcut(PenShortcut.redo, Offset.zero),
+          SingleActivator(
+            LogicalKeyboardKey.digit0,
+            control: !meta,
+            meta: meta,
+          ): () =>
+              surface.currentState?.fit(),
+        },
+      },
+      child: Focus(autofocus: true, skipTraversal: true, child: editor),
+    );
   }
 }
 
@@ -1501,7 +1569,7 @@ class _Paper extends StatefulWidget {
   State<_Paper> createState() => _PaperState();
 }
 
-class _PaperState extends State<_Paper> with SingleTickerProviderStateMixin {
+class _PaperState extends State<_Paper> with TickerProviderStateMixin {
   String? initialPaintLayer;
   late final fillFeedback = FillFeedback(this);
   late final repaint = Listenable.merge([
@@ -1636,6 +1704,11 @@ class _PaperState extends State<_Paper> with SingleTickerProviderStateMixin {
   int? active;
   bool stylus = false, moving = false;
   final pointers = <int, Offset>{};
+  final touchPointers = <int>{};
+  final quickFit = QuickFitPinch();
+  int? mousePanPointer;
+  Offset mousePanPoint = Offset.zero;
+  ({int pointer, double scale, double angle})? trackpad;
   Offset? anchor;
   Rect? draft;
   final lasso = <Offset>[];
@@ -1799,6 +1872,11 @@ class _PaperState extends State<_Paper> with SingleTickerProviderStateMixin {
   }
 
   double zoom = 1, base = 1, rotation = 0;
+  late final fitAnimation = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 220),
+  )..addListener(_animateFit);
+  ({double scale, double angle, Offset pan})? fitStart;
   bool? _reportedPixelShortcut;
   Offset origin = Offset.zero;
   Size area = Size.zero;
@@ -1824,7 +1902,34 @@ class _PaperState extends State<_Paper> with SingleTickerProviderStateMixin {
     widget.onOrientationChanged();
   }
 
-  void fit() {
+  double _fitScale(int turns) => math
+      .min(
+        (area.width - 16) /
+            (turns.isOdd ? widget.doc.height : widget.doc.width),
+        (area.height - 16) /
+            (turns.isOdd ? widget.doc.width : widget.doc.height),
+      )
+      .clamp(.01, 10);
+
+  void _animateFit() {
+    final start = fitStart;
+    if (start == null) return;
+    final progress = Curves.easeOutCubic.transform(fitAnimation.value);
+    if (progress >= 1) {
+      _finishFit();
+      return;
+    }
+    setState(() {
+      zoom =
+          (start.scale + (_fitScale(0) - start.scale) * progress) /
+          _fitScale(fittedTurns);
+      rotation = start.angle * (1 - progress);
+      pan = start.pan * (1 - progress);
+    });
+  }
+
+  void _finishFit() {
+    fitStart = null;
     setState(() {
       zoom = 1;
       fittedTurns = 0;
@@ -1832,6 +1937,91 @@ class _PaperState extends State<_Paper> with SingleTickerProviderStateMixin {
       saveOrientation();
       pan = Offset.zero;
     });
+  }
+
+  void fit() {
+    if (area.isEmpty || MediaQuery.disableAnimationsOf(context)) {
+      _finishFit();
+      return;
+    }
+    fitStart = (
+      scale: base * zoom,
+      angle: math.atan2(math.sin(rotation), math.cos(rotation)),
+      pan: pan,
+    );
+    fitAnimation.forward(from: 0);
+  }
+
+  void _interruptFit() {
+    if (fitStart == null) return;
+    fitAnimation.stop();
+    fitStart = null;
+  }
+
+  void _navigate(
+    Offset startCenter,
+    Offset endCenter,
+    double factor,
+    double angle,
+  ) {
+    final before = logical(startCenter);
+    final physicalScale = base * View.of(context).devicePixelRatio;
+    setState(() {
+      zoom = (zoom * factor).clamp(.08 / physicalScale, 256 / physicalScale);
+      if (!widget.gestures.rotationLocked) {
+        rotation += angle;
+        rotation = math.atan2(math.sin(rotation), math.cos(rotation));
+      }
+      origin = endCenter - rotate(before * (base * zoom), rotation);
+      pan = origin + rotate(scaledCenter, rotation) - area.center(Offset.zero);
+    });
+  }
+
+  void _scrollCamera(PointerSignalEvent signal) {
+    if (signal is! PointerScrollEvent || active != null || navigating) return;
+    GestureBinding.instance.pointerSignalResolver.register(signal, (event) {
+      _interruptFit();
+      final keyboard = HardwareKeyboard.instance;
+      final scroll = signal.scrollDelta;
+      final cursor = signal.localPosition;
+      if (keyboard.isControlPressed || keyboard.isMetaPressed) {
+        _navigate(cursor, cursor, math.exp(-scroll.dy / 400), 0);
+      } else {
+        final delta = keyboard.isShiftPressed && scroll.dx == 0
+            ? Offset(scroll.dy, 0)
+            : scroll;
+        _navigate(cursor, cursor - delta, 1, 0);
+      }
+    });
+  }
+
+  void _trackpadStart(PointerPanZoomStartEvent event) {
+    if (active != null || pointers.isNotEmpty) return;
+    _interruptFit();
+    trackpad = (pointer: event.pointer, scale: 1, angle: 0);
+  }
+
+  void _trackpadUpdate(PointerPanZoomUpdateEvent event) {
+    final previous = trackpad;
+    if (previous == null || previous.pointer != event.pointer) return;
+    final center = event.localPosition + event.localPan;
+    _navigate(
+      center - event.localPanDelta,
+      center,
+      event.scale / previous.scale,
+      event.rotation - previous.angle,
+    );
+    trackpad = (
+      pointer: event.pointer,
+      scale: event.scale,
+      angle: event.rotation,
+    );
+  }
+
+  void _trackpadEnd(PointerPanZoomEndEvent event) {
+    if (trackpad?.pointer != event.pointer) return;
+    trackpad = null;
+    saveOrientation();
   }
 
   ui.Image? mediaImage;
@@ -1918,7 +2108,7 @@ class _PaperState extends State<_Paper> with SingleTickerProviderStateMixin {
                       frame[pos + 2];
                   return Sketch.blend(doc.effectiveBackground, pixel, 1);
                 };
-          if (doc.needsBackgroundInTiles) versions.clear();
+          if (doc.displayNeedsBackgroundInTiles) versions.clear();
           mediaError = null;
           setState(() {});
         } catch (e) {
@@ -1951,6 +2141,8 @@ class _PaperState extends State<_Paper> with SingleTickerProviderStateMixin {
     super.didUpdateWidget(old);
     requestMedia();
     if (generation != widget.doc.generation) {
+      _interruptFit();
+      quickFit.cancel();
       polygonCorners.clear();
       selectionModifiers.clear();
       fillFeedback.clear();
@@ -2073,9 +2265,10 @@ class _PaperState extends State<_Paper> with SingleTickerProviderStateMixin {
       return cached;
     final tile = widget.doc.compositeTile(
       index,
-      includeBackground: widget.doc.needsBackgroundInTiles,
+      includeBackground: widget.doc.displayNeedsBackgroundInTiles,
       showOnions: true,
       showPhotoPreview: true,
+      showAppearancePreview: true,
     );
     ui.Image? image;
     if (tile != null) {
@@ -2124,6 +2317,7 @@ class _PaperState extends State<_Paper> with SingleTickerProviderStateMixin {
     widget.clipPlayback.removeListener(_playbackChanged);
     clearPushFrame();
     fillFeedback.dispose();
+    fitAnimation.dispose();
     widget.doc.previewBase = null;
     mediaImage?.dispose();
     holdTimer?.cancel();
@@ -2268,6 +2462,16 @@ class _PaperState extends State<_Paper> with SingleTickerProviderStateMixin {
   }
 
   void down(PointerDownEvent e) {
+    _interruptFit();
+    trackpad = null;
+    if (e.kind == PointerDeviceKind.mouse &&
+        e.buttons & (kSecondaryMouseButton | kMiddleMouseButton) != 0) {
+      if (active == null && pointers.isEmpty) {
+        mousePanPointer = e.pointer;
+        mousePanPoint = e.localPosition;
+      }
+      return;
+    }
     if (drawingMarquee &&
         e.kind == PointerDeviceKind.touch &&
         e.pointer != active) {
@@ -2287,6 +2491,8 @@ class _PaperState extends State<_Paper> with SingleTickerProviderStateMixin {
     if (pen(e) && !stylus && pointers.isNotEmpty) {
       abort();
       pointers.clear();
+      touchPointers.clear();
+      quickFit.cancel();
       chord.clear();
       navigating = false;
     }
@@ -2306,7 +2512,16 @@ class _PaperState extends State<_Paper> with SingleTickerProviderStateMixin {
       }
     }
     pointers[e.pointer] = e.localPosition;
+    if (e.kind == PointerDeviceKind.touch) touchPointers.add(e.pointer);
     if (pointers.length >= 2) {
+      if (!navigating && pointers.length == 2 && touchPointers.length == 2) {
+        quickFit.begin(
+          (pointers.values.first - pointers.values.last).distance,
+          e.timeStamp,
+        );
+      } else {
+        quickFit.cancel();
+      }
       abort();
       navigating = true;
       setState(() {});
@@ -2341,6 +2556,7 @@ class _PaperState extends State<_Paper> with SingleTickerProviderStateMixin {
       return;
     if (widget.onColorPoint != null) {
       pointers.remove(e.pointer);
+      touchPointers.remove(e.pointer);
       widget.onColorPoint!(p);
       return;
     }
@@ -2447,6 +2663,11 @@ class _PaperState extends State<_Paper> with SingleTickerProviderStateMixin {
   }
 
   void drag(PointerMoveEvent e) {
+    if (e.pointer == mousePanPointer) {
+      _navigate(mousePanPoint, e.localPosition, 1, 0);
+      mousePanPoint = e.localPosition;
+      return;
+    }
     if (!pointers.containsKey(e.pointer)) return;
     if (barrelAction(e)) return;
     if (e.kind == PointerDeviceKind.touch) {
@@ -2459,22 +2680,15 @@ class _PaperState extends State<_Paper> with SingleTickerProviderStateMixin {
       final now = pointers.values.take(2).toList();
       final oldCenter = (previous[0] + previous[1]) / 2;
       final newCenter = (now[0] + now[1]) / 2;
-      final before = logical(oldCenter);
       final oldVector = previous[1] - previous[0], newVector = now[1] - now[0];
+      quickFit.update(newVector.distance, e.timeStamp);
       if (oldVector.distance > 1 && newVector.distance > 1) {
-        final physicalScale = base * View.of(context).devicePixelRatio;
-        zoom = (zoom * newVector.distance / oldVector.distance).clamp(
-          .08 / physicalScale,
-          256 / physicalScale,
+        _navigate(
+          oldCenter,
+          newCenter,
+          newVector.distance / oldVector.distance,
+          newVector.direction - oldVector.direction,
         );
-        if (!widget.gestures.rotationLocked) {
-          rotation += newVector.direction - oldVector.direction;
-          rotation = math.atan2(math.sin(rotation), math.cos(rotation));
-        }
-        origin = newCenter - rotate(before * (base * zoom), rotation);
-        pan =
-            origin + rotate(scaledCenter, rotation) - area.center(Offset.zero);
-        setState(() {});
       }
       return;
     }
@@ -2544,15 +2758,30 @@ class _PaperState extends State<_Paper> with SingleTickerProviderStateMixin {
   }
 
   void end(PointerEvent e, {bool cancel = false}) {
+    if (e.pointer == mousePanPointer) {
+      mousePanPointer = null;
+      return;
+    }
     if (selectionModifiers.remove(e.pointer)) {
       if (selectionEnd case final point?) setState(() => updateMarquee(point));
       return;
     }
     holdTimer?.cancel();
+    if (cancel) quickFit.cancel();
+    if (!cancel &&
+        navigating &&
+        pointers.length == 2 &&
+        touchPointers.length == 2 &&
+        touchPointers.contains(e.pointer) &&
+        quickFit.finish(e.timeStamp)) {
+      chord.moved = true;
+      fit();
+    }
     final tapCount = e.kind == PointerDeviceKind.touch
         ? chord.up(e.pointer, e.timeStamp, cancelled: cancel)
         : 0;
     pointers.remove(e.pointer);
+    touchPointers.remove(e.pointer);
     if (pen(e)) {
       barrel = e.buttons & (kPrimaryStylusButton | kSecondaryStylusButton);
       if (e.pointer == lastPenEvent?.pointer) lastPenEvent = null;
@@ -2653,8 +2882,9 @@ class _PaperState extends State<_Paper> with SingleTickerProviderStateMixin {
       setState(() {});
     }
     if (pointers.isEmpty) {
-      if (navigating) saveOrientation();
+      if (navigating && fitStart == null) saveOrientation();
       navigating = false;
+      quickFit.cancel();
       restoreTool();
       if (tapCount == 2 || tapCount == 3)
         widget.onShortcut(
@@ -2668,14 +2898,7 @@ class _PaperState extends State<_Paper> with SingleTickerProviderStateMixin {
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (ctx, c) {
       area = c.biggest;
-      base = math
-          .min(
-            (area.width - 16) /
-                (fittedTurns.isOdd ? widget.doc.height : widget.doc.width),
-            (area.height - 16) /
-                (fittedTurns.isOdd ? widget.doc.width : widget.doc.height),
-          )
-          .clamp(.01, 10);
+      base = _fitScale(fittedTurns);
       origin = area.center(Offset.zero) + pan - rotate(scaledCenter, rotation);
       final highZoom = base * zoom * View.of(ctx).devicePixelRatio >= 8;
       if (_reportedPixelShortcut != highZoom) {
@@ -2701,6 +2924,10 @@ class _PaperState extends State<_Paper> with SingleTickerProviderStateMixin {
         onPointerMove: drag,
         onPointerCancel: (e) => end(e, cancel: true),
         onPointerUp: end,
+        onPointerSignal: _scrollCamera,
+        onPointerPanZoomStart: _trackpadStart,
+        onPointerPanZoomUpdate: _trackpadUpdate,
+        onPointerPanZoomEnd: _trackpadEnd,
         child: Stack(
           fit: StackFit.expand,
           children: [
@@ -2789,7 +3016,7 @@ class _CanvasPainter extends CustomPainter {
     canvas.save();
     canvas.clipRect(paper);
     if (!nativeVideo)
-      canvas.drawColor(Color(doc.effectiveBackground), BlendMode.src);
+      canvas.drawColor(Color(doc.displayBackground), BlendMode.src);
     final video = mediaImage;
     if (video != null && !nativeVideo)
       canvas.drawImageRect(
@@ -2813,7 +3040,7 @@ class _CanvasPainter extends CustomPainter {
       canvas.drawImageRect(image, src, offset & Size(tileEdge, tileEdge), ink);
     }
 
-    if (doc.needsBackgroundInTiles) ink.blendMode = BlendMode.src;
+    if (doc.displayNeedsBackgroundInTiles) ink.blendMode = BlendMode.src;
     void drawTiles() {
       final visible = canvas.getLocalClipBounds().intersect(paper);
       if (visible.isEmpty) return;

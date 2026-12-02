@@ -7,6 +7,8 @@ Future<void> showLayersPanel(
   Sketch doc,
   VoidCallback onChanged, {
   Rect? anchor,
+  LayerThumbnailCache? thumbnails,
+  VoidCallback? onPreview,
 }) {
   final overlay = Navigator.of(
     context,
@@ -84,6 +86,8 @@ Future<void> showLayersPanel(
                   constraints: BoxConstraints(maxHeight: maxHeight),
                   child: _LayerControls(
                     doc: doc,
+                    thumbnails: thumbnails,
+                    onPreview: onPreview,
                     onChanged: onChanged,
                     floating: true,
                     height: maxHeight,
@@ -102,12 +106,16 @@ class _LayerControls extends StatefulWidget {
   const _LayerControls({
     required this.doc,
     required this.onChanged,
+    this.thumbnails,
+    this.onPreview,
     this.onImporting,
     this.floating = false,
     this.height = double.infinity,
   });
   final Sketch doc;
   final VoidCallback onChanged;
+  final LayerThumbnailCache? thumbnails;
+  final VoidCallback? onPreview;
   final ValueChanged<bool>? onImporting;
   final bool floating;
   final double height;
@@ -118,19 +126,210 @@ class _LayerControls extends StatefulWidget {
 
 class _LayerControlsState extends State<_LayerControls> {
   static const accent = Color(0xffff836d);
+  static const dropColor = Color(0xff75a7ff);
   static const rowHeight = 58.0;
+  static const groupHeadingHeight = 28.0;
   Sketch get doc => widget.doc;
   late final scroll = ScrollController(
-    initialScrollOffset: (doc.layerCount - 1 - doc.activeLayer) * rowHeight,
+    initialScrollOffset: _layerTop(doc.activeLayer),
   );
+  final _rowKeys = <String, GlobalKey>{},
+      _thumbnailKeys = <String, GlobalKey>{};
+  EdgeDraggingAutoScroller? _dragScroll;
+  OverlayEntry? _dragOverlay;
+  String? _dragging;
+  Offset _dragPoint = Offset.zero;
   double? draftOpacity;
+  String? opacityLayer;
   bool importing = false;
   String? importError;
 
   @override
   void dispose() {
+    _clearDrag();
+    clearOpacity();
     scroll.dispose();
     super.dispose();
+  }
+
+  bool _startsGroup(int i) {
+    final group = doc.layerGroup(i);
+    return group != null &&
+        (i + 1 == doc.layerCount || doc.layerGroup(i + 1) != group);
+  }
+
+  double _layerTop(int index) {
+    var top = 0.0;
+    for (var i = doc.layerCount - 1; i > index; i--) {
+      top += rowHeight + (_startsGroup(i) ? groupHeadingHeight : 0);
+    }
+    return top;
+  }
+
+  Rect? _bounds(BuildContext? context) {
+    final box = context?.findRenderObject();
+    if (box is! RenderBox || !box.attached || !box.hasSize) return null;
+    return box.localToGlobal(Offset.zero) & box.size;
+  }
+
+  List<LayerDropRow> _dropRows() => [
+    for (var i = doc.layerCount - 1; i >= 0; i--)
+      (
+        id: doc.layerId(i),
+        group: doc.layerGroup(i),
+        bounds: _bounds(_rowKeys[doc.layerId(i)]?.currentContext),
+        thumbnail: _bounds(_thumbnailKeys[doc.layerId(i)]?.currentContext),
+      ),
+  ];
+
+  int _findLayer(String id) =>
+      List.generate(doc.layerCount, doc.layerId).indexOf(id);
+
+  Rect? _dragViewport() => _bounds(_dragScroll?.scrollable.context);
+
+  void _startDrag(String id, ScrollableState scrollable, Offset point) {
+    _clearDrag();
+    _dragging = id;
+    _dragPoint = point;
+    _dragScroll = EdgeDraggingAutoScroller(
+      scrollable,
+      velocityScalar: 14,
+      onScrollViewScrolled: () => _dragOverlay?.markNeedsBuild(),
+    );
+    final overlay = Overlay.of(context);
+    final entry = OverlayEntry(builder: (_) => _dragFeedback(overlay));
+    _dragOverlay = entry;
+    overlay.insert(entry);
+  }
+
+  void _moveDrag(Offset point) {
+    _dragPoint = point;
+    _dragOverlay?.markNeedsBuild();
+    final viewport = _dragViewport();
+    if (viewport == null || !viewport.contains(point)) {
+      _dragScroll?.stopAutoScroll();
+      return;
+    }
+    _dragScroll?.startAutoScrollIfNecessary(
+      Rect.fromCenter(
+        center: point,
+        width: 1,
+        height: math.min(viewport.height, 80),
+      ),
+    );
+  }
+
+  void _clearDrag() {
+    _dragScroll?.stopAutoScroll();
+    _dragScroll = null;
+    _dragOverlay?.remove();
+    _dragOverlay?.dispose();
+    _dragOverlay = null;
+    _dragging = null;
+  }
+
+  void _finishDrag(Offset point) {
+    final id = _dragging, viewport = _dragViewport();
+    final target = id == null || viewport == null
+        ? null
+        : locateLayerDrop(_dropRows(), id, point, viewport);
+    _clearDrag();
+    if (id == null || target == null) return;
+    update(
+      doc.dropLayer(
+        _findLayer(id),
+        _findLayer(target.id),
+        above: target.above,
+        group: target.lineY == null,
+      ),
+    );
+  }
+
+  Widget _dragFeedback(OverlayState overlay) {
+    final id = _dragging, viewport = _dragViewport();
+    final box = overlay.context.findRenderObject();
+    if (id == null || viewport == null || box is! RenderBox || !box.hasSize) {
+      return const SizedBox.shrink();
+    }
+    final from = _findLayer(id);
+    if (from < 0) return const SizedBox.shrink();
+    final rows = _dropRows();
+    final target = locateLayerDrop(rows, id, _dragPoint, viewport);
+    final name = target == null ? null : doc.layerName(_findLayer(target.id));
+    final origin = box.localToGlobal(Offset.zero);
+    final local = _dragPoint - origin;
+    final line = target?.lineY;
+    final thumb = line != null || target == null
+        ? null
+        : rows
+              .firstWhere((row) => row.id == target.id)
+              .thumbnail
+              ?.shift(-origin);
+    return IgnorePointer(
+      child: Stack(
+        children: [
+          if (line != null)
+            Positioned(
+              key: const ValueKey('layer-insertion-line'),
+              left: viewport.left - origin.dx + 8,
+              right: box.size.width - viewport.right + origin.dx + 8,
+              top: line - origin.dy - 1,
+              height: 2,
+              child: const ColoredBox(color: dropColor),
+            ),
+          if (thumb != null)
+            Positioned.fromRect(
+              key: const ValueKey('layer-group-target'),
+              rect: thumb,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  border: Border.all(color: dropColor, width: 2),
+                ),
+              ),
+            ),
+          Positioned(
+            left: (local.dx + 14).clamp(0, math.max(0, box.size.width - 156)),
+            top: (local.dy - 54).clamp(0, math.max(0, box.size.height - 54)),
+            width: 156,
+            child: Material(
+              elevation: 5,
+              color: const Color(0xff282930),
+              borderRadius: BorderRadius.circular(8),
+              child: Padding(
+                padding: const EdgeInsets.all(7),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      doc.layerName(from),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(color: Colors.white),
+                    ),
+                    if (target != null)
+                      Text(
+                        thumb != null
+                            ? 'Group with $name'
+                            : 'Move ${target.above ? 'above' : 'below'} $name',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(color: dropColor, fontSize: 11),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void clearOpacity() {
+    if (opacityLayer == null) return;
+    opacityLayer = null;
+    draftOpacity = null;
+    if (doc.clearLayerAppearancePreview()) widget.onPreview?.call();
   }
 
   void update(bool changed) {
@@ -143,7 +342,7 @@ class _LayerControlsState extends State<_LayerControls> {
     if (!widget.floating) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || !scroll.hasClients) return;
-      final top = (doc.layerCount - 1 - doc.activeLayer) * rowHeight;
+      final top = _layerTop(doc.activeLayer);
       final extent = scroll.position.viewportDimension;
       final offset = top < scroll.offset
           ? top
@@ -207,11 +406,52 @@ class _LayerControlsState extends State<_LayerControls> {
 
   Future<void> settings(int i) => showDialog<void>(
     context: context,
-    builder: (_) =>
-        _LayerSettings(doc: doc, index: i, onChanged: () => update(true)),
+    builder: (_) => _LayerSettings(
+      doc: doc,
+      index: i,
+      onChanged: () => update(true),
+      onPreview: widget.onPreview,
+    ),
   );
 
   Widget row(int i) {
+    final id = doc.layerId(i);
+    return Column(
+      key: _rowKeys.putIfAbsent(id, GlobalKey.new),
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (_startsGroup(i))
+          SizedBox(
+            height: groupHeadingHeight,
+            child: TextButton.icon(
+              style: TextButton.styleFrom(
+                alignment: AlignmentDirectional.centerStart,
+                padding: const EdgeInsets.symmetric(horizontal: 14),
+                visualDensity: VisualDensity.compact,
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
+              onPressed: () => update(doc.selectLayerGroup(i)),
+              icon: const Icon(Icons.folder_outlined, size: 15),
+              label: const Text('Select group'),
+            ),
+          ),
+        SizedBox(
+          height: rowHeight,
+          child: _LayerDragGesture(
+            start: (scrollable, point) => _startDrag(id, scrollable, point),
+            move: _moveDrag,
+            end: _finishDrag,
+            cancel: _clearDrag,
+            select: () => toggleSelection(i),
+            child: _layerRow(i),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _layerRow(int i) {
     final floating = widget.floating;
     final active = i == doc.activeLayer, selected = doc.isLayerSelected(i);
     final scheme = Theme.of(context).colorScheme;
@@ -227,7 +467,6 @@ class _LayerControlsState extends State<_LayerControls> {
     final selectionLabel =
         '${selected ? 'Remove' : 'Add'} ${doc.layerName(i)} ${selected ? 'from' : 'to'} selection';
     return Padding(
-      key: ValueKey(doc.layerId(i)),
       padding: EdgeInsets.fromLTRB(indented ? 16 : 6, 2, 6, 2),
       child: Material(
         color: selected
@@ -242,7 +481,6 @@ class _LayerControlsState extends State<_LayerControls> {
         clipBehavior: Clip.antiAlias,
         child: InkWell(
           onTap: () => update(doc.selectLayer(i)),
-          onLongPress: () => toggleSelection(i),
           child: Row(
             children: [
               actionIcon(
@@ -268,11 +506,16 @@ class _LayerControlsState extends State<_LayerControls> {
                           clipBehavior: Clip.none,
                           children: [
                             ClipRRect(
+                              key: _thumbnailKeys.putIfAbsent(
+                                doc.layerId(i),
+                                GlobalKey.new,
+                              ),
                               borderRadius: BorderRadius.circular(4),
                               child: LayerArtworkThumbnail(
                                 doc: doc,
                                 index: i,
-                                size: 39,
+                                size: layerThumbnailSize,
+                                cache: widget.thumbnails,
                               ),
                             ),
                             if (selected && doc.selectedLayerCount > 1)
@@ -535,15 +778,31 @@ class _LayerControlsState extends State<_LayerControls> {
               Expanded(
                 child: Semantics(
                   label: 'Active layer opacity',
-                  child: Slider(
-                    value: opacity,
-                    activeColor: accent,
-                    inactiveColor: const Color(0xff49484e),
-                    onChanged: (v) => setState(() => draftOpacity = v),
-                    onChangeEnd: (v) {
-                      setState(() => draftOpacity = null);
-                      update(doc.setLayerOpacity(active, v));
-                    },
+                  child: Listener(
+                    onPointerCancel: (_) => setState(clearOpacity),
+                    child: Slider(
+                      value: opacity,
+                      activeColor: accent,
+                      inactiveColor: const Color(0xff49484e),
+                      onChangeStart: (_) => opacityLayer = doc.layerId(active),
+                      onChanged: (v) {
+                        if (opacityLayer != doc.layerId(active)) return;
+                        setState(() => draftOpacity = v);
+                        doc.previewLayerAppearance(
+                          active,
+                          v,
+                          doc.layerBlendMode(active),
+                        );
+                        widget.onPreview?.call();
+                      },
+                      onChangeEnd: (v) {
+                        final id = opacityLayer;
+                        setState(clearOpacity);
+                        if (id == doc.layerId(active)) {
+                          update(doc.setLayerOpacity(active, v));
+                        }
+                      },
+                    ),
                   ),
                 ),
               ),
@@ -614,8 +873,7 @@ class _LayerControlsState extends State<_LayerControls> {
         slivers: [
           SliverToBoxAdapter(child: header),
           for (final message in feedback) SliverToBoxAdapter(child: message),
-          SliverFixedExtentList.builder(
-            itemExtent: rowHeight,
+          SliverList.builder(
             itemCount: doc.layerCount,
             itemBuilder: (_, index) => row(doc.layerCount - 1 - index),
           ),
@@ -631,8 +889,7 @@ class _LayerControlsState extends State<_LayerControls> {
               header,
               actions,
               ...feedback,
-              for (int i = doc.layerCount - 1; i >= 0; i--)
-                SizedBox(height: rowHeight, child: row(i)),
+              for (int i = doc.layerCount - 1; i >= 0; i--) row(i),
               footer,
             ],
           )
@@ -647,7 +904,6 @@ class _LayerControlsState extends State<_LayerControls> {
                   shrinkWrap: true,
                   controller: scroll,
                   padding: EdgeInsets.zero,
-                  itemExtent: rowHeight,
                   itemCount: doc.layerCount,
                   itemBuilder: (_, index) => row(doc.layerCount - 1 - index),
                 ),
@@ -668,6 +924,91 @@ class _LayerControlsState extends State<_LayerControls> {
       child: PopScope(
         canPop: !importing,
         child: AbsorbPointer(absorbing: importing, child: contents),
+      ),
+    );
+  }
+}
+
+class _LayerDragGesture extends StatefulWidget {
+  const _LayerDragGesture({
+    required this.start,
+    required this.move,
+    required this.end,
+    required this.cancel,
+    required this.select,
+    required this.child,
+  });
+
+  final void Function(ScrollableState, Offset) start;
+  final ValueChanged<Offset> move, end;
+  final VoidCallback cancel, select;
+  final Widget child;
+
+  @override
+  State<_LayerDragGesture> createState() => _LayerDragGestureState();
+}
+
+class _LayerDragGestureState extends State<_LayerDragGesture>
+    with AutomaticKeepAliveClientMixin {
+  bool dragging = false;
+  Offset? dragStart;
+  bool moved = false;
+  double swipe = 0;
+  @override
+  bool get wantKeepAlive => dragging;
+
+  void _stopDragging() {
+    if (!dragging) return;
+    setState(() => dragging = false);
+    updateKeepAlive();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    super.build(context);
+    return Listener(
+      onPointerCancel: (_) {
+        if (!dragging) return;
+        widget.cancel();
+        _stopDragging();
+      },
+      child: GestureDetector(
+        behavior: HitTestBehavior.translucent,
+        onLongPressStart: (details) {
+          setState(() => dragging = true);
+          dragStart = details.globalPosition;
+          moved = false;
+          updateKeepAlive();
+          widget.start(Scrollable.of(context), details.globalPosition);
+        },
+        onLongPressMoveUpdate: (details) {
+          if (!dragging) return;
+          moved |= (details.globalPosition - dragStart!).distance > 4;
+          widget.move(details.globalPosition);
+        },
+        onLongPressEnd: (details) {
+          if (!dragging) return;
+          if (moved) {
+            widget.end(details.globalPosition);
+          } else {
+            widget.cancel();
+            widget.select();
+          }
+          _stopDragging();
+        },
+        onHorizontalDragUpdate: (details) => setState(() {
+          swipe = math.max(0, swipe + details.delta.dx);
+        }),
+        onHorizontalDragEnd: (_) {
+          final select = swipe >= 34;
+          setState(() => swipe = 0);
+          if (select) widget.select();
+        },
+        onHorizontalDragCancel: () => setState(() => swipe = 0),
+        child: Transform.translate(
+          offset: Offset(math.min(34, swipe), 0),
+          child: Opacity(opacity: dragging ? .55 : 1, child: widget.child),
+        ),
       ),
     );
   }

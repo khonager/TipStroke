@@ -25,7 +25,7 @@ class ClipPlayback extends ChangeNotifier {
         edit == null ||
         project == null ||
         doc.liveRecording ||
-        doc.needsBackgroundInTiles ||
+        doc.displayNeedsBackgroundInTiles ||
         !(Platform.isAndroid || Platform.isIOS)) {
       _replace(null);
       return;
