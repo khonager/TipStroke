@@ -2,9 +2,11 @@ package dev.tipstroke.media;
 
 import android.content.SharedPreferences;
 import android.os.Build;
+import android.os.PowerManager;
 import android.hardware.display.DisplayManager;
 import android.view.Display;
 import android.view.Surface;
+import android.view.WindowManager;
 import io.flutter.plugin.common.EventChannel;
 import android.view.InputDevice;
 import android.view.KeyEvent;
@@ -59,7 +61,7 @@ public final class StylusActivity extends FlutterActivity {
             switch (call.method) {
                 case "setEditorActive":
                     editorActive = Boolean.TRUE.equals(call.arguments);
-                    if (!editorActive) { penDevice = -1; penTime = -1; }
+                    if (!editorActive) { penDevice = -1; penTime = -1; restoreRefreshRate(); }
                     result.success(null);
                     break;
                 case "legacyButtons":
@@ -86,8 +88,47 @@ public final class StylusActivity extends FlutterActivity {
         if (stylus != null) stylus.setMethodCallHandler(null);
         stylus = null;
         editorActive = false;
+        restoreRefreshRate();
         heldKeys.clear();
         super.cleanUpFlutterEngine(engine);
+    }
+
+    private float requestedRefreshRate;
+    private float previousRefreshRate;
+    private final Runnable releaseRefreshRate = this::restoreRefreshRate;
+
+    private void requestInteractiveRefreshRate() {
+        getWindow().getDecorView().removeCallbacks(releaseRefreshRate);
+        if (requestedRefreshRate != 0) return;
+        PowerManager power = getSystemService(PowerManager.class);
+        if (power != null && power.isPowerSaveMode()) return;
+        WindowManager.LayoutParams attrs = getWindow().getAttributes();
+        if (attrs.preferredDisplayModeId != 0) return;
+        Display display = getWindowManager().getDefaultDisplay();
+        Display.Mode current = display.getMode();
+        float highest = 0;
+        for (Display.Mode mode : display.getSupportedModes()) {
+            if (mode.getPhysicalWidth() == current.getPhysicalWidth()
+                    && mode.getPhysicalHeight() == current.getPhysicalHeight()) {
+                highest = Math.max(highest, mode.getRefreshRate());
+            }
+        }
+        if (highest <= 60.5f || highest <= attrs.preferredRefreshRate) return;
+        previousRefreshRate = attrs.preferredRefreshRate;
+        requestedRefreshRate = highest;
+        attrs.preferredRefreshRate = highest;
+        getWindow().setAttributes(attrs);
+    }
+
+    private void restoreRefreshRate() {
+        if (requestedRefreshRate == 0) return;
+        getWindow().getDecorView().removeCallbacks(releaseRefreshRate);
+        WindowManager.LayoutParams attrs = getWindow().getAttributes();
+        if (attrs.preferredRefreshRate == requestedRefreshRate) {
+            attrs.preferredRefreshRate = previousRefreshRate;
+            getWindow().setAttributes(attrs);
+        }
+        requestedRefreshRate = 0;
     }
 
     private boolean rememberPen(MotionEvent event) {
@@ -102,6 +143,16 @@ public final class StylusActivity extends FlutterActivity {
     @Override public boolean dispatchTouchEvent(MotionEvent event) {
         // Normal contact, pressure, tilt and motion button events stay in Flutter.
         rememberPen(event);
+        if (editorActive) {
+            int action = event.getActionMasked();
+            if (action == MotionEvent.ACTION_DOWN) {
+                requestInteractiveRefreshRate();
+            } else if ((action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL)
+                    && requestedRefreshRate != 0) {
+                // Keep the hint through the short pinch-to-fit and release animations.
+                getWindow().getDecorView().postDelayed(releaseRefreshRate, 400);
+            }
+        }
         return super.dispatchTouchEvent(event);
     }
 
@@ -127,7 +178,7 @@ public final class StylusActivity extends FlutterActivity {
 
     @Override public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
-        if (!hasFocus) { heldKeys.clear(); penDevice = -1; penTime = -1; }
+        if (!hasFocus) { heldKeys.clear(); penDevice = -1; penTime = -1; restoreRefreshRate(); }
     }
 
     @Override public boolean dispatchKeyEvent(KeyEvent event) {

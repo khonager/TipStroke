@@ -2,6 +2,15 @@
 
 ## Shared editor frame pacing
 
+The embedded Android editor requests the fastest advertised refresh rate at
+the current display resolution during finger or pen contact. It restores the
+previous window preference after the release animation, when the editor closes
+or when focus leaves the window. Battery Saver and a preselected display mode
+take precedence. The display and OS decide the actual rate. On a Galaxy S25,
+check the refresh rate in canvas diagnostics while dragging the layer slider
+and performing quick-fit. iPhones with ProMotion already opt in through
+`CADisableMinimumFrameDurationOnPhone`.
+
 During a layer opacity drag, a normal paint layer can reuse its on-screen tile
 texture wherever the tile contains only that layer’s ink. Flutter applies the
 slider value when drawing the image. Tiles with overlapping artwork continue to
