@@ -1,8 +1,10 @@
 // flutter test tool/large_brush_benchmark_test.dart -r expanded
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ink_lab/sketch.dart';
+import 'package:ink_lab/brush_catalog.dart';
 
 int timeStroke(Sketch doc) {
   final start = Offset(doc.width / 2 - 60, doc.height / 2);
@@ -46,6 +48,49 @@ void main() {
           print('${side}x$side, ${width}px, ${tool.name}: ${times[2]} µs');
         }
       }
+    }
+  });
+
+  test('wide stock brush strokes retain the original ARGB output', () {
+    final tips = LibraryBrush.parse(
+      File('assets/brushes/android_presets.json').readAsStringSync(),
+    );
+    const expected = {
+      'Ink': 4177574720,
+      'Calligraphy': 212073192,
+      'Pencil': 673554808,
+      'Airbrush': 2275728264,
+      'Manga dots 10%': 1507426608,
+    };
+    for (final entry in expected.entries) {
+      final brush = tips.singleWhere((tip) => tip.name == entry.key);
+      final times = <int>[];
+      for (var attempt = 0; attempt < 7; attempt++) {
+        final doc = Sketch(width: 1024, height: 1024)
+          ..tool = DrawingTool.pen
+          ..libraryBrush = brush
+          ..size = 256
+          ..color = 0xff223388;
+        final clock = Stopwatch()..start();
+        doc.start(const Offset(385, 511), .85, .5, .37);
+        for (var j = 1; j <= 20; j++) {
+          doc.extend(Offset(385 + j * 6, 511 + (j % 3) * .51), .85, .5, .37);
+        }
+        doc.finish();
+        clock.stop();
+        if (attempt != 0) times.add(clock.elapsedMicroseconds);
+        if (attempt == 1) {
+          var digest = 0;
+          for (final tile in doc.tiles) {
+            for (final pixel in tile) {
+              digest = ((digest * 16777619) ^ pixel) & 0xffffffff;
+            }
+          }
+          expect(digest, entry.value, reason: entry.key);
+        }
+      }
+      times.sort();
+      print('256px ${entry.key}, 20 updates: ${times[times.length ~/ 2]} µs');
     }
   });
 

@@ -113,7 +113,7 @@ jobs:
 
           Gallery → Settings → Export destination offers Ask every time (default), Gallery on Android or Photos on iOS, and Files. Animated GIFs keep their original frames. The same choice applies to individual pictures, animation and replay videos. Projects and archives use Files.
 
-          A held frame scrolls the timeline at the screen edge. Diagnostics separate drawing, fit animation and layer opacity timings. Opaque canvas tiles take a faster route to screen-resolution textures.
+          A held frame scrolls the timeline at the screen edge. Diagnostics separate drawing, fit animation and layer opacity timings. Large stock brushes do less work per stamp, and opaque canvas tiles take a faster route to screen-resolution textures. Memory warnings release offscreen textures. Canvas actions can copy the performance report.
           NOTES
           if [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/experiment/flutter-drawing" --jq .object.sha)" != "$GITHUB_SHA" ]]; then
             echo "A newer candidate is being tested."

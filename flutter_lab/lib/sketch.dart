@@ -1624,8 +1624,16 @@ class Sketch {
         : null;
     final selection = region;
     final square = brush?.shape == 'SQUARE' || brush?.shape == 'IMAGE';
+    final feathered = brush != null && (brush.soft || brush.source['stamp'] != null);
+    final hardness = !feathered ? 1.0 : brush.soft && brush.usesInkMesh ? .04 : brush.hardness;
+    final customShape = brush?.shape == 'BRISTLES' || brush?.shape == 'IMAGE';
+    final textured = brush != null && brush.grainType != 'NONE';
+    final graphite = pencil || shading || brush?.graphite == true;
+    final pigment = strokeColor ?? color;
+    final skipPainted = brush != null && tool == DrawingTool.pen &&
+        unrestricted && pigment >>> 24 == 255;
     final fullEdge = 1 - .5 / radius;
-    final fullEdgeSquared = brush == null && !smudge
+    final fullEdgeSquared = hardness >= 1 && !smudge
         ? fullEdge * fullEdge - 1e-12
         : 0.0;
     for (int y = top; y < bottom; y++) {
@@ -1641,6 +1649,7 @@ class Sketch {
         for (int x = span; x < stop; x++) {
           if (selection != null && !selection.contains(x, y)) continue;
           final offset = row + x;
+          if (skipPainted && tile?[offset] == pigment) continue;
           // A dab can skip geometry where it picks up the same pigment already
           // under the tip. Use the independent pickup for overlapping pixels.
           final picked = pickup?[pickupRow + x];
@@ -1674,18 +1683,15 @@ class Sketch {
           } else {
             var amount = edge * baseOpacity * stampOpacity;
             if (brush != null) {
-              if (brush.soft || brush.source['stamp'] != null) {
-                final hardness = brush.soft && brush.usesInkMesh
-                    ? .04
-                    : brush.hardness;
-                if (d > hardness && hardness < 1) {
-                  final feather = ((1 - d) / (1 - hardness)).clamp(0.0, 1.0);
-                  amount *= feather * feather;
-                }
+              if (d > hardness && hardness < 1) {
+                final feather = ((1 - d) / (1 - hardness)).clamp(0.0, 1.0);
+                amount *= feather * feather;
               }
-              amount *= brush.shapeAt(u, v) * brush.textureAt(x, y, u: u, v: v);
+              final shapeCoverage = customShape ? brush.shapeAt(u, v)
+                  : u.abs() > 1 || v.abs() > 1 ? 0.0 : 1.0;
+              amount *= textured ? shapeCoverage * brush.textureAt(x, y, u: u, v: v) : shapeCoverage;
             }
-            if (pencil || shading || brush?.graphite == true) {
+            if (graphite) {
               final grain = ((x * 73856093) ^ grainRow) & 255;
               amount *= grain < 40
                   ? .025
