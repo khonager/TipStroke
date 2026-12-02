@@ -2,6 +2,7 @@ package dev.tipstroke.media;
 
 import android.app.ActivityManager;
 import android.content.ContentResolver;
+import android.content.ContentProviderOperation;
 import android.content.ContentValues;
 import android.net.Uri;
 import android.os.Environment;
@@ -16,6 +17,9 @@ import android.os.Handler;
 import android.os.Looper;
 import java.io.ByteArrayOutputStream;
 import java.util.HashMap;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -46,10 +50,20 @@ public final class TipStrokeMediaPlugin implements FlutterPlugin, MethodChannel.
     }
 
     @Override public void onMethodCall(MethodCall call, MethodChannel.Result result) {
-        if (call.method.equals("saveToLibrary")) {
+        if (call.method.equals("saveToLibrary") || call.method.equals("saveBatchToLibrary")) {
             worker.execute(() -> {
                 try {
-                    saveToLibrary(call.argument("path"), call.argument("name"), call.argument("mime"));
+                    List<Map<String, String>> files;
+                    if (call.method.equals("saveBatchToLibrary")) {
+                        files = call.argument("files");
+                    } else {
+                        Map<String, String> file = new HashMap<>();
+                        file.put("path", call.argument("path"));
+                        file.put("name", call.argument("name"));
+                        file.put("mime", call.argument("mime"));
+                        files = Collections.singletonList(file);
+                    }
+                    saveToLibrary(files);
                     ui.post(() -> result.success(null));
                 } catch (Exception e) {
                     ui.post(() -> result.error("save_media", e.getMessage(), null));
@@ -108,7 +122,33 @@ public final class TipStrokeMediaPlugin implements FlutterPlugin, MethodChannel.
             }
         });
     }
-    private void saveToLibrary(String path, String name, String mime) throws IOException {
+    private void saveToLibrary(List<Map<String, String>> files) throws Exception {
+        if (files == null || files.isEmpty()) throw new IOException("Missing media files.");
+        List<Uri> staged = new ArrayList<>();
+        boolean published = false;
+        try {
+            ArrayList<ContentProviderOperation> publish = new ArrayList<>();
+            for (Map<String, String> file : files) {
+                Uri entry = createPendingEntry(file.get("name"), file.get("mime"));
+                staged.add(entry);
+                try (OutputStream stream = resolver.openOutputStream(entry)) {
+                    if (stream == null) throw new IOException("Gallery could not open this item.");
+                    Files.copy(new File(file.get("path")).toPath(), stream);
+                }
+                publish.add(ContentProviderOperation.newUpdate(entry)
+                        .withValue(MediaStore.MediaColumns.IS_PENDING, 0)
+                        .withExpectedCount(1).build());
+            }
+            resolver.applyBatch(MediaStore.AUTHORITY, publish);
+            published = true;
+        } finally {
+            if (!published) {
+                for (Uri entry : staged) resolver.delete(entry, null, null);
+            }
+        }
+    }
+
+    private Uri createPendingEntry(String name, String mime) throws IOException {
         boolean video = "video/mp4".equals(mime);
         if (!video && (mime == null || !mime.startsWith("image/"))) {
             throw new IOException("Unsupported media format.");
@@ -123,21 +163,6 @@ public final class TipStrokeMediaPlugin implements FlutterPlugin, MethodChannel.
         values.put(MediaStore.MediaColumns.IS_PENDING, 1);
         Uri entry = resolver.insert(collection, values);
         if (entry == null) throw new IOException("Gallery could not create this item.");
-        boolean published = false;
-        try {
-            try (OutputStream stream = resolver.openOutputStream(entry)) {
-                if (stream == null) throw new IOException("Gallery could not open this item.");
-                Files.copy(new File(path).toPath(), stream);
-            }
-            values.clear();
-            values.put(MediaStore.MediaColumns.IS_PENDING, 0);
-            if (resolver.update(entry, values, null, null) != 1) {
-                throw new IOException("Gallery could not finish saving this item.");
-            }
-            published = true;
-        } finally {
-            if (!published) resolver.delete(entry, null, null);
-        }
+        return entry;
     }
-
 }

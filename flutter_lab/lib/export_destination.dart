@@ -110,33 +110,10 @@ Future<bool> deliverExport(
         'saveToLibrary',
         {'path': file.path, 'name': safe, 'mime': mime},
       );
-      if (context.mounted)
-        ScaffoldMessenger.maybeOf(
-          context,
-        )?.showSnackBar(SnackBar(content: Text('Saved to $_library')));
+      _reportLibrarySave(context);
       return true;
     } on PlatformException catch (error) {
-      if (!context.mounted) return false;
-      final fallback = await showDialog<bool>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          title: Text('Could not save to $_library'),
-          content: Text(
-            error.message ?? 'You can save the same export to Files.',
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('Save to Files'),
-            ),
-          ],
-        ),
-      );
-      if (fallback != true) return false;
+      if (!await _offerFiles(context, error)) return false;
     } finally {
       await folder.delete(recursive: true);
     }
@@ -147,4 +124,58 @@ Future<bool> deliverExport(
         mimeType: mime,
       ) !=
       null;
+}
+
+void _reportLibrarySave(BuildContext context) {
+  if (context.mounted)
+    ScaffoldMessenger.maybeOf(
+      context,
+    )?.showSnackBar(SnackBar(content: Text('Saved to $_library')));
+}
+
+Future<bool> _offerFiles(BuildContext context, PlatformException error) async {
+  if (!context.mounted) return false;
+  final fallback = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: Text('Could not save to $_library'),
+      content: Text(error.message ?? 'You can save the same export to Files.'),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(ctx, false),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.pop(ctx, true),
+          child: const Text('Save to Files'),
+        ),
+      ],
+    ),
+  );
+  return fallback == true;
+}
+
+Future<bool> deliverLibraryBatch(
+  BuildContext context,
+  List<Map<String, String>> files,
+  Future<Uint8List> Function() makeArchive,
+) async {
+  try {
+    await const MethodChannel(
+      'dev.tipstroke/media',
+    ).invokeMethod<void>('saveBatchToLibrary', {'files': files});
+    _reportLibrarySave(context);
+    return true;
+  } on PlatformException catch (error) {
+    if (!await _offerFiles(context, error)) return false;
+  }
+  final data = await makeArchive();
+  if (!context.mounted) return false;
+  return deliverExport(
+    context,
+    ExportDestination.files,
+    'Drawings.zip',
+    data,
+    'application/zip',
+  );
 }

@@ -10,21 +10,29 @@ public final class TipStrokeMediaPlugin: NSObject, FlutterPlugin {
         registrar.addMethodCallDelegate(TipStrokeMediaPlugin(), channel: channel)
     }
     public func handle(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
-        if call.method == "saveToLibrary" {
-            guard let args = call.arguments as? [String: Any],
-                  let path = args["path"] as? String,
-                  let mime = args["mime"] as? String,
-                  let name = args["name"] as? String else {
+        if call.method == "saveToLibrary" || call.method == "saveBatchToLibrary" {
+            let args = call.arguments as? [String: Any]
+            let files: [[String: String]]
+            if call.method == "saveToLibrary", let item = call.arguments as? [String: String] {
+                files = [item]
+            } else {
+                files = args?["files"] as? [[String: String]] ?? []
+            }
+            let resources = files.compactMap { file -> (URL, String, PHAssetResourceType)? in
+                guard let path = file["path"], let name = file["name"], let mime = file["mime"] else { return nil }
+                return (URL(fileURLWithPath: path), name, mime == "video/mp4" ? .video : .photo)
+            }
+            guard !resources.isEmpty, resources.count == files.count else {
                 result(FlutterError(code: "invalid_export", message: "Missing export data.", details: nil))
                 return
             }
             func save() {
                 PHPhotoLibrary.shared().performChanges {
-                    let options = PHAssetResourceCreationOptions()
-                    options.originalFilename = name
-                    PHAssetCreationRequest.forAsset().addResource(
-                        with: mime == "video/mp4" ? .video : .photo,
-                        fileURL: URL(fileURLWithPath: path), options: options)
+                    for (url, name, type) in resources {
+                        let options = PHAssetResourceCreationOptions()
+                        options.originalFilename = name
+                        PHAssetCreationRequest.forAsset().addResource(with: type, fileURL: url, options: options)
+                    }
                 } completionHandler: { success, error in
                     DispatchQueue.main.async {
                         if success { result(nil) }

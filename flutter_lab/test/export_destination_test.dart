@@ -1,4 +1,8 @@
 import 'dart:io';
+import 'package:archive/archive.dart';
+import 'package:ink_lab/gallery_export.dart';
+import 'package:ink_lab/gallery_store.dart';
+import 'package:ink_lab/sketch_store.dart';
 
 import 'package:flutter/material.dart';
 import 'package:file_picker_platform_interface/file_picker_platform_interface.dart';
@@ -204,6 +208,55 @@ void main() {
         await t.pumpAndSettle();
         expect(await finish(retry), true);
         expect(files.saved, same(bytes));
+        final projects = (await t.runAsync(() async {
+          final gallery = GalleryStore(dir);
+          await gallery.initialize();
+          final result = <GalleryProject>[];
+          for (final paper in [0xff112233, 0xff446688]) {
+            final doc = Sketch(width: 8, height: 8)
+              ..setBackground(paper, 1)
+              ..addFrame();
+            result.add(
+              await gallery.create(
+                'Same name',
+                initializeDrawing: (f) => SketchStore(f).save(doc),
+              ),
+            );
+          }
+          return result;
+        }))!;
+        final staged = <String, Uint8List>{};
+        messenger.setMockMethodCallHandler(channel, (call) async {
+          expect(call.method, 'saveBatchToLibrary');
+          for (final file in call.arguments['files'] as List) {
+            expect(file['name'], 'Same name.gif');
+            expect(file['mime'], 'image/gif');
+            final f = File(file['path'] as String);
+            staged[f.path] = f.readAsBytesSync();
+          }
+          throw PlatformException(code: 'permission');
+        });
+        late Future<bool> batch;
+        await t.runAsync(() async {
+          batch = saveSelectedMediaToLibrary(
+            ctx,
+            projects,
+            BatchFormat.gif,
+            0,
+            (_, __) {},
+          );
+          await Future<void>.delayed(const Duration(milliseconds: 10));
+        });
+        await waitFor('Save to Files');
+        await t.tap(find.text('Save to Files'));
+        await t.pumpAndSettle();
+        expect(await finish(batch), true);
+        expect(staged.length, 2);
+        final zip = ZipDecoder().decodeBytes(files.saved!);
+        for (final item in staged.entries) {
+          expect(File(item.key).existsSync(), false);
+          expect(zip.findFile(item.key.split('/').last)!.content, item.value);
+        }
         await t.pumpAndSettle();
       },
       variant: TargetPlatformVariant.only(platform),

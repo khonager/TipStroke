@@ -176,6 +176,53 @@ Future<void> exportGallerySelection(
   );
 }
 
+Future<bool> saveSelectedMediaToLibrary(
+  BuildContext context,
+  List<GalleryProject> projects,
+  BatchFormat format,
+  int edge,
+  void Function(int, String) progress,
+) async {
+  final dir = await Directory.systemTemp.createTemp(
+    'tipstroke-gallery-export-',
+  );
+  try {
+    final files = <Map<String, String>>[];
+    var total = 0;
+    for (final (index, project) in projects.indexed) {
+      final result = await encodeGallerySelection(
+        [project],
+        format,
+        edge,
+        (_, name) => progress(index, name),
+      );
+      total += result.bytes.length;
+      if (total > 512 * 1024 * 1024)
+        throw StateError('This export exceeds 512 MiB. Select fewer drawings.');
+      final file = File(
+        '${dir.path}/${(index + 1).toString().padLeft(3, '0')}-${result.name}',
+      );
+      await file.writeAsBytes(result.bytes);
+      files.add({'path': file.path, 'name': result.name, 'mime': result.mime});
+    }
+    if (!context.mounted) return false;
+    return await deliverLibraryBatch(context, files, () async {
+      final archive = File('${dir.path}/Drawings.zip');
+      final zip = ZipFileEncoder()..create(archive.path);
+      try {
+        for (final item in files) {
+          await zip.addFile(File(item['path']!));
+        }
+      } finally {
+        await zip.close();
+      }
+      return archive.readAsBytes();
+    });
+  } finally {
+    await dir.delete(recursive: true);
+  }
+}
+
 class _Batch extends StatefulWidget {
   const _Batch(this.projects, this.stacks);
   final List<GalleryProject> projects;
@@ -197,32 +244,43 @@ class _BatchState extends State<_Batch> {
       error = null;
     });
     try {
-      final destination = await chooseExportDestination(
-        context,
-        widget.projects.length == 1 ? format.mime : 'application/zip',
-      );
+      final destination = await chooseExportDestination(context, format.mime);
       if (destination == null || !mounted) return;
-      final result = await encodeGallerySelection(
-        widget.projects,
-        format,
-        edge,
-        (i, s) {
-          if (mounted)
-            setState(() {
-              index = i;
-              current = s;
-            });
-        },
-        stacks: widget.stacks,
-      );
-      if (!mounted) return;
-      final saved = await deliverExport(
-        context,
-        destination,
-        result.name,
-        result.bytes,
-        result.mime,
-      );
+      void progress(int i, String name) {
+        if (mounted)
+          setState(() {
+            index = i;
+            current = name;
+          });
+      }
+
+      bool saved;
+      if (destination == ExportDestination.library &&
+          widget.projects.length > 1) {
+        saved = await saveSelectedMediaToLibrary(
+          context,
+          widget.projects,
+          format,
+          edge,
+          progress,
+        );
+      } else {
+        final result = await encodeGallerySelection(
+          widget.projects,
+          format,
+          edge,
+          progress,
+          stacks: widget.stacks,
+        );
+        if (!mounted) return;
+        saved = await deliverExport(
+          context,
+          destination,
+          result.name,
+          result.bytes,
+          result.mime,
+        );
+      }
       if (saved && mounted) Navigator.pop(context);
     } catch (e) {
       if (mounted) setState(() => error = 'Could not export selection. $e');
