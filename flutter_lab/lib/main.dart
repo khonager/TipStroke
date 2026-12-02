@@ -1980,6 +1980,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
   ]);
   final images = <int, ui.Image>{};
   final versions = <int, int>{};
+  final rawVersions = <int, (int, int)>{};
   final pending = <int>{};
   int texturePressureEpoch = 0;
   bool syncImagesSupported = true;
@@ -2383,6 +2384,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
       if (_tileOnScreen(index, visible)) return false;
       image.dispose();
       versions.remove(index);
+      rawVersions.remove(index);
       return true;
     });
   }
@@ -2694,6 +2696,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
       }
       images.clear();
       versions.clear();
+      rawVersions.clear();
       pending.clear();
       zoom = 1;
       restoreOrientation();
@@ -2794,13 +2797,19 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
     }
   }
 
-  ui.Image? imageFor(int index, int step, bool includeBackground) {
+  ui.Image? imageFor(int index, int step, bool includeBackground, int? isolatedLayer, double opacity) {
+    final isolated = isolatedLayer != null;
     final fitting = fitStart != null;
     final level = fitting ? _fitTileStep ?? step : step;
-    final revision = widget.doc.revisions[index],
-        side = Sketch.tileSize ~/ level;
+    final revision = widget.doc.revisions[index], side = Sketch.tileSize ~/ level;
+    final contentRevision = widget.doc.contentRevision(index);
     final cached = images[index];
-    final current = (versions[index] ?? 0) == revision;
+    final current = isolated
+        ? rawVersions[index] == (isolatedLayer, contentRevision)
+        : !rawVersions.containsKey(index) && (versions[index] ?? 0) == revision;
+    if (current && isolated && opacity == 1) {
+      versions[index] = revision;
+    }
     if (pending.contains(index) ||
         (current && (cached == null || cached.width == side || fitting))) {
       return cached;
@@ -2812,13 +2821,26 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
       }
       _fitTileRefinements++;
     }
-    final tile = widget.doc.compositeTile(
+    final tile = isolated ? widget.doc.isolatedPaintTile(index, isolatedLayer) : widget.doc.compositeTile(
       index,
       includeBackground: includeBackground,
       showOnions: true,
       showPhotoPreview: true,
       showAppearancePreview: true,
     );
+    void markReady() {
+      if (isolated) {
+        rawVersions[index] = (isolatedLayer, contentRevision);
+      } else {
+        rawVersions.remove(index);
+      }
+      // Fill reveal captures exact displayed pixels as its starting image.
+      if (!isolated || opacity == 1) {
+        versions[index] = revision;
+      } else {
+        versions.remove(index);
+      }
+    }
     ui.Image? image;
     if (tile != null) {
       if (widget.diagnostics case final measurements?) measurements.textures++;
@@ -2854,7 +2876,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
           }
           images.remove(index)?.dispose();
           images[index] = result;
-          versions[index] = revision;
+          markReady();
           _schedule();
         });
         return images[index];
@@ -2862,7 +2884,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
     }
     images.remove(index)?.dispose();
     if (image != null) images[index] = image;
-    versions[index] = revision;
+    markReady();
     return image;
   }
 
@@ -3562,6 +3584,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
                 nativeVideo,
                 motionOverlay,
                 imageFor,
+                (index) => rawVersions[index]?.$1,
                 _beginTilePaint,
                 _endTilePaint,
                 repaint,
@@ -3591,6 +3614,7 @@ class _CanvasPainter extends CustomPainter {
     this.nativeVideo,
     this.motionOverlay,
     this.imageFor,
+    this.rawImageLayer,
     this.beginTilePaint,
     this.endTilePaint,
     Listenable repaint,
@@ -3609,7 +3633,8 @@ class _CanvasPainter extends CustomPainter {
   final ({PhotoLayer pose, ui.Picture image, double opacity})? motionOverlay;
   final FillFeedback fillFeedback;
   final Sketch doc;
-  final ui.Image? Function(int, int, bool) imageFor;
+  final ui.Image? Function(int, int, bool, int?, double) imageFor;
+  final int? Function(int) rawImageLayer;
   final VoidCallback beginTilePaint, endTilePaint;
   final Offset origin;
   final Offset? hoverPoint;
@@ -3659,6 +3684,8 @@ class _CanvasPainter extends CustomPainter {
     }
 
     final includeBackground = doc.displayNeedsBackgroundInTiles;
+    final isolated = fillFeedback.revealedCircle == null ? doc.isolatedPaint : null;
+    final rawTint = Colors.white.withValues(alpha: isolated?.opacity ?? 1);
     if (includeBackground) ink.blendMode = BlendMode.src;
     void drawTiles() {
       final visible = canvas.getLocalClipBounds().intersect(paper);
@@ -3683,7 +3710,16 @@ class _CanvasPainter extends CustomPainter {
           // backdrop are already painted, including during quick-fit.
           final revision = doc.revisions[index];
           if (revision == 0) continue;
-          final image = imageFor(index, step, includeBackground);
+          final rawLayer = isolated != null && doc.isIsolatedPaintTile(index, isolated.index)
+              ? isolated.index : null;
+          final image = imageFor(index, step, includeBackground, rawLayer, isolated?.opacity ?? 1);
+          // On Skia a previous texture can remain visible during its asynchronous
+          // replacement. Apply opacity only to images that actually hold raw ink.
+          final previousLayer = rawImageLayer(index);
+          ink.color = previousLayer == null ? Colors.white
+              : previousLayer == isolated?.index ? rawTint
+              : previousLayer < doc.layerCount ? Colors.white.withValues(alpha: doc.layerOpacity(previousLayer))
+              : Colors.white;
           final revealing =
               inside != null && outside != null && fillFeedback.affects(index, revision);
           if (image == null && !revealing) continue;

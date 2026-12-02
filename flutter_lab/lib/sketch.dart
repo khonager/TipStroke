@@ -524,6 +524,8 @@ class Sketch {
   int get tileCount => columns * rows;
   int generation = 0;
   late List<int> revisions;
+  late List<int> _contentRevisions;
+  int contentRevision(int index) => _contentRevisions[index];
   final _layers = [_Layer(name: 'Layer 1')..id = '1'];
   VideoEdit? _videoEdit;
   int _videoPositionUs = 0;
@@ -578,6 +580,36 @@ class Sketch {
   ({_Layer layer, double opacity, LayerBlendMode mode})? _layerPreview;
   bool get previewingLayerOpacity =>
       _layerPreview != null && _layerPreview!.opacity != _layerPreview!.layer.opacity;
+
+  /// A normal paint layer can fade directly on tiles where it is the only ink.
+  /// The stored pixels and export compositor continue to use straight ARGB.
+  ({int index, double opacity})? get isolatedPaint {
+    final preview = _layerPreview;
+    if ((_layers.length != 1 && preview == null) ||
+        _onionPreview || _videoEdit != null || _motionLayer != null ||
+        displayNeedsBackgroundInTiles) return null;
+    final layer = preview?.layer ?? _layers.single;
+    if (!layer.visible || layer.photo != null || layer.clipSourceId != null ||
+        layer.blendMode != LayerBlendMode.normal ||
+        (preview == null && layer.opacity != 1)) return null;
+    return (index: _layers.indexOf(layer), opacity: preview?.opacity ?? layer.opacity);
+  }
+
+  bool isIsolatedPaintTile(int index, int layerIndex) {
+    if (_layers.length == 1) return true;
+    final key = index ~/ columns * _stride + index % columns;
+    if (!_layers[layerIndex].tiles.containsKey(key)) return false;
+    for (var i = 0; i < _layers.length; i++) {
+      final other = _layers[i];
+      if (i != layerIndex && other.visible && other.opacity > 0 && other.tiles.containsKey(key)) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  Uint32List? isolatedPaintTile(int index, int layerIndex) =>
+      _layers[layerIndex].tiles[index ~/ columns * _stride + index % columns];
 
   static const _opacityCacheTileLimit = 128;
   _Layer? _opacityPrefixLayer;
@@ -933,6 +965,7 @@ class Sketch {
     generation++;
     _artworkRevision++;
     revisions = List.filled(tileCount, 0);
+    _contentRevisions = List.filled(tileCount, 0);
     for (final layer in _layers) {
       for (final key in layer.tiles.keys) {
         _touch(key);
@@ -942,7 +975,11 @@ class Sketch {
 
   void _touch(int key, {bool appearanceOnly = false}) {
     final x = key % _stride, y = key ~/ _stride;
-    if (x < columns && y < rows) revisions[y * columns + x]++;
+    if (x < columns && y < rows) {
+      final index = y * columns + x;
+      revisions[index]++;
+      if (!appearanceOnly) _contentRevisions[index]++;
+    }
     if (!appearanceOnly && _opacityPrefix.isNotEmpty) {
       _opacityPrefix.remove(key);
     }

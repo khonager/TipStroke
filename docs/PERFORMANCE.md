@@ -2,6 +2,13 @@
 
 ## Shared editor frame pacing
 
+During a layer opacity drag, a normal paint layer can reuse its on-screen tile
+texture wherever the tile contains only that layer’s ink. Flutter applies the
+slider value when drawing the image. Tiles with overlapping artwork continue to
+use the pixel compositor. The renderer checks both cases on the same canvas and
+checks the visible color after cancel, commit and undo. The gallery, export and
+undo paths use the stored layer pixels.
+
 The shared Pencil contact benchmark draws twenty updates on a 1024 × 1024
 canvas with a nominal 256 px tip at 85% pressure. On the same Linux Flutter
 test runner, the median of five warmed strokes was:

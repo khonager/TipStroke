@@ -8,6 +8,89 @@ const dark = 0xff242328;
 
 void main() {
   testWidgets(
+    'a sparse layer reuses isolated tiles while overlapping paint blends live',
+    (t) async {
+      Uint32List tile(int color) =>
+          Uint32List(Sketch.tilePixels)..fillRange(0, Sketch.tilePixels, color);
+      final doc = Sketch(width: 256, height: 128)
+        ..addImportedTiles(0, {1: tile(0xff0000ff)})
+        ..addLayer()
+        ..addImportedTiles(1, {0: tile(0xffff0000), 1: tile(0xffff0000)});
+      final view = CanvasSnapshot(t);
+      await view.open(doc);
+      final dynamic page = t.state(find.byType(DrawingPage));
+      final Sketch active = page.doc;
+      final left = view.screen(64, 64), right = view.screen(192, 64);
+      Object? isolatedTexture, mixedTexture;
+      for (final opacity in [.25, .75]) {
+        active.previewLayerAppearance(1, opacity, LayerBlendMode.normal);
+        page.setState(() {});
+        final pixel = await view.pixels();
+        final a = pixel(left.dx.floor(), left.dy.floor()),
+            b = pixel(right.dx.floor(), right.dy.floor());
+        expect(a >>> 24, 255);
+        expect((a >>> 16) & 255, closeTo(255 * (1 - opacity), 1));
+        expect(b >>> 24, closeTo(255 * opacity, 1));
+        expect((b >>> 16) & 255, 0);
+        expect((b >>> 8) & 255, closeTo(255 * (1 - opacity), 1));
+        if (isolatedTexture != null) {
+          expect(view.paper.images[0], same(isolatedTexture));
+          expect(view.paper.images[1], isNot(same(mixedTexture)));
+        }
+        isolatedTexture = view.paper.images[0];
+        mixedTexture = view.paper.images[1];
+      }
+      active.clearLayerAppearancePreview();
+      page.setState(() {});
+      final finalPixels = await view.pixels();
+      expect(finalPixels(right.dx.floor(), right.dy.floor()), 0xff0000ff);
+    },
+  );
+
+  testWidgets(
+    'a single layer fades on screen without reuploading unchanged ink',
+    (t) async {
+      final doc = Sketch(width: 128, height: 128);
+      doc.addImportedTiles(0, {
+        0: Uint32List(Sketch.tilePixels)
+          ..fillRange(0, Sketch.tilePixels, 0xff000000),
+      });
+      final view = CanvasSnapshot(t);
+      await view.open(doc);
+      final dynamic page = t.state(find.byType(DrawingPage));
+      final Sketch active = page.doc;
+      final center = view.screen(64, 64);
+      Future<int> red() async =>
+          (await view.pixels())(center.dx.floor(), center.dy.floor()) >>> 24;
+      expect(await red(), 0);
+      final initialImage = view.paper.images[0];
+      expect(initialImage, isNotNull);
+      for (final opacity in [.2, .8, .4]) {
+        active.previewLayerAppearance(0, opacity, LayerBlendMode.normal);
+        page.setState(() {});
+        expect(await red(), closeTo(255 * (1 - opacity), 1));
+        expect(view.paper.images[0], same(initialImage));
+        expect(active.layerOpacity(0), 1);
+      }
+      active.clearLayerAppearancePreview();
+      page.setState(() {});
+      expect(await red(), 0);
+      expect(view.paper.images[0], same(initialImage));
+      active.setLayerOpacity(0, .3);
+      page.setState(() {});
+      expect(await red(), closeTo(178.5, 1));
+      active.undo();
+      page.setState(() {});
+      expect(await red(), 0);
+      active.addLayer();
+      active.setBackground(0xff00ff00, 1);
+      page.setState(() {});
+      expect(active.isolatedPaint, isNull);
+      expect(await red(), 0);
+    },
+  );
+
+  testWidgets(
     'adjacent opaque tiles cover their shared edge on fractional canvas coordinates',
     (t) async {
       final doc = Sketch(width: 384, height: 512);
