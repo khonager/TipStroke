@@ -2251,6 +2251,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
 
   @override
   void didHaveMemoryPressure() {
+    widget.doc.hasMemoryWarning = true;
     texturePressureEpoch++;
     cancelOpacityWarmup();
     widget.doc.releaseOpacityPreviewCache();

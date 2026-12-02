@@ -60,6 +60,51 @@ Future<void> openLayers(
 }
 
 void main() {
+  testWidgets('memory warnings reach the open palette and can be dismissed', (
+    t,
+  ) async {
+    final doc = Sketch();
+    await openLayers(t, doc, const Size(400, 800));
+    t.binding.handleMemoryPressure();
+    await t.pump();
+    expect(find.textContaining('reported low memory'), findsOneWidget);
+    await t.tap(find.byTooltip('Close layers'));
+    await t.pumpAndSettle();
+    await t.tap(find.byTooltip('Layers'));
+    await t.pumpAndSettle();
+    await t.tap(find.byTooltip('Dismiss memory warning'));
+    await t.pump();
+    expect(find.textContaining('reported low memory'), findsNothing);
+    expect(doc.hasMemoryWarning, isFalse);
+  });
+
+  testWidgets(
+    'layer capacity explains disabled actions and updates after edits',
+    (t) async {
+      final doc = Sketch();
+      while (doc.layerCount < Sketch.maxLayers - 1) {
+        doc.addLayer();
+      }
+      doc.toggleLayerSelection(doc.activeLayer - 1);
+      await openLayers(t, doc, const Size(400, 800));
+      expect(find.textContaining('1 is available'), findsOneWidget);
+      await t.tap(find.text('Add layer'));
+      await t.pumpAndSettle();
+      expect(find.textContaining('All 64 layers are in use'), findsOneWidget);
+      expect(
+        t
+            .widget<TextButton>(find.widgetWithText(TextButton, 'Add layer'))
+            .onPressed,
+        isNull,
+      );
+      await t.tap(find.byTooltip('Delete active layer'));
+      await t.pumpAndSettle();
+      expect(doc.layerCount, 63);
+      expect(find.textContaining('All 64 layers are in use'), findsNothing);
+      expect(t.takeException(), isNull);
+    },
+  );
+
   testWidgets(
     'paper swatch in Layers previews numeric and harmony colors before one commit',
     (t) async {

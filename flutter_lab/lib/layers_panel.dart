@@ -133,7 +133,7 @@ class _LayerControls extends StatefulWidget {
 }
 
 class _LayerControlsState extends State<_LayerControls>
-    with SingleTickerProviderStateMixin {
+    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   static const accent = Color(0xffff836d);
   static const dropColor = Color(0xff75a7ff);
   static const rowHeight = 58.0;
@@ -160,7 +160,19 @@ class _LayerControlsState extends State<_LayerControls>
   String? importError;
 
   @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void didHaveMemoryPressure() {
+    setState(() => doc.hasMemoryWarning = true);
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _clearDrag();
     _dragTicker.dispose();
     clearOpacity();
@@ -1070,7 +1082,9 @@ class _LayerControlsState extends State<_LayerControls>
   @override
   Widget build(BuildContext context) {
     final floating = widget.floating;
-    final canAdd = !importing && doc.layerCount < Sketch.maxLayers;
+    final availableLayers = Sketch.maxLayers - doc.layerCount;
+    final canAdd = !importing && availableLayers > 0;
+    final selectedCount = doc.selectedLayerCount;
     final canImport = canAdd && doc.mediaDrawingActive;
     final title = Text(
       'Layers (${doc.layerCount})',
@@ -1093,7 +1107,7 @@ class _LayerControlsState extends State<_LayerControls>
             actionIcon(
               'Duplicate ${doc.selectedLayerCount} selected layers',
               Icons.copy_all,
-              doc.layerCount + doc.selectedLayerCount <= Sketch.maxLayers
+              selectedCount <= availableLayers
                   ? () => update(doc.duplicateLayer(doc.activeLayer))
                   : null,
             ),
@@ -1223,6 +1237,39 @@ class _LayerControlsState extends State<_LayerControls>
       ],
     );
     final feedback = [
+      if (availableLayers == 0 || selectedCount > availableLayers)
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+          child: Semantics(
+            liveRegion: true,
+            child: Text(
+              availableLayers == 0
+                  ? 'All ${Sketch.maxLayers} layers are in use. You can keep drawing on existing layers.'
+                  : 'Duplicating $selectedCount layers needs $selectedCount free slots. ${availableLayers == 1 ? '1 is' : '$availableLayers are'} available.',
+            ),
+          ),
+        ),
+      if (doc.hasMemoryWarning)
+        Padding(
+          padding: const EdgeInsets.only(left: 12, right: 4),
+          child: Row(
+            children: [
+              Expanded(
+                child: Semantics(
+                  liveRegion: true,
+                  child: Text(
+                    'Your device reported low memory. Photos and undo history also use memory.',
+                  ),
+                ),
+              ),
+              IconButton(
+                tooltip: 'Dismiss memory warning',
+                icon: const Icon(Icons.close, size: 16),
+                onPressed: () => setState(() => doc.hasMemoryWarning = false),
+              ),
+            ],
+          ),
+        ),
       if (importing) const LinearProgressIndicator(minHeight: 2),
       if (importError != null)
         Padding(
@@ -1247,8 +1294,13 @@ class _LayerControlsState extends State<_LayerControls>
           ),
         ],
       );
+    final compactHeight =
+        270 +
+        (doc.hasMemoryWarning ? 72 : 0) +
+        (availableLayers == 0 || selectedCount > availableLayers ? 54 : 0);
     final cramped =
-        widget.height < 270 * MediaQuery.textScalerOf(context).scale(1);
+        widget.height <
+        compactHeight * MediaQuery.textScalerOf(context).scale(1);
     final contents = cramped
         ? ListView(
             shrinkWrap: true,

@@ -611,6 +611,9 @@ class Sketch {
     return true;
   }
 
+  // Transient system feedback for this open document.
+  bool hasMemoryWarning = false;
+
   void releaseOpacityPreviewCache() {
     _opacityPrefix.clear();
     _opacityPrefixLayer = null;
