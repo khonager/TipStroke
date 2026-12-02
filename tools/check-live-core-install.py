@@ -10,8 +10,8 @@ import xml.etree.ElementTree as ET
 
 CORE = "dev.khonager.core.dev"
 TIPSTROKE = "dev.tipstroke.app"
-PREVIOUS = "0.1.0-flutter.8"
-TARGET = "0.1.0-flutter.9"
+PREVIOUS = "0.1.0-flutter.9"
+TARGET = "0.1.0-flutter.10"
 PROOF = Path("core-proof")
 
 
