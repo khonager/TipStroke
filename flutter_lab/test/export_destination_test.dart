@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:file_picker_platform_interface/file_picker_platform_interface.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ink_lab/export_destination.dart';
@@ -11,6 +12,25 @@ class _Paths extends PathProviderPlatform {
   final Directory root;
   @override
   Future<String?> getApplicationSupportPath() async => root.path;
+}
+
+class _Files extends FilePickerPlatform {
+  Uint8List? saved;
+  @override
+  Future<Uri?> saveFile({
+    required String fileName,
+    required Uint8List bytes,
+    required String mimeType,
+    String? dialogTitle,
+    String? initialDirectory,
+    Function(FilePickerStatus)? onFileSaving,
+    WindowsOptions windowsOptions = const WindowsOptions(),
+    LinuxOptions linuxOptions = const LinuxOptions(),
+    WebOptions webOptions = const WebOptions(),
+  }) async {
+    saved = bytes;
+    return Uri.file('/picked/$fileName');
+  }
 }
 
 void main() {
@@ -128,6 +148,26 @@ void main() {
           true,
         );
         expect(File(path!).existsSync(), false);
+        final previousFiles = FilePickerPlatform.instance;
+        final files = _Files();
+        FilePickerPlatform.instance = files;
+        addTearDown(() => FilePickerPlatform.instance = previousFiles);
+        messenger.setMockMethodCallHandler(channel, (_) async {
+          throw PlatformException(code: 'permission', message: 'Access denied');
+        });
+        final retry = deliverExport(
+          ctx,
+          ExportDestination.library,
+          'motion.gif',
+          bytes,
+          'image/gif',
+        );
+        await waitFor('Save to Files');
+        expect(files.saved, isNull);
+        await t.tap(find.text('Save to Files'));
+        await t.pumpAndSettle();
+        expect(await finish(retry), true);
+        expect(files.saved, same(bytes));
         await t.pumpAndSettle();
       },
       variant: TargetPlatformVariant.only(platform),
