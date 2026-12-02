@@ -103,6 +103,21 @@ before the stamp optimization and 23 ms after it, with identical saved pixels.
 Physical S25 input-to-display latency remains open.
 [Signed Android comparison](https://github.com/khonager/TipStroke/actions/runs/46950914911/job/143711566896)
 
+The same signed `.16` comparison applied 32 strokes on these Android emulator
+canvases. Memory is process PSS after drawing. Undo and redo counts record how
+many of the 32 attempted actions the on-screen controls accepted.
+
+| Canvas and painted layers | Original PSS | Flutter PSS | Original undo / redo | Flutter undo / redo |
+| --- | ---: | ---: | ---: | ---: |
+| 1024², four layers | 87.2 MiB | 144.4 MiB | 32 / 32 | 32 / 32 |
+| 2048², one layer | 117.2 MiB | 143.0 MiB | 32 / 32 | 32 / 32 |
+| 4096², one layer | 126.9 MiB | 153.9 MiB | 32 / 32 | 30 / 30 |
+| 8192², one layer | 126.0 MiB | 166.2 MiB | 32 / 32 | 16 / 16 |
+
+Each trial also compared the displayed ink before drawing, after undo and after
+redo, and checked the saved canvas dimensions and painted layer count.
+[All four comparison runs](https://github.com/khonager/TipStroke/actions/runs/46950914911)
+
 A sparse 8192 × 8192 history fixture repeats 32 strokes across 3,967 document
 pixels with a 24 px Direct brush. With the fixed 16 MiB fallback, seven edits
 could be undone and redone. With a 32 MiB host layer allowance and undo charged
