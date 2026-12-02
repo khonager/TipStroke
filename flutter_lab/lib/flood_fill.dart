@@ -101,8 +101,10 @@ extension FloodFill on Sketch {
       width,
       height,
       target,
+      color,
       tolerance,
       gap,
+      region,
     );
     final visited = <int, Uint8List>{};
     void underpaint(int x, int y, int value) {
@@ -110,7 +112,7 @@ extension FloodFill on Sketch {
       final bit = y % Sketch.tileSize * Sketch.tileSize + x % Sketch.tileSize;
       (visited[tile] ??= Uint8List(Sketch.tilePixels ~/ 8))[bit >> 3] |=
           1 << (bit & 7);
-      _write(x, y, Sketch.blend(color, value, 1));
+      _write(x, y, value);
     }
 
     bool available(int x, int y) {
@@ -275,8 +277,10 @@ class PreparedFill {
     width,
     height,
     target,
+    ink,
     tolerance,
     gap,
+    selection,
   );
   final _after = <int, Uint32List>{};
   final visited = <int, Uint8List>{};
@@ -292,6 +296,7 @@ class PreparedFill {
     _after.clear();
     visited.clear();
     boundary.closed.clear();
+    boundary._expandedEdges.clear();
     source.clear();
   }
 
@@ -344,8 +349,8 @@ class PreparedFill {
     return boundary.allows(px, py, _underpaint);
   }
 
-  void _underpaint(int x, int y, int sourceValue) {
-    _setPixel(_key(x, y), _bit(x, y), Sketch.blend(ink, sourceValue, 1));
+  void _underpaint(int x, int y, int value) {
+    _setPixel(_key(x, y), _bit(x, y), value);
   }
 
   void _setPixel(int key, int bit, int value) {
@@ -409,7 +414,9 @@ class PreparedFill {
         _line();
         if (hover &&
             (_after.length * Sketch.tilePixels * 4 +
-                    (visited.length + boundary.closedTileCount) *
+                    (visited.length +
+                            boundary.closedTileCount +
+                            boundary._expandedEdges.length) *
                         (Sketch.tilePixels ~/ 8)) >=
                 8 * 1024 * 1024)
           return;
@@ -444,11 +451,15 @@ class _FillBoundary {
     this.width,
     this.height,
     this.target,
+    this.ink,
     this.tolerance,
     this.gap,
+    this.selection,
   );
+  final PixelSelection? selection;
+  final _expandedEdges = <int, Uint8List>{};
   final Map<int, Uint32List> source;
-  final int seedX, seedY, width, height, target, tolerance, gap;
+  final int seedX, seedY, width, height, target, ink, tolerance, gap;
   late final bool _seedInGap = _isGap(seedX, seedY);
   final closed = <int, Uint8List?>{};
   int closedTileCount = 0;
@@ -470,16 +481,124 @@ class _FillBoundary {
     final bit = y % side * side + x % side;
     final value = source[key]?[bit] ?? 0;
     if (!_matches(value)) {
-      // Only the fringe touching the chosen transparent region gets backing
-      // color. Preserve its original coverage and pigment over that color.
-      final alpha = value >>> 24;
-      if (target >>> 24 == 0 && alpha > 0 && alpha < 255)
-        underpaint(x, y, value);
+      final replacement = _replaceEdge(x, y, value);
+      if (replacement != null) {
+        underpaint(x, y, replacement);
+        final bits = _expandedEdges.putIfAbsent(
+          key,
+          () => Uint8List(Sketch.tilePixels ~/ 8),
+        );
+        if ((bits[bit >> 3] & (1 << (bit & 7))) == 0) {
+          bits[bit >> 3] |= 1 << (bit & 7);
+          _softNeighbors(x, y, underpaint);
+        }
+      }
       return false;
     }
     // A deliberately tapped narrow channel remains paintable, even when it
     // would act as a closed break when filling from outside.
     return gap == 0 || _isGap(x, y) == _seedInGap;
+  }
+
+  // A soft edge may be two pixels wide. This pass only replaces classified
+  // edge colors. It never adds neighboring regions to the flood frontier.
+  void _softNeighbors(int x, int y, void Function(int, int, int) write) {
+    for (var sy = math.max(0, y - 1); sy <= math.min(height - 1, y + 1); sy++) {
+      for (
+        var sx = math.max(0, x - 1);
+        sx <= math.min(width - 1, x + 1);
+        sx++
+      ) {
+        if ((x == sx && y == sy) ||
+            (selection != null && !selection!.contains(sx, sy)))
+          continue;
+        final key =
+            sy ~/ Sketch.tileSize * Sketch._stride + sx ~/ Sketch.tileSize;
+        final bit =
+            sy % Sketch.tileSize * Sketch.tileSize + sx % Sketch.tileSize;
+        final pixel = source[key]?[bit] ?? 0;
+        if (_matches(pixel)) continue;
+        final replacement = _replaceEdge(sx, sy, pixel);
+        if (replacement != null) write(sx, sy, replacement);
+      }
+    }
+  }
+
+  // Edge pixels mix the old region color with the outline. Recover the
+  // region's share in premultiplied RGBA so a second fill replaces that
+  // share, including its alpha, without recoloring the solid outline.
+  static List<double> _premultiplied(int c) {
+    final a = (c >>> 24).toDouble();
+    return [
+      for (final shift in const [16, 8, 0]) ((c >>> shift) & 255) * a / 255,
+      a,
+    ];
+  }
+
+  late final _original = _premultiplied(target),
+      _incoming = _premultiplied(ink);
+
+  int? _replaceEdge(int x, int y, int pixel) {
+    if (target >>> 24 == 0) {
+      final alpha = pixel >>> 24;
+      return alpha == 0 || alpha == 255 ? null : Sketch.blend(ink, pixel, 1);
+    }
+    final edge = _premultiplied(pixel);
+    double contrast(List<double> other) {
+      var difference = 0.0;
+      for (var c = 0; c < 4; c++) {
+        difference = math.max(difference, (other[c] - _original[c]).abs());
+      }
+      return difference;
+    }
+
+    var strongest = contrast(edge), region = 0.0;
+    if (strongest == 255) return null;
+    final examined = <int>{pixel, target};
+    for (var sy = math.max(0, y - 2); sy <= math.min(height - 1, y + 2); sy++) {
+      for (
+        var sx = math.max(0, x - 2);
+        sx <= math.min(width - 1, x + 2);
+        sx++
+      ) {
+        final key =
+            sy ~/ Sketch.tileSize * Sketch._stride + sx ~/ Sketch.tileSize;
+        final offset =
+            sy % Sketch.tileSize * Sketch.tileSize + sx % Sketch.tileSize;
+        final neighbor = source[key]?[offset] ?? 0;
+        if (!examined.add(neighbor)) continue;
+        final boundary = _premultiplied(neighbor),
+            distance = contrast(boundary);
+        if (distance <= strongest) continue;
+        double dot = 0, length = 0;
+        for (var c = 0; c < 4; c++) {
+          final delta = boundary[c] - _original[c];
+          dot += (edge[c] - _original[c]) * delta;
+          length += delta * delta;
+        }
+        final coverage = (dot / length).clamp(0.0, 1.0);
+        if (coverage >= 1) continue;
+        var fits = true;
+        for (var c = 0; c < 4; c++) {
+          final predicted =
+              _original[c] + coverage * (boundary[c] - _original[c]);
+          if ((edge[c] - predicted).abs() > 16) {
+            fits = false;
+            break;
+          }
+        }
+        if (fits) {
+          strongest = distance;
+          region = 1 - coverage;
+        }
+      }
+    }
+    if (region == 0) return null;
+    double replaced(int c) => edge[c] + region * (_incoming[c] - _original[c]);
+    final alpha = replaced(3).round().clamp(0, 255);
+    if (alpha == 0) return 0;
+    int channel(int c) => (replaced(c) * 255 / alpha).round().clamp(0, 255);
+    return alpha << 24 | channel(0) << 16 | channel(1) << 8 | channel(2);
   }
 
   bool _isGap(int x, int y) {

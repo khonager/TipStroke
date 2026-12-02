@@ -1,4 +1,5 @@
 import 'dart:ui';
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ink_lab/sketch.dart';
@@ -13,6 +14,42 @@ Future<void> strip(Sketch doc, Rect rect, int color) async {
 }
 
 void main() {
+  for (final alphaLocked in [false, true]) {
+    test(
+      'refill replaces the old background in a soft edge, alpha lock $alphaLocked',
+      () async {
+        final s = Sketch(width: 20, height: 12);
+        final tile = Uint32List(Sketch.tilePixels);
+        for (var y = 0; y < 12; y++) {
+          for (var x = 0; x < 20; x++) {
+            tile[y * Sketch.tileSize + x] = switch (x) {
+              6 => 0xffc0c0c0,
+              7 || 9 => 0xff808080,
+              8 => 0xff000000,
+              _ => 0xffffffff,
+            };
+          }
+        }
+        s.addImportedTiles(0, {0: tile});
+        s.setAlphaLocked(0, alphaLocked);
+        final history = s.undoCount;
+        s.color = 0xffff0000;
+        expect(await s.fillAt(2, 6), isTrue);
+        expect(s.read(2, 6), 0xffff0000);
+        expect(s.read(6, 6), 0xffc00000);
+        expect(s.read(7, 6), 0xff800000);
+        expect(s.read(8, 6), 0xff000000);
+        expect(s.read(9, 6), 0xff808080);
+        expect(s.undoCount, history + 1);
+        s.undo();
+        expect(s.read(7, 6), 0xff808080);
+        s.redo();
+        expect(s.read(6, 6), 0xffc00000);
+        expect(s.read(7, 6), 0xff800000);
+      },
+    );
+  }
+
   test('a narrow intentional channel can still be filled directly', () async {
     final s = Sketch(width: 20, height: 20);
     await strip(s, const Rect.fromLTWH(7, 0, 1, 20), ink);
