@@ -1,0 +1,57 @@
+import 'dart:typed_data';
+
+/// The minimum power-of-two document footprint spanning one physical pixel.
+/// A decoded raw texture is allowed to have no GPU mip levels on mobile.
+int overviewStep(double physicalScale, int edge) {
+  var step = 1;
+  while (step < edge && physicalScale * step < 1) {
+    step *= 2;
+  }
+  return step;
+}
+
+/// Box-filter straight ARGB drawing pixels in premultiplied space, exactly once
+/// per requested texture revision. An empty sample contributes transparent black.
+Uint8List tileBgra(Uint32List tile, int edge, int step) {
+  final side = edge ~/ step, output = Uint8List(side * side * 4);
+  if (step == 1) {
+    final words = ByteData.sublistView(output);
+    for (int i = 0; i < tile.length; i++) {
+      final c = tile[i], a = c >>> 24;
+      if (a == 0) continue;
+      if (a == 255) {
+        words.setUint32(i * 4, c, Endian.little);
+      } else {
+        final k = i * 4;
+        output[k] = ((c & 255) * a + 127) ~/ 255;
+        output[k + 1] = (((c >>> 8) & 255) * a + 127) ~/ 255;
+        output[k + 2] = (((c >>> 16) & 255) * a + 127) ~/ 255;
+        output[k + 3] = a;
+      }
+    }
+    return output;
+  }
+  final area = step * step, divisor = 255 * area;
+  int dst = 0;
+  for (int y = 0; y < edge; y += step) {
+    for (int x = 0; x < edge; x += step) {
+      int a = 0, r = 0, g = 0, b = 0;
+      for (int dy = 0; dy < step; dy++) {
+        final end = (y + dy) * edge + x + step;
+        for (int i = end - step; i < end; i++) {
+          final c = tile[i], alpha = c >>> 24;
+          if (alpha == 0) continue;
+          a += alpha;
+          r += ((c >>> 16) & 255) * alpha;
+          g += ((c >>> 8) & 255) * alpha;
+          b += (c & 255) * alpha;
+        }
+      }
+      output[dst++] = (b + (divisor >> 1)) ~/ divisor;
+      output[dst++] = (g + (divisor >> 1)) ~/ divisor;
+      output[dst++] = (r + (divisor >> 1)) ~/ divisor;
+      output[dst++] = (a + (area >> 1)) ~/ area;
+    }
+  }
+  return output;
+}

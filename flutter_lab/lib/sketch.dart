@@ -1,0 +1,2734 @@
+import 'dart:convert';
+import 'dart:io' show File, Directory;
+import 'video_edit.dart';
+export 'video_edit.dart';
+import 'dart:math' as math;
+import 'dart:typed_data';
+import 'dart:ui';
+import 'photo_layer.dart';
+import 'photo_mask_projection.dart';
+import 'layer_blend.dart';
+import 'layer_filters.dart';
+export 'layer_filters.dart' show RasterFilter, FilterSettings, ColorizeInputs;
+export 'layer_blend.dart' show LayerBlendMode;
+import 'brush_catalog.dart';
+import 'brush_aids.dart';
+export 'brush_aids.dart';
+import 'tip_adjustments.dart';
+
+import 'selection_geometry.dart';
+import 'canvas_resize.dart';
+part 'selection_edits.dart';
+part 'shadow_pull.dart';
+part 'flood_fill.dart';
+part 'color_push.dart';
+part 'pixel_tip.dart';
+part 'lasso_fill.dart';
+part 'sketch_effects.dart';
+
+part 'sketch_timeline.dart';
+part 'resolution_reduction.dart';
+
+enum DrawingTool { pencil, pen, eraser, smudge, select }
+
+enum InkNib { pressure, direct, chisel, stabilized, tiltShading }
+
+class _Layer {
+  _Layer({this.name = ''});
+  String name;
+  String id = '';
+  String? clipSourceId, groupId, filterSourceId;
+  ColorizeInputs? colorize;
+  FilterSettings? filter;
+  bool visible = true;
+  double opacity = 1;
+  LayerBlendMode blendMode = LayerBlendMode.normal;
+  bool alphaLocked = false;
+  bool locked = false;
+  bool reference = false;
+  PhotoLayer? photo;
+  final photoPoses = <String, PhotoLayer>{};
+
+  Map<String, dynamic> metadata({
+    Map<String, Uint8List>? maskBytes,
+    bool rasterPreview = false,
+  }) {
+    final maskRefs = Map<Uint8List, String>.identity();
+    final sets = <String, dynamic>{};
+    if (!rasterPreview)
+      for (final entry in photoPoses.entries) {
+        final p = entry.value;
+        if (identical(p.original, photo?.original) ||
+            (p.masks.isEmpty && photo?.masks.isEmpty == true) ||
+            maskRefs.containsKey(p.original))
+          continue;
+        maskRefs[p.original] = entry.key;
+        final data = p.maskBytes;
+        maskBytes?[entry.key] = data;
+        sets[entry.key] = {
+          'masks': p.metadata['masks'],
+          if (maskBytes == null) 'inline': base64Encode(data),
+        };
+      }
+    return {
+      if (sets.isNotEmpty) 'photoMaskSets': sets,
+      'name': name,
+      if (backgroundTiles != null) 'timelineBackground': true,
+      if (colorize != null) 'colorizeMask': colorize!.metadata,
+      if (filter != null) 'filter': filter!.metadata,
+      if (filterSourceId != null) 'filterSourceId': filterSourceId,
+      'id': id,
+      if (clipSourceId != null) 'clipSourceId': clipSourceId,
+      if (groupId != null) 'groupId': groupId,
+      'visible':
+          visible && (!rasterPreview || activePhoto?.coverageOnly != true),
+      'opacity': opacity,
+      'blendMode': blendMode.storage,
+      'alphaLocked': alphaLocked,
+      'locked': locked,
+      'reference': reference,
+      if (!rasterPreview && photo != null) 'photo': photo!.metadata,
+      if (!rasterPreview && photoPoses.isNotEmpty)
+        'photoPoses': {
+          for (final e in photoPoses.entries)
+            e.key: {
+              if (maskRefs[e.value.original] != null)
+                'maskRef': maskRefs[e.value.original],
+              for (final k in [
+                'x',
+                'y',
+                'scale',
+                'angle',
+                'stretchX',
+                'stretchY',
+                'filtered',
+                'crop',
+                'warp',
+                'coverageOnly',
+              ])
+                k: e.value.metadata[k],
+            },
+        },
+    };
+  }
+
+  void restoreMetadata(
+    Map<String, dynamic> values, {
+    Uint8List? photoBytes,
+    Map<String, Uint8List> maskBytes = const {},
+  }) {
+    final metadata = values['photo'];
+    if (metadata != null) {
+      final inline = values['photoSource'];
+      final bytes =
+          photoBytes ?? (inline is String ? base64Decode(inline) : null);
+      if (metadata is! Map<String, dynamic> || bytes == null)
+        throw const FormatException('Missing image source.');
+      photo = PhotoLayer.fromMetadata(metadata, bytes);
+    } else if (photoBytes != null) {
+      throw const FormatException('Unexpected image attachment.');
+    }
+    final title = values['name'],
+        shown = values['visible'],
+        strength = values['opacity'],
+        mode = values['blendMode'],
+        lock = values['alphaLocked'];
+    if (title is! String ||
+        shown is! bool ||
+        strength is! num ||
+        !strength.isFinite ||
+        strength < 0 ||
+        strength > 1 ||
+        mode is! String ||
+        lock is! bool) {
+      throw const FormatException('Invalid layer settings');
+    }
+    final priorId = values['id'],
+        clip = values['clipSourceId'],
+        group = values['groupId'];
+    if ((priorId != null && priorId is! String) ||
+        (clip != null && clip is! String) ||
+        (group != null && group is! String))
+      throw const FormatException('Invalid layer links');
+    id = priorId as String? ?? '';
+    clipSourceId = clip as String?;
+    groupId = group as String?;
+    final colors = values['colorizeMask'],
+        effect = values['filter'],
+        sourceId = values['filterSourceId'];
+    if ((colors != null && colors is! Map<String, dynamic>) ||
+        (effect != null && effect is! Map<String, dynamic>) ||
+        (sourceId != null && sourceId is! String))
+      throw const FormatException('Invalid layer adjustment');
+    colorize = colors == null
+        ? null
+        : ColorizeInputs.fromMetadata(colors as Map<String, dynamic>);
+    filter = effect == null ? null : readFilter(effect as Map<String, dynamic>);
+    filterSourceId = sourceId as String?;
+    if (values['timelineBackground'] == true) backgroundTiles = {};
+    if (photo != null) {
+      final poses = (values['photoPoses'] as Map<String, dynamic>?) ?? {};
+      final sources = PhotoFrameSources(photo!, values, maskBytes);
+      for (final frame in poses.keys) {
+        photoPoses[frame] = sources.forFrame(frame);
+      }
+    }
+    name = title;
+    visible = shown;
+    opacity = strength.toDouble();
+    blendMode = LayerBlendMode.fromStorage(mode);
+    alphaLocked = lock;
+    locked = values['locked'] as bool? ?? false;
+    reference = values['reference'] as bool? ?? false;
+  }
+
+  PhotoLayer? get activePhoto =>
+      backgroundTiles == null ? photoPoses[frameId] ?? photo : photo;
+  Map<int, Uint32List>? backgroundTiles;
+  String frameId = 'frame-1';
+  final cels = <String, Map<int, Uint32List>>{};
+  Map<int, Uint32List> get tiles =>
+      backgroundTiles ?? cels.putIfAbsent(frameId, () => {});
+}
+
+// Swapping moves tile ownership between history and the document, on both undo and redo.
+class _Edit {
+  _Edit(this.weight, this.swap, {this.selectedBefore, this.selectedAfter});
+  final PixelSelection? selectedBefore, selectedAfter;
+  final int weight;
+  final void Function() swap;
+}
+
+typedef _TileState = Map<int, Uint32List?>;
+
+// A committed tile buffer remains immutable while a background save is in flight.
+class SketchDiskLayer {
+  SketchDiskLayer(
+    this.metadata,
+    this.tiles, {
+    this.photoBytes,
+    this.maskBytes = const {},
+  });
+  final Map<String, Uint8List> maskBytes;
+  final Uint8List? photoBytes;
+  final Map<String, dynamic> metadata;
+  final Map<int, Uint32List> tiles;
+  final cels = <String, Map<int, Uint32List>>{};
+}
+
+class SketchDiskImage {
+  SketchDiskImage(
+    this.width,
+    this.height,
+    this.active,
+    this.layers, {
+    this.timeline,
+    this.galleryRotationQuarterTurns = 0,
+    this.backgroundColor = 0xffffffff,
+    this.backgroundOpacity = 1,
+    this.videoSources = const {},
+  });
+  final Map<String, dynamic>? timeline;
+  final int galleryRotationQuarterTurns;
+  final int backgroundColor;
+  final double backgroundOpacity;
+  final Map<String, File> videoSources;
+  final int width, height, active;
+  final List<SketchDiskLayer> layers;
+}
+
+class Sketch {
+  int galleryRotationQuarterTurns = 0;
+  int _onionBefore = 1, _onionAfter = 1;
+  double _onionOpacity = .3;
+  bool _onionPreview = false;
+  bool _explicitTimeline = false;
+  _RevealCapture? _capture;
+  _LiveRecording? _live;
+  final _frames = [_Frame('frame-1')];
+  int _selectedFrame = 0, _frameSerial = 1, _fps = 12;
+  PlaybackMode _playbackMode = PlaybackMode.loop;
+  // Snapshots share immutable, committed tile buffers with the editor.
+  Map<int, Uint32List> _committedLayerTiles(
+    _Layer layer, {
+    bool rowMajor = false,
+  }) {
+    int index(int key) =>
+        rowMajor ? key ~/ _stride * columns + key % _stride : key;
+    final tiles = rowMajor
+        ? {for (final e in layer.tiles.entries) index(e.key): e.value}
+        : Map.of(layer.tiles);
+    // A save started during the next gesture must contain only finished edits.
+    final provisional =
+        _selectionEdit?.before[layer] ??
+        (identical(layer, _layers[_active]) ? _before : null);
+    if (provisional != null) {
+      for (final e in provisional.entries) {
+        if (e.value == null) {
+          tiles.remove(index(e.key));
+        } else {
+          tiles[index(e.key)] = e.value!;
+        }
+      }
+    }
+    return tiles;
+  }
+
+  /// A sparse read-only snapshot for an individual layer thumbnail. Keys are
+  /// row-major tile positions within the current canvas; buffers stay shared.
+  Map<int, Uint32List> layerThumbnailTiles(int index) {
+    final layer = _layers[index];
+    if (!mediaDrawingActive && layer.backgroundTiles == null) return const {};
+    return _committedLayerTiles(layer, rowMajor: true);
+  }
+
+  SketchDiskImage snapshotForDisk({
+    bool currentFrameOnly = false,
+    bool backgroundOnly = false,
+  }) {
+    final layers = <SketchDiskLayer>[];
+    for (final layer in _layers) {
+      final tiles = _committedLayerTiles(layer);
+      final maskBytes = <String, Uint8List>{};
+      layers.add(
+        SketchDiskLayer(
+          layer.metadata(maskBytes: maskBytes, rasterPreview: currentFrameOnly),
+          currentFrameOnly &&
+                  layer.backgroundTiles == null &&
+                  (backgroundOnly || !mediaDrawingActive)
+              ? {}
+              : tiles,
+          photoBytes: currentFrameOnly ? null : layer.photo?.original,
+          maskBytes: maskBytes,
+        ),
+      );
+    }
+    if (!currentFrameOnly)
+      for (var i = 0; i < layers.length; i++) {
+        for (final e in _layers[i].cels.entries) {
+          if ((e.key != frameId(_selectedFrame) ||
+                  _layers[i].backgroundTiles != null) &&
+              e.value.isNotEmpty)
+            layers[i].cels[e.key] = Map.of(e.value);
+        }
+      }
+    return SketchDiskImage(
+      width,
+      height,
+      _active,
+      layers,
+      timeline: currentFrameOnly ? null : _timelineMetadata,
+      videoSources: currentFrameOnly
+          ? const {}
+          : {
+              for (final a in _videoEdit?.assets.values ?? <VideoAsset>[])
+                if (pendingVideoSources[a.fileName] != null ||
+                    videoDirectory != null)
+                  a.fileName:
+                      pendingVideoSources[a.fileName] ??
+                      File('${videoDirectory!.path}/media/${a.fileName}'),
+            },
+      galleryRotationQuarterTurns: galleryRotationQuarterTurns,
+      backgroundColor: backgroundColor,
+      backgroundOpacity: backgroundOpacity,
+    );
+  }
+
+  void restoreFromDisk(SketchDiskImage image) {
+    if (!_validSize(image.width, image.height) ||
+        image.layers.isEmpty ||
+        image.layers.length > maxLayers ||
+        image.active < 0 ||
+        image.active >= image.layers.length) {
+      throw const FormatException('Invalid canvas dimensions or layers');
+    }
+    final cols = (image.width + tileSize - 1) ~/ tileSize;
+    final rows = (image.height + tileSize - 1) ~/ tileSize;
+    final timeline = Sketch().._restoreTimeline(image.timeline);
+    final frameIds = timeline._frames.map((f) => f.id).toSet();
+    final restored = <_Layer>[];
+    for (final saved in image.layers) {
+      final layer = _Layer()
+        ..restoreMetadata(
+          saved.metadata,
+          photoBytes: saved.photoBytes,
+          maskBytes: saved.maskBytes,
+        );
+      layer.frameId = timeline.frameId(timeline.selectedFrame);
+      if (saved.cels.keys.any(
+        (id) =>
+            !frameIds.contains(id) ||
+            (id == layer.frameId && layer.backgroundTiles == null),
+      ))
+        throw const FormatException('Unknown cel frame');
+      void restoreTiles(
+        Map<int, Uint32List> tiles,
+        Map<int, Uint32List> store,
+      ) {
+        for (final tile in tiles.entries) {
+          if (tile.key < 0 ||
+              tile.key % _stride >= cols ||
+              tile.key ~/ _stride >= rows ||
+              tile.value.length != tilePixels) {
+            throw const FormatException('Invalid layer tile');
+          }
+          store[tile.key] = tile.value;
+        }
+      }
+
+      restoreTiles(saved.tiles, layer.tiles);
+      for (final cel in saved.cels.entries) {
+        restoreTiles(cel.value, layer.cels.putIfAbsent(cel.key, () => {}));
+      }
+      restored.add(layer);
+    }
+    _prepareLayerLinks(restored);
+    if (!image.backgroundOpacity.isFinite ||
+        image.backgroundOpacity < 0 ||
+        image.backgroundOpacity > 1) {
+      throw const FormatException('Invalid canvas background opacity');
+    }
+    _layers
+      ..clear()
+      ..addAll(restored);
+    _restoreTimeline(image.timeline);
+    _syncVideoCel();
+    galleryRotationQuarterTurns = image.galleryRotationQuarterTurns % 4;
+    _backgroundColor = image.backgroundColor;
+    _backgroundOpacity = image.backgroundOpacity;
+    _active = image.active;
+    _undo.clear();
+    _redo.clear();
+    _before = null;
+    _selectionEdit = null;
+    _last = null;
+    selection = null;
+    _setGeometry(image.width, image.height);
+  }
+
+  Sketch({int width = 768, int height = 1024}) {
+    if (!_validSize(width, height))
+      throw ArgumentError('Unsupported canvas size');
+    _setGeometry(width, height);
+  }
+
+  static const tileSize = 128;
+  static const tilePixels = tileSize * tileSize;
+  static const maxDimension = 8192;
+  static const maxLayers = 64;
+  static const historyTileBudget = 256;
+  // Document tile keys stay stable as canvas dimensions change.
+  static const _stride = maxDimension ~/ tileSize;
+  late int _width, _height;
+  int get width => _width;
+  int get height => _height;
+  int get columns => (width + tileSize - 1) ~/ tileSize;
+  int get rows => (height + tileSize - 1) ~/ tileSize;
+  int get tileCount => columns * rows;
+  int generation = 0;
+  late List<int> revisions;
+  final _layers = [_Layer(name: 'Layer 1')..id = '1'];
+  VideoEdit? _videoEdit;
+  int _videoPositionUs = 0;
+  bool _covered = true;
+  DrawingCoverage? _mediaCoverage;
+  VideoEdit? get videoEdit => _videoEdit;
+  int get videoPositionUs => _videoPositionUs;
+  final Map<String, File> pendingVideoSources = {};
+  Directory? videoDirectory;
+  int Function(int, int)? previewBase;
+
+  bool setVideoEdit(VideoEdit? edit) {
+    if (identical(_videoEdit, edit)) return false;
+    var pos = edit == null ? 0 : _videoPositionUs.clamp(0, edit.durationUs - 1);
+    void swap() {
+      final old = _videoEdit, oldPos = _videoPositionUs;
+      _videoEdit = edit;
+      _videoPositionUs = pos;
+      _syncVideoCel();
+      edit = old;
+      pos = oldPos;
+    }
+
+    swap();
+    _remember(1, swap);
+    return true;
+  }
+
+  bool seekVideo(int us) {
+    final edit = _videoEdit;
+    if (edit == null) return false;
+    final pos = us.clamp(0, edit.durationUs - 1);
+    if (pos == _videoPositionUs) return false;
+    cancel();
+    _videoPositionUs = pos;
+    _syncVideoCel();
+    return true;
+  }
+
+  int _backgroundColor = 0xffffffff;
+  double _backgroundOpacity = 1;
+  int get backgroundColor => _backgroundColor;
+  double get backgroundOpacity => _backgroundOpacity;
+  int get effectiveBackground =>
+      ((_backgroundColor >>> 24) * _backgroundOpacity).round() << 24 |
+      (_backgroundColor & 0xffffff);
+  // Normal source-over layers can be drawn directly onto the paper by the renderer.
+  bool get needsBackgroundInTiles =>
+      _layers.any((l) => l.visible && l.blendMode != LayerBlendMode.normal);
+
+  bool setBackground(int color, double opacity) {
+    if (!opacity.isFinite || opacity < 0 || opacity > 1) return false;
+    color = color.toUnsigned(32);
+    if (color == _backgroundColor && opacity == _backgroundOpacity)
+      return false;
+    cancel();
+    void swap() {
+      final oldColor = _backgroundColor, oldOpacity = _backgroundOpacity;
+      _backgroundColor = color;
+      _backgroundOpacity = opacity;
+      color = oldColor;
+      opacity = oldOpacity;
+      for (final layer in _layers) {
+        layer.tiles.keys.forEach(_touch);
+      }
+    }
+
+    swap();
+    _remember(1, swap);
+    return true;
+  }
+
+  int _active = 0;
+  int get activeLayer => _active;
+  int get layerCount => _layers.length;
+  int get allocatedTileCount =>
+      _layers.fold(0, (n, layer) => n + layer.tiles.length);
+  bool get activeLayerVisible => _layers[_active].visible;
+  bool get activeLayerOnTop =>
+      activeLayerVisible && !_layers.skip(_active + 1).any((l) => l.visible);
+  Iterable<Uint32List> get tiles => _layers[_active].tiles.values;
+
+  final _undo = <_Edit>[];
+  final _redo = <_Edit>[];
+  _TileState? _before;
+  Offset? _pushPoint;
+  Uint32List? _pushBuffer;
+  Offset? _last;
+  double _pressure = 1;
+  double _tilt = 0;
+  DrawingTool tool = DrawingTool.pencil;
+  InkNib nib = InkNib.pressure;
+  PixelTip? pixelTip;
+  bool usePixelEraser = true;
+  PixelTip? get activePixelTip =>
+      tool == DrawingTool.pen || tool == DrawingTool.eraser && usePixelEraser
+      ? pixelTip
+      : null;
+  double _pixelSize = 1, _pixelOpacity = 1;
+  Offset? _pixelAnchor;
+  void choosePixelTip(PixelTip tip) {
+    if (pixelTip == null) _pixelOpacity = 1;
+    pixelTip = tip;
+    usePixelEraser = true;
+    tool = DrawingTool.pen;
+    size = _pixelSize;
+  }
+
+  LibraryBrush? libraryBrush, eraserBrush;
+  LibraryBrush? get activeBrush => activePixelTip != null
+      ? null
+      : tool == DrawingTool.pen
+      ? libraryBrush
+      : tool == DrawingTool.eraser
+      ? eraserBrush
+      : null;
+  PhotoMaskCoverage? _photoMask;
+  PhotoLayer? _imageErase;
+  bool get erasingPhoto => _imageErase != null;
+
+  factory Sketch.forPhotoMask(
+    PhotoMaskCoverage mask,
+    LibraryBrush? tip, {
+    required double diameter,
+    required double opacity,
+  }) {
+    final painter = Sketch(width: 1, height: 1)
+      ..tool = DrawingTool.eraser
+      ..eraserBrush = tip
+      ..size = diameter
+      .._photoMask = mask;
+    if (tip == null) painter.tipOpacity = opacity;
+    return painter;
+  }
+  double strokeSpeed = 0;
+  double _stampTravel = 0, _untilStamp = 0;
+  int _stampIndex = 0;
+  double get _stampSpacing => math.max(
+    math.min(1.0, _strokeDiameter * .25),
+    _strokeDiameter * activeBrush!.spacing.clamp(.02, 2),
+  );
+  final aids = BrushAids();
+  Size get documentSize => Size(width.toDouble(), height.toDouble());
+  MagneticRuler? _magnet;
+  bool _inside = false;
+
+  List<Offset> brushAidCopies(Offset point) => [
+    for (var index = 0; index < aids.mirrorCopies; index++)
+      aids.copyPoint(point, index, documentSize),
+  ];
+
+  void beginPaintInside() {
+    _inside = aids.paintInside;
+    if (_inside) _strokeBase ??= _before;
+  }
+
+  int _inkOver(int old, int source, double coverage) =>
+      blend(_inside ? old | 0xff000000 : old, source, coverage);
+
+  double smudgeStrength = .45;
+  int color = 0xff292725;
+  double size = 10;
+  double _strokeDiameter = 10;
+  bool get supportsScreenSize =>
+      activePixelTip == null &&
+      (tool == DrawingTool.pen ||
+          tool == DrawingTool.pencil ||
+          tool == DrawingTool.eraser);
+  double diameterAtScale(double logicalPixelsPerDocumentPixel) =>
+      supportsScreenSize && tips.useScreenSize
+      ? size / logicalPixelsPerDocumentPixel.clamp(.0001, double.infinity)
+      : size;
+  TipAdjustments tips = TipAdjustments();
+  String get _tipKey => tool == DrawingTool.pen ? 'pen.${nib.name}' : tool.name;
+  double get preferredSize => activePixelTip != null
+      ? _pixelSize
+      : activeBrush?.size ??
+            tips.sizes[_tipKey] ??
+            switch (tool) {
+              DrawingTool.pencil => 9,
+              DrawingTool.eraser || DrawingTool.smudge => 34,
+              _ => 10,
+            };
+  void changeTipSize(double value) {
+    if (activePixelTip != null) {
+      size = _pixelSize = value.roundToDouble().clamp(1, 32);
+      return;
+    }
+    size = value;
+    if (activeBrush case final brush?) {
+      brush.size = value;
+    } else {
+      tips.sizes[_tipKey] = value;
+    }
+  }
+
+  double get tipOpacity => activePixelTip != null
+      ? _pixelOpacity
+      : activeBrush?.opacity ?? tips.opacities[_tipKey] ?? 1;
+  set tipOpacity(double value) {
+    if (activePixelTip != null) {
+      _pixelOpacity = value.clamp(0, 1);
+      return;
+    }
+    if (activeBrush case final brush?) {
+      brush.opacity = value;
+    } else {
+      tips.opacities[_tipKey] = value;
+    }
+  }
+
+  // Partial opacity applies to a whole pen pass, independent of sample spacing.
+  _TileState? _strokeBase;
+  PixelSelection? _region, _lastRegion;
+  _SelectionEdit? _selectionEdit;
+  final _additionalLayers = <_Layer>{};
+  PixelSelection? get region => _region;
+  set region(PixelSelection? value) {
+    if (value != null) _lastRegion = value;
+    _region = value;
+  }
+
+  bool get canRestoreSelection => _lastRegion != null;
+  void restoreSelection() => _region = _lastRegion;
+  Rect? get selection => region?.bounds;
+  set selection(Rect? rect) =>
+      region = rect == null ? null : PixelSelection.rectangle(rect);
+  bool get canUndo => _undo.isNotEmpty;
+  bool get canRedo => _redo.isNotEmpty;
+  int get undoCount => _undo.length;
+  int get redoCount => _redo.length;
+
+  static bool _validSize(int w, int h) =>
+      w > 0 && h > 0 && w <= maxDimension && h <= maxDimension;
+
+  void _setGeometry(int w, int h) {
+    _lastRegion = null;
+    _additionalLayers.removeWhere((layer) => !_layers.contains(layer));
+    _mediaCoverage = null;
+    _width = w;
+    _height = h;
+    generation++;
+    revisions = List.filled(tileCount, 0);
+    for (final layer in _layers) {
+      for (final key in layer.tiles.keys) {
+        _touch(key);
+      }
+    }
+  }
+
+  void _touch(int key) {
+    final x = key % _stride, y = key ~/ _stride;
+    if (x < columns && y < rows) revisions[y * columns + x]++;
+  }
+
+  // Raster masks form acyclic chains; source coverage ignores visibility, opacity
+  // and blend as in the native document's clipping semantics.
+  List<Uint32List>? _maskTiles(_Layer layer, int key, {bool preview = false}) {
+    var sourceId = layer.clipSourceId;
+    final masks = <Uint32List>[];
+    while (sourceId != null) {
+      final index = _layers.indexWhere((l) => l.id == sourceId);
+      if (index < 0) return null;
+      final source = _layers[index], tile = _displayTile(source, key, preview);
+      if (!mediaDrawingActive && source.backgroundTiles == null) return null;
+      if (tile == null) return null;
+      masks.add(tile);
+      sourceId = source.clipSourceId;
+    }
+    return masks;
+  }
+
+  int _composite(
+    _Layer layer,
+    int dest,
+    int src,
+    int offset,
+    List<Uint32List>? masks, {
+    double? opacityOverride,
+  }) {
+    var opacity = opacityOverride ?? layer.opacity;
+    if (masks != null) {
+      for (final mask in masks) {
+        opacity *= (mask[offset] >>> 24) / 255;
+      }
+    }
+    return layer.blendMode == LayerBlendMode.normal
+        ? blend(dest, src, opacity)
+        : compositeLayerPixel(dest, src, opacity, layer.blendMode);
+  }
+
+  int compositePixel(
+    int x,
+    int y, {
+    bool includeBackground = true,
+    bool originalImageColors = false,
+    int? baseColor,
+  }) {
+    if (x < 0 || x >= width || y < 0 || y >= height) return 0;
+    final key = (y ~/ tileSize) * _stride + x ~/ tileSize;
+    final offset = (y % tileSize) * tileSize + x % tileSize;
+    var result =
+        baseColor ??
+        (includeBackground
+            ? (previewBase?.call(x, y) ?? effectiveBackground)
+            : 0);
+    for (final layer in _layers) {
+      final photo = layer.activePhoto;
+      final opacity = originalImageColors && photo != null
+          ? 1.0
+          : layer.opacity;
+      if ((!mediaDrawingActive && layer.backgroundTiles == null) ||
+          !layer.visible ||
+          opacity <= 0 ||
+          photo?.coverageOnly == true)
+        continue;
+      final src = layer.tiles[key]?[offset] ?? 0;
+      if (src == 0) continue;
+      final masks = layer.clipSourceId == null ? null : _maskTiles(layer, key);
+      if (layer.clipSourceId != null && masks == null) continue;
+      result = _composite(
+        layer,
+        result,
+        src,
+        offset,
+        masks,
+        opacityOverride: opacity,
+      );
+    }
+    return result;
+  }
+
+  _Layer? _motionLayer;
+  Map<int, Uint32List>? _motionTiles;
+
+  Uint32List? _displayTile(_Layer layer, int key, bool preview) =>
+      preview && identical(layer, _motionLayer)
+      ? _motionTiles![key]
+      : layer.tiles[key];
+
+  /// Only the on-screen compositor opts into this draft. Saves, exports and
+  /// history continue to read the original cel until the recording is applied.
+  void previewPhotoTiles(int layerIndex, Map<int, Uint32List>? tiles) {
+    final layer = _layers[layerIndex];
+    if (_motionLayer == null && tiles == null) return;
+    if (_motionLayer != null && !identical(layer, _motionLayer)) {
+      _motionLayer!.tiles.keys.forEach(_touch);
+    }
+    (_motionTiles ?? layer.tiles).keys.forEach(_touch);
+    _motionLayer = tiles == null ? null : layer;
+    _motionTiles = tiles == null
+        ? null
+        : {
+            for (final e in tiles.entries)
+              (e.key ~/ columns) * _stride + e.key % columns: e.value,
+          };
+    (_motionTiles ?? layer.tiles).keys.forEach(_touch);
+  }
+
+  Uint32List? compositeTile(
+    int index, {
+    bool includeBackground = false,
+    bool showOnions = false,
+    bool showPhotoPreview = false,
+  }) {
+    final key = (index ~/ columns) * _stride + index % columns;
+    Uint32List? result;
+    bool owned = false, hasPainted = false;
+    final paper = includeBackground ? effectiveBackground : 0;
+    final media = includeBackground ? previewBase : null;
+    void fillBackdrop(Uint32List tile) {
+      if (media == null) {
+        if (paper != 0) tile.fillRange(0, tilePixels, paper);
+        return;
+      }
+      final ox = (key % _stride) * tileSize, oy = (key ~/ _stride) * tileSize;
+      for (int y = 0; y < tileSize; y++)
+        for (int x = 0; x < tileSize; x++)
+          tile[y * tileSize + x] = media(ox + x, oy + y);
+    }
+
+    for (final layer in _layers) {
+      if ((!mediaDrawingActive && layer.backgroundTiles == null) ||
+          !layer.visible ||
+          layer.opacity <= 0 ||
+          layer.activePhoto?.coverageOnly == true)
+        continue;
+      if (showOnions &&
+          _onionPreview &&
+          layer.backgroundTiles == null &&
+          _onionOpacity > 0) {
+        void ghost(int frame, int distance, int tint) {
+          final src = layer.cels[frameId(frame)]?[key];
+          if (src == null) return;
+          if (!owned) {
+            result = result == null
+                ? Uint32List(tilePixels)
+                : Uint32List.fromList(result!);
+            if (!hasPainted) fillBackdrop(result!);
+            owned = true;
+          }
+          final out = result!,
+              strength = _onionOpacity * layer.opacity / distance;
+          for (var i = 0; i < tilePixels; i++) {
+            final a = src[i] >>> 24;
+            if (a != 0) out[i] = blend(out[i], (a << 24) | tint, strength);
+          }
+          hasPainted = true;
+        }
+
+        for (var d = math.min(_onionBefore, _selectedFrame); d >= 1; d--) {
+          ghost(_selectedFrame - d, d, 0xef626c);
+        }
+        for (
+          var d = math.min(_onionAfter, frameCount - 1 - _selectedFrame);
+          d >= 1;
+          d--
+        ) {
+          ghost(_selectedFrame + d, d, 0x4e95ef);
+        }
+      }
+      final tile = _displayTile(layer, key, showPhotoPreview);
+      if (tile == null) continue;
+      final masks = layer.clipSourceId == null
+          ? null
+          : _maskTiles(layer, key, preview: showPhotoPreview);
+      if (layer.clipSourceId != null && masks == null) continue;
+      hasPainted = true;
+      if (result == null &&
+          media == null &&
+          paper >>> 24 == 0 &&
+          layer.opacity == 1 &&
+          masks == null) {
+        result = tile;
+        continue;
+      }
+      if (!owned) {
+        if (result == null) {
+          result = Uint32List(tilePixels);
+          fillBackdrop(result!);
+        } else {
+          result = Uint32List.fromList(result!);
+        }
+        owned = true;
+      }
+      final output = result!;
+      for (var i = 0; i < tilePixels; i++) {
+        final src = tile[i];
+        if (src != 0) output[i] = _composite(layer, output[i], src, i, masks);
+      }
+    }
+    return result;
+  }
+
+  int read(int x, int y) => layerPixel(_active, x, y);
+
+  int layerPixel(int i, int x, int y) {
+    final layer = _layers[i];
+    if ((!mediaDrawingActive && layer.backgroundTiles == null) ||
+        x < 0 ||
+        x >= width ||
+        y < 0 ||
+        y >= height)
+      return 0;
+    final tile = layer.tiles[(y ~/ tileSize) * _stride + x ~/ tileSize];
+    return tile?[(y % tileSize) * tileSize + x % tileSize] ?? 0;
+  }
+
+  _Layer? _strokeReference;
+  _TileState? _referenceTransaction;
+  void _write(int x, int y, int value, {bool strokeCoverage = true}) {
+    final key = (y ~/ tileSize) * _stride + x ~/ tileSize;
+    final offset = (y % tileSize) * tileSize + x % tileSize;
+    final layer = _layers[_active];
+    var tile = layer.tiles[key];
+    if (layer.locked) return;
+    if (!identical(_referenceTransaction, _before)) {
+      _referenceTransaction = _before;
+      _strokeReference = _layers.where((l) => l.reference).firstOrNull;
+    }
+    final reference = _strokeReference;
+    if (strokeCoverage && _inside) {
+      final old = tile?[offset] ?? 0;
+      final alpha = _beforePixel(x, y, old) >>> 24;
+      if (alpha == 0) return;
+      if (tool != DrawingTool.eraser)
+        value = (alpha << 24) | (value & 0xffffff);
+    } else if (strokeCoverage && reference != null && reference != layer) {
+      final cover = (reference.tiles[key]?[offset] ?? 0) >>> 24;
+      if (cover == 0) return;
+      if (cover != 255) {
+        final old = tile?[offset] ?? 0;
+        final prior = _pixelAnchor == null ? old : _beforePixel(x, y, old);
+        final a = (prior >>> 24) * (255 - cover), b = (value >>> 24) * cover;
+        final total = a + b;
+        int channel(int shift) => total == 0
+            ? 0
+            : ((((prior >>> shift) & 255) * a +
+                      ((value >>> shift) & 255) * b +
+                      total ~/ 2) ~/
+                  total);
+        value =
+            (((total + 127) ~/ 255) << 24) |
+            (channel(16) << 16) |
+            (channel(8) << 8) |
+            channel(0);
+      }
+    }
+    if (layer.alphaLocked || (strokeCoverage && layer.reference)) {
+      final old = tile?[offset] ?? 0;
+      if (old == 0 || tool == DrawingTool.eraser || value >>> 24 == 0) return;
+      value = (old & 0xff000000) | (value & 0xffffff);
+    }
+    if ((tile?[offset] ?? 0) == value) return;
+    tile = _writableStrokeTile(layer.tiles, key, tile);
+    tile[offset] = value;
+    _touch(key);
+  }
+
+  Uint32List _writableStrokeTile(
+    Map<int, Uint32List> tiles,
+    int key,
+    Uint32List? tile,
+  ) {
+    final before = _before!;
+    if (!before.containsKey(key)) {
+      // A progressive animation frame can start a new undo transaction midstroke.
+      if (_strokeBase != null && !identical(before, _strokeBase)) {
+        _strokeBase!.putIfAbsent(key, () => tile);
+      }
+      before[key] = tile;
+      return tiles[key] = tile == null
+          ? Uint32List(tilePixels)
+          : Uint32List.fromList(tile);
+    }
+    return tile ?? (tiles[key] = Uint32List(tilePixels));
+  }
+
+  static int blend(int dst, int src, double coverage) {
+    if (coverage == 1 && (dst == 0 || (src >>> 24) == 255)) return src;
+    final sa = (src >>> 24) / 255 * coverage.clamp(0, 1);
+    if (sa <= 0) return dst;
+    final da = (dst >>> 24) / 255 * (1 - sa);
+    final a = sa + da;
+    if (da == 0 || ((src ^ dst) & 0x00ffffff) == 0) {
+      return ((a * 255).round() << 24) | (src & 0x00ffffff);
+    }
+    int channel(int shift) =>
+        ((((src >> shift) & 255) * sa + ((dst >> shift) & 255) * da) / a)
+            .round();
+    return ((a * 255).round() << 24) |
+        (channel(16) << 16) |
+        (channel(8) << 8) |
+        channel(0);
+  }
+
+  void start(
+    Offset point,
+    double pressure,
+    double tilt,
+    double direction, {
+    double canvasScale = 1,
+  }) {
+    cancel();
+    _strokeDiameter = diameterAtScale(canvasScale);
+    final layer = _layers[_active];
+    if (!activeLayerVisible || layer.locked) return;
+    if (layer.photo != null) {
+      final photo = photoAtFrame(_active, _selectedFrame);
+      if (tool != DrawingTool.eraser ||
+          photo == null ||
+          layer.alphaLocked ||
+          layer.reference ||
+          !_hasActiveCel)
+        return;
+      _imageErase = photo;
+      _photoMask = PhotoMaskCoverage(width, height);
+    } else if (!_ensureWritableVideoCel()) {
+      return;
+    }
+    _captureInput(point, pressure, tilt, direction, first: true);
+    _before = {};
+    _strokeBase = tipOpacity < 1 ? _before : null;
+    if (tool != DrawingTool.smudge && !erasingPhoto) {
+      beginPaintInside();
+      if (aids.hasRuler) {
+        _magnet = MagneticRuler(
+          aids,
+          documentSize,
+          point,
+          4 / canvasScale.clamp(.0001, double.infinity),
+        );
+      }
+    }
+    _last = point;
+    _pressure = pressure;
+    _tilt = tilt;
+    if (activePixelTip != null) {
+      _pixelAnchor = point;
+      _strokeBase = _before;
+      _pixelSegment(point, point);
+      return;
+    }
+    if (activeBrush?.dynamics != null) {
+      _stampTravel = 0;
+      _stampIndex = 0;
+      _untilStamp = _stampSpacing;
+      _emitStamp(point, pressure, tilt, 0, 0);
+    } else if (tool != DrawingTool.smudge) {
+      _dab(point, point, pressure, tilt, direction);
+    }
+  }
+
+  void extend(Offset point, double pressure, double tilt, double direction) {
+    final previous = _last;
+    if (previous == null || _before == null) return;
+    point = _magnet?.project(point) ?? point;
+    if (activePixelTip case final tip?) {
+      if (point == previous || !point.isFinite) return;
+      _captureInput(point, pressure, tilt, direction);
+      if (tip == PixelTip.line) _restorePixelLine();
+      _pixelSegment(tip == PixelTip.line ? _pixelAnchor! : previous, point);
+      _last = point;
+      _pressure = pressure;
+      _tilt = tilt;
+      return;
+    }
+    final distance = (point - previous).distance;
+    if (distance < .05) return;
+    _captureInput(point, pressure, tilt, direction);
+    if (activeBrush?.dynamics != null) {
+      final delta = point - previous;
+      final increment = math.max(_stampSpacing, distance / 8192);
+      var travelled = _untilStamp;
+      while (travelled <= distance) {
+        final t = travelled / distance;
+        _emitStamp(
+          previous + delta * t,
+          lerpDouble(_pressure, pressure, t)!,
+          lerpDouble(_tilt, tilt, t)!,
+          delta.direction,
+          _stampTravel + travelled,
+        );
+        travelled += increment;
+      }
+      _untilStamp = travelled - distance;
+      _stampTravel += distance;
+      _last = point;
+      _pressure = pressure;
+      _tilt = tilt;
+      return;
+    }
+    final spacing = math.max(
+      0.65,
+      _strokeDiameter *
+          (activeBrush?.spacing ?? (tool == DrawingTool.smudge ? .16 : .11)),
+    );
+    final steps = (distance / spacing).ceil().clamp(1, 2048);
+    var source = previous;
+    for (var i = 1; i <= steps; i++) {
+      final t = i / steps;
+      final next = Offset.lerp(previous, point, t)!;
+      _dab(
+        next,
+        source,
+        lerpDouble(_pressure, pressure, t)!,
+        lerpDouble(_tilt, tilt, t)!,
+        direction,
+      );
+      source = next;
+    }
+    _last = point;
+    _pressure = pressure;
+    _tilt = tilt;
+  }
+
+  void _emitStamp(
+    Offset point,
+    double pressure,
+    double tilt,
+    double bearing,
+    double travel,
+  ) {
+    final motion = activeBrush!.dynamics!;
+    for (int i = 0; i < motion.value('count').round(); i++) {
+      final dab = motion.dab(
+        _stampIndex++,
+        _strokeDiameter,
+        travel,
+        bearing,
+        color,
+      );
+      if (dab.opacity <= 0) continue;
+      final center = point + dab.offset;
+      _dab(
+        center,
+        center,
+        pressure,
+        tilt,
+        0,
+        sizeScale: dab.size,
+        stampOpacity: dab.opacity,
+        stampAngle: dab.angle,
+        strokeColor: dab.color,
+      );
+    }
+  }
+
+  void _dab(
+    Offset center,
+    Offset previous,
+    double pressure,
+    double tilt,
+    double direction, {
+    double sizeScale = 1,
+    double stampAngle = 0,
+    double stampOpacity = 1,
+    int? strokeColor,
+  }) {
+    final count = tool == DrawingTool.smudge || erasingPhoto
+        ? 1
+        : aids.mirrorCopies;
+    for (int copy = 0; copy < count; copy++) {
+      _drawDab(
+        copy == 0 ? center : aids.copyPoint(center, copy, documentSize),
+        copy == 0 ? previous : aids.copyPoint(previous, copy, documentSize),
+        pressure,
+        tilt,
+        direction,
+        copy: copy,
+        sizeScale: sizeScale,
+        stampAngle: stampAngle,
+        stampOpacity: stampOpacity,
+        strokeColor: strokeColor,
+      );
+    }
+  }
+
+  void _drawDab(
+    Offset center,
+    Offset previous,
+    double pressure,
+    double tilt,
+    double direction, {
+    required int copy,
+    double sizeScale = 1,
+    double stampAngle = 0,
+    double stampOpacity = 1,
+    int? strokeColor,
+  }) {
+    final brush = activeBrush;
+    final pencil = tool == DrawingTool.pencil || brush?.pencil == true;
+    final fixed =
+        brush == null &&
+        tool == DrawingTool.pen &&
+        nib != InkNib.pressure &&
+        nib != InkNib.tiltShading;
+    final shading =
+        brush == null && tool == DrawingTool.pen && nib == InkNib.tiltShading;
+    final chisel =
+        brush == null && tool == DrawingTool.pen && nib == InkNib.chisel;
+    final shade = brush?.pencil == true ? brush!.shadeAt(tilt) : 0.0;
+    final taper =
+        1 - (brush?.speedTaper ?? 0) * .65 * (strokeSpeed / 1800).clamp(0, 1);
+    final widthFactor =
+        brush?.widthAt(pressure) ?? (fixed ? 1.0 : .22 + .78 * pressure);
+    final radius = math.max(
+      .75,
+      _strokeDiameter * sizeScale * widthFactor * taper / 2,
+    );
+    final minor = radius * (brush?.aspect ?? (chisel ? .32 : 1));
+    if (chisel) direction = -math.pi / 4;
+    if (brush != null && !pencil) direction = brush.angle + stampAngle;
+    final wide =
+        radius *
+        (brush != null
+            ? (pencil
+                  ? 1 + 3 * brush.shadeSize * shade
+                  : 1 + brush.tiltSize * tilt)
+            : shading
+            ? 1 + 3 * (1.5 * tilt).clamp(0, 1)
+            : pencil
+            ? 1 + 1.7 * tilt
+            : 1);
+    final opacity = tipOpacity;
+    final baseOpacity = brush == null
+        ? 1.0
+        : brush.opacityAt(pressure) *
+              brush.flow *
+              (pencil ? 1 - shade * (1 - brush.shadeOpacity) : 1);
+    direction = aids.copyAngle(direction, copy);
+    final reflected = aids.mirrorCopies == 2 && copy == 1;
+    final sn = math.sin(direction), cs = math.cos(direction);
+    final left = math.max(0, (center.dx - wide - 1).floor());
+    final top = math.max(0, (center.dy - wide - 1).floor());
+    final right = math.min(
+      _photoMask?.width ?? width,
+      (center.dx + wide + 1).ceil(),
+    );
+    final bottom = math.min(
+      _photoMask?.height ?? height,
+      (center.dy + wide + 1).ceil(),
+    );
+    if (right <= left || bottom <= top) return;
+    final layer = _layers[_active];
+    final unrestricted =
+        !_inside &&
+        !layer.locked &&
+        !layer.alphaLocked &&
+        !_layers.any((l) => l.reference);
+    final flatPen =
+        tool == DrawingTool.pen &&
+        !shading &&
+        !chisel &&
+        (opacity == 1 ? color >>> 24 == 255 : _strokeBase != null);
+    final flatEraser =
+        tool == DrawingTool.eraser && opacity == 1 && _photoMask == null;
+    if (radius >= 8 &&
+        brush == null &&
+        region == null &&
+        unrestricted &&
+        (flatPen || flatEraser)) {
+      _solidRoundDab(center, radius, sn, cs, left, top, right, bottom, opacity);
+      return;
+    }
+    final ox = (previous.dx - center.dx).round(),
+        oy = (previous.dy - center.dy).round();
+    final smudge = tool == DrawingTool.smudge;
+    // Snapshot the entire source footprint before changing overlapping destination pixels.
+    final tiles = layer.tiles;
+    final pickup = smudge
+        ? _pickupPixels(tiles, left + ox, top + oy, right - left, bottom - top)
+        : null;
+    final selection = region;
+    final square = brush?.shape == 'SQUARE' || brush?.shape == 'IMAGE';
+    for (int y = top; y < bottom; y++) {
+      for (int span = left; span < right;) {
+        final key = (y ~/ tileSize) * _stride + span ~/ tileSize;
+        final stop = math.min(right, span + tileSize - span % tileSize);
+        final row = (y % tileSize) * tileSize - (span ~/ tileSize) * tileSize;
+        var tile = tiles[key];
+        var changed = false;
+        for (int x = span; x < stop; x++) {
+          if (selection != null && !selection.contains(x, y)) continue;
+          final X = x + .5 - center.dx, Y = y + .5 - center.dy;
+          final u = (reflected ? -1 : 1) * (X * cs + Y * sn) / wide,
+              v = (Y * cs - X * sn) / minor;
+          final d = square
+              ? math.max(u.abs(), v.abs())
+              : math.sqrt(u * u + v * v);
+          final edge = ((1 - d) * radius + .5).clamp(0.0, 1.0);
+          if (edge <= 0) continue;
+          final offset = row + x;
+          // Masked edits may detach the tile via _write instead of the span below.
+          final old = unrestricted ? (tile?[offset] ?? 0) : read(x, y);
+          int value;
+          if (tool == DrawingTool.eraser && brush == null) {
+            _eraseAt(x, y, edge * opacity, accumulate: opacity == 1);
+            continue;
+          } else if (pickup != null) {
+            final picked = pickup[(y - top) * (right - left) + x - left];
+            // Mix premultiplied colors so wet pigment can also be lifted off paper.
+            final t =
+                (smudgeStrength / .45 * .65).clamp(0, 1) *
+                opacity *
+                edge *
+                (1 - math.min(1.0, d * d));
+            value = _mixPixels(old, picked, t);
+          } else {
+            var amount = edge * baseOpacity * stampOpacity;
+            if (brush != null) {
+              if (brush.soft || brush.source['stamp'] != null) {
+                final hardness = brush.soft && brush.usesInkMesh
+                    ? .04
+                    : brush.hardness;
+                if (d > hardness && hardness < 1) {
+                  final feather = ((1 - d) / (1 - hardness)).clamp(0.0, 1.0);
+                  amount *= feather * feather;
+                }
+              }
+              amount *= brush.shapeAt(u, v) * brush.textureAt(x, y, u: u, v: v);
+            }
+            if (pencil || shading || brush?.graphite == true) {
+              final grain = ((x * 73856093) ^ (y * 19349663)) & 255;
+              amount *= grain < 40
+                  ? .025
+                  : (.08 + grain / 255 * .28) * (.3 + .7 * pressure);
+            }
+            if (tool == DrawingTool.eraser) {
+              _eraseAt(x, y, amount, accumulate: true);
+              continue;
+            } else if (brush == null && opacity < 1) {
+              final target = _inkOver(_beforePixel(x, y, old), color, opacity);
+              value = _mixPixels(
+                _inside ? old | 0xff000000 : old,
+                target,
+                amount,
+              );
+            } else {
+              value = _inkOver(old, strokeColor ?? color, amount);
+            }
+          }
+          if (!unrestricted) {
+            _write(x, y, value);
+          } else if (old != value) {
+            if (!changed) {
+              tile = _writableStrokeTile(tiles, key, tile);
+              changed = true;
+            }
+            tile![offset] = value;
+          }
+        }
+        if (changed) _touch(key);
+        span = stop;
+      }
+    }
+  }
+
+  Uint32List _pickupPixels(
+    Map<int, Uint32List> tiles,
+    int left,
+    int top,
+    int w,
+    int h,
+  ) {
+    final pixels = Uint32List(w * h);
+    final right = math.min(width, left + w);
+    for (int y = math.max(0, top); y < math.min(height, top + h); y++) {
+      for (int x = math.max(0, left); x < right;) {
+        final n = math.min(right - x, tileSize - x % tileSize);
+        final tile = tiles[(y ~/ tileSize) * _stride + x ~/ tileSize];
+        if (tile != null) {
+          final dst = (y - top) * w + x - left;
+          pixels.setRange(
+            dst,
+            dst + n,
+            tile,
+            (y % tileSize) * tileSize + x % tileSize,
+          );
+        }
+        x += n;
+      }
+    }
+    return pixels;
+  }
+
+  // The center of a hard round dab has uniform coverage. Fill those runs in
+  // the existing tiles and use the original coverage calculation at the rim.
+  void _solidRoundDab(
+    Offset center,
+    double radius,
+    double sn,
+    double cs,
+    int left,
+    int top,
+    int right,
+    int bottom,
+    double opacity,
+  ) {
+    final erase = tool == DrawingTool.eraser;
+    final value = erase ? 0 : blend(0, color, opacity);
+    final base = opacity < 1 ? _strokeBase : null;
+    final tiles = _layers[_active].tiles;
+    final inner = radius - 1, outer = radius + 1;
+    for (int y = top; y < bottom; y++) {
+      final dy = y + .5 - center.dy;
+      final outerSquared = outer * outer - dy * dy;
+      if (outerSquared <= 0) continue;
+      final outerHalf = math.sqrt(outerSquared);
+      final from = math.max(left, (center.dx - .5 - outerHalf).ceil());
+      final to = math.min(right, (center.dx - .5 + outerHalf).floor() + 1);
+      if (from >= to) continue;
+
+      final innerSquared = inner * inner - dy * dy;
+      final innerHalf = innerSquared > 0 ? math.sqrt(innerSquared) : 0.0;
+      final solidFrom = (center.dx - .5 - innerHalf).ceil().clamp(from, to);
+      final solidTo = innerSquared > 0
+          ? ((center.dx - .5 + innerHalf).floor() + 1).clamp(solidFrom, to)
+          : solidFrom;
+      _fillStrokeSpan(tiles, y, solidFrom, solidTo, value, base, opacity);
+
+      void paintRim(int start, int end) {
+        for (int x = start; x < end; x++) {
+          final dx = x + .5 - center.dx;
+          final u = (dx * cs + dy * sn) / radius,
+              v = (dy * cs - dx * sn) / radius;
+          final edge = ((1 - math.sqrt(u * u + v * v)) * radius + .5).clamp(
+            0.0,
+            1.0,
+          );
+          if (edge <= 0) continue;
+          if (erase) {
+            _eraseAt(x, y, edge, accumulate: true);
+          } else {
+            final old = read(x, y);
+            final next = base == null
+                ? blend(old, color, edge)
+                : _mixPixels(
+                    old,
+                    blend(_beforePixel(x, y, old), color, opacity),
+                    edge,
+                  );
+            _write(x, y, next);
+          }
+        }
+      }
+
+      paintRim(from, solidFrom);
+      paintRim(solidTo, to);
+    }
+  }
+
+  void _fillStrokeSpan(
+    Map<int, Uint32List> tiles,
+    int y,
+    int x,
+    int end,
+    int value,
+    _TileState? base,
+    double opacity,
+  ) {
+    final tileRow = (y ~/ tileSize) * _stride;
+    final rowStart = (y % tileSize) * tileSize;
+    while (x < end) {
+      final key = tileRow + x ~/ tileSize;
+      final start = rowStart + x % tileSize;
+      final length = math.min(end - x, tileSize - x % tileSize);
+      x += length;
+      final tile = tiles[key];
+      final stop = start + length;
+      final original = base == null
+          ? null
+          : (base.containsKey(key) ? base[key] : tile);
+      if (original != null) {
+        // Partial opacity is applied once to the color before the stroke.
+        Uint32List? writable;
+        for (var i = start; i < stop; i++) {
+          final target = blend(original[i], color, opacity);
+          if ((tile?[i] ?? 0) == target) continue;
+          writable ??= _writableStrokeTile(tiles, key, tile);
+          writable[i] = target;
+        }
+        if (writable != null) _touch(key);
+        continue;
+      }
+      if (tile == null && value == 0) continue;
+      var first = start;
+      if (tile != null) {
+        while (first < stop && tile[first] == value) {
+          first++;
+        }
+      }
+      if (first < stop) {
+        _writableStrokeTile(tiles, key, tile).fillRange(first, stop, value);
+        _touch(key);
+      }
+    }
+  }
+
+  void _eraseAt(int x, int y, double amount, {required bool accumulate}) {
+    if (_photoMask case final mask?) {
+      mask.deposit(x, y, amount, accumulate: accumulate);
+      if (!erasingPhoto) return;
+    }
+    final old = read(x, y);
+    final original = accumulate ? old : _beforePixel(x, y, old);
+    final alpha = math.min(
+      old >>> 24,
+      ((original >>> 24) * (1 - amount.clamp(0, 1))).round(),
+    );
+    _write(
+      x,
+      y,
+      alpha == 0 ? 0 : (old & 0xffffff) | (alpha << 24),
+      strokeCoverage: !erasingPhoto,
+    );
+  }
+
+  /// Replace the wet rendered pixels with an editable mask in the original
+  /// image's coordinate system, retaining one history step for the gesture.
+  Future<bool> finishPhotoEraser() async {
+    final photo = _imageErase, documentMask = _photoMask, layerIndex = _active;
+    if (photo == null || documentMask == null) return false;
+    PhotoMaskCoverage? source;
+    try {
+      if (_before?.isNotEmpty != true) return false;
+      source = sourceMaskFromCanvas(photo, documentMask);
+      if (source.keys.isEmpty) return false;
+      final next = await photo.editedMask([
+        PhotoMaskStroke(const [], 1, false, coverage: source),
+      ]);
+      if (_photoMask != documentMask) return false;
+      return await placePhoto(
+        layerIndex,
+        next,
+        prepareCommit: () {
+          if (_photoMask != documentMask) return false;
+          cancel(); // Restore the original tiles before placePhoto captures undo.
+          return true;
+        },
+      );
+    } finally {
+      if (_photoMask == documentMask) cancel();
+      source?.dispose();
+    }
+  }
+
+  void _remember(
+    int weight,
+    void Function() swap, {
+    PixelSelection? selectedBefore,
+    PixelSelection? selectedAfter,
+  }) {
+    _mediaCoverage = null;
+    final edit = _Edit(
+      math.max(1, weight),
+      swap,
+      selectedBefore: selectedBefore,
+      selectedAfter: selectedAfter,
+    );
+    if (_live != null) {
+      _live!.edits.add(edit);
+      return;
+    }
+    _undo.add(edit);
+    _redo.clear();
+    while (_undo.length > 1 &&
+        _undo.fold<int>(0, (n, e) => n + e.weight) > historyTileBudget) {
+      _undo.removeAt(0);
+    }
+  }
+
+  void _swapTiles(_Layer layer, _TileState state) =>
+      _swapTileMap(layer.tiles, state);
+
+  void _swapTileMap(Map<int, Uint32List> tiles, _TileState state) {
+    for (final key in state.keys.toList()) {
+      final previous = tiles.remove(key);
+      final restore = state[key];
+      if (restore != null) tiles[key] = restore;
+      state[key] = previous;
+      _touch(key);
+    }
+  }
+
+  static int _mixPixels(int old, int target, double amount) {
+    if (amount == 1 || old == target) return target;
+    final a = (old >>> 24) * (1 - amount), b = (target >>> 24) * amount;
+    final alpha = a + b;
+    if (alpha < .5) return 0;
+    if (a == 0 || ((old ^ target) & 0x00ffffff) == 0) {
+      return (alpha.round() << 24) | (target & 0x00ffffff);
+    }
+    if (b == 0) return (alpha.round() << 24) | (old & 0x00ffffff);
+    int channel(int shift) =>
+        ((((old >> shift) & 255) * a + ((target >> shift) & 255) * b) / alpha)
+            .round();
+    return (alpha.round() << 24) |
+        (channel(16) << 16) |
+        (channel(8) << 8) |
+        channel(0);
+  }
+
+  int _beforePixel(int x, int y, int current) {
+    final key = (y ~/ tileSize) * _stride + x ~/ tileSize;
+    final before = _strokeBase;
+    if (before == null || !before.containsKey(key)) return current;
+    return before[key]?[(y % tileSize) * tileSize + x % tileSize] ?? 0;
+  }
+
+  bool finish({PixelSelection? selectedBefore, PixelSelection? selectedAfter}) {
+    if (erasingPhoto) {
+      cancel();
+      return false;
+    }
+    _pushPoint = null;
+    _pushBuffer = null;
+    _pixelAnchor = null;
+    _magnet = null;
+    _inside = false;
+    _strokeBase = null;
+    _referenceTransaction = null;
+    _strokeReference = null;
+    final capture = _capture;
+    if (capture != null && capture.points.isNotEmpty && _last != null) {
+      _capture = null;
+      cancel();
+      return recordStrokeReveal(
+        capture.points,
+        capture.start,
+        capture.end,
+        capture.timing,
+        diameter: _strokeDiameter,
+      );
+    }
+    _last = null;
+    final before = _before;
+    _before = null;
+    if (before == null || before.isEmpty) return false;
+    final layer = _layers[_active];
+    for (final key in before.keys) {
+      final tile = layer.tiles[key];
+      if (tile != null && !tile.any((v) => v != 0)) layer.tiles.remove(key);
+    }
+    final id = layer.frameId;
+    _remember(
+      before.length,
+      () {
+        final frame = _frames.indexWhere((f) => f.id == id);
+        if (frame >= 0) selectFrame(frame);
+        _swapTiles(layer, before);
+      },
+      selectedBefore: selectedBefore,
+      selectedAfter: selectedAfter,
+    );
+    return true;
+  }
+
+  void cancel() {
+    _cancelSelectionPreview();
+    if (erasingPhoto) {
+      _photoMask?.dispose();
+      _photoMask = null;
+      _imageErase = null;
+    }
+    _pushPoint = null;
+    _pushBuffer = null;
+    _pixelAnchor = null;
+    _magnet = null;
+    _inside = false;
+    _strokeBase = null;
+    _referenceTransaction = null;
+    _strokeReference = null;
+    final before = _before;
+    if (before != null) _swapTiles(_layers[_active], before);
+    _before = null;
+    _last = null;
+  }
+
+  void undo() {
+    if (hasFloatingMove) {
+      cancelFloatingMove();
+      return;
+    }
+    cancel();
+    if (canUndo) {
+      final edit = _undo.removeLast();
+      edit.swap();
+      _syncVideoCel();
+      _mediaCoverage = null;
+      _redo.add(edit);
+      region = edit.selectedBefore;
+    }
+  }
+
+  void redo() {
+    if (hasFloatingMove) {
+      cancelFloatingMove();
+      return;
+    }
+    cancel();
+    if (canRedo) {
+      final edit = _redo.removeLast();
+      edit.swap();
+      _syncVideoCel();
+      _mediaCoverage = null;
+      _undo.add(edit);
+      region = edit.selectedAfter;
+    }
+  }
+
+  List<_Layer> get _selectedLayers => [
+    for (final layer in _layers)
+      if (identical(layer, _layers[_active]) ||
+          _additionalLayers.contains(layer))
+        layer,
+  ];
+  int get selectedLayerCount => _selectedLayers.length;
+  bool isLayerSelected(int i) =>
+      i == _active || _additionalLayers.contains(_layers[i]);
+
+  bool toggleLayerSelection(int index) {
+    if (!_validLayer(index)) return false;
+    final target = _layers[index];
+    if (index == _active && selectedLayerCount == 1) return false;
+    cancel();
+    if (index == _active) {
+      final next = _layers.firstWhere((l) => _additionalLayers.contains(l));
+      _additionalLayers.remove(next);
+      _active = _layers.indexOf(next);
+    } else if (!_additionalLayers.remove(target)) {
+      _additionalLayers.add(target);
+    }
+    return true;
+  }
+
+  bool selectLayer(int index) {
+    if (!_validLayer(index) || index == _active && _additionalLayers.isEmpty)
+      return false;
+    cancel();
+    selection = null;
+    _additionalLayers.clear();
+    _active = index;
+    return true;
+  }
+
+  bool addLayer() {
+    if (layerCount >= maxLayers) return false;
+    return _insertLayer(_newPaintLayer());
+  }
+
+  _Layer _newPaintLayer() {
+    var number = layerCount + 1;
+    while (_layers.any((layer) => layer.name == 'Layer $number')) {
+      number++;
+    }
+    return _Layer(name: 'Layer $number');
+  }
+
+  bool _insertLayer(
+    _Layer layer, {
+    void Function(bool added)? onToggle,
+    int extraHistoryTiles = 0,
+  }) {
+    layer.groupId = _layers[_active].groupId;
+    return _insertLayers(
+      [layer],
+      _active + 1,
+      0,
+      onToggle: onToggle,
+      extraHistoryTiles: extraHistoryTiles,
+    );
+  }
+
+  bool _insertLayers(
+    List<_Layer> added,
+    int index,
+    int primary, {
+    void Function(bool added)? onToggle,
+    int extraHistoryTiles = 0,
+  }) {
+    if (added.isEmpty || layerCount + added.length > maxLayers) return false;
+    cancel();
+    selection = null;
+    final prior = _layers[_active], previousSelection = _selectedLayers;
+    final allocated = List.of(_layers);
+    for (final layer in added) {
+      if (layer.id.isEmpty) layer.id = _unusedLayerId(allocated);
+      allocated.add(layer);
+    }
+    void toggle() {
+      _additionalLayers.clear();
+      if (_layers.contains(added.first)) {
+        _layers.removeWhere(added.contains);
+        _active = _layers.indexOf(prior);
+        _additionalLayers.addAll(previousSelection.where((l) => l != prior));
+      } else {
+        for (final layer in added) layer.frameId = frameId(_selectedFrame);
+        _layers.insertAll(index, added);
+        _active = index + primary;
+        _additionalLayers.addAll(added.where((l) => l != added[primary]));
+      }
+      onToggle?.call(_layers.contains(added.first));
+      for (final layer in added) layer.tiles.keys.forEach(_touch);
+    }
+
+    toggle();
+    _remember(
+      added.fold<int>(extraHistoryTiles, (sum, l) => sum + l.tiles.length),
+      toggle,
+    );
+    return true;
+  }
+
+  bool duplicateLayer(int index) {
+    if (!_validLayer(index)) return false;
+    final originals = isLayerSelected(index)
+        ? _selectedLayers
+        : [_layers[index]];
+    if (layerCount + originals.length > maxLayers) return false;
+    cancel();
+    final allocated = List.of(_layers),
+        copies = <_Layer>[],
+        ids = <String, String>{};
+    for (final source in originals) {
+      final copy = _copyLayer(source)..id = _unusedLayerId(allocated);
+      allocated.add(copy);
+      copies.add(copy);
+      ids[source.id] = copy.id;
+    }
+    final groupIds = <String, String>{},
+        occupied = _layers.map((l) => l.groupId).toSet();
+    for (final copy in copies) {
+      copy.clipSourceId = ids[copy.clipSourceId] ?? copy.clipSourceId;
+      copy.filterSourceId = ids[copy.filterSourceId] ?? copy.filterSourceId;
+      if (copy.colorize case final mask?) {
+        copy.colorize = ColorizeInputs.fromMetadata({
+          ...mask.metadata,
+          'lineArtId': ids[mask.lineArtId] ?? mask.lineArtId,
+          'hintsId': ids[mask.hintsId] ?? mask.hintsId,
+        });
+      }
+      final group = copy.groupId;
+      if (group != null && copies.length > 1) {
+        if (originals.where((l) => l.groupId == group).length < 2) {
+          copy.groupId = null;
+        } else {
+          copy.groupId = groupIds.putIfAbsent(group, () {
+            var n = 1;
+            while (!occupied.add('group-$n')) n++;
+            return 'group-$n';
+          });
+        }
+      }
+    }
+    var insert = _layers.indexOf(originals.last) + 1;
+    if (copies.length > 1 && originals.last.groupId != null) {
+      while (insert < layerCount &&
+          _layers[insert].groupId == originals.last.groupId)
+        insert++;
+    }
+    return _insertLayers(
+      copies,
+      insert,
+      originals.indexOf(_layers[_active]).clamp(0, originals.length - 1),
+    );
+  }
+
+  _Layer _copyLayer(_Layer source) {
+    final copy = _Layer()
+      ..restoreMetadata(source.metadata(), photoBytes: source.photo?.original);
+    copy.locked = false;
+    copy.reference = false;
+    copy.name = '${source.name} copy';
+    copy.frameId = source.frameId;
+    for (final cel in source.cels.entries) {
+      if (source.backgroundTiles != null || cel.key != source.frameId)
+        copy.cels[cel.key] = Map.of(cel.value);
+    }
+    // The painting engine replaces a committed tile before mutating it.
+    // Copy buffers here as independent imported/duplicate layers can outlive history.
+    for (final entry in source.tiles.entries) {
+      copy.tiles[entry.key] = Uint32List.fromList(entry.value);
+    }
+    return copy;
+  }
+
+  bool deleteLayer(int index) {
+    if (layerCount <= 1 || !_validLayer(index) || _layers[index].locked)
+      return false;
+    cancel();
+    selection = null;
+    final deleted = _layers[index],
+        prior = _layers[_active],
+        previousSelection = _selectedLayers;
+    final clipped = _layers.where((l) => l.clipSourceId == deleted.id).toList();
+    final group = _layers
+        .where(
+          (l) =>
+              l != deleted && l.groupId != null && l.groupId == deleted.groupId,
+        )
+        .toList();
+    void toggle() {
+      _additionalLayers.clear();
+      if (_layers.remove(deleted)) {
+        for (final l in clipped) {
+          l.clipSourceId = null;
+        }
+        if (group.length == 1) group.single.groupId = null;
+        _active = deleted == prior
+            ? math.min(index, layerCount - 1)
+            : _layers.indexOf(prior);
+        _additionalLayers.addAll(
+          previousSelection.where((l) => l != deleted && l != _layers[_active]),
+        );
+      } else {
+        deleted.frameId = frameId(_selectedFrame);
+        _layers.insert(index, deleted);
+        for (final l in clipped) {
+          l.clipSourceId = deleted.id;
+        }
+        if (group.length == 1) group.single.groupId = deleted.groupId;
+        _active = _layers.indexOf(prior);
+        _additionalLayers.addAll(previousSelection.where((l) => l != prior));
+      }
+      for (final l in _layers) {
+        l.tiles.keys.forEach(_touch);
+      }
+      deleted.tiles.keys.forEach(_touch);
+    }
+
+    toggle();
+    _remember(deleted.tiles.length, toggle);
+    return true;
+  }
+
+  bool moveLayer(int from, int to) {
+    if (!_validLayer(from) || !_validLayer(to) || from == to) return false;
+    final order = List.of(_layers);
+    final layer = order.removeAt(from);
+    order.insert(to, layer);
+    final groups = {for (final l in _layers) l: l.groupId};
+    final below = to > 0 ? order[to - 1].groupId : null;
+    final above = to + 1 < order.length ? order[to + 1].groupId : null;
+    if (layer.groupId != null &&
+        (layer.groupId == below || layer.groupId == above)) {
+      // Remain in the group when reordered among its members.
+    } else {
+      groups[layer] = below == above ? below : null;
+    }
+    for (final l in order) {
+      final group = groups[l];
+      if (group != null &&
+          !order.any((other) => other != l && groups[other] == group))
+        groups[l] = null;
+    }
+    return _reorder(order, groups);
+  }
+
+  bool moveGroup(int index, int direction) {
+    if (!_validLayer(index) || (direction != 1 && direction != -1))
+      return false;
+    final id = _layers[index].groupId;
+    if (id == null) return false;
+    final first = _layers.indexWhere((l) => l.groupId == id);
+    final end = _layers.lastIndexWhere((l) => l.groupId == id) + 1;
+    if ((direction < 0 && first == 0) || (direction > 0 && end == layerCount))
+      return false;
+    final adjacent = _layers[direction > 0 ? end : first - 1].groupId;
+    final order = List.of(_layers);
+    final moving = order.sublist(first, end);
+    order.removeRange(first, end);
+    int at = direction > 0 ? first + 1 : first - 1;
+    if (adjacent != null) {
+      at = direction > 0
+          ? order.lastIndexWhere((l) => l.groupId == adjacent) + 1
+          : order.indexWhere((l) => l.groupId == adjacent);
+    }
+    order.insertAll(at, moving);
+    return _reorder(order, {for (final l in _layers) l: l.groupId});
+  }
+
+  bool _reorder(List<_Layer> order, Map<_Layer, String?> groups) {
+    cancel();
+    selection = null;
+    void swap() {
+      final selected = _layers[_active], oldOrder = List.of(_layers);
+      _layers
+        ..clear()
+        ..addAll(order);
+      order = oldOrder;
+      for (final l in _layers) {
+        final previous = l.groupId;
+        l.groupId = groups[l];
+        groups[l] = previous;
+        l.tiles.keys.forEach(_touch);
+      }
+      _active = _layers.indexOf(selected);
+    }
+
+    swap();
+    _remember(1, swap);
+    return true;
+  }
+
+  static String _unusedLayerId(List<_Layer> layers) {
+    var n = layers.length + 1;
+    while (layers.any((l) => l.id == n.toString())) {
+      n++;
+    }
+    return n.toString();
+  }
+
+  static void _prepareLayerLinks(List<_Layer> layers) {
+    for (final layer in layers) {
+      if (layer.id.isEmpty) layer.id = _unusedLayerId(layers);
+    }
+    final byId = {for (final layer in layers) layer.id: layer};
+    if (byId.length != layers.length)
+      throw const FormatException('Duplicate layer ID');
+    for (final layer in layers) {
+      final seen = {layer.id};
+      var source = layer.clipSourceId;
+      while (source != null) {
+        if (!seen.add(source) || !byId.containsKey(source))
+          throw const FormatException('Invalid layer clip');
+        source = byId[source]!.clipSourceId;
+      }
+    }
+  }
+
+  int? layerClip(int i) {
+    final id = _layers[i].clipSourceId;
+    return id == null ? null : _layers.indexWhere((l) => l.id == id);
+  }
+
+  bool canClipLayer(int i, int source) {
+    if (!_validLayer(i) || !_validLayer(source)) return false;
+    final seen = {i};
+    int? at = source;
+    while (at != null) {
+      if (at < 0 || !seen.add(at)) return false;
+      at = layerClip(at);
+    }
+    return true;
+  }
+
+  bool setLayerClip(int i, int? source) {
+    if (!_validLayer(i) || (source != null && !canClipLayer(i, source)))
+      return false;
+    final next = source == null ? null : _layers[source].id;
+    return _changeLayer<String?>(
+      i,
+      next,
+      (l) => l.clipSourceId,
+      (l, v) => l.clipSourceId = v,
+      redraw: true,
+    );
+  }
+
+  String? layerGroup(int i) => _layers[i].groupId;
+  bool setLayerGroup(int i, String? id) =>
+      _changeLayer<String?>(i, id, (l) => l.groupId, (l, v) => l.groupId = v);
+  bool groupWithBelow(int i) {
+    if (i <= 0 || !_validLayer(i)) return false;
+    final below = _layers[i - 1], target = _layers[i];
+    if (target.groupId != null && below.groupId == target.groupId) return false;
+    var identifier = below.groupId;
+    if (identifier == null) {
+      var n = 1;
+      while (_layers.any((l) => l.groupId == 'group-$n')) {
+        n++;
+      }
+      identifier = 'group-$n';
+    }
+    final group = target.groupId;
+    final changes = <_Layer, String?>{
+      below: identifier,
+      target: identifier,
+      if (group != null)
+        for (final l in _layers.where((l) => l.groupId == group)) l: identifier,
+    };
+    return _swapGroups(changes);
+  }
+
+  bool ungroup(int i) {
+    if (!_validLayer(i) || _layers[i].groupId == null) return false;
+    return _swapGroups({
+      for (final l in _layers.where((l) => l.groupId == _layers[i].groupId))
+        l: null,
+    });
+  }
+
+  bool _swapGroups(Map<_Layer, String?> changes) {
+    cancel();
+    void swap() {
+      for (final layer in changes.keys) {
+        final old = layer.groupId;
+        layer.groupId = changes[layer];
+        changes[layer] = old;
+      }
+    }
+
+    swap();
+    _remember(1, swap);
+    return true;
+  }
+
+  bool _validLayer(int i) => i >= 0 && i < layerCount;
+  String layerName(int i) => _layers[i].name;
+  double layerOpacity(int i) => _layers[i].opacity;
+  LayerBlendMode layerBlendMode(int i) => _layers[i].blendMode;
+  bool isLayerLocked(int i) => _layers[i].locked;
+  bool isReferenceLayer(int i) => _layers[i].reference;
+  bool setLayerLocked(int i, bool value) =>
+      _changeLayer(i, value, (l) => l.locked, (l, v) => l.locked = v);
+  bool setReferenceLayer(int i, bool value) {
+    if (!_validLayer(i) || _layers[i].reference == value) return false;
+    cancel();
+    final before = {for (final l in _layers) l: l.reference};
+    for (final l in _layers) {
+      l.reference = identical(l, _layers[i]) && value;
+    }
+    _remember(1, () {
+      for (final l in before.keys) {
+        final old = l.reference;
+        l.reference = before[l]!;
+        before[l] = old;
+      }
+    });
+    return true;
+  }
+
+  bool isAlphaLocked(int i) => _layers[i].alphaLocked;
+
+  bool _changeLayer<T>(
+    int i,
+    T next,
+    T Function(_Layer) get,
+    void Function(_Layer, T) set, {
+    bool redraw = false,
+  }) {
+    if (!_validLayer(i)) return false;
+    final layer = _layers[i];
+    if (get(layer) == next) return false;
+    cancel();
+    var other = next;
+    void toggle() {
+      final previous = get(layer);
+      set(layer, other);
+      other = previous;
+      if (redraw) {
+        for (final l in _layers) {
+          l.tiles.keys.forEach(_touch);
+        }
+      }
+    }
+
+    toggle();
+    _remember(1, toggle);
+    return true;
+  }
+
+  bool renameLayer(int i, String name) =>
+      name.trim().isNotEmpty &&
+      _changeLayer(i, name.trim(), (l) => l.name, (l, v) => l.name = v);
+  bool setLayerOpacity(int i, double value) =>
+      value.isFinite &&
+      _changeLayer(
+        i,
+        value.clamp(0.0, 1.0),
+        (l) => l.opacity,
+        (l, v) => l.opacity = v,
+        redraw: true,
+      );
+  bool setLayerBlendMode(int i, LayerBlendMode mode) => _changeLayer(
+    i,
+    mode,
+    (l) => l.blendMode,
+    (l, v) => l.blendMode = v,
+    redraw: true,
+  );
+  bool setAlphaLocked(int i, bool locked) => _changeLayer(
+    i,
+    locked,
+    (l) => l.alphaLocked,
+    (l, v) => l.alphaLocked = v,
+  );
+
+  /// Transfers a batch of decoded straight ARGB tiles to one imported layer.
+  /// Indices are row-major, relative to the current canvas width.
+  PhotoLayer? layerPhoto(int index) {
+    final l = _layers[index];
+    return l.activePhoto;
+  }
+
+  void clearImportedPhotoCel(int i) {
+    _mediaCoverage = null;
+    final l = _layers[i];
+    l.tiles.keys.forEach(_touch);
+    l.cels.remove(l.frameId);
+    l.photoPoses.remove(l.frameId);
+  }
+
+  PhotoLayer? photoAtFrame(int layer, int frame) {
+    final l = _layers[layer];
+    if (l.backgroundTiles != null) return l.photo;
+    return l.photoPoses[frameId(frame)] ??
+        ((l.cels[frameId(frame)]?.isNotEmpty ?? false) ? l.photo : null);
+  }
+
+  Future<bool> insertPhotoLayer(String name, PhotoLayer photo) async {
+    if (layerCount >= maxLayers || !mediaDrawingActive) return false;
+    final geometry = generation, frame = frameId(_selectedFrame);
+    final anchor = _layers[_active];
+    final rendered = await photo.render(width, height, tileSize);
+    if (generation != geometry ||
+        frameId(_selectedFrame) != frame ||
+        !identical(anchor, _layers[_active]) ||
+        !mediaDrawingActive ||
+        layerCount >= maxLayers) {
+      return false;
+    }
+    bool writable(_Layer layer) =>
+        layer.photo == null &&
+        layer.visible &&
+        layer.opacity > 0 &&
+        !layer.locked &&
+        !layer.alphaLocked &&
+        !layer.reference &&
+        layer.clipSourceId == null &&
+        layer.filter == null &&
+        layer.colorize == null;
+    // Keep existing paint in front of the imported image. A selected photo or
+    // effect keeps its stack position below the new photo and paint target.
+    final insertion = writable(anchor) ? _active : _active + 1;
+    final existing = _layers.skip(insertion).where(writable).firstOrNull;
+    if (existing == null && layerCount + 2 > maxLayers) {
+      throw const FormatException(
+        'Select a visible, unlocked paint layer or free a second layer slot '
+        'to draw above this photo.',
+      );
+    }
+    final paint = existing ?? (_newPaintLayer()..groupId = anchor.groupId);
+    final layer = _Layer(name: name)
+      ..frameId = frame
+      ..groupId = anchor.groupId
+      ..photo = photo;
+    for (final entry in rendered.entries) {
+      final index = entry.key;
+      layer.tiles[(index ~/ columns) * _stride + index % columns] = entry.value;
+    }
+    return _insertLayers(
+      [layer, if (existing == null) paint],
+      insertion,
+      0,
+      extraHistoryTiles: (photo.original.length / (tilePixels * 4)).ceil(),
+      onToggle: (adding) {
+        if (adding) selectLayer(_layers.indexOf(paint));
+      },
+    );
+  }
+
+  Future<bool> placePhoto(
+    int index,
+    PhotoLayer next, {
+    bool importing = false,
+    bool backgroundCel = false,
+    bool Function()? prepareCommit,
+  }) async {
+    final layer = _layers[index], prior = layer.photo;
+    if (!importing &&
+        (layer.locked ||
+            (!mediaDrawingActive && layer.backgroundTiles == null)))
+      return false;
+    final frame = layer.frameId;
+    final w = width, h = height;
+    final rendered = await next.render(w, h, tileSize);
+    if (!_layers.contains(layer) ||
+        !identical(layer.photo, prior) ||
+        (!importing && !mediaDrawingActive && layer.backgroundTiles == null) ||
+        layer.frameId != frame ||
+        width != w ||
+        height != h ||
+        (prepareCommit != null && !prepareCommit()))
+      return false;
+    final painted = {
+      for (final entry in rendered.entries)
+        (entry.key ~/ columns) * _stride + entry.key % columns: entry.value,
+    };
+    if (backgroundCel) {
+      if (!importing || layer.backgroundTiles == null)
+        throw StateError('Expected an imported background cel');
+      layer.cels[frame] = painted;
+      layer.photoPoses[frame] = next;
+      _mediaCoverage = null;
+      return true;
+    }
+    var alternate = painted;
+    PhotoLayer? other = next, otherPose = next;
+    void swap() {
+      final fi = _frames.indexWhere((f) => f.id == frame);
+      if (fi >= 0) selectFrame(fi);
+      if (layer.backgroundTiles == null) {
+        final previousPose = layer.photoPoses.remove(frame);
+        if (otherPose != null) layer.photoPoses[frame] = otherPose!;
+        otherPose = previousPose;
+      }
+      final previous = Map<int, Uint32List>.of(layer.tiles);
+      for (final key in {...layer.tiles.keys, ...alternate.keys}) {
+        _touch(key);
+      }
+      layer.tiles
+        ..clear()
+        ..addAll(alternate);
+      alternate = previous;
+      final old = layer.photo;
+      layer.photo = other;
+      other = old;
+    }
+
+    swap();
+    _mediaCoverage = null;
+    if (!importing) _remember(math.max(alternate.length, painted.length), swap);
+    return true;
+  }
+
+  void restoreImportedLayerIdentity(
+    int index,
+    String id,
+    Object? filter,
+    Object? sourceId,
+  ) {
+    if ((filter != null && filter is! Map<String, dynamic>) ||
+        (sourceId != null && sourceId is! String)) {
+      throw const FormatException('Invalid native filter settings.');
+    }
+    final layer = _layers[index];
+    layer.id = id;
+    layer.filter = filter == null
+        ? null
+        : readFilter(filter as Map<String, dynamic>);
+    layer.filterSourceId = sourceId as String?;
+  }
+
+  void addImportedTiles(
+    int i,
+    Map<int, Uint32List> tilesByIndex, {
+    bool backgroundCel = false,
+  }) {
+    if (!_validLayer(i)) throw RangeError.index(i, _layers);
+    for (final entry in tilesByIndex.entries) {
+      if (entry.key < 0 ||
+          entry.key >= tileCount ||
+          entry.value.length != tilePixels) {
+        throw const FormatException('Invalid imported paint tile');
+      }
+    }
+    _mediaCoverage = null;
+    for (final entry in tilesByIndex.entries) {
+      if (!entry.value.any((value) => value != 0)) continue;
+      final key = (entry.key ~/ columns) * _stride + entry.key % columns;
+      final layer = _layers[i];
+      final target = backgroundCel
+          ? layer.cels.putIfAbsent(layer.frameId, () => {})
+          : layer.tiles;
+      target[key] = entry.value;
+      _touch(key);
+    }
+  }
+
+  void resetHistory() {
+    cancel();
+    _undo.clear();
+    _redo.clear();
+  }
+
+  bool isLayerVisible(int index) => _layers[index].visible;
+
+  bool setLayerVisible(int index, bool visible) {
+    if (index < 0 || index >= layerCount || _layers[index].visible == visible)
+      return false;
+    cancel();
+    selection = null;
+    final layer = _layers[index];
+    void toggle() {
+      layer.visible = !layer.visible;
+      for (final l in _layers) {
+        l.tiles.keys.forEach(_touch);
+      }
+    }
+
+    toggle();
+    _remember(1, toggle);
+    return true;
+  }
+
+  /// Resize every raster cel and translate each photo pose by the same pixel offset.
+  bool resizeCanvas(int w, int h, {int offsetX = 0, int offsetY = 0}) =>
+      _resizeCanvas(w, h, offsetX, offsetY, {});
+
+  /// Re-render editable photos when newly exposed paper can reveal off-canvas source pixels.
+  Future<bool> resizeArtwork(
+    int w,
+    int h, {
+    int offsetX = 0,
+    int offsetY = 0,
+  }) async {
+    if (!_validSize(w, h) ||
+        w < 16 ||
+        h < 16 ||
+        (w == width && h == height && offsetX == 0 && offsetY == 0))
+      return false;
+    final photoTiles = <Map<int, Uint32List>, Map<int, Uint32List>>{};
+    final initialGeneration = generation;
+    if (offsetX > 0 ||
+        offsetY > 0 ||
+        w - offsetX > width ||
+        h - offsetY > height) {
+      final columns = (w + tileSize - 1) ~/ tileSize;
+      for (final layer in _layers) {
+        final photo = layer.photo;
+        if (photo == null) continue;
+        final cache = <PhotoLayer, Map<int, Uint32List>>{};
+        Future<Map<int, Uint32List>> render(PhotoLayer source) async {
+          if (cache[source] case final saved?) return saved;
+          final positioned = source.positioned(
+            source.x + offsetX,
+            source.y + offsetY,
+            source.scale,
+            source.angle,
+          );
+          final image = await positioned.render(w, h, tileSize);
+          final sparse = {
+            for (final e in image.entries)
+              (e.key ~/ columns) * _stride + e.key % columns: e.value,
+          };
+          cache[source] = sparse;
+          return sparse;
+        }
+
+        if (layer.backgroundTiles case final bg?)
+          photoTiles[bg] = await render(photo);
+        for (final cel in layer.cels.entries) {
+          final pose =
+              layer.photoPoses[cel.key] ?? (cel.value.isEmpty ? null : photo);
+          if (pose != null) photoTiles[cel.value] = await render(pose);
+        }
+      }
+    }
+    if (initialGeneration != generation) return false;
+    return _resizeCanvas(w, h, offsetX, offsetY, photoTiles);
+  }
+
+  bool _resizeCanvas(
+    int w,
+    int h,
+    int dx,
+    int dy,
+    Map<Map<int, Uint32List>, Map<int, Uint32List>> photoTiles,
+  ) {
+    if (!_validSize(w, h) ||
+        w < 16 ||
+        h < 16 ||
+        (width == w && height == h && dx == 0 && dy == 0))
+      return false;
+    cancel();
+    selection = null;
+    final changes = <Map<int, Uint32List>, _TileState>{};
+    final poses = <_Layer, (PhotoLayer, Map<String, PhotoLayer>)>{};
+    PhotoLayer moved(PhotoLayer p) =>
+        p.positioned(p.x + dx, p.y + dy, p.scale, p.angle);
+    for (final layer in _layers) {
+      if ((dx != 0 || dy != 0) && layer.photo != null) {
+        final p = layer.photo!;
+        poses[layer] = (
+          moved(p),
+          {for (final e in layer.photoPoses.entries) e.key: moved(e.value)},
+        );
+      }
+      for (final store in [...layer.cels.values, ?layer.backgroundTiles]) {
+        if (changes.containsKey(store)) continue;
+        final next =
+            photoTiles[store] ??
+            shiftTiles(store, w, h, dx, dy, tileSize, _stride);
+        final delta = {
+          for (final k in {...store.keys, ...next.keys})
+            if (!identical(store[k], next[k])) k: next[k],
+        };
+        if (delta.isNotEmpty) changes[store] = delta;
+      }
+    }
+    var nextWidth = w, nextHeight = h;
+    void resize() {
+      for (final layer in poses.keys.toList()) {
+        final previous = (layer.photo!, Map.of(layer.photoPoses)),
+            next = poses[layer]!;
+        layer.photo = next.$1;
+        layer.photoPoses
+          ..clear()
+          ..addAll(next.$2);
+        poses[layer] = previous;
+      }
+      final beforeWidth = width, beforeHeight = height;
+      changes.forEach(_swapTileMap);
+      _setGeometry(nextWidth, nextHeight);
+      nextWidth = beforeWidth;
+      nextHeight = beforeHeight;
+    }
+
+    resize();
+    _remember(
+      changes.values.fold(0, (n, s) => n + s.length) + poses.length,
+      resize,
+    );
+    return true;
+  }
+
+  Rect? clippedSelection(Offset a, Offset b) {
+    final r = Rect.fromPoints(
+      a,
+      b,
+    ).intersect(Rect.fromLTWH(0, 0, width * 1.0, height * 1.0));
+    if (r.width < 1 || r.height < 1) return null;
+    return Rect.fromLTRB(
+      r.left.floorToDouble(),
+      r.top.floorToDouble(),
+      r.right.ceilToDouble(),
+      r.bottom.ceilToDouble(),
+    );
+  }
+
+  bool moveSelection(int dx, int dy) {
+    final r = selection;
+    if (!_hasActiveCel ||
+        !activeLayerVisible ||
+        _layers[_active].locked ||
+        _layers[_active].photo != null ||
+        _layers[_active].alphaLocked ||
+        r == null ||
+        (dx == 0 && dy == 0))
+      return false;
+    final w = r.width.toInt(),
+        h = r.height.toInt(),
+        l = r.left.toInt(),
+        t = r.top.toInt();
+    dx = dx.clamp(-l, width - l - w);
+    dy = dy.clamp(-t, height - t - h);
+    if (dx == 0 && dy == 0) return false;
+    previewSelection(
+      PixelTransform(
+        center: r.center,
+        offset: Offset(dx.toDouble(), dy.toDouble()),
+      ),
+    );
+    return commitSelectionPreview();
+  }
+
+  bool clear() {
+    if (!_hasActiveCel ||
+        !activeLayerVisible ||
+        _layers[_active].locked ||
+        _layers[_active].photo != null ||
+        _layers[_active].alphaLocked ||
+        _layers[_active].tiles.isEmpty)
+      return false;
+    final layer = _layers[_active];
+    _before = Map.of(layer.tiles);
+    layer.tiles.keys.forEach(_touch);
+    layer.tiles.clear();
+    selection = null;
+    return finish();
+  }
+
+  static const _magic = [84, 83, 76, 65, 66];
+
+  Uint8List encode() {
+    final metadata = [
+      for (final layer in _layers)
+        utf8.encode(
+          jsonEncode({
+            ...layer.metadata(),
+            if (layer.photo != null)
+              'photoSource': base64Encode(layer.photo!.original),
+          }),
+        ),
+    ];
+    final headerSize = metadata.fold(36, (n, bytes) => n + 8 + bytes.length);
+    final data = Uint8List(
+      headerSize + (4 + tilePixels * 4) * allocatedTileCount,
+    );
+    data.setAll(0, _magic);
+    data[5] = 3;
+    data[6] = 1; // document background present
+    data[7] = galleryRotationQuarterTurns % 4;
+    final words = ByteData.sublistView(data);
+    int offset = 8;
+    void put(int n) {
+      words.setUint32(offset, n, Endian.little);
+      offset += 4;
+    }
+
+    put(width);
+    put(height);
+    put(layerCount);
+    put(_active);
+    put(backgroundColor);
+    words.setFloat64(offset, backgroundOpacity, Endian.little);
+    offset += 8;
+    for (var i = 0; i < layerCount; i++) {
+      final layer = _layers[i], header = metadata[i];
+      put(header.length);
+      put(layer.tiles.length);
+      data.setRange(offset, offset + header.length, header);
+      offset += header.length;
+      // Stable ordering makes round trips and undo byte-comparable.
+      for (final key in layer.tiles.keys.toList()..sort()) {
+        put(key);
+        final pixels = layer.tiles[key]!;
+        data.setRange(
+          offset,
+          offset + tilePixels * 4,
+          Uint8List.sublistView(pixels),
+        );
+        offset += tilePixels * 4;
+      }
+    }
+    return data;
+  }
+
+  void load(Uint8List bytes) {
+    if (bytes.length < 8 ||
+        !List.generate(
+          _magic.length,
+          (i) => bytes[i] == _magic[i],
+        ).every((v) => v)) {
+      throw const FormatException('Unrecognized lab canvas');
+    }
+    var w = 768, h = 1024, active = 0, paper = 0xffffffff;
+    var paperOpacity = 1.0;
+    final layers = <_Layer>[];
+    final words = ByteData.sublistView(bytes);
+    int offset = 8;
+    int takeWord() {
+      if (offset + 4 > bytes.length)
+        throw const FormatException('Truncated lab header');
+      final value = words.getUint32(offset, Endian.little);
+      offset += 4;
+      return value;
+    }
+
+    Uint32List takeTile() {
+      if (offset + tilePixels * 4 > bytes.length)
+        throw const FormatException('Truncated lab pixels');
+      final result = Uint32List(tilePixels);
+      Uint8List.sublistView(result).setRange(0, tilePixels * 4, bytes, offset);
+      offset += tilePixels * 4;
+      return result;
+    }
+
+    if (bytes[5] == 1) {
+      // The first lab stored 48 tiles, including empty ones, in a fixed grid.
+      if (bytes.length != 8 + 48 * tilePixels * 4)
+        throw const FormatException('Invalid original lab sketch');
+      final layer = _Layer(name: 'Layer 1');
+      for (var i = 0; i < 48; i++) {
+        final tile = takeTile();
+        if (tile.any((v) => v != 0))
+          layer.tiles[i ~/ 6 * _stride + i % 6] = tile;
+      }
+      layers.add(layer);
+    } else if (bytes[5] == 2 || bytes[5] == 3) {
+      w = takeWord();
+      h = takeWord();
+      final count = takeWord();
+      active = takeWord();
+      if (bytes[5] == 3 && bytes[6] == 1) {
+        paper = takeWord();
+        if (offset + 8 > bytes.length)
+          throw const FormatException('Truncated background');
+        paperOpacity = words.getFloat64(offset, Endian.little);
+        offset += 8;
+        if (!paperOpacity.isFinite || paperOpacity < 0 || paperOpacity > 1)
+          throw const FormatException('Invalid background');
+      }
+      if (!_validSize(w, h) ||
+          count < 1 ||
+          count > maxLayers ||
+          active >= count)
+        throw const FormatException('Invalid canvas dimensions or layers');
+      final cols = (w + tileSize - 1) ~/ tileSize,
+          rows = (h + tileSize - 1) ~/ tileSize;
+      for (var i = 0; i < count; i++) {
+        final layer = _Layer(name: 'Layer ${i + 1}');
+        final header = takeWord(), occupied = takeWord();
+        if (occupied > cols * rows)
+          throw const FormatException('Invalid layer tile count');
+        if (bytes[5] == 2) {
+          if (header > 1)
+            throw const FormatException('Invalid layer visibility');
+          layer.visible = header != 0;
+        } else {
+          if (header > bytes.length - offset)
+            throw const FormatException('Truncated layer metadata');
+          final details = jsonDecode(
+            utf8.decode(Uint8List.sublistView(bytes, offset, offset + header)),
+          );
+          if (details is! Map<String, dynamic>)
+            throw const FormatException('Invalid layer metadata');
+          layer.restoreMetadata(details);
+          offset += header;
+        }
+        for (var t = 0; t < occupied; t++) {
+          final key = takeWord();
+          if (key % _stride >= cols ||
+              key ~/ _stride >= rows ||
+              layer.tiles.containsKey(key))
+            throw const FormatException('Invalid layer tile');
+          layer.tiles[key] = takeTile();
+        }
+        layers.add(layer);
+      }
+    } else {
+      throw const FormatException('Unknown lab format version');
+    }
+    if (offset != bytes.length)
+      throw const FormatException('Unexpected lab data');
+    _prepareLayerLinks(layers);
+    galleryRotationQuarterTurns = bytes[5] == 3 ? bytes[7] % 4 : 0;
+    _backgroundColor = paper;
+    _backgroundOpacity = paperOpacity;
+    _layers
+      ..clear()
+      ..addAll(layers);
+    _active = active;
+    _undo.clear();
+    _redo.clear();
+    _last = null;
+    _before = null;
+    _selectionEdit = null;
+    selection = null;
+    _restoreTimeline(null);
+    _setGeometry(w, h);
+  }
+}

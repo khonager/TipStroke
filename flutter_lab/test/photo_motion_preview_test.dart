@@ -1,0 +1,255 @@
+import 'dart:typed_data';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:image/image.dart' as img;
+import 'package:ink_lab/photo_layer.dart';
+import 'package:ink_lab/sketch.dart';
+import 'package:ink_lab/warp_mesh.dart';
+
+import 'support/canvas_snapshot.dart';
+
+const blue = 0xff234575, green = 0xff37b852, red = 0xffe73722;
+Future<Sketch> scene({required bool foreground}) async {
+  final src = img.Image(width: 32, height: 24, numChannels: 4)
+    ..clear(img.ColorRgba8(231, 55, 34, 255));
+  final erase = img.Image(width: 256, height: 256, numChannels: 4);
+  img.fillRect(
+    erase,
+    x1: 6,
+    y1: 5,
+    x2: 12,
+    y2: 18,
+    color: img.ColorRgba8(0, 0, 0, 255),
+  );
+  final image = img.encodePng(src), mask = img.encodePng(erase);
+  final photo = PhotoLayer.fromMetadata({
+    'width': 32, 'height': 24, 'imageBytes': image.length,
+    'masks': [
+      [0, 0, mask.length],
+    ],
+    'x': 28, 'y': 56, 'scale': 1, 'angle': 0, 'stretchX': 1,
+    'stretchY': 1, 'filtered': false,
+    'crop': [0, 0, .8, 0, .8, 1, 0, 1],
+    // Offset the source within the mesh. The mask must travel through it too.
+    'warp': [
+      for (final p in WarpMesh.identity().points) ...[p.dx + .125, p.dy],
+    ],
+  }, Uint8List.fromList([...image, ...mask]));
+  final doc = Sketch(width: 96, height: 96)..setBackground(0xfff0cc57, 1);
+  doc.addFrame();
+  doc.addFrame();
+  doc.selectFrame(1);
+  final base = Uint32List(Sketch.tilePixels);
+  for (int y = 30; y < 85; y++) {
+    for (int x = 5; x < 90; x++) {
+      base[y * Sketch.tileSize + x] = blue;
+    }
+  }
+  doc.addImportedTiles(0, {0: base});
+  doc.addLayer();
+  await doc.placePhoto(1, photo);
+  if (foreground) {
+    doc.addLayer();
+    final stripe = Uint32List(Sketch.tilePixels);
+    for (int y = 30; y < 85; y++) {
+      for (int x = 49; x < 54; x++) {
+        stripe[y * Sketch.tileSize + x] = green;
+      }
+    }
+    doc.addImportedTiles(2, {0: stripe});
+    doc.selectLayer(1);
+  }
+  return doc;
+}
+
+void main() {
+  test(
+    'a moving coverage-only masked photo clips foreground paint without modifying its saved frame',
+    () async {
+      final doc = await scene(foreground: true);
+      final original = doc.layerPhoto(1)!;
+      final coverage = PhotoLayer.fromMetadata({
+        ...original.metadata,
+        'coverageOnly': true,
+      }, original.original);
+      await doc.placePhoto(1, coverage);
+      doc.setLayerClip(2, 1);
+      final before = doc.undoCount;
+      final moved = coverage.positioned(52, 56, 1, 0);
+      final picture = await coverage.recordArtwork();
+      addTearDown(picture.dispose);
+      final rendered = await moved.render(
+        96,
+        96,
+        Sketch.tileSize,
+        artwork: picture,
+      );
+      doc.previewPhotoTiles(1, rendered);
+      final show = doc.compositeTile(
+        0,
+        showPhotoPreview: true,
+        includeBackground: true,
+      )!;
+      final saved = doc.compositeTile(0, includeBackground: true)!;
+      int preview(int x) => show[56 * Sketch.tileSize + x];
+      // Center 52 puts the warped mask at 46..52, just under the clipped stripe.
+      expect(preview(50), blue);
+      expect(preview(53), green);
+      expect(saved[56 * Sketch.tileSize + 53], blue);
+      expect(doc.undoCount, before);
+      expect(doc.layerPhoto(1), same(coverage));
+      final disk = Sketch()..restoreFromDisk(doc.snapshotForDisk());
+      expect(disk.compositePixel(53, 56), blue);
+      doc.previewPhotoTiles(1, null);
+      expect(
+        doc.compositeTile(0, showPhotoPreview: true, includeBackground: true),
+        saved,
+      );
+    },
+  );
+
+  test(
+    'applying shared photo motion and undoing it preserves dormant cels outside the recording',
+    () async {
+      final doc = await scene(foreground: false);
+      final original = doc.layerPhoto(1)!;
+      doc.selectFrame(0);
+      final dormant = original.positioned(74, 56, 1, 0);
+      await doc.placePhoto(1, dormant);
+      doc.selectFrame(1);
+      doc.setTimelineBackground(1, true);
+      final before = doc.undoCount;
+      final moved = original.positioned(58, 56, 1, 0);
+      expect(
+        await doc.recordImageMotion(
+          [(micros: 0, pose: original), (micros: 10000, pose: moved)],
+          1,
+          2,
+          RecordingTiming.fitRange,
+        ),
+        isTrue,
+      );
+      expect(doc.undoCount, before + 1);
+      expect(doc.isTimelineBackground(1), isFalse);
+      expect(doc.photoAtFrame(1, 0)!.x, 74);
+      expect(doc.photoAtFrame(1, 2)!.x, 58);
+      doc.undo();
+      expect(doc.isTimelineBackground(1), isTrue);
+      expect(doc.photoAtFrame(1, 2)!.x, 28);
+      doc.redo();
+      expect(doc.photoAtFrame(1, 0)!.x, 74);
+      expect(doc.photoAtFrame(1, 2)!.x, 58);
+    },
+  );
+  for (final foreground in [false, true]) {
+    testWidgets(
+      'record image motion on the painted frame with foreground=$foreground',
+      (t) async {
+        final doc = (await t.runAsync(() => scene(foreground: foreground)))!;
+        if (foreground) {
+          doc.galleryRotationQuarterTurns = 1;
+        } else {
+          doc.setTimelineBackground(1, true);
+        }
+        final view = CanvasSnapshot(t);
+        await view.open(doc);
+        final live = view.paper.widget.doc as Sketch;
+        live.selectLayer(1);
+        await t.tap(find.byTooltip('Timeline options'));
+        await t.pumpAndSettle();
+        await t.tap(find.text('Expand timeline'));
+        await t.pumpAndSettle();
+        await t.tap(find.byTooltip('Frame actions'));
+        await t.pumpAndSettle();
+        await t.tap(find.text('Record image motion'));
+        await t.pumpAndSettle();
+        await t.tap(find.text('Record'));
+        await t.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('record-photo-on-canvas')),
+          findsOneWidget,
+        );
+        final before = live.undoCount;
+        final gesture = await t.startGesture(view.screen(28, 56));
+        await gesture.moveTo(view.screen(33, 56));
+        await t.pump();
+        await gesture.moveTo(view.screen(52, 56));
+        await t.pump();
+        await gesture.moveTo(view.screen(60, 56));
+        await t.pump();
+        await gesture.up();
+        final pixels = await view.pixels();
+        int at(int x, int y) {
+          final pt = view.screen(x.toDouble(), y.toDouble());
+          final rgba = pixels(pt.dx.floor(), pt.dy.floor());
+          return (rgba >>> 8) | ((rgba & 255) << 24);
+        }
+
+        expect(
+          at(7, 56),
+          blue,
+        ); // Painting under the image, on the selected frame.
+        expect(at(8, 90), 0xfff0cc57); // Actual paper.
+        expect(
+          at(19, 56),
+          blue,
+        ); // Original photo position is restored underneath.
+        if (foreground) expect(at(51, 56), green);
+        expect(live.undoCount, before);
+        expect(live.layerPhoto(1)!.x, 28);
+        expect(live.compositePixel(19, 56), red);
+        if (!foreground) {
+          final moved = view.paper.motionOverlay.pose as PhotoLayer;
+          final offset = (moved.x - 28).round();
+          expect(at(30 + offset, 56), red);
+          expect(at(24 + offset, 56), blue);
+          expect(at(41 + offset, 56), blue);
+          await t.tap(find.text('Cancel'));
+          await t.pumpAndSettle();
+          expect(live.undoCount, before);
+          expect(live.isTimelineBackground(1), isTrue);
+          expect(live.layerPhoto(1)!.x, 28);
+          final restored = await view.pixels();
+          final p = view.screen(19, 56);
+          expect(restored(p.dx.floor(), p.dy.floor()), 0xe73722ff);
+        } else {
+          await t.tap(find.text('Apply motion'));
+          for (
+            int i = 0;
+            i < 80 && find.text('Apply motion').evaluate().isNotEmpty;
+            i++
+          ) {
+            await view.cycle();
+          }
+          expect(live.undoCount, before + 1);
+          final moved = live.photoAtFrame(1, 2)!;
+          expect(moved.x, greaterThan(40));
+          final offset = (moved.x - 28).round();
+          expect(
+            at(30 + offset, 56),
+            red,
+            reason: 'Moved photo should be visible.',
+          );
+          expect(
+            at(24 + offset, 56),
+            blue,
+            reason: 'The warped hole must show the frame beneath.',
+          );
+          expect(
+            at(41 + offset, 56),
+            blue,
+            reason: 'Crop must still hide the right edge.',
+          );
+          expect(moved.crop, live.layerPhoto(1)!.crop);
+          expect(moved.warp, live.layerPhoto(1)!.warp);
+          expect(moved.masks, isNotEmpty);
+          live.undo();
+          expect(live.photoAtFrame(1, 2), isNull);
+        }
+        await t.pumpWidget(const SizedBox());
+        await view.cycle();
+      },
+    );
+  }
+}

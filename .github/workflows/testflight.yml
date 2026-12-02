@@ -5,6 +5,7 @@ on:
     branches: [unstable]
     paths:
       - 'ios/**'
+      - 'flutter_lab/**'
       - 'core/**'
       - 'shared-ui/**'
       - 'gradle/**'
@@ -15,8 +16,27 @@ on:
       - 'app/src/main/res/**'
       - '.github/workflows/testflight.yml'
   workflow_dispatch:
+    inputs:
+      embedded_flutter:
+        description: Build the shared Flutter editor with its native gallery fallback
+        type: boolean
+        default: true
+      inherit_internal_groups_from:
+        description: If no groups are assigned, reuse internal groups from this prior build number
+        type: string
+        required: false
+      simulator_run_id:
+        description: Wait for the embedded iPhone and iPad checks for the same app
+        type: string
+        required: false
+
+      android_run_id:
+        description: Wait for the signed Android upgrade check for the same app
+        type: string
+        required: false
 
 permissions:
+  actions: read
   contents: read
 
 concurrency:
@@ -26,6 +46,10 @@ concurrency:
 jobs:
   release:
     runs-on: xcode-27
+    env:
+      XCODE_PROJECT: ${{ (github.event_name == 'push' || inputs.embedded_flutter) && 'ios/TipStrokeFlutter.xcodeproj' || 'ios/TipStroke.xcodeproj' }}
+      XCODE_CONTAINER_KIND: ${{ (github.event_name == 'push' || inputs.embedded_flutter) && 'workspace' || 'project' }}
+      XCODE_CONTAINER: ${{ (github.event_name == 'push' || inputs.embedded_flutter) && 'ios/TipStrokeFlutter.xcworkspace' || 'ios/TipStroke.xcodeproj' }}
     steps:
       - uses: actions/checkout@v4
       - uses: maxim-lobanov/setup-xcode@v1
@@ -36,6 +60,15 @@ jobs:
           distribution: temurin
           java-version: '17'
       - uses: gradle/actions/setup-gradle@v4
+
+      - uses: subosito/flutter-action@v2
+        if: env.XCODE_CONTAINER_KIND == 'workspace'
+        with:
+          flutter-version: 3.50.1
+          cache: true
+      - name: Prepare embedded Flutter workspace
+        if: env.XCODE_CONTAINER_KIND == 'workspace'
+        run: tools/prepare-ios-flutter-host.sh
 
       - name: Check Apple credential availability
         id: credentials
@@ -55,7 +88,7 @@ jobs:
       - name: Compile release for iPhone and iPad while signing is unavailable
         if: steps.credentials.outputs.ready != 'true'
         run: |
-          xcodebuild build -project ios/TipStroke.xcodeproj -scheme TipStroke \
+          xcodebuild build "-$XCODE_CONTAINER_KIND" "$XCODE_CONTAINER" -scheme TipStroke \
             -configuration Release -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO
           echo "::error::Device build succeeded. Configure the Apple secrets listed in docs/IOS.md and rerun this job to sign and upload."
           exit 1
@@ -76,30 +109,99 @@ jobs:
           printf '%s' "$CERT" | base64 -D > "$RUNNER_TEMP/distribution.p12"
           keychain initialize
           keychain add-certificates --certificate "$RUNNER_TEMP/distribution.p12" --certificate-password @env:CERTIFICATE_PASSWORD
-          xcode-project use-profiles --project ios/TipStroke.xcodeproj
+          xcode-project use-profiles --project "$XCODE_PROJECT"
 
       - name: Archive and export signed IPA
         run: |
           build=$((7 + GITHUB_RUN_NUMBER))
           if (( GITHUB_RUN_ATTEMPT > 1 )); then build="$build.$GITHUB_RUN_ATTEMPT"; fi
-          xcode-project build-ipa --project ios/TipStroke.xcodeproj --scheme TipStroke \
+          xcode-project build-ipa "--$XCODE_CONTAINER_KIND" "$XCODE_CONTAINER" --scheme TipStroke \
             --archive-xcargs "CURRENT_PROJECT_VERSION=$build"
 
       - name: Verify the SDK in the signed app
         run: |
           python3 - <<'PYTHON'
+          import os
           import plistlib
           import re
           from zipfile import ZipFile
 
           with ZipFile("build/ios/ipa/TipStroke.ipa") as ipa:
               info = plistlib.loads(ipa.read("Payload/TipStroke.app/Info.plist"))
+              if os.environ["XCODE_CONTAINER_KIND"] == "workspace":
+                  for framework in ("App", "Flutter"):
+                      entry = f"Payload/TipStroke.app/Frameworks/{framework}.framework/{framework}"
+                      if ipa.getinfo(entry).file_size == 0:
+                          raise SystemExit(f"Empty embedded framework: {entry}")
           sdk = info["DTSDKName"]
           print(f"TipStroke {info['CFBundleShortVersionString']} ({info['CFBundleVersion']}), built with {sdk}")
           version = re.fullmatch(r"iphoneos([0-9]+)(?:[.][0-9]+)*", sdk)
           if not version or int(version[1]) < 27:
               raise SystemExit("App Store Connect requires the iOS 27 SDK or later.")
           PYTHON
+
+      - name: Verify the embedded device binaries and signature
+        if: env.XCODE_CONTAINER_KIND == 'workspace'
+        run: |
+          unzip -q build/ios/ipa/TipStroke.ipa -d "$RUNNER_TEMP/verified-ipa"
+          app="$RUNNER_TEMP/verified-ipa/Payload/TipStroke.app"
+          codesign --verify --deep --strict "$app"
+          for binary in TipStroke Frameworks/App.framework/App Frameworks/Flutter.framework/Flutter; do
+            xcrun lipo "$app/$binary" -verify_arch arm64
+          done
+
+      - name: Wait for the matching iPhone and iPad simulator checks
+        if: inputs.simulator_run_id != ''
+        timeout-minutes: 65
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CI_RUN_ID: ${{ inputs.simulator_run_id }}
+        run: |
+          set -euo pipefail
+          [[ "$CI_RUN_ID" =~ ^[0-9]+$ ]]
+          endpoint="repos/$GITHUB_REPOSITORY/actions/runs/$CI_RUN_ID"
+          run=$(gh api "$endpoint")
+          [[ $(jq -r '.path' <<<"$run") == '.github/workflows/flutter-lab-ios.yml' ]]
+          tested=$(jq -r '.head_sha' <<<"$run")
+          if [[ "$tested" != "$GITHUB_SHA" ]]; then
+            git fetch --no-tags --depth=1 origin "$tested"
+            git diff --exit-code "$tested" HEAD -- . ':(exclude).github/workflows/testflight.yml'
+          fi
+          while true; do
+            jobs=$(gh api "$endpoint/jobs")
+            selected=$(jq -c '[.jobs[] | select(.name == "iPhone" or .name == "iPad")]' <<<"$jobs")
+            if jq -e 'length == 2 and all(.conclusion == "success")' <<<"$selected" >/dev/null; then
+              echo "Embedded iPhone and iPad checks passed for $tested"
+              break
+            fi
+            if [[ $(gh api "$endpoint" --jq .status) == completed ]]; then
+              echo "::error::The embedded iPhone or iPad check did not pass"
+              exit 1
+            fi
+            sleep 30
+          done
+
+      - name: Wait for the matching signed Android upgrade
+        if: inputs.android_run_id != ''
+        timeout-minutes: 65
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CI_RUN_ID: ${{ inputs.android_run_id }}
+        run: |
+          set -euo pipefail
+          [[ "$CI_RUN_ID" =~ ^[0-9]+$ ]]
+          endpoint="repos/$GITHUB_REPOSITORY/actions/runs/$CI_RUN_ID"
+          run=$(gh api "$endpoint")
+          [[ $(jq -r '.path' <<<"$run") == '.github/workflows/flutter-drawing-lab.yml' ]]
+          [[ $(jq -r '.head_sha' <<<"$run") == "$GITHUB_SHA" ]]
+          while true; do
+            result=$(gh api "$endpoint/jobs" --jq '.jobs[] | select(.name == "build") | (.conclusion // .status)')
+            case "$result" in
+              success) echo "Signed Android migration checks passed for $GITHUB_SHA"; break ;;
+              in_progress|queued|waiting|pending) sleep 30 ;;
+              *) echo "::error::Signed Android check ended with status $result"; exit 1 ;;
+            esac
+          done
 
       - name: Upload to TestFlight
         env:
@@ -113,3 +215,14 @@ jobs:
           printf '%s\n' "$ASC_PRIVATE_KEY" > "$keys/AuthKey_${ASC_KEY_ID}.p8"
           xcrun altool --upload-app -f build/ios/ipa/TipStroke.ipa -t ios \
             --apiKey "$ASC_KEY_ID" --apiIssuer "$ASC_ISSUER_ID"
+
+      - name: Check processing and tester availability in App Store Connect
+        if: env.XCODE_CONTAINER_KIND == 'workspace'
+        env:
+          INHERIT_INTERNAL_GROUPS_FROM: ${{ inputs.inherit_internal_groups_from }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
+        run: |
+          python="$(pipx environment --value PIPX_LOCAL_VENVS)/codemagic-cli-tools/bin/python"
+          "$python" tools/check-testflight-build.py build/ios/ipa/TipStroke.ipa

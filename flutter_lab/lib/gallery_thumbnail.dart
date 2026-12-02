@@ -1,0 +1,70 @@
+import 'dart:io';
+import 'dart:math' as math;
+import 'dart:typed_data';
+import 'package:flutter/foundation.dart' show compute;
+import 'package:image/image.dart' as img;
+import 'sketch.dart';
+import 'gallery_resample.dart';
+import 'sketch_store.dart';
+import 'motion_export.dart' show renderClipFrame;
+import 'video_renderer.dart';
+
+typedef _Preview = ({int width, int height, Uint8List bytes, int turns});
+Uint8List _encode(_Preview p) {
+  final image = img.Image.fromBytes(
+    width: p.width,
+    height: p.height,
+    bytes: p.bytes.buffer,
+    numChannels: 4,
+    order: img.ChannelOrder.rgba,
+  );
+  return img.encodePng(
+    p.turns == 0 ? image : img.copyRotate(image, angle: p.turns * 90),
+  );
+}
+
+Future<Uint8List> galleryArtworkFile(File file, int maxEdge) async {
+  final doc = Sketch();
+  await SketchStore(file).open(doc);
+  return _renderArtwork(doc, file, maxEdge);
+}
+
+Future<Uint8List> _renderArtwork(Sketch doc, File file, int maxEdge) async {
+  final scale = math.min(1.0, maxEdge / math.max(doc.width, doc.height));
+  final w = math.max(1, (doc.width * scale).round()),
+      h = math.max(1, (doc.height * scale).round());
+  final media = await videoFrameRgba(
+    doc,
+    file.parent,
+    doc.videoPositionUs,
+    w,
+    h,
+  );
+  final rgba = scale < 1
+      ? await resampleGallery(doc, w, h, media)
+      : await renderClipFrame(
+          doc,
+          w,
+          h,
+          video: media,
+          backgroundOnly: doc.videoEdit != null && !doc.mediaDrawingActive,
+        );
+  return compute(_encode, (
+    width: w,
+    height: h,
+    bytes: rgba,
+    turns: doc.galleryRotationQuarterTurns,
+  ));
+}
+
+File galleryAreaMarker(Directory project) =>
+    File('${project.path}/thumbnail.area-v1');
+
+Future<void> saveGalleryThumbnail(Sketch doc, File project) async {
+  final png = await _renderArtwork(doc, project, 144);
+  final file = File('${project.parent.path}/thumbnail.png');
+  final temp = File('${file.path}.tmp');
+  await temp.writeAsBytes(png, flush: true);
+  await temp.rename(file.path);
+  await galleryAreaMarker(project.parent).create();
+}

@@ -1,0 +1,611 @@
+import 'dart:async';
+import 'dart:io';
+import 'dart:math' as math;
+import 'dart:ui' as ui;
+
+import 'package:flutter/material.dart';
+import 'media_import.dart';
+import 'sketch.dart';
+import 'video_renderer.dart';
+import 'video_playback.dart';
+
+Future<void> showVideoPanel(
+  BuildContext context,
+  Sketch doc,
+  Directory project,
+  VoidCallback changed,
+  ValueChanged<bool> preview,
+  ClipPlayback playback,
+) => showModalBottomSheet<void>(
+  context: context,
+  isScrollControlled: true,
+  useSafeArea: true,
+  showDragHandle: true,
+  builder: (_) => FractionallySizedBox(
+    heightFactor: .88,
+    child: _VideoPanel(doc, project, changed, preview, playback),
+  ),
+);
+
+String _seconds(int us) => (us / 1000000).toStringAsFixed(2);
+
+class _VideoPanel extends StatefulWidget {
+  const _VideoPanel(
+    this.doc,
+    this.project,
+    this.changed,
+    this.preview,
+    this.playback,
+  );
+  final Sketch doc;
+  final Directory project;
+  final VoidCallback changed;
+  final ValueChanged<bool> preview;
+  final ClipPlayback playback;
+  @override
+  State<_VideoPanel> createState() => _VideoPanelState();
+}
+
+class _VideoPanelState extends State<_VideoPanel> {
+  Sketch get doc => widget.doc;
+  Timer? timer;
+  String? error;
+  bool busy = false, seekDirty = false;
+  int selected = 0;
+  ui.Image? image;
+  bool decoding = false;
+  int revision = 0;
+  @override
+  void initState() {
+    super.initState();
+    widget.playback.addListener(_playbackChanged);
+    _preview();
+  }
+
+  void _playbackChanged() {
+    if (!mounted) return;
+    setState(() {});
+    _preview();
+  }
+
+  void _preview() {
+    revision++;
+    if (widget.playback.active != null) return;
+    if (!decoding) unawaited(_decode());
+  }
+
+  Future<void> _decode() async {
+    decoding = true;
+    while (mounted && widget.playback.active == null) {
+      final version = revision,
+          scale = math.min(1.0, 360 / math.max(doc.width, doc.height));
+      try {
+        final next = await videoFrameImage(
+          doc,
+          widget.project,
+          doc.videoPositionUs,
+          math.max(1, (doc.width * scale).round()),
+          math.max(1, (doc.height * scale).round()),
+        );
+        if (!mounted || widget.playback.active != null) {
+          next?.dispose();
+          break;
+        }
+        setState(() {
+          image?.dispose();
+          image = next;
+        });
+      } catch (e) {
+        if (mounted) setState(() => error = 'Could not read video frame: $e');
+      }
+      if (version == revision) break;
+    }
+    decoding = false;
+  }
+
+  void _seek(int us, {bool trackSelection = false}) {
+    doc.seekVideo(us);
+    seekDirty = true;
+    final drawing = doc.drawingFrameAtUs(doc.videoPositionUs);
+    if (drawing >= 0 && drawing != doc.selectedFrame) doc.selectFrame(drawing);
+    if (trackSelection) selected = doc.videoEdit!.indexAt(doc.videoPositionUs);
+    widget.playback.sync(doc, playing: timer != null);
+    widget.preview(timer != null);
+    setState(() {});
+    _preview();
+  }
+
+  void _stop() {
+    timer?.cancel();
+    final wasPlaying = timer != null;
+    timer = null;
+    if (wasPlaying) {
+      widget.playback.sync(doc, playing: false);
+      widget.preview(false);
+      _preview();
+    }
+    if (seekDirty) {
+      widget.changed();
+      seekDirty = false;
+    }
+  }
+
+  void _play() {
+    if (timer != null) {
+      _stop();
+      setState(() {});
+      return;
+    }
+    final edit = doc.videoEdit!,
+        origin = doc.videoPositionUs == edit.durationUs - 1
+            ? 0
+            : doc.videoPositionUs;
+    final clock = Stopwatch()..start();
+    timer = Timer.periodic(const Duration(milliseconds: 67), (timer) {
+      final pos = origin + clock.elapsedMicroseconds;
+      _seek(pos, trackSelection: true);
+      if (pos >= edit.durationUs) {
+        _stop();
+        setState(() {});
+      }
+    });
+    widget.playback.sync(doc, playing: true);
+    widget.preview(true);
+    setState(() {});
+  }
+
+  @override
+  void dispose() {
+    widget.playback.removeListener(_playbackChanged);
+    if (timer != null) {
+      timer?.cancel();
+      final update = widget.preview;
+      WidgetsBinding.instance.addPostFrameCallback((_) => update(false));
+    }
+    image?.dispose();
+    if (seekDirty) widget.changed();
+    super.dispose();
+  }
+
+  void _commit(VideoEdit? edit, {int? select}) {
+    _stop();
+    doc.setVideoEdit(edit);
+    selected = edit == null
+        ? 0
+        : (select ?? selected).clamp(0, edit.clips.length - 1);
+    if (edit != null && select != null) doc.seekVideo(edit.startUs(selected));
+    widget.changed();
+    setState(() {});
+    _preview();
+  }
+
+  Future<void> _add() async {
+    _stop();
+    setState(() {
+      busy = true;
+      error = null;
+    });
+    File? staged;
+    bool installed = false;
+    try {
+      final picked = await chooseClip();
+      if (picked == null || !mounted) return;
+      final path = picked.path;
+      if (path == null) throw const FormatException('Could not read the file.');
+      final incoming = await ImportedClip.read(File(path), picked.name);
+      final edit = incoming.appendTo(doc.videoEdit);
+      if (!mounted) return;
+      staged = await incoming.copyInto(widget.project);
+      if (!mounted) return;
+      doc.videoDirectory = widget.project;
+      _commit(edit, select: edit.clips.length - 1);
+      installed = true;
+    } catch (e) {
+      if (mounted) setState(() => error = 'Could not add clip: $e');
+    } finally {
+      if (!installed && staged != null && await staged.exists())
+        await staged.delete();
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  Future<void> _trim(VideoEdit edit, VideoClip clip) async {
+    final result = await showDialog<(int, int)>(
+      context: context,
+      builder: (_) => _TrimDialog(clip, edit.assets[clip.assetId]!),
+    );
+    if (result != null && mounted)
+      _commit(edit.replace(selected, clip.trim(result.$1, result.$2)));
+  }
+
+  Future<void> _key(VideoEdit edit, VideoClip clip, int local) async {
+    final result = await showDialog<ClipKey>(
+      context: context,
+      builder: (_) => _PoseDialog(local, clip),
+    );
+    if (result != null && mounted)
+      _commit(edit.replace(selected, clip.withKey(result)));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final edit = doc.videoEdit;
+    final clip = edit == null
+        ? null
+        : edit.clips[selected.clamp(0, edit.clips.length - 1)];
+    final local = clip == null
+        ? 0
+        : (doc.videoPositionUs - edit!.startUs(selected)).clamp(
+            0,
+            clip.durationUs - 1,
+          );
+    final texturePose = widget.playback.activePose;
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                'Video clips',
+                style: Theme.of(context).textTheme.titleLarge,
+              ),
+            ),
+            TextButton.icon(
+              onPressed: busy ? null : _add,
+              icon: const Icon(Icons.add),
+              label: const Text('Add media'),
+            ),
+          ],
+        ),
+        if (error != null) Text(error!),
+        if (busy) const LinearProgressIndicator(),
+        if (clip != null && edit != null) ...[
+          SizedBox(
+            height: 150,
+            child: ColoredBox(
+              color: Colors.black,
+              child: texturePose != null
+                  ? Center(
+                      child: AspectRatio(
+                        aspectRatio: doc.width / doc.height,
+                        child: ClipTexture(
+                          player: widget.playback.active!,
+                          pose: texturePose,
+                        ),
+                      ),
+                    )
+                  : RawImage(image: image, fit: BoxFit.contain),
+            ),
+          ),
+          Row(
+            children: [
+              IconButton(
+                onPressed: _play,
+                tooltip: timer == null ? 'Play video' : 'Pause video',
+                icon: Icon(timer == null ? Icons.play_arrow : Icons.pause),
+              ),
+              Expanded(
+                child: Slider(
+                  value: doc.videoPositionUs.toDouble(),
+                  min: 0,
+                  max: math.max(1, edit.durationUs - 1).toDouble(),
+                  onChanged: (v) => _seek(v.round(), trackSelection: true),
+                  onChangeEnd: (_) {
+                    widget.changed();
+                    seekDirty = false;
+                  },
+                ),
+              ),
+              Text(
+                '${_seconds(doc.videoPositionUs)} / ${_seconds(edit.durationUs)} s',
+              ),
+            ],
+          ),
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: [
+                for (int i = 0; i < edit.clips.length; i++)
+                  Padding(
+                    padding: const EdgeInsets.only(right: 6),
+                    child: ChoiceChip(
+                      label: Text('${i + 1}. ${edit.clips[i].name}'),
+                      selected: i == selected,
+                      onSelected: (_) {
+                        _stop();
+                        selected = i;
+                        _seek(edit.startUs(i));
+                      },
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          Wrap(
+            spacing: 8,
+            children: [
+              TextButton(
+                onPressed: () => _trim(edit, clip),
+                child: const Text('Trim'),
+              ),
+              TextButton(
+                onPressed: local > 0 && local < clip.durationUs
+                    ? () => _commit(
+                        edit.split(selected, local, mediaId()),
+                        select: selected + 1,
+                      )
+                    : null,
+                child: const Text('Split here'),
+              ),
+              IconButton(
+                tooltip: 'Move clip earlier',
+                onPressed: selected > 0
+                    ? () => _commit(
+                        edit.move(selected, selected - 1),
+                        select: selected - 1,
+                      )
+                    : null,
+                icon: const Icon(Icons.arrow_back),
+              ),
+              IconButton(
+                tooltip: 'Move clip later',
+                onPressed: selected + 1 < edit.clips.length
+                    ? () => _commit(
+                        edit.move(selected, selected + 1),
+                        select: selected + 1,
+                      )
+                    : null,
+                icon: const Icon(Icons.arrow_forward),
+              ),
+              TextButton(
+                onPressed: () => _commit(edit.remove(selected)),
+                child: const Text('Remove clip'),
+              ),
+            ],
+          ),
+          if (selected > 0)
+            _FadeSlider(
+              key: ValueKey(clip.id),
+              duration: clip.transitionUs,
+              maximum:
+                  math.min(
+                    clip.durationUs,
+                    edit.clips[selected - 1].durationUs,
+                  ) ~/
+                  2,
+              change: (v) =>
+                  _commit(edit.replace(selected, clip.transition(v))),
+            ),
+          Wrap(
+            spacing: 8,
+            children: [
+              TextButton(
+                onPressed: () => _key(edit, clip, local),
+                child: const Text('Set transform key'),
+              ),
+              TextButton(
+                onPressed: clip.keys.any((k) => k.timeUs == local)
+                    ? () => _commit(
+                        edit.replace(selected, clip.withoutKey(local)),
+                      )
+                    : null,
+                child: const Text('Remove key'),
+              ),
+              TextButton(
+                onPressed: () => _seek(edit.startUs(selected) + local),
+                child: Text('Clip time ${_seconds(local)} s'),
+              ),
+            ],
+          ),
+          if (clip.keys.isNotEmpty)
+            Wrap(
+              spacing: 6,
+              children: [
+                for (final k in clip.keys.where(
+                  (k) => k.timeUs >= 0 && k.timeUs < clip.durationUs,
+                ))
+                  ActionChip(
+                    label: Text('Key ${_seconds(k.timeUs)} s'),
+                    onPressed: () => _seek(edit.startUs(selected) + k.timeUs),
+                  ),
+              ],
+            ),
+        ],
+      ],
+    );
+  }
+}
+
+class _FadeSlider extends StatefulWidget {
+  const _FadeSlider({
+    super.key,
+    required this.duration,
+    required this.maximum,
+    required this.change,
+  });
+  final int duration, maximum;
+  final ValueChanged<int> change;
+  @override
+  State<_FadeSlider> createState() => _FadeState();
+}
+
+class _FadeState extends State<_FadeSlider> {
+  double? draft;
+  @override
+  Widget build(BuildContext context) => Column(
+    children: [
+      Text('Crossfade ${_seconds(draft?.round() ?? widget.duration)} s'),
+      Slider(
+        value: (draft ?? widget.duration.toDouble()).clamp(
+          0.0,
+          widget.maximum.toDouble(),
+        ),
+        max: math.max(1, widget.maximum).toDouble(),
+        onChanged: widget.maximum > 0 ? (v) => setState(() => draft = v) : null,
+        onChangeEnd: (v) {
+          widget.change(v.round());
+          setState(() => draft = null);
+        },
+      ),
+    ],
+  );
+}
+
+class _TrimDialog extends StatefulWidget {
+  const _TrimDialog(this.clip, this.asset);
+  final VideoClip clip;
+  final VideoAsset asset;
+  @override
+  State<_TrimDialog> createState() => _TrimState();
+}
+
+class _TrimState extends State<_TrimDialog> {
+  late final a = TextEditingController(
+        text: (widget.clip.sourceInUs / 1e6).toString(),
+      ),
+      b = TextEditingController(
+        text: ((widget.clip.sourceInUs + widget.clip.durationUs) / 1e6)
+            .toString(),
+      );
+  String? error;
+  @override
+  void dispose() {
+    a.dispose();
+    b.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext c) => AlertDialog(
+    title: const Text('Trim source'),
+    content: Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        TextField(
+          controller: a,
+          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          decoration: const InputDecoration(labelText: 'Start (seconds)'),
+        ),
+        TextField(
+          controller: b,
+          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          decoration: const InputDecoration(labelText: 'End (seconds)'),
+        ),
+        if (error != null) Text(error!),
+      ],
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.pop(c),
+        child: const Text('Cancel'),
+      ),
+      FilledButton(
+        onPressed: () {
+          final x = double.tryParse(a.text), y = double.tryParse(b.text);
+          final max = widget.asset.kind == 'image'
+              ? maxVideoUs
+              : widget.asset.durationUs;
+          if (x == null ||
+              y == null ||
+              !x.isFinite ||
+              !y.isFinite ||
+              x < 0 ||
+              y <= x ||
+              y * 1e6 > max ||
+              (y * 1e6).round() <= (x * 1e6).round()) {
+            setState(() => error = 'Enter a valid interval within the source.');
+            return;
+          }
+          Navigator.pop(c, ((x * 1e6).round(), (y * 1e6).round()));
+        },
+        child: const Text('Trim'),
+      ),
+    ],
+  );
+}
+
+class _PoseDialog extends StatefulWidget {
+  const _PoseDialog(this.local, this.clip);
+  final int local;
+  final VideoClip clip;
+  @override
+  State<_PoseDialog> createState() => _PoseState();
+}
+
+class _PoseState extends State<_PoseDialog> {
+  late final pose = widget.clip.poseAt(widget.local);
+  late double x = pose.x,
+      y = pose.y,
+      s = pose.scale,
+      r = pose.rotation,
+      o = pose.opacity;
+  late ClipEasing ease =
+      widget.clip.keys
+          .where((k) => k.timeUs == widget.local)
+          .firstOrNull
+          ?.easing ??
+      ClipEasing.linear;
+  Widget slider(
+    String name,
+    double v,
+    double lo,
+    double hi,
+    ValueChanged<double> change,
+  ) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Text('$name  ${v.toStringAsFixed(2)}'),
+      Slider(
+        value: v,
+        min: lo,
+        max: hi,
+        onChanged: (v) => setState(() => change(v)),
+      ),
+    ],
+  );
+  @override
+  Widget build(BuildContext c) => AlertDialog(
+    title: const Text('Clip transform'),
+    content: SingleChildScrollView(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          slider('Horizontal offset', x, -4, 4, (v) => x = v),
+          slider('Vertical offset', y, -4, 4, (v) => y = v),
+          slider('Scale', s, .05, 20, (v) => s = v),
+          slider('Rotation', r, -3600, 3600, (v) => r = v),
+          slider('Opacity', o, 0, 1, (v) => o = v),
+          DropdownButton<ClipEasing>(
+            value: ease,
+            isExpanded: true,
+            items: [
+              for (final e in ClipEasing.values)
+                DropdownMenuItem(value: e, child: Text(e.name)),
+            ],
+            onChanged: (e) {
+              if (e != null) setState(() => ease = e);
+            },
+          ),
+        ],
+      ),
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.pop(c),
+        child: const Text('Cancel'),
+      ),
+      FilledButton(
+        onPressed: () => Navigator.pop(
+          c,
+          ClipKey(
+            widget.local,
+            ClipPose(x: x, y: y, scale: s, rotation: r, opacity: o),
+            ease,
+          ),
+        ),
+        child: const Text('Set key'),
+      ),
+    ],
+  );
+}

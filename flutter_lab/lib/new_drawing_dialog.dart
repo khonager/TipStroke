@@ -1,0 +1,304 @@
+import 'dart:io';
+import 'package:flutter/material.dart';
+import 'canvas_presets.dart';
+import 'paper_size_browser.dart';
+
+typedef NewDrawing = ({String name, int width, int height});
+
+Future<NewDrawing?> showNewDrawingDialog(
+  BuildContext context,
+  Directory root,
+) async {
+  final display = View.of(context).physicalSize;
+  final presets = CanvasPresets(File('${root.path}/canvas-presets.json'));
+  final builtIns = await CanvasPresets.standard(display);
+  await presets.load();
+  if (!context.mounted) return null;
+  return showDialog<NewDrawing>(
+    context: context,
+    builder: (_) => _NewDrawingDialog(presets, builtIns),
+  );
+}
+
+class _NewDrawingDialog extends StatefulWidget {
+  const _NewDrawingDialog(this.preferences, this.builtIns);
+  final CanvasPresets preferences;
+  final List<DrawingPreset> builtIns;
+  @override
+  State<_NewDrawingDialog> createState() => _NewDrawingState();
+}
+
+class _NewDrawingState extends State<_NewDrawingDialog> {
+  final name = TextEditingController(text: 'Untitled')
+    ..selection = const TextSelection(baseOffset: 0, extentOffset: 8);
+  final width = TextEditingController(),
+      height = TextEditingController(),
+      presetName = TextEditingController();
+  late String? selected;
+  String? error;
+  bool saving = false;
+  CanvasPresets get prefs => widget.preferences;
+  List<DrawingPreset> get options => [...widget.builtIns, ...prefs.custom];
+
+  @override
+  void initState() {
+    super.initState();
+    choose(
+      options.firstWhere(
+        (p) => p.name == prefs.defaultName,
+        orElse: () => widget.builtIns[1],
+      ),
+    );
+  }
+
+  void choose(DrawingPreset p) {
+    selected = p.name;
+    width.text = p.width.toString();
+    height.text = p.height.toString();
+    presetName.clear();
+  }
+
+  CanvasSize? get size {
+    final w = int.tryParse(width.text), h = int.tryParse(height.text);
+    if (w == null || h == null || w < 1 || h < 1 || w > 8192 || h > 8192)
+      return null;
+    return (width: w, height: h);
+  }
+
+  Future<void> persist(VoidCallback change) async {
+    final oldCustom = [...prefs.custom], oldPins = [...prefs.favorites];
+    final oldDefault = prefs.defaultName, oldSelected = selected;
+    setState(() {
+      saving = true;
+      error = null;
+      change();
+    });
+    try {
+      await prefs.save();
+    } on FileSystemException catch (e) {
+      prefs.custom
+        ..clear()
+        ..addAll(oldCustom);
+      prefs.favorites
+        ..clear()
+        ..addAll(oldPins);
+      prefs.defaultName = oldDefault;
+      selected = oldSelected;
+      error = e.message;
+    } finally {
+      if (mounted) setState(() => saving = false);
+    }
+  }
+
+  @override
+  void dispose() {
+    for (final c in [name, width, height, presetName]) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final dims = size, item = selected;
+    final label = presetName.text.trim().isNotEmpty
+        ? presetName.text.trim()
+        : '${dims?.width} × ${dims?.height}';
+    final screen = MediaQuery.sizeOf(context);
+    final shortLandscape = screen.width >= 560 && screen.height < 500;
+    final nameField = TextField(
+      controller: name,
+      maxLength: 120,
+      decoration: const InputDecoration(
+        labelText: 'Drawing name',
+        counterText: '',
+      ),
+      onChanged: (_) => setState(() {}),
+    );
+    final browser = PaperSizeBrowser(
+      presets: options,
+      selectedName: item,
+      customSize: dims,
+      onSelected: saving ? null : (p) => setState(() => choose(p)),
+    );
+    final fields = <Widget>[
+      if (prefs.favorites.isNotEmpty)
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Row(
+            children: [
+              for (final p in options.where(
+                (p) => prefs.favorites.contains(p.name),
+              ))
+                Padding(
+                  padding: const EdgeInsets.only(right: 6),
+                  child: ActionChip(
+                    avatar: const Icon(Icons.star, size: 15),
+                    tooltip: '${p.width} × ${p.height} px',
+                    label: Text(p.name),
+                    onPressed: saving ? null : () => setState(() => choose(p)),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      const SizedBox(height: 8),
+      Row(
+        children: [
+          for (final field in [('Width', width), ('Height', height)])
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 3),
+                child: TextField(
+                  controller: field.$2,
+                  keyboardType: TextInputType.number,
+                  decoration: InputDecoration(
+                    labelText: field.$1,
+                    suffixText: 'px',
+                  ),
+                  onChanged: (_) => setState(() {
+                    selected = null;
+                  }),
+                ),
+              ),
+            ),
+        ],
+      ),
+      if (dims == null) const Text('Choose 1–8192 pixels per side.'),
+      if (item == null && dims != null) ...[
+        TextField(
+          controller: presetName,
+          maxLength: 64,
+          decoration: const InputDecoration(
+            labelText: 'Preset name (optional)',
+          ),
+          onChanged: (_) => setState(() {}),
+        ),
+        TextButton(
+          onPressed: saving || options.any((p) => p.name == label)
+              ? null
+              : () => persist(() {
+                  prefs.custom.add((
+                    name: label,
+                    width: dims.width,
+                    height: dims.height,
+                  ));
+                  selected = label;
+                }),
+          child: const Text('Save as preset'),
+        ),
+      ],
+      if (item != null)
+        Wrap(
+          alignment: WrapAlignment.start,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            TextButton(
+              onPressed: saving || prefs.defaultName == item
+                  ? null
+                  : () => persist(() {
+                      prefs.defaultName = item;
+                    }),
+              child: Text(
+                prefs.defaultName == item ? 'Default size' : 'Set as default',
+              ),
+            ),
+            IconButton(
+              tooltip: prefs.favorites.contains(item)
+                  ? 'Unpin preset'
+                  : 'Pin preset',
+              icon: Icon(
+                prefs.favorites.contains(item) ? Icons.star : Icons.star_border,
+              ),
+              onPressed:
+                  saving ||
+                      (!prefs.favorites.contains(item) &&
+                          prefs.favorites.length >= 8)
+                  ? null
+                  : () => persist(() {
+                      if (!prefs.favorites.remove(item))
+                        prefs.favorites.add(item);
+                    }),
+            ),
+            if (prefs.custom.any((p) => p.name == item))
+              IconButton(
+                tooltip: 'Delete preset',
+                icon: const Icon(Icons.delete_outline),
+                onPressed: saving
+                    ? null
+                    : () => persist(() {
+                        prefs.custom.removeWhere((p) => p.name == item);
+                        prefs.favorites.remove(item);
+                        if (prefs.defaultName == item)
+                          prefs.defaultName = 'Max one-layer square';
+                        selected = null;
+                      }),
+              ),
+          ],
+        ),
+      if (error != null) Text(error!),
+    ];
+    return AlertDialog(
+      title: const Text('New drawing'),
+      insetPadding: EdgeInsets.symmetric(
+        horizontal: 20,
+        vertical: shortLandscape ? 6 : 16,
+      ),
+      constraints: const BoxConstraints(maxWidth: 634),
+      titlePadding: shortLandscape
+          ? const EdgeInsets.fromLTRB(20, 8, 20, 0)
+          : null,
+      contentPadding: EdgeInsets.fromLTRB(20, shortLandscape ? 4 : 12, 20, 8),
+      actionsPadding: shortLandscape
+          ? const EdgeInsets.fromLTRB(16, 0, 12, 6)
+          : null,
+      content: SizedBox(
+        width: 560,
+        child: SingleChildScrollView(
+          child: shortLandscape
+              ? Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(flex: 6, child: browser),
+                    const SizedBox(width: 16),
+                    Expanded(
+                      flex: 5,
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [nameField, ...fields],
+                      ),
+                    ),
+                  ],
+                )
+              : Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    nameField,
+                    const SizedBox(height: 16),
+                    browser,
+                    ...fields,
+                  ],
+                ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: saving ? null : () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        FilledButton.icon(
+          onPressed: saving || dims == null || name.text.trim().isEmpty
+              ? null
+              : () => Navigator.pop(context, (
+                  name: name.text.trim(),
+                  width: dims.width,
+                  height: dims.height,
+                )),
+          icon: const Icon(Icons.check_rounded),
+          label: const Text('Create'),
+        ),
+      ],
+    );
+  }
+}

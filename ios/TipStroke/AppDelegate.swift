@@ -1,8 +1,131 @@
 import UIKit
 import TipStrokeShared
+#if canImport(Flutter) && canImport(FlutterPluginRegistrant)
+import Flutter
+import FlutterPluginRegistrant
+#endif
 
 @main
 final class AppDelegate: UIResponder, UIApplicationDelegate {}
+
+#if canImport(Flutter) && canImport(FlutterPluginRegistrant)
+private final class SharedEditorController: FlutterViewController, UIPencilInteractionDelegate {
+    private let pencil = UIPencilInteraction()
+    private lazy var stylusCommands = FlutterMethodChannel(
+        name: "dev.tipstroke/stylus", binaryMessenger: binaryMessenger
+    )
+    private lazy var legacyGallery = FlutterMethodChannel(
+        name: "dev.tipstroke/legacy-gallery", binaryMessenger: binaryMessenger
+    )
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        pencil.isEnabled = false
+        pencil.delegate = self
+        view.addInteraction(pencil)
+        stylusCommands.setMethodCallHandler { [weak self] call, result in
+            guard call.method == "setEditorActive" else {
+                result(FlutterMethodNotImplemented)
+                return
+            }
+            guard let active = call.arguments as? Bool else {
+                result(FlutterError(code: "invalid_argument", message: "Expected an editor activity flag.", details: nil))
+                return
+            }
+            self?.pencil.isEnabled = active
+            result(nil)
+        }
+        legacyGallery.setMethodCallHandler { call, result in
+            let store = ProjectStore.shared
+            switch call.method {
+            case "list":
+                store.queue.async {
+                    let reply: Any
+                    do {
+                        let records = try store.list()
+                        var layout = UserDefaults.standard.data(forKey: "gallery.stacks")
+                            .flatMap { try? JSONDecoder().decode(GalleryStacks.self, from: $0) } ?? GalleryStacks()
+                        layout.reconcile(records.map(\.id))
+                        let items = layout.order.map { id -> [String: Any] in
+                            if let stack = layout.stacks[id] {
+                                return ["kind": "stack", "id": id.uuidString, "name": stack.name,
+                                        "drawingIds": stack.members.map(\.uuidString)]
+                            }
+                            return ["kind": "drawing", "id": id.uuidString]
+                        }
+                        reply = ["items": items, "drawings": Dictionary(uniqueKeysWithValues:
+                            records.map { ($0.id.uuidString, $0.name) })]
+                    } catch {
+                        reply = FlutterError(code: "legacy_list", message: error.localizedDescription, details: nil)
+                    }
+                    DispatchQueue.main.async { result(reply) }
+                }
+            case "stage":
+                guard let text = call.arguments as? String, let id = UUID(uuidString: text) else {
+                    result(FlutterError(code: "legacy_id", message: "Invalid drawing ID.", details: nil))
+                    return
+                }
+                store.queue.async {
+                    let reply: Any
+                    do {
+                        reply = try store.stageFlutterCopy(id)
+                    } catch {
+                        reply = FlutterError(code: "legacy_copy", message: error.localizedDescription, details: nil)
+                    }
+                    DispatchQueue.main.async { result(reply) }
+                }
+            default:
+                result(FlutterMethodNotImplemented)
+            }
+        }
+    }
+
+    func pencilInteractionDidTap(_ interaction: UIPencilInteraction) {
+        sendShortcut(for: UIPencilInteraction.preferredTapAction)
+    }
+
+    @available(iOS 17.5, *)
+    func pencilInteraction(_ interaction: UIPencilInteraction, didReceiveTap tap: UIPencilInteraction.Tap) {
+        sendShortcut(for: UIPencilInteraction.preferredTapAction)
+    }
+
+    @available(iOS 17.5, *)
+    func pencilInteraction(_ interaction: UIPencilInteraction, didReceiveSqueeze squeeze: UIPencilInteraction.Squeeze) {
+        if squeeze.phase == .ended {
+            sendShortcut(for: UIPencilInteraction.preferredSqueezeAction)
+        }
+    }
+
+    private func sendShortcut(for preference: UIPencilPreferredAction) {
+        guard pencil.isEnabled, presentedViewController == nil else { return }
+        let command: String
+        switch preference {
+        case .switchEraser: command = "toggleEraser"
+        case .switchPrevious: command = "previousTool"
+        case .showColorPalette: command = "colors"
+        case .showInkAttributes: command = "adjustTip"
+        default:
+            guard #available(iOS 17.5, *), preference == .showContextualPalette else { return }
+            command = "tools"
+        }
+        stylusCommands.invokeMethod("shortcut", arguments: command)
+    }
+
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        navigationController?.setNavigationBarHidden(true, animated: animated)
+        navigationController?.interactivePopGestureRecognizer?.isEnabled = false
+    }
+
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        if isMovingFromParent {
+            navigationController?.setNavigationBarHidden(false, animated: animated)
+            navigationController?.interactivePopGestureRecognizer?.isEnabled = true
+        }
+    }
+}
+#endif
 
 final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     var window: UIWindow?
@@ -10,10 +133,14 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options connectionOptions: UIScene.ConnectionOptions) {
         guard let windowScene = scene as? UIWindowScene else { return }
         let window = UIWindow(windowScene: windowScene)
-        window.rootViewController = GalleryNavigationController(rootViewController: GalleryController())
+        let gallery = GalleryController()
+        window.rootViewController = GalleryNavigationController(rootViewController: gallery)
         window.tintColor = .systemOrange
         self.window = window
         window.makeKeyAndVisible()
+        #if canImport(Flutter) && canImport(FlutterPluginRegistrant)
+        gallery.openFlutterEditor(animated: false)
+        #endif
     }
 }
 
@@ -124,6 +251,13 @@ final class GalleryController: UICollectionViewController, UICollectionViewDeleg
     override func viewDidLoad() {
         super.viewDidLoad()
         title = "TipStroke"
+        #if canImport(Flutter) && canImport(FlutterPluginRegistrant)
+        let sharedEditor = UIButton(type: .system, primaryAction: UIAction(title: "Flutter editor") { [weak self] _ in
+            self?.openFlutterEditor()
+        })
+        sharedEditor.accessibilityIdentifier = "Open Flutter editor"
+        navigationItem.titleView = sharedEditor
+        #endif
         overrideUserInterfaceStyle = .dark
         collectionView.backgroundColor = UIColor(red: 0x17/255, green: 0x18/255, blue: 0x1b/255, alpha: 1)
         thumbnails.countLimit = 80
@@ -201,6 +335,19 @@ final class GalleryController: UICollectionViewController, UICollectionViewDeleg
             navigationItem.rightBarButtonItems = [UIBarButtonItem(barButtonSystemItem: .add, target: self, action: #selector(newDrawing)), select, settings]
         }
     }
+    #if canImport(Flutter) && canImport(FlutterPluginRegistrant)
+    func openFlutterEditor(route: String = "/", animated: Bool = true) {
+        let engine = FlutterEngine(name: "TipStroke.Drawing", project: nil, allowHeadlessExecution: false)
+        guard engine.run(withEntrypoint: nil, initialRoute: route) else {
+            showError(DrawingError.message("The shared editor could not start."))
+            return
+        }
+        GeneratedPluginRegistrant.register(with: engine)
+        let controller = SharedEditorController(engine: engine, nibName: nil, bundle: nil)
+        navigationController?.pushViewController(controller, animated: animated)
+    }
+    #endif
+
     private func setPicking(_ enabled: Bool) {
         guard !exportingDrawings else { return }
         pickingExports = enabled
@@ -438,6 +585,20 @@ final class GalleryController: UICollectionViewController, UICollectionViewDeleg
                 alert.addAction(UIAlertAction(title: "Delete", style: .destructive) { _ in self.changeDrawing { try self.store.delete(id) } })
                 self.present(alert, animated: true)
             }]
+        #if canImport(Flutter) && canImport(FlutterPluginRegistrant)
+        actions.insert(UIAction(title: "Edit a Flutter copy") { [weak self] _ in
+            guard let self else { return }
+            self.store.queue.async {
+                let result = Result { try self.store.stageFlutterCopy(id) }
+                DispatchQueue.main.async {
+                    switch result {
+                    case .success(let staged): self.openFlutterEditor(route: "/native-copy/\(staged)")
+                    case .failure(let error): self.showError(error)
+                    }
+                }
+            }
+        }, at: 0)
+        #endif
         if let parent = openStack { actions.append(UIAction(title: "Move out of stack") { _ in self.layout.moveOut(id, from: parent); self.saveLayout() }) }
         return actions
     }

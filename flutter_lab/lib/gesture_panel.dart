@@ -1,0 +1,103 @@
+import 'package:flutter/material.dart';
+import 'gesture_options.dart';
+
+Future<void> showGestureSettings(
+  BuildContext context,
+  GestureOptions g,
+) => showModalBottomSheet<void>(
+  context: context,
+  showDragHandle: true,
+  isScrollControlled: true,
+  builder: (context) => StatefulBuilder(
+    builder: (context, setState) {
+      Widget action(
+        String title,
+        PenShortcut current,
+        void Function(PenShortcut) change,
+      ) => DropdownButtonFormField<PenShortcut>(
+        initialValue: current,
+        decoration: InputDecoration(labelText: title),
+        items: [
+          for (final value in PenShortcut.values)
+            DropdownMenuItem(value: value, child: Text(value.label)),
+        ],
+        onChanged: (v) => setState(() => change(v!)),
+      );
+      return FractionallySizedBox(
+        heightFactor: .78,
+        child: SafeArea(
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+            children: [
+              Text(
+                'Gestures and pen',
+                style: Theme.of(context).textTheme.titleLarge,
+              ),
+              DropdownButtonFormField<FingerDrag>(
+                initialValue: g.drag,
+                decoration: const InputDecoration(labelText: 'One-finger drag'),
+                items: [
+                  for (final v in FingerDrag.values)
+                    DropdownMenuItem(value: v, child: Text(v.label)),
+                ],
+                onChanged: (v) => setState(() => g.drag = v!),
+              ),
+              action('One-finger hold', g.hold, (v) => g.hold = v),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Lock canvas rotation'),
+                value: g.rotationLocked,
+                onChanged: (v) => setState(() => g.rotationLocked = v),
+              ),
+              action('Two-finger tap', g.two, (v) => g.two = v),
+              action('Three-finger tap', g.three, (v) => g.three = v),
+              Text('Hold delay ${g.holdMs} ms'),
+              Slider(
+                min: 150,
+                max: 1500,
+                divisions: 135,
+                value: g.holdMs.toDouble(),
+                onChanged: (v) => setState(() => g.holdMs = v.round()),
+              ),
+              action('Primary stylus button', g.primary, (v) => g.primary = v),
+              action(
+                'Secondary stylus button',
+                g.secondary,
+                (v) => g.secondary = v,
+              ),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Ignore touch while pen is down'),
+                value: g.rejectPalm,
+                onChanged: (v) => setState(() => g.rejectPalm = v),
+              ),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Show pen hover'),
+                value: g.hover,
+                onChanged: (v) => setState(() => g.hover = v),
+              ),
+              Text('Fill animation ${g.fillAnimationMs} ms'),
+              Slider(
+                min: 250,
+                max: 5000,
+                divisions: 19,
+                value: g.fillAnimationMs.toDouble(),
+                onChanged: (v) => setState(() => g.fillAnimationMs = v.round()),
+              ),
+              Text('Smudge strength ${(g.smudge * 100).round()}%'),
+              Slider(
+                value: g.smudge,
+                onChanged: (v) => setState(() => g.smudge = v),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(context),
+                child: const Text('Done'),
+              ),
+            ],
+          ),
+        ),
+      );
+    },
+  ),
+);

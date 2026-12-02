@@ -1,0 +1,140 @@
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+import 'dart:ui';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:ink_lab/sketch.dart';
+import 'package:ink_lab/sketch_store.dart';
+
+void mark(Sketch doc, int x, int y, int color) {
+  doc.tool = DrawingTool.pen;
+  doc.color = color;
+  doc.start(Offset(x.toDouble(), y.toDouble()), 1, 0, 0);
+  doc.finish();
+}
+
+void main() {
+  late Directory dir;
+  late File file;
+  setUp(() {
+    dir = Directory.systemTemp.createTempSync('sketch-store-test');
+    file = File('${dir.path}/sketch.bin');
+  });
+  tearDown(() => dir.deleteSync(recursive: true));
+
+  Map<String, dynamic> manifest() =>
+      jsonDecode(file.readAsStringSync()) as Map<String, dynamic>;
+  Map<String, dynamic> tileNames() =>
+      (manifest()['layers'] as List).first['tiles'] as Map<String, dynamic>;
+
+  test(
+    'commits only changed tile files and preserves read snapshots during concurrent edits',
+    () async {
+      final doc = Sketch();
+      final db = SketchStore(file);
+      expect(await db.open(doc), isFalse);
+      mark(doc, 30, 30, 0xffa02020);
+      mark(doc, 300, 30, 0xffa02020);
+      final first = db.save(doc);
+      mark(doc, 30, 30, 0xff4070b0);
+      await first;
+      final loaded = Sketch();
+      await SketchStore(file).open(loaded);
+      expect(loaded.read(30, 30), 0xffa02020);
+      final initial = tileNames();
+      await db.save(doc);
+      expect(tileNames()['0'], isNot(initial['0']));
+      expect(tileNames()['2'], initial['2']);
+      final strokeNames = tileNames();
+      doc.addLayer();
+      await db.save(doc);
+      expect(tileNames(), strokeNames);
+      final reopened = Sketch();
+      await SketchStore(file).open(reopened);
+      expect(reopened.encode(), doc.encode());
+    },
+  );
+
+  test(
+    'save ignores an in-progress gesture and partial abandoned transactions',
+    () async {
+      final doc = Sketch(), db = SketchStore(file);
+      mark(doc, 12, 12, 0xff334455);
+      await db.save(doc);
+      doc.color = 0xff993333;
+      doc.start(const Offset(12, 12), 1, 0, 0);
+      final beforeCancel = db.save(doc);
+      doc.cancel();
+      await beforeCancel;
+      File('${file.path}.tmp').writeAsStringSync('interrupted manifest');
+      final unused = File('${file.path}.tiles/000011112222333344445555-1.z')
+        ..writeAsStringSync('orphan');
+      final reopened = Sketch(), next = SketchStore(file);
+      await next.open(reopened);
+      expect(reopened.read(12, 12), 0xff334455);
+      await next.save(reopened);
+      expect(unused.existsSync(), isFalse);
+    },
+  );
+
+  test(
+    'repairs a damaged latest generation using previous committed tiles',
+    () async {
+      final doc = Sketch(), db = SketchStore(file);
+      mark(doc, 12, 12, 0xff334455);
+      await db.save(doc);
+      mark(doc, 12, 12, 0xff886633);
+      await db.save(doc);
+      File(
+        '${file.path}.tiles/${tileNames()['0']}',
+      ).writeAsStringSync('damaged tile');
+      final repaired = Sketch(), repair = SketchStore(file);
+      expect(await repair.open(repaired), isTrue);
+      expect(repaired.read(12, 12), 0xff334455);
+      mark(repaired, 300, 30, 0xff221144);
+      await repair.save(repaired);
+      final reopened = Sketch();
+      await SketchStore(file).open(reopened);
+      expect(reopened.encode(), repaired.encode());
+    },
+  );
+
+  test(
+    'old zlib assets migrate after a successful commit and stale saves are rejected',
+    () async {
+      for (final version in [1, 2]) {
+        final legacy = version == 1
+            ? Uint8List(8 + 48 * Sketch.tilePixels * 4)
+            : Uint8List(24 + 8 + 4 + Sketch.tilePixels * 4);
+        legacy.setAll(0, [84, 83, 76, 65, 66, version, 0, 0]);
+        final bytes = ByteData.sublistView(legacy);
+        if (version == 2) {
+          for (final (offset, value) in [
+            (8, 768),
+            (12, 1024),
+            (16, 1),
+            (20, 0),
+            (24, 1),
+            (28, 1),
+            (32, 0),
+          ]) {
+            bytes.setUint32(offset, value, Endian.little);
+          }
+        }
+        bytes.setUint32(version == 1 ? 8 : 36, 0xff334455, Endian.little);
+        final path = File('${file.path}-$version')
+          ..writeAsBytesSync(zlib.encode(legacy));
+        final doc = Sketch(), db = SketchStore(path);
+        expect(await db.open(doc), isTrue);
+        expect(doc.read(0, 0), 0xff334455);
+        final stale = SketchStore(path);
+        await stale.open(Sketch());
+        await db.save(doc);
+        final reopened = Sketch();
+        await SketchStore(path).open(reopened);
+        expect(reopened.read(0, 0), 0xff334455);
+        await expectLater(stale.save(Sketch()), throwsStateError);
+      }
+    },
+  );
+}

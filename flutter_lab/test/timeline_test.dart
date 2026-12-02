@@ -1,0 +1,344 @@
+import 'dart:io';
+import 'dart:ui';
+import 'package:image/image.dart' as img;
+import 'package:ink_lab/photo_layer.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:ink_lab/sketch.dart';
+import 'package:ink_lab/sketch_store.dart';
+
+void dot(Sketch s, int x, int color) {
+  s.tool = DrawingTool.pen;
+  s.color = color;
+  s.start(Offset(x.toDouble(), 20), 1, 0, 0);
+  s.finish();
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  test(
+    'media gaps show only shared artwork, and drawing in a gap creates a source-timed cel',
+    () {
+      final s = Sketch();
+      dot(s, 10, 0xffff00ff);
+      s.setTimelineBackground(0, true);
+      s.addLayer();
+      dot(s, 40, 0xff44bb33);
+      s.setFrameMediaTiming(0, sourceTimeUs: 0, durationUs: 100000);
+      final a = VideoAsset('a', 'A', 'video', 'a.mp4', 1000000);
+      s.setVideoEdit(
+        VideoEdit({'a': a}, [VideoClip('c', 'a', 'A', 0, 1000000)]),
+      );
+      expect(s.compositePixel(40, 20), 0xff44bb33);
+      s.seekVideo(500000);
+      expect(s.mediaDrawingActive, false);
+      expect(s.compositePixel(40, 20), s.effectiveBackground);
+      expect(s.compositePixel(10, 20), 0xffff00ff);
+      dot(s, 60, 0xff221166);
+      expect(s.frameCount, 2);
+      expect(s.mediaDrawingActive, true);
+      expect(s.frameSourceTimeUs(1), 500000);
+      expect(s.compositePixel(60, 20), 0xff221166);
+      s.seekVideo(0);
+      expect(s.compositePixel(40, 20), 0xff44bb33);
+      expect(s.copyCelToLayer(move: true), true);
+      expect(s.layerCount, 3);
+      expect(s.read(40, 20), 0xff44bb33);
+      s.undo();
+      expect(s.layerCount, 2);
+      expect(s.read(40, 20), 0xff44bb33);
+    },
+  );
+
+  test(
+    'live drawing carries sparse ink forward while the pen is down and rolls back as one edit',
+    () {
+      final s = Sketch()
+        ..tool = DrawingTool.pen
+        ..nib = InkNib.direct
+        ..size = 4;
+      final old = s.encode();
+      expect(s.startLiveRecording(), true);
+      expect(s.layerCount, 2);
+      s.start(const Offset(10, 20), 1, 0, 0);
+      s.extend(const Offset(40, 20), 1, 0, 0);
+      s.advanceLiveRecording(const Duration(milliseconds: 90));
+      expect(s.selectedFrame, 1);
+      s.extend(const Offset(70, 20), 1, 0, 0);
+      s.advanceLiveRecording(const Duration(milliseconds: 190));
+      s.extend(const Offset(100, 20), 1, 0, 0);
+      s.finish();
+      expect(s.stopLiveRecording(), true);
+      expect(s.undoCount, 1);
+      expect(s.read(100, 20), s.color);
+      s.selectFrame(0);
+      expect(s.read(40, 20), s.color);
+      expect(s.read(65, 20), 0);
+      s.selectFrame(1);
+      expect(s.read(68, 20), s.color);
+      expect(s.read(90, 20), 0);
+      s.undo();
+      expect(s.frameCount, 1);
+      expect(s.layerCount, 1);
+      expect(s.encode(), old);
+      s.redo();
+      expect(s.frameCount, 3);
+      expect(s.layerCount, 2);
+      s.selectFrame(2);
+      expect(s.read(100, 20), s.color);
+    },
+  );
+
+  test(
+    'media time honors gaps and a later drawing permanently supersedes an earlier one',
+    () async {
+      final s = Sketch();
+      s.addFrame();
+      s.addFrame();
+      s.setFrameMediaTiming(0, sourceTimeUs: 50, durationUs: 200);
+      s.setFrameMediaTiming(1, sourceTimeUs: 100, durationUs: 25);
+      s.setFrameMediaTiming(2, sourceTimeUs: 300, durationUs: 20);
+      expect(
+        [
+          for (final t in [20, 50, 99, 100, 124, 125, 200, 300, 319, 320])
+            s.drawingFrameAtUs(t),
+        ],
+        [-1, 0, 0, 1, 1, -1, -1, 2, 2, -1],
+      );
+      final dir = Directory.systemTemp.createTempSync('media-time');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final f = File('${dir.path}/sketch.bin');
+      await SketchStore(f).save(s);
+      final saved = Sketch();
+      await SketchStore(f).open(saved);
+      expect(saved.frameSourceTimeUs(2), 300);
+      expect(saved.frameDurationUs(1), 25);
+    },
+  );
+
+  test(
+    'onion previews are tinted, skip the background and never enter saved pixels',
+    () async {
+      final s = Sketch();
+      dot(s, 30, 0xffff0000);
+      s.setTimelineBackground(0, true);
+      s.addLayer();
+      dot(s, 70, 0xff0000ff);
+      s.addFrame();
+      expect(s.read(70, 20), 0);
+      s.setOnionPreview(true);
+      final ghost = s.compositeTile(0, showOnions: true)![20 * 128 + 70];
+      expect(ghost & 0xffffff, 0xef626c);
+      expect(ghost >>> 24, 77);
+      expect(s.compositeTile(0)![20 * 128 + 70], 0);
+      expect(s.compositeTile(0, showOnions: true)![20 * 128 + 30], 0xffff0000);
+      s.setOnionPreview(false);
+      expect(s.compositeTile(0, showOnions: true)![20 * 128 + 70], 0);
+      s.selectFrame(0);
+      s.setTimelineBackground(0, false);
+      s.selectFrame(1);
+      s.selectLayer(0);
+      expect(s.read(30, 20), 0);
+    },
+  );
+  test(
+    'recorded reveal uses interpolated cutoffs, complete last cel and one undo',
+    () {
+      final s = Sketch()
+        ..tool = DrawingTool.pen
+        ..nib = InkNib.direct
+        ..size = 4;
+      s.addFrame();
+      s.addFrame();
+      s.selectFrame(0);
+      s.resetHistory();
+      final points = [
+        for (final (x, t) in [(10.0, 0), (130.0, 600000)])
+          (
+            point: Offset(x, 20),
+            pressure: 1.0,
+            tilt: 0.0,
+            direction: 0.0,
+            micros: t,
+            speed: 0.0,
+          ),
+      ];
+      expect(
+        s.recordStrokeReveal(points, 0, 2, RecordingTiming.fitRange),
+        true,
+      );
+      expect(s.read(48, 20), s.color);
+      expect(s.read(57, 20), 0);
+      s.selectFrame(1);
+      expect(s.read(89, 20), s.color);
+      expect(s.read(99, 20), 0);
+      s.selectFrame(2);
+      expect(s.read(130, 20), s.color);
+      s.undo();
+      expect(s.selectedFrame, 0);
+      expect(s.read(30, 20), 0);
+      s.redo();
+      s.selectFrame(2);
+      expect(s.read(130, 20), s.color);
+      s.selectFrame(0);
+      s.setFps(10);
+      s.recordStrokeReveal(points, 0, 2, RecordingTiming.realTime);
+      expect(s.read(29, 20), s.color);
+      expect(s.read(39, 20), 0);
+      s.armStrokeReveal(2, RecordingTiming.fitRange);
+      s.start(const Offset(60, 60), 1, 0, 0);
+      s.extend(const Offset(90, 60), 1, 0, 0);
+      s.finish();
+      expect(s.revealArmed, false);
+      s.selectFrame(2);
+      expect(s.read(90, 60), s.color);
+    },
+  );
+  test(
+    'image motion interpolates positions, undo restores cels and saved sources are shared',
+    () async {
+      final dir = Directory.systemTemp.createTempSync('motion');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final png = img.encodePng(
+        img.Image(width: 8, height: 8, numChannels: 4)
+          ..clear(img.ColorRgba8(255, 0, 0, 255)),
+      );
+      final photo = PhotoLayer.fromMetadata({
+        'width': 8,
+        'height': 8,
+        'imageBytes': png.length,
+        'masks': [],
+        'x': 10,
+        'y': 20,
+        'scale': 1,
+        'angle': 0,
+        'stretchX': 1,
+        'stretchY': 1,
+        'filtered': false,
+      }, png);
+      final s = Sketch(width: 80, height: 80);
+      await s.placePhoto(0, photo);
+      s.addFrame();
+      s.addFrame();
+      s.selectFrame(0);
+      await s.recordImageMotion(
+        [
+          (micros: 0, pose: photo),
+          (micros: 100000, pose: photo.positioned(60, 20, 1, 0)),
+        ],
+        0,
+        2,
+        RecordingTiming.fitRange,
+      );
+      expect(s.photoAtFrame(0, 1)!.x, 35);
+      s.selectFrame(1);
+      expect(s.read(35, 20), 0xffff0000);
+      s.undo();
+      s.selectFrame(1);
+      expect(s.read(35, 20), 0);
+      s.redo();
+      s.selectFrame(2);
+      expect(s.read(60, 20), 0xffff0000);
+      final f = File('${dir.path}/sketch.bin');
+      await SketchStore(f).save(s);
+      final restored = Sketch();
+      await SketchStore(f).open(restored);
+      expect(restored.photoAtFrame(0, 1)!.x, 35);
+      expect(restored.layerPhoto(0)!.x, 60);
+      expect(
+        Directory(
+          '${f.path}.tiles',
+        ).listSync().where((e) => e.path.endsWith('.photo')).length,
+        1,
+      );
+    },
+  );
+
+  test(
+    'blank and duplicate slots own independent layer cels and survive autosave',
+    () async {
+      final dir = Directory.systemTemp.createTempSync('ts-timeline');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final s = Sketch();
+      dot(s, 30, 0xffeedd22);
+      s.addLayer();
+      dot(s, 50, 0xff223399);
+      expect(s.addFrame(duplicate: true), true);
+      dot(s, 50, 0xff884444);
+      expect(s.selectFrame(0), true);
+      expect(s.read(50, 20), 0xff223399);
+      s.selectFrame(1);
+      s.setExposure(3);
+      s.addFrame();
+      expect(s.read(50, 20), 0);
+      s.selectLayer(0);
+      expect(s.read(30, 20), 0);
+      s.setFps(24);
+      s.setPlaybackMode(PlaybackMode.pingPong);
+      final store = SketchStore(File('${dir.path}/s'));
+      await store.save(s);
+      final r = Sketch();
+      await SketchStore(File('${dir.path}/s')).open(r);
+      expect(r.frameCount, 3);
+      expect(r.selectedFrame, 2);
+      expect(r.fps, 24);
+      expect(r.playbackMode, PlaybackMode.pingPong);
+      expect(r.frameExposure(1), 3);
+      expect(
+        [for (var i = 0; i < 10; i++) r.frameAtPlaybackTick(i)],
+        [0, 1, 1, 1, 2, 1, 1, 1, 0, 1],
+      );
+      r.selectFrame(0);
+      expect(r.read(30, 20), 0xffeedd22);
+      r.selectLayer(1);
+      expect(r.read(50, 20), 0xff223399);
+      r.selectFrame(1);
+      expect(r.read(50, 20), 0xff884444);
+      r.selectFrame(2);
+      expect(r.read(50, 20), 0);
+      r.setPlaybackMode(PlaybackMode.once);
+      expect(r.frameAtPlaybackTick(100), 2);
+      r.setPlaybackMode(PlaybackMode.loop);
+      expect(r.frameAtPlaybackTick(5), 0);
+    },
+  );
+
+  test(
+    'undo follows the edited frame; resize, duplicate and deletion preserve all slots',
+    () {
+      final s = Sketch();
+      dot(s, 200, 0xffdd2222);
+      s.addFrame(duplicate: true);
+      dot(s, 200, 0xff448844);
+      s.selectFrame(0);
+      s.undo();
+      expect(s.selectedFrame, 1);
+      expect(s.read(200, 20), 0xffdd2222);
+      s.redo();
+      expect(s.read(200, 20), 0xff448844);
+      s.duplicateLayer(0);
+      s.selectFrame(0);
+      expect(s.read(200, 20), 0xffdd2222);
+      s.selectFrame(1);
+      expect(s.read(200, 20), 0xff448844);
+      s.resizeCanvas(100, 100);
+      s.resizeCanvas(300, 300);
+      expect(s.read(200, 20), 0);
+      s.selectFrame(0);
+      expect(s.read(200, 20), 0);
+      s.undo();
+      s.undo();
+      expect(s.read(200, 20), 0xffdd2222);
+      s.selectFrame(1);
+      expect(s.read(200, 20), 0xff448844);
+      s.deleteFrame();
+      expect(s.frameCount, 1);
+      expect(s.read(200, 20), 0xffdd2222);
+      s.undo();
+      expect(s.frameCount, 2);
+      expect(s.read(200, 20), 0xff448844);
+      s.redo();
+      expect(s.frameCount, 1);
+      expect(s.deleteFrame(), false);
+    },
+  );
+}

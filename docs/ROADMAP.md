@@ -12,7 +12,7 @@ consolidation only after visual and latency parity; see [Brush engine](BRUSH_ENG
 
 ## Multiplatform migration
 
-Use Kotlin Multiplatform for shared models, editing logic, and Compose controls while preserving native drawing surfaces. The initial migration moves core code/tests to common source sets and shares precision sliders and the blend-mode picker. Android/desktop consume shared sliders; the Swift app links common color/size/blend controls and brush rules through a locally built Kotlin framework. Full editor and rendering parity remain incomplete; see `IOS.md`. Next: shared editor state, project serialization and compatibility fixtures, library/gallery UI, then replace the legacy desktop preview with the shared editor. Desktop delivery is KMP or emulated Android, not a separately implemented desktop companion. NVIDIA desktop and mixed-DPI testing are required alongside AMD/Intel; see [migration status](MULTIPLATFORM.md).
+Continue the shared Flutter editor on Android and iOS, with the Android APK providing the Linux application. Use Kotlin and UIKit compatibility paths for original drawings and compare physical pen response on Android tablets and iPads. [Migration status](MULTIPLATFORM.md)
 
 ## NEXT
 
@@ -31,18 +31,19 @@ Additional brush families/effects, masks and blend modes, richer vector editing,
 
 Implemented: automatic bounded command recording for raster drawing, versioned/frozen brush replay, exact tile fallbacks for destructive edits, atomic sidecar persistence, native preview/scrubbing, GIF/MP4 export, and compatibility fixtures. Imported images, transforms, source-mask edits, and recovery from legacy image cutoffs are supported. Animation-frame editing and recovery from legacy animation cutoffs are supported. Remaining exclusions: resize continuation, retrospective filtering, per-sample playback, recording reset/pause controls, and accelerated backward seeking. Before expanding support, measure real Pencil/Ink/Airbrush sessions on the tablet and verify native rendering/export after dependency updates.
 
-## iPhone and iPad port
+## Original iPhone and iPad editor
 
 The native iOS target links shared Kotlin rules and Compose controls. Manual native
 ports now include fill/smudge, pixel/shape tools, selections and affine transforms,
 layer clipping/reference strokes/merge, editable custom stamps, source import/capture,
 saved palettes, gallery thumbnails, bounded frame animation and GIF/MP4 export.
-Apple SDK compilation, simulator execution and device validation remain required.
+Simulator suites exercise the native editor on both device families. Physical
+pen response still requires validation on hardware.
 
-Full parity still requires source-backed image editing and warp sessions, media/video
-editing, process replay, lossless Android project exchange, long disk-backed animation
-and the same adaptive editor shell. `IOS.md` tracks concrete gaps and current limits.
-The existing Android production surface remains native.
+The shared Flutter editor now provides the source-backed image editor, warp
+sessions, media and timeline controls, process replay and editable project
+exchange on both platforms. The original iOS editor remains accessible for
+opening existing drawings. [Migration scope and validation](FLUTTER_LAB.md)
 
 ### Source-backed media canvases (Android)
 

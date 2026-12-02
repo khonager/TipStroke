@@ -1,0 +1,427 @@
+import 'dart:math' as math;
+import 'package:flutter/material.dart';
+
+import 'sketch.dart';
+import 'photo_controls.dart';
+import 'filter_dialogs.dart';
+import 'canvas_resize_panel.dart';
+import 'photo_import.dart';
+import 'layer_thumbnail.dart';
+
+part 'layers_panel.dart';
+
+Future<void> showDocumentSettings(
+  BuildContext context,
+  Sketch doc,
+  VoidCallback onChanged,
+) => showModalBottomSheet<void>(
+  context: context,
+  isScrollControlled: true,
+  showDragHandle: true,
+  useSafeArea: true,
+  builder: (context) => FractionallySizedBox(
+    heightFactor: .82,
+    child: _DocumentSettings(doc: doc, onChanged: onChanged),
+  ),
+);
+
+class _DocumentSettings extends StatefulWidget {
+  const _DocumentSettings({required this.doc, required this.onChanged});
+  final Sketch doc;
+  final VoidCallback onChanged;
+  @override
+  State<_DocumentSettings> createState() => _DocumentSettingsState();
+}
+
+class _DocumentSettingsState extends State<_DocumentSettings> {
+  Sketch get doc => widget.doc;
+  void update(bool changed) {
+    if (changed) {
+      widget.onChanged();
+      setState(() {});
+    }
+  }
+
+  Future<void> reduce() async {
+    int divisor = doc.canReduceResolution(2) ? 2 : 4;
+    final accepted = await showDialog<bool>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, change) => AlertDialog(
+          title: const Text('Reduce resolution'),
+          scrollable: true,
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              SegmentedButton<int>(
+                segments: [
+                  for (final d in [2, 4])
+                    ButtonSegment(
+                      value: d,
+                      label: Text('${100 ~/ d}%'),
+                      enabled: doc.canReduceResolution(d),
+                    ),
+                ],
+                selected: {divisor},
+                onSelectionChanged: (v) => change(() => divisor = v.single),
+              ),
+              Padding(
+                padding: const EdgeInsets.only(top: 12),
+                child: Text(
+                  '${doc.width} × ${doc.height} → ${(doc.width + divisor - 1) ~/ divisor} × ${(doc.height + divisor - 1) ~/ divisor} px',
+                ),
+              ),
+              const Text(
+                'Resamples all layers and frames and clears undo history.',
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Reduce'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (!mounted || accepted != true) return;
+    setState(() => reducing = true);
+    try {
+      final changed = await doc.reduceResolution(divisor);
+      if (mounted) update(changed);
+    } catch (e) {
+      if (mounted)
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not reduce resolution. $e')),
+        );
+    } finally {
+      if (mounted) setState(() => reducing = false);
+    }
+  }
+
+  bool reducing = false;
+  bool importingPhoto = false;
+
+  Future<void> resize(int width, int height) async {
+    if (width < doc.width || height < doc.height) {
+      final approved = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Crop the canvas?'),
+          content: Text(
+            'Pixels outside the top-left $width × $height area will be cropped on every layer. You can undo this change.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Crop'),
+            ),
+          ],
+        ),
+      );
+      if (approved != true || !mounted) return;
+    }
+    final changed = await doc.resizeArtwork(width, height);
+    if (mounted) update(changed);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context).textTheme;
+    final notifyChanged = widget.onChanged;
+    final canvasOptions = <Widget>[
+      Text('Canvas and layers', style: theme.titleLarge),
+      const SizedBox(height: 12),
+      Text('${doc.width} × ${doc.height} px', style: theme.titleMedium),
+      Align(
+        alignment: Alignment.centerLeft,
+        child: TextButton.icon(
+          onPressed: () async {
+            final changed = await showCanvasResize(context, doc);
+            if (mounted) update(changed);
+          },
+          icon: const Icon(Icons.crop),
+          label: const Text('Resize canvas'),
+        ),
+      ),
+      if (reducing) const LinearProgressIndicator(),
+      Align(
+        alignment: Alignment.centerLeft,
+        child: TextButton.icon(
+          onPressed: doc.canReduceResolution(2) ? reduce : null,
+          icon: const Icon(Icons.photo_size_select_small),
+          label: const Text('Reduce resolution'),
+        ),
+      ),
+      Wrap(
+        spacing: 6,
+        children: [
+          for (final (w, h) in [
+            (768, 1024),
+            (1024, 1024),
+            (2048, 2048),
+            (4096, 4096),
+            (8192, 8192),
+          ])
+            ChoiceChip(
+              label: Text(w == h ? '$w square' : '$w × $h'),
+              selected: doc.width == w && doc.height == h,
+              onSelected: (selected) {
+                if (selected) resize(w, h);
+              },
+            ),
+        ],
+      ),
+      const SizedBox(height: 12),
+      Text(
+        '${doc.undoCount} undo · ${doc.redoCount} redo · ${doc.allocatedTileCount} allocated layer tiles',
+      ),
+      TextButton.icon(
+        onPressed: () async {
+          final result = await showDialog<(int, double)>(
+            context: context,
+            builder: (_) => _PaperSettings(doc: doc),
+          );
+          if (result != null && mounted)
+            update(doc.setBackground(result.$1, result.$2));
+        },
+        icon: Icon(Icons.circle, color: Color(doc.effectiveBackground)),
+        label: const Text('Canvas background'),
+      ),
+      const Divider(),
+    ];
+    return PopScope(
+      canPop: !reducing && !importingPhoto,
+      child: AbsorbPointer(
+        absorbing: reducing || importingPhoto,
+        child: CustomScrollView(
+          slivers: [
+            SliverPadding(
+              padding: const EdgeInsets.symmetric(horizontal: 20),
+              sliver: SliverList.list(children: canvasOptions),
+            ),
+            SliverPadding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
+              sliver: _LayerControls(
+                doc: doc,
+                onChanged: () {
+                  notifyChanged();
+                  if (mounted) setState(() {});
+                },
+                onImporting: (value) {
+                  if (mounted) setState(() => importingPhoto = value);
+                },
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _LayerSettings extends StatefulWidget {
+  const _LayerSettings({
+    required this.doc,
+    required this.index,
+    required this.onChanged,
+  });
+  final Sketch doc;
+  final int index;
+  final VoidCallback onChanged;
+  @override
+  State<_LayerSettings> createState() => _LayerSettingsState();
+}
+
+class _LayerSettingsState extends State<_LayerSettings> {
+  late final name = TextEditingController(
+    text: widget.doc.layerName(widget.index),
+  );
+  late double opacity = widget.doc.layerOpacity(widget.index);
+  late bool locked = widget.doc.isAlphaLocked(widget.index);
+  late bool editLock = widget.doc.isLayerLocked(widget.index);
+  late bool reference = widget.doc.isReferenceLayer(widget.index);
+  late int clip = widget.doc.layerClip(widget.index) ?? -1;
+  late LayerBlendMode mode = widget.doc.layerBlendMode(widget.index);
+  @override
+  void dispose() {
+    name.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: const Text('Layer settings'),
+    content: SingleChildScrollView(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          TextField(
+            controller: name,
+            decoration: const InputDecoration(labelText: 'Layer name'),
+            onChanged: (_) => setState(() {}),
+          ),
+          const SizedBox(height: 12),
+          Text('Opacity ${(opacity * 100).round()}%'),
+          Slider(
+            value: opacity,
+            onChanged: (v) => setState(() => opacity = v),
+            semanticFormatterCallback: (v) => '${(v * 100).round()}%',
+          ),
+          DropdownButton<LayerBlendMode>(
+            value: mode,
+            isExpanded: true,
+            menuMaxHeight: 320,
+            items: [
+              for (final value in LayerBlendMode.values)
+                DropdownMenuItem(value: value, child: Text(value.label)),
+            ],
+            onChanged: (v) {
+              if (v != null) setState(() => mode = v);
+            },
+          ),
+          DropdownButtonFormField<int>(
+            initialValue: clip,
+            decoration: const InputDecoration(labelText: 'Clip to layer'),
+            isExpanded: true,
+            items: [
+              const DropdownMenuItem(value: -1, child: Text('None')),
+              for (int i = 0; i < widget.doc.layerCount; i++)
+                if (widget.doc.canClipLayer(widget.index, i))
+                  DropdownMenuItem(
+                    value: i,
+                    child: Text(
+                      widget.doc.layerName(i),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+            ],
+            onChanged: (value) {
+              if (value != null) setState(() => clip = value);
+            },
+          ),
+          SwitchListTile(
+            title: const Text('Lock layer'),
+            contentPadding: EdgeInsets.zero,
+            value: editLock,
+            onChanged: (v) => setState(() => editLock = v),
+          ),
+          SwitchListTile(
+            title: const Text('Use as reference strokes'),
+            contentPadding: EdgeInsets.zero,
+            value: reference,
+            onChanged: (v) => setState(() => reference = v),
+          ),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Lock alpha'),
+            value: locked,
+            onChanged: (v) => setState(() => locked = v),
+          ),
+        ],
+      ),
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.pop(context),
+        child: const Text('Cancel'),
+      ),
+      FilledButton(
+        onPressed: name.text.trim().isEmpty
+            ? null
+            : () {
+                final doc = widget.doc, index = widget.index;
+                var changed = doc.renameLayer(index, name.text);
+                changed = doc.setLayerOpacity(index, opacity) || changed;
+                changed = doc.setLayerBlendMode(index, mode) || changed;
+                changed = doc.setLayerLocked(index, editLock) || changed;
+                changed = doc.setReferenceLayer(index, reference) || changed;
+                changed = doc.setAlphaLocked(index, locked) || changed;
+                changed =
+                    doc.setLayerClip(index, clip < 0 ? null : clip) || changed;
+                if (changed) widget.onChanged();
+                Navigator.pop(context);
+              },
+        child: const Text('Apply'),
+      ),
+    ],
+  );
+}
+
+class _PaperSettings extends StatefulWidget {
+  const _PaperSettings({required this.doc});
+  final Sketch doc;
+  @override
+  State<_PaperSettings> createState() => _PaperSettingsState();
+}
+
+class _PaperSettingsState extends State<_PaperSettings> {
+  late final hex = TextEditingController(
+    text: widget.doc.backgroundColor
+        .toRadixString(16)
+        .padLeft(8, '0')
+        .toUpperCase(),
+  );
+  late double opacity = widget.doc.backgroundOpacity;
+  int? get argb {
+    final trimmed = hex.text.trim().replaceFirst('#', '');
+    if (!RegExp(r'^(?:[a-fA-F0-9]{6}|[a-fA-F0-9]{8})$').hasMatch(trimmed))
+      return null;
+    return int.tryParse(
+      trimmed.length == 6 ? 'ff$trimmed' : trimmed,
+      radix: 16,
+    );
+  }
+
+  @override
+  void dispose() {
+    hex.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: const Text('Canvas background'),
+    content: SingleChildScrollView(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          TextField(
+            controller: hex,
+            decoration: InputDecoration(
+              labelText: 'Hex color',
+              helperText: 'RRGGBB or AARRGGBB',
+              prefixIcon: Icon(Icons.circle, color: Color(argb ?? 0)),
+            ),
+            onChanged: (_) => setState(() {}),
+          ),
+          const SizedBox(height: 12),
+          Text('Background opacity ${(opacity * 100).round()}%'),
+          Slider(value: opacity, onChanged: (v) => setState(() => opacity = v)),
+        ],
+      ),
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.pop(context),
+        child: const Text('Cancel'),
+      ),
+      FilledButton(
+        onPressed: argb == null
+            ? null
+            : () => Navigator.pop(context, (argb!, opacity)),
+        child: const Text('Apply'),
+      ),
+    ],
+  );
+}

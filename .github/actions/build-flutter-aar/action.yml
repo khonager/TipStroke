@@ -1,0 +1,25 @@
+name: Build the shared TipStroke Android editor
+description: Prepare the Flutter AAR repository used by the TipStroke Android host.
+inputs:
+  variants:
+    description: 'Android build variants (debug, release or both)'
+    required: false
+    default: release
+runs:
+  using: composite
+  steps:
+    - uses: subosito/flutter-action@v2
+      with:
+        flutter-version: 3.50.1
+        cache: true
+    - name: Prefer the mirror for rate-limited dependencies
+      shell: bash
+      run: |
+        directory="${GRADLE_USER_HOME:-$HOME/.gradle}/init.d"
+        mkdir -p "$directory"
+        cp tools/ci-maven-central.init.gradle "$directory/tipstroke-central.gradle"
+    - name: Build Flutter and mobile plugins
+      shell: bash
+      env:
+        AAR_VARIANTS: ${{ inputs.variants }}
+      run: bash tools/build-flutter-aar.sh "$AAR_VARIANTS"

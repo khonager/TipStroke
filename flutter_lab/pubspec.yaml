@@ -1,0 +1,28 @@
+name: ink_lab
+description: TipStroke's experimental Flutter drawing surface.
+version: 0.1.0+1
+publish_to: none
+environment:
+  sdk: '>=3.10.0 <4.0.0'
+dependencies:
+  archive: ^4.7.1
+  file_picker: ^13.4.1
+  flutter:
+    sdk: flutter
+  tipstroke_media:
+    path: plugins/tipstroke_media
+  flutter_quick_video_encoder: ^1.7.2
+  image: ^4.13.1
+  path_provider: ^2.1.5
+  video_player: ^2.14.1
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/brushes/android_presets.json
+  module:
+    androidX: true
+    androidPackage: dev.tipstroke.ink_lab
+    iosBundleIdentifier: dev.tipstroke.inkLab

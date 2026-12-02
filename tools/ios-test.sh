@@ -6,6 +6,12 @@ if ! command -v xcodebuild >/dev/null 2>&1; then
     echo 'iOS tests require macOS with Xcode. Run the ios-simulator workflow in Codemagic.' >&2
     exit 1
 fi
+container=(-project ios/TipStroke.xcodeproj)
+if [[ "${1:-}" == '--flutter' ]]; then
+    shift
+    bash tools/prepare-ios-flutter-host.sh
+    container=(-workspace ios/TipStrokeFlutter.xcworkspace 'OTHER_SWIFT_FLAGS=$(inherited) -D TIPSTROKE_FLUTTER_HOST')
+fi
 mkdir -p build/ios
 # Resolve available devices dynamically instead of pinning a simulator model/runtime that may not be installed.
 xcrun simctl list devices available --json > build/ios/simulators.json
@@ -30,7 +36,7 @@ while IFS=$'\t' read -r family device; do
     result_bundle="build/ios/${family}-$(date +%s).xcresult"
     printf '\nRunning %s simulator tests (%s)\n' "$family" "$result_bundle"
     if xcodebuild test \
-      -project ios/TipStroke.xcodeproj -scheme TipStroke \
+      "${container[@]}" -scheme TipStroke \
       -destination "platform=iOS Simulator,id=$device" \
       -parallel-testing-enabled NO \
       -derivedDataPath build/ios/DerivedData \

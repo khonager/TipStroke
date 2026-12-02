@@ -1,0 +1,149 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:archive/archive.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:image/image.dart' as img;
+import 'package:ink_lab/sketch.dart';
+import 'package:ink_lab/progress_recording.dart';
+import 'package:ink_lab/motion_export.dart';
+
+void dab(Sketch doc, int color, {double x = 8}) {
+  doc
+    ..tool = DrawingTool.pen
+    ..color = color
+    ..size = 3
+    ..start(Offset(x, 8), 1, 0, 0)
+    ..finish();
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  late Directory dir;
+  setUp(
+    () async =>
+        dir = await Directory.systemTemp.createTemp('tipstroke-capture'),
+  );
+  tearDown(() => dir.delete(recursive: true));
+  test(
+    'progress preserves queued strokes, undone marks, redo, and reopen with shared chunks',
+    () async {
+      final doc = Sketch(width: 32, height: 32);
+      final r = ProgressRecording(dir);
+      await r.open(doc);
+      dab(doc, 0xffab1234);
+      r.capture(doc);
+      dab(doc, 0xff234567);
+      r.capture(doc);
+      doc.undo();
+      r.capture(doc);
+      doc.redo();
+      r.capture(doc);
+      await r.drained;
+      expect(r.stopped, isNull);
+      expect(r.count, 5);
+      final reopened = ProgressRecording(dir);
+      await reopened.open(doc);
+      final colors = <int>[];
+      for (int i = 0; i < 5; i++)
+        colors.add((await reopened.frame(i)).read(8, 8));
+      expect(colors, [0, 0xffab1234, 0xff234567, 0xffab1234, 0xff234567]);
+      final files = await dir
+          .list(recursive: true)
+          .where((f) => f.path.endsWith('.z'))
+          .length;
+      expect(files, 2);
+      doc.resizeCanvas(64, 64);
+      reopened.capture(doc);
+      await reopened.drained;
+      expect(reopened.stopped, contains('resized'));
+      expect(reopened.count, 5);
+    },
+  );
+  test('recording stops on budget and leaves artwork writable', () async {
+    final doc = Sketch(width: 32, height: 32);
+    final r = ProgressRecording(dir, budget: 5);
+    await r.open(doc);
+    await r.drained;
+    expect(r.stopped, contains('storage limit'));
+    expect(r.count, 0);
+    dab(doc, 0xff123456);
+    expect(doc.read(8, 8), 0xff123456);
+    final reopened = ProgressRecording(dir);
+    await reopened.open(doc);
+    expect(reopened.stopped, contains('storage limit'));
+  });
+  test(
+    'GIF and numbered PNG ZIP preserve timeline colors, timing and current cel',
+    () async {
+      final doc = Sketch(width: 16, height: 16);
+      dab(doc, 0xffb23020);
+      doc.setFps(10);
+      doc.setExposure(2);
+      doc.addFrame();
+      dab(doc, 0xff355ab0);
+      doc.selectFrame(0);
+      final source = timelineSource(doc);
+      final data = await encodeClip(source, ClipFormat.gif, 512);
+      final gif = img.decodeGif(data)!;
+      expect(gif.numFrames, 2);
+      expect(
+        [gif.frames.first.frameDuration, gif.frames.last.frameDuration],
+        [200, 100],
+      );
+      expect(
+        gif.frames.first.getPixel(8, 8).r,
+        greaterThan(gif.frames.first.getPixel(8, 8).b),
+      );
+      expect(
+        gif.frames.last.getPixel(8, 8).b,
+        greaterThan(gif.frames.last.getPixel(8, 8).r),
+      );
+      final zip = ZipDecoder().decodeBytes(
+        await encodeClip(source, ClipFormat.sequence, 512),
+      );
+      expect(zip.files.map((f) => f.name), [
+        'frame-000001.png',
+        'frame-000002.png',
+        'timing.json',
+      ]);
+      expect(jsonDecode(utf8.decode(zip.findFile('timing.json')!.content)), {
+        'fps': 10,
+        'exposures': [2, 1],
+      });
+      final second = img.decodePng(zip.findFile('frame-000002.png')!.content)!;
+      expect(second.getPixel(8, 8).b, 176);
+      expect(doc.selectedFrame, 0);
+    },
+  );
+  test(
+    'document-size export composes the video clip beneath the ink and honors a media-timed cel gap',
+    () async {
+      final asset = VideoAsset('blue', 'Blue', 'image', 'blue.png', 1000000);
+      final clip = VideoClip('clip', 'blue', 'Blue', 0, 200000);
+      final media = await Directory('${dir.path}/media').create();
+      final image = img.Image(width: 16, height: 8);
+      img.fill(image, color: img.ColorRgb8(16, 32, 237));
+      await File('${media.path}/blue.png').writeAsBytes(img.encodePng(image));
+      final doc = Sketch(width: 16, height: 8)
+        ..setVideoEdit(VideoEdit({'blue': asset}, [clip]))
+        ..setFps(10);
+      doc.setFrameMediaTiming(0, sourceTimeUs: 0, durationUs: 100000);
+      doc
+        ..tool = DrawingTool.pen
+        ..size = 4
+        ..color = 0xffe21c33;
+      doc.start(const Offset(4, 4), 1, 0, 0);
+      doc.finish();
+      final source = timelineSource(doc, project: dir);
+      final encoded = await encodeClip(source, ClipFormat.sequence, 0);
+      final zip = ZipDecoder().decodeBytes(encoded);
+      final first = img.decodePng(zip.findFile('frame-000001.png')!.content)!;
+      final second = img.decodePng(zip.findFile('frame-000002.png')!.content)!;
+      expect([first.width, first.height], [16, 8]);
+      expect(first.getPixel(4, 4).r, 226);
+      expect(first.getPixel(14, 4).b, 237);
+      expect(second.getPixel(4, 4).b, 237);
+    },
+  );
+}

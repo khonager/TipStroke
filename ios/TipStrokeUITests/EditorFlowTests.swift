@@ -1,11 +1,22 @@
 import XCTest
 
 final class EditorFlowTests: XCTestCase {
+    private func launchNativeGallery(_ app: XCUIApplication) {
+        app.launch()
+        #if TIPSTROKE_FLUTTER_HOST
+        let gallery = app.descendants(matching: .any).matching(
+            NSPredicate(format: "label == %@ OR identifier == %@", "Native gallery", "Native gallery")
+        ).firstMatch
+        XCTAssertTrue(gallery.waitForExistence(timeout: 25))
+        gallery.tap()
+        #endif
+    }
+
     func testCreateDrawUndoRedoSaveReopenAndRotate() throws {
         continueAfterFailure = false
         XCUIDevice.shared.orientation = .portrait
         let app = XCUIApplication()
-        app.launch()
+        launchNativeGallery(app)
         app.navigationBars.buttons["Add"].tap()
         let create = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Create")).firstMatch
         XCTAssertTrue(create.waitForExistence(timeout: 10))
@@ -76,9 +87,14 @@ final class EditorFlowTests: XCTestCase {
         let search = element("tip-picker-search")
         XCTAssertTrue(search.waitForExistence(timeout: 10))
         search.tap()
-        app.typeText("Pixel line")
+        // Submit the single-line search so the software keyboard releases the
+        // result row before XCTest taps it, including on compact phones.
+        app.typeText("Pixel line\n")
         let pixelLine = element("Choose Pixel line")
-        XCTAssertTrue(pixelLine.waitForExistence(timeout: 10))
+        let canChoose = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "exists == true AND hittable == true"), object: pixelLine
+        )
+        XCTAssertEqual(XCTWaiter.wait(for: [canChoose], timeout: 10), .completed, app.debugDescription)
         pixelLine.tap()
         let pinnedLine = element("dock-tip-pixel-line-v1")
         XCTAssertTrue(pinnedLine.waitForExistence(timeout: 10))
@@ -193,7 +209,7 @@ final class EditorFlowTests: XCTestCase {
         gallery.tap()
         let savedDrawing = app.cells["gallery-\(drawingID.uuidString)"]
         XCTAssertTrue(savedDrawing.waitForExistence(timeout: 15))
-        app.terminate(); app.launch()
+        app.terminate(); launchNativeGallery(app)
         let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == true AND hittable == true"), object: savedDrawing)
         XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 15), .completed, "Saved drawing should be available in the gallery")
         savedDrawing.tap()

@@ -1,0 +1,252 @@
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:archive/archive.dart' show getCrc32;
+import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart' show compute;
+import 'package:flutter/material.dart';
+import 'package:image/image.dart' as img;
+
+import 'sketch.dart';
+import 'native_package.dart';
+
+enum ArtworkFormat {
+  png('PNG', 'png', 'image/png'),
+  jpeg('JPEG', 'jpg', 'image/jpeg'),
+  webp('WebP', 'webp', 'image/webp');
+
+  const ArtworkFormat(this.label, this.extension, this.mime);
+  final String label, extension, mime;
+}
+
+typedef ExportRequest = ({
+  Uint8List document,
+  ArtworkFormat format,
+  int divisor,
+  bool whitePaper,
+});
+
+class _PngChunks implements Sink<List<int>> {
+  final output = BytesBuilder(copy: false)
+    ..add([137, 80, 78, 71, 13, 10, 26, 10]);
+  void chunk(String type, List<int> data) {
+    final name = ascii.encode(type);
+    final length = ByteData(4)..setUint32(0, data.length);
+    final checksum = ByteData(4)..setUint32(0, getCrc32(data, getCrc32(name)));
+    output
+      ..add(length.buffer.asUint8List())
+      ..add(name)
+      ..add(data)
+      ..add(checksum.buffer.asUint8List());
+  }
+
+  @override
+  void add(List<int> bytes) => chunk('IDAT', bytes);
+
+  @override
+  void close() => chunk('IEND', []);
+}
+
+/// Compose one tile row at a time. PNG additionally streams scanlines through zlib.
+Uint8List encodeArtwork(ExportRequest request) {
+  final doc = Sketch()..load(request.document);
+  final step = request.divisor;
+  if (![1, 2, 4].contains(step)) throw ArgumentError.value(step, 'divisor');
+  final width = (doc.width + step - 1) ~/ step,
+      height = (doc.height + step - 1) ~/ step;
+  final paper = request.format == ArtworkFormat.jpeg;
+  final png = request.format == ArtworkFormat.png ? _PngChunks() : null;
+  final channels = paper ? 3 : 4;
+  final bitmap = png == null
+      ? img.Image(width: width, height: height, numChannels: channels)
+      : null;
+  ByteConversionSink? compressor;
+  if (png != null) {
+    final header = Uint8List(13);
+    ByteData.sublistView(header)
+      ..setUint32(0, width)
+      ..setUint32(4, height);
+    header[8] = 8;
+    header[9] = paper ? 2 : 6;
+    png.chunk('IHDR', header);
+    compressor = ZLibEncoder().startChunkedConversion(png);
+  }
+  const size = Sketch.tileSize;
+  for (int ty = 0; ty < doc.rows; ty++) {
+    final tiles = List.generate(
+      doc.columns,
+      (tx) => doc.compositeTile(
+        ty * doc.columns + tx,
+        includeBackground: request.whitePaper,
+      ),
+    );
+    for (int row = 0; row < size && ty * size + row < doc.height; row += step) {
+      final scanline = png == null ? null : Uint8List(1 + width * channels);
+      final y = (ty * size + row) ~/ step;
+      for (int x = 0; x < width; x++) {
+        final sx = x * step;
+        final p =
+            tiles[sx ~/ size]?[row * size + sx % size] ??
+            (request.whitePaper ? doc.effectiveBackground : 0);
+        final alpha = p >>> 24;
+        int channel(int shift) {
+          final c = (p >>> shift) & 255;
+          return paper ? (c * alpha + 255 * (255 - alpha) + 127) ~/ 255 : c;
+        }
+
+        final r = channel(16), g = channel(8), b = channel(0);
+        if (scanline == null) {
+          bitmap!.setPixelRgba(x, y, r, g, b, paper ? 255 : alpha);
+        } else {
+          final i = 1 + x * channels;
+          scanline[i] = r;
+          scanline[i + 1] = g;
+          scanline[i + 2] = b;
+          if (!paper) scanline[i + 3] = alpha;
+        }
+      }
+      if (scanline != null) compressor!.add(scanline);
+    }
+  }
+  if (png != null) {
+    compressor!.close();
+    return png.output.takeBytes();
+  }
+  return request.format == ArtworkFormat.jpeg
+      ? img.encodeJpg(bitmap!, quality: 93)
+      : img.encodeWebP(bitmap!);
+}
+
+Future<void> exportArtwork(
+  BuildContext context,
+  Sketch doc,
+  String title,
+) async {
+  await showDialog<void>(
+    context: context,
+    builder: (_) => _ExportDialog(doc: doc, title: title),
+  );
+}
+
+class _ExportDialog extends StatefulWidget {
+  const _ExportDialog({required this.doc, required this.title});
+  final Sketch doc;
+  final String title;
+  @override
+  State<_ExportDialog> createState() => _ExportDialogState();
+}
+
+class _ExportDialogState extends State<_ExportDialog> {
+  ArtworkFormat format = ArtworkFormat.png;
+  int divisor = 1;
+  bool white = true, busy = false;
+  String? error;
+
+  Future<void> save() async {
+    setState(() {
+      busy = true;
+      error = null;
+    });
+    try {
+      final bytes = await compute(encodeArtwork, (
+        document: widget.doc.encode(),
+        format: format,
+        divisor: divisor,
+        whitePaper: format == ArtworkFormat.jpeg || white,
+      ));
+      if (!mounted) return;
+      final name = widget.title
+          .replaceAll(RegExp(r'[/\\\x00-\x1f]'), '_')
+          .trim();
+      final result = await FilePicker.saveFile(
+        fileName: '${name.isEmpty ? "Drawing" : name}.${format.extension}',
+        bytes: bytes,
+        mimeType: format.mime,
+      );
+      if (mounted && result != null) Navigator.pop(context);
+    } catch (e) {
+      if (mounted) setState(() => error = 'Could not export this drawing. $e');
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: const Text('Export artwork'),
+    content: SingleChildScrollView(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          DropdownButton<ArtworkFormat>(
+            isExpanded: true,
+            value: format,
+            items: [
+              for (final f in ArtworkFormat.values)
+                DropdownMenuItem(value: f, child: Text(f.label)),
+            ],
+            onChanged: busy ? null : (v) => setState(() => format = v!),
+          ),
+          DropdownButton<int>(
+            isExpanded: true,
+            value: divisor,
+            items: [
+              for (final d in [1, 2, 4])
+                DropdownMenuItem(
+                  value: d,
+                  child: Text(
+                    '${100 ~/ d}% · ${(widget.doc.width + d - 1) ~/ d} × ${(widget.doc.height + d - 1) ~/ d}',
+                  ),
+                ),
+            ],
+            onChanged: busy ? null : (v) => setState(() => divisor = v!),
+          ),
+          if (format != ArtworkFormat.jpeg)
+            CheckboxListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Include canvas background'),
+              value: white,
+              onChanged: busy ? null : (v) => setState(() => white = v!),
+            ),
+          if (busy) const LinearProgressIndicator(),
+          if (error != null) Text(error!),
+        ],
+      ),
+    ),
+    actions: [
+      TextButton(
+        onPressed: busy ? null : () => Navigator.pop(context),
+        child: const Text('Cancel'),
+      ),
+      FilledButton(
+        onPressed: busy ? null : save,
+        child: const Text('Save file'),
+      ),
+    ],
+  );
+}
+
+Future<void> exportEditableProject(
+  BuildContext context,
+  Sketch doc,
+  String title,
+) async {
+  try {
+    final result = await compute(encodeNativePackage, (
+      drawing: doc.snapshotForDisk(),
+      name: title,
+    ));
+    final name = title.replaceAll(RegExp(r'[/\\\x00-\x1f]'), '_').trim();
+    await FilePicker.saveFile(
+      fileName: '${name.isEmpty ? "Drawing" : name}.tipstroke',
+      bytes: result,
+      mimeType: 'application/octet-stream',
+    );
+  } catch (error) {
+    if (context.mounted)
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('Project export failed: $error')));
+  }
+}

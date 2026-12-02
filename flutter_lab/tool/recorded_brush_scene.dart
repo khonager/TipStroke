@@ -1,0 +1,163 @@
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+import 'dart:ui';
+
+import 'package:flutter/foundation.dart' show listEquals;
+import 'package:flutter/services.dart';
+import 'package:image/image.dart' as img;
+import 'package:ink_lab/copy_paint_layer.dart';
+import 'package:ink_lab/brush_catalog.dart';
+import 'package:ink_lab/sketch.dart';
+import 'package:ink_lab/sketch_store.dart';
+import 'package:ink_lab/stroke_filter.dart';
+
+/// Replays identical pen samples on each host and returns the reopened ARGB pixels.
+Future<Uint8List> recordedBrushScene(Directory directory) async {
+  await _checkNativePhotoCopy(directory);
+  final tips = LibraryBrush.parse(
+    await rootBundle.loadString('assets/brushes/android_presets.json'),
+  );
+  final sketch = Sketch(width: 256, height: 256)..tool = DrawingTool.pen;
+  void stroke(double y, {bool stabilized = false}) {
+    final filter = StrokeFilter();
+    final initial = Offset(18, y);
+    filter.start(initial, Duration.zero);
+    sketch.start(initial, .18, .04, .2);
+    for (final (index, point) in [
+      Offset(53, y + 3),
+      Offset(116, y - 4),
+      Offset(131, y + 3),
+      Offset(191, y - 1),
+      Offset(231, y + 2),
+    ].indexed) {
+      final time = Duration(milliseconds: 12 * (index + 1));
+      sketch.extend(
+        stabilized ? filter.sample(point, time) : point,
+        .22 + index * .17,
+        .12 + index * .17,
+        .31 + index * .21,
+      );
+    }
+    sketch.finish();
+  }
+
+  for (final (index, tip) in tips.indexed) {
+    sketch
+      ..libraryBrush = tip
+      ..size = 10
+      ..color = 0xff215ea4;
+    stroke(10.0 + index * 12);
+  }
+  sketch
+    ..libraryBrush = null
+    ..addLayer()
+    ..setLayerBlendMode(1, LayerBlendMode.multiply)
+    ..color = 0xffdb5325
+    ..size = 15;
+  for (final (index, nib) in InkNib.values.indexed) {
+    sketch.nib = nib;
+    stroke(171.0 + index * 14, stabilized: nib == InkNib.stabilized);
+  }
+  sketch.tool = DrawingTool.pencil;
+  stroke(239);
+  sketch.tool = DrawingTool.smudge;
+  stroke(201);
+  sketch.tool = DrawingTool.eraser;
+  stroke(231);
+  sketch.undo();
+  sketch.redo();
+
+  final project = File('${directory.path}/recorded-brush-sketch');
+  await SketchStore(project).save(sketch);
+  final reopened = Sketch();
+  if (!await SketchStore(project).open(reopened) || reopened.layerCount != 2) {
+    throw StateError('Recorded brush scene could not be reopened');
+  }
+  final output = ByteData(reopened.width * reopened.height * 4);
+  var offset = 0;
+  for (var y = 0; y < reopened.height; y++) {
+    for (var x = 0; x < reopened.width; x++) {
+      final pixel = reopened.compositePixel(x, y, includeBackground: false);
+      if (pixel != sketch.compositePixel(x, y, includeBackground: false)) {
+        throw StateError('Saved artwork differs at ($x, $y)');
+      }
+      output.setUint32(offset, pixel);
+      offset += 4;
+    }
+  }
+  return output.buffer.asUint8List();
+}
+
+/// Reproduce opening an image-only native project, then draw on bare paper.
+/// The side photo and native manifest must remain byte-identical across saves.
+Future<void> _checkNativePhotoCopy(Directory directory) async {
+  final native = Directory('${directory.path}/native');
+  final assets = await Directory(
+    '${native.path}/assets',
+  ).create(recursive: true);
+  final source = File('${assets.path}/side.source');
+  final png = img.encodePng(
+    img.Image(width: 16, height: 16, numChannels: 4)
+      ..clear(img.ColorRgba8(30, 120, 255, 255)),
+  );
+  await source.writeAsBytes(png);
+  final manifest = File('${native.path}/manifest.json');
+  final metadata = jsonEncode({
+    'schemaVersion': 14,
+    'name': 'Side reference',
+    'widthPx': 256,
+    'heightPx': 160,
+    'selectedLayerId': 'side',
+    'layers': [
+      {
+        'id': 'side',
+        'name': 'Side photo',
+        'kind': 'image',
+        'originalWidthPx': 16,
+        'originalHeightPx': 16,
+        'centerX': 12,
+        'centerY': 12,
+        'scale': 1,
+        'filtered': false,
+      },
+    ],
+  });
+  await manifest.writeAsString(metadata);
+  final copied = await importEditableNativeCopy(native);
+  final store = SketchStore(File('${directory.path}/photo-copy'));
+  await store.save(copied.sketch);
+  final editor = Sketch();
+  if (!await store.open(editor) ||
+      editor.activeLayer != 1 ||
+      editor.layerPhoto(1) != null) {
+    throw StateError('The copied image did not open on a paint layer');
+  }
+  const pigment = 0xffbc3724;
+  editor
+    ..tool = DrawingTool.pen
+    ..nib = InkNib.direct
+    ..size = 6
+    ..color = pigment;
+  editor.start(const Offset(128.5, 80.5), 1, .2, .4);
+  editor.extend(const Offset(153.5, 80.5), .7, .4, .5);
+  if (!editor.finish() || editor.read(140, 80) != pigment) {
+    throw StateError('The first outside-photo pen stroke left no ink');
+  }
+  await store.save(editor);
+  final reopened = Sketch();
+  if (!await store.open(reopened) ||
+      reopened.layerCount != 2 ||
+      reopened.activeLayer != 1 ||
+      reopened.layerId(0) != 'side' ||
+      !listEquals(reopened.layerPhoto(0)?.original, png) ||
+      reopened.compositePixel(12, 12, includeBackground: false) != 0xff1e78ff ||
+      reopened.compositePixel(140, 80, includeBackground: false) != pigment ||
+      reopened.compositePixel(140, 90, includeBackground: false) != 0 ||
+      !listEquals(await source.readAsBytes(), png) ||
+      await manifest.readAsString() != metadata) {
+    throw StateError(
+      'The reopened native copy changed the photo, outside stroke, transparency, or original',
+    );
+  }
+}

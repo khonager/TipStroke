@@ -1,0 +1,73 @@
+import 'package:flutter/services.dart';
+
+/// The mobile hosts only identify system pen gestures and ambiguous hardware
+/// key sources. Actions, tool state and motion/key deduplication live in Dart.
+class StylusHost {
+  static const channel = MethodChannel('dev.tipstroke/stylus');
+  static StylusHost? _owner;
+  StylusHost(this.onShortcut);
+  final void Function(String, int?) onShortcut;
+
+  void setActive(bool active) {
+    if (active == identical(_owner, this)) return;
+    if (active) {
+      _owner = this;
+      channel.setMethodCallHandler(_shortcut);
+    } else {
+      // A late platform event while a dialog is open must be discarded.
+      // Removing the handler could buffer it and replay it on the next editor.
+      _owner = null;
+    }
+    _enable(active);
+  }
+
+  static Future<void> _shortcut(MethodCall call) async {
+    final owner = _owner;
+    if (call.method != 'shortcut' || owner == null) return;
+    final data = call.arguments;
+    if (data is String) {
+      owner.onShortcut(data, null);
+    } else if (data is Map &&
+        data['action'] is String &&
+        data['timeMs'] is int) {
+      owner.onShortcut(data['action'] as String, data['timeMs'] as int);
+    }
+  }
+
+  static Future<void> _enable(bool enabled) async {
+    try {
+      await channel.invokeMethod<void>('setEditorActive', enabled);
+    } on MissingPluginException {
+      // Pointer motion and tilt remain available on hosts without system pen gestures.
+    }
+  }
+
+  static Future<Map<String, dynamic>> legacyButtonMappings() async {
+    try {
+      return await channel.invokeMapMethod<String, dynamic>('legacyButtons') ??
+          {};
+    } on MissingPluginException {
+      return {};
+    }
+  }
+}
+
+enum StylusDelivery { pointer, androidKey, androidButton }
+
+class StylusPresses {
+  final _last = <bool, ({StylusDelivery via, int time})>{};
+
+  bool accept({
+    required bool primary,
+    required StylusDelivery via,
+    required int timeMs,
+  }) {
+    final last = _last[primary];
+    // Android may report the same press both as a key and as a stylus motion
+    // button. Keep two real consecutive presses, even if they arrive quickly.
+    if (last != null && via != last.via && (timeMs - last.time).abs() < 80)
+      return false;
+    _last[primary] = (via: via, time: timeMs);
+    return true;
+  }
+}

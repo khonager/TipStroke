@@ -1,0 +1,89 @@
+package dev.tipstroke.media;
+
+import android.app.ActivityManager;
+import android.graphics.Bitmap;
+import android.media.MediaMetadataRetriever;
+import android.os.Handler;
+import android.os.Looper;
+import java.io.ByteArrayOutputStream;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import io.flutter.embedding.engine.plugins.FlutterPlugin;
+import io.flutter.plugin.common.MethodCall;
+import io.flutter.plugin.common.MethodChannel;
+
+/** The platform decodes one requested video frame at a time, off the UI thread. */
+public final class TipStrokeMediaPlugin implements FlutterPlugin, MethodChannel.MethodCallHandler {
+    private MethodChannel channel;
+    private long canvasLayerBytes;
+    private ExecutorService worker;
+    private final Handler ui = new Handler(Looper.getMainLooper());
+
+    @Override public void onAttachedToEngine(FlutterPluginBinding binding) {
+        channel = new MethodChannel(binding.getBinaryMessenger(), "dev.tipstroke/media");
+        ActivityManager manager = binding.getApplicationContext().getSystemService(ActivityManager.class);
+        canvasLayerBytes = (manager == null ? 256L : manager.getMemoryClass()) * 1024 * 1024 / 8;
+        worker = Executors.newSingleThreadExecutor();
+        channel.setMethodCallHandler(this);
+    }
+
+    @Override public void onDetachedFromEngine(FlutterPluginBinding binding) {
+        channel.setMethodCallHandler(null);
+        worker.shutdown();
+    }
+
+    @Override public void onMethodCall(MethodCall call, MethodChannel.Result result) {
+        if (call.method.equals("canvasLayerBytes")) {
+            result.success(canvasLayerBytes);
+            return;
+        }
+        if (!call.method.equals("duration") && !call.method.equals("frame") &&
+            !call.method.equals("videoInfo")) {
+            result.notImplemented();
+            return;
+        }
+        worker.execute(() -> {
+            MediaMetadataRetriever source = new MediaMetadataRetriever();
+            try {
+                String path = call.argument("path");
+                source.setDataSource(path);
+                Object value;
+                if (call.method.equals("duration")) {
+                    value = Long.parseLong(source.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION));
+                } else {
+                    int width = Integer.parseInt(source.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH));
+                    int height = Integer.parseInt(source.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT));
+                    String orientation = source.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION);
+                    int rotation = orientation == null ? 0 : Integer.parseInt(orientation);
+                    if (rotation % 180 != 0) { int swap = width; width = height; height = swap; }
+                    if (call.method.equals("videoInfo")) {
+                        Map<String, Object> metadata = new HashMap<>();
+                        metadata.put("width", width);
+                        metadata.put("height", height);
+                        metadata.put("durationMs", Long.parseLong(
+                            source.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)));
+                        value = metadata;
+                    } else {
+                        Number at = call.argument("ms"), edge = call.argument("maxEdge");
+                        float scale = Math.min(1f, edge.intValue() / (float)Math.max(width, height));
+                        Bitmap bitmap = source.getScaledFrameAtTime(at.longValue()*1000, MediaMetadataRetriever.OPTION_CLOSEST,
+                            Math.max(1, Math.round(width*scale)), Math.max(1, Math.round(height*scale)));
+                        if (bitmap == null) throw new IllegalStateException("No image at requested time.");
+                        try (ByteArrayOutputStream output = new ByteArrayOutputStream()) {
+                            if (!bitmap.compress(Bitmap.CompressFormat.PNG, 100, output))
+                                throw new IllegalStateException("Frame encoding failed.");
+                            value = output.toByteArray();
+                        } finally { bitmap.recycle(); }
+                    }
+                }
+                ui.post(() -> result.success(value));
+            } catch (Exception e) {
+                ui.post(() -> result.error("decode", e.toString(), null));
+            } finally {
+                try { source.release(); } catch (Exception ignored) { }
+            }
+        });
+    }
+}

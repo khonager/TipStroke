@@ -4,6 +4,7 @@ workflows:
     instance_type: mac_mini_m2
     max_build_duration: 90
     environment:
+      flutter: 3.50.1
       xcode: "27.0"
       java: 17
     cache:
@@ -32,11 +33,11 @@ workflows:
         script: |
           ./gradlew -Ptipstroke.appleOnly=true :core:iosSimulatorArm64Test :shared-ui:iosSimulatorArm64Test
       - name: Test on iPhone and iPad
-        script: bash tools/ios-test.sh
+        script: ./tipstroke ios-test
       - name: Build unsigned device app
         script: |
           xcodebuild build \
-            -project ios/TipStroke.xcodeproj -scheme TipStroke \
+            -workspace ios/TipStrokeFlutter.xcworkspace -scheme TipStroke \
             -configuration Release -destination 'generic/platform=iOS' \
             -derivedDataPath build/ios/Device \
             CODE_SIGNING_ALLOWED=NO
@@ -58,6 +59,7 @@ workflows:
     integrations:
       app_store_connect: app-store-connect
     environment:
+      flutter: 3.50.1
       xcode: "27.0"
       java: 17
       ios_signing:
@@ -72,13 +74,13 @@ workflows:
         script: |
           ./gradlew -Ptipstroke.appleOnly=true :core:iosSimulatorArm64Test :shared-ui:iosSimulatorArm64Test
       - name: Test on iPhone and iPad
-        script: bash tools/ios-test.sh
+        script: ./tipstroke ios-test
       - name: Apply signing profiles
-        script: xcode-project use-profiles --project ios/TipStroke.xcodeproj
+        script: xcode-project use-profiles --project ios/TipStrokeFlutter.xcodeproj
       - name: Build signed IPA
         script: |
           xcode-project build-ipa \
-            --project ios/TipStroke.xcodeproj \
+            --workspace ios/TipStrokeFlutter.xcworkspace \
             --scheme TipStroke \
             --archive-xcargs "CURRENT_PROJECT_VERSION=$BUILD_NUMBER"
     artifacts:

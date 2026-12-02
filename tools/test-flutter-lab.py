@@ -1,0 +1,184 @@
+"""Upgrade an installed Flutter lab, open its ink, then draw and reopen a new project."""
+from io import BytesIO
+from pathlib import Path
+import re
+import subprocess
+import time
+import xml.etree.ElementTree as ET
+
+from PIL import Image
+
+from large_brush_probe import measure_large_brush
+
+PACKAGE = "dev.tipstroke.app"
+
+
+def adb(*args):
+    return subprocess.check_output(["adb", *args], text=True)
+
+
+def touch(node):
+    x, y, right, bottom = map(int, re.findall(r"-?\d+", node.get("bounds")))
+    adb("shell", "input", "tap", str((x + right) // 2), str((y + bottom) // 2))
+
+
+def find(label, tap=False, identifier=None):
+    for _ in range(25):
+        try:
+            adb("shell", "uiautomator", "dump", "/sdcard/lab-ui.xml")
+            root = ET.fromstring(adb("shell", "cat", "/sdcard/lab-ui.xml"))
+            nodes = list(root.iter("node"))
+            if any("could not be" in str(node.attrib).lower() for node in nodes):
+                raise RuntimeError("The editor reported a storage error")
+            for node in nodes:
+                lines = [line.strip() for key in ("text", "content-desc") for line in node.get(key, "").splitlines()]
+                # Flutter exposes Semantics.identifier as an Android view ID.
+                view_id = node.get("resource-id", "").rsplit("/", 1)[-1]
+                if label in lines or (identifier and view_id == identifier):
+                    if tap:
+                        touch(node)
+                    return
+            for node in nodes:
+                if node.get("package") in ("android", "com.android.systemui") and node.get("text") in ("Got it", "GOT IT"):
+                    touch(node)
+        except (ET.ParseError, subprocess.CalledProcessError):
+            pass
+        time.sleep(1)
+    print(adb("shell", "cat", "/sdcard/lab-ui.xml"), flush=True)
+    print(adb("logcat", "-d", "-s", "AndroidRuntime:E", "flutter:I"), flush=True)
+    raise RuntimeError(f"Could not find {label} in Android accessibility tree")
+
+
+def launch():
+    adb("shell", "am", "start", "-W", "-a", "android.intent.action.MAIN",
+        "-c", "android.intent.category.LAUNCHER", "-n", PACKAGE + "/.MainActivity")
+
+
+def draw(stylus=False):
+    size = adb("shell", "wm", "size")
+    width, height = map(int, re.findall(r"(\d+)x(\d+)", size)[-1])
+    source = ["stylus"] if stylus else []
+    adb("shell", "input", *source, "swipe", str(width // 3), str(height // 2),
+        str(width * 2 // 3), str(height // 2), "250")
+
+
+def ink_on_paper():
+    for _ in range(15):
+        capture = subprocess.check_output(["adb", "exec-out", "screencap", "-p"])
+        image = Image.open(BytesIO(capture)).convert("RGB")
+        width, height = image.size
+        # Find a dark horizontal run on otherwise white paper in the middle of
+        # the editor. Older layouts fit the same paper at a different offset.
+        x0, x1 = width * 2 // 5, width * 3 // 5
+        for y in range(height // 4, height * 2 // 3):
+            dark = sum(max(image.getpixel((x, y))) < 95 for x in range(x0, x1))
+            white = sum(min(image.getpixel((x, y - 10))) > 245 for x in range(x0, x1))
+            if dark > (x1 - x0) * .65 and white > (x1 - x0) * .85:
+                return capture
+        time.sleep(1)
+    raise AssertionError("Reopened project did not display the saved pen stroke")
+
+
+old = Path("original-lab/TipStroke-Flutter-Lab.apk")
+adb("install", str(old))
+old.unlink()
+launch()
+find("Flutter drawing lab", tap=True)
+find("Pen", tap=True)
+draw()
+find("Undo")
+ink_on_paper()
+adb("shell", "am", "force-stop", PACKAGE)
+
+# Android verifies the application ID, signing certificate and version code.
+previous = Path("previous-lab/TipStroke-Flutter-Lab.apk")
+adb("install", "-r", str(previous))
+previous.unlink()
+launch()
+find("Lab sketch", tap=True)
+find("Pen")
+ink_on_paper()
+adb("shell", "input", "keyevent", "BACK")
+find("New drawing", tap=True)
+find("Create", tap=True)
+find("Pen", tap=True)
+draw()
+for tool in ("Eraser", "Smudge", "Select", "Pencil"):
+    find(tool, tap=True)
+adb("shell", "am", "force-stop", PACKAGE)
+launch()
+find("Untitled", tap=True)
+find("Pen")
+ink_on_paper()
+adb("shell", "am", "force-stop", PACKAGE)
+
+measure_large_brush("9", PACKAGE, adb, launch, find)
+
+# Verify the new release opens both generations of user data.
+adb("install", "-r", "TipStroke-Flutter-Lab.apk")
+launch()
+find("Untitled", tap=True)
+find("Pen")
+ink_on_paper()
+adb("shell", "input", "keyevent", "BACK")
+find("Lab sketch", tap=True)
+find("Pen", tap=True)
+# Android 15 reserves KEYCODE_STYLUS_BUTTON_* in system policy. A delivered
+# stylus-source Page Up exercises the same Activity and the shared primary action.
+# This phase only runs against the APK under test, after both earlier upgrades.
+find("Brush library")
+adb("shell", "input", "keyboard", "keyevent", "KEYCODE_PAGE_UP")
+find("Brush library")
+adb("shell", "input", "stylus", "keyevent", "KEYCODE_PAGE_UP")
+find("Eraser tips")
+adb("shell", "input", "stylus", "keyevent", "KEYCODE_PAGE_UP")
+find("Brush library")
+ink_on_paper()
+draw()
+find("Undo")
+adb("shell", "am", "force-stop", PACKAGE)
+launch()
+find("Lab sketch", tap=True)
+find("Pen")
+Path("flutter-drawing-lab.png").write_bytes(ink_on_paper())
+find("Export", identifier="editor-export", tap=True)
+find("Export artwork")
+adb("shell", "input", "keyevent", "BACK")
+find("Layers", identifier="editor-layers", tap=True)
+find("Add layer")
+Path("flutter-drawing-layers.png").write_bytes(
+    subprocess.check_output(["adb", "exec-out", "screencap", "-p"])
+)
+find("Close layers", tap=True)
+adb("shell", "input", "keyevent", "BACK")
+find("New drawing", tap=True)
+find("Choose your paper")
+find("Create")
+Path("flutter-paper-chooser.png").write_bytes(
+    subprocess.check_output(["adb", "exec-out", "screencap", "-p"])
+)
+
+measure_large_brush("10", PACKAGE, adb, launch, find)
+
+# Create an original with the compatibility editor, then copy it from the
+# shared gallery. The signed app must reopen the same copy without duplicating it.
+adb("shell", "am", "force-stop", PACKAGE)
+adb("shell", "am", "start", "-W", "-n", PACKAGE + "/.MainActivity")
+find("New drawing", tap=True)
+find("Create", tap=True)
+find("Layers")
+draw(stylus=True)
+adb("shell", "input", "keyevent", "BACK")
+find("New drawing")
+adb("shell", "am", "force-stop", PACKAGE)
+launch()
+find("Import", tap=True)
+find("Copy existing drawings", tap=True)
+find("Select all", tap=True)
+find("Copy 1", tap=True)
+find("Pen")
+ink_on_paper()
+adb("shell", "input", "keyevent", "BACK")
+find("Import", tap=True)
+find("Copy existing drawings", tap=True)
+find("These drawings already have editable copies.")

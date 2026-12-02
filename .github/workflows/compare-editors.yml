@@ -1,0 +1,56 @@
+name: Compare Android drawing editors
+on:
+  workflow_call:
+  push:
+    branches: [experiment/flutter-comparison]
+permissions:
+  contents: read
+jobs:
+  trial:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - side: 1024
+            layers: 4
+          - side: 2048
+            layers: 1
+          - side: 4096
+            layers: 1
+          - side: 8192
+            layers: 1
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        if: github.ref != 'refs/heads/experiment/flutter-comparison'
+        with:
+          name: tipstroke-flutter-lab
+      - name: Fetch the published comparison build
+        if: github.ref == 'refs/heads/experiment/flutter-comparison'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download flutter-lab-6 --pattern 'TipStroke-Flutter-Lab.apk*'
+      - name: Verify the comparison APK
+        run: sha256sum -c TipStroke-Flutter-Lab.apk.sha256
+      - name: Install trace processor and image reader
+        run: |
+          python3 -m pip install pillow perfetto
+          python3 -c 'from perfetto.trace_processor import TraceProcessor; TraceProcessor().close()'
+          sudo chmod a+rw /dev/kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          ram-size: 3072M
+          heap-size: 256M
+          disable-animations: true
+          script: python3 tools/compare-editors.py --side ${{ matrix.side }} --layers ${{ matrix.layers }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: editor-comparison-${{ matrix.side }}-${{ matrix.layers }}
+          path: comparison-output/

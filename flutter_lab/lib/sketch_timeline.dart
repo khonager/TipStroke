@@ -1,0 +1,1042 @@
+part of 'sketch.dart';
+
+enum PlaybackMode { loop, once, pingPong }
+
+class _Frame {
+  _Frame(this.id, [this.exposure = 1]);
+  final String id;
+  int exposure;
+  int? sourceTimeUs, durationUs;
+}
+
+extension SketchTimeline on Sketch {
+  bool get onionPreview => _onionPreview;
+  int get onionBefore => _onionBefore;
+  int get onionAfter => _onionAfter;
+  double get onionOpacity => _onionOpacity;
+  void _invalidateNeighbors() {
+    for (
+      var i = math.max(0, _selectedFrame - _onionBefore);
+      i <= math.min(frameCount - 1, _selectedFrame + _onionAfter);
+      i++
+    ) {
+      for (final l in _layers) {
+        for (final key in l.cels[frameId(i)]?.keys ?? const <int>[]) {
+          _touch(key);
+        }
+      }
+    }
+  }
+
+  void setOnionPreview(bool enabled) {
+    if (enabled == _onionPreview) return;
+    _invalidateNeighbors();
+    _onionPreview = enabled;
+  }
+
+  void setOnionSettings(int before, int after, double opacity) {
+    if (before < 0 ||
+        before > 6 ||
+        after < 0 ||
+        after > 6 ||
+        !opacity.isFinite ||
+        opacity < 0 ||
+        opacity > 1)
+      throw RangeError('Invalid onion settings');
+    _invalidateNeighbors();
+    _onionBefore = before;
+    _onionAfter = after;
+    _onionOpacity = opacity;
+    _invalidateNeighbors();
+  }
+
+  /// Imports native ids as a single validated timeline prior to filling its cels.
+  void configureImportedTimeline(
+    List<({String id, int exposure})> frames, {
+    required int fps,
+    required PlaybackMode mode,
+    required int selected,
+  }) {
+    final metadata = {
+      'animationEnabled': true,
+      'frames': [
+        for (final f in frames) {'id': f.id, 'exposure': f.exposure},
+      ],
+      'fps': fps,
+      'mode': mode.name,
+      'selected': selected,
+    };
+    if (frameCount != 1) throw StateError('Import requires a fresh timeline');
+    final prior = frameId(0);
+    _restoreTimeline(metadata);
+    for (final l in _layers) {
+      final tiles = l.cels.remove(prior);
+      final photo = l.photoPoses.remove(prior);
+      l.frameId = frameId(selected);
+      if (photo != null) l.photoPoses[l.frameId] = photo;
+      if (tiles != null) l.cels[l.frameId] = tiles;
+    }
+  }
+
+  bool isTimelineBackground(int layer) =>
+      _layers[layer].backgroundTiles != null;
+  bool setTimelineBackground(int index, bool enabled) {
+    if (index < 0 ||
+        index >= _layers.length ||
+        isTimelineBackground(index) == enabled)
+      return false;
+    cancel();
+    final layer = _layers[index];
+    final frame = layer.frameId;
+    final initial = layer.backgroundTiles;
+    final oldPhoto = layer.photo, activePhoto = layer.activePhoto;
+    final current = layer.cels[frame];
+    final visible = Map<int, Uint32List>.of(layer.tiles);
+    var applied = false;
+    void swap() {
+      layer.tiles.keys.forEach(_touch);
+      if (!applied) {
+        if (enabled) layer.photo = activePhoto;
+        layer.backgroundTiles = enabled ? visible : null;
+        if (!enabled) layer.cels[frame] = current ?? visible;
+      } else {
+        layer.photo = oldPhoto;
+        layer.backgroundTiles = initial;
+        if (current == null) {
+          layer.cels.remove(frame);
+        } else {
+          layer.cels[frame] = current;
+        }
+      }
+      applied = !applied;
+      layer.tiles.keys.forEach(_touch);
+    }
+
+    swap();
+    _remember(1, swap);
+    return true;
+  }
+
+  int get frameCount => _frames.length;
+  int get selectedFrame => _selectedFrame;
+  String frameId(int index) => _frames[index].id;
+  int frameExposure(int index) => _frames[index].exposure;
+  int? frameSourceTimeUs(int index) => _frames[index].sourceTimeUs;
+  int? frameDurationUs(int index) => _frames[index].durationUs;
+  bool setFrameMediaTiming(int index, {int? sourceTimeUs, int? durationUs}) {
+    if (index < 0 ||
+        index >= frameCount ||
+        (sourceTimeUs != null && sourceTimeUs < 0) ||
+        (durationUs != null && durationUs <= 0))
+      return false;
+    final f = _frames[index];
+    if (f.sourceTimeUs == sourceTimeUs && f.durationUs == durationUs)
+      return false;
+    _mediaCoverage = null;
+    f.sourceTimeUs = sourceTimeUs;
+    f.durationUs = durationUs;
+    return true;
+  }
+
+  int drawingFrameAtUs(int timeUs) {
+    var low = 0, high = frameCount;
+    while (low < high) {
+      final mid = (low + high) ~/ 2;
+      if ((_frames[mid].sourceTimeUs ?? 0) <= timeUs) {
+        low = mid + 1;
+      } else {
+        high = mid;
+      }
+    }
+    final index = low - 1;
+    if (index < 0) return -1;
+    final frame = _frames[index],
+        span = frame.durationUs ?? (frame.exposure * 1000000 ~/ fps);
+    return timeUs - (frame.sourceTimeUs ?? 0) < span ? index : -1;
+  }
+
+  bool moveFrame(int index, int target) {
+    if (index == target ||
+        index < 0 ||
+        index >= frameCount ||
+        target < 0 ||
+        target >= frameCount ||
+        _frames.any((f) => f.sourceTimeUs != null))
+      return false;
+    cancel();
+    var from = index, to = target;
+    void swap() {
+      final active = frameId(_selectedFrame);
+      if (_onionPreview) _invalidateNeighbors();
+      final frame = _frames.removeAt(from);
+      _frames.insert(to, frame);
+      _selectedFrame = _frames.indexWhere((f) => f.id == active);
+      if (_onionPreview) _invalidateNeighbors();
+      (from, to) = (to, from);
+    }
+
+    swap();
+    _remember(1, swap);
+    return true;
+  }
+
+  int get fps => _fps;
+  PlaybackMode get playbackMode => _playbackMode;
+  int get totalTicks => _frames.fold(0, (n, f) => n + f.exposure);
+  int tickAtFrame(int index) =>
+      _frames.take(index).fold(0, (n, f) => n + f.exposure);
+
+  int frameAtPlaybackTick(int tick) {
+    final count = totalTicks;
+    int position;
+    switch (_playbackMode) {
+      case PlaybackMode.loop:
+        position = tick % count;
+      case PlaybackMode.once:
+        position = tick.clamp(0, count - 1);
+      case PlaybackMode.pingPong:
+        final end = count - 1;
+        final phase = end == 0 ? 0 : tick % (2 * end);
+        position = phase <= end ? phase : 2 * end - phase;
+    }
+    for (var i = 0; i < _frames.length; i++) {
+      if (position < _frames[i].exposure) return i;
+      position -= _frames[i].exposure;
+    }
+    return _frames.length - 1;
+  }
+
+  bool selectFrame(int index) {
+    if (index < 0 ||
+        index >= frameCount ||
+        (index == _selectedFrame && _layers.first.frameId == frameId(index)))
+      return false;
+    cancel();
+    if (_onionPreview) _invalidateNeighbors();
+    final id = frameId(index);
+    for (final l in _layers) {
+      for (final key in l.tiles.keys) {
+        _touch(key);
+      }
+      l.frameId = id;
+      for (final key in l.tiles.keys) {
+        _touch(key);
+      }
+    }
+    _selectedFrame = index;
+    if (_onionPreview) _invalidateNeighbors();
+    selection = null;
+    return true;
+  }
+
+  bool addFrame({bool duplicate = false}) {
+    if (frameCount >= 10000) return false;
+    cancel();
+    final index = _selectedFrame + 1;
+    String id;
+    do {
+      id = 'frame-${++_frameSerial}';
+    } while (_frames.any((f) => f.id == id));
+    final frame = _Frame(id, duplicate ? _frames[_selectedFrame].exposure : 1);
+    final cels = <_Layer, Map<int, Uint32List>>{};
+    final poses = <_Layer, PhotoLayer>{};
+    if (duplicate) {
+      for (final layer in _layers) {
+        final pose = photoAtFrame(_layers.indexOf(layer), _selectedFrame);
+        if (pose != null) poses[layer] = pose;
+        if (!isTimelineBackground(_layers.indexOf(layer)) &&
+            layer.tiles.isNotEmpty)
+          cels[layer] = Map.of(layer.tiles);
+      }
+    }
+    bool present = false;
+    void swap() {
+      if (present) {
+        selectFrame(index - 1);
+        _frames.removeAt(index);
+        for (final l in _layers) {
+          l.photoPoses.remove(frame.id);
+          l.cels.remove(frame.id);
+        }
+      } else {
+        _frames.insert(index, frame);
+        for (final e in poses.entries) {
+          e.key.photoPoses[id] = e.value;
+        }
+        for (final e in cels.entries) {
+          e.key.cels[id] = e.value;
+        }
+        selectFrame(index);
+      }
+      present = !present;
+    }
+
+    swap();
+    _remember(cels.values.fold(0, (n, m) => n + m.length), swap);
+    return true;
+  }
+
+  bool deleteFrame() {
+    if (frameCount <= 1) return false;
+    cancel();
+    final index = _selectedFrame, frame = _frames[index];
+    final cels = <_Layer, Map<int, Uint32List>>{};
+    final poses = <_Layer, PhotoLayer>{};
+    var present = true;
+    void swap() {
+      if (present) {
+        final next = math.min(index + 1, frameCount - 1);
+        selectFrame(next == index ? index - 1 : next);
+        _frames.removeAt(index);
+        if (_selectedFrame > index) _selectedFrame--;
+        for (final l in _layers) {
+          final p = l.photoPoses.remove(frame.id);
+          if (p != null) poses[l] = p;
+          final prior = l.cels.remove(frame.id);
+          if (prior != null) cels[l] = prior;
+        }
+      } else {
+        final nextId = frameId(_selectedFrame);
+        _frames.insert(index, frame);
+        _selectedFrame = _frames.indexWhere((f) => f.id == nextId);
+        for (final e in poses.entries) {
+          e.key.photoPoses[frame.id] = e.value;
+        }
+        for (final e in cels.entries) {
+          e.key.cels[frame.id] = e.value;
+        }
+        selectFrame(index);
+      }
+      present = !present;
+    }
+
+    swap();
+    _remember(cels.values.fold(0, (n, m) => n + m.length), swap);
+    return true;
+  }
+
+  bool copyCelToLayer({bool move = false}) {
+    if (layerCount >= Sketch.maxLayers || !mediaDrawingActive) return false;
+    final src = _layers[_active];
+    if (src.photo != null || move && src.locked) return false;
+    final original = src.tiles, copy = Map<int, Uint32List>.of(src.tiles);
+    final dst = _Layer(name: '${src.name} cel')
+      ..frameId = frameId(_selectedFrame);
+    dst.tiles.addAll(copy);
+    return _insertLayer(
+      dst,
+      onToggle: (adding) {
+        if (move) {
+          original.clear();
+          if (!adding) original.addAll(copy);
+          copy.keys.forEach(_touch);
+        }
+      },
+    );
+  }
+
+  bool setExposure(int ticks) {
+    final frame = _frames[_selectedFrame];
+    if (ticks < 1 || ticks > 600 || frame.exposure == ticks) return false;
+    var next = ticks;
+    void swap() {
+      final old = frame.exposure;
+      frame.exposure = next;
+      next = old;
+    }
+
+    swap();
+    _remember(1, swap);
+    return true;
+  }
+
+  bool setFps(int value) {
+    if (value < 1 || value > 60 || value == _fps) return false;
+    var next = value;
+    void swap() {
+      final old = _fps;
+      _fps = next;
+      next = old;
+    }
+
+    swap();
+    _remember(1, swap);
+    return true;
+  }
+
+  bool setPlaybackMode(PlaybackMode mode) {
+    if (mode == _playbackMode) return false;
+    var next = mode;
+    void swap() {
+      final old = _playbackMode;
+      _playbackMode = next;
+      next = old;
+    }
+
+    swap();
+    _remember(1, swap);
+    return true;
+  }
+
+  bool get hasAnimationTimeline {
+    final frame = _frames.first;
+    return _explicitTimeline ||
+        frameCount > 1 ||
+        _videoEdit != null ||
+        frame.id != 'frame-1' ||
+        frame.exposure != 1 ||
+        frame.sourceTimeUs != null ||
+        frame.durationUs != null ||
+        _fps != 12 ||
+        _playbackMode != PlaybackMode.loop ||
+        _onionBefore != 1 ||
+        _onionAfter != 1 ||
+        _onionOpacity != .3 ||
+        _layers.any((l) => l.backgroundTiles != null);
+  }
+
+  Map<String, dynamic> get _timelineMetadata => {
+    if (_explicitTimeline) 'animationEnabled': true,
+    if (_videoEdit != null) 'videoEdit': _videoEdit!.json,
+    if (_videoEdit != null) 'videoPositionUs': _videoPositionUs,
+    'fps': _fps,
+    'mode': _playbackMode.name,
+    'onionBefore': _onionBefore,
+    'onionAfter': _onionAfter,
+    'onionOpacity': _onionOpacity,
+    'selected': _selectedFrame,
+    'frames': [
+      for (final f in _frames)
+        {
+          'id': f.id,
+          'exposure': f.exposure,
+          if (f.sourceTimeUs != null) 'sourceTimeUs': f.sourceTimeUs,
+          if (f.durationUs != null) 'durationUs': f.durationUs,
+        },
+    ],
+  };
+
+  void _restoreTimeline(Map<String, dynamic>? data) {
+    _mediaCoverage = null;
+    _explicitTimeline = data?['animationEnabled'] == true;
+    final rawVideo = data?['videoEdit'];
+    _videoEdit = rawVideo == null
+        ? null
+        : VideoEdit.fromJson(rawVideo as Map<String, dynamic>);
+    _videoPositionUs = (data?['videoPositionUs'] ?? 0) as int;
+    if (_videoPositionUs < 0 ||
+        _videoPositionUs >= (_videoEdit?.durationUs ?? 1))
+      throw const FormatException('Invalid media cursor');
+    final frames = <_Frame>[];
+    final ids = <String>{};
+    for (final item
+        in (data?['frames'] ??
+                [
+                  {'id': 'frame-1', 'exposure': 1},
+                ])
+            as List) {
+      final id = item['id'], hold = item['exposure'];
+      if (id is! String ||
+          id.isEmpty ||
+          id.length > 128 ||
+          !ids.add(id) ||
+          hold is! int ||
+          hold < 1 ||
+          hold > 600)
+        throw const FormatException('Invalid frame');
+      final start = item['sourceTimeUs'], duration = item['durationUs'];
+      if (start != null && (start is! int || start < 0) ||
+          duration != null && (duration is! int || duration <= 0))
+        throw const FormatException('Invalid frame time');
+      final frame = _Frame(id, hold);
+      frame.sourceTimeUs = start as int?;
+      frame.durationUs = duration as int?;
+      frames.add(frame);
+    }
+    final fps = data?['fps'] ?? 12, selected = data?['selected'] ?? 0;
+    if (frames.isEmpty ||
+        frames.length > 10000 ||
+        fps is! int ||
+        fps < 1 ||
+        fps > 60 ||
+        selected is! int ||
+        selected < 0 ||
+        selected >= frames.length)
+      throw const FormatException('Invalid animation');
+    final mode = PlaybackMode.values.byName(
+      (data?['mode'] ?? 'loop') as String,
+    );
+    _frames
+      ..clear()
+      ..addAll(frames);
+    _onionBefore = ((data?['onionBefore'] ?? 1) as int).clamp(0, 6);
+    _onionAfter = ((data?['onionAfter'] ?? 1) as int).clamp(0, 6);
+    _onionOpacity = ((data?['onionOpacity'] ?? .3) as num).toDouble().clamp(
+      0,
+      1,
+    );
+    _fps = fps;
+    _selectedFrame = selected;
+    _playbackMode = mode;
+  }
+}
+
+enum RecordingTiming { fitRange, realTime }
+
+typedef RevealPoint = ({
+  Offset point,
+  double pressure,
+  double tilt,
+  double direction,
+  int micros,
+  double speed,
+});
+
+class _RevealCapture {
+  _RevealCapture(this.start, this.end, this.timing);
+  final int start, end;
+  final RecordingTiming timing;
+  final watch = Stopwatch();
+  final points = <RevealPoint>[];
+}
+
+extension StrokeReveal on Sketch {
+  bool get revealArmed => _capture != null;
+  bool get wetStroke => _before != null && _last != null;
+
+  /// Replace only the in-flight raster edit. Recorded reveals keep the gesture's
+  /// original timestamps and contact values when their outline changes on hold.
+  void replaceProvisionalStroke(
+    List<RevealPoint> samples, {
+    double canvasScale = 1,
+  }) {
+    if (!wetStroke || samples.isEmpty) return;
+    final first = samples.first;
+    strokeSpeed = first.speed;
+    start(
+      first.point,
+      first.pressure,
+      first.tilt,
+      first.direction,
+      canvasScale: canvasScale,
+    );
+    for (final s in samples.skip(1)) {
+      strokeSpeed = s.speed;
+      extend(s.point, s.pressure, s.tilt, s.direction);
+    }
+    _capture?.points
+      ?..clear()
+      ..addAll(samples);
+  }
+
+  void armStrokeReveal(int end, RecordingTiming timing) {
+    if (end < _selectedFrame ||
+        end >= frameCount ||
+        !activeLayerVisible ||
+        isTimelineBackground(_active) ||
+        layerPhoto(_active) != null)
+      throw StateError('Select a visible drawing layer and frame range.');
+    cancel();
+    _capture = _RevealCapture(_selectedFrame, end, timing);
+  }
+
+  void cancelReveal() {
+    _capture = null;
+  }
+
+  void _captureInput(
+    Offset point,
+    double pressure,
+    double tilt,
+    double direction, {
+    bool first = false,
+  }) {
+    final capture = _capture;
+    if (capture == null) return;
+    if (first) {
+      capture.points.clear();
+      capture.watch
+        ..reset()
+        ..start();
+    }
+    capture.points.add((
+      point: point,
+      pressure: pressure,
+      tilt: tilt,
+      direction: direction,
+      micros: first ? 0 : capture.watch.elapsedMicroseconds,
+      speed: strokeSpeed,
+    ));
+  }
+
+  bool recordStrokeReveal(
+    List<RevealPoint> samples,
+    int start,
+    int end,
+    RecordingTiming timing, {
+    double? diameter,
+  }) {
+    if (samples.isEmpty ||
+        start < 0 ||
+        end >= frameCount ||
+        start > end ||
+        isTimelineBackground(_active) ||
+        layerPhoto(_active) != null)
+      return false;
+    final scratch = Sketch(width: width, height: height)
+      ..size = diameter ?? size
+      ..tool = tool
+      ..pixelTip = pixelTip
+      ..usePixelEraser = usePixelEraser
+      .._pixelOpacity = _pixelOpacity
+      ..nib = nib
+      ..libraryBrush = libraryBrush
+      ..eraserBrush = eraserBrush
+      ..tips = tips
+      ..smudgeStrength = smudgeStrength
+      ..color = color;
+    scratch.aids.mirrorCopies = aids.mirrorCopies;
+    scratch.aids.mirrorCenter = aids.mirrorCenter;
+    scratch.aids.paintInside = aids.paintInside;
+    scratch.region = region;
+    if (aids.paintInside)
+      scratch._layers.first.tiles.addAll(_layers[_active].tiles);
+    final first = samples.first;
+    scratch.start(first.point, first.pressure, first.tilt, first.direction);
+    var cursor = 1;
+    final duration = math.max(1, samples.last.micros - first.micros);
+    final generated = <String, Map<int, Uint32List>>{};
+    for (var i = start; i <= end; i++) {
+      final cutoff =
+          first.micros +
+          (i == end
+              ? duration
+              : timing == RecordingTiming.fitRange
+              ? duration * (i - start + 1) ~/ (end - start + 1)
+              : math.min(duration, (i - start + 1) * 1000000 ~/ fps));
+      scratch._before = {};
+      while (cursor < samples.length && samples[cursor].micros <= cutoff) {
+        final p = samples[cursor++];
+        scratch.strokeSpeed = p.speed;
+        scratch.extend(p.point, p.pressure, p.tilt, p.direction);
+      }
+      final last = samples[cursor - 1];
+      final lastPressure = scratch._pressure,
+          lastTilt = scratch._tilt,
+          lastPosition = scratch._last;
+      scratch._before = {};
+      if (cursor < samples.length && last.micros < cutoff) {
+        final next = samples[cursor],
+            amount = (cutoff - last.micros) / (next.micros - last.micros);
+        scratch.strokeSpeed = last.speed;
+        scratch.extend(
+          Offset.lerp(last.point, next.point, amount)!,
+          last.pressure,
+          last.tilt,
+          last.direction,
+        );
+      }
+      generated[frameId(i)] = Map.of(scratch._layers.first.tiles);
+      scratch._swapTileMap(scratch._layers.first.tiles, scratch._before!);
+      scratch._last = lastPosition;
+      scratch._pressure = lastPressure;
+      scratch._tilt = lastTilt;
+    }
+    final layer = _layers[_active];
+    void swap() {
+      selectFrame(start);
+      layer.tiles.keys.forEach(_touch);
+      for (final id in generated.keys.toList()) {
+        final prior = layer.cels[id] ?? {};
+        layer.cels[id] = generated[id]!;
+        generated[id] = prior;
+      }
+      layer.tiles.keys.forEach(_touch);
+      if (_onionPreview) _invalidateNeighbors();
+    }
+
+    final weight = generated.values.fold<int>(0, (n, cel) => n + cel.length);
+    swap();
+    _remember(weight, swap);
+    return true;
+  }
+}
+
+typedef MotionSample = ({int micros, PhotoLayer pose});
+
+extension ImageMotion on Sketch {
+  Future<bool> recordImageMotion(
+    List<MotionSample> samples,
+    int start,
+    int end,
+    RecordingTiming timing,
+  ) async {
+    if (samples.length < 2 ||
+        start != selectedFrame ||
+        start >= end ||
+        end >= frameCount)
+      return false;
+    final layer = _layers[_active];
+    if (layer.activePhoto == null ||
+        layer.locked ||
+        !layer.visible ||
+        !mediaDrawingActive)
+      return false;
+    final startId = frameId(start), w = width, h = height, layerIndex = _active;
+    final ids = [for (var i = start; i <= end; i++) frameId(i)];
+    final nextTiles = <String, Map<int, Uint32List>>{};
+    final nextPoses = <String, PhotoLayer?>{};
+    var cursor = 0;
+    final duration = math.max(1, samples.last.micros - samples.first.micros);
+    final source = samples.first.pose;
+    final image = samples.every((sample) => source.hasSameArtwork(sample.pose))
+        ? await source.recordArtwork()
+        : null;
+    try {
+      for (var i = 0; i < ids.length; i++) {
+        final wanted =
+            samples.first.micros +
+            (timing == RecordingTiming.fitRange
+                ? duration * i ~/ math.max(1, ids.length - 1)
+                : i * 1000000 ~/ fps);
+        while (cursor + 1 < samples.length &&
+            samples[cursor + 1].micros <= wanted) {
+          cursor++;
+        }
+        final a = samples[cursor],
+            b = samples[math.min(cursor + 1, samples.length - 1)];
+        final t = ((wanted - a.micros) / math.max(1, b.micros - a.micros))
+            .clamp(0.0, 1.0);
+        final pose = a.pose.positioned(
+          lerpDouble(a.pose.x, b.pose.x, t)!,
+          lerpDouble(a.pose.y, b.pose.y, t)!,
+          lerpDouble(a.pose.scale, b.pose.scale, t)!,
+          lerpDouble(a.pose.angle, b.pose.angle, t)!,
+        );
+        final tiles = await pose.render(w, h, Sketch.tileSize, artwork: image);
+        nextTiles[ids[i]] = {
+          for (final e in tiles.entries)
+            (e.key ~/ columns) * Sketch._stride + e.key % columns: e.value,
+        };
+        nextPoses[ids[i]] = pose;
+      }
+    } finally {
+      image?.dispose();
+    }
+    if (w != width ||
+        h != height ||
+        _active != layerIndex ||
+        _layers[_active] != layer ||
+        ids.any((id) => !_frames.any((f) => f.id == id)))
+      return false;
+    final shared = layer.backgroundTiles != null;
+    Map<int, Uint32List>? alternateBackground;
+    void swap() {
+      selectFrame(_frames.indexWhere((f) => f.id == startId));
+      layer.tiles.keys.forEach(_touch);
+      if (shared) {
+        final previous = layer.backgroundTiles;
+        layer.backgroundTiles = alternateBackground;
+        alternateBackground = previous;
+      }
+      for (final id in ids) {
+        final old = layer.cels[id] ?? {};
+        layer.cels[id] = nextTiles[id]!;
+        nextTiles[id] = old;
+        final prior = layer.photoPoses.remove(id);
+        final pose = nextPoses[id];
+        if (pose != null) layer.photoPoses[id] = pose;
+        nextPoses[id] = prior;
+      }
+      layer.tiles.keys.forEach(_touch);
+      if (_onionPreview) _invalidateNeighbors();
+    }
+
+    final weight = nextTiles.values.fold<int>(0, (n, m) => n + m.length);
+    swap();
+    _remember(weight, swap);
+    return true;
+  }
+}
+
+class _LiveRecording {
+  _LiveRecording(this.start);
+  final int start;
+  final edits = <_Edit>[];
+}
+
+extension LiveAnimation on Sketch {
+  bool get liveRecording => _live != null;
+  bool startLiveRecording() {
+    if (_live != null ||
+        layerCount >= Sketch.maxLayers ||
+        layerPhoto(_active) != null ||
+        (tool != DrawingTool.pen && tool != DrawingTool.pencil) ||
+        _last != null ||
+        videoEdit != null)
+      return false;
+    cancelReveal();
+    _live = _LiveRecording(_selectedFrame);
+    addLayer();
+    _layers[_active].name = 'Live drawing';
+    return true;
+  }
+
+  // Carry committed pixels forward and continue an in-flight stroke at its last
+  // delivered sample. The new cel shares untouched tile buffers with its predecessor.
+  bool advanceLiveRecording(Duration elapsed) {
+    final session = _live;
+    if (session == null) return false;
+    final target = math.min(
+      9999,
+      session.start + elapsed.inMicroseconds * fps ~/ 1000000,
+    );
+    if (_selectedFrame >= target) return false;
+    final layer = _layers[_active];
+    final last = _last, pressure = _pressure, tilt = _tilt;
+    if (last != null) finish();
+    while (_selectedFrame < target) {
+      final carried = Map<int, Uint32List>.of(layer.tiles);
+      if (_selectedFrame + 1 == frameCount) {
+        if (!addFrame()) break;
+      } else {
+        selectFrame(_selectedFrame + 1);
+      }
+      final id = layer.frameId;
+      var other = carried;
+      void swap() {
+        final old = layer.cels[id] ?? {};
+        if (layer.frameId == id) {
+          for (final key in {...old.keys, ...other.keys}) {
+            _touch(key);
+          }
+        }
+        layer.cels[id] = other;
+        other = old;
+      }
+
+      swap();
+      _remember(1, swap);
+    }
+    if (last != null) {
+      _before = {};
+      _last = last;
+      _pressure = pressure;
+      _tilt = tilt;
+    }
+    return true;
+  }
+
+  bool stopLiveRecording() {
+    final session = _live;
+    if (session == null) return false;
+    if (_last != null) finish();
+    _live = null;
+    bool applied = true;
+    final end = _selectedFrame;
+    _remember(session.edits.fold<int>(0, (n, e) => n + e.weight), () {
+      for (final e in applied ? session.edits.reversed : session.edits) {
+        e.swap();
+      }
+      selectFrame(applied ? session.start : math.min(frameCount - 1, end));
+      applied = !applied;
+    });
+    return true;
+  }
+}
+
+typedef DrawingSpan = ({int startUs, int endUs});
+
+class DrawingCoverage {
+  DrawingCoverage._(this.spans, this.painted, this.durationUs);
+
+  final List<DrawingSpan> spans;
+  final Set<String> painted;
+  final int durationUs;
+
+  int? nextUndrawn(int positionUs, int fps) {
+    int? firstGap(int cursor) {
+      for (final span in spans) {
+        if (span.endUs <= cursor) continue;
+        if (span.startUs > cursor) break;
+        cursor = span.endUs;
+      }
+      return cursor < durationUs ? cursor : null;
+    }
+
+    final nextTick = (positionUs * fps ~/ 1000000 + 1) * 1000000 ~/ fps;
+    return firstGap(math.max(positionUs + 1, nextTick)) ?? firstGap(0);
+  }
+}
+
+extension MediaDrawings on Sketch {
+  bool get mediaDrawingActive => _videoEdit == null || _covered;
+  bool get _hasActiveCel =>
+      mediaDrawingActive || _layers[_active].backgroundTiles != null;
+
+  int frameHoldTicks(int index) {
+    final us = _frames[index].durationUs;
+    return _videoEdit == null || us == null
+        ? frameExposure(index)
+        : math.max(1, (us * fps / 1000000).round());
+  }
+
+  DrawingCoverage get drawingCoverage {
+    final cached = _mediaCoverage;
+    if (cached != null) return cached;
+    final painted = <String>{};
+    for (final layer in _layers) {
+      if (layer.backgroundTiles != null) continue;
+      painted.addAll(layer.photoPoses.keys);
+      for (final cel in layer.cels.entries) {
+        if (cel.value.isNotEmpty) painted.add(cel.key);
+      }
+    }
+    final spans = <DrawingSpan>[];
+    final duration = _videoEdit?.durationUs ?? 0;
+    for (var i = 0; i < frameCount; i++) {
+      final frame = _frames[i];
+      if (!painted.contains(frame.id)) continue;
+      final start = (frame.sourceTimeUs ?? 0).clamp(0, duration);
+      final next = i + 1 == frameCount
+          ? duration
+          : (_frames[i + 1].sourceTimeUs ?? 0);
+      final hold = frame.durationUs ?? frame.exposure * 1000000 ~/ fps;
+      final end = math.min(start + hold, math.min(next, duration));
+      if (start >= end) continue;
+      if (spans.isNotEmpty && spans.last.endUs == start) {
+        spans.last = (startUs: spans.last.startUs, endUs: end);
+      } else {
+        spans.add((startUs: start, endUs: end));
+      }
+    }
+    return _mediaCoverage = DrawingCoverage._(
+      List.unmodifiable(spans),
+      Set.unmodifiable(painted),
+      duration,
+    );
+  }
+
+  void _syncVideoCel() {
+    final slot = drawingFrameAtUs(_videoPositionUs);
+    final covered = _videoEdit == null || slot >= 0;
+    if (covered != _covered) {
+      for (final layer in _layers) {
+        if (layer.backgroundTiles == null) layer.tiles.keys.forEach(_touch);
+      }
+      _covered = covered;
+    }
+    if (_videoEdit != null && slot >= 0) selectFrame(slot);
+  }
+
+  bool _ensureWritableVideoCel() {
+    if (_hasActiveCel) return true;
+    final cursor = _videoPositionUs;
+    // Integer microsecond timestamps truncate some fractional grid boundaries.
+    final tick = ((cursor + 1) * fps - 1) ~/ 1000000;
+    final grid = tick * 1000000 ~/ fps;
+    final tickEnd = (tick + 1) * 1000000 ~/ fps;
+    final hasMarker = _frames.any(
+      (f) => (f.sourceTimeUs ?? 0) >= grid && (f.sourceTimeUs ?? 0) <= cursor,
+    );
+    // A short, imported hold may end within a grid cell. Preserve that drawing.
+    final start = hasMarker ? cursor : grid;
+    return _addMediaDrawingAt(start, cursor, durationUs: tickEnd - start) &&
+        mediaDrawingActive;
+  }
+
+  bool addMediaDrawing({bool duplicate = false}) {
+    final media = videoEdit;
+    if (media == null) return false;
+    final tick = (_videoPositionUs * fps / 1000000).round();
+    final us = (tick * 1000000 ~/ fps).clamp(0, media.durationUs - 1);
+    return _addMediaDrawingAt(us, us, duplicate: duplicate);
+  }
+
+  bool _addMediaDrawingAt(
+    int us,
+    int cursor, {
+    bool duplicate = false,
+    int? durationUs,
+  }) {
+    final media = videoEdit;
+    if (media == null || frameCount >= 10000) return false;
+    final existing = _frames.indexWhere(
+      (f) => f.sourceTimeUs == us || (f.sourceTimeUs == null && us == 0),
+    );
+    if (existing >= 0) {
+      seekVideo(cursor);
+      return false;
+    }
+    final selected = frameId(_selectedFrame), previousPos = _videoPositionUs;
+    String id;
+    do {
+      id = 'frame-${++_frameSerial}';
+    } while (_frames.any((f) => f.id == id));
+    final frame = _Frame(id)
+      ..sourceTimeUs = us
+      ..durationUs = durationUs ?? 1000000 ~/ _fps;
+    final copies = <_Layer, Map<int, Uint32List>>{};
+    final poses = <_Layer, PhotoLayer>{};
+    if (duplicate && mediaDrawingActive) {
+      for (final l in _layers) {
+        if (l.backgroundTiles == null) {
+          copies[l] = Map.of(l.tiles);
+          final pose = photoAtFrame(_layers.indexOf(l), _selectedFrame);
+          if (pose != null) poses[l] = pose;
+        }
+      }
+    }
+    var inserted = false;
+    void swap() {
+      if (inserted) {
+        selectFrame(_frames.indexWhere((f) => f.id == selected));
+        _frames.remove(frame);
+        for (final l in _layers) {
+          l.cels.remove(id);
+          l.photoPoses.remove(id);
+        }
+        _selectedFrame = _frames.indexWhere((f) => f.id == selected);
+        _videoPositionUs = previousPos;
+      } else {
+        final prior = frameId(_selectedFrame);
+        _frames.add(frame);
+        _frames.sort(
+          (a, b) => (a.sourceTimeUs ?? 0).compareTo(b.sourceTimeUs ?? 0),
+        );
+        _selectedFrame = _frames.indexWhere((f) => f.id == prior);
+        for (final e in copies.entries) {
+          e.key.cels[id] = e.value;
+        }
+        for (final e in poses.entries) {
+          e.key.photoPoses[id] = e.value;
+        }
+        _videoPositionUs = cursor;
+      }
+      inserted = !inserted;
+      _syncVideoCel();
+    }
+
+    swap();
+    _remember(copies.values.fold(0, (n, m) => n + m.length), swap);
+    return true;
+  }
+
+  bool setMediaDurationTicks(int ticks) {
+    if (videoEdit == null || !mediaDrawingActive || ticks < 1 || ticks > 600)
+      return false;
+    final frame = _frames[_selectedFrame];
+    int? next = ticks * 1000000 ~/ _fps;
+    if (frame.durationUs == next) return false;
+    void swap() {
+      final old = frame.durationUs;
+      frame.durationUs = next;
+      next = old;
+      _syncVideoCel();
+    }
+
+    swap();
+    _remember(1, swap);
+    return true;
+  }
+}

@@ -1,0 +1,189 @@
+import 'dart:io';
+import 'dart:math';
+
+import 'native_import.dart' show isNativeDrawingId;
+
+class GalleryProject {
+  GalleryProject(this.directory, this.name, this.modified);
+  final Directory directory;
+  final String name;
+  final DateTime modified;
+  File get sketchFile => File('${directory.path}/sketch.bin');
+  String get id => directory.uri.pathSegments.where((s) => s.isNotEmpty).last;
+}
+
+class GalleryStore {
+  GalleryStore(this.root);
+  final Directory root;
+  Directory get _projects => Directory('${root.path}/projects');
+  Directory get _trash => Directory('${root.path}/trash');
+  final _random = Random.secure();
+
+  Future<void> initialize() async {
+    await _projects.create(recursive: true);
+    await _trash.create(recursive: true);
+    final old = File('${root.path}/sketch.bin');
+    const id = 'original-lab-sketch';
+    if (await Directory('${_projects.path}/$id').exists() ||
+        await Directory('${_trash.path}/$id').exists() ||
+        !await old.exists())
+      return;
+    await _stage('Lab sketch', id, (dir) async {
+      final tiles = Directory('${old.path}.tiles');
+      if (await tiles.exists())
+        await _copy(tiles, Directory('${dir.path}/sketch.bin.tiles'));
+      await old.copy('${dir.path}/sketch.bin');
+    });
+  }
+
+  String _id() => List.generate(
+    16,
+    (_) => _random.nextInt(256).toRadixString(16).padLeft(2, '0'),
+  ).join();
+  String _clean(String name) {
+    final clean = name.trim();
+    if (clean.isEmpty || clean.length > 120)
+      throw const FormatException('Use a name between 1 and 120 characters.');
+    return clean;
+  }
+
+  Future<GalleryProject> _read(Directory dir) async {
+    final name = File('${dir.path}/name.txt');
+    final title = await name.readAsString();
+    final manifest = File('${dir.path}/sketch.bin');
+    final timestamp = await manifest.exists()
+        ? await manifest.lastModified()
+        : await name.lastModified();
+    return GalleryProject(dir, title, timestamp);
+  }
+
+  Future<List<GalleryProject>> list({bool trash = false}) async {
+    final results = <GalleryProject>[];
+    final batch = <Directory>[];
+    Future<GalleryProject?> summary(Directory dir) async =>
+        await File('${dir.path}/name.txt').exists() ? await _read(dir) : null;
+    Future<void> collect() async {
+      results.addAll(
+        (await Future.wait(batch.map(summary))).whereType<GalleryProject>(),
+      );
+      batch.clear();
+    }
+
+    await for (final entry in (trash ? _trash : _projects).list(
+      followLinks: false,
+    )) {
+      if (entry is! Directory || entry.path.split('/').last.startsWith('.'))
+        continue;
+      batch.add(entry);
+      if (batch.length == 16) await collect();
+    }
+    await collect();
+    return results..sort((a, b) {
+      final byDate = b.modified.compareTo(a.modified);
+      return byDate == 0 ? a.name.compareTo(b.name) : byDate;
+    });
+  }
+
+  Future<GalleryProject> create(
+    String name, {
+    Future<void> Function(File)? initializeDrawing,
+  }) => _stage(name, _id(), (dir) async {
+    if (initializeDrawing != null)
+      await initializeDrawing(File('${dir.path}/sketch.bin'));
+  });
+
+  String nativeCopyId(String sourceId) {
+    if (!isNativeDrawingId(sourceId)) {
+      throw const FormatException('Invalid drawing ID.');
+    }
+    return 'native-$sourceId';
+  }
+
+  Future<GalleryProject?> nativeCopy(
+    String sourceId, {
+    bool trash = false,
+  }) async {
+    final id = nativeCopyId(sourceId);
+    final folder = Directory('${(trash ? _trash : _projects).path}/$id');
+    return await folder.exists() ? _read(folder) : null;
+  }
+
+  Future<GalleryProject> createNativeCopy(
+    String sourceId,
+    String name,
+    Future<void> Function(File) initializeDrawing,
+  ) async {
+    final id = nativeCopyId(sourceId);
+    final existing = await nativeCopy(sourceId);
+    if (existing != null) return existing;
+    if (await nativeCopy(sourceId, trash: true) != null) {
+      throw const FormatException('Restore the editable copy from Trash.');
+    }
+    try {
+      return await _stage(
+        name,
+        id,
+        (dir) => initializeDrawing(File('${dir.path}/sketch.bin')),
+      );
+    } on FileSystemException {
+      // Another host activity can win the atomic directory rename.
+      final existing = await nativeCopy(sourceId);
+      if (existing != null) return existing;
+      rethrow;
+    }
+  }
+
+  Future<GalleryProject> _stage(
+    String name,
+    String id,
+    Future<void> Function(Directory) write,
+  ) async {
+    final title = _clean(name);
+    final temporary = await _projects.createTemp('.creating-');
+    try {
+      await write(temporary);
+      await File(
+        '${temporary.path}/name.txt',
+      ).writeAsString(title, flush: true);
+      final ready = await temporary.rename('${_projects.path}/$id');
+      return await _read(ready);
+    } finally {
+      if (await temporary.exists()) await temporary.delete(recursive: true);
+    }
+  }
+
+  Future<void> _copy(Directory from, Directory to) async {
+    await to.create(recursive: true);
+    await for (final entry in from.list(followLinks: false)) {
+      final name = entry.uri.pathSegments.where((p) => p.isNotEmpty).last;
+      if (name == 'sketch.bin.timeline-visible' ||
+          name == 'sketch.bin.timeline-visible.tmp')
+        continue;
+      final path = '${to.path}/$name';
+      if (entry is File) await entry.copy(path);
+      if (entry is Directory) await _copy(entry, Directory(path));
+    }
+  }
+
+  Future<GalleryProject> duplicate(GalleryProject p) => _stage(
+    '${p.name.substring(0, min(p.name.length, 115))} copy',
+    _id(),
+    (dir) => _copy(p.directory, dir),
+  );
+
+  Future<void> rename(GalleryProject p, String name) async {
+    final title = _clean(name);
+    final staging = File('${p.directory.path}/.name-${_id()}');
+    try {
+      await staging.writeAsString(title, flush: true);
+      await staging.rename('${p.directory.path}/name.txt');
+    } finally {
+      if (await staging.exists()) await staging.delete();
+    }
+  }
+
+  Future<GalleryProject> move(GalleryProject p, {required bool toTrash}) async {
+    final dest = toTrash ? _trash : _projects;
+    return _read(await p.directory.rename('${dest.path}/${p.id}'));
+  }
+}

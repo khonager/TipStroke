@@ -1,0 +1,85 @@
+name: Embedded Flutter editor on iPhone and iPad
+on:
+  push:
+    branches: [experiment/flutter-drawing, experiment/flutter-ios-host]
+    paths:
+      - 'flutter_lab/**'
+      - 'ios/**'
+      - 'tools/prepare-ios-flutter-host.sh'
+      - '.github/workflows/flutter-lab-ios.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  embedded:
+    name: ${{ matrix.check }}
+    strategy:
+      fail-fast: false
+      matrix:
+        check: [iPhone, iPad, device]
+    runs-on: xcode-27
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: 3.50.1
+          cache: true
+      - name: Prepare embedded Flutter workspace
+        run: tools/prepare-ios-flutter-host.sh
+      - name: Draw and reopen in the TipStroke app
+        if: matrix.check != 'device'
+        env:
+          SIMULATOR_FAMILY: ${{ matrix.check }}
+        run: |
+          device=$(xcrun simctl list devices available -j | python3 -c 'import json,os,sys; print(next(d["udid"] for ds in json.load(sys.stdin)["devices"].values() for d in ds if d["name"].startswith(os.environ["SIMULATOR_FAMILY"]) and d["isAvailable"]))')
+          xcrun simctl boot "$device"
+          xcrun simctl bootstatus "$device" -b
+          xcodebuild test -workspace ios/TipStrokeFlutter.xcworkspace -scheme TipStroke -configuration Debug \
+            -destination "platform=iOS Simulator,id=$device" -parallel-testing-enabled NO \
+            -only-testing:TipStrokeTests/ProjectExchangeTests/testStageEditableFlutterCopy \
+            -only-testing:TipStrokeUITests/FlutterGalleryTests -derivedDataPath build/ios-flutter \
+            -resultBundlePath build/ios-flutter-test.xcresult \
+            'OTHER_SWIFT_FLAGS=$(inherited) -D TIPSTROKE_FLUTTER_HOST' CODE_SIGNING_ALLOWED=NO
+          container=$(xcrun simctl get_app_container "$device" de.khonager.tipstroke data)
+          python3 - "$container" <<'PY'
+          from pathlib import Path
+          import json, sys, zlib
+          container = Path(sys.argv[1])
+          assert not list(container.glob('Library/Caches/tipstroke-native-copy/*')), 'Imported copy still occupies the cache'
+          sketches = list(container.rglob('projects/*/sketch.bin'))
+          assert len(sketches) == 2, 'Expected a new drawing and a separate editable native copy'
+          ink_projects = set()
+          for sketch in sketches:
+              data = json.loads(sketch.read_text())
+              assert data['format'] == 'tipstroke.tiles'
+              blobs = Path(str(sketch) + '.tiles')
+              names = [name for layer in data['layers'] for name in layer['tiles'].values()]
+              if any(any(zlib.decompress((blobs / name).read_bytes())) for name in names):
+                  ink_projects.add(sketch.parent.name)
+          assert len(ink_projects) == 2, 'The new drawing and native copy must both save ink'
+          assert any(name.startswith("native-") for name in ink_projects), 'Expected a native copy with saved ink'
+          PY
+      - name: Archive the embedded editor for iPhone and iPad without signing
+        if: matrix.check == 'device'
+        run: |
+          xcodebuild archive -workspace ios/TipStrokeFlutter.xcworkspace -scheme TipStroke -configuration Release \
+            -destination 'generic/platform=iOS' -derivedDataPath build/ios-flutter \
+            -archivePath build/TipStrokeFlutter.xcarchive CODE_SIGNING_ALLOWED=NO
+          app=build/TipStrokeFlutter.xcarchive/Products/Applications/TipStroke.app
+          test -s "$app/Frameworks/Flutter.framework/Flutter"
+          test -s "$app/Frameworks/App.framework/App"
+          xcrun lipo "$app/Frameworks/App.framework/App" -verify_arch arm64
+      - uses: actions/upload-artifact@v4
+        if: always() && matrix.check != 'device'
+        with:
+          name: embedded-flutter-${{ matrix.check }}
+          path: |
+            build/ios-flutter-test.xcresult

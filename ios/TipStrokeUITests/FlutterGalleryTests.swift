@@ -1,0 +1,140 @@
+#if TIPSTROKE_FLUTTER_HOST
+import XCTest
+import UIKit
+
+final class FlutterGalleryTests: XCTestCase {
+    func testDrawSaveAndReopenThroughNativeGallery() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        func item(_ label: String) -> XCUIElement {
+            app.descendants(matching: .any).matching(NSPredicate(format: "label == %@ OR identifier == %@", label, label)).firstMatch
+        }
+        func openSharedGallery() throws {
+            app.launch()
+            XCTAssertTrue(item("Gallery options").waitForExistence(timeout: 25), app.debugDescription)
+            XCTAssertTrue(item("New drawing").waitForExistence(timeout: 8), app.debugDescription)
+        }
+        func openNativeGallery() {
+            item("Gallery options").tap()
+            let native = item("Native gallery")
+            XCTAssertTrue(native.waitForExistence(timeout: 8), app.debugDescription)
+            native.tap()
+        }
+        try openSharedGallery()
+        item("New drawing").tap()
+        let create = item("Create")
+        XCTAssertTrue(create.waitForExistence(timeout: 8))
+        XCTAssertTrue(item("Choose your paper").exists, app.debugDescription)
+        keep(app.screenshot(), "Stacked paper canvas sizes")
+        create.tap()
+        let pen = item("Pen")
+        XCTAssertTrue(pen.waitForExistence(timeout: 15), app.debugDescription)
+        pen.tap()
+        let clean = try countDarkCenterPixels(app.screenshot())
+        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.32, dy: 0.49))
+        let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.68, dy: 0.49))
+        start.press(forDuration: 0.12, thenDragTo: end)
+        let undo = item("Undo")
+        XCTAssertTrue(undo.waitForExistence(timeout: 8))
+        XCTAssertTrue(undo.isEnabled)
+        let painted = app.screenshot()
+        let ink = try countDarkCenterPixels(painted)
+        XCTAssertGreaterThan(ink - clean, 100)
+        keep(painted, "Stroke before relaunch")
+        let back = item("Back"), export = item("editor-export"), redo = item("Redo")
+        let editorBack = app.coordinate(withNormalizedOffset: .zero).withOffset(
+            CGVector(dx: back.frame.midX - app.frame.minX, dy: back.frame.midY - app.frame.minY)
+        )
+        XCTAssertTrue(export.isHittable)
+        XCTAssertTrue(redo.exists)
+        XCTAssertLessThan(abs(back.frame.midX - export.frame.midX), abs(back.frame.midX - undo.frame.midX))
+        XCTAssertLessThan(abs(redo.frame.midX - undo.frame.midX), abs(export.frame.midX - undo.frame.midX))
+        let layers = item("editor-layers")
+        XCTAssertTrue(layers.isHittable, app.debugDescription)
+        layers.tap()
+        let closeLayers = item("Close layers")
+        XCTAssertTrue(closeLayers.waitForExistence(timeout: 5), app.debugDescription)
+        keep(app.screenshot(), "Layers over the drawing")
+        closeLayers.tap()
+        item("Back").tap()
+        XCTAssertTrue(item("New drawing").waitForExistence(timeout: 12))
+        openNativeGallery()
+        XCTAssertTrue(app.buttons["Open Flutter editor"].waitForExistence(timeout: 10))
+        app.terminate()
+
+        try openSharedGallery()
+        let project = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", "Untitled")).firstMatch
+        XCTAssertTrue(project.waitForExistence(timeout: 8), app.debugDescription)
+        project.tap()
+        XCTAssertTrue(pen.waitForExistence(timeout: 10), app.debugDescription)
+        pen.tap()
+        let reopened = app.screenshot()
+        // Same pen and viewport; the center lies inside blank white paper until the stroke is drawn.
+        XCTAssertLessThanOrEqual(abs(try countDarkCenterPixels(reopened) - ink), max(20, (ink - clean) / 20))
+        keep(reopened, "Reopened Flutter drawing")
+
+        item("Back").tap()
+        openNativeGallery()
+        XCTAssertTrue(app.navigationBars.buttons["Add"].waitForExistence(timeout: 8))
+        app.navigationBars.buttons["Add"].tap()
+        XCTAssertTrue(item("Create").waitForExistence(timeout: 12))
+        item("Create").tap()
+        let nativeBack = app.buttons["Gallery"]
+        XCTAssertTrue(nativeBack.waitForExistence(timeout: 15), app.debugDescription)
+        nativeBack.tap()
+        let sharedEditor = app.buttons["Open Flutter editor"]
+        XCTAssertTrue(sharedEditor.waitForExistence(timeout: 12), app.debugDescription)
+        sharedEditor.tap()
+        let importButton = item("Import")
+        XCTAssertTrue(importButton.waitForExistence(timeout: 12), app.debugDescription)
+        importButton.tap()
+        let originals = item("Copy existing drawings")
+        XCTAssertTrue(originals.waitForExistence(timeout: 8), app.debugDescription)
+        originals.tap()
+        let select = item("Select all")
+        XCTAssertTrue(select.waitForExistence(timeout: 12), app.debugDescription)
+        select.tap()
+        let copy = item("Copy 1")
+        XCTAssertTrue(copy.waitForExistence(timeout: 8))
+        copy.tap()
+        // A pushed Flutter screen can paint before XCTest refreshes its
+        // accessibility snapshot on iPad. Verify the canvas receives input.
+        if pen.waitForExistence(timeout: 8) { pen.tap() }
+        let beforeCopyStroke = try countDarkCenterPixels(app.screenshot())
+        start.press(forDuration: 0.12, thenDragTo: end)
+        let drawnCopy = app.screenshot()
+        keep(drawnCopy, "Editing the copied drawing")
+        XCTAssertGreaterThan(try countDarkCenterPixels(drawnCopy) - beforeCopyStroke, 100)
+        if back.exists { back.tap() } else { editorBack.tap() }
+        if !item("New drawing").waitForExistence(timeout: 10) {
+            app.terminate()
+            try openSharedGallery()
+        }
+        importButton.tap()
+        originals.tap()
+        XCTAssertTrue(item("These drawings already have editable copies.").waitForExistence(timeout: 10))
+    }
+
+    private func countDarkCenterPixels(_ source: XCUIScreenshot) throws -> Int {
+        let image = try XCTUnwrap(source.image.cgImage)
+        let width = CGFloat(image.width), height = CGFloat(image.height)
+        let area = CGRect(x: width * 0.4, y: height * 0.45, width: width * 0.2, height: height * 0.08).integral
+        let cropped = try XCTUnwrap(image.cropping(to: area))
+        var samples = [UInt8](repeating: 0, count: cropped.width * cropped.height)
+        try samples.withUnsafeMutableBytes { bytes in
+            let bitmap = try XCTUnwrap(CGContext(data: bytes.baseAddress, width: cropped.width, height: cropped.height,
+                bitsPerComponent: 8, bytesPerRow: cropped.width, space: CGColorSpaceCreateDeviceGray(),
+                bitmapInfo: CGImageAlphaInfo.none.rawValue))
+            bitmap.draw(cropped, in: CGRect(x: 0, y: 0, width: cropped.width, height: cropped.height))
+        }
+        return samples.filter { $0 < 120 }.count
+    }
+
+    private func keep(_ image: XCUIScreenshot, _ name: String) {
+        let attachment = XCTAttachment(screenshot: image)
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+}
+#endif

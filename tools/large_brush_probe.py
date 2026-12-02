@@ -1,0 +1,109 @@
+"""Measure the same large brush inside two signed Android builds on one emulator."""
+from io import BytesIO
+import json
+from pathlib import Path
+import subprocess
+import tempfile
+import time
+
+from PIL import Image
+
+
+def _screen():
+    png = subprocess.check_output(["adb", "exec-out", "screencap", "-p"])
+    return Image.open(BytesIO(png)).convert("RGB")
+
+
+def _span(center, limit, matches):
+    if not matches(center):
+        return 0, 0
+    start, end = center, center + 1
+    while start > 0 and matches(start - 1):
+        start -= 1
+    while end < limit and matches(end):
+        end += 1
+    return start, end
+
+
+def measure_large_brush(version, package, adb, launch, find):
+    # Use a separate gallery and preferences on this CI emulator. Its previous
+    # drawings must still pass the independent upgrade/open tests.
+    app = f"/data/user/0/{package}"
+    gallery = app + "/files/flutter-ink-lab"
+    saved = gallery + "-upgrade"
+    output = Path(f"large-brush-{version}.json")
+    try:
+        adb("root")
+        adb("wait-for-device")
+        adb("shell", "am", "force-stop", package)
+        adb("shell", "mv", gallery, saved)
+    except subprocess.SubprocessError as error:
+        output.write_text(json.dumps(dict(version=version, unavailable=str(error))))
+        return
+    try:
+        try:
+            adb("shell", "mkdir", gallery)
+            settings = {
+                "brushes.json": {"finger": True, "penNib": "direct", "tipAdjustments": {"sizes": {"pen.direct": 256}, "screenSize": False}},
+                "canvas-presets.json": {"default": "Brush timing", "custom": [{"name": "Brush timing", "width": 1024, "height": 1024}]},
+            }
+            with tempfile.TemporaryDirectory() as temp:
+                for name, data in settings.items():
+                    local = Path(temp, name)
+                    local.write_text(json.dumps(data))
+                    adb("push", str(local), gallery + "/" + name)
+            uid = adb("shell", "stat", "-c", "%u", app).strip()
+            adb("shell", "chown", "-R", f"{uid}:{uid}", gallery)
+            adb("shell", "restorecon", "-RF", gallery)
+            launch()
+            find("New drawing", tap=True)
+            find("1024 × 1024 px")
+            find("Create", tap=True)
+            find("Pen", tap=True)
+            find("Brush library")
+            initial = _screen()
+            midpoint_x, midpoint_y = initial.width // 2, initial.height // 2
+            left, right = _span(midpoint_x, initial.width, lambda x: min(initial.getpixel((x, midpoint_y))) > 245)
+            top, bottom = _span(midpoint_y, initial.height, lambda y: min(initial.getpixel((midpoint_x, y))) > 245)
+            side = right - left
+            if side < 100 or abs(side - (bottom - top)) > 4:
+                raise ValueError(f"Could not identify square paper: {side} × {bottom-top}")
+
+            def draw(y):
+                adb("shell", "input", "swipe", str(left + side // 4), str(y),
+                    str(right - side // 4), str(y), "250")
+
+            y = (top + bottom) // 2
+            draw(y)
+            find("Undo")
+            painted = _screen()
+            y1, y2 = _span(y, painted.height, lambda row: max(painted.getpixel((midpoint_x, row))) < 128)
+            diameter = (y2 - y1) * 1024 / side
+            if abs(diameter - 256) > 10:
+                raise ValueError(f"Displayed stroke measured {diameter:.1f} document pixels")
+            find("Undo", tap=True)
+            time.sleep(1)
+
+            pid = adb("shell", "pidof", package).split()[0]
+            ticks = int(adb("shell", "getconf", "CLK_TCK"))
+            def cpu():
+                # Fields 14 and 15 are process-wide user and kernel CPU ticks.
+                fields = adb("shell", "cat", f"/proc/{pid}/stat").rsplit(") ", 1)[1].split()
+                return (int(fields[11]) + int(fields[12])) / ticks
+
+            start = cpu()
+            for fraction in (.22, .34, .46, .58, .70, .78):
+                draw(top + round(side * fraction))
+            time.sleep(1)
+            result = dict(version=version, swipes=6, swipe_ms=250, canvas_size=1024, brush="Direct round",
+                          measured_brush_px=round(diameter, 1), process_cpu_seconds=round(cpu() - start, 3))
+        except (ValueError, RuntimeError, subprocess.SubprocessError) as error:
+            # Telemetry cannot approve or block a release. Never report a time
+            # when the actual canvas or applied brush width was not verified.
+            result = dict(version=version, unavailable=str(error))
+        output.write_text(json.dumps(result, indent=2))
+        print(f"Large brush: {result}", flush=True)
+    finally:
+        adb("shell", "am", "force-stop", package)
+        adb("shell", f"if [ -d {gallery} ]; then mv {gallery} {gallery}-bench-{version}; fi")
+        adb("shell", "mv", saved, gallery)

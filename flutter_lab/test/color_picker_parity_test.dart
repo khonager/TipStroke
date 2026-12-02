@@ -1,0 +1,297 @@
+import 'dart:io';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:image/image.dart' as img;
+import 'package:ink_lab/photo_layer.dart';
+import 'package:ink_lab/color_tools.dart';
+import 'package:ink_lab/drawing_palette.dart';
+import 'package:ink_lab/hsv_surface.dart';
+import 'package:ink_lab/main.dart';
+import 'package:ink_lab/sketch_store.dart';
+import 'package:ink_lab/sketch.dart';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  test('saved shelf colors lead either source and survive reopening', () async {
+    final directory = await Directory.systemTemp.createTemp('tipstroke-colors');
+    addTearDown(() => directory.delete(recursive: true));
+    await File(
+      '${directory.path}/colors.json',
+    ).writeAsString('{"palette":[1],"recent":[9]}');
+    final shelf = ArtistColors();
+    await shelf.load(directory);
+    expect(shelf.slots, 4);
+    expect(shelf.drawingCount, 3);
+    shelf.toggle(2);
+    shelf.record(5);
+    shelf.record(2);
+    shelf.configureSlots(0);
+    expect(shelf.quickColors([2, 4, 3]), [1, 2]);
+    shelf.configureSlots(100);
+    expect(shelf.quickColors([2, 4, 3]), [1, 2, 4, 3]);
+    shelf.switchSource();
+    shelf.changeMode('Classic');
+    shelf.setDrawingCount(6);
+    await shelf.flush();
+    final restored = ArtistColors();
+    await restored.load(directory);
+    expect(restored.slots, 16);
+    expect(restored.drawingCount, 6);
+    expect(restored.mode, 'Classic');
+    expect(restored.quickColors([2, 4, 3]), [1, 2, 5, 9]);
+  });
+
+  test(
+    'drawing palette samples visible ink, ordered by painted area',
+    () async {
+      final doc = Sketch(width: 24, height: 24);
+      expect(drawingPalette(doc, 3), isEmpty);
+      doc.color = 0xff0000ff;
+      await doc.fillAt(0, 0);
+      doc.color = 0xffff0000;
+      doc.selection = const Rect.fromLTWH(0, 0, 8, 24);
+      await doc.fillAt(0, 0);
+      expect(drawingPalette(doc, 3), [0xff0000ff, 0xffff0000]);
+      doc.setLayerVisible(0, false);
+      expect(drawingPalette(doc, 3), isEmpty);
+    },
+  );
+
+  test(
+    'original image colors ignore photo opacity and respect visibility',
+    () async {
+      final doc = Sketch(width: 8, height: 8);
+      final image = img.Image(width: 8, height: 8, numChannels: 4)
+        ..clear(img.ColorRgba8(0, 0, 255, 255));
+      final bytes = img.encodePng(image);
+      final photo = PhotoLayer.fromMetadata({
+        'width': 8,
+        'height': 8,
+        'imageBytes': bytes.length,
+        'masks': [],
+        'x': 4,
+        'y': 4,
+        'scale': 1,
+        'angle': 0,
+        'stretchX': 1,
+        'stretchY': 1,
+        'filtered': false,
+      }, bytes);
+      await doc.placePhoto(0, photo, importing: true);
+      doc.setLayerOpacity(0, 0);
+      expect(drawingPalette(doc, 3), isEmpty);
+      expect(drawingPalette(doc, 3, originalImageColors: true), [0xff0000ff]);
+      expect(doc.compositePixel(4, 4, originalImageColors: true), 0xff0000ff);
+      doc.setLayerVisible(0, false);
+      expect(drawingPalette(doc, 3, originalImageColors: true), isEmpty);
+    },
+  );
+
+  for (final size in [const Size(360, 640), const Size(640, 360)]) {
+    testWidgets(
+      'wheel and classic edit the returned color on ${size.width} wide view',
+      (tester) async {
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = size;
+        addTearDown(tester.view.resetDevicePixelRatio);
+        addTearDown(tester.view.resetPhysicalSize);
+        final shelf = ArtistColors();
+        int? result;
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: Builder(
+                builder: (context) => TextButton(
+                  child: const Text('Open picker'),
+                  onPressed: () async {
+                    result = await chooseArtistColor(
+                      context,
+                      0xffff0000,
+                      shelf,
+                    );
+                  },
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.tap(find.text('Open picker'));
+        await tester.pumpAndSettle();
+        final surface = find
+            .descendant(
+              of: find.byType(HsvSurface),
+              matching: find.byType(CustomPaint),
+            )
+            .first;
+        await tester.ensureVisible(surface);
+        await tester.pumpAndSettle();
+        final rect = tester.getRect(surface);
+        // The top of the ring is 270 degrees. Keep close to the visible top
+        // on short landscape screens where the wheel scrolls vertically.
+        await tester.tapAt(
+          Offset(rect.center.dx, rect.top + rect.height * .05),
+        );
+        await tester.pump();
+        final hex = tester
+            .widget<TextField>(find.byType(TextField))
+            .controller!;
+        expect(hex.text, '8000FF');
+        final modes = find.byType(DropdownButton<String>).first;
+        await tester.ensureVisible(modes);
+        await tester.pumpAndSettle();
+        await tester.tap(modes);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Classic').last);
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(surface);
+        await tester.pumpAndSettle();
+        final square = tester.getRect(surface);
+        await tester.tapAt(square.topLeft + const Offset(2, 2));
+        await tester.pump();
+        expect(hex.text, isNot('8000FF'));
+        final expected = int.parse('ff${hex.text}', radix: 16);
+        await tester.tap(find.text('Use color'));
+        await tester.pumpAndSettle();
+        expect(result, expected);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+
+  testWidgets(
+    'dropping the current color fills the document in one undo step',
+    (tester) async {
+      final directory = Directory.systemTemp.createTempSync('tipstroke-drop');
+      addTearDown(() => directory.deleteSync(recursive: true));
+      final file = File('${directory.path}/sketch');
+      await tester.runAsync(
+        () => SketchStore(file).save(Sketch(width: 24, height: 24)),
+      );
+      await tester.pumpWidget(MaterialApp(home: DrawingPage(sketchFile: file)));
+      final surface = find.byKey(const ValueKey('drawing-surface'));
+      for (int i = 0; i < 60 && surface.evaluate().isEmpty; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
+        await tester.pump();
+      }
+      expect(surface, findsOneWidget);
+      await tester.pumpAndSettle();
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      for (final viewport in [const Size(320, 568), const Size(640, 320)]) {
+        tester.view.physicalSize = viewport;
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('dock-tools')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Bucket fill'));
+        await tester.pumpAndSettle();
+        final cancel = find.byTooltip('Cancel');
+        expect(cancel.hitTestable(), findsOneWidget);
+        expect(
+          find.byTooltip('Close outline gaps').hitTestable(),
+          findsOneWidget,
+        );
+        await tester.tap(find.byTooltip('Close outline gaps'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Close up to 2 px'));
+        await tester.pumpAndSettle();
+        expect(find.text('Gaps 2 px'), findsOneWidget);
+        await tester.tap(cancel);
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+      }
+      final swatch = find.byTooltip('Colors');
+      Future<TestGesture> hover() async {
+        final start = tester.getCenter(swatch), end = tester.getCenter(surface);
+        final gesture = await tester.startGesture(start);
+        await gesture.moveTo(Offset.lerp(start, end, .25)!);
+        await tester.pump();
+        await gesture.moveTo(end);
+        await tester.pump(const Duration(milliseconds: 300));
+        return gesture;
+      }
+
+      final undo = find.widgetWithIcon(IconButton, Icons.undo);
+      final canceled = await hover();
+      expect(tester.widget<IconButton>(undo).onPressed, isNull);
+      await canceled.cancel();
+      await tester.pumpAndSettle();
+      expect(tester.widget<IconButton>(undo).onPressed, isNull);
+      final drag = await hover();
+      await drag.up();
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widget<IconButton>(find.widgetWithIcon(IconButton, Icons.undo))
+            .onPressed,
+        isNotNull,
+      );
+      final restored = Sketch();
+      bool opened = false;
+      final reading = SketchStore(
+        file,
+      ).open(restored).then((_) => opened = true);
+      for (int i = 0; i < 80 && !opened; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
+        await tester.pump();
+      }
+      expect(opened, true);
+      await reading;
+      expect(restored.read(0, 0), 0xff25232b);
+      expect(restored.read(23, 23), 0xff25232b);
+      await tester.tap(find.byTooltip('Undo'));
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widget<IconButton>(find.widgetWithIcon(IconButton, Icons.undo))
+            .onPressed,
+        isNull,
+      );
+      await tester.pumpWidget(const SizedBox());
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 100)),
+      );
+    },
+  );
+
+  testWidgets('all sixteen shelf slots are reachable in a narrow rail', (
+    tester,
+  ) async {
+    final shelf = ArtistColors()..configureSlots(16);
+    final swatches = List.generate(16, (i) => 0xff000000 + i);
+    for (final value in swatches) {
+      shelf.toggle(value);
+    }
+    int? chosen;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Material(
+          child: Align(
+            alignment: Alignment.topLeft,
+            child: SizedBox(
+              width: 135,
+              child: QuickColorShelf(
+                colors: shelf,
+                drawn: const [],
+                selected: swatches.first,
+                openPicker: () {},
+                onSourceChanged: () {},
+                onSelected: (c) => chosen = c,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.ensureVisible(find.byTooltip('Quick color 16'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Quick color 16'));
+    await tester.pump();
+    expect(chosen, swatches.last);
+    expect(tester.takeException(), isNull);
+  });
+}

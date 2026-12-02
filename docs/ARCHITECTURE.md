@@ -1,6 +1,10 @@
 # Architecture
 
-## Boundaries
+## Shared editor
+
+`flutter_lab` contains the mobile gallery, brush engine, editable document and drawing surface. Android and iOS embed it and supply system pickers, storage and media integration. Linux runs the Android APK. [Platform boundaries](MULTIPLATFORM.md)
+
+## Original native editors
 
 `:core` is platform-neutral Kotlin. It owns `Document`, `CanvasSpec`, the sealed `Layer` contract, `RasterLayer`, non-destructive `ImageLayer` metadata, versioned `BrushPreset`, colors, transform/tile math, samples, renderer contracts, and bounded undo history. It contains no Android or Ink types.
 
@@ -8,9 +12,7 @@
 
 `:app` owns Android lifecycle and normal UI. Compose is used for controls, but no stylus sample enters Compose state.
 
-`:core` is now a Kotlin Multiplatform module: Android/desktop consume its JVM variant; iOS device and simulator targets compile the same common models, geometry, brush math, and timeline logic. `:shared-ui` owns portable Compose controls (color picker, precision sliders, brush settings and the blend-mode picker); Android and desktop consume the same slider implementation. See [Multiplatform migration](MULTIPLATFORM.md) for current integration and remaining parity work.
-
-`:desktop` is a deliberately smaller Linux/JVM companion. Compose Multiplatform owns its window and controls, while a direct AWT `JComponent` owns input and rasterization so pointer samples never enter Compose state. It reuses `:core` brush defaults, allocates the same 256×256 sparse tile size, repaints only dirty/visible regions, and bounds tile-local undo snapshots to 128 MiB. It can open and export PNGs, but it does not yet implement Android project packages, layers, selections, or Jetpack Ink. The desktop path never changes or abstracts the production Android hot path.
+`:core` is now a Kotlin Multiplatform module: Android consumes its JVM variant; iOS device and simulator targets compile the same common models, geometry, brush math, and timeline logic. `:shared-ui` owns portable Compose controls (color picker, precision sliders, brush settings and the blend-mode picker); the native Android and iOS editors share slider behavior. See [Multiplatform migration](MULTIPLATFORM.md) for current integration and remaining parity work.
 
 The optional tablet-sized Android Emulator remains a separate integration-test target. Use it when the complete Android UI, persistence, layers, or selection flows matter. Physical Android hardware remains required for authoritative latency, palm-rejection, pressure/tilt, and OEM stylus validation.
 
@@ -243,7 +245,7 @@ compatibility needs a lossless migration/import design before it can be enabled.
 
 ## Source directories
 
-Shared core/UI code and portable tests live under `src/commonMain/kotlin` and `src/commonTest/kotlin`. Android and desktop entry points still use `src/main/kotlin` and `src/test/kotlin`. The `core/bin/` and `desktop/bin/` directories are IDE-generated copies, ignored by Git and not Gradle source roots.
+Shared core/UI code and portable tests live under `src/commonMain/kotlin` and `src/commonTest/kotlin`. Android entry points still use `src/main/kotlin` and `src/test/kotlin`. The `core/bin/` and `desktop/bin/` directories are IDE-generated copies, ignored by Git and not Gradle source roots.
 
 ## Media canvases (Android)
 
@@ -313,9 +315,6 @@ on the project worker: 8192 px/side, 16 megapixels, 512 MiB/asset (32 MiB GIF),
 frames and 4096 px/side for MP4, subject to device encoder support. Sources are
 never silently trimmed or resized. Atomic saves hard-link immutable source bytes
 where supported, otherwise copy them. Portable projects include the source.
-This Android feature does not change independent iOS or desktop import paths.
-
-
 Resolution reduction is a separate transaction from paper-edge crop/expand.
 `ResolutionReduction` captures COW leases on the surface thread, prepares tiled
 resamples and disk backing on the project worker, then replaces stores atomically
@@ -344,7 +343,6 @@ files with weak leases held by the runtime/history/snapshots, and old-process
 working files are removed on first import. Atomic saves hard-link source files
 where supported, with copy fallback. Resolution reduction clears timeline undo
 alongside raster undo to avoid restoring incompatible canvas scales.
-
 
 ## Android raster acceleration
 

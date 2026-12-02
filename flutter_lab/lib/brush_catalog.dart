@@ -1,0 +1,342 @@
+import 'dart:convert';
+import 'dart:math' as math;
+import 'dart:typed_data';
+import 'stamp_dynamics.dart';
+
+/// Serialized by the native Kotlin BrushPackage encoder, including stamp texture bytes.
+class LibraryBrush {
+  LibraryBrush._(this.source) {
+    final ink = source['ink'] as Map<String, dynamic>? ?? {};
+    graphite = ink['texture'] == 'GRAPHITE';
+    soft = ink['texture'] == 'SOFT' || source['engine'] == 'AIRBRUSH';
+    pencil = source['engine'] == 'PENCIL';
+    reset();
+  }
+  void _setTip(Map<String, dynamic> data) {
+    mask = null;
+    shapePixels = null;
+    final stamp = data['stamp'] as Map<String, dynamic>? ?? {};
+    final ink = data['ink'] as Map<String, dynamic>? ?? {};
+    if (stamp['shapeTexture'] case final Map<String, dynamic> shape) {
+      shapePixels = base64Decode(shape['coverage'] as String);
+      shapeWidth = shape['width'] as int;
+      shapeHeight = shape['height'] as int;
+    }
+    dynamics = data['stamp'] == null ? null : StampDynamics(stamp);
+    shape = stamp['shape'] as String? ?? 'ROUND';
+    grainType = stamp['grain'] as String? ?? 'NONE';
+    grainScale = (stamp['grainScale'] as num? ?? 64).toDouble();
+    grainDepth = (stamp['grainDepth'] as num? ?? 1).toDouble();
+    grainOnCanvas = stamp['grainPlacement'] != 'STAMP';
+    final texture = stamp['grainTexture'] as Map<String, dynamic>?;
+    if (texture != null) {
+      mask = base64Decode(texture['coverage'] as String);
+      maskWidth = texture['width'] as int;
+      maskHeight = texture['height'] as int;
+    }
+    angle =
+        ((stamp['rotationDegrees'] ?? ink['rotationDegrees'] ?? 0) as num) *
+        math.pi /
+        180;
+    aspect = ((stamp['aspectRatio'] ?? ink['aspectRatio'] ?? 1) as num)
+        .toDouble();
+    flow = ((stamp['flow'] ?? ink['flow'] ?? 1) as num).toDouble();
+    tiltSize = ((ink['tiltSize'] ?? 0) as num).toDouble();
+  }
+
+  factory LibraryBrush.fromPackage(Map<String, dynamic> source) {
+    String string(String key, int length, {bool required = true}) {
+      final value = source[key];
+      if (value is! String ||
+          value.length > length ||
+          required && value.trim().isEmpty)
+        throw FormatException('Invalid brush $key.');
+      return value;
+    }
+
+    void check(Map<String, dynamic> data, String key, double min, double max) {
+      final value = data[key];
+      if (value is! num || !value.isFinite || value < min || value > max)
+        throw FormatException('Invalid brush $key.');
+    }
+
+    if (source['format'] != 'tipstroke-brush' ||
+        ![1, 2, 3].contains(source['version']) ||
+        ![1, 2, 3, 4].contains(source['schemaVersion']) ||
+        !['PENCIL', 'INK', 'AIRBRUSH'].contains(source['engine']))
+      throw const FormatException('Unsupported brush format.');
+    string('id', 100);
+    string('name', 60);
+    string('author', 80, required: false);
+    string('description', 1000, required: false);
+    for (final (key, min, max) in <(String, double, double)>[
+      ('size', 1, 65536),
+      ('opacity', .05, 1),
+      ('hardness', 0, 1),
+      ('spacing', .001, 2),
+      ('stabilization', 0, 1),
+      ('pressureSizeStart', .01, 1),
+      ('pressureOpacityStart', .01, 1),
+      ('pressureOpacityEnd', 1, 1),
+      ('pressureSizeEnd', 1, 1),
+      ('pressureSizeExponent', .25, 2),
+      ('pressureOpacityExponent', .25, 2),
+      ('speedTaper', 0, 1),
+      ('pointSize', .5, 2),
+      ('tiltSensitivity', 0, 1),
+      ('shadeSize', 0, 4),
+      ('shadeOpacity', .2, 1),
+      ('grain', 0, 1),
+      ('shadeStart', .0799, 1.1001),
+      ('shadeTransition', .0349, 1.121),
+    ]) {
+      check(source, key, min, max);
+    }
+    final stamp = source['stamp'], ink = source['ink'];
+    if (stamp != null && ink != null ||
+        (ink != null) != (source['version'] == 3))
+      throw const FormatException('Conflicting brush engines.');
+    for (final tip in [stamp, ink]) {
+      if (tip == null) continue;
+      if (tip is! Map<String, dynamic>)
+        throw const FormatException('Invalid brush source.');
+      for (final (key, min, max) in <(String, double, double)>[
+        ('aspectRatio', .1, 1),
+        ('rotationDegrees', -180, 180),
+        ('flow', .01, 1),
+        ('tiltSize', 0, 3),
+      ]) {
+        check(tip, key, min, max);
+      }
+      if (tip == stamp) {
+        for (final key in ['shapeTexture', 'grainTexture']) {
+          if (tip[key] == null) continue;
+          final texture = tip[key];
+          if (texture is! Map ||
+              texture['width'] is! int ||
+              texture['height'] is! int ||
+              texture['coverage'] is! String)
+            throw const FormatException('Invalid tip texture.');
+          final w = texture['width'] as int, h = texture['height'] as int;
+          if (w < 1 ||
+              w > 256 ||
+              h < 1 ||
+              h > 256 ||
+              base64Decode(texture['coverage'] as String).length != w * h)
+            throw const FormatException(
+              'Tip texture must be 1–256 px per side.',
+            );
+        }
+        if (![
+              'ROUND',
+              'SQUARE',
+              'OVAL',
+              'BRISTLES',
+              'IMAGE',
+            ].contains(stamp['shape']) ||
+            ![
+              'NONE',
+              'PAPER',
+              'NOISE',
+              'LINES',
+              'IMAGE',
+            ].contains(stamp['grain']) ||
+            stamp['shape'] == 'IMAGE' && stamp['shapeTexture'] == null ||
+            stamp['grain'] == 'IMAGE' && stamp['grainTexture'] == null)
+          throw const FormatException('Missing tip shape or grain.');
+        for (final e in StampDynamics.ranges.entries) {
+          check(tip, e.key, e.value.$2, e.value.$3);
+        }
+        if (tip['count'] is! int || tip['followDirection'] is! bool)
+          throw const FormatException('Invalid stamp controls.');
+        check(tip, 'grainDepth', 0, 1);
+        check(tip, 'grainScale', 2, 512);
+      }
+    }
+    return LibraryBrush._(
+      Map.of(source)
+        ..remove('ownsDefault')
+        ..remove('resetPreset'),
+    );
+  }
+
+  Map<String, dynamic> package() => {
+    ...source,
+    if (source['stamp'] != null)
+      'stamp': {
+        ...source['stamp'] as Map<String, dynamic>,
+        ..._tipValues,
+        ...dynamics!.package,
+        'shape': shape,
+        'grain': grainType,
+        'grainScale': grainScale,
+        'grainDepth': grainDepth,
+        'grainPlacement': grainOnCanvas ? 'CANVAS' : 'STAMP',
+        if (shapePixels != null)
+          'shapeTexture': {
+            'width': shapeWidth,
+            'height': shapeHeight,
+            'coverage': base64Encode(shapePixels!),
+          },
+        if (mask != null)
+          'grainTexture': {
+            'width': maskWidth,
+            'height': maskHeight,
+            'coverage': base64Encode(mask!),
+          },
+      },
+    if (source['ink'] != null)
+      'ink': {...source['ink'] as Map<String, dynamic>, ..._tipValues},
+    'size': size,
+    'opacity': opacity,
+    'hardness': hardness,
+    'spacing': spacing,
+    'stabilization': stabilization,
+    'pressureSizeStart': minWidth,
+    'pressureOpacityStart': minOpacity,
+    'speedTaper': speedTaper,
+    'shadeSize': shadeSize,
+    'shadeOpacity': shadeOpacity,
+    'tiltMode': gradualTilt ? 'GRADUAL' : 'SHADING_SWITCH',
+  };
+  Map<String, dynamic> get _tipValues => {
+    'rotationDegrees': angle * 180 / math.pi,
+    'aspectRatio': aspect,
+    'flow': flow,
+    'tiltSize': tiltSize,
+  };
+  final Map<String, dynamic> source;
+  String get id => source['id'] as String;
+  String get name => source['name'] as String;
+  bool get usesInkMesh => source['ink'] != null;
+  late final bool pencil, graphite, soft;
+  late double angle, aspect, flow, tiltSize;
+  Uint8List? mask, shapePixels;
+  int shapeWidth = 0, shapeHeight = 0;
+  late String shape, grainType;
+  StampDynamics? dynamics;
+  late double grainScale, grainDepth;
+  late bool grainOnCanvas;
+  int maskWidth = 0, maskHeight = 0;
+  double size = 10,
+      opacity = 1,
+      hardness = 1,
+      spacing = .1,
+      stabilization = 0,
+      minWidth = 1,
+      minOpacity = 1,
+      widthExponent = 1,
+      opacityExponent = 1,
+      speedTaper = 0,
+      shadeSize = 1,
+      shadeOpacity = .62;
+  bool gradualTilt = false;
+  double get shadeStart => number('shadeStart');
+  double get shadeTransition => number('shadeTransition');
+  double number(String name) => (source[name] as num).toDouble();
+  void reset() {
+    _setTip(source);
+    size = number('size');
+    opacity = number('opacity');
+    hardness = number('hardness');
+    spacing = number('spacing');
+    stabilization = number('stabilization');
+    minWidth = number('pressureSizeStart');
+    minOpacity = number('pressureOpacityStart');
+    widthExponent = number('pressureSizeExponent');
+    opacityExponent = number('pressureOpacityExponent');
+    speedTaper = number('speedTaper');
+    shadeSize = number('shadeSize');
+    shadeOpacity = number('shadeOpacity');
+    gradualTilt = source['tiltMode'] == 'GRADUAL';
+  }
+
+  Map<String, dynamic> preferences() => {
+    if (source['stamp'] != null) 'stamp': package()['stamp'],
+    if (source['ink'] != null) 'ink': package()['ink'],
+    'size': size,
+    'opacity': opacity,
+    'hardness': hardness,
+    'spacing': spacing,
+    'stabilization': stabilization,
+    'minWidth': minWidth,
+    'minOpacity': minOpacity,
+    'speedTaper': speedTaper,
+    'shadeSize': shadeSize,
+    'shadeOpacity': shadeOpacity,
+    'gradualTilt': gradualTilt,
+  };
+  void restore(Map<String, dynamic> prefs) {
+    if (prefs['stamp'] is Map || prefs['ink'] is Map)
+      _setTip({...source, ...prefs});
+    double value(String key, double fallback, double low, double high) {
+      final input = prefs[key];
+      return input is num && input.isFinite
+          ? input.toDouble().clamp(low, high)
+          : fallback;
+    }
+
+    size = value('size', size, 1, 65536);
+    hardness = value('hardness', hardness, 0, 1);
+    opacity = value('opacity', opacity, .05, 1);
+    spacing = value('spacing', spacing, .001, 2);
+    stabilization = value('stabilization', stabilization, 0, 1);
+    minWidth = value('minWidth', minWidth, .01, 1);
+    minOpacity = value('minOpacity', minOpacity, .01, 1);
+    speedTaper = value('speedTaper', speedTaper, 0, 1);
+    shadeSize = value('shadeSize', shadeSize, 0, 4);
+    shadeOpacity = value('shadeOpacity', shadeOpacity, .2, 1);
+    if (prefs['gradualTilt'] is bool)
+      gradualTilt = prefs['gradualTilt'] as bool;
+  }
+
+  double widthAt(double pressure) =>
+      minWidth + (1 - minWidth) * math.pow(pressure.clamp(0, 1), widthExponent);
+  double opacityAt(double pressure) =>
+      opacity *
+      (minOpacity +
+          (1 - minOpacity) * math.pow(pressure.clamp(0, 1), opacityExponent));
+  double shadeAt(double tilt) {
+    if (gradualTilt) {
+      final full = 1.2 - (1.2 - .08) * number('tiltSensitivity');
+      final t = ((tilt - .02) / (full - .02)).clamp(0.0, 1.0);
+      return 1 - math.pow(1 - t, 3).toDouble();
+    }
+    final t = ((tilt - shadeStart) / shadeTransition).clamp(0.0, 1.0);
+    return t * t * (3 - 2 * t);
+  }
+
+  double shapeAt(double u, double v) {
+    if (u.abs() > 1 || v.abs() > 1) return 0;
+    if (shape == 'BRISTLES') return ((v + 1) * 12).floor().isEven ? 1 : .18;
+    final texture = shapePixels;
+    if (shape != 'IMAGE' || texture == null) return 1;
+    final x = ((u + 1) * .5 * shapeWidth).floor().clamp(0, shapeWidth - 1),
+        y = ((v + 1) * .5 * shapeHeight).floor().clamp(0, shapeHeight - 1);
+    return texture[y * shapeWidth + x] / 255;
+  }
+
+  double textureAt(int x, int y, {double u = 0, double v = 0}) {
+    if (grainType == 'NONE') return 1;
+    final px = grainOnCanvas ? x : (u * grainScale).floor(),
+        py = grainOnCanvas ? y : (v * grainScale).floor();
+    final texture = mask;
+    double sample;
+    if (grainType == 'IMAGE' && texture != null) {
+      final xx = (px / grainScale * maskWidth).floor() % maskWidth,
+          yy = (py / grainScale * maskHeight).floor() % maskHeight;
+      sample = texture[yy * maskWidth + xx] / 255;
+    } else if (grainType == 'LINES') {
+      sample = ((px + py) % 8) < 2 ? 1 : .2;
+    } else {
+      final noise = (((px * 73856093) ^ (py * 19349663)) & 255) / 255;
+      sample = grainType == 'PAPER' ? .35 + .65 * noise : noise;
+    }
+    return 1 - grainDepth * (1 - sample);
+  }
+
+  static List<LibraryBrush> parse(String json) => (jsonDecode(json) as List)
+      .cast<Map<String, dynamic>>()
+      .map(LibraryBrush._)
+      .toList();
+}

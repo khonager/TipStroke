@@ -1,0 +1,76 @@
+import 'dart:math' as math;
+import 'dart:ui';
+import 'package:flutter/painting.dart' show HSVColor;
+
+/// Dynamic controls used by TipStroke's StampPath. Each sample gets its own seed.
+class StampDynamics {
+  StampDynamics(Map<String, dynamic> source) {
+    for (final key in ranges.keys) {
+      values[key] = (source[key] as num? ?? (key == 'count' ? 1 : 0))
+          .toDouble();
+    }
+    followDirection = source['followDirection'] as bool? ?? false;
+  }
+  static const ranges = <String, (String, double, double)>{
+    'rotationJitter': ('Rotation jitter', 0, 180),
+    'scatter': ('Scatter', 0, 2),
+    'sizeJitter': ('Size jitter', 0, 1),
+    'opacityJitter': ('Opacity jitter', 0, 1),
+    'startTaperPx': ('Start taper', 0, 500),
+    'fadeOutPx': ('Fade out', 0, 2000),
+    'hueJitter': ('Hue jitter', 0, 1),
+    'saturationJitter': ('Saturation jitter', 0, 1),
+    'count': ('Count', 1, 8),
+  };
+  final values = <String, double>{};
+  late bool followDirection;
+  Map<String, dynamic> get package => {
+    ...values,
+    'count': values['count']!.toInt(),
+    'followDirection': followDirection,
+  };
+  double value(String key) => values[key]!;
+  static double noise(int seed, int channel) {
+    int n = (seed * 374761393 + channel * 668265263).toUnsigned(32);
+    n = ((n ^ (n >>> 13)) * 1274126177).toUnsigned(32);
+    return ((n ^ (n >>> 16)) >>> 8) / 16777215;
+  }
+
+  ({Offset offset, double angle, double size, double opacity, int color}) dab(
+    int seed,
+    double size,
+    double distance,
+    double bearing,
+    int color,
+  ) {
+    final start = value('startTaperPx'), fade = value('fadeOutPx');
+    final taper = start > 0 ? (distance / start).clamp(.02, 1) : 1;
+    final radius = size * value('scatter') * math.sqrt(noise(seed, 2));
+    final theta = noise(seed, 3) * 2 * math.pi;
+    if (value('hueJitter') != 0 || value('saturationJitter') != 0) {
+      final hsv = HSVColor.fromColor(Color(color));
+      final hue =
+          (hsv.hue + (noise(seed, 6) * 2 - 1) * value('hueJitter') * 180) % 360;
+      color = hsv
+          .withHue(hue)
+          .withSaturation(
+            (hsv.saturation +
+                    (noise(seed, 7) * 2 - 1) * value('saturationJitter'))
+                .clamp(0, 1),
+          )
+          .toColor()
+          .toARGB32();
+    }
+    return (
+      offset: Offset(math.cos(theta) * radius, math.sin(theta) * radius),
+      angle:
+          (followDirection ? bearing : 0) +
+          (noise(seed, 4) * 2 - 1) * value('rotationJitter') * math.pi / 180,
+      size: taper * (1 - value('sizeJitter') * noise(seed, 1)),
+      opacity:
+          (fade > 0 ? (1 - distance / fade).clamp(0, 1) : 1) *
+          (1 - value('opacityJitter') * noise(seed, 5)),
+      color: color,
+    );
+  }
+}

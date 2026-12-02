@@ -1,0 +1,107 @@
+import 'dart:ui';
+
+enum FingerDrag {
+  draw('Draw'),
+  navigate('Navigate canvas'),
+  smudge('Smudge'),
+  disabled('Disabled');
+
+  const FingerDrag(this.label);
+  final String label;
+}
+
+enum PenShortcut {
+  none('Disabled'),
+  undo('Undo'),
+  redo('Redo'),
+  pick('Pick color'),
+  eraser('Switch tip / eraser');
+
+  const PenShortcut(this.label);
+  final String label;
+}
+
+class GestureOptions {
+  FingerDrag drag = FingerDrag.draw;
+  PenShortcut hold = PenShortcut.pick,
+      two = PenShortcut.undo,
+      three = PenShortcut.redo,
+      primary = PenShortcut.eraser,
+      secondary = PenShortcut.undo;
+  int holdMs = 420, fillAnimationMs = 500;
+  double smudge = .45;
+  bool rejectPalm = true, hover = true, rotationLocked = false;
+  Map<String, dynamic> toJson() => {
+    'drag': drag.name,
+    'hold': hold.name,
+    'two': two.name,
+    'three': three.name,
+    'primary': primary.name,
+    'secondary': secondary.name,
+    'holdMs': holdMs,
+    'fillAnimationMs': fillAnimationMs,
+    'smudge': smudge,
+    'rotationLocked': rotationLocked,
+    'rejectPalm': rejectPalm,
+    'hover': hover,
+  };
+  void restore(Map<String, dynamic> json) {
+    T readEnum<T extends Enum>(List<T> values, String key, T fallback) =>
+        values.where((v) => v.name == json[key]).firstOrNull ?? fallback;
+    drag = readEnum(FingerDrag.values, 'drag', drag);
+    hold = readEnum(PenShortcut.values, 'hold', hold);
+    two = readEnum(PenShortcut.values, 'two', two);
+    three = readEnum(PenShortcut.values, 'three', three);
+    primary = readEnum(PenShortcut.values, 'primary', primary);
+    secondary = readEnum(PenShortcut.values, 'secondary', secondary);
+    if (json['holdMs'] case final int v) holdMs = v.clamp(150, 1500);
+    if (json['fillAnimationMs'] case final int v) {
+      fillAnimationMs = v.clamp(250, 5000);
+    }
+    if (json['smudge'] case final num v) smudge = v.toDouble().clamp(0, 1);
+    if (json['rotationLocked'] case final bool v) rotationLocked = v;
+    if (json['rejectPalm'] case final bool v) rejectPalm = v;
+    if (json['hover'] case final bool v) hover = v;
+  }
+}
+
+/// A multi-finger tap is recognized only after every finger lifts, without a pan.
+class TouchChord {
+  final startPositions = <int, Offset>{};
+  final _down = <int>{};
+  int peak = 0;
+  Duration first = Duration.zero;
+  bool moved = false;
+  void clear() {
+    startPositions.clear();
+    _down.clear();
+    peak = 0;
+    moved = false;
+  }
+
+  void down(int id, Offset p, Duration time) {
+    if (_down.isEmpty) {
+      clear();
+      first = time;
+    }
+    startPositions[id] = p;
+    _down.add(id);
+    if (_down.length > peak) peak = _down.length;
+  }
+
+  void move(int id, Offset p) {
+    final start = startPositions[id];
+    if (start != null && (start - p).distance > 8) moved = true;
+  }
+
+  int up(int id, Duration time, {bool cancelled = false}) {
+    if (!_down.remove(id)) return 0;
+    if (cancelled) moved = true;
+    if (_down.isNotEmpty) return 0;
+    final result = !moved && time - first <= const Duration(milliseconds: 350)
+        ? peak
+        : 0;
+    clear();
+    return result;
+  }
+}

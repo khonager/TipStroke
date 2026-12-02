@@ -1,0 +1,9 @@
+group = 'dev.tipstroke.media'
+version = '1.0'
+apply plugin: 'com.android.library'
+android {
+    namespace 'dev.tipstroke.media'
+    compileSdk 36
+    defaultConfig { minSdk 29 }
+}
+dependencies { testImplementation 'junit:junit:4.13.2' }

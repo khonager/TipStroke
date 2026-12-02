@@ -1,0 +1,154 @@
+import 'dart:convert';
+import 'dart:io';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:image/image.dart' as img;
+import 'package:ink_lab/native_import.dart';
+import 'package:ink_lab/native_package.dart';
+import 'package:ink_lab/native_package_picker.dart';
+import 'package:ink_lab/sketch.dart';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  test(
+    'a native selected cel loads from its frame directory, with legacy base fallback',
+    () async {
+      final temp = await Directory.systemTemp.createTemp('native-selected-cel');
+      addTearDown(() => temp.delete(recursive: true));
+      await File('${temp.path}/manifest.json').writeAsString(
+        jsonEncode({
+          'schemaVersion': 14,
+          'name': 'Cel locations',
+          'widthPx': 12,
+          'heightPx': 12,
+          'layers': [
+            {'id': 'ink', 'kind': 'raster', 'name': 'Ink'},
+          ],
+          'animation': {
+            'frames': [
+              {'id': 'a'},
+              {'id': 'b'},
+            ],
+            'selectedIndex': 1,
+          },
+        }),
+      );
+      final tiles = img.Image(width: 256, height: 256, numChannels: 4);
+      Future<File> tile(String path, int x) async {
+        tiles.clear();
+        tiles.setPixelRgba(x, 6, 48, 96, 160, 255);
+        final file = File('${temp.path}/$path/0_0.png');
+        await file.parent.create(recursive: true);
+        return file.writeAsBytes(img.encodePng(tiles));
+      }
+
+      await tile('layers/ink/tiles', 8);
+      await tile('animation/cels/ink/a', 2);
+      final current = await tile('animation/cels/ink/b', 4);
+      final doc = (await importNativeDrawing(temp)).sketch;
+      expect(doc.read(4, 6), 0xff3060a0);
+      expect(doc.read(8, 6), 0);
+      doc.selectFrame(0);
+      expect(doc.read(2, 6), 0xff3060a0);
+      await current.delete();
+      final legacy = (await importNativeDrawing(temp)).sketch;
+      expect(legacy.read(8, 6), 0xff3060a0);
+      expect(legacy.read(4, 6), 0);
+    },
+  );
+  test('editable exchange preserves an owned single-frame timeline', () async {
+    final temp = await Directory.systemTemp.createTemp('single-frame-package');
+    addTearDown(() => temp.delete(recursive: true));
+    final art = Sketch(width: 8, height: 8)
+      ..setExposure(4)
+      ..setFps(24)
+      ..setPlaybackMode(PlaybackMode.once)
+      ..setOnionSettings(2, 0, .6)
+      ..setTimelineBackground(0, true)
+      ..setFrameMediaTiming(0, sourceTimeUs: 20000, durationUs: 100000);
+    final file = File('${temp.path}/drawing.tipstroke');
+    await file.writeAsBytes(
+      encodeNativePackage((drawing: art.snapshotForDisk(), name: 'Title card')),
+    );
+    final read = (await openNativePackage(file)).single.sketch;
+    expect(read.frameCount, 1);
+    expect(read.frameExposure(0), 4);
+    expect(read.frameSourceTimeUs(0), 20000);
+    expect(read.frameDurationUs(0), 100000);
+    expect(read.fps, 24);
+    expect(read.playbackMode, PlaybackMode.once);
+    expect([read.onionBefore, read.onionAfter, read.onionOpacity], [2, 0, .6]);
+    expect(read.isTimelineBackground(0), true);
+  });
+  test(
+    'editable batch retains frame exposures, shared background, original media and timing',
+    () async {
+      final temp = await Directory.systemTemp.createTemp('timeline-package');
+      addTearDown(() => temp.delete(recursive: true));
+      final art = Sketch(width: 64, height: 64)
+        ..setTimelineBackground(0, true)
+        ..addLayer();
+      art.tool = DrawingTool.pen;
+      art.start(const Offset(12, 12), 1, 0, 0);
+      art.finish();
+      art.addFrame();
+      art.start(const Offset(35, 35), 1, 0, 0);
+      art.finish();
+      art.setExposure(3);
+      art.setFrameMediaTiming(1, sourceTimeUs: 100001, durationUs: 40000);
+      final asset = VideoAsset(
+        'still',
+        'Page',
+        'image',
+        'still.png',
+        1000000,
+        nativeMetadata: {
+          'width': 3,
+          'height': 2,
+          'frameRate': 24.0,
+          'canvasScale': 1,
+        },
+      );
+      final file = File('${temp.path}/still.png');
+      await file.writeAsBytes(img.encodePng(img.Image(width: 3, height: 2)));
+      art.setVideoEdit(
+        VideoEdit(
+          {asset.id: asset},
+          [VideoClip('clip', asset.id, 'Page', 0, 1000000)],
+        ),
+      );
+      art.pendingVideoSources[asset.fileName] = file;
+      art.seekVideo(123456);
+      final archive = File('${temp.path}/both.tipstroke');
+      await archive.writeAsBytes(
+        encodeNativePackages([
+          (drawing: art.snapshotForDisk(), name: 'Media'),
+          (drawing: Sketch().snapshotForDisk(), name: 'Other'),
+        ]),
+      );
+      final out = Directory('${temp.path}/saved')..createSync();
+      await openNativePackage(
+        archive,
+        persist: (items) async {
+          expect(items.map((d) => d.name), ['Media', 'Other']);
+          final doc = items.first.sketch;
+          await persistImportedMedia(doc, out);
+          expect(doc.isTimelineBackground(0), true);
+          expect(doc.selectedFrame, 1);
+          expect(doc.frameExposure(1), 3);
+          expect(doc.frameSourceTimeUs(1), 100001);
+          expect(doc.frameDurationUs(1), 40000);
+          expect(doc.read(35, 35), art.read(35, 35));
+          expect(doc.read(12, 12), 0);
+          doc.selectFrame(0);
+          expect(doc.read(12, 12), isNot(0));
+          expect(doc.videoEdit!.assets['still']!.nativeMetadata!['width'], 3);
+          expect(doc.videoPositionUs, 123456);
+        },
+      );
+      expect(
+        await File('${out.path}/media/still.img').readAsBytes(),
+        await file.readAsBytes(),
+      );
+    },
+  );
+}
