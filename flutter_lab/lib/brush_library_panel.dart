@@ -189,6 +189,20 @@ Future<bool> tuneLibraryBrush(
                         (v) => brush.opacityExponent = v,
                       ),
                       if (brush.pencil) ...[
+                        slider(
+                          'Point size',
+                          brush.pointSize,
+                          .5,
+                          2,
+                          (v) => brush.pointSize = v,
+                        ),
+                        slider(
+                          'Graphite grain',
+                          brush.pencilGrain,
+                          0,
+                          1,
+                          (v) => brush.pencilGrain = v,
+                        ),
                         SwitchListTile(
                           contentPadding: EdgeInsets.zero,
                           title: const Text('Gradual tilt'),

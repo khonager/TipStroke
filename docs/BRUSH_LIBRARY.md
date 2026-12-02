@@ -88,6 +88,8 @@ Each brush row shows a stroke rendered with its own settings, pressure variation
 
 Use **Duplicate and edit** to customize a copy, or **Edit tip** to change a custom brush. Brush Studio saves its name, author, description and tip settings together. Size and opacity response exponents independently control how quickly pressure reaches the tip’s full strength. Done and Cancel stay beside the stroke preview while scrolling. Cancel discards the edits. For a newly created or duplicated personal tip, select **Use these settings as my default** before Done to change what Reset brush restores. The eraser keeps its own adjustments.
 
+The shared Pencil uses the native contact size and tilt response. **Point size** adjusts the upright width. Tilting the Pencil widens the contact in both directions and reduces how much pressure affects its width. **Graphite grain** controls how strongly the paper texture shows through when shading.
+
 In Flutter Brush Studio, stamp tips have separate shape and grain controls. Import a picture or draw the source directly. White applies the tip and black cuts it away. Transparent images use alpha coverage, while opaque images use brightness. Each source can be inverted or rotated clockwise. The preview reflects the edited tip and a shared brush file includes both sources.
 
 

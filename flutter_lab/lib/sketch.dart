@@ -1474,11 +1474,14 @@ class Sketch {
       _tilt = tilt;
       return;
     }
-    final spacing = math.max(
-      0.65,
-      _strokeDiameter *
-          (activeBrush?.spacing ?? (tool == DrawingTool.smudge ? .16 : .11)),
-    );
+    final brush = activeBrush;
+    var spacing = _strokeDiameter * (brush?.spacing ?? (tool == DrawingTool.smudge ? .16 : .11));
+    if (brush?.pencil == true) {
+      final pointWidth = _strokeDiameter * .18 * brush!.pointSize *
+          brush.widthAt(math.min(pressure, _pressure));
+      spacing = math.min(spacing, pointWidth * .5);
+    }
+    spacing = math.max(.65, spacing);
     final steps = (distance / spacing).ceil().clamp(1, 2048);
     var source = previous;
     for (var i = 1; i <= steps; i++) {
@@ -1604,29 +1607,43 @@ class Sketch {
         1 - (brush?.speedTaper ?? 0) * .65 * (strokeSpeed / 1800).clamp(0, 1);
     final widthFactor =
         brush?.widthAt(pressure) ?? (fixed ? 1.0 : .22 + .78 * pressure);
-    final radius = math.max(
-      .75,
-      _strokeDiameter * sizeScale * widthFactor * taper / 2,
-    );
-    final minor = radius * (brush?.aspect ?? (chisel ? .32 : 1));
+    final libraryPencil = brush?.pencil == true;
+    final double radius;
+    if (libraryPencil) {
+      // Native Graphite.contact keeps tilted contact broad even with light pressure.
+      final released = math.sqrt(shade) * .95 * brush!.shadeSize.clamp(0.0, 1.0);
+      final pressureSize = widthFactor + (1 - widthFactor) * released;
+      final variation = 1 + .006 * math.sin(center.dx * .071 + center.dy * .113)
+          + .003 * math.sin(center.dx * .029 - center.dy * .053);
+      radius = math.max(.5, _strokeDiameter * sizeScale * .18 * brush.pointSize)
+          * pressureSize * taper * variation / 2;
+    } else {
+      radius = math.max(.75, _strokeDiameter * sizeScale * widthFactor * taper / 2);
+    }
+    final rawMinor = radius * (libraryPencil ? 1 + 5.5 * brush!.shadeSize * shade
+        : brush?.aspect ?? (chisel ? .32 : 1));
     if (chisel) direction = -math.pi / 4;
     if (brush != null && !pencil) direction = brush.angle + stampAngle;
-    final wide =
+    final rawWide =
         radius *
         (brush != null
             ? (pencil
-                  ? 1 + 3 * brush.shadeSize * shade
+                  ? 1 + 9 * brush.shadeSize * shade
                   : 1 + brush.tiltSize * tilt)
             : shading
             ? 1 + 3 * (1.5 * tilt).clamp(0, 1)
             : pencil
             ? 1 + 1.7 * tilt
             : 1);
+    final minor = libraryPencil ? math.max(.75, rawMinor) : rawMinor;
+    final wide = libraryPencil ? math.max(.75, rawWide) : rawWide;
+    // Keep a subpixel point visible between pixel centers at its original density.
+    final areaCoverage = libraryPencil ? (rawMinor * rawWide) / (minor * wide) : 1.0;
     final opacity = tipOpacity;
     final baseOpacity = brush == null
         ? 1.0
         : brush.opacityAt(pressure) *
-              brush.flow *
+              brush.flow * areaCoverage *
               (pencil ? 1 - shade * (1 - brush.shadeOpacity) : 1);
     direction = aids.copyAngle(direction, copy);
     final reflected = aids.mirrorCopies == 2 && copy == 1;
@@ -1682,11 +1699,14 @@ class Sketch {
     final customShape = brush?.shape == 'BRISTLES' || brush?.shape == 'IMAGE';
     final textured = brush != null && brush.grainType != 'NONE';
     final graphite = pencil || shading || brush?.graphite == true;
+    final graphiteValley = libraryPencil
+        ? const [230, 190, 145, 100][(3 * shade * brush!.pencilGrain).round()] / 255
+        : 0.0;
     final pigment = strokeColor ?? color;
     final skipPainted = brush != null && tool == DrawingTool.pen &&
         unrestricted && pigment >>> 24 == 255;
     final fullEdge = 1 - .5 / radius;
-    final fullEdgeSquared = hardness >= 1 && !smudge
+    final fullEdgeSquared = fullEdge > 0 && hardness >= 1 && !smudge
         ? fullEdge * fullEdge - 1e-12
         : 0.0;
     for (int y = top; y < bottom; y++) {
@@ -1746,7 +1766,7 @@ class Sketch {
             }
             if (graphite) {
               final grain = ((x * 73856093) ^ grainRow) & 255;
-              amount *= grain < 40
+              amount *= libraryPencil ? graphiteValley + (1 - graphiteValley) * grain / 255 : grain < 40
                   ? .025
                   : (.08 + grain / 255 * .28) * (.3 + .7 * pressure);
             }

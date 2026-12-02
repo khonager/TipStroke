@@ -198,6 +198,8 @@ class LibraryBrush {
     'pressureOpacityExponent': opacityExponent,
     'speedTaper': speedTaper,
     'shadeSize': shadeSize,
+    'pointSize': pointSize,
+    'grain': pencilGrain,
     'shadeOpacity': shadeOpacity,
     'shadeStart': shadeStart,
     'shadeTransition': shadeTransition,
@@ -236,6 +238,7 @@ class LibraryBrush {
       shadeSize = 1,
       shadeOpacity = .62;
   bool gradualTilt = false;
+  late double pointSize, pencilGrain;
   late double shadeStart, shadeTransition, tiltSensitivity;
   double get fullShadeAngle => 1.2 - (1.2 - .08) * tiltSensitivity;
 
@@ -251,6 +254,8 @@ class LibraryBrush {
   double number(String name) => (source[name] as num).toDouble();
   void reset() {
     _setTip(source);
+    pointSize = number('pointSize');
+    pencilGrain = number('grain');
     size = number('size');
     opacity = number('opacity');
     hardness = number('hardness');
@@ -283,6 +288,8 @@ class LibraryBrush {
     'minOpacity': minOpacity,
     'speedTaper': speedTaper,
     'shadeSize': shadeSize,
+    'pointSize': pointSize,
+    'grain': pencilGrain,
     'shadeOpacity': shadeOpacity,
     'shadeStart': shadeStart,
     'shadeTransition': shadeTransition,
@@ -299,6 +306,8 @@ class LibraryBrush {
           : fallback;
     }
 
+    pointSize = value('pointSize', pointSize, .5, 2);
+    pencilGrain = value('grain', pencilGrain, 0, 1);
     size = value('size', size, 1, 65536);
     hardness = value('hardness', hardness, 0, 1);
     opacity = value('opacity', opacity, .05, 1);

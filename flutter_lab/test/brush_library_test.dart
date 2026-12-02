@@ -17,6 +17,64 @@ void main() {
   });
   LibraryBrush brush(String id) => brushes.singleWhere((b) => b.id == id);
   test(
+    'Pencil contact follows point size, side contact and graphite grain',
+    () {
+      final pencil = brush('pencil-v1');
+      Sketch dot(double point, double tilt, double grain) {
+        pencil.pointSize = point;
+        pencil.pencilGrain = grain;
+        final page = Sketch(width: 160, height: 160)
+          ..tool = DrawingTool.pen
+          ..libraryBrush = pencil
+          ..size = 48;
+        page.start(const Offset(80.5, 80.5), 1, tilt, 0);
+        page.finish();
+        return page;
+      }
+
+      int covered(Sketch page, {required bool horizontal}) => List.generate(
+        160,
+        (v) => horizontal ? page.read(v, 80) : page.read(80, v),
+      ).where((v) => v >>> 24 > 0).length;
+      final fine = dot(.5, 0, 1), broad = dot(2, 0, 1);
+      expect(covered(fine, horizontal: true), inInclusiveRange(3, 6));
+      expect(covered(broad, horizontal: true), inInclusiveRange(15, 19));
+      final side = dot(1, 1.3, 1), smooth = dot(1, 1.3, 0);
+      final width = covered(side, horizontal: true);
+      expect(width, inInclusiveRange(80, 92));
+      expect(covered(side, horizontal: false), inInclusiveRange(50, 62));
+      expect(covered(smooth, horizontal: true), width);
+      int alpha(Sketch page) => List.generate(
+        21,
+        (i) => page.read(70 + i, 80) >>> 24,
+      ).reduce((a, b) => a + b);
+      expect(alpha(smooth), greaterThan(alpha(side)));
+      final tiny = Sketch(width: 32, height: 32)
+        ..tool = DrawingTool.pen
+        ..libraryBrush = pencil
+        ..size = 2;
+      tiny.start(const Offset(12, 12), 1, 0, 0);
+      tiny.finish();
+      expect(tiny.read(12, 12) >>> 24, inInclusiveRange(1, 100));
+      final imported = LibraryBrush.fromPackage(pencil.package());
+      expect(imported.pencilGrain, 0);
+      pencil.pointSize = 1.6;
+      imported.restore(pencil.preferences());
+      expect(imported.pointSize, 1.6);
+      pencil.pointSize = .5;
+      final line = Sketch(width: 160, height: 64)
+        ..tool = DrawingTool.pen
+        ..libraryBrush = pencil
+        ..size = 64;
+      line.start(const Offset(10.5, 32.5), .1, 0, 0);
+      line.extend(const Offset(150.5, 32.5), .1, 0, 0);
+      line.finish();
+      for (int x = 11; x < 150; x++) {
+        expect(line.read(x, 32) >>> 24, greaterThan(0), reason: 'Gap at x=$x');
+      }
+    },
+  );
+  test(
     'edited pressure exponents control marks and survive save and exchange',
     () async {
       final dir = Directory.systemTemp.createTempSync('tip-pressure-curve');
