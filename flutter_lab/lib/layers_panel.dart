@@ -167,7 +167,7 @@ class _LayerControlsState extends State<_LayerControls>
 
   @override
   void didHaveMemoryPressure() {
-    setState(() => doc.hasMemoryWarning = true);
+    setState(doc.reportMemoryPressure);
   }
 
   @override

@@ -476,6 +476,25 @@ class Sketch {
   static const maxDimension = 8192;
   static const maxLayers = 64;
   static const historyTileBudget = 256;
+  int? layerMemoryAllowance;
+  bool _receivedMemoryPressure = false;
+
+  int get undoBudgetTiles {
+    final allowance = layerMemoryAllowance;
+    if (allowance == null) return historyTileBudget;
+    const mib = 1024 * 1024;
+    // The host supplies its working allowance for a single raster layer.
+    // Reserve room for one full layer and the rest of the editor, as on Android.
+    final fullLayer = ((width + 255) ~/ 256) * ((height + 255) ~/ 256) * 256 * 256 * 4;
+    final limit = (allowance * 6 - fullLayer - 32 * mib).clamp(8 * mib, 96 * mib);
+    final tiles = limit ~/ (tilePixels * 4);
+    return _receivedMemoryPressure ? math.min(tiles, historyTileBudget) : tiles;
+  }
+
+  void reportMemoryPressure() {
+    hasMemoryWarning = true;
+    _receivedMemoryPressure = true;
+  }
   // Document tile keys stay stable as canvas dimensions change.
   static const _stride = maxDimension ~/ tileSize;
   late int _width, _height;
@@ -1956,9 +1975,10 @@ class Sketch {
     }
     _undo.add(edit);
     _redo.clear();
-    while (_undo.length > 1 &&
-        _undo.fold<int>(0, (n, e) => n + e.weight) > historyTileBudget) {
-      _undo.removeAt(0);
+    final budget = undoBudgetTiles;
+    var weightInUse = undoTileWeight;
+    while (_undo.length > 1 && (_undo.length > 256 || weightInUse > budget)) {
+      weightInUse -= _undo.removeAt(0).weight;
     }
   }
 
@@ -2381,7 +2401,7 @@ class Sketch {
               layer.tiles.length +
               ((layer.photo?.original.length ?? 0) / (tilePixels * 4)).ceil(),
         );
-    if (weight > historyTileBudget) {
+    if (weight > undoBudgetTiles) {
       throw const FormatException('Merge exceeds the undo budget.');
     }
 

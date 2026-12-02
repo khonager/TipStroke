@@ -39,6 +39,7 @@ import 'tip_adjustment_stamp.dart';
 import 'tool_dock.dart';
 import 'editor_chrome.dart';
 import 'canvas_preview.dart';
+import 'canvas_presets.dart';
 import 'canvas_diagnostics.dart';
 import 'brush_aids_panel.dart';
 import 'document_settings.dart';
@@ -433,6 +434,7 @@ class _DrawingPageState extends State<DrawingPage> {
       doc.videoDirectory = file.parent;
       final opened = SketchStore(file);
       await opened.open(doc);
+      doc.layerMemoryAllowance = await CanvasPresets.layerMemoryAllowance();
       if (doc.width <= 128 && doc.height <= 128)
         doc.choosePixelTip(PixelTip.pencil);
       store = opened;
@@ -2326,7 +2328,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
 
   @override
   void didHaveMemoryPressure() {
-    widget.doc.hasMemoryWarning = true;
+    widget.doc.reportMemoryPressure();
     texturePressureEpoch++;
     cancelOpacityWarmup();
     widget.doc.releaseOpacityPreviewCache();

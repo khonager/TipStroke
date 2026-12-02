@@ -10,6 +10,42 @@ void paintPixel(Sketch doc, int index, int pixel, {int offset = 0}) {
 
 void main() {
   test(
+    'undo uses the host allowance and preserves available undo on a memory warning',
+    () {
+      const mib = 1024 * 1024;
+      final doc = Sketch(width: 2048, height: 2048)
+        ..layerMemoryAllowance = 32 * mib;
+      expect(doc.undoBudgetTiles * Sketch.tilePixels * 4, 96 * mib);
+      final tile = Uint32List(Sketch.tilePixels)..[0] = 0xff2288aa;
+      final ink = {for (var i = 0; i < 16; i++) i: tile};
+      for (var i = 0; i < 32; i++) {
+        doc.addImportedTiles(0, ink);
+        expect(doc.clear(), true);
+      }
+      expect(doc.undoTileWeight, greaterThan(Sketch.historyTileBudget));
+      final prior = doc.undoCount;
+      doc.reportMemoryPressure();
+      expect(doc.undoCount, prior);
+      doc.undo();
+      expect(doc.read(0, 0), 0xff2288aa);
+      doc.redo();
+      expect(doc.read(0, 0), 0);
+      doc.addImportedTiles(0, ink);
+      doc.clear();
+      expect(doc.undoTileWeight, lessThanOrEqualTo(Sketch.historyTileBudget));
+      expect(
+        (Sketch(
+              width: 8192,
+              height: 8192,
+            )..layerMemoryAllowance = 16 * mib).undoBudgetTiles *
+            Sketch.tilePixels *
+            4,
+        8 * mib,
+      );
+    },
+  );
+
+  test(
     'single-layer opacity preserves source-over rounding for every alpha',
     () {
       final doc = Sketch(width: 128, height: 128);

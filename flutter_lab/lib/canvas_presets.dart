@@ -15,14 +15,20 @@ class CanvasPresets {
   final favorites = <String>[];
   String defaultName = 'Max one-layer square';
 
-  static Future<List<DrawingPreset>> standard(Size screen) async {
+  static Future<int?> layerMemoryAllowance() async {
     const channel = MethodChannel('dev.tipstroke/media');
-    int budget = 32 * 1024 * 1024;
     try {
-      budget = await channel.invokeMethod<int>('canvasLayerBytes') ?? budget;
+      final bytes = await channel.invokeMethod<int>('canvasLayerBytes');
+      return bytes != null && bytes > 0 ? bytes : null;
     } on MissingPluginException {
-      // Desktop unit tests have no mobile process-memory allowance.
+      return null;
+    } on PlatformException {
+      return null;
     }
+  }
+
+  static Future<List<DrawingPreset>> standard(Size screen) async {
+    final budget = await layerMemoryAllowance() ?? 32 * 1024 * 1024;
     final w = screen.width.round().clamp(16, 8192);
     final h = screen.height.round().clamp(16, 8192);
     const tile = 256;

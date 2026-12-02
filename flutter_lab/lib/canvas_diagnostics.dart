@@ -150,7 +150,7 @@ class _CanvasDiagnosticsState extends State<CanvasDiagnostics> {
         '${doc.tool.name} · pressure ${counters.pressure.toStringAsFixed(2)}'
         ' · tilt ${counters.tilt.toStringAsFixed(2)} rad\n'
         '${doc.allocatedTileCount} paint tiles · ${doc.undoCount} undo edits\n'
-        'Undo estimate ${undo.toStringAsFixed(1)} MiB · Process ${(memory / mib).toStringAsFixed(1)} MiB';
+        'Undo estimate ${undo.toStringAsFixed(1)} MiB / ${(doc.undoBudgetTiles * Sketch.tilePixels * 4 / mib).round()} MiB budget · Process ${(memory / mib).toStringAsFixed(1)} MiB';
     counters.report =
         'TipStroke · ${Platform.operatingSystem} · ${doc.width} × ${doc.height} · Layers ${doc.layerCount} · Frames ${doc.frameCount}\n$report';
     return IgnorePointer(
