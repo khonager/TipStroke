@@ -146,7 +146,16 @@ def install():
         if {"core dev", "allow from this source"} <= settings_labels:
             # Grant this specific released Core app the one-time Android
             # permission through the same screen a first-time user sees.
-            source_toggle = next(n for n in nodes if n.get("checkable") == "true")
+            source_toggle = next(
+                (n for n in nodes if n.get("package") == "com.android.settings"
+                 and n.get("checkable") == "true"),
+                None,
+            )
+            if source_toggle is None:
+                # Settings can expose its heading before the switch finishes
+                # loading into the accessibility tree.
+                time.sleep(1)
+                continue
             if source_toggle.get("checked") == "false":
                 snapshot("2a-allow-core-as-installer")
                 tap(source_toggle)
