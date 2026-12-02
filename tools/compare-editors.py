@@ -14,7 +14,6 @@ import zlib
 
 from PIL import Image, ImageChops
 from comparison_pixels import inspect_project
-from perfetto.trace_processor import TraceProcessor
 
 PACKAGE = "dev.tipstroke.app"
 OUTPUT = Path("comparison-output")
@@ -181,6 +180,8 @@ def changed(image, baseline, roi=(280, 340, 490, 705)):
 
 
 def profile(editor):
+    from perfetto.trace_processor import TraceProcessor
+
     path = f"/data/misc/perfetto-traces/{editor}.perfetto-trace"
     config = """
 buffers: { size_kb: 8192 fill_policy: RING_BUFFER }
@@ -352,6 +353,22 @@ def trial(editor, side, layer_count):
     )
 
 
+def check_history(result):
+    # Signed .16 measurements on the fixed 32-stroke Actions fixtures.
+    minimum = {(1024, 4): 32, (2048, 1): 32, (4096, 1): 30, (8192, 1): 16}
+    key = result.get("side"), result.get("painted_layers")
+    if result.get("editor") != "flutter" or "error" in result or key not in minimum:
+        return
+    if result["stress_strokes"] != 32:
+        return
+    undo = result["undo"]["enabled_taps"]
+    redo = result["redo"]["enabled_taps"]
+    if undo < minimum[key] or redo != undo:
+        result["error"] = (f"History regression on {key[0]}² with {key[1]} painted layers. "
+                           f"Retained {undo} undo and {redo} redo. "
+                           f"Expected at least {minimum[key]} undo and all undone strokes replayable.")
+
+
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--side", type=int, required=True)
@@ -374,7 +391,9 @@ def main():
     results = []
     for editor in ["native", "flutter"]:
         try:
-            results.append(trial(editor, args.side, args.layers))
+            result = trial(editor, args.side, args.layers)
+            check_history(result)
+            results.append(result)
         except Exception as exc:
             traceback.print_exc()
             results.append(dict(editor=editor, error=str(exc)))
