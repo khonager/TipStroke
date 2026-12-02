@@ -2,6 +2,10 @@ package dev.tipstroke.media;
 
 import android.content.SharedPreferences;
 import android.os.Build;
+import android.hardware.display.DisplayManager;
+import android.view.Display;
+import android.view.Surface;
+import io.flutter.plugin.common.EventChannel;
 import android.view.InputDevice;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
@@ -17,6 +21,15 @@ import java.util.Set;
 /** Android key events expose device identity that Flutter's KeyEvent discards. */
 public final class StylusActivity extends FlutterActivity {
     private MethodChannel stylus;
+    private EventChannel rotationChannel;
+    private DisplayManager.DisplayListener rotationListener;
+
+    private void stopDisplayListener() {
+        if (rotationListener != null) {
+            ((DisplayManager) getSystemService(DISPLAY_SERVICE)).unregisterDisplayListener(rotationListener);
+            rotationListener = null;
+        }
+    }
     private boolean editorActive;
     private int penDevice = -1;
     private long penTime = -1;
@@ -24,6 +37,23 @@ public final class StylusActivity extends FlutterActivity {
 
     @Override public void configureFlutterEngine(@NonNull FlutterEngine engine) {
         super.configureFlutterEngine(engine);
+        rotationChannel = new EventChannel(engine.getDartExecutor().getBinaryMessenger(), "dev.tipstroke/display-rotation");
+        rotationChannel.setStreamHandler(new EventChannel.StreamHandler() {
+            @Override public void onListen(Object arguments, EventChannel.EventSink sink) {
+                stopDisplayListener();
+                Display display = getWindowManager().getDefaultDisplay();
+                rotationListener = new DisplayManager.DisplayListener() {
+                    @Override public void onDisplayChanged(int id) {
+                        if (id == display.getDisplayId()) sink.success(display.getRotation() == Surface.ROTATION_270);
+                    }
+                    @Override public void onDisplayAdded(int id) {}
+                    @Override public void onDisplayRemoved(int id) {}
+                };
+                ((DisplayManager) getSystemService(DISPLAY_SERVICE)).registerDisplayListener(rotationListener, null);
+                sink.success(display.getRotation() == Surface.ROTATION_270);
+            }
+            @Override public void onCancel(Object arguments) { stopDisplayListener(); }
+        });
         stylus = new MethodChannel(engine.getDartExecutor().getBinaryMessenger(), "dev.tipstroke/stylus");
         stylus.setMethodCallHandler((call, result) -> {
             switch (call.method) {
@@ -50,6 +80,9 @@ public final class StylusActivity extends FlutterActivity {
     }
 
     @Override public void cleanUpFlutterEngine(@NonNull FlutterEngine engine) {
+        stopDisplayListener();
+        if (rotationChannel != null) rotationChannel.setStreamHandler(null);
+        rotationChannel = null;
         if (stylus != null) stylus.setMethodCallHandler(null);
         stylus = null;
         editorActive = false;

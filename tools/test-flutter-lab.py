@@ -37,7 +37,7 @@ def find(label, tap=False, identifier=None):
                 if label in lines or (identifier and view_id == identifier):
                     if tap:
                         touch(node)
-                    return
+                    return node
             for node in nodes:
                 if node.get("package") in ("android", "com.android.systemui") and node.get("text") in ("Got it", "GOT IT"):
                     touch(node)
@@ -141,6 +141,30 @@ launch()
 find("Lab sketch", tap=True)
 find("Pen")
 Path("flutter-drawing-lab.png").write_bytes(ink_on_paper())
+# The emulator is a portrait-natural phone. Exercise both landscape sides,
+# including the 180-degree change with no viewport-size change.
+original_rotation = adb("shell", "settings", "get", "system", "user_rotation").strip()
+auto_rotation = adb("shell", "settings", "get", "system", "accelerometer_rotation").strip()
+try:
+    adb("shell", "settings", "put", "system", "accelerometer_rotation", "0")
+    for rotation in (1, 3):
+        adb("shell", "settings", "put", "system", "user_rotation", str(rotation))
+        deadline = time.monotonic() + 18
+        while True:
+            pen = find("Pen")
+            color = find("Colors")
+            pen_x = int(re.findall(r"\d+", pen.get("bounds"))[0])
+            color_x = int(re.findall(r"\d+", color.get("bounds"))[0])
+            if (pen_x < color_x) == (rotation == 1) and abs(pen_x - color_x) > 400:
+                break
+            if time.monotonic() >= deadline:
+                raise AssertionError(f"Landscape {rotation}: Pen at {pen_x}, Colors at {color_x}")
+finally:
+    for key, value in (("user_rotation", original_rotation), ("accelerometer_rotation", auto_rotation)):
+        if value == "null":
+            adb("shell", "settings", "delete", "system", key)
+        else:
+            adb("shell", "settings", "put", "system", key, value)
 find("Export", identifier="editor-export", tap=True)
 find("Export artwork")
 adb("shell", "input", "keyevent", "BACK")

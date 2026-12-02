@@ -73,6 +73,22 @@ final class FlutterGalleryTests: XCTestCase {
         XCTAssertLessThanOrEqual(abs(try countDarkCenterPixels(reopened) - ink), max(20, (ink - clean) / 20))
         keep(reopened, "Reopened Flutter drawing")
 
+        if app.frame.width < 600 {
+            // A half turn keeps the same logical width and height. The rails
+            // must still exchange edges without re-opening the editor.
+            defer { XCUIDevice.shared.orientation = .portrait }
+            for orientation in [UIDeviceOrientation.landscapeLeft, .landscapeRight] {
+                XCUIDevice.shared.orientation = orientation
+                let aligned = NSPredicate { _, _ in
+                    guard app.frame.width > app.frame.height, pen.isHittable else { return false }
+                    let right = pen.frame.midX > app.frame.midX
+                    return right == (orientation == .landscapeRight)
+                }
+                let check = XCTNSPredicateExpectation(predicate: aligned, object: nil)
+                XCTAssertEqual(XCTWaiter.wait(for: [check], timeout: 10), .completed, app.debugDescription)
+            }
+        }
+
         item("Back").tap()
         openNativeGallery()
         XCTAssertTrue(app.navigationBars.buttons["Add"].waitForExistence(timeout: 8))

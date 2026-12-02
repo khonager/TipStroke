@@ -9,7 +9,38 @@ import FlutterPluginRegistrant
 final class AppDelegate: UIResponder, UIApplicationDelegate {}
 
 #if canImport(Flutter) && canImport(FlutterPluginRegistrant)
+private final class EditorDisplayRotation: NSObject, FlutterStreamHandler {
+    weak var editor: UIViewController?
+    private var send: FlutterEventSink?
+    private var last: Bool?
+
+    func update() {
+        guard let send, let scene = editor?.viewIfLoaded?.window?.windowScene else { return }
+        let reversed = scene.interfaceOrientation == .landscapeLeft
+        if last != reversed {
+            last = reversed
+            send(reversed)
+        }
+    }
+
+    func onListen(withArguments arguments: Any?, eventSink events: @escaping FlutterEventSink) -> FlutterError? {
+        send = events
+        last = nil
+        update()
+        return nil
+    }
+
+    func onCancel(withArguments arguments: Any?) -> FlutterError? {
+        send = nil
+        return nil
+    }
+}
+
 private final class SharedEditorController: FlutterViewController, UIPencilInteractionDelegate {
+    let displayRotation = EditorDisplayRotation()
+    private lazy var rotationChannel = FlutterEventChannel(
+        name: "dev.tipstroke/display-rotation", binaryMessenger: binaryMessenger
+    )
     private let pencil = UIPencilInteraction()
     private lazy var stylusCommands = FlutterMethodChannel(
         name: "dev.tipstroke/stylus", binaryMessenger: binaryMessenger
@@ -20,6 +51,8 @@ private final class SharedEditorController: FlutterViewController, UIPencilInter
 
     override func viewDidLoad() {
         super.viewDidLoad()
+        displayRotation.editor = self
+        rotationChannel.setStreamHandler(displayRotation)
         pencil.isEnabled = false
         pencil.delegate = self
         view.addInteraction(pencil)
@@ -80,6 +113,11 @@ private final class SharedEditorController: FlutterViewController, UIPencilInter
         }
     }
 
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        displayRotation.update()
+    }
+
     func pencilInteractionDidTap(_ interaction: UIPencilInteraction) {
         sendShortcut(for: UIPencilInteraction.preferredTapAction)
     }
@@ -129,6 +167,15 @@ private final class SharedEditorController: FlutterViewController, UIPencilInter
 
 final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     var window: UIWindow?
+
+    #if canImport(Flutter) && canImport(FlutterPluginRegistrant)
+    func windowScene(_ windowScene: UIWindowScene, didUpdate previousCoordinateSpace: UICoordinateSpace,
+                     interfaceOrientation previousInterfaceOrientation: UIInterfaceOrientation,
+                     traitCollection previousTraitCollection: UITraitCollection) {
+        let navigation = window?.rootViewController as? UINavigationController
+        (navigation?.topViewController as? SharedEditorController)?.displayRotation.update()
+    }
+    #endif
 
     func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options connectionOptions: UIScene.ConnectionOptions) {
         guard let windowScene = scene as? UIWindowScene else { return }

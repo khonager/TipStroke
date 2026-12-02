@@ -1029,7 +1029,7 @@ class _DrawingPageState extends State<DrawingPage> {
   Widget build(BuildContext context) {
     final screen = MediaQuery.sizeOf(context);
     final tablet = screen.shortestSide >= 600;
-    final landscapeRails = !tablet && screen.width > screen.height * 1.35;
+    final landscapeRails = !tablet && screen.width > screen.height;
     final gestures = brushPrefs?.gestures ?? initialGestures;
     final touchMode = IconButton(
       tooltip: switch (gestures.drag) {

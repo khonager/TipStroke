@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'display_rotation.dart';
 
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
@@ -382,7 +383,9 @@ class LandscapeCanvasWorkspace extends StatelessWidget {
     this.tip,
     this.selection,
     this.deselect,
+    this.rotation,
   });
+  final Stream<bool>? rotation;
   final Widget canvas, tools, colors;
   final Widget? brush, tip, selection, deselect;
 
@@ -394,57 +397,79 @@ class LandscapeCanvasWorkspace extends StatelessWidget {
           box.maxHeight < 280 || MediaQuery.textScalerOf(context).scale(12) > 16
           ? 100.0
           : 56.0;
-      return Row(
-        children: [
-          SizedBox(
-            width: gutter,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(6, 3, 0, 5),
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: ConstrainedBox(
-                  constraints: BoxConstraints(
-                    maxWidth: dockWidth,
-                    maxHeight: 350,
+      return StreamBuilder<bool>(
+        stream: rotation ?? reverseLandscape,
+        initialData: false,
+        builder: (context, snapshot) {
+          final reverse = snapshot.data == true;
+          return Row(
+            textDirection: reverse ? TextDirection.rtl : TextDirection.ltr,
+            children: [
+              SizedBox(
+                width: gutter,
+                child: Padding(
+                  padding: EdgeInsets.fromLTRB(
+                    reverse ? 0 : 6,
+                    3,
+                    reverse ? 6 : 0,
+                    5,
                   ),
-                  child: ChromeIsland(
-                    child: Padding(
-                      padding: const EdgeInsets.all(2),
-                      child: tools,
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
-          Expanded(child: canvas),
-          SizedBox(
-            width: gutter,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(2, 4, 6, 5),
-              child: Align(
-                alignment: Alignment.centerRight,
-                child: SingleChildScrollView(
-                  child: ChromeIsland(
-                    child: Padding(
-                      padding: const EdgeInsets.all(3),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          colors,
-                          if (brush != null) brush!,
-                          if (tip != null) tip!,
-                          if (deselect != null) deselect!,
-                          if (selection != null) selection!,
-                        ],
+                  child: Align(
+                    alignment: reverse
+                        ? Alignment.centerRight
+                        : Alignment.centerLeft,
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(
+                        maxWidth: dockWidth,
+                        maxHeight: 350,
+                      ),
+                      child: ChromeIsland(
+                        child: Padding(
+                          padding: const EdgeInsets.all(2),
+                          child: tools,
+                        ),
                       ),
                     ),
                   ),
                 ),
               ),
-            ),
-          ),
-        ],
+              Expanded(child: canvas),
+              SizedBox(
+                width: gutter,
+                child: Padding(
+                  padding: EdgeInsets.fromLTRB(
+                    reverse ? 6 : 2,
+                    4,
+                    reverse ? 2 : 6,
+                    5,
+                  ),
+                  child: Align(
+                    alignment: reverse
+                        ? Alignment.centerLeft
+                        : Alignment.centerRight,
+                    child: SingleChildScrollView(
+                      child: ChromeIsland(
+                        child: Padding(
+                          padding: const EdgeInsets.all(3),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              colors,
+                              if (brush != null) brush!,
+                              if (tip != null) tip!,
+                              if (deselect != null) deselect!,
+                              if (selection != null) selection!,
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          );
+        },
       );
     },
   );

@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:async';
 import 'dart:ui' show FrameTiming;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -9,6 +10,40 @@ import 'package:ink_lab/sketch.dart';
 import 'package:ink_lab/sketch_store.dart';
 
 void main() {
+  testWidgets(
+    'a half turn swaps landscape rails without moving or rebuilding the canvas state',
+    (tester) async {
+      final rotations = StreamController<bool>.broadcast();
+      addTearDown(rotations.close);
+      final canvasKey = GlobalKey();
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: LandscapeCanvasWorkspace(
+              rotation: rotations.stream,
+              canvas: SizedBox(key: canvasKey),
+              tools: const Text('Tools'),
+              colors: const Text('Palette'),
+            ),
+          ),
+        ),
+      );
+      final paper = tester.getRect(find.byKey(canvasKey));
+      final element = canvasKey.currentContext;
+      for (final reversed in [false, true, false]) {
+        rotations.add(reversed);
+        await tester.pump();
+        await tester.pump();
+        final tools = tester.getCenter(find.text('Tools')).dx;
+        final colors = tester.getCenter(find.text('Palette')).dx;
+        expect(tools < paper.left, !reversed);
+        expect(colors < paper.left, reversed);
+        expect(tester.getRect(find.byKey(canvasKey)), paper);
+        expect(canvasKey.currentContext, same(element));
+      }
+    },
+  );
+
   testWidgets('diagnostics reports recent frame stages at the display rate', (
     tester,
   ) async {
