@@ -93,6 +93,8 @@ void main() {
       find.textContaining('6 / 120 over 8.3 ms per stage (120 Hz)'),
       findsOneWidget,
     );
+    expect(measures.report, contains('Pinch to fit · p95 3.0 / 2.0 ms'));
+    expect(measures.report, contains('Layers 1 · Frames 1'));
     await tester.pumpWidget(const SizedBox.shrink());
   });
 

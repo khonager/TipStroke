@@ -7,6 +7,7 @@ import 'package:flutter/scheduler.dart' show FrameTiming, SchedulerBinding;
 import 'sketch.dart';
 
 class CanvasMeasurements {
+  String? report;
   int samples = 0, paints = 0, textures = 0;
   double pressure = 0, tilt = 0;
 
@@ -142,6 +143,16 @@ class _CanvasDiagnosticsState extends State<CanvasDiagnostics> {
     final doc = widget.doc, counters = widget.measurements;
     const mib = 1024 * 1024;
     final undo = doc.undoTileWeight * Sketch.tilePixels * 4 / mib;
+    final report =
+        '$paints canvas paints/s · $samples input samples/s\n'
+        '$textures display tiles prepared/s\n'
+        '$frameStats\n'
+        '${doc.tool.name} · pressure ${counters.pressure.toStringAsFixed(2)}'
+        ' · tilt ${counters.tilt.toStringAsFixed(2)} rad\n'
+        '${doc.allocatedTileCount} paint tiles · ${doc.undoCount} undo edits\n'
+        'Undo estimate ${undo.toStringAsFixed(1)} MiB · Process ${(memory / mib).toStringAsFixed(1)} MiB';
+    counters.report =
+        'TipStroke · ${Platform.operatingSystem} · ${doc.width} × ${doc.height} · Layers ${doc.layerCount} · Frames ${doc.frameCount}\n$report';
     return IgnorePointer(
       child: DecoratedBox(
         decoration: BoxDecoration(
@@ -151,13 +162,7 @@ class _CanvasDiagnosticsState extends State<CanvasDiagnostics> {
         child: Padding(
           padding: const EdgeInsets.all(8),
           child: Text(
-            '$paints canvas paints/s · $samples input samples/s\n'
-            '$textures display tiles prepared/s\n'
-            '$frameStats\n'
-            '${doc.tool.name} · pressure ${counters.pressure.toStringAsFixed(2)}'
-            ' · tilt ${counters.tilt.toStringAsFixed(2)} rad\n'
-            '${doc.allocatedTileCount} paint tiles · ${doc.undoCount} undo edits\n'
-            'Undo estimate ${undo.toStringAsFixed(1)} MiB · Process ${(memory / mib).toStringAsFixed(1)} MiB',
+            report,
             style: const TextStyle(
               color: Color(0xffdddce0),
               fontSize: 11,

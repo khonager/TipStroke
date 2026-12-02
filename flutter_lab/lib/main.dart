@@ -6,7 +6,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart'
-    show HardwareKeyboard, HapticFeedback, LogicalKeyboardKey;
+    show Clipboard, ClipboardData, HardwareKeyboard, HapticFeedback, LogicalKeyboardKey;
 import 'package:flutter/material.dart';
 import 'package:path_provider/path_provider.dart';
 
@@ -991,6 +991,13 @@ class _DrawingPageState extends State<DrawingPage> {
         () =>
             _measurements = _measurements == null ? CanvasMeasurements() : null,
       );
+    } else if (v == 'copy-diagnostics') {
+      final report = _measurements?.report;
+      if (report != null) {
+        await Clipboard.setData(ClipboardData(text: report));
+        if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Canvas diagnostics copied')));
+      }
     } else if (v == 'export-settings') {
       await showExportSettings(context);
     } else if (v == 'gestures' && brushPrefs != null) {
@@ -1608,6 +1615,8 @@ class _DrawingPageState extends State<DrawingPage> {
                                 : 'Hide diagnostics',
                           ),
                         ),
+                        if (_measurements != null)
+                          const PopupMenuItem(value: 'copy-diagnostics', child: Text('Copy diagnostics')),
                       ],
                     ),
                   ),
