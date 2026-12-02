@@ -60,6 +60,7 @@ class FrameThumbnailCache {
         entry.pending = null;
         if (job == null) continue;
         final (snapshot, edge) = job;
+        final work = entry.work = PreviewWork();
         try {
           final scale = math.min(
             1.0,
@@ -67,8 +68,14 @@ class FrameThumbnailCache {
           );
           final w = math.max(1, (snapshot.width * scale).round());
           final h = math.max(1, (snapshot.height * scale).round());
-          final rgba = await resampleGallery(snapshot, w, h, null);
-          if (entry.closed || entry.pending != null) continue;
+          final rgba = await resamplePreview(
+            snapshot,
+            w,
+            h,
+            null,
+            previewWork: work,
+          );
+          if (rgba == null || entry.closed || entry.pending != null) continue;
           final image = await decodePreviewPixels(rgba, w, h);
           if (entry.closed || entry.pending != null) {
             image.dispose();
@@ -80,6 +87,8 @@ class FrameThumbnailCache {
         } catch (error) {
           debugPrint('Frame thumbnail failed: $error');
           entry.invalid = true;
+        } finally {
+          entry.work = null;
         }
       }
     } finally {
@@ -103,6 +112,7 @@ class _FramePreview extends ValueNotifier<ui.Image?> {
   int revision = -1, edge = -1;
   int users = 0;
   bool closed = false, invalid = false;
+  PreviewWork? work;
   (SketchDiskImage, int)? pending;
   List<Object?> _properties = const [];
   List<Map<int, WeakReference<Uint32List>>> _tiles = const [];
@@ -157,12 +167,14 @@ class _FramePreview extends ValueNotifier<ui.Image?> {
         },
     ];
     pending = (snapshot, target);
+    work?.cancel();
   }
 
   @override
   void dispose() {
     closed = true;
     pending = null;
+    work?.cancel();
     value?.dispose();
     super.dispose();
   }

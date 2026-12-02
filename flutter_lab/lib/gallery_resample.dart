@@ -45,7 +45,41 @@ Future<Uint8List> resampleGallery(
   int w,
   int h,
   Uint8List? video,
-) async {
+) async => (await resamplePreview(source, w, h, video))!;
+
+class PreviewWork {
+  bool cancelled = false;
+  Timer? _timer;
+  Completer<bool>? _next;
+
+  Future<bool> pause() {
+    if (cancelled) return Future.value(false);
+    final next = _next = Completer<bool>();
+    _timer = Timer(Duration.zero, () {
+      _timer = null;
+      _next = null;
+      next.complete(true);
+    });
+    return next.future;
+  }
+
+  void cancel() {
+    cancelled = true;
+    _timer?.cancel();
+    _timer = null;
+    _next?.complete(false);
+    _next = null;
+  }
+}
+
+Future<Uint8List?> resamplePreview(
+  SketchDiskImage source,
+  int w,
+  int h,
+  Uint8List? video, {
+  PreviewWork? previewWork,
+}) async {
+  if (previewWork?.cancelled == true) return null;
   // Completed tile buffers are immutable, so the preview can yield without
   // copying a canvas or following a stroke committed later in the editor.
   final doc = Sketch()..restoreFromDisk(source);
@@ -123,7 +157,11 @@ Future<Uint8List> resampleGallery(
       rgba[out + 3] = (a + (n >> 1)) ~/ n;
     }
     if (work.elapsedMilliseconds >= 8) {
-      await Future<void>.delayed(Duration.zero);
+      if (previewWork != null) {
+        if (!await previewWork.pause()) return null;
+      } else {
+        await Future<void>.delayed(Duration.zero);
+      }
       work.reset();
     }
   }

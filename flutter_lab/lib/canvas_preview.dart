@@ -30,6 +30,7 @@ class CanvasPreview extends StatefulWidget {
 class _CanvasPreviewState extends State<CanvasPreview> {
   ui.Image? _image;
   Timer? _timer;
+  PreviewWork? _work;
   bool _rendering = false;
   bool _pending = false;
   Offset _origin = const Offset(12, 76);
@@ -70,6 +71,7 @@ class _CanvasPreviewState extends State<CanvasPreview> {
     _pending = false;
     _rendering = true;
     final doc = widget.doc;
+    final work = _work = PreviewWork();
     // Capture only the displayed cel. Committed sparse tile buffers can be
     // shared with the compositor while it yields between batches of rows.
     try {
@@ -82,8 +84,8 @@ class _CanvasPreviewState extends State<CanvasPreview> {
           ? null
           : await videoFrameRgba(doc, directory, doc.videoPositionUs, w, h);
       if (!mounted) return;
-      final rgba = await resampleGallery(still, w, h, video);
-      if (!mounted) return;
+      final rgba = await resamplePreview(still, w, h, video, previewWork: work);
+      if (!mounted || rgba == null) return;
       final image = await decodePreviewPixels(rgba, w, h);
       if (!mounted) {
         image.dispose();
@@ -96,6 +98,7 @@ class _CanvasPreviewState extends State<CanvasPreview> {
       debugPrint('Canvas preview failed: $error');
     } finally {
       _rendering = false;
+      _work = null;
       if (mounted && _pending) _schedule();
     }
   }
@@ -104,6 +107,7 @@ class _CanvasPreviewState extends State<CanvasPreview> {
   void dispose() {
     widget.changes.removeListener(_schedule);
     _timer?.cancel();
+    _work?.cancel();
     _image?.dispose();
     super.dispose();
   }
