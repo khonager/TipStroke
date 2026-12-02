@@ -152,13 +152,13 @@ try:
         deadline = time.monotonic() + 18
         while True:
             pen = find("Pen")
-            color = find("Colors")
+            library = find("Brush library")
             pen_x = int(re.findall(r"\d+", pen.get("bounds"))[0])
-            color_x = int(re.findall(r"\d+", color.get("bounds"))[0])
-            if (pen_x < color_x) == (rotation == 1) and abs(pen_x - color_x) > 400:
+            library_x = int(re.findall(r"\d+", library.get("bounds"))[0])
+            if (pen_x < library_x) == (rotation == 1) and abs(pen_x - library_x) > 400:
                 break
             if time.monotonic() >= deadline:
-                raise AssertionError(f"Landscape {rotation}: Pen at {pen_x}, Colors at {color_x}")
+                raise AssertionError(f"Landscape {rotation}: Pen at {pen_x}, Brush library at {library_x}")
 finally:
     for key, value in (("user_rotation", original_rotation), ("accelerometer_rotation", auto_rotation)):
         if value == "null":
