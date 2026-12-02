@@ -50,6 +50,18 @@ downsampling. Texture upload, display presentation and touch delivery were
 outside this measurement. Repeat with `flutter test
 tool/opacity_preview_benchmark_test.dart -r expanded` from `flutter_lab`.
 
+In `.13` quick-fit reuses already rendered tiles throughout the animation and
+refreshes up to four cached tile resolutions per frame after settling. Newly
+visible tiles use the destination overview size during fit. The opacity slider
+applies the newest value at each display frame. In an ordinary raster stack, the
+compositor caches the exact pixels below the adjusted layer for up to 128 tiles
+for that gesture. Editing the artwork invalidates the affected cache entries.
+Clipping and the saved pixels still use the same blend math. Onionskin, video,
+and stacks that blend with the backdrop keep their existing compositing path.
+On the same cloud workload, warm opacity updates took about 2–3 ms with one
+layer and 10 ms with four. Cold preparation and whole-device frame delivery
+still need separate traces.
+
 The large-brush benchmark also includes a dense multicolor paint fixture and
 checks its final Smudge pixels against `.12`. Run `flutter test
 tool/large_brush_benchmark_test.dart -r expanded` from the same directory.

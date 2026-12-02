@@ -4,7 +4,7 @@ The original Android editor is the baseline for common controls and workflows. T
 
 An item is complete once the shared Dart implementation has reproductions for its important edge cases and the embedded behavior has been checked wherever the input or OS integration differs. The rows below describe the extent of the port. Items marked for comparison still need a native side-by-side check.
 
-Frame pacing is the next priority. Quick pinch-to-fit and live layer opacity still felt laggy on a Galaxy S25 running `.12`. The [performance checks](PERFORMANCE.md#shared-editor-frame-pacing) cover both gestures and the drawing paths, with separate measurements for frame delivery and input latency.
+Quick pinch-to-fit and live layer opacity felt laggy on a Galaxy S25 running `.12`. The `.13` candidate reuses rendered tiles through quick-fit and caches the composite below the layer during opacity drags. The [performance checks](PERFORMANCE.md#shared-editor-frame-pacing) distinguish local engine measurements, frame delivery and input latency. Device comparison is still open.
 
 | Area | Shared implementation and current checks | Remaining work and acceptance checks |
 | --- | --- | --- |

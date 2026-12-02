@@ -2104,6 +2104,9 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin {
     duration: const Duration(milliseconds: 220),
   )..addListener(_animateFit);
   ({double scale, double angle, Offset pan})? fitStart;
+  int? _fitTileStep, _fitTileFrame;
+  int _fitTileRefinements = 0;
+  bool _fitTilesDeferred = false;
   bool? _reportedPixelShortcut;
   int? _reportedZoom;
   Offset origin = Offset.zero;
@@ -2176,6 +2179,10 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin {
       scale: base * zoom,
       angle: math.atan2(math.sin(rotation), math.cos(rotation)),
       pan: pan,
+    );
+    _fitTileStep = overviewStep(
+      _fitScale(0) * View.of(context).devicePixelRatio,
+      Sketch.tileSize,
     );
     fitAnimation.forward(from: 0);
   }
@@ -2490,13 +2497,23 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin {
   }
 
   ui.Image? imageFor(int index, int step) {
+    final fitting = fitStart != null;
+    final level = fitting ? _fitTileStep ?? step : step;
     final revision = widget.doc.revisions[index],
-        side = Sketch.tileSize ~/ step;
+        side = Sketch.tileSize ~/ level;
     final cached = images[index];
+    final current = (versions[index] ?? 0) == revision;
     if (pending.contains(index) ||
-        ((versions[index] ?? 0) == revision &&
-            (cached == null || cached.width == side)))
+        (current && (cached == null || cached.width == side || fitting))) {
       return cached;
+    }
+    if (_fitTileStep != null && !fitting && current && cached != null) {
+      if (_fitTileRefinements >= 4) {
+        _fitTilesDeferred = true;
+        return cached;
+      }
+      _fitTileRefinements++;
+    }
     final tile = widget.doc.compositeTile(
       index,
       includeBackground: widget.doc.displayNeedsBackgroundInTiles,
@@ -2506,7 +2523,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin {
     );
     ui.Image? image;
     if (tile != null) {
-      final bytes = tileBgra(tile, Sketch.tileSize, step);
+      final bytes = tileBgra(tile, Sketch.tileSize, level);
       if (syncImagesSupported) {
         try {
           image = ui.decodeImageFromPixelsSync(
@@ -2546,12 +2563,32 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin {
     return image;
   }
 
+  void _beginTilePaint() {
+    _fitTileRefinements = 0;
+    _fitTilesDeferred = false;
+  }
+
+  void _endTilePaint() {
+    if (_fitTileStep == null || fitStart != null) return;
+    if (!_fitTilesDeferred) {
+      _fitTileStep = null;
+    } else {
+      _fitTileFrame ??= WidgetsBinding.instance.scheduleFrameCallback((_) {
+        _fitTileFrame = null;
+        if (mounted) _schedule();
+      });
+    }
+  }
+
   @override
   void dispose() {
     widget.clipPlayback.removeListener(_playbackChanged);
     clearPushFrame();
     fillFeedback.dispose();
     fitAnimation.dispose();
+    if (_fitTileFrame case final frame?) {
+      WidgetsBinding.instance.cancelFrameCallbackWithId(frame);
+    }
     widget.doc.previewBase = null;
     mediaImage?.dispose();
     holdTimer?.cancel();
@@ -3206,6 +3243,8 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin {
                 nativeVideo,
                 motionOverlay,
                 imageFor,
+                _beginTilePaint,
+                _endTilePaint,
                 repaint,
                 fillFeedback,
                 widget.gestures.hover ? hoverPoint : null,
@@ -3232,6 +3271,8 @@ class _CanvasPainter extends CustomPainter {
     this.nativeVideo,
     this.motionOverlay,
     this.imageFor,
+    this.beginTilePaint,
+    this.endTilePaint,
     Listenable repaint,
     this.fillFeedback,
     this.hoverPoint,
@@ -3249,6 +3290,7 @@ class _CanvasPainter extends CustomPainter {
   final FillFeedback fillFeedback;
   final Sketch doc;
   final ui.Image? Function(int, int) imageFor;
+  final VoidCallback beginTilePaint, endTilePaint;
   final Offset origin;
   final Offset? hoverPoint;
   final double scale, devicePixelRatio, rotation;
@@ -3343,7 +3385,9 @@ class _CanvasPainter extends CustomPainter {
       }
     }
 
+    beginTilePaint();
     drawTiles();
+    endTilePaint();
     final motion = motionOverlay;
     if (motion != null) {
       // Isolating the source prevents its erasure mask from erasing layers below.

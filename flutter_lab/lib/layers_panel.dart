@@ -149,6 +149,7 @@ class _LayerControlsState extends State<_LayerControls>
   bool _dragMoved = false;
   Offset _dragPoint = Offset.zero, _dragStart = Offset.zero;
   final draftOpacity = ValueNotifier<double?>(null);
+  int? _opacityFrame;
   String? opacityLayer;
   String? expandedLayer, editableName;
   bool importing = false;
@@ -392,6 +393,10 @@ class _LayerControlsState extends State<_LayerControls>
 
   void clearOpacity() {
     if (opacityLayer == null) return;
+    if (_opacityFrame case final frame?) {
+      WidgetsBinding.instance.cancelFrameCallbackWithId(frame);
+      _opacityFrame = null;
+    }
     opacityLayer = null;
     draftOpacity.value = null;
     if (doc.clearLayerAppearancePreview()) widget.onPreview?.call();
@@ -1015,12 +1020,22 @@ class _LayerControlsState extends State<_LayerControls>
                             doc.layerId(index) != id)
                           return;
                         draftOpacity.value = v;
-                        doc.previewLayerAppearance(
-                          index,
-                          v,
-                          doc.layerBlendMode(index),
-                        );
-                        widget.onPreview?.call();
+                        _opacityFrame ??= WidgetsBinding.instance
+                            .scheduleFrameCallback((_) {
+                              _opacityFrame = null;
+                              if (opacityLayer != id ||
+                                  index >= doc.layerCount ||
+                                  doc.layerId(index) != id ||
+                                  draftOpacity.value == null) {
+                                return;
+                              }
+                              doc.previewLayerAppearance(
+                                index,
+                                draftOpacity.value!,
+                                doc.layerBlendMode(index),
+                              );
+                              widget.onPreview?.call();
+                            });
                       },
                       onChangeEnd: (v) {
                         final target = opacityLayer;

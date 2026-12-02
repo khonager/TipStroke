@@ -10,6 +10,54 @@ void paintPixel(Sketch doc, int index, int pixel, {int offset = 0}) {
 
 void main() {
   test(
+    'live opacity reuses lower layers and tracks edits to underneath ink',
+    () {
+      final doc = Sketch(width: 128, height: 128);
+      for (final (index, color) in [
+        (0, 0xff28639c),
+        (1, 0x7fbb9988),
+        (2, 0xeecf2345),
+        (3, 0x9733dd11),
+      ]) {
+        if (index > 0) doc.addLayer();
+        final tile = Uint32List(Sketch.tilePixels);
+        for (var i = 0; i < 256; i++) {
+          tile[i] = (color & 0x00ffffff) | ((i ^ (color >>> 24)) << 24);
+        }
+        doc.addImportedTiles(index, {0: tile});
+      }
+      doc.setLayerClip(3, 0);
+
+      void compare(int layer, double opacity) {
+        final before = doc.encode();
+        final reference = Sketch()..load(before);
+        reference.setLayerOpacity(layer, opacity);
+        doc.previewLayerAppearance(layer, opacity, LayerBlendMode.normal);
+        expect(
+          doc.compositeTile(0, showAppearancePreview: true),
+          reference.compositeTile(0),
+        );
+        expect(doc.encode(), before);
+      }
+
+      compare(2, .07);
+      compare(2, .55);
+      paintPixel(doc, 0, 0x80338145, offset: 7);
+      compare(2, .88);
+      compare(2, 0);
+      doc.moveLayer(0, 2);
+      compare(1, .61);
+      compare(2, .27);
+      compare(0, .74);
+      expect(doc.clearLayerAppearancePreview(), isTrue);
+      expect(
+        doc.compositeTile(0, showAppearancePreview: true),
+        doc.compositeTile(0),
+      );
+    },
+  );
+
+  test(
     'merge down flattens visible pixels and restores the original on undo',
     () {
       final doc = Sketch(width: 128, height: 128)

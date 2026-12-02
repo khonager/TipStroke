@@ -13,6 +13,7 @@ Future<void> openLayers(
   Alignment anchor = Alignment.topRight,
   double textScale = 1,
   VoidCallback? change,
+  VoidCallback? preview,
   LayerThumbnailCache? thumbnails,
 }) async {
   tester.view.physicalSize = size;
@@ -43,6 +44,7 @@ Future<void> openLayers(
                   change ?? () {},
                   anchor: box.localToGlobal(Offset.zero) & box.size,
                   thumbnails: thumbnails,
+                  onPreview: preview,
                 );
               },
             ),
@@ -275,6 +277,7 @@ void main() {
   testWidgets(
     'the palette opens above a bottom anchor, scrolls to the primary layer and commits opacity once',
     (t) async {
+      var previews = 0;
       final doc = Sketch();
       doc.addImportedTiles(0, {
         0: Uint32List(Sketch.tilePixels)
@@ -287,6 +290,7 @@ void main() {
         doc,
         const Size(360, 640),
         anchor: Alignment.bottomRight,
+        preview: () => previews++,
       );
       final rect = t.getRect(find.byKey(const ValueKey('layers-palette')));
       expect(rect.bottom, lessThan(600));
@@ -297,7 +301,10 @@ void main() {
       final start = t.getCenter(slider);
       final gesture = await t.startGesture(start);
       await gesture.moveBy(const Offset(-35, 0));
+      await gesture.moveBy(const Offset(5, 0));
+      expect(previews, 0);
       await t.pump();
+      expect(previews, 1);
       final live = doc.compositeTile(0, showAppearancePreview: true)!;
       expect(live[0] >>> 24, lessThan(255));
       expect(doc.compositeTile(0)![0], 0xffff0000);
@@ -308,6 +315,11 @@ void main() {
       await t.pumpAndSettle();
       expect(doc.layerOpacity(0), lessThan(1));
       expect(doc.undoCount, steps + 1);
+      expect(
+        previews,
+        2,
+        reason: 'release clears the preview and pending update',
+      );
       await t.tap(find.byTooltip('Close layers'));
       await t.pumpAndSettle();
       expect(find.byKey(const ValueKey('layers-palette')), findsNothing);

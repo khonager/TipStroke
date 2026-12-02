@@ -538,6 +538,7 @@ class Sketch {
       _layers.any((l) => l.visible && l.blendMode != LayerBlendMode.normal);
 
   ({_Layer layer, double opacity, LayerBlendMode mode})? _layerPreview;
+  final _opacityPrefix = <int, Uint32List?>{};
   (int, double)? _paperPreview;
 
   int get displayBackground => switch (_paperPreview) {
@@ -556,13 +557,14 @@ class Sketch {
     );
   }
 
-  void _touchLayerAppearance(_Layer layer) {
-    layer.tiles.keys.forEach(_touch);
+  void _touchLayerAppearance(_Layer layer, {bool preview = false}) {
+    void touch(int key) => _touch(key, appearanceOnly: preview);
+    layer.tiles.keys.forEach(touch);
     if (_onionPreview && layer.backgroundTiles == null) {
       final start = math.max(0, _selectedFrame - _onionBefore);
       final end = math.min(frameCount - 1, _selectedFrame + _onionAfter);
       for (var i = start; i <= end; i++) {
-        layer.cels[frameId(i)]?.keys.forEach(_touch);
+        layer.cels[frameId(i)]?.keys.forEach(touch);
       }
     }
   }
@@ -575,6 +577,9 @@ class Sketch {
     final previous = _layerPreview;
     final next = (layer: layer, opacity: opacity.clamp(0.0, 1.0), mode: mode);
     if (previous == next) return;
+    if (!identical(previous?.layer, layer) || previous?.mode != mode) {
+      _opacityPrefix.clear();
+    }
     final usedBackdrop = displayNeedsBackgroundInTiles;
     _layerPreview = next;
     if (usedBackdrop != displayNeedsBackgroundInTiles) {
@@ -583,13 +588,14 @@ class Sketch {
       if (previous != null && !identical(previous.layer, layer)) {
         _touchLayerAppearance(previous.layer);
       }
-      _touchLayerAppearance(layer);
+      _touchLayerAppearance(layer, preview: true);
     }
   }
 
   bool clearLayerAppearancePreview() {
     final previous = _layerPreview;
     if (previous == null) return false;
+    _opacityPrefix.clear();
     final usedBackdrop = displayNeedsBackgroundInTiles;
     _layerPreview = null;
     if (usedBackdrop != needsBackgroundInTiles) {
@@ -815,6 +821,7 @@ class Sketch {
     _lastRegion = null;
     _additionalLayers.removeWhere((layer) => !_layers.contains(layer));
     _mediaCoverage = null;
+    _opacityPrefix.clear();
     _width = w;
     _height = h;
     generation++;
@@ -827,9 +834,12 @@ class Sketch {
     }
   }
 
-  void _touch(int key) {
+  void _touch(int key, {bool appearanceOnly = false}) {
     final x = key % _stride, y = key ~/ _stride;
     if (x < columns && y < rows) revisions[y * columns + x]++;
+    if (!appearanceOnly && _opacityPrefix.isNotEmpty) {
+      _opacityPrefix.remove(key);
+    }
   }
 
   // Raster masks form acyclic chains; source coverage ignores visibility, opacity
@@ -953,6 +963,16 @@ class Sketch {
         : 0;
     final layerPreview = showAppearancePreview ? _layerPreview : null;
     final media = includeBackground ? previewBase : null;
+    final opacityLayer =
+        layerPreview != null &&
+            !includeBackground &&
+            !displayNeedsBackgroundInTiles &&
+            !_onionPreview &&
+            _motionLayer == null &&
+            _videoEdit == null &&
+            layerPreview.mode == layerPreview.layer.blendMode
+        ? _layers.indexOf(layerPreview.layer)
+        : -1;
     void fillBackdrop(Uint32List tile) {
       if (media == null) {
         if (paper != 0) tile.fillRange(0, tilePixels, paper);
@@ -964,11 +984,30 @@ class Sketch {
           tile[y * tileSize + x] = media(ox + x, oy + y);
     }
 
-    for (final layer in _layers) {
+    var start = 0;
+    if (opacityLayer > 0 && _opacityPrefix.containsKey(key)) {
+      start = opacityLayer;
+      result = _opacityPrefix[key];
+      hasPainted = result != null;
+    }
+
+    for (var index = start; index < _layers.length; index++) {
+      if (start == 0 &&
+          index == opacityLayer &&
+          index > 0 &&
+          _displayTile(_layers[index], key, showPhotoPreview) != null &&
+          _opacityPrefix.length < 128) {
+        // The lower layers have the same colors throughout this drag. Retain
+        // their exact pixels, then copy before compositing the remaining layers.
+        _opacityPrefix[key] = result;
+        owned = false;
+      }
+      final layer = _layers[index];
       final preview = identical(layer, layerPreview?.layer)
           ? layerPreview
           : null;
       final opacity = preview?.opacity ?? layer.opacity;
+      final mode = preview?.mode ?? layer.blendMode;
       if ((!mediaDrawingActive && layer.backgroundTiles == null) ||
           !layer.visible ||
           opacity <= 0 ||
@@ -1017,10 +1056,24 @@ class Sketch {
       if (result == null &&
           media == null &&
           paper >>> 24 == 0 &&
-          opacity == 1 &&
           masks == null) {
-        result = tile;
-        continue;
+        if (opacity == 1) {
+          result = tile;
+          continue;
+        }
+        if (mode == LayerBlendMode.normal) {
+          final output = Uint32List(tilePixels);
+          for (var i = 0; i < tilePixels; i++) {
+            final src = tile[i], alpha = src >>> 24;
+            if (alpha == 0) continue;
+            // Match blend(0, src, opacity) over transparent paper.
+            final a = (alpha / 255 * opacity * 255).round();
+            output[i] = (a << 24) | (src & 0x00ffffff);
+          }
+          result = output;
+          owned = true;
+          continue;
+        }
       }
       if (!owned) {
         if (result == null) {
@@ -1032,6 +1085,13 @@ class Sketch {
         owned = true;
       }
       final output = result!;
+      if (masks == null && mode == LayerBlendMode.normal) {
+        for (var i = 0; i < tilePixels; i++) {
+          final src = tile[i];
+          if (src != 0) output[i] = blend(output[i], src, opacity);
+        }
+        continue;
+      }
       for (var i = 0; i < tilePixels; i++) {
         final src = tile[i];
         if (src != 0) {
@@ -1042,7 +1102,7 @@ class Sketch {
             i,
             masks,
             opacityOverride: opacity,
-            modeOverride: preview?.mode,
+            modeOverride: mode,
           );
         }
       }
