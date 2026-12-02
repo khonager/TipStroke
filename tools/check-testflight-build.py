@@ -32,60 +32,75 @@ def request(path, filters=None, *, add_build=None):
 
 
 def groups_for(build_id):
-    groups = request("betaGroups", {"filter[builds]": build_id,
-                                    "fields[betaGroups]": "isInternalGroup", "limit": 200})
-    return {group["id"]: group["attributes"]["isInternalGroup"] for group in groups}
+    groups = request("betaGroups", {
+        "filter[builds]": build_id,
+        "fields[betaGroups]": "isInternalGroup,hasAccessToAllBuilds",
+        "limit": 200,
+    })
+    return {group["id"]: group["attributes"] for group in groups}
 
 
-def check(ipa):
-    with ZipFile(ipa) as archive:
-        info = plistlib.loads(archive.read("Payload/TipStroke.app/Info.plist"))
-    version, number = info["CFBundleShortVersionString"], info["CFBundleVersion"]
-    app, = request("apps", {"filter[bundleId]": info["CFBundleIdentifier"]})
+def check(bundle_id, version, number):
+    app, = request("apps", {"filter[bundleId]": bundle_id})
+    filters = {"filter[app]": app["id"], "filter[preReleaseVersion.version]": version}
     previous_number = os.environ.get("INHERIT_INTERNAL_GROUPS_FROM", "").strip()
-    wanted_groups = None
+    targets = {}
+    if previous_number:
+        previous, = request("builds", {**filters, "filter[version]": previous_number})
+        targets = {key: attrs for key, attrs in groups_for(previous["id"]).items() if attrs["isInternalGroup"]}
+        auto = sum(bool(attrs.get("hasAccessToAllBuilds")) for attrs in targets.values())
+        print(f"Prior build {previous_number}: {len(targets)} internal groups, {auto} with access to all builds", flush=True)
+    started_valid = None
+    last_attempt = {}
     deadline = time.monotonic() + 40 * 60
     while time.monotonic() < deadline:
         try:
-            builds = request("builds", {"filter[app]": app["id"], "filter[version]": number,
-                                   "filter[preReleaseVersion.version]": version})
-            if builds:
+            builds = request("builds", {**filters, "filter[version]": number})
+            if not builds:
+                print(f"Waiting for Apple to list TipStroke {version} ({number})", flush=True)
+            else:
                 build, = builds
                 state = build["attributes"]["processingState"]
                 print(f"TipStroke {version} ({number}): {state}", flush=True)
                 if state in {"FAILED", "INVALID"}:
                     sys.exit("Apple could not process this build.")
                 if state == "VALID":
-                    path = "builds/" + build["id"]
+                    now = time.monotonic()
+                    if started_valid is None:
+                        started_valid = now
                     groups = groups_for(build["id"])
-                    if wanted_groups is None:
-                        if previous_number and not groups:
-                            previous, = request("builds", {"filter[app]": app["id"],
-                                "filter[version]": previous_number, "filter[preReleaseVersion.version]": version})
-                            wanted_groups = {key for key, internal in groups_for(previous["id"]).items() if internal}
-                        else:
-                            wanted_groups = set()
-                    missing = wanted_groups - groups.keys()
-                    if missing:
+                    beta = request("builds/" + build["id"] + "/buildBetaDetail")["attributes"]
+                    internal = sum(attrs["isInternalGroup"] for attrs in groups.values())
+                    print(f"Internal: {beta['internalBuildState']} ({internal} linked groups)", flush=True)
+                    print(f"External: {beta['externalBuildState']} ({len(groups) - internal} linked groups)", flush=True)
+                    missing = targets.keys() - groups.keys()
+                    if not targets or (not missing and beta['internalBuildState'] == 'IN_BETA_TESTING'):
+                        return
+                    if now - started_valid >= 120:
                         for group_id in missing:
-                            request(f"betaGroups/{group_id}/relationships/builds", add_build=build["id"])
-                        time.sleep(20)
-                        continue
-                    beta = request(path + "/buildBetaDetail")["attributes"]
-                    internal = sum(groups.values())
-                    print(f"Internal: {beta['internalBuildState']} ({internal} linked groups)")
-                    print(f"External: {beta['externalBuildState']} ({len(groups) - internal} linked groups)")
-                    return
-            else:
-                print(f"Waiting for Apple to list TipStroke {version} ({number})", flush=True)
+                            if targets[group_id].get("hasAccessToAllBuilds") or now - last_attempt.get(group_id, -600) < 120:
+                                continue
+                            last_attempt[group_id] = now
+                            try:
+                                request(f"betaGroups/{group_id}/relationships/builds", add_build=build["id"])
+                            except requests.HTTPError as error:
+                                if error.response.status_code not in (409, 422):
+                                    raise
+                                for detail in error.response.json().get("errors", []):
+                                    print(f"Apple assignment response: {detail.get('code')}: {str(detail.get('detail', ''))[:350]}", flush=True)
         except requests.HTTPError as error:
             if error.response.status_code != 429 and error.response.status_code < 500:
                 raise
         except (requests.Timeout, requests.ConnectionError):
             pass
         time.sleep(30)
-    sys.exit(f"Apple has not reported a completed processing state for build {number} after 40 minutes.")
+    sys.exit(f"Apple has not confirmed processing and internal tester membership for build {number} after 40 minutes.")
 
 
 if __name__ == "__main__":
-    check(sys.argv[1])
+    if sys.argv[1] == "--existing":
+        check("de.khonager.tipstroke", sys.argv[2], sys.argv[3])
+    else:
+        with ZipFile(sys.argv[1]) as archive:
+            info = plistlib.loads(archive.read("Payload/TipStroke.app/Info.plist"))
+        check(info["CFBundleIdentifier"], info["CFBundleShortVersionString"], info["CFBundleVersion"])
