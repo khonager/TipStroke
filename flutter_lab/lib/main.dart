@@ -1909,6 +1909,39 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
 
   int barrel = 0;
   Offset? hoverPoint;
+  int? _hoverPointer;
+
+  void _clearStylusHover() {
+    final pointer = _hoverPointer;
+    if (pointer != null) {
+      WidgetsBinding.instance.pointerRouter.removeRoute(pointer, _trackStylusExit);
+      _hoverPointer = null;
+    }
+    if (hoverPoint != null && mounted) setState(() => hoverPoint = null);
+  }
+
+  void _trackStylusExit(PointerEvent event) {
+    if (event is PointerRemovedEvent || event is PointerCancelEvent || event is PointerDownEvent) {
+      _clearStylusHover();
+    } else if (event is PointerHoverEvent) {
+      final box = context.findRenderObject() as RenderBox?;
+      if (box == null || !(Offset.zero & box.size).contains(box.globalToLocal(event.position))) {
+        _clearStylusHover();
+      }
+    }
+  }
+
+  void _hoverStylus(PointerHoverEvent event) {
+    barrelAction(event);
+    if (!pen(event) || !widget.gestures.hover) return;
+    if (_hoverPointer != event.pointer) {
+      _clearStylusHover();
+      _hoverPointer = event.pointer;
+      WidgetsBinding.instance.pointerRouter.addRoute(event.pointer, _trackStylusExit);
+    }
+    final point = logical(event.localPosition);
+    if (hoverPoint != point) setState(() => hoverPoint = point);
+  }
   DrawingTool? temporaryOriginal;
   double? temporarySize;
   void useTemporaryTool(DrawingTool tool) {
@@ -2737,6 +2770,9 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
 
   @override
   void dispose() {
+    if (_hoverPointer case final pointer?) {
+      WidgetsBinding.instance.pointerRouter.removeRoute(pointer, _trackStylusExit);
+    }
     WidgetsBinding.instance.removeObserver(this);
     widget.clipPlayback.removeListener(_playbackChanged);
     clearPushFrame();
@@ -2929,7 +2965,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
       chord.clear();
       navigating = false;
     }
-    hoverPoint = null;
+    _clearStylusHover();
     if (barrelAction(e)) return;
     if (e.kind == PointerDeviceKind.touch) {
       chord.down(e.pointer, e.localPosition, e.timeStamp);
@@ -3367,11 +3403,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
       return Listener(
         key: const ValueKey('drawing-surface'),
         behavior: HitTestBehavior.opaque,
-        onPointerHover: (e) {
-          barrelAction(e);
-          if (pen(e) && widget.gestures.hover)
-            setState(() => hoverPoint = logical(e.localPosition));
-        },
+        onPointerHover: _hoverStylus,
         onPointerDown: down,
         onPointerMove: drag,
         onPointerCancel: (e) => end(e, cancel: true),

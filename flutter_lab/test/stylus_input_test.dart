@@ -150,6 +150,38 @@ void main() {
   );
 
   testWidgets(
+    'lifting either end of the pen or hovering outside removes its preview',
+    (t) async {
+      final doc = await open(t);
+      final surface = find.byKey(const ValueKey('drawing-surface'));
+      final dynamic paper = t.state(
+        find.byWidgetPredicate((w) => w.runtimeType.toString() == '_Paper'),
+      );
+      final center = t.getCenter(surface);
+      for (final kind in [
+        PointerDeviceKind.stylus,
+        PointerDeviceKind.invertedStylus,
+      ]) {
+        final pen = await t.createGesture(kind: kind);
+        await pen.addPointer(location: center);
+        await pen.moveTo(center + const Offset(3, 0));
+        await t.pump();
+        expect(paper.hoverPoint, isNotNull);
+        await pen.moveTo(t.getTopLeft(surface) - const Offset(2, 2));
+        await t.pump();
+        expect(paper.hoverPoint, isNull);
+        await pen.moveTo(center);
+        await t.pump();
+        expect(paper.hoverPoint, isNotNull);
+        await pen.removePointer();
+        await t.pump();
+        expect(paper.hoverPoint, isNull);
+      }
+      expect(doc.undoCount, 0);
+      await close(t);
+    },
+  );
+  testWidgets(
     'hardware key and Flutter motion toggle only once, Pencil gestures preserve active routes',
     (t) async {
       final doc = await open(t),
