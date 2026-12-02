@@ -17,6 +17,93 @@ void main() {
       File('assets/brushes/android_presets.json').readAsStringSync(),
     ),
   );
+  test(
+    'imported category names can match actions and retain order after rename',
+    () async {
+      final dir = Directory.systemTemp.createTempSync('tip-groups');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final prefs = BrushPreferences(File('${dir.path}/brushes.json'), stock);
+      prefs.category('Ink');
+      final added = prefs.importFile(
+        encodeBrushFile([stock.first], group: ' /pins '),
+      );
+      final imported = BrushPreferences.categorySection('/pins');
+      expect(prefs.brushesIn(imported), added);
+      expect(prefs.brushesIn('/pins'), isNot(contains(added.single)));
+      prefs.renameCategory('/pins', '/share');
+      prefs.moveCategory('/share', -1);
+      expect(
+        () => prefs.renameCategory('/share', 'INK'),
+        throwsFormatException,
+      );
+      await prefs.save();
+      final reopened = await BrushPreferences.load(dir);
+      expect(reopened.categories.keys, ['/share', 'Ink']);
+      expect(
+        reopened
+            .brushesIn(BrushPreferences.categorySection('/share'))
+            .single
+            .id,
+        added.single.id,
+      );
+    },
+  );
+  testWidgets(
+    'category member search keeps membership changes provisional until Done',
+    (tester) async {
+      final dir = Directory.systemTemp.createTempSync('brush-group-members');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final prefs = BrushPreferences(
+        File('${dir.path}/brushes.json'),
+        stock.take(4).toList(),
+      );
+      prefs.category('/share');
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: BrushShelf(library: prefs, active: stock.first),
+          ),
+        ),
+      );
+      await tester.ensureVisible(find.text('/share'));
+      await tester.tap(find.text('/share'));
+      await tester.pump();
+      for (final accept in [false, true]) {
+        await tester.tap(find.byTooltip('Manage /share'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Choose brushes'));
+        await tester.pump(const Duration(milliseconds: 500));
+        await tester.pump(const Duration(milliseconds: 500));
+        final dialog = find.byType(AlertDialog);
+        await tester.enterText(
+          find.descendant(of: dialog, matching: find.byType(TextField)),
+          stock.first.name,
+        );
+        await tester.pump();
+        await tester.tap(
+          find.descendant(
+            of: dialog,
+            matching: find.widgetWithText(CheckboxListTile, stock.first.name),
+          ),
+        );
+        await tester.pump();
+        expect(prefs.categories['/share'], isEmpty);
+        await tester.tap(
+          accept
+              ? find.widgetWithText(FilledButton, 'Done')
+              : find.widgetWithText(TextButton, 'Cancel'),
+        );
+        for (var i = 0; i < 80; i++) {
+          await tester.pump(const Duration(milliseconds: 40));
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 4)),
+          );
+          if (find.byType(LinearProgressIndicator).evaluate().isEmpty) break;
+        }
+        expect(prefs.categories['/share'], accept ? [stock.first.id] : isEmpty);
+      }
+    },
+  );
   testWidgets('hold and drag reorders and saves the brush library', (
     tester,
   ) async {

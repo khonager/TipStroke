@@ -16,6 +16,13 @@ class BrushPreferences {
   final favorites = <String>{}, custom = <String>{};
   final _libraryOrder = <String>[];
 
+  // Section keys are internal. User category names may also be "/pins" or "/share".
+  static String categorySection(String name) => 'category:$name';
+  static String? categoryName(String? section) =>
+      section != null && section.startsWith('category:')
+      ? section.substring(9)
+      : null;
+
   List<LibraryBrush> brushesIn(String? section) {
     final byId = {for (final brush in brushes) brush.id: brush};
     final all = {..._libraryOrder, ...byId.keys};
@@ -24,7 +31,7 @@ class BrushPreferences {
       '/custom' => all.where(custom.contains),
       '/pins' => _pins,
       '/stars' => favorites,
-      final name => categories[name] ?? const <String>{},
+      final name => categories[categoryName(name) ?? name] ?? const <String>{},
     };
     return [
       for (final id in ids)
@@ -37,7 +44,8 @@ class BrushPreferences {
       '/pins' => List.of(_pins),
       '/stars' => favorites.toList(),
       null || '/custom' => brushesIn(null).map((b) => b.id).toList(),
-      final name => categories[name]?.toList() ?? <String>[],
+      final name =>
+        categories[categoryName(name) ?? name]?.toList() ?? <String>[],
     };
     final from = ids.indexOf(source), to = ids.indexOf(target);
     if (from < 0 || to < 0 || from == to) return false;
@@ -49,7 +57,9 @@ class BrushPreferences {
         ..clear()
         ..addAll(ids);
     } else {
-      final order = section == '/stars' ? favorites : categories[section]!;
+      final order = section == '/stars'
+          ? favorites
+          : categories[categoryName(section) ?? section]!;
       order
         ..clear()
         ..addAll(ids);
@@ -216,6 +226,38 @@ class BrushPreferences {
     categories.putIfAbsent(name.trim(), () => {});
   }
 
+  void renameCategory(String previous, String next) {
+    next = next.trim();
+    if (next == previous) return;
+    if (next.isEmpty ||
+        next.length > 80 ||
+        categories.keys.any(
+          (k) => k != previous && k.toLowerCase() == next.toLowerCase(),
+        )) {
+      throw const FormatException(
+        'Use a unique category name of 1–80 characters.',
+      );
+    }
+    final entries = {
+      for (final e in categories.entries)
+        (e.key == previous ? next : e.key): e.value,
+    };
+    categories
+      ..clear()
+      ..addAll(entries);
+  }
+
+  void moveCategory(String name, int delta) {
+    final keys = categories.keys.toList(), from = keys.indexOf(name);
+    final to = from + delta;
+    if (from < 0 || to < 0 || to >= keys.length) return;
+    keys.insert(to, keys.removeAt(from));
+    final ordered = {for (final key in keys) key: categories[key]!};
+    categories
+      ..clear()
+      ..addAll(ordered);
+  }
+
   List<LibraryBrush> importFile(Uint8List bytes) {
     final incoming = decodeBrushFile(bytes);
     if (brushes.length + incoming.brushes.length > 200)
@@ -228,11 +270,11 @@ class BrushPreferences {
         else
           LibraryBrush.fromPackage({...b.package(), 'id': _id()}),
     ];
-    if (incoming.group != null) category(incoming.group!);
+    final group = incoming.group?.trim();
+    if (group != null) category(group);
     brushes.addAll(added);
     custom.addAll(added.map((b) => b.id));
-    if (incoming.group != null)
-      categories[incoming.group]!.addAll(added.map((b) => b.id));
+    if (group != null) categories[group]!.addAll(added.map((b) => b.id));
     return added;
   }
 

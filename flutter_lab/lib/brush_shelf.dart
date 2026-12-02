@@ -47,6 +47,7 @@ class _BrushShelfState extends State<BrushShelf> {
     return result;
   }
 
+  String? get selectedCategory => BrushPreferences.categoryName(group);
   String? error;
   String query = '';
   bool busy = false;
@@ -101,9 +102,110 @@ class _BrushShelfState extends State<BrushShelf> {
     final title = await name('Create brush', '${base.name} copy', 60);
     if (title == null || !mounted) return;
     current = shelf.create(title, base);
-    if (shelf.categories.containsKey(group))
-      shelf.categories[group]!.add(current.id);
+    if (selectedCategory case final category?)
+      shelf.categories[category]!.add(current.id);
     group = '/custom';
+  }
+
+  Future<void> editCategory(String command, String category) async {
+    final members = shelf.categories[category]!;
+    switch (command) {
+      case 'rename':
+        final next = await name('Rename category', category, 80);
+        if (next != null) {
+          shelf.renameCategory(category, next);
+          group = BrushPreferences.categorySection(next.trim());
+        }
+      case 'earlier':
+      case 'later':
+        shelf.moveCategory(category, command == 'earlier' ? -1 : 1);
+      case 'remove':
+        final remove = await showDialog<bool>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            title: Text('Remove $category?'),
+            content: const Text(
+              'The brushes in this category stay in your library.',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(ctx, true),
+                child: const Text('Remove'),
+              ),
+            ],
+          ),
+        );
+        if (remove == true) {
+          shelf.categories.remove(category);
+          group = null;
+        }
+      case 'members':
+        final draft = {...members};
+        final brushes = shelf.brushesIn(null);
+        var filter = '';
+        final apply = await showDialog<bool>(
+          context: context,
+          builder: (ctx) => StatefulBuilder(
+            builder: (ctx, update) => AlertDialog(
+              title: Text('Brushes in $category'),
+              content: SizedBox(
+                width: 360,
+                height: 320,
+                child: Column(
+                  children: [
+                    TextField(
+                      decoration: const InputDecoration(
+                        labelText: 'Search brushes',
+                        prefixIcon: Icon(Icons.search),
+                      ),
+                      onChanged: (value) =>
+                          update(() => filter = value.trim().toLowerCase()),
+                    ),
+                    Expanded(
+                      child: ListView(
+                        children: [
+                          for (final brush in brushes)
+                            if (brush.name.toLowerCase().contains(filter))
+                              CheckboxListTile(
+                                title: Text(brush.name),
+                                value: draft.contains(brush.id),
+                                onChanged: (on) => update(() {
+                                  if (on == true) {
+                                    draft.add(brush.id);
+                                  } else {
+                                    draft.remove(brush.id);
+                                  }
+                                }),
+                              ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(ctx, false),
+                  child: const Text('Cancel'),
+                ),
+                FilledButton(
+                  onPressed: () => Navigator.pop(ctx, true),
+                  child: const Text('Done'),
+                ),
+              ],
+            ),
+          ),
+        );
+        if (apply == true) {
+          members
+            ..clear()
+            ..addAll(draft);
+        }
+    }
   }
 
   Future<void> delete(LibraryBrush brush) async {
@@ -179,6 +281,38 @@ class _BrushShelfState extends State<BrushShelf> {
                   style: Theme.of(context).textTheme.titleLarge,
                 ),
               ),
+              if (selectedCategory case final category?)
+                PopupMenuButton<String>(
+                  icon: const Icon(Icons.folder_outlined),
+                  tooltip: 'Manage $category',
+                  enabled: !busy,
+                  onSelected: (key) =>
+                      action(() => editCategory(key, category)),
+                  itemBuilder: (_) => [
+                    const PopupMenuItem(
+                      value: 'members',
+                      child: Text('Choose brushes'),
+                    ),
+                    const PopupMenuItem(
+                      value: 'rename',
+                      child: Text('Rename category'),
+                    ),
+                    PopupMenuItem(
+                      value: 'earlier',
+                      enabled: shelf.categories.keys.first != category,
+                      child: const Text('Move earlier'),
+                    ),
+                    PopupMenuItem(
+                      value: 'later',
+                      enabled: shelf.categories.keys.last != category,
+                      child: const Text('Move later'),
+                    ),
+                    const PopupMenuItem(
+                      value: 'remove',
+                      child: Text('Remove category'),
+                    ),
+                  ],
+                ),
               PopupMenuButton<String>(
                 enabled: !busy,
                 tooltip: 'Library actions',
@@ -190,16 +324,21 @@ class _BrushShelfState extends State<BrushShelf> {
                   } else if (key == 'category') {
                     final title = await name('New category', '', 80);
                     if (title != null) {
+                      if (shelf.categories.keys.any(
+                        (key) => key.toLowerCase() == title.toLowerCase(),
+                      )) {
+                        throw const FormatException(
+                          'A category already uses this name.',
+                        );
+                      }
                       shelf.category(title);
-                      group = title;
+                      group = BrushPreferences.categorySection(title);
                       shelf.categories[title]!.add(current.id);
                     }
                   } else if (key == 'export') {
                     await export(
                       visible.toList(),
-                      label: shelf.categories.containsKey(group)
-                          ? group
-                          : 'Brush collection',
+                      label: selectedCategory ?? 'Brush collection',
                     );
                   }
                 }),
@@ -234,7 +373,9 @@ class _BrushShelfState extends State<BrushShelf> {
                   ('/stars', 'Favorites'),
                   ('/pins', 'Pinned'),
                   ('/custom', 'Custom'),
-                  ...shelf.categories.keys.map((k) => (k, k)),
+                  ...shelf.categories.keys.map(
+                    (k) => (BrushPreferences.categorySection(k), k),
+                  ),
                 ])
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 3),
@@ -312,7 +453,10 @@ class _BrushShelfState extends State<BrushShelf> {
                         } else if (value == '/earlier' || value == '/later') {
                           shelf.movePin(b.id, value == '/earlier' ? -1 : 1);
                         } else {
-                          final ids = shelf.categories[value]!;
+                          final ids =
+                              shelf.categories[BrushPreferences.categoryName(
+                                value,
+                              )]!;
                           if (!ids.remove(b.id)) ids.add(b.id);
                         }
                       }),
@@ -348,7 +492,7 @@ class _BrushShelfState extends State<BrushShelf> {
                           ),
                         for (final e in shelf.categories.entries)
                           CheckedPopupMenuItem(
-                            value: e.key,
+                            value: BrushPreferences.categorySection(e.key),
                             checked: e.value.contains(b.id),
                             child: Text(e.key),
                           ),
