@@ -235,6 +235,7 @@ class _BatchState extends State<_Batch> {
   Widget build(BuildContext context) => PopScope(
     canPop: !busy,
     child: AlertDialog(
+      scrollable: true,
       title: Text(
         'Export ${widget.projects.length == 1 ? 'drawing' : '${widget.projects.length} drawings'}',
       ),

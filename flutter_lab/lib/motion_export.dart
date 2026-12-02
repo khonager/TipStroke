@@ -345,6 +345,7 @@ class _ClipDialogState extends State<_ClipDialog> {
   Widget build(BuildContext context) => PopScope(
     canPop: !busy,
     child: AlertDialog(
+      scrollable: true,
       title: const Text('Export motion'),
       content: Column(
         mainAxisSize: MainAxisSize.min,

@@ -5,6 +5,8 @@ import 'package:file_picker_platform_interface/file_picker_platform_interface.da
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ink_lab/export_destination.dart';
+import 'package:ink_lab/motion_export.dart';
+import 'package:ink_lab/sketch.dart';
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
 
 class _Paths extends PathProviderPlatform {
@@ -34,6 +36,40 @@ class _Files extends FilePickerPlatform {
 }
 
 void main() {
+  testWidgets('landscape GIF export keeps Save reachable at large text sizes', (
+    t,
+  ) async {
+    t.view.physicalSize = const Size(640, 280);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.resetPhysicalSize);
+    addTearDown(t.view.resetDevicePixelRatio);
+    final doc = Sketch(width: 32, height: 32)..addFrame();
+    await t.pumpWidget(
+      MaterialApp(
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(
+            context,
+          ).copyWith(textScaler: const TextScaler.linear(1.6)),
+          child: child!,
+        ),
+        home: Builder(
+          builder: (ctx) => Scaffold(
+            body: TextButton(
+              onPressed: () =>
+                  showClipExport(ctx, timelineSource(doc), 'animation'),
+              child: const Text('Export'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await t.tap(find.text('Export'));
+    await t.pumpAndSettle();
+    expect(t.takeException(), isNull);
+    expect(find.text('Save').hitTestable(), findsOneWidget);
+    await t.tap(find.text('Cancel'));
+    await t.pumpAndSettle();
+  });
   for (final platform in [TargetPlatform.android, TargetPlatform.iOS]) {
     testWidgets(
       'media export defaults, preferences and original bytes on $platform',
