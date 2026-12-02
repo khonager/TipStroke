@@ -112,6 +112,16 @@ Future<Uint8List?> resamplePreview(
   var sourceRow = -1;
   final tiles = <(int, Uint32List)>[];
   final work = Stopwatch()..start();
+  Future<bool> yieldWork() async {
+    if (previewWork == null) {
+      await Future<void>.delayed(Duration.zero);
+    } else if (!await previewWork.pause()) {
+      return false;
+    }
+    work.reset();
+    return true;
+  }
+
   for (int y = 0; y < h; y++) {
     final start = (y * doc.height + h - 1) ~/ h,
         end = ((y + 1) * doc.height + h - 1) ~/ h;
@@ -127,6 +137,8 @@ Future<Uint8List?> resamplePreview(
           if (doc.revisions[index] == 0) continue;
           final pixels = doc.compositeTile(index, includeBackground: true);
           if (pixels != null) tiles.add((col * side, pixels));
+          if (work.elapsedMicroseconds >= 3000 && !await yieldWork())
+            return null;
         }
       }
       for (final (left, pixels) in tiles) {
@@ -142,6 +154,8 @@ Future<Uint8List?> resamplePreview(
           sums[i + 3] += a - ba;
         }
       }
+      // A single output row can cover hundreds of source rows on an 8K canvas.
+      if (work.elapsedMicroseconds >= 3000 && !await yieldWork()) return null;
     }
     for (int x = 0; x < w; x++) {
       final n = counts[x] * (end - start),
@@ -155,14 +169,6 @@ Future<Uint8List?> resamplePreview(
       rgba[out + 1] = (((bg >>> 8) & 255) * ba + sums[i + 1] + (a >> 1)) ~/ a;
       rgba[out + 2] = ((bg & 255) * ba + sums[i + 2] + (a >> 1)) ~/ a;
       rgba[out + 3] = (a + (n >> 1)) ~/ n;
-    }
-    if (work.elapsedMilliseconds >= 8) {
-      if (previewWork != null) {
-        if (!await previewWork.pause()) return null;
-      } else {
-        await Future<void>.delayed(Duration.zero);
-      }
-      work.reset();
     }
   }
   return rgba;

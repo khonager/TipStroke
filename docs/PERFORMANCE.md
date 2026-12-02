@@ -131,6 +131,14 @@ document bytes after redoing and reopening. The artwork occupied 33 tiles.
 Run `flutter test tool/capacity_benchmark_test.dart --plain-name 'large sparse canvas'`
 from `flutter_lab` to reproduce this shared-engine check.
 
+Gallery and timeline thumbnails check their time budget while compositing
+tiles and scanning source rows. A 2048² canvas reduced to 16² previously did
+all the work for an output row before yielding. Across three cloud comparisons
+the longest uninterrupted slice changed from 57.1, 18.9 and 11.8 ms to 15.6,
+13.3 and 4.3 ms. Pixels matched in every pass. These timings include warm-up
+and scheduling on the cloud host. The repeatable probe lives in
+`tool/thumbnail_work_benchmark_test.dart`.
+
 ## Original Android editor
 
 The latency budget belongs to stylus sampling and wet rendering. `MotionEvent`s go directly to the native drawing surface—Jetpack Ink for Pencil and Ink, a native raster preview for Airbrush, and sparse tile transactions for erasing. Compose sees only occasional diagnostics/control state.
