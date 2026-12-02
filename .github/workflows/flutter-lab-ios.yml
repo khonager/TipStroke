@@ -56,14 +56,16 @@ jobs:
           assert not list(container.glob('Library/Caches/tipstroke-native-copy/*')), 'Imported copy still occupies the cache'
           sketches = list(container.rglob('projects/*/sketch.bin'))
           assert len(sketches) == 2, 'Expected a new drawing and a separate editable native copy'
-          has_ink = False
+          ink_projects = set()
           for sketch in sketches:
               data = json.loads(sketch.read_text())
               assert data['format'] == 'tipstroke.tiles'
               blobs = Path(str(sketch) + '.tiles')
               names = [name for layer in data['layers'] for name in layer['tiles'].values()]
-              has_ink |= any(any(zlib.decompress((blobs / name).read_bytes())) for name in names)
-          assert has_ink, 'Drawing reopened without any saved ink pixels'
+              if any(any(zlib.decompress((blobs / name).read_bytes())) for name in names):
+                  ink_projects.add(sketch.parent.name)
+          assert len(ink_projects) == 2, 'The new drawing and native copy must both save ink'
+          assert any(name.startswith("native-") for name in ink_projects), 'Expected a native copy with saved ink'
           PY
       - name: Archive the embedded editor for iPhone and iPad without signing
         if: matrix.check == 'device'

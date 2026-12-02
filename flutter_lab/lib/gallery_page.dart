@@ -232,10 +232,7 @@ class _GalleryPageState extends State<GalleryPage> {
     Directory dir, {
     bool staged = false,
     String? sourceId,
-    bool notify = false,
   }) async {
-    late final GalleryProject project;
-    String? drawingNotice;
     try {
       sourceId ??= await readNativeDrawingId(dir);
       if (sourceId != null) {
@@ -246,7 +243,6 @@ class _GalleryPageState extends State<GalleryPage> {
         }
       }
       final source = await importEditableNativeCopy(dir);
-      drawingNotice = source.notice;
       final title = _importTitle(source.name, 'Untitled drawing');
       Future<void> save(File file) async {
         await persistImportedMedia(source.sketch, file.parent);
@@ -256,7 +252,7 @@ class _GalleryPageState extends State<GalleryPage> {
         await _saveNewSketch(file, source.sketch);
       }
 
-      project = sourceId == null
+      return sourceId == null
           ? await store.create(title, initializeDrawing: save)
           : await store.createNativeCopy(sourceId, title, save);
     } finally {
@@ -268,23 +264,10 @@ class _GalleryPageState extends State<GalleryPage> {
         }
       }
     }
-    if (notify && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            [
-              'Created an editable copy.',
-              if (drawingNotice != null) drawingNotice,
-            ].join(' '),
-          ),
-        ),
-      );
-    }
-    return project;
   }
 
   Future<void> _import(Directory dir, {bool staged = false}) async {
-    await _open(await _copyNative(dir, staged: staged, notify: true));
+    await _open(await _copyNative(dir, staged: staged));
     projects = await store.list();
   }
 
@@ -376,7 +359,6 @@ class _GalleryPageState extends State<GalleryPage> {
           source.directory,
           staged: source.staged,
           sourceId: drawing.id,
-          notify: choice.length == 1,
         );
         organizeLegacyCopy(layout, copy, drawing, library.stacks);
         await layout.save();

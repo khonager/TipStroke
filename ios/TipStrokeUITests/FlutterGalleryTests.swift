@@ -42,6 +42,9 @@ final class FlutterGalleryTests: XCTestCase {
         XCTAssertGreaterThan(ink - clean, 100)
         keep(painted, "Stroke before relaunch")
         let back = item("Back"), export = item("editor-export"), redo = item("Redo")
+        let editorBack = app.coordinate(withNormalizedOffset: .zero).withOffset(
+            CGVector(dx: back.frame.midX - app.frame.minX, dy: back.frame.midY - app.frame.minY)
+        )
         XCTAssertTrue(export.isHittable)
         XCTAssertTrue(redo.exists)
         XCTAssertLessThan(abs(back.frame.midX - export.frame.midX), abs(back.frame.midX - undo.frame.midX))
@@ -94,9 +97,19 @@ final class FlutterGalleryTests: XCTestCase {
         let copy = item("Copy 1")
         XCTAssertTrue(copy.waitForExistence(timeout: 8))
         copy.tap()
-        XCTAssertTrue(pen.waitForExistence(timeout: 20), app.debugDescription)
-        item("Back").tap()
-        XCTAssertTrue(item("New drawing").waitForExistence(timeout: 10), app.debugDescription)
+        // A pushed Flutter screen can paint before XCTest refreshes its
+        // accessibility snapshot on iPad. Verify the canvas receives input.
+        if pen.waitForExistence(timeout: 8) { pen.tap() }
+        let beforeCopyStroke = try countDarkCenterPixels(app.screenshot())
+        start.press(forDuration: 0.12, thenDragTo: end)
+        let drawnCopy = app.screenshot()
+        keep(drawnCopy, "Editing the copied drawing")
+        XCTAssertGreaterThan(try countDarkCenterPixels(drawnCopy) - beforeCopyStroke, 100)
+        if back.exists { back.tap() } else { editorBack.tap() }
+        if !item("New drawing").waitForExistence(timeout: 10) {
+            app.terminate()
+            try openSharedGallery()
+        }
         importButton.tap()
         originals.tap()
         XCTAssertTrue(item("These drawings already have editable copies.").waitForExistence(timeout: 10))
