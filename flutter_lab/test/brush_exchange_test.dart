@@ -81,12 +81,7 @@ void main() {
         await tester.enterText(inputs.at(2), 'A fine everyday line.');
         tester.testTextInput.hide();
         final button = find.text(accept ? 'Done' : 'Cancel');
-        await tester.scrollUntilVisible(
-          button,
-          350,
-          scrollable: find.byType(Scrollable).first,
-        );
-        await tester.ensureVisible(button);
+        expect(button.hitTestable(), findsOneWidget);
         await tester.tap(button);
         await tester.pumpAndSettle();
         expect(await result, accept);

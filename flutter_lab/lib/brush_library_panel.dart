@@ -71,7 +71,23 @@ Future<bool> tuneLibraryBrush(
               children: [
                 Padding(
                   padding: const EdgeInsets.fromLTRB(20, 0, 20, 10),
-                  child: BrushSpecimen(brush: brush, revision: revision),
+                  child: Row(
+                    children: [
+                      TextButton(
+                        onPressed: () => Navigator.pop(context, false),
+                        child: const Text('Cancel'),
+                      ),
+                      Expanded(
+                        child: BrushSpecimen(brush: brush, revision: revision),
+                      ),
+                      FilledButton(
+                        onPressed: editMetadata && title.trim().isEmpty
+                            ? null
+                            : () => Navigator.pop(context, true),
+                        child: const Text('Done'),
+                      ),
+                    ],
+                  ),
                 ),
                 Expanded(
                   child: ListView(
@@ -153,6 +169,20 @@ Future<bool> tuneLibraryBrush(
                         .01,
                         1,
                         (v) => brush.minOpacity = v,
+                      ),
+                      slider(
+                        'Size response exponent',
+                        brush.widthExponent,
+                        .25,
+                        2,
+                        (v) => brush.widthExponent = v,
+                      ),
+                      slider(
+                        'Opacity response exponent',
+                        brush.opacityExponent,
+                        .25,
+                        2,
+                        (v) => brush.opacityExponent = v,
                       ),
                       if (brush.pencil) ...[
                         SwitchListTile(
@@ -364,21 +394,6 @@ Future<bool> tuneLibraryBrush(
                       OutlinedButton(
                         onPressed: () => update(brush.reset),
                         child: const Text('Reset brush'),
-                      ),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.end,
-                        children: [
-                          TextButton(
-                            onPressed: () => Navigator.pop(context, false),
-                            child: const Text('Cancel'),
-                          ),
-                          FilledButton(
-                            onPressed: editMetadata && title.trim().isEmpty
-                                ? null
-                                : () => Navigator.pop(context, true),
-                            child: const Text('Done'),
-                          ),
-                        ],
                       ),
                     ],
                   ),

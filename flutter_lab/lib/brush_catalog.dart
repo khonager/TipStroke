@@ -193,7 +193,9 @@ class LibraryBrush {
     'spacing': spacing,
     'stabilization': stabilization,
     'pressureSizeStart': minWidth,
+    'pressureSizeExponent': widthExponent,
     'pressureOpacityStart': minOpacity,
+    'pressureOpacityExponent': opacityExponent,
     'speedTaper': speedTaper,
     'shadeSize': shadeSize,
     'shadeOpacity': shadeOpacity,
@@ -276,6 +278,8 @@ class LibraryBrush {
     'spacing': spacing,
     'stabilization': stabilization,
     'minWidth': minWidth,
+    'widthExponent': widthExponent,
+    'opacityExponent': opacityExponent,
     'minOpacity': minOpacity,
     'speedTaper': speedTaper,
     'shadeSize': shadeSize,
@@ -301,6 +305,8 @@ class LibraryBrush {
     spacing = value('spacing', spacing, .001, 2);
     stabilization = value('stabilization', stabilization, 0, 1);
     minWidth = value('minWidth', minWidth, .01, 1);
+    widthExponent = value('widthExponent', widthExponent, .25, 2);
+    opacityExponent = value('opacityExponent', opacityExponent, .25, 2);
     minOpacity = value('minOpacity', minOpacity, .01, 1);
     speedTaper = value('speedTaper', speedTaper, 0, 1);
     shadeSize = value('shadeSize', shadeSize, 0, 4);

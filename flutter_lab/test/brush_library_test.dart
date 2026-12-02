@@ -17,6 +17,30 @@ void main() {
   });
   LibraryBrush brush(String id) => brushes.singleWhere((b) => b.id == id);
   test(
+    'edited pressure exponents control marks and survive save and exchange',
+    () async {
+      final dir = Directory.systemTemp.createTempSync('tip-pressure-curve');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final prefs = BrushPreferences(File('${dir.path}/brushes.json'), brushes);
+      final ink = brush('ink-v1')
+        ..minWidth = .2
+        ..minOpacity = .2
+        ..widthExponent = 2
+        ..opacityExponent = .5;
+      expect(ink.widthAt(.25), closeTo(.25, 1e-8));
+      expect(ink.opacityAt(.25), closeTo(.6 * ink.opacity, 1e-8));
+      final packed = LibraryBrush.fromPackage(ink.package());
+      await prefs.save();
+      final reopened = (await BrushPreferences.load(
+        dir,
+      )).brushes.firstWhere((b) => b.id == ink.id);
+      for (final tip in [packed, reopened]) {
+        expect(tip.widthAt(.25), ink.widthAt(.25));
+        expect(tip.opacityAt(.25), ink.opacityAt(.25));
+      }
+    },
+  );
+  test(
     'the library previews draw pressure samples for every stock tip',
     () async {
       for (final brush in brushes) {
