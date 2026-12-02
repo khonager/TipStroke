@@ -86,6 +86,7 @@ class _BrushSpecimenState extends State<BrushSpecimen> {
     if (drawing) return;
     drawing = true;
     WidgetsBinding.instance.addPostFrameCallback((_) => _draw());
+    WidgetsBinding.instance.ensureVisualUpdate();
   }
 
   Future<void> _draw() async {
