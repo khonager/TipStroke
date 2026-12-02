@@ -45,10 +45,16 @@ class LayerThumbnailCache {
     return entry;
   }
 
-  _LayerPreview _attach(Sketch doc, int index, double size, double ratio) {
+  _LayerPreview _attach(
+    Sketch doc,
+    int index,
+    double size,
+    double ratio, {
+    bool force = false,
+  }) {
     final entry = _prepare(doc, index, size, ratio);
     entry.users++;
-    entry.refresh(doc.layerThumbnailTiles(index));
+    entry.refresh(doc, index, force: force);
     _trim();
     return entry;
   }
@@ -60,12 +66,7 @@ class LayerThumbnailCache {
 
   void warm(Sketch doc, int index, double ratio) {
     if (_disposed) return;
-    _prepare(
-      doc,
-      index,
-      layerThumbnailSize,
-      ratio,
-    ).refresh(doc.layerThumbnailTiles(index));
+    _prepare(doc, index, layerThumbnailSize, ratio).refresh(doc, index);
     _trim();
   }
 
@@ -97,7 +98,14 @@ class _LayerPreview extends ValueNotifier<ui.Image?> {
   Map<int, WeakReference<Uint32List>> _sources = {};
   _LayerSampler? _sampler;
 
-  void refresh(Map<int, Uint32List> tiles, {bool force = false}) {
+  int _checkedRevision = -1;
+
+  void refresh(Sketch doc, int index, {bool force = false}) {
+    // Each entry already identifies its layer, cel, coverage and dimensions.
+    // Reopening a panel or dragging a slider does not change committed tiles.
+    if (!force && _checkedRevision == doc.artworkRevision) return;
+    final tiles = doc.layerThumbnailTiles(index);
+    _checkedRevision = doc.artworkRevision;
     if (!force &&
         tiles.length == _sources.length &&
         tiles.entries.every(
@@ -178,9 +186,9 @@ class _LayerArtworkThumbnailState extends State<LayerArtworkThumbnail> {
             index,
             widget.size,
             MediaQuery.devicePixelRatioOf(context),
+            force: force,
           )
         : null;
-    if (force) next?.refresh(doc.layerThumbnailTiles(index), force: true);
     if (_entry case final previous?) _attachedCache!._detach(previous);
     _attachedCache = cache;
     _entry = next;

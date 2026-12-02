@@ -5,6 +5,16 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ink_lab/layer_thumbnail.dart';
 import 'package:ink_lab/sketch.dart';
 
+class _CountingSketch extends Sketch {
+  _CountingSketch() : super(width: 4096, height: 4096);
+  int snapshots = 0;
+  @override
+  Map<int, Uint32List> layerThumbnailTiles(int index) {
+    snapshots++;
+    return super.layerThumbnailTiles(index);
+  }
+}
+
 void main() {
   Future<void> waitForImage(WidgetTester t, {ui.Image? previous}) async {
     for (var i = 0; i < 80; i++) {
@@ -25,6 +35,47 @@ void main() {
     final offset = (y * image.width + x) * 4;
     return bytes!.buffer.asUint8List(bytes.offsetInBytes + offset, 4).toList();
   }
+
+  testWidgets('reopening or dragging opacity reuses the checked tile map', (
+    t,
+  ) async {
+    final doc = _CountingSketch(), cache = LayerThumbnailCache();
+    final ratio = t.view.devicePixelRatio;
+    final tile = Uint32List(Sketch.tilePixels)..[10] = 0xff123456;
+    doc.addImportedTiles(0, {for (var i = 0; i < 500; i++) i: tile});
+    cache.warm(doc, 0, ratio);
+    expect(doc.snapshots, 1);
+    final panel = MaterialApp(
+      home: Center(
+        child: LayerArtworkThumbnail(
+          doc: doc,
+          index: 0,
+          size: layerThumbnailSize,
+          cache: cache,
+        ),
+      ),
+    );
+    await t.pumpWidget(panel);
+    await t.pumpWidget(const SizedBox.shrink());
+    await t.pumpWidget(panel);
+    expect(doc.snapshots, 1);
+    for (var i = 0; i < 10; i++) {
+      doc.previewLayerAppearance(0, i / 10, LayerBlendMode.normal);
+      cache.warm(doc, 0, ratio);
+    }
+    expect(doc.snapshots, 1);
+    doc.clearLayerAppearancePreview();
+    doc.start(const Offset(30, 30), 1, 0, 0);
+    doc.finish();
+    cache.warm(doc, 0, ratio);
+    expect(doc.snapshots, 2);
+    doc.undo();
+    cache.warm(doc, 0, ratio);
+    expect(doc.snapshots, 3);
+    await t.pumpWidget(const SizedBox.shrink());
+    cache.dispose();
+    await t.pump();
+  });
 
   testWidgets(
     'a hairline between nearest-sample centers survives on an 8192 canvas',
