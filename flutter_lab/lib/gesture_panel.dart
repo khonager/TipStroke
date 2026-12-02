@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'gesture_options.dart';
+import 'export_destination.dart';
 
 Future<void> showGestureSettings(
   BuildContext context,
@@ -29,6 +30,12 @@ Future<void> showGestureSettings(
           child: ListView(
             padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
             children: [
+              ListTile(
+                leading: const Icon(Icons.save_alt),
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Export destination'),
+                onTap: () => showExportSettings(context),
+              ),
               Text(
                 'Gestures and pen',
                 style: Theme.of(context).textTheme.titleLarge,

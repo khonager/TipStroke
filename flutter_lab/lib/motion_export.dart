@@ -326,7 +326,13 @@ class _ClipDialogState extends State<_ClipDialog> {
       );
       final name = widget.title.replaceAll(RegExp(r'[/\\\x00-\x1f]'), '_');
       if (!mounted) return;
-      final saved = await deliverExport(context, destination, '$name.${format.extension}', bytes, format.mime);
+      final saved = await deliverExport(
+        context,
+        destination,
+        '$name.${format.extension}',
+        bytes,
+        format.mime,
+      );
       if (saved && mounted) Navigator.pop(context);
     } catch (e) {
       if (mounted) setState(() => error = 'Export failed. $e');
@@ -382,10 +388,7 @@ class _ClipDialogState extends State<_ClipDialog> {
           onPressed: busy ? null : () => Navigator.pop(context),
           child: const Text('Cancel'),
         ),
-        FilledButton(
-          onPressed: busy ? null : save,
-          child: const Text('Save'),
-        ),
+        FilledButton(onPressed: busy ? null : save, child: const Text('Save')),
       ],
     ),
   );

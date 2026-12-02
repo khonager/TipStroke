@@ -197,7 +197,10 @@ class _BatchState extends State<_Batch> {
       error = null;
     });
     try {
-      final destination = await chooseExportDestination(context, widget.projects.length == 1 ? format.mime : 'application/zip');
+      final destination = await chooseExportDestination(
+        context,
+        widget.projects.length == 1 ? format.mime : 'application/zip',
+      );
       if (destination == null || !mounted) return;
       final result = await encodeGallerySelection(
         widget.projects,
@@ -213,7 +216,13 @@ class _BatchState extends State<_Batch> {
         stacks: widget.stacks,
       );
       if (!mounted) return;
-      final saved = await deliverExport(context, destination, result.name, result.bytes, result.mime);
+      final saved = await deliverExport(
+        context,
+        destination,
+        result.name,
+        result.bytes,
+        result.mime,
+      );
       if (saved && mounted) Navigator.pop(context);
     } catch (e) {
       if (mounted) setState(() => error = 'Could not export selection. $e');
@@ -266,10 +275,7 @@ class _BatchState extends State<_Batch> {
           onPressed: busy ? null : () => Navigator.pop(context),
           child: const Text('Cancel'),
         ),
-        FilledButton(
-          onPressed: busy ? null : save,
-          child: const Text('Save'),
-        ),
+        FilledButton(onPressed: busy ? null : save, child: const Text('Save')),
       ],
     ),
   );

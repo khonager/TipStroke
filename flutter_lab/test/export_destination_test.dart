@@ -1,0 +1,136 @@
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:ink_lab/export_destination.dart';
+import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
+
+class _Paths extends PathProviderPlatform {
+  _Paths(this.root);
+  final Directory root;
+  @override
+  Future<String?> getApplicationSupportPath() async => root.path;
+}
+
+void main() {
+  for (final platform in [TargetPlatform.android, TargetPlatform.iOS]) {
+    testWidgets(
+      'media export defaults, preferences and original bytes on $platform',
+      (t) async {
+        final dir = Directory.systemTemp.createTempSync('export-pref-');
+        final original = PathProviderPlatform.instance;
+        PathProviderPlatform.instance = _Paths(dir);
+        addTearDown(() {
+          PathProviderPlatform.instance = original;
+          dir.deleteSync(recursive: true);
+        });
+        final messenger =
+            TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+        const channel = MethodChannel('dev.tipstroke/media');
+        final bytes = Uint8List.fromList([71, 73, 70, 56, 57, 97, 0, 255, 0]);
+        String? path;
+        messenger.setMockMethodCallHandler(channel, (call) async {
+          expect(call.method, 'saveToLibrary');
+          expect(call.arguments['mime'], 'image/gif');
+          expect(call.arguments['name'], 'motion.gif');
+          path = call.arguments['path'];
+          expect(File(path!).readAsBytesSync(), bytes);
+          return null;
+        });
+        addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+        late BuildContext ctx;
+        await t.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: Builder(
+                builder: (c) {
+                  ctx = c;
+                  return const SizedBox();
+                },
+              ),
+            ),
+          ),
+        );
+        final library = platform == TargetPlatform.iOS ? 'Photos' : 'Gallery';
+        Future<void> cycle() async {
+          await t.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 15)),
+          );
+          await t.pump(const Duration(milliseconds: 350));
+        }
+
+        Future<T> finish<T>(Future<T> future) async {
+          var complete = false;
+          future.whenComplete(() => complete = true);
+          for (var i = 0; !complete && i < 80; i++) {
+            await cycle();
+          }
+          expect(complete, true);
+          return future;
+        }
+
+        Future<void> waitFor(String label) async {
+          for (var i = 0; i < 50 && find.text(label).evaluate().isEmpty; i++) {
+            await cycle();
+          }
+          expect(find.text(label), findsOneWidget);
+          await t.pumpAndSettle();
+        }
+
+        final first = chooseExportDestination(ctx, 'image/gif');
+        await waitFor(library);
+        await t.tap(find.text('Cancel'));
+        await t.pumpAndSettle();
+        expect(await first, isNull);
+        for (final preferred in [
+          ExportDestination.library,
+          ExportDestination.files,
+          ExportDestination.ask,
+        ]) {
+          final setting = showExportSettings(ctx);
+          await waitFor('Ask every time');
+          final label = preferred == ExportDestination.library
+              ? library
+              : preferred == ExportDestination.files
+              ? 'Files'
+              : 'Ask every time';
+          await t.tap(find.text(label));
+          await t.pumpAndSettle();
+          await finish(setting);
+          final chosen = chooseExportDestination(ctx, 'image/gif');
+          if (preferred == ExportDestination.ask) {
+            await waitFor(library);
+            await t.tap(find.text(library));
+            await t.pumpAndSettle();
+          }
+          expect(
+            await finish(chosen),
+            preferred == ExportDestination.ask
+                ? ExportDestination.library
+                : preferred,
+          );
+        }
+        expect(
+          await chooseExportDestination(ctx, 'application/zip'),
+          ExportDestination.files,
+        );
+        expect(
+          await t.runAsync(
+            () => deliverExport(
+              ctx,
+              ExportDestination.library,
+              'motion.gif',
+              bytes,
+              'image/gif',
+            ),
+          ),
+          true,
+        );
+        expect(File(path!).existsSync(), false);
+        await t.pumpAndSettle();
+      },
+      variant: TargetPlatformVariant.only(platform),
+    );
+  }
+}

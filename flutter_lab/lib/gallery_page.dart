@@ -1,4 +1,3 @@
-import 'export_destination.dart';
 import 'dart:io';
 import 'dart:math' as math;
 import 'gallery_inspection.dart';
@@ -732,8 +731,6 @@ class _GalleryPageState extends State<GalleryPage> {
                     _toggleTrash();
                   } else if (s == 'native') {
                     _back();
-                  } else if (s == 'export-settings') {
-                    _perform(() => showExportSettings(context));
                   } else if (s == 'settings') {
                     _gestureSettings();
                   }
@@ -752,10 +749,9 @@ class _GalleryPageState extends State<GalleryPage> {
                     child: Text('Select drawings'),
                   ),
                   const PopupMenuItem(value: 'trash', child: Text('Trash')),
-                  const PopupMenuItem(value: 'export-settings', child: Text('Export destination')),
                   const PopupMenuItem(
                     value: 'settings',
-                    child: Text('Gestures and pen'),
+                    child: Text('Settings'),
                   ),
                   if (stack == null)
                     const PopupMenuItem(

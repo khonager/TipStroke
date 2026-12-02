@@ -162,8 +162,13 @@ class _ExportDialogState extends State<_ExportDialog> {
       final name = widget.title
           .replaceAll(RegExp(r'[/\\\x00-\x1f]'), '_')
           .trim();
-      if (!mounted) return;
-      final saved = await deliverExport(context, destination, '${name.isEmpty ? "Drawing" : name}.${format.extension}', bytes, format.mime);
+      final saved = await deliverExport(
+        context,
+        destination,
+        '${name.isEmpty ? "Drawing" : name}.${format.extension}',
+        bytes,
+        format.mime,
+      );
       if (saved && mounted) Navigator.pop(context);
     } catch (e) {
       if (mounted) setState(() => error = 'Could not export this drawing. $e');
@@ -219,10 +224,7 @@ class _ExportDialogState extends State<_ExportDialog> {
         onPressed: busy ? null : () => Navigator.pop(context),
         child: const Text('Cancel'),
       ),
-      FilledButton(
-        onPressed: busy ? null : save,
-        child: const Text('Save'),
-      ),
+      FilledButton(onPressed: busy ? null : save, child: const Text('Save')),
     ],
   );
 }
