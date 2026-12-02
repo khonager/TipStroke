@@ -7,6 +7,11 @@ import 'package:ink_lab/tile_overview.dart';
 
 void main() {
   test('cost of rebuilding 16 visible tiles during an opacity preview', () {
+    const cache = String.fromEnvironment(
+      'TIPSTROKE_OPACITY_CACHE',
+      defaultValue: 'sweep',
+    );
+    expect(['sweep', 'cold', 'prepare'], contains(cache));
     for (final layers in [1, 4]) {
       final doc = Sketch(width: 4096, height: 4096);
       final indices = [
@@ -33,6 +38,15 @@ void main() {
         final times = <int>[];
         int? previousAlpha;
         for (var i = 0; i < 17; i++) {
+          if (cache != 'sweep') {
+            doc.clearLayerAppearancePreview();
+            doc.releaseOpacityPreviewCache();
+          }
+          if (cache == 'prepare' && layers > 1) {
+            for (final index in indices) {
+              expect(doc.warmOpacityTile(layers - 1, index), isTrue);
+            }
+          }
           final clock = Stopwatch()..start();
           doc.previewLayerAppearance(
             layers - 1,
@@ -50,7 +64,7 @@ void main() {
         }
         times.sort();
         print(
-          '$layers layers, overview step $step: ${times[times.length ~/ 2]} µs',
+          '$layers layers, overview step $step, $cache: ${times[times.length ~/ 2]} µs',
         );
       }
     }

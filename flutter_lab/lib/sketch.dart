@@ -538,6 +538,7 @@ class Sketch {
       _layers.any((l) => l.visible && l.blendMode != LayerBlendMode.normal);
 
   ({_Layer layer, double opacity, LayerBlendMode mode})? _layerPreview;
+  static const _opacityCacheTileLimit = 128;
   _Layer? _opacityPrefixLayer;
   final _opacityPrefix = <int, Uint32List?>{};
   (int, double)? _paperPreview;
@@ -610,6 +611,61 @@ class Sketch {
   void releaseOpacityPreviewCache() {
     _opacityPrefix.clear();
     _opacityPrefixLayer = null;
+  }
+
+  bool get _canCacheOpacity =>
+      !displayNeedsBackgroundInTiles &&
+      !_onionPreview &&
+      _motionLayer == null &&
+      _videoEdit == null;
+
+  _Layer? _opacityWarmTarget(int layerIndex) {
+    if (layerIndex <= 0 ||
+        !_validLayer(layerIndex) ||
+        !_canCacheOpacity ||
+        _layerPreview != null) {
+      return null;
+    }
+    final layer = _layers[layerIndex];
+    return layer.visible && layer.blendMode == LayerBlendMode.normal
+        ? layer
+        : null;
+  }
+
+  List<int> opacityWarmTiles(int layerIndex, Rect visible) {
+    final layer = _opacityWarmTarget(layerIndex);
+    if (layer == null || visible.isEmpty) return const [];
+    final firstX = (visible.left / tileSize).floor();
+    final firstY = (visible.top / tileSize).floor();
+    final lastX = (visible.right / tileSize).ceil();
+    final lastY = (visible.bottom / tileSize).ceil();
+    final tiles = <int>[];
+    for (final key in layer.tiles.keys) {
+      final x = key % _stride, y = key ~/ _stride;
+      if (x < firstX || x >= lastX || y < firstY || y >= lastY) continue;
+      if (identical(layer, _opacityPrefixLayer) &&
+          _opacityPrefix.containsKey(key))
+        continue;
+      tiles.add(y * columns + x);
+      if (tiles.length >= _opacityCacheTileLimit) break;
+    }
+    return tiles;
+  }
+
+  /// Precompute a visible prefix before a drag without changing its preview.
+  bool warmOpacityTile(int layerIndex, int index) {
+    final layer = _opacityWarmTarget(layerIndex);
+    if (layer == null || index < 0 || index >= tileCount) return false;
+    if (!identical(_opacityPrefixLayer, layer)) {
+      _opacityPrefix.clear();
+      _opacityPrefixLayer = layer;
+    }
+    if (_opacityPrefix.length >= _opacityCacheTileLimit) return false;
+    final key = (index ~/ columns) * _stride + index % columns;
+    if (layer.tiles.containsKey(key) && !_opacityPrefix.containsKey(key)) {
+      _opacityPrefix[key] = _compositeTile(index, beforeLayer: layerIndex);
+    }
+    return true;
   }
 
   void previewPaper(int color, double opacity) {
@@ -960,6 +1016,21 @@ class Sketch {
     bool showOnions = false,
     bool showPhotoPreview = false,
     bool showAppearancePreview = false,
+  }) => _compositeTile(
+    index,
+    includeBackground: includeBackground,
+    showOnions: showOnions,
+    showPhotoPreview: showPhotoPreview,
+    showAppearancePreview: showAppearancePreview,
+  );
+
+  Uint32List? _compositeTile(
+    int index, {
+    bool includeBackground = false,
+    bool showOnions = false,
+    bool showPhotoPreview = false,
+    bool showAppearancePreview = false,
+    int? beforeLayer,
   }) {
     final key = (index ~/ columns) * _stride + index % columns;
     Uint32List? result;
@@ -972,10 +1043,7 @@ class Sketch {
     final opacityLayer =
         layerPreview != null &&
             !includeBackground &&
-            !displayNeedsBackgroundInTiles &&
-            !_onionPreview &&
-            _motionLayer == null &&
-            _videoEdit == null &&
+            _canCacheOpacity &&
             identical(_opacityPrefixLayer, layerPreview.layer) &&
             layerPreview.mode == layerPreview.layer.blendMode
         ? _layers.indexOf(layerPreview.layer)
@@ -998,12 +1066,13 @@ class Sketch {
       hasPainted = result != null;
     }
 
-    for (var index = start; index < _layers.length; index++) {
+    final end = beforeLayer ?? _layers.length;
+    for (var index = start; index < end; index++) {
       if (start == 0 &&
           index == opacityLayer &&
           index > 0 &&
           _displayTile(_layers[index], key, showPhotoPreview) != null &&
-          _opacityPrefix.length < 128) {
+          _opacityPrefix.length < _opacityCacheTileLimit) {
         // The lower layers have the same colors throughout this drag. Retain
         // their exact pixels, then copy before compositing the remaining layers.
         _opacityPrefix[key] = result;

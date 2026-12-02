@@ -27,6 +27,12 @@ void main() {
         doc.addImportedTiles(index, {0: tile});
       }
       doc.setLayerClip(3, 0);
+      final original = doc.encode();
+      const visible = ui.Rect.fromLTWH(0, 0, 128, 128);
+      expect(doc.opacityWarmTiles(2, visible), [0]);
+      expect(doc.warmOpacityTile(2, 0), isTrue);
+      expect(doc.opacityWarmTiles(2, visible), isEmpty);
+      expect(doc.encode(), original);
 
       void compare(int layer, double opacity) {
         final before = doc.encode();
@@ -41,6 +47,7 @@ void main() {
       }
 
       compare(2, .07);
+      expect(doc.warmOpacityTile(2, 0), isFalse);
       compare(2, .55);
       expect(doc.clearLayerAppearancePreview(), isTrue);
       expect(doc.setLayerOpacity(2, .55), isTrue);

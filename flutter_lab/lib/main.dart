@@ -977,26 +977,39 @@ class _DrawingPageState extends State<DrawingPage> {
       });
       await _saveBrushPreferences();
     } else if (v == 'layers') {
-      surface.currentState?.abort();
-      await showLayersPanel(
-        context,
-        doc,
-        _changed,
-        anchor: anchor,
-        thumbnails: layerThumbnails,
-        onPreview: _redrawAppearance,
-        onCanvasTransform: (id) async {
-          if (!mounted) return;
-          final layer = Iterable<int>.generate(
-            doc.layerCount,
-          ).where((index) => doc.layerId(index) == id).firstOrNull;
-          if (layer == null || doc.isLayerLocked(layer)) return;
-          if (doc.selectLayer(layer)) _changed();
-          if (await surface.currentState?.transformPhoto() == true && mounted) {
+      final canvas = surface.currentState;
+      canvas?.abort();
+      canvas?.queueOpacityWarmup();
+      try {
+        await showLayersPanel(
+          context,
+          doc,
+          () {
             _changed();
-          }
-        },
-      );
+            canvas?.queueOpacityWarmup();
+          },
+          anchor: anchor,
+          thumbnails: layerThumbnails,
+          onPreview: () {
+            canvas?.cancelOpacityWarmup();
+            _redrawAppearance();
+          },
+          onCanvasTransform: (id) async {
+            if (!mounted) return;
+            final layer = Iterable<int>.generate(
+              doc.layerCount,
+            ).where((index) => doc.layerId(index) == id).firstOrNull;
+            if (layer == null || doc.isLayerLocked(layer)) return;
+            if (doc.selectLayer(layer)) _changed();
+            if (await surface.currentState?.transformPhoto() == true &&
+                mounted) {
+              _changed();
+            }
+          },
+        );
+      } finally {
+        canvas?.cancelOpacityWarmup();
+      }
     } else if (v == 'document') {
       surface.currentState?.abort();
       await showDocumentSettings(
@@ -2120,6 +2133,66 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin {
       Offset(widget.doc.width / 2, widget.doc.height / 2) * (base * zoom);
   Offset logical(Offset screen) =>
       rotate(screen - origin, -rotation) / (base * zoom);
+
+  Rect _visibleDocumentRect() {
+    final corners = [
+      Offset.zero,
+      Offset(area.width, 0),
+      Offset(0, area.height),
+      Offset(area.width, area.height),
+    ].map(logical);
+    final xs = corners.map((p) => p.dx), ys = corners.map((p) => p.dy);
+    return Rect.fromLTRB(
+      xs.reduce(math.min),
+      ys.reduce(math.min),
+      xs.reduce(math.max),
+      ys.reduce(math.max),
+    );
+  }
+
+  Timer? _opacityWarmDelay;
+  int? _opacityWarmFrame;
+
+  void queueOpacityWarmup() {
+    cancelOpacityWarmup();
+    if (!mounted) return;
+    _opacityWarmDelay = Timer(const Duration(milliseconds: 170), () {
+      if (!mounted || area.isEmpty) return;
+      final doc = widget.doc;
+      final layer = doc.activeLayer, id = doc.layerId(doc.activeLayer);
+      final generation = doc.generation;
+      final tiles = doc
+          .opacityWarmTiles(layer, _visibleDocumentRect())
+          .iterator;
+
+      void next(Duration _) {
+        _opacityWarmFrame = null;
+        if (!mounted ||
+            doc != widget.doc ||
+            generation != doc.generation ||
+            layer != doc.activeLayer ||
+            id != doc.layerId(layer))
+          return;
+        final clock = Stopwatch()..start();
+        for (var i = 0; i < 2 && clock.elapsedMicroseconds < 2000; i++) {
+          if (!tiles.moveNext() || !doc.warmOpacityTile(layer, tiles.current))
+            return;
+        }
+        _opacityWarmFrame = WidgetsBinding.instance.scheduleFrameCallback(next);
+      }
+
+      _opacityWarmFrame = WidgetsBinding.instance.scheduleFrameCallback(next);
+    });
+  }
+
+  void cancelOpacityWarmup() {
+    _opacityWarmDelay?.cancel();
+    if (_opacityWarmFrame case final frame?) {
+      WidgetsBinding.instance.cancelFrameCallbackWithId(frame);
+      _opacityWarmFrame = null;
+    }
+  }
+
   int fittedTurns = 0;
   void restoreOrientation() {
     fittedTurns = widget.doc.galleryRotationQuarterTurns;
@@ -2442,25 +2515,12 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin {
           ),
         );
       } else {
-        final corners = [
-          Offset.zero,
-          Offset(area.width, 0),
-          Offset(0, area.height),
-          Offset(area.width, area.height),
-        ].map(logical);
-        final xs = corners.map((p) => p.dx), ys = corners.map((p) => p.dy);
-        final bounds = Rect.fromLTRB(
-          xs.reduce(math.min),
-          ys.reduce(math.min),
-          xs.reduce(math.max),
-          ys.reduce(math.max),
-        );
         final tiles = await pose.render(
           doc.width,
           doc.height,
           Sketch.tileSize,
           artwork: source,
-          clip: bounds,
+          clip: _visibleDocumentRect(),
         );
         if (!open || !mounted) return;
         doc.previewPhotoTiles(layer, tiles);
@@ -2585,6 +2645,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin {
   void dispose() {
     widget.clipPlayback.removeListener(_playbackChanged);
     clearPushFrame();
+    cancelOpacityWarmup();
     fillFeedback.dispose();
     fitAnimation.dispose();
     if (_fitTileFrame case final frame?) {

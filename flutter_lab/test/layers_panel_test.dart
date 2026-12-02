@@ -6,6 +6,8 @@ import 'package:ink_lab/document_settings.dart';
 import 'package:ink_lab/layer_thumbnail.dart';
 import 'package:ink_lab/sketch.dart';
 
+import 'support/canvas_snapshot.dart';
+
 Future<void> openLayers(
   WidgetTester tester,
   Sketch doc,
@@ -58,6 +60,39 @@ Future<void> openLayers(
 }
 
 void main() {
+  testWidgets('the editor warms visible opacity tiles after Layers opens', (
+    t,
+  ) async {
+    final seed = Sketch(width: 128, height: 128);
+    seed.addImportedTiles(0, {
+      0: Uint32List(Sketch.tilePixels)..[0] = 0xff225588,
+    });
+    seed.addLayer();
+    seed.addImportedTiles(1, {
+      0: Uint32List(Sketch.tilePixels)..[0] = 0x80bb3300,
+    });
+    final view = CanvasSnapshot(t);
+    await view.open(seed);
+    final Sketch doc = view.paper.widget.doc;
+    const visible = Rect.fromLTWH(0, 0, 128, 128);
+    expect(doc.opacityWarmTiles(1, visible), [0]);
+
+    await t.tap(find.bySemanticsIdentifier('editor-layers'));
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 145));
+    expect(doc.opacityWarmTiles(1, visible), [0]);
+
+    await t.pump(const Duration(milliseconds: 40));
+    await t.pumpAndSettle();
+    expect(doc.opacityWarmTiles(1, visible), isEmpty);
+    expect(doc.layerOpacity(1), 1);
+    expect(doc.undoCount, 0);
+
+    await t.tap(find.byTooltip('Close layers'));
+    await t.pumpAndSettle();
+    expect(doc.opacityWarmTiles(1, visible), [0]);
+  });
+
   testWidgets('layer drag and drop reorders and groups at the shown target', (
     t,
   ) async {

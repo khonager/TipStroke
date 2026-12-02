@@ -69,8 +69,14 @@ Layer settings and the floating palette apply the latest draft at most once per
 frame. Apply and Cancel discard any callback still waiting for the next frame.
 The first four-layer update in the `.13` probe took about 35–36 ms with an empty
 prefix cache. The follow-up keeps the lower-layer composite between adjustments
-to the same layer and releases it when the panel closes. The initial adjustment
-on a newly opened dense drawing still needs a device trace.
+to the same layer and releases it when the panel closes. It also starts preparing
+visible tiles after Layers opens, with up to two tiles per frame, and stops
+preparing when the preview begins. In a cloud probe, the first update after
+preparation took 10–11 ms with four layers. The opening transition, a drag before
+preparation finishes, wider viewports and device frame delivery still need traces.
+Run the opacity benchmark with `--dart-define=TIPSTROKE_OPACITY_CACHE=cold` or
+`--dart-define=TIPSTROKE_OPACITY_CACHE=prepare` to compare first updates without
+and with the preparation work already complete.
 
 The large-brush benchmark also includes a dense multicolor paint fixture and
 checks its final Smudge pixels against `.12`. Run `flutter test
