@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ink_lab/brush_shelf.dart';
+import 'package:ink_lab/brush_library_panel.dart';
 import 'package:ink_lab/brush_catalog.dart';
 import 'package:ink_lab/brush_exchange.dart';
 import 'package:ink_lab/brush_preferences.dart';
@@ -46,6 +47,56 @@ void main() {
             .id,
         added.single.id,
       );
+    },
+  );
+  testWidgets(
+    'tip name, author and description apply together and cancel cleanly',
+    (tester) async {
+      final tip = LibraryBrush.fromPackage(stock.first.package());
+      final original = tip.name;
+      late BuildContext host;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Builder(
+            builder: (context) {
+              host = context;
+              return const Scaffold();
+            },
+          ),
+        ),
+      );
+      for (final accept in [false, true]) {
+        final result = tuneLibraryBrush(
+          host,
+          tip,
+          true,
+          (_) {},
+          () {},
+          editMetadata: true,
+        );
+        await tester.pumpAndSettle();
+        final inputs = find.byType(TextFormField);
+        await tester.enterText(inputs.at(0), 'Fine nib');
+        await tester.enterText(inputs.at(1), 'A. Artist');
+        await tester.enterText(inputs.at(2), 'A fine everyday line.');
+        tester.testTextInput.hide();
+        final button = find.text(accept ? 'Done' : 'Cancel');
+        await tester.scrollUntilVisible(
+          button,
+          350,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.ensureVisible(button);
+        await tester.tap(button);
+        await tester.pumpAndSettle();
+        expect(await result, accept);
+        expect(tip.name, accept ? 'Fine nib' : original);
+        if (accept) {
+          final saved = decodeBrushFile(encodeBrushFile([tip])).brushes.single;
+          expect(saved.source['author'], 'A. Artist');
+          expect(saved.source['description'], 'A fine everyday line.');
+        }
+      }
     },
   );
   testWidgets(

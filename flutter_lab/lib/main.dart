@@ -359,6 +359,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     if (prefs == null) return;
     surface.currentState?.abort();
     final erasing = pin == null && doc.tool == DrawingTool.eraser;
+    final previousTipSize = doc.activeBrush?.size;
     final chosen = await showModalBottomSheet<LibraryBrush>(
       context: context,
       showDragHandle: true,
@@ -371,6 +372,8 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       ),
     );
     if (!mounted) return;
+    finger = prefs.finger;
+    if (doc.activeBrush?.size != previousTipSize) doc.size = doc.preferredSize;
     final pen = doc.libraryBrush, eraser = doc.eraserBrush;
     if (pen != null && !prefs.brushes.any((b) => b.id == pen.id)) {
       doc.libraryBrush = prefs.penTip;

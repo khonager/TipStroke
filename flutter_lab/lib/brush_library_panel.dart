@@ -5,16 +5,20 @@ import 'brush_catalog.dart';
 import 'brush_specimen.dart';
 import 'stamp_dynamics.dart';
 
-Future<void> tuneLibraryBrush(
+Future<bool> tuneLibraryBrush(
   BuildContext context,
   LibraryBrush brush,
   bool finger,
   void Function(bool) setFinger,
-  VoidCallback changed,
-) async {
+  VoidCallback changed, {
+  bool editMetadata = false,
+}) async {
   final previous = brush.preferences(), previousFinger = finger;
   int revision = 0;
   double? hoverTilt;
+  var title = brush.name;
+  var author = brush.source['author'] as String? ?? '';
+  var description = brush.source['description'] as String? ?? '';
   final done = await showModalBottomSheet<bool>(
     context: context,
     showDragHandle: true,
@@ -73,10 +77,37 @@ Future<void> tuneLibraryBrush(
                   child: ListView(
                     padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
                     children: [
-                      Text(
-                        brush.name,
-                        style: Theme.of(context).textTheme.titleLarge,
-                      ),
+                      if (editMetadata) ...[
+                        TextFormField(
+                          initialValue: title,
+                          maxLength: 60,
+                          decoration: const InputDecoration(
+                            labelText: 'Tip name',
+                          ),
+                          onChanged: (value) => setState(() => title = value),
+                        ),
+                        TextFormField(
+                          initialValue: author,
+                          maxLength: 80,
+                          decoration: const InputDecoration(
+                            labelText: 'Author',
+                          ),
+                          onChanged: (value) => author = value,
+                        ),
+                        TextFormField(
+                          initialValue: description,
+                          maxLength: 1000,
+                          maxLines: 2,
+                          decoration: const InputDecoration(
+                            labelText: 'Description',
+                          ),
+                          onChanged: (value) => description = value,
+                        ),
+                      ] else
+                        Text(
+                          brush.name,
+                          style: Theme.of(context).textTheme.titleLarge,
+                        ),
                       slider(
                         'Size',
                         brush.size,
@@ -342,7 +373,9 @@ Future<void> tuneLibraryBrush(
                             child: const Text('Cancel'),
                           ),
                           FilledButton(
-                            onPressed: () => Navigator.pop(context, true),
+                            onPressed: editMetadata && title.trim().isEmpty
+                                ? null
+                                : () => Navigator.pop(context, true),
                             child: const Text('Done'),
                           ),
                         ],
@@ -361,5 +394,12 @@ Future<void> tuneLibraryBrush(
     brush.restore(previous);
     setFinger(previousFinger);
     changed();
+    return false;
   }
+  if (editMetadata) {
+    brush.source['name'] = title.trim();
+    brush.source['author'] = author.trim();
+    brush.source['description'] = description.trim();
+  }
+  return true;
 }

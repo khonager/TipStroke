@@ -5,6 +5,7 @@ import 'brush_catalog.dart';
 import 'brush_exchange.dart';
 import 'brush_preferences.dart';
 import 'brush_specimen.dart';
+import 'brush_library_panel.dart';
 import 'export_destination.dart';
 
 class BrushShelf extends StatefulWidget {
@@ -28,6 +29,7 @@ class _BrushShelfState extends State<BrushShelf> {
   late String? group = widget.forPin
       ? (shelf.favorites.isEmpty ? '/pins' : '/stars')
       : null;
+  final _sampleRevisions = <LibraryBrush, int>{};
   final _samples = <LibraryBrush, Future<Uint8List>>{};
   Future<void> _sampleQueue = Future.value();
 
@@ -98,13 +100,34 @@ class _BrushShelfState extends State<BrushShelf> {
     }
   }
 
-  Future<void> create(LibraryBrush base) async {
-    final title = await name('Create brush', '${base.name} copy', 60);
-    if (title == null || !mounted) return;
-    current = shelf.create(title, base);
-    if (selectedCategory case final category?)
-      shelf.categories[category]!.add(current.id);
-    group = '/custom';
+  Future<void> editTip(LibraryBrush base, {required bool duplicate}) async {
+    final copyName = base.name.length > 55
+        ? base.name.substring(0, 55)
+        : base.name;
+    final brush = duplicate
+        ? LibraryBrush.fromPackage({
+            ...base.package(),
+            'name': '$copyName copy',
+          })
+        : base;
+    final accepted = await tuneLibraryBrush(
+      context,
+      brush,
+      shelf.finger,
+      (value) => shelf.finger = value,
+      () {},
+      editMetadata: true,
+    );
+    if (!accepted || !mounted) return;
+    if (duplicate) {
+      current = shelf.create(brush.name, brush);
+      if (selectedCategory case final category?)
+        shelf.categories[category]!.add(current.id);
+      group = '/custom';
+    } else {
+      _samples.remove(brush);
+      _sampleRevisions[brush] = (_sampleRevisions[brush] ?? 0) + 1;
+    }
   }
 
   Future<void> editCategory(String command, String category) async {
@@ -320,7 +343,7 @@ class _BrushShelfState extends State<BrushShelf> {
                   if (key == 'import') {
                     await load();
                   } else if (key == 'new') {
-                    await create(current);
+                    await editTip(current, duplicate: true);
                   } else if (key == 'category') {
                     final title = await name('New category', '', 80);
                     if (title != null) {
@@ -417,7 +440,7 @@ class _BrushShelfState extends State<BrushShelf> {
                     title: Text(b.name),
                     subtitle: BrushSpecimen(
                       brush: b,
-                      revision: 0,
+                      revision: _sampleRevisions[b] ?? 0,
                       height: 28,
                       sample: _shelfSample,
                     ),
@@ -444,8 +467,8 @@ class _BrushShelfState extends State<BrushShelf> {
                       enabled: !busy,
                       onSelected: (value) => action(() async {
                         current = b;
-                        if (value == '/new') {
-                          await create(b);
+                        if (value == '/new' || value == '/edit') {
+                          await editTip(b, duplicate: value == '/new');
                         } else if (value == '/delete') {
                           await delete(b);
                         } else if (value == '/export' || value == '/share') {
@@ -461,6 +484,11 @@ class _BrushShelfState extends State<BrushShelf> {
                         }
                       }),
                       itemBuilder: (_) => [
+                        if (shelf.custom.contains(b.id))
+                          const PopupMenuItem(
+                            value: '/edit',
+                            child: Text('Edit tip'),
+                          ),
                         const PopupMenuItem(
                           value: '/new',
                           child: Text('Duplicate and edit'),
