@@ -77,8 +77,8 @@ void main() {
       rasterFinish: build + raster,
       rasterFinishWallTime: build + raster,
     );
-    measures.markFrame(9, 'Layer opacity');
-    measures.markFrame(10, 'Pinch to fit');
+    measures.markFrame(9, 'Layer opacity', 120);
+    measures.markFrame(10, 'Pinch to fit', 60);
     tester.platformDispatcher.onReportTimings!([
       frame(10000, 2500, number: 9),
       frame(3000, 2000, number: 10),
@@ -105,6 +105,16 @@ void main() {
       findsOneWidget,
     );
     expect(measures.report, contains('Pinch to fit · p95 3.0 / 2.0 ms'));
+    tester.view.display.refreshRate = 60;
+    measures.markFrame(11, 'Layer opacity', 60);
+    tester.platformDispatcher.onReportTimings!([
+      frame(10000, 2500, number: 11),
+    ]);
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(
+      measures.report,
+      contains('1 / 2 over the per-frame budget (60–120 Hz)'),
+    );
     expect(measures.report, contains('Layers 1 · Frames 1'));
     await tester.pumpWidget(const SizedBox.shrink());
   });

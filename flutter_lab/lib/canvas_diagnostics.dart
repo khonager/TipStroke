@@ -13,9 +13,9 @@ class CanvasMeasurements {
   double pressure = 0, tilt = 0;
 
   // Engine timings can arrive in batches after the interaction ends.
-  final _frameActivities = <int, String>{};
-  void markFrame(int frame, String activity) {
-    _frameActivities[frame] = activity;
+  final _frameActivities = <int, ({String name, double hz})>{};
+  void markFrame(int frame, String activity, double hz) {
+    _frameActivities[frame] = (name: activity, hz: hz);
     if (_frameActivities.length > 512)
       _frameActivities.remove(_frameActivities.keys.first);
   }
@@ -40,11 +40,13 @@ class CanvasDiagnostics extends StatefulWidget {
   State<CanvasDiagnostics> createState() => _CanvasDiagnosticsState();
 }
 
+typedef _FrameSample = ({FrameTiming frame, double hz});
+
 class _CanvasDiagnosticsState extends State<CanvasDiagnostics> {
   late final Timer timer;
   final clock = Stopwatch()..start();
-  final recentFrames = <FrameTiming>[];
-  final interactionFrames = <String, List<FrameTiming>>{};
+  final recentFrames = <_FrameSample>[];
+  final interactionFrames = <String, List<_FrameSample>>{};
   int paints = 0, samples = 0, textures = 0, memory = 0;
   int _lastTextureCount = 0;
   String frameStats = 'Waiting for frame timings';
@@ -77,51 +79,61 @@ class _CanvasDiagnosticsState extends State<CanvasDiagnostics> {
 
   void recordFrames(List<FrameTiming> frames) {
     const sampleLimit = 120;
+    final fallbackHz = View.of(context).display.refreshRate;
     for (final frame in frames) {
       final activity = widget.measurements._frameActivities.remove(
         frame.frameNumber,
       );
+      final sample = (frame: frame, hz: activity?.hz ?? fallbackHz);
+      recentFrames.add(sample);
       if (activity == null) continue;
-      final window = interactionFrames.putIfAbsent(activity, () => []);
-      window.add(frame);
+      final window = interactionFrames.putIfAbsent(activity.name, () => []);
+      window.add(sample);
       if (window.length > sampleLimit) window.removeAt(0);
     }
-    recentFrames.addAll(frames);
     if (recentFrames.length > sampleLimit) {
       recentFrames.removeRange(0, recentFrames.length - sampleLimit);
     }
   }
 
-  String summarizeFrames(
-    List<FrameTiming> frames,
-    double refreshRate, {
-    String? activity,
-  }) {
+  String summarizeFrames(List<_FrameSample> frames, {String? activity}) {
     if (frames.isEmpty) return 'Waiting for frame timings';
-    final budget = refreshRate.isFinite && refreshRate > 0
-        ? 1000000 / refreshRate
-        : null;
+    final rates = <int>{};
+    int measured = 0;
     final buildTimes = <int>[], rasterTimes = <int>[];
     var overBudget = 0;
-    for (final frame in frames) {
+    for (final sample in frames) {
+      final frame = sample.frame;
       final build = frame.buildDuration.inMicroseconds;
       final raster = frame.rasterDuration.inMicroseconds;
       buildTimes.add(build);
       rasterTimes.add(raster);
-      if (budget != null && (build > budget || raster > budget)) overBudget++;
+      if (sample.hz.isFinite && sample.hz > 0) {
+        measured++;
+        rates.add(sample.hz.round());
+        final budget = 1000000 / sample.hz;
+        if (build > budget || raster > budget) overBudget++;
+      }
     }
     buildTimes.sort();
     rasterTimes.sort();
     final p95 = (frames.length * .95).ceil() - 1;
     final buildMs = (buildTimes[p95] / 1000).toStringAsFixed(1);
     final rasterMs = (rasterTimes[p95] / 1000).toStringAsFixed(1);
-    final pacing = budget == null
-        ? '${frames.length} recent frames'
-        : '$overBudget / ${frames.length} over '
-              '${(budget / 1000).toStringAsFixed(1)} ms per stage '
-              '(${refreshRate.toStringAsFixed(0)} Hz)';
+    final sorted = rates.toList()..sort();
+    final String pacing;
+    if (sorted.isEmpty) {
+      pacing = '${frames.length} recent frames';
+    } else if (sorted.length == 1) {
+      final rate = sorted.single;
+      pacing =
+          '$overBudget / $measured over ${(1000 / rate).toStringAsFixed(1)} ms per stage ($rate Hz)';
+    } else {
+      pacing =
+          '$overBudget / $measured over the per-frame budget (${sorted.first}–${sorted.last} Hz)';
+    }
     if (activity != null) {
-      return '$activity · p95 $buildMs / $rasterMs ms (build / raster), ${frames.length} frames';
+      return '$activity · p95 $buildMs / $rasterMs ms (build / raster), $pacing';
     }
     return 'p95 build $buildMs ms · raster $rasterMs ms\n$pacing';
   }
@@ -138,11 +150,10 @@ class _CanvasDiagnosticsState extends State<CanvasDiagnostics> {
       _lastTextureCount = counters.textures;
       counters.paints = counters.samples = 0;
       memory = ProcessInfo.currentRss;
-      final hz = View.of(context).display.refreshRate;
       frameStats = [
-        summarizeFrames(recentFrames, hz),
+        summarizeFrames(recentFrames),
         for (final e in interactionFrames.entries)
-          summarizeFrames(e.value, hz, activity: e.key),
+          summarizeFrames(e.value, activity: e.key),
       ].join('\n');
     });
   }

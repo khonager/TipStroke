@@ -2895,7 +2895,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
         widget.doc.previewingLayerOpacity ? 'Layer opacity' :
         active != null && !navigating ? 'Stroke' : null;
       if (activity != null) {
-        measures.markFrame(WidgetsBinding.instance.platformDispatcher.frameData.frameNumber, activity);
+        measures.markFrame(WidgetsBinding.instance.platformDispatcher.frameData.frameNumber, activity, View.of(context).display.refreshRate);
       }
     }
     _fitTileRefinements = 0;
