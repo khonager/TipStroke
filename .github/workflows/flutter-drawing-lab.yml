@@ -3,6 +3,11 @@ on:
   push:
     branches: [experiment/flutter-drawing]
   workflow_dispatch:
+    inputs:
+      publish:
+        description: Compare both editors and publish the verified development APK in Core
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -82,12 +87,12 @@ jobs:
           if-no-files-found: error
 
   compare:
-    if: contains(github.event.head_commit.message, '[publish flutter lab]')
+    if: (inputs.publish || contains(github.event.head_commit.message, '[publish flutter lab]'))
     needs: [build, shared-tests]
     uses: ./.github/workflows/compare-editors.yml
 
   publish:
-    if: github.ref == 'refs/heads/experiment/flutter-drawing' && contains(github.event.head_commit.message, '[publish flutter lab]')
+    if: github.ref == 'refs/heads/experiment/flutter-drawing' && (inputs.publish || contains(github.event.head_commit.message, '[publish flutter lab]'))
     needs: [build, shared-tests, compare]
     runs-on: ubuntu-latest
     permissions:
