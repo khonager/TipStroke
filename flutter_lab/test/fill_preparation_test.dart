@@ -68,6 +68,47 @@ void main() {
     expect(other.matches(s, 0xff556688, 0), false);
   });
 
+  test(
+    'an editable fill retries on new paint and keeps the dropped color',
+    () async {
+      final doc = Sketch(width: 384, height: 384)..color = 0xff6480ff;
+      final fill = doc.beginEditableFill(5, 5)!;
+      final pending = fill.finish();
+      doc
+        ..tool = DrawingTool.pen
+        ..nib = InkNib.direct
+        ..color = 0xff220000
+        ..size = 14
+        ..start(const Offset(160.5, 160.5), 1, 0, 0)
+        ..extend(const Offset(200.5, 160.5), 1, 0, 0);
+      expect(doc.finish(), isTrue);
+      expect(await pending, isTrue);
+      expect(doc.read(0, 0), 0xff6480ff);
+      expect(doc.read(180, 160), 0xff220000);
+      expect(doc.undoCount, 2);
+      doc.undo();
+      expect(doc.read(0, 0), 0);
+      expect(doc.read(180, 160), 0xff220000);
+    },
+  );
+
+  test('canceling an editable fill leaves a wet stroke alone', () async {
+    final doc = Sketch(width: 384, height: 384)..color = 0xff6480ff;
+    final fill = doc.beginEditableFill(5, 5)!;
+    final pending = fill.finish();
+    doc
+      ..tool = DrawingTool.pen
+      ..nib = InkNib.direct
+      ..color = 0xff220000
+      ..start(const Offset(160.5, 160.5), 1, 0, 0);
+    fill.cancel();
+    expect(await pending, isFalse);
+    expect(doc.finish(), isTrue);
+    expect(doc.read(160, 160), 0xff220000);
+    expect(doc.read(0, 0), 0);
+    expect(doc.undoCount, 1);
+  });
+
   testWidgets(
     'a committed fill reveals over time and undo invalidates the overlay',
     (tester) async {

@@ -124,7 +124,8 @@ class _LayerControls extends StatefulWidget {
   State<_LayerControls> createState() => _LayerControlsState();
 }
 
-class _LayerControlsState extends State<_LayerControls> {
+class _LayerControlsState extends State<_LayerControls>
+    with SingleTickerProviderStateMixin {
   static const accent = Color(0xffff836d);
   static const dropColor = Color(0xff75a7ff);
   static const rowHeight = 58.0;
@@ -135,11 +136,15 @@ class _LayerControlsState extends State<_LayerControls> {
   );
   final _rowKeys = <String, GlobalKey>{},
       _thumbnailKeys = <String, GlobalKey>{};
-  EdgeDraggingAutoScroller? _dragScroll;
+  ScrollableState? _dragScroll;
+  late final Ticker _dragTicker = createTicker(_scrollDrag);
+  Duration _lastDragTick = Duration.zero;
   OverlayEntry? _dragOverlay;
   String? _dragging;
-  Offset _dragPoint = Offset.zero;
-  double? draftOpacity;
+  int? _dragPointer;
+  bool _dragMoved = false;
+  Offset _dragPoint = Offset.zero, _dragStart = Offset.zero;
+  final draftOpacity = ValueNotifier<double?>(null);
   String? opacityLayer;
   String? expandedLayer, editableName;
   bool importing = false;
@@ -148,7 +153,9 @@ class _LayerControlsState extends State<_LayerControls> {
   @override
   void dispose() {
     _clearDrag();
+    _dragTicker.dispose();
     clearOpacity();
+    draftOpacity.dispose();
     scroll.dispose();
     super.dispose();
   }
@@ -186,42 +193,95 @@ class _LayerControlsState extends State<_LayerControls> {
   int _findLayer(String id) =>
       List.generate(doc.layerCount, doc.layerId).indexOf(id);
 
-  Rect? _dragViewport() => _bounds(_dragScroll?.scrollable.context);
+  Rect? _dragViewport() => _bounds(_dragScroll?.context);
 
-  void _startDrag(String id, ScrollableState scrollable, Offset point) {
+  void _startDrag(
+    String id,
+    ScrollableState scrollable,
+    PointerDownEvent down,
+  ) {
     _clearDrag();
-    _dragging = id;
-    _dragPoint = point;
-    _dragScroll = EdgeDraggingAutoScroller(
-      scrollable,
-      velocityScalar: 14,
-      onScrollViewScrolled: () => _dragOverlay?.markNeedsBuild(),
-    );
+    setState(() => _dragging = id);
+    _dragPoint = _dragStart = down.position;
+    _dragMoved = false;
+    _dragScroll = scrollable;
+    _dragPointer = down.pointer;
+    GestureBinding.instance.pointerRouter.addRoute(down.pointer, _dragEvent);
     final overlay = Overlay.of(context);
     final entry = OverlayEntry(builder: (_) => _dragFeedback(overlay));
     _dragOverlay = entry;
     overlay.insert(entry);
   }
 
+  // The held row can scroll out of the list and be disposed before release.
+  void _dragEvent(PointerEvent event) {
+    if (event is PointerMoveEvent) {
+      _dragMoved |= (event.position - _dragStart).distance > 4;
+      _moveDrag(event.position);
+    } else if (event is PointerUpEvent) {
+      if (_dragMoved) {
+        _finishDrag(event.position);
+      } else {
+        final layer = _findLayer(_dragging!);
+        _clearDrag();
+        if (layer >= 0) toggleSelection(layer);
+      }
+      if (mounted) setState(() {});
+    } else if (event is PointerCancelEvent) {
+      _clearDrag();
+      if (mounted) setState(() {});
+    }
+  }
+
   void _moveDrag(Offset point) {
     _dragPoint = point;
     _dragOverlay?.markNeedsBuild();
-    final viewport = _dragViewport();
-    if (viewport == null || !viewport.contains(point)) {
-      _dragScroll?.stopAutoScroll();
-      return;
+    if (_dragSpeed() == 0) {
+      _dragTicker.stop();
+    } else if (!_dragTicker.isActive) {
+      _lastDragTick = Duration.zero;
+      _dragTicker.start();
     }
-    _dragScroll?.startAutoScrollIfNecessary(
-      Rect.fromCenter(
-        center: point,
-        width: 1,
-        height: math.min(viewport.height, 80),
-      ),
-    );
+  }
+
+  double _dragSpeed() {
+    final viewport = _dragViewport();
+    if (viewport == null || !viewport.contains(_dragPoint)) return 0;
+    final edge = math.min(40.0, viewport.height / 2);
+    final fromTop = _dragPoint.dy - viewport.top;
+    final fromBottom = viewport.bottom - _dragPoint.dy;
+    if (fromTop < edge) return -750 * (1 - fromTop / edge);
+    if (fromBottom < edge) return 750 * (1 - fromBottom / edge);
+    return 0;
+  }
+
+  void _scrollDrag(Duration elapsed) {
+    final position = _dragScroll?.position;
+    final speed = _dragSpeed();
+    final seconds = (elapsed - _lastDragTick).inMicroseconds / 1000000;
+    _lastDragTick = elapsed;
+    if (position == null || speed == 0) {
+      _dragTicker.stop();
+    } else if (seconds > 0) {
+      final next = (position.pixels + speed * seconds.clamp(0, .05)).clamp(
+        position.minScrollExtent,
+        position.maxScrollExtent,
+      );
+      if (next != position.pixels) {
+        position.jumpTo(next);
+        _dragOverlay?.markNeedsBuild();
+      } else {
+        _dragTicker.stop();
+      }
+    }
   }
 
   void _clearDrag() {
-    _dragScroll?.stopAutoScroll();
+    if (_dragPointer case final pointer?) {
+      GestureBinding.instance.pointerRouter.removeRoute(pointer, _dragEvent);
+    }
+    _dragPointer = null;
+    _dragTicker.stop();
     _dragScroll = null;
     _dragOverlay?.remove();
     _dragOverlay?.dispose();
@@ -329,7 +389,7 @@ class _LayerControlsState extends State<_LayerControls> {
   void clearOpacity() {
     if (opacityLayer == null) return;
     opacityLayer = null;
-    draftOpacity = null;
+    draftOpacity.value = null;
     if (doc.clearLayerAppearancePreview()) widget.onPreview?.call();
   }
 
@@ -463,10 +523,8 @@ class _LayerControlsState extends State<_LayerControls> {
         SizedBox(
           height: rowHeight,
           child: _LayerDragGesture(
-            start: (scrollable, point) => _startDrag(id, scrollable, point),
-            move: _moveDrag,
-            end: _finishDrag,
-            cancel: _clearDrag,
+            start: (scrollable, down) => _startDrag(id, scrollable, down),
+            dragging: _dragging == id,
             select: () => toggleSelection(i),
             child: _layerRow(i),
           ),
@@ -864,50 +922,60 @@ class _LayerControlsState extends State<_LayerControls> {
 
   Widget _opacitySlider(int index, {required String label}) {
     final id = doc.layerId(index);
-    final opacity = opacityLayer == id
-        ? draftOpacity ?? doc.layerOpacity(index)
-        : doc.layerOpacity(index);
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(8, 3, 5, 0),
-      child: Row(
-        children: [
-          Text(
-            'Opacity ${(opacity * 100).round()}%',
-            style: const TextStyle(fontSize: 12, color: Color(0xffd5d3d5)),
-          ),
-          Expanded(
-            child: Semantics(
-              label: label,
-              child: Listener(
-                onPointerCancel: (_) => setState(clearOpacity),
-                child: Slider(
-                  value: opacity,
-                  activeColor: accent,
-                  inactiveColor: const Color(0xff49484e),
-                  onChangeStart: (_) => opacityLayer = id,
-                  onChanged: (v) {
-                    if (opacityLayer != id || doc.layerId(index) != id) return;
-                    setState(() => draftOpacity = v);
-                    doc.previewLayerAppearance(
-                      index,
-                      v,
-                      doc.layerBlendMode(index),
-                    );
-                    widget.onPreview?.call();
-                  },
-                  onChangeEnd: (v) {
-                    final target = opacityLayer;
-                    setState(clearOpacity);
-                    if (target == id && doc.layerId(index) == id) {
-                      update(doc.setLayerOpacity(index, v));
-                    }
-                  },
+    return ValueListenableBuilder<double?>(
+      valueListenable: draftOpacity,
+      builder: (context, draft, _) {
+        final opacity = opacityLayer == id
+            ? draft ?? doc.layerOpacity(index)
+            : doc.layerOpacity(index);
+        return Padding(
+          padding: const EdgeInsets.fromLTRB(8, 3, 5, 0),
+          child: Row(
+            children: [
+              Text(
+                'Opacity ${(opacity * 100).round()}%',
+                style: const TextStyle(fontSize: 12, color: Color(0xffd5d3d5)),
+              ),
+              Expanded(
+                child: Semantics(
+                  label: label,
+                  child: Listener(
+                    onPointerCancel: (_) => clearOpacity(),
+                    child: Slider(
+                      value: opacity,
+                      activeColor: accent,
+                      inactiveColor: const Color(0xff49484e),
+                      onChangeStart: (_) => opacityLayer = id,
+                      onChanged: (v) {
+                        if (opacityLayer != id ||
+                            index >= doc.layerCount ||
+                            doc.layerId(index) != id)
+                          return;
+                        draftOpacity.value = v;
+                        doc.previewLayerAppearance(
+                          index,
+                          v,
+                          doc.layerBlendMode(index),
+                        );
+                        widget.onPreview?.call();
+                      },
+                      onChangeEnd: (v) {
+                        final target = opacityLayer;
+                        clearOpacity();
+                        if (target == id &&
+                            index < doc.layerCount &&
+                            doc.layerId(index) == id) {
+                          update(doc.setLayerOpacity(index, v));
+                        }
+                      },
+                    ),
+                  ),
                 ),
               ),
-            ),
+            ],
           ),
-        ],
-      ),
+        );
+      },
     );
   }
 
@@ -1200,69 +1268,40 @@ class _InlineLayerNameState extends State<_InlineLayerName> {
 class _LayerDragGesture extends StatefulWidget {
   const _LayerDragGesture({
     required this.start,
-    required this.move,
-    required this.end,
-    required this.cancel,
+    required this.dragging,
     required this.select,
     required this.child,
   });
 
-  final void Function(ScrollableState, Offset) start;
-  final ValueChanged<Offset> move, end;
-  final VoidCallback cancel, select;
+  final void Function(ScrollableState, PointerDownEvent) start;
+  final bool dragging;
+  final VoidCallback select;
   final Widget child;
 
   @override
   State<_LayerDragGesture> createState() => _LayerDragGestureState();
 }
 
-class _LayerDragGestureState extends State<_LayerDragGesture>
-    with AutomaticKeepAliveClientMixin {
-  bool dragging = false;
-  Offset? dragStart;
-  bool moved = false;
+class _LayerDragGestureState extends State<_LayerDragGesture> {
+  PointerDownEvent? down;
   double swipe = 0;
-  @override
-  bool get wantKeepAlive => dragging;
-
-  void _stopDragging() {
-    if (!dragging) return;
-    setState(() => dragging = false);
-    updateKeepAlive();
-  }
 
   @override
   Widget build(BuildContext context) {
-    super.build(context);
     return Listener(
-      onPointerCancel: (_) {
-        if (!dragging) return;
-        widget.cancel();
-        _stopDragging();
+      onPointerDown: (event) => down ??= event,
+      onPointerUp: (event) {
+        if (down?.pointer == event.pointer) down = null;
+      },
+      onPointerCancel: (event) {
+        if (down?.pointer == event.pointer) down = null;
       },
       child: GestureDetector(
         behavior: HitTestBehavior.translucent,
-        onLongPressStart: (details) {
-          setState(() => dragging = true);
-          dragStart = details.globalPosition;
-          moved = false;
-          updateKeepAlive();
-          widget.start(Scrollable.of(context), details.globalPosition);
-        },
-        onLongPressMoveUpdate: (details) {
-          if (!dragging) return;
-          moved |= (details.globalPosition - dragStart!).distance > 4;
-          widget.move(details.globalPosition);
-        },
-        onLongPressEnd: (details) {
-          if (!dragging) return;
-          if (moved) {
-            widget.end(details.globalPosition);
-          } else {
-            widget.cancel();
-            widget.select();
+        onLongPressStart: (_) {
+          if (down case final event?) {
+            widget.start(Scrollable.of(context), event);
           }
-          _stopDragging();
         },
         onHorizontalDragUpdate: (details) => setState(() {
           swipe = math.max(0, swipe + details.delta.dx);
@@ -1275,7 +1314,10 @@ class _LayerDragGestureState extends State<_LayerDragGesture>
         onHorizontalDragCancel: () => setState(() => swipe = 0),
         child: Transform.translate(
           offset: Offset(math.min(34, swipe), 0),
-          child: Opacity(opacity: dragging ? .55 : 1, child: widget.child),
+          child: Opacity(
+            opacity: widget.dragging ? .55 : 1,
+            child: widget.child,
+          ),
         ),
       ),
     );

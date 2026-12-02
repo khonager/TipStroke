@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
+import 'frame_thumbnail.dart';
 import 'sketch.dart';
 
 class TimelinePanel extends StatefulWidget {
@@ -27,6 +28,8 @@ class _TimelineState extends State<TimelinePanel>
   late final Ticker ticker = createTicker(onTick);
   int startTick = 0, videoStart = 0;
   bool expanded = false, scrubber = false;
+  String? draggedFrame;
+  final thumbnails = FrameThumbnailCache();
   Sketch get doc => widget.doc;
   bool get running => ticker.isActive;
   void stop() {
@@ -76,6 +79,7 @@ class _TimelineState extends State<TimelinePanel>
   @override
   void dispose() {
     ticker.dispose();
+    thumbnails.dispose();
     super.dispose();
   }
 
@@ -94,40 +98,155 @@ class _TimelineState extends State<TimelinePanel>
     final coverage = doc.videoEdit == null ? null : doc.drawingCoverage;
     final nextUndrawn = coverage?.nextUndrawn(doc.videoPositionUs, doc.fps);
     final frames = SizedBox(
-      height: 36,
+      height: 52,
       child: ListView.separated(
         padding: const EdgeInsets.symmetric(horizontal: 8),
         scrollDirection: Axis.horizontal,
         itemCount: doc.frameCount,
         separatorBuilder: (_, __) => const SizedBox(width: 4),
-        itemBuilder: (context, i) => ChoiceChip(
-          avatar: coverage == null
-              ? null
-              : Icon(
-                  coverage.painted.contains(doc.frameId(i))
-                      ? Icons.circle
-                      : Icons.circle_outlined,
-                  size: 12,
-                  semanticLabel: coverage.painted.contains(doc.frameId(i))
-                      ? 'Painted'
-                      : 'Undrawn',
+        itemBuilder: (context, i) {
+          final id = doc.frameId(i);
+          final hold = doc.frameHoldTicks(i);
+          final selected = doc.mediaDrawingActive && doc.selectedFrame == i;
+          final painted = coverage?.painted.contains(id);
+          Widget preview() =>
+              FrameThumbnail(doc: doc, index: i, cache: thumbnails, size: 38);
+          Widget label() => SizedBox(
+            width: 44,
+            height: 44,
+            child: Stack(
+              children: [
+                Center(child: preview()),
+                if (painted != null)
+                  PositionedDirectional(
+                    start: 3,
+                    top: 3,
+                    child: Icon(
+                      painted ? Icons.circle : Icons.circle_outlined,
+                      size: 10,
+                      color: Colors.white,
+                      semanticLabel: painted ? 'Painted' : 'Undrawn',
+                    ),
+                  ),
+                PositionedDirectional(
+                  end: 0,
+                  bottom: 0,
+                  child: DecoratedBox(
+                    decoration: const BoxDecoration(
+                      color: Color(0xe6202125),
+                      borderRadius: BorderRadius.only(
+                        topLeft: Radius.circular(4),
+                      ),
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 3),
+                      child: Text(
+                        hold == 1 ? '${i + 1}' : '${i + 1} ×$hold',
+                        maxLines: 1,
+                        style: const TextStyle(
+                          fontSize: 10,
+                          color: Colors.white,
+                        ),
+                      ),
+                    ),
+                  ),
                 ),
-          label: Text(
-            doc.frameHoldTicks(i) == 1
-                ? '${i + 1}'
-                : '${i + 1} ×${doc.frameHoldTicks(i)}',
-          ),
-          selected: doc.mediaDrawingActive && doc.selectedFrame == i,
-          onSelected: running
-              ? null
-              : (_) {
-                  if (doc.videoEdit != null) {
-                    doc.seekVideo(doc.frameSourceTimeUs(i) ?? 0);
-                    widget.change();
-                  } else if (doc.selectFrame(i))
-                    widget.change();
-                },
-        ),
+              ],
+            ),
+          );
+          final content = ChoiceChip(
+            showCheckmark: false,
+            padding: EdgeInsets.zero,
+            labelPadding: EdgeInsets.zero,
+            clipBehavior: Clip.antiAlias,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(7),
+            ),
+            side: BorderSide(
+              color: selected
+                  ? const Color(0xffed6a5a)
+                  : const Color(0xff555760),
+            ),
+            label: label(),
+            selected: selected,
+            onSelected: running
+                ? null
+                : (_) {
+                    if (doc.videoEdit != null) {
+                      doc.seekVideo(doc.frameSourceTimeUs(i) ?? 0);
+                      widget.change();
+                    } else if (doc.selectFrame(i))
+                      widget.change();
+                  },
+          );
+          if (doc.videoEdit != null || doc.frameCount < 2 || running) {
+            return content;
+          }
+          return DragTarget<String>(
+            key: ValueKey(id),
+            onWillAcceptWithDetails: (detail) =>
+                detail.data == draggedFrame && detail.data != id,
+            onAcceptWithDetails: (detail) {
+              int indexOf(String target) {
+                for (var index = 0; index < doc.frameCount; index++) {
+                  if (doc.frameId(index) == target) return index;
+                }
+                return -1;
+              }
+
+              if (doc.moveFrame(indexOf(detail.data), indexOf(id))) {
+                widget.change();
+              }
+            },
+            builder: (context, candidates, _) {
+              final source = draggedFrame;
+              final target = candidates.isNotEmpty
+                  ? _frameBefore(source, id)
+                  : null;
+              return Stack(
+                fit: StackFit.passthrough,
+                children: [
+                  LongPressDraggable<String>(
+                    data: id,
+                    maxSimultaneousDrags: source == null || source == id
+                        ? 1
+                        : 0,
+                    onDragStarted: () => setState(() => draggedFrame = id),
+                    onDragEnd: (_) {
+                      if (mounted) setState(() => draggedFrame = null);
+                    },
+                    feedback: Material(
+                      color: const Color(0xff34363c),
+                      borderRadius: BorderRadius.circular(7),
+                      clipBehavior: Clip.antiAlias,
+                      child: label(),
+                    ),
+                    child: Semantics(
+                      hint: 'Hold to reorder',
+                      label: 'Frame ${i + 1}, hold $hold',
+                      child: Opacity(
+                        opacity: source == id ? .3 : 1,
+                        child: content,
+                      ),
+                    ),
+                  ),
+                  if (target != null)
+                    PositionedDirectional(
+                      key: const ValueKey('frame-drop-indicator'),
+                      top: 3,
+                      bottom: 3,
+                      start: target ? null : 0,
+                      end: target ? 0 : null,
+                      width: 3,
+                      child: const IgnorePointer(
+                        child: ColoredBox(color: Color(0xff75a7ff)),
+                      ),
+                    ),
+                ],
+              );
+            },
+          );
+        },
       ),
     );
     final playButton = IconButton(
@@ -468,6 +587,16 @@ class _TimelineState extends State<TimelinePanel>
         ],
       ),
     );
+  }
+
+  bool? _frameBefore(String? source, String target) {
+    if (source == null || source == target) return null;
+    for (var i = 0; i < doc.frameCount; i++) {
+      final id = doc.frameId(i);
+      if (id == source) return true;
+      if (id == target) return false;
+    }
+    return null;
   }
 }
 

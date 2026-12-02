@@ -1,11 +1,136 @@
 import 'dart:io';
+import 'dart:typed_data';
+import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ink_lab/main.dart';
 import 'package:ink_lab/sketch.dart';
 import 'package:ink_lab/sketch_store.dart';
+import 'package:ink_lab/timeline_panel.dart';
 
 void main() {
+  testWidgets('timeline thumbnails retain the artwork of their own frame', (
+    tester,
+  ) async {
+    final doc = Sketch(width: 32, height: 32);
+    doc.addImportedTiles(0, {
+      0: Uint32List(Sketch.tilePixels)
+        ..fillRange(0, Sketch.tilePixels, 0xffff0000),
+    });
+    doc.addFrame();
+    doc.addImportedTiles(0, {
+      0: Uint32List(Sketch.tilePixels)
+        ..fillRange(0, Sketch.tilePixels, 0xff0000ff),
+    });
+    late VoidCallback refresh;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Align(
+            alignment: Alignment.topCenter,
+            child: StatefulBuilder(
+              builder: (_, rebuild) {
+                refresh = () => rebuild(() {});
+                return TimelinePanel(
+                  doc: doc,
+                  change: refresh,
+                  preview: refresh,
+                  playing: (_) {},
+                );
+              },
+            ),
+          ),
+        ),
+      ),
+    );
+    final first = find.descendant(
+      of: find.widgetWithText(ChoiceChip, '1'),
+      matching: find.byType(RawImage),
+    );
+    final second = find.descendant(
+      of: find.widgetWithText(ChoiceChip, '2'),
+      matching: find.byType(RawImage),
+    );
+    Future<ui.Image> waitForImage(Finder finder, [ui.Image? previous]) async {
+      for (var i = 0; i < 80; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 4)),
+        );
+        await tester.pump(const Duration(milliseconds: 16));
+        if (finder.evaluate().isNotEmpty) {
+          final image = tester.widget<RawImage>(finder).image!;
+          if (image != previous) return image;
+        }
+      }
+      throw StateError('Expected a rendered frame');
+    }
+
+    Future<int> channel(ui.Image image, int offset) async {
+      final bytes = await tester.runAsync(
+        () => image.toByteData(format: ui.ImageByteFormat.rawStraightRgba),
+      );
+      return bytes!.getUint8(offset);
+    }
+
+    final a = await waitForImage(first), b = await waitForImage(second);
+    expect(await channel(a, 0), 255);
+    expect(await channel(b, 2), 255);
+    doc.addImportedTiles(0, {
+      0: Uint32List(Sketch.tilePixels)
+        ..fillRange(0, Sketch.tilePixels, 0xff00ff00),
+    });
+    refresh();
+    final updated = await waitForImage(second, b);
+    expect(await channel(updated, 1), 255);
+    expect(tester.widget<RawImage>(first).image, same(a));
+  });
+
+  testWidgets('a frame drag shows a target and moves one frame on release', (
+    tester,
+  ) async {
+    final doc = Sketch()
+      ..addFrame()
+      ..addFrame()
+      ..selectFrame(0);
+    final initial = [for (var i = 0; i < doc.frameCount; i++) doc.frameId(i)];
+    var changed = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Align(
+            alignment: Alignment.topCenter,
+            child: StatefulBuilder(
+              builder: (_, refresh) => TimelinePanel(
+                doc: doc,
+                change: () => refresh(() => changed++),
+                preview: () {},
+                playing: (_) {},
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    final source = find.widgetWithText(ChoiceChip, '1');
+    final destination = find.widgetWithText(ChoiceChip, '3');
+    final drag = await tester.startGesture(tester.getCenter(source));
+    await tester.pump(const Duration(milliseconds: 550));
+    await drag.moveTo(tester.getCenter(destination));
+    await tester.pump();
+    expect(find.byKey(const ValueKey('frame-drop-indicator')), findsOneWidget);
+    expect(doc.frameId(0), initial.first);
+    await drag.up();
+    await tester.pumpAndSettle();
+    expect(
+      [for (var i = 0; i < 3; i++) doc.frameId(i)],
+      [initial[1], initial[2], initial[0]],
+    );
+    expect(doc.selectedFrame, 2);
+    expect(changed, 1);
+    doc.undo();
+    expect([for (var i = 0; i < 3; i++) doc.frameId(i)], initial);
+  });
+
   testWidgets(
     'animation opens compact and each drawing remembers manual timeline visibility without changing the saved project',
     (tester) async {

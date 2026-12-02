@@ -173,7 +173,7 @@ class _DrawingPageState extends State<DrawingPage> {
     if (!mounted ||
         !ready ||
         exiting ||
-        filling ||
+        _blockingFill ||
         committingPhoto ||
         ModalRoute.isCurrentOf(context) != true)
       return;
@@ -229,6 +229,7 @@ class _DrawingPageState extends State<DrawingPage> {
     _paletteTimer?.cancel();
     _clearFillHover();
     _pendingFill?.cancel();
+    _editableFill?.cancel();
     pixelShortcut.dispose();
     tiltDegrees.dispose();
     _thumbnailWarmup?.cancel();
@@ -249,6 +250,7 @@ class _DrawingPageState extends State<DrawingPage> {
   SelectionOperation selectionOperation = SelectionOperation.replace;
   final initialGestures = GestureOptions();
   void _shortcut(PenShortcut action, Offset point) {
+    if (_blockingFill || committingPhoto) return;
     switch (action) {
       case PenShortcut.none:
         return;
@@ -497,7 +499,8 @@ class _DrawingPageState extends State<DrawingPage> {
 
   String? colorAction;
   int tolerance = 0, fillGap = 1;
-  bool filling = false, committingPhoto = false;
+  bool filling = false, _blockingFill = false, committingPhoto = false;
+  EditableFill? _editableFill;
 
   Future<void> _finishPhotoErase() async {
     if (committingPhoto) return;
@@ -591,7 +594,7 @@ class _DrawingPageState extends State<DrawingPage> {
 
   Future<void> applyColorAction(Offset point, {PreparedFill? prepared}) async {
     final action = colorAction;
-    if (action == null || filling) return;
+    if (action == null || (action == 'fill' && filling)) return;
     final x = point.dx.floor(), y = point.dy.floor();
     setState(() => colorAction = null);
     if (action == 'pick') {
@@ -604,30 +607,54 @@ class _DrawingPageState extends State<DrawingPage> {
       );
     } else {
       final canvas = surface.currentState;
+      final ink = doc.color;
+      final editable = _editableFill = doc.beginEditableFill(
+        x,
+        y,
+        tolerance: tolerance,
+        gap: fillGap,
+        prepared: prepared,
+      );
       canvas?.fillFeedback.begin(
         doc,
         point,
-        doc.color,
+        ink,
         canvas.images,
         canvas.versions,
       );
       var changed = false;
-      setState(() => filling = true);
+      setState(() {
+        filling = true;
+        _blockingFill = editable == null;
+      });
       try {
-        changed = await doc.fillAt(
-          x,
-          y,
-          tolerance: tolerance,
-          gap: fillGap,
-          prepared: prepared,
-          onPreparing: (plan) => _pendingFill = plan,
-        );
-        if (changed) {
-          colors.record(doc.color);
+        changed = editable != null
+            ? await editable.finish(
+                beforeCommit: () => canvas?.fillFeedback.captureBackdrop(
+                  doc,
+                  canvas.images,
+                  canvas.versions,
+                ),
+              )
+            : await doc.fillAt(
+                x,
+                y,
+                tolerance: tolerance,
+                gap: fillGap,
+                onPreparing: (plan) => _pendingFill = plan,
+              );
+        if (changed && mounted) {
+          colors.record(ink);
           _changed();
         }
+      } catch (error) {
+        if (mounted)
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('Could not fill the area. $error')),
+          );
       } finally {
         _pendingFill = null;
+        _editableFill = null;
         if (mounted) {
           if (canvas?.mounted == true)
             canvas!.fillFeedback.finish(
@@ -635,7 +662,10 @@ class _DrawingPageState extends State<DrawingPage> {
               changed,
               (brushPrefs?.gestures ?? initialGestures).fillAnimationMs,
             );
-          setState(() => filling = false);
+          setState(() {
+            filling = false;
+            _blockingFill = false;
+          });
         }
       }
     }
@@ -808,7 +838,8 @@ class _DrawingPageState extends State<DrawingPage> {
   Future<void> _exitEditor() async {
     if (surface.currentState?.cancelMove() == true) return;
     if (doc.stopLiveRecording()) _changed();
-    if (exiting || filling || committingPhoto) return;
+    if (exiting || _blockingFill || committingPhoto) return;
+    _editableFill?.cancel();
     exiting = true;
     try {
       await _flushPending();
@@ -858,7 +889,7 @@ class _DrawingPageState extends State<DrawingPage> {
   }
 
   Future<void> _canvasAction(String v, {Rect? anchor}) async {
-    if (filling) return;
+    if (_blockingFill || (filling && v == 'fill')) return;
     if (v != 'fit' &&
         doc.hasFloatingMove &&
         await surface.currentState?.placeMove() != true)
@@ -1262,10 +1293,12 @@ class _DrawingPageState extends State<DrawingPage> {
       },
       child: _FillGuard(
         filling: filling,
+        blockingFill: _blockingFill,
         committingPhoto: committingPhoto,
         cancel: () {
+          _editableFill?.cancel();
           _pendingFill?.cancel();
-          doc.cancel();
+          if (_blockingFill) doc.cancel();
         },
         child: Scaffold(
           backgroundColor: canvasDesk,
@@ -1405,7 +1438,7 @@ class _DrawingPageState extends State<DrawingPage> {
                       ],
                     ),
                   ),
-                if (filling || committingPhoto) const LinearProgressIndicator(),
+                if (committingPhoto) const LinearProgressIndicator(),
                 if (colorAction != null)
                   Row(
                     children: [
@@ -1557,27 +1590,29 @@ class _DrawingPageState extends State<DrawingPage> {
 class _FillGuard extends StatelessWidget {
   const _FillGuard({
     required this.filling,
+    required this.blockingFill,
     required this.committingPhoto,
     required this.cancel,
     required this.child,
   });
-  final bool filling, committingPhoto;
+  final bool filling, blockingFill, committingPhoto;
   final VoidCallback cancel;
   final Widget child;
   @override
   Widget build(BuildContext context) => Stack(
     fit: StackFit.expand,
     children: [
-      AbsorbPointer(absorbing: filling || committingPhoto, child: child),
+      AbsorbPointer(absorbing: blockingFill || committingPhoto, child: child),
       if (filling)
         SafeArea(
           child: Align(
-            alignment: Alignment.topRight,
+            alignment: Alignment.centerRight,
             child: Padding(
               padding: const EdgeInsets.all(4),
-              child: FilledButton(
+              child: IconButton.filledTonal(
+                tooltip: 'Cancel fill',
                 onPressed: cancel,
-                child: const Text('Cancel fill'),
+                icon: const Icon(Icons.close),
               ),
             ),
           ),
@@ -2823,12 +2858,14 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin {
     }
     holdTimer?.cancel();
     if (cancel) quickFit.cancel();
-    if (!cancel &&
+    final didFit =
+        !cancel &&
         navigating &&
         pointers.length == 2 &&
         touchPointers.length == 2 &&
         touchPointers.contains(e.pointer) &&
-        quickFit.finish(e.timeStamp)) {
+        quickFit.finish(e.timeStamp);
+    if (didFit) {
       chord.moved = true;
       fit();
     }
@@ -2837,6 +2874,16 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin {
         : 0;
     pointers.remove(e.pointer);
     touchPointers.remove(e.pointer);
+    if (!didFit &&
+        !cancel &&
+        navigating &&
+        pointers.length == 1 &&
+        touchPointers.length == 1 &&
+        chord.moved &&
+        widget.gestures.drag == FingerDrag.navigate) {
+      saveOrientation();
+      navigating = false;
+    }
     if (pen(e)) {
       barrel = e.buttons & (kPrimaryStylusButton | kSecondaryStylusButton);
       if (e.pointer == lastPenEvent?.pointer) lastPenEvent = null;

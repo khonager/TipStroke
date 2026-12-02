@@ -137,6 +137,37 @@ void main() {
     expect(t.widget<RawImage>(bitmap).image, same(first));
   });
 
+  testWidgets('holding a dragged layer at the edge scrolls to later rows', (
+    tester,
+  ) async {
+    final doc = Sketch();
+    for (var i = 0; i < 16; i++) doc.addLayer();
+    await openLayers(tester, doc, const Size(400, 720));
+    final scroller = find
+        .descendant(
+          of: find.byKey(const ValueKey('layers-palette')),
+          matching: find.byType(Scrollable),
+        )
+        .first;
+    final bounds = tester.getRect(scroller);
+    final start = tester.getCenter(find.text('Layer 17'));
+    final drag = await tester.startGesture(start);
+    await tester.pump(const Duration(milliseconds: 550));
+    await drag.moveTo(Offset(start.dx, bounds.bottom - 4));
+    for (var i = 0; i < 60; i++) {
+      await tester.pump(const Duration(milliseconds: 17));
+    }
+    final position = tester.state<ScrollableState>(scroller).position;
+    expect(position.pixels, greaterThan(250));
+    expect(find.byKey(const ValueKey('layer-insertion-line')), findsOneWidget);
+    expect(doc.layerName(16), 'Layer 17');
+    final before = doc.undoCount;
+    await drag.up();
+    await tester.pumpAndSettle();
+    expect(doc.layerName(16), isNot('Layer 17'));
+    expect(doc.undoCount, before + 1);
+  });
+
   testWidgets(
     'a floating tablet palette leaves the canvas visible and applies layer changes',
     (t) async {

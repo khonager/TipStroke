@@ -311,14 +311,24 @@ class Sketch {
   SketchDiskImage snapshotForCanvasPreview() =>
       _snapshot(currentFrameOnly: true, showAppearancePreview: true);
 
+  SketchDiskImage snapshotForFramePreview(int index) =>
+      _snapshot(currentFrameOnly: true, previewFrameId: frameId(index));
+
   SketchDiskImage _snapshot({
     required bool currentFrameOnly,
     bool backgroundOnly = false,
     bool showAppearancePreview = false,
+    String? previewFrameId,
   }) {
     final layers = <SketchDiskLayer>[];
     for (final layer in _layers) {
-      final tiles = _committedLayerTiles(layer);
+      final otherFrame =
+          previewFrameId != null &&
+          layer.backgroundTiles == null &&
+          layer.frameId != previewFrameId;
+      final tiles = otherFrame
+          ? Map<int, Uint32List>.of(layer.cels[previewFrameId] ?? const {})
+          : _committedLayerTiles(layer);
       final maskBytes = <String, Uint8List>{};
       final metadata = layer.metadata(
         maskBytes: maskBytes,
@@ -329,12 +339,17 @@ class Sketch {
         metadata['opacity'] = preview.opacity;
         metadata['blendMode'] = preview.mode.storage;
       }
+      if (otherFrame) {
+        final photo = layer.photoPoses[previewFrameId] ?? layer.photo;
+        metadata['visible'] = layer.visible && photo?.coverageOnly != true;
+      }
       layers.add(
         SketchDiskLayer(
           metadata,
           currentFrameOnly &&
                   layer.backgroundTiles == null &&
-                  (backgroundOnly || !mediaDrawingActive)
+                  (backgroundOnly ||
+                      (previewFrameId == null && !mediaDrawingActive))
               ? {}
               : tiles,
           photoBytes: currentFrameOnly ? null : layer.photo?.original,
@@ -431,6 +446,7 @@ class Sketch {
         image.backgroundOpacity > 1) {
       throw const FormatException('Invalid canvas background opacity');
     }
+    cancel();
     _layers
       ..clear()
       ..addAll(restored);
@@ -632,6 +648,8 @@ class Sketch {
 
   final _undo = <_Edit>[];
   final _redo = <_Edit>[];
+  int _artworkRevision = 0;
+  int get artworkRevision => _artworkRevision;
   _TileState? _before;
   List<_EraseTarget>? _eraseTargets;
   _EraseTarget? _eraseTarget;
@@ -798,6 +816,7 @@ class Sketch {
     _width = w;
     _height = h;
     generation++;
+    _artworkRevision++;
     revisions = List.filled(tileCount, 0);
     for (final layer in _layers) {
       for (final key in layer.tiles.keys) {
@@ -1710,6 +1729,7 @@ class Sketch {
     PixelSelection? selectedBefore,
     PixelSelection? selectedAfter,
   }) {
+    _artworkRevision++;
     _mediaCoverage = null;
     final edit = _Edit(
       math.max(1, weight),
@@ -1850,6 +1870,7 @@ class Sketch {
       _syncVideoCel();
       _mediaCoverage = null;
       _redo.add(edit);
+      _artworkRevision++;
       region = edit.selectedBefore;
     }
   }
@@ -1866,6 +1887,7 @@ class Sketch {
       _syncVideoCel();
       _mediaCoverage = null;
       _undo.add(edit);
+      _artworkRevision++;
       region = edit.selectedAfter;
     }
   }
@@ -2717,6 +2739,7 @@ class Sketch {
       }
     }
     _mediaCoverage = null;
+    if (tilesByIndex.isNotEmpty) _artworkRevision++;
     for (final entry in tilesByIndex.entries) {
       if (!entry.value.any((value) => value != 0)) continue;
       final key = (entry.key ~/ columns) * _stride + entry.key % columns;
@@ -3086,6 +3109,7 @@ class Sketch {
     if (offset != bytes.length)
       throw const FormatException('Unexpected lab data');
     _prepareLayerLinks(layers);
+    cancel();
     galleryRotationQuarterTurns = bytes[5] == 3 ? bytes[7] % 4 : 0;
     _backgroundColor = paper;
     _backgroundOpacity = paperOpacity;

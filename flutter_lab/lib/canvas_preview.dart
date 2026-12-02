@@ -84,22 +84,7 @@ class _CanvasPreviewState extends State<CanvasPreview> {
       if (!mounted) return;
       final rgba = await resampleGallery(still, w, h, video);
       if (!mounted) return;
-      for (var i = 0; i < rgba.length; i += 4) {
-        final alpha = rgba[i + 3];
-        if (alpha == 255) continue;
-        for (var channel = i; channel < i + 3; channel++) {
-          rgba[channel] = (rgba[channel] * alpha + 127) ~/ 255;
-        }
-      }
-      final decoded = Completer<ui.Image>();
-      ui.decodeImageFromPixels(
-        rgba,
-        w,
-        h,
-        ui.PixelFormat.rgba8888,
-        decoded.complete,
-      );
-      final image = await decoded.future;
+      final image = await decodePreviewPixels(rgba, w, h);
       if (!mounted) {
         image.dispose();
         return;

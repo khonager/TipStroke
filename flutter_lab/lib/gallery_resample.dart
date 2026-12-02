@@ -1,5 +1,7 @@
+import 'dart:async';
 import 'dart:math' as math;
 import 'dart:typed_data';
+import 'dart:ui' as ui;
 import 'sketch.dart';
 
 /// Assign every source coordinate to its fitted thumbnail bin. Both sparse
@@ -15,6 +17,25 @@ class ThumbnailBins {
     }
   }
   final Uint16List indices, counts;
+}
+
+Future<ui.Image> decodePreviewPixels(Uint8List rgba, int width, int height) {
+  for (var i = 0; i < rgba.length; i += 4) {
+    final alpha = rgba[i + 3];
+    if (alpha == 255) continue;
+    for (var channel = i; channel < i + 3; channel++) {
+      rgba[channel] = (rgba[channel] * alpha + 127) ~/ 255;
+    }
+  }
+  final decoded = Completer<ui.Image>();
+  ui.decodeImageFromPixels(
+    rgba,
+    width,
+    height,
+    ui.PixelFormat.rgba8888,
+    decoded.complete,
+  );
+  return decoded.future;
 }
 
 /// Stream sparse source rows into a fixed-size thumbnail. A fitted preview must

@@ -34,6 +34,20 @@ class FillFeedback {
     preparing = true;
     _origin = point;
     _ink = ui.Color(ink);
+    captureBackdrop(doc, images, versions);
+    animation.duration = const Duration(milliseconds: 120);
+    animation.forward(from: 0);
+  }
+
+  void captureBackdrop(
+    Sketch doc,
+    Map<int, ui.Image> images,
+    Map<int, int> versions,
+  ) {
+    for (final image in _before.values) {
+      image.dispose();
+    }
+    _before.clear();
     _originalRevisions = List.of(doc.revisions);
     _unreadyTiles = {
       for (int i = 0; i < doc.revisions.length; i++)
@@ -43,8 +57,6 @@ class FillFeedback {
       if (!_unreadyTiles.contains(entry.key))
         _before[entry.key] = entry.value.clone();
     }
-    animation.duration = const Duration(milliseconds: 120);
-    animation.forward(from: 0);
   }
 
   void finish(Sketch doc, bool changed, int durationMs) {

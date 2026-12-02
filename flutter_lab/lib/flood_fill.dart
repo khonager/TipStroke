@@ -26,6 +26,21 @@ extension FloodFill on Sketch {
     return PreparedFill._(this, layer, x, y, ink, tolerance, gap.clamp(0, 4));
   }
 
+  EditableFill? beginEditableFill(
+    int x,
+    int y, {
+    int tolerance = 0,
+    int gap = 0,
+    PreparedFill? prepared,
+  }) {
+    gap = gap.clamp(0, 4);
+    final first = prepared?.matches(this, color, tolerance, gap) == true
+        ? prepared
+        : prepareFill(x, y, color, tolerance: tolerance, gap: gap);
+    if (first != prepared) prepared?.cancel();
+    return first == null ? null : EditableFill._(first, x, y);
+  }
+
   /// Four-connected fill on the active paint layer. Yields periodically so even
   /// a large fill can show progress, and commits the whole operation as one edit.
   Future<bool> fillAt(
@@ -148,6 +163,79 @@ extension FloodFill on Sketch {
     } catch (_) {
       cancel();
       rethrow;
+    }
+  }
+}
+
+/// A drop owns its original color, location and target. Edits can finish while
+/// the region is being prepared. A stale search never writes to the document.
+class EditableFill {
+  EditableFill._(PreparedFill first, this._x, this._y)
+    : _initial = first,
+      _plan = first;
+
+  final PreparedFill _initial;
+  final int _x, _y;
+  PreparedFill? _plan;
+  bool _cancelled = false;
+
+  void cancel() {
+    _cancelled = true;
+    _plan?.cancel();
+  }
+
+  bool get _hasTarget {
+    final doc = _initial.doc;
+    return !_cancelled &&
+        doc.generation == _initial.generation &&
+        identical(doc._layers[doc._active], _initial.layer) &&
+        _initial.layer.frameId == _initial.frame &&
+        identical(doc.region, _initial.selection);
+  }
+
+  Future<bool> finish({VoidCallback? beforeCommit}) async {
+    final doc = _initial.doc;
+    final ink = _initial.ink,
+        tolerance = _initial.tolerance,
+        gap = _initial.gap;
+    try {
+      while (_hasTarget) {
+        if (doc._before != null || doc.hasFloatingMove) {
+          await Future<void>.delayed(const Duration(milliseconds: 16));
+          continue;
+        }
+        bool matches(PreparedFill plan) =>
+            _hasTarget && plan.matches(doc, ink, tolerance, gap);
+        var plan = _plan;
+        if (plan == null || !matches(plan)) {
+          plan?.cancel();
+          plan = _plan = doc.prepareFill(
+            _x,
+            _y,
+            ink,
+            tolerance: tolerance,
+            gap: gap,
+          );
+        }
+        if (plan == null) return false;
+        final candidate = plan;
+        await candidate.finishPreparation(
+          continueWork: () => matches(candidate),
+        );
+        if (matches(candidate) && candidate.complete) {
+          if ((candidate.x == _x && candidate.y == _y) ||
+              candidate.containsSeed(_x, _y)) {
+            beforeCommit?.call();
+            return candidate._commitInk(ink);
+          }
+        }
+        candidate.cancel();
+        _plan = null;
+      }
+      return false;
+    } finally {
+      _plan?.cancel();
+      _plan = null;
     }
   }
 }
@@ -305,14 +393,17 @@ class PreparedFill {
   /// Bound speculative time and storage. Preserve progress when either limit is
   /// reached, then finish the same scan after release.
   Future<void> warm() => _warming ??= _advance(hover: true);
-  Future<void> finishPreparation() async {
+  Future<void> finishPreparation({bool Function()? continueWork}) async {
     if (_warming != null) await _warming;
-    if (!complete) await _advance(hover: false);
+    if (!complete) await _advance(hover: false, continueWork: continueWork);
   }
 
-  Future<void> _advance({required bool hover}) async {
+  Future<void> _advance({
+    required bool hover,
+    bool Function()? continueWork,
+  }) async {
     int cpuMicros = 0;
-    while (!complete && !_cancelled) {
+    while (!complete && !_cancelled && (continueWork?.call() ?? true)) {
       final slice = Stopwatch()..start();
       do {
         _line();
@@ -329,8 +420,10 @@ class PreparedFill {
     }
   }
 
-  bool commit() {
-    if (!complete || !matches(doc, doc.color, tolerance, gap) || _after.isEmpty)
+  bool commit() => _commitInk(doc.color);
+
+  bool _commitInk(int color) {
+    if (!complete || !matches(doc, color, tolerance, gap) || _after.isEmpty)
       return false;
     doc._before = {for (final key in _after.keys) key: source[key]};
     for (final entry in _after.entries) {
