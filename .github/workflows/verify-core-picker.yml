@@ -1,4 +1,5 @@
 name: Verify published Android update from Core
+run-name: Install TipStroke Flutter .13 through the Core version picker
 on:
   push:
     branches: [verify/core-picker-flutter-thirteen]
