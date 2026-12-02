@@ -14,7 +14,7 @@ PACKAGE = "dev.tipstroke.app"
 
 
 def adb(*args):
-    return subprocess.check_output(["adb", *args], text=True)
+    return subprocess.check_output(["adb", *args], text=True, timeout=120 if args[0] == "install" else 45)
 
 
 def touch(node):
@@ -64,7 +64,7 @@ def draw(stylus=False):
 
 def ink_on_paper():
     for _ in range(15):
-        capture = subprocess.check_output(["adb", "exec-out", "screencap", "-p"])
+        capture = subprocess.check_output(["adb", "exec-out", "screencap", "-p"], timeout=30)
         image = Image.open(BytesIO(capture)).convert("RGB")
         width, height = image.size
         # Find a dark horizontal run on otherwise white paper in the middle of
@@ -187,7 +187,7 @@ for _ in range(30):
     media = adb("shell", "content", "query", "--uri", collection, "--projection", "_id:mime_type")
     match = re.search(r"_id=(\d+), mime_type=image/gif", media)
     if match:
-        exported = subprocess.check_output(["adb", "exec-out", "content", "read", "--uri", collection + "/" + match[1]])
+        exported = subprocess.check_output(["adb", "exec-out", "content", "read", "--uri", collection + "/" + match[1]], timeout=30)
         with Image.open(BytesIO(exported)) as gif:
             assert gif.format == "GIF" and gif.n_frames >= 2, "Gallery lost animation frames"
         break
@@ -203,7 +203,7 @@ adb("shell", "input", "keyevent", "BACK")
 find("Layers", identifier="editor-layers", tap=True)
 find("Add layer")
 Path("flutter-drawing-layers.png").write_bytes(
-    subprocess.check_output(["adb", "exec-out", "screencap", "-p"])
+    subprocess.check_output(["adb", "exec-out", "screencap", "-p"], timeout=30)
 )
 find("Close layers", tap=True)
 adb("shell", "input", "keyevent", "BACK")
@@ -211,7 +211,7 @@ find("New drawing", tap=True)
 find("Choose your paper")
 find("Create")
 Path("flutter-paper-chooser.png").write_bytes(
-    subprocess.check_output(["adb", "exec-out", "screencap", "-p"])
+    subprocess.check_output(["adb", "exec-out", "screencap", "-p"], timeout=30)
 )
 
 measure_large_brush(PACKAGE, adb, launch, find)
@@ -256,7 +256,7 @@ for _ in range(40):
     added = set(re.findall(r"_id=(\d+), mime_type=image/png", rows)) - before_pngs
     if len(added) >= 2:
         for entry in added:
-            encoded = subprocess.check_output(["adb", "exec-out", "content", "read", "--uri", collection + "/" + entry])
+            encoded = subprocess.check_output(["adb", "exec-out", "content", "read", "--uri", collection + "/" + entry], timeout=30)
             with Image.open(BytesIO(encoded)) as drawing:
                 assert drawing.format == "PNG"
                 drawing.verify()

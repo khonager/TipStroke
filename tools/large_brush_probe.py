@@ -14,7 +14,7 @@ from PIL import Image
 
 
 def _screen():
-    png = subprocess.check_output(["adb", "exec-out", "screencap", "-p"])
+    png = subprocess.check_output(["adb", "exec-out", "screencap", "-p"], timeout=30)
     return Image.open(BytesIO(png)).convert("RGB")
 
 

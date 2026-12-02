@@ -70,6 +70,7 @@ jobs:
       - run: python3 -m pip install Pillow
       - run: sudo chmod a+rw /dev/kvm
       - uses: reactivecircus/android-emulator-runner@v2
+        timeout-minutes: 24
         with:
           api-level: 35
           arch: x86_64
