@@ -2523,6 +2523,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin {
     );
     ui.Image? image;
     if (tile != null) {
+      if (widget.diagnostics case final measurements?) measurements.textures++;
       final bytes = tileBgra(tile, Sketch.tileSize, level);
       if (syncImagesSupported) {
         try {

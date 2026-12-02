@@ -62,6 +62,12 @@ On the same cloud workload, warm opacity updates took about 2–3 ms with one
 layer and 10 ms with four. Cold preparation and whole-device frame delivery
 still need separate traces.
 
+The follow-up overlay counts new display tile preparations. The held-pinch and
+quick-fit widget checks warm an 8K canvas, verify that the fit animation reuses
+its textures, and check the four-tile refinement at the end of the animation.
+Layer settings and the floating palette apply the latest draft at most once per
+frame. Apply and Cancel discard any callback still waiting for the next frame.
+
 The large-brush benchmark also includes a dense multicolor paint fixture and
 checks its final Smudge pixels against `.12`. Run `flutter test
 tool/large_brush_benchmark_test.dart -r expanded` from the same directory.

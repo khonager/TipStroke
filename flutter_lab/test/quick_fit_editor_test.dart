@@ -1,13 +1,91 @@
 import 'dart:io';
 import 'dart:math' as math;
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ink_lab/canvas_diagnostics.dart';
 import 'package:ink_lab/main.dart';
+import 'package:ink_lab/sketch.dart';
 import 'package:ink_lab/tip_controls.dart';
 
+import 'support/canvas_snapshot.dart';
+
 void main() {
+  testWidgets(
+    'quick fit reuses a warmed 8K canvas and refines tiles in batches',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final sketch = Sketch(width: 8192, height: 8192);
+      final tile = Uint32List(Sketch.tilePixels)
+        ..fillRange(0, Sketch.tilePixels, 0xff27558a);
+      final tiles = {
+        for (var y = 31; y <= 32; y++)
+          for (var x = 26; x < 38; x++) y * sketch.columns + x: tile,
+      };
+      sketch.addImportedTiles(0, tiles);
+      final view = CanvasSnapshot(tester);
+      await view.open(sketch);
+      Future<void> waitForTextures() async {
+        for (var i = 0; i < 50 && view.paper.pending.isNotEmpty; i++) {
+          await view.cycle();
+        }
+        expect(view.paper.pending, isEmpty);
+      }
+
+      await waitForTextures();
+      await tester.tap(find.byTooltip('Canvas actions'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Diagnostics'));
+      await tester.pumpAndSettle();
+      final measurements = tester
+          .widget<CanvasDiagnostics>(find.byType(CanvasDiagnostics))
+          .measurements;
+      final center = tester.getCenter(view.canvas);
+      final left = await tester.startGesture(center - const Offset(60, 0));
+      final right = await tester.startGesture(center + const Offset(60, 0));
+      await left.moveTo(center - const Offset(240, 0));
+      await right.moveTo(center + const Offset(240, 0));
+      await left.up();
+      await right.up();
+      await tester.pump();
+      await waitForTextures();
+      final beforePinch = measurements.textures;
+
+      final a = await tester.startGesture(center - const Offset(140, 0));
+      final b = await tester.startGesture(center + const Offset(140, 0));
+      await a.moveTo(
+        center - const Offset(70, 0),
+        timeStamp: const Duration(milliseconds: 50),
+      );
+      await b.moveTo(
+        center + const Offset(70, 0),
+        timeStamp: const Duration(milliseconds: 60),
+      );
+      await tester.pump();
+      expect(measurements.textures - beforePinch, tiles.length);
+      // Let decode callbacks install the coarser image before fitting back.
+      await waitForTextures();
+      final warmed = measurements.textures;
+
+      await a.up(timeStamp: const Duration(milliseconds: 90));
+      await b.up(timeStamp: const Duration(milliseconds: 91));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(measurements.textures, warmed);
+
+      await tester.pump(const Duration(milliseconds: 30));
+      expect(measurements.textures - warmed, 4);
+      await tester.pumpAndSettle();
+      expect(measurements.textures - warmed, tiles.length);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
+    },
+  );
+
   testWidgets('a quick inward pinch fits and a held pinch keeps its zoom', (
     tester,
   ) async {

@@ -7,7 +7,7 @@ import 'package:flutter/scheduler.dart' show FrameTiming, SchedulerBinding;
 import 'sketch.dart';
 
 class CanvasMeasurements {
-  int samples = 0, paints = 0;
+  int samples = 0, paints = 0, textures = 0;
   double pressure = 0, tilt = 0;
 
   void sample(double pressure, double tilt) {
@@ -34,13 +34,17 @@ class _CanvasDiagnosticsState extends State<CanvasDiagnostics> {
   late final Timer timer;
   final clock = Stopwatch()..start();
   final recentFrames = <FrameTiming>[];
-  int paints = 0, samples = 0, memory = 0;
+  int paints = 0, samples = 0, textures = 0, memory = 0;
+  int _lastTextureCount = 0;
   String frameStats = 'Waiting for frame timings';
 
   @override
   void initState() {
     super.initState();
-    widget.measurements.paints = widget.measurements.samples = 0;
+    widget.measurements
+      ..paints = 0
+      ..samples = 0;
+    _lastTextureCount = widget.measurements.textures;
     SchedulerBinding.instance.addTimingsCallback(recordFrames);
     timer = Timer.periodic(const Duration(milliseconds: 500), (_) => read());
   }
@@ -88,6 +92,8 @@ class _CanvasDiagnosticsState extends State<CanvasDiagnostics> {
     setState(() {
       paints = (counters.paints / seconds).round();
       samples = (counters.samples / seconds).round();
+      textures = ((counters.textures - _lastTextureCount) / seconds).round();
+      _lastTextureCount = counters.textures;
       counters.paints = counters.samples = 0;
       memory = ProcessInfo.currentRss;
       frameStats = summarizeFrames(View.of(context).display.refreshRate);
@@ -116,6 +122,7 @@ class _CanvasDiagnosticsState extends State<CanvasDiagnostics> {
           padding: const EdgeInsets.all(8),
           child: Text(
             '$paints canvas paints/s · $samples input samples/s\n'
+            '$textures display tiles prepared/s\n'
             '$frameStats\n'
             '${doc.tool.name} · pressure ${counters.pressure.toStringAsFixed(2)}'
             ' · tilt ${counters.tilt.toStringAsFixed(2)} rad\n'
