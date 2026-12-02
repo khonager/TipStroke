@@ -34,6 +34,7 @@ import 'gesture_panel.dart';
 import 'brush_catalog.dart';
 import 'brush_preferences.dart';
 import 'tip_controls.dart';
+import 'tip_adjustment_stamp.dart';
 import 'tool_dock.dart';
 import 'editor_chrome.dart';
 import 'canvas_preview.dart';
@@ -220,8 +221,8 @@ class _DrawingPageState extends State<DrawingPage> {
             context,
             doc: doc,
             colorPush: drawingAction == DrawingAction.colorPush,
-            onChanged: () => setState(() {}),
-            onFinished: _saveBrushPreferences,
+            onChanged: _tipAdjusted,
+            onFinished: _finishTipAdjustment,
           );
         }
     }
@@ -316,6 +317,17 @@ class _DrawingPageState extends State<DrawingPage> {
     } catch (e) {
       if (mounted) setState(() => error = 'Brush library could not be opened.');
     }
+  }
+
+  void _tipAdjusted() {
+    if (!mounted) return;
+    surface.currentState?.showTipStamp();
+    setState(() {});
+  }
+
+  void _finishTipAdjustment() {
+    surface.currentState?.endTipStamp();
+    _saveBrushPreferences();
   }
 
   Future<void> _saveBrushPreferences() async {
@@ -1274,8 +1286,8 @@ class _DrawingPageState extends State<DrawingPage> {
       doc: doc,
       vertical: tablet,
       colorPush: drawingAction == DrawingAction.colorPush,
-      onChanged: () => setState(() {}),
-      onFinished: _saveBrushPreferences,
+      onChanged: _tipAdjusted,
+      onFinished: _finishTipAdjustment,
     );
     final selectionControls = Stack(
       alignment: Alignment.center,
@@ -2125,6 +2137,21 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin {
     return true;
   }
 
+  bool tipStamp = false;
+  Timer? _hideTipStamp;
+  void showTipStamp() {
+    _hideTipStamp?.cancel();
+    if (active == null && widget.drawingAction != DrawingAction.lassoFill && !tipStamp) {
+      setState(() => tipStamp = true);
+    }
+  }
+  void endTipStamp() {
+    _hideTipStamp?.cancel();
+    if (tipStamp) _hideTipStamp = Timer(const Duration(milliseconds: 300), () {
+      if (mounted) setState(() => tipStamp = false);
+    });
+  }
+
   double zoom = 1, base = 1, rotation = 0;
   late final fitAnimation = AnimationController(
     vsync: this,
@@ -2662,6 +2689,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin {
   void dispose() {
     widget.clipPlayback.removeListener(_playbackChanged);
     clearPushFrame();
+    _hideTipStamp?.cancel();
     cancelOpacityWarmup();
     fillFeedback.dispose();
     fitAnimation.dispose();
@@ -2812,6 +2840,10 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin {
   }
 
   void down(PointerDownEvent e) {
+    if (tipStamp) {
+      _hideTipStamp?.cancel();
+      setState(() => tipStamp = false);
+    }
     _interruptFit();
     trackpad = null;
     if (e.kind == PointerDeviceKind.mouse &&
@@ -3337,6 +3369,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin {
                 widget.diagnostics,
               ),
             ),
+            if (tipStamp) TipAdjustmentStamp(doc: doc, canvasScale: base * zoom, angle: rotation),
           ],
         ),
       );

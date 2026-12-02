@@ -1,9 +1,12 @@
 import 'dart:io';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ink_lab/brush_preferences.dart';
 import 'package:ink_lab/sketch.dart';
 import 'package:ink_lab/tip_controls.dart';
+import 'package:ink_lab/tip_adjustment_stamp.dart';
+import 'support/canvas_snapshot.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -14,6 +17,46 @@ void main() {
     doc.finish();
   }
 
+  testWidgets(
+    'a tip adjustment stamps the viewport center without changing saved ink',
+    (t) async {
+      addTearDown(() => rootBundle.evict('assets/brushes/android_presets.json'));
+      final view = CanvasSnapshot(t);
+      await view.open(Sketch(width: 128, height: 128));
+      final Sketch doc = view.paper.widget.doc;
+      doc
+        ..tool = DrawingTool.pen
+        ..libraryBrush = null
+        ..nib = InkNib.direct
+        ..color = 0xffee1010
+        ..size = 10
+        ..tipOpacity = 1;
+      final history = doc.undoCount;
+      final center = t.getCenter(view.canvas);
+      final before = (await view.pixels())(
+        center.dx.floor(),
+        center.dy.floor(),
+      );
+      await t.tap(find.byTooltip('Increase size').first);
+      await t.pump();
+      expect(find.byType(TipAdjustmentStamp), findsOneWidget);
+      final sampled = (await view.pixels())(
+        center.dx.floor(),
+        center.dy.floor(),
+      );
+      expect(sampled, 0xee1010ff);
+      expect(doc.read(64, 64), 0);
+      expect(doc.undoCount, history);
+      await t.pump(const Duration(milliseconds: 301));
+      expect(find.byType(TipAdjustmentStamp), findsNothing);
+      expect(
+        (await view.pixels())(center.dx.floor(), center.dy.floor()),
+        before,
+      );
+      await t.pumpWidget(const SizedBox.shrink());
+      await view.cycle();
+    },
+  );
   test(
     'a partial pen pass holds opacity across repeated samples, with pencil and tilt grain',
     () {
