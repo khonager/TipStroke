@@ -2,6 +2,22 @@
 
 ## Shared editor frame pacing
 
+The shared Pencil contact benchmark draws twenty updates on a 1024 × 1024
+canvas with a nominal 256 px tip at 85% pressure. On the same Linux Flutter
+test runner, the median of five warmed strokes was:
+
+| Pencil angle | `.18` time / painted pixels | Revised Pencil time / painted pixels |
+| --- | ---: | ---: |
+| Upright, 0 radians | 68.6 ms / 70,309 | 5.5 ms / 6,470 |
+| Side shading, 1.2 radians | 579.3 ms / 217,870 | 197.4 ms / 151,033 |
+
+The revised tip uses the native upright point width and side-contact geometry,
+so the amount of ink covered changed. These numbers time stroke processing.
+S25 display frame pacing and physical pen latency still need measurement.
+Run `flutter test tool/pencil_contact_benchmark_test.dart -r expanded` in
+`flutter_lab` to repeat both angles.
+
+
 After an edit the drawing-color shelf waits for a pause, then samples visible layers on the native 72 × 72 grid. It yields between rows after about two milliseconds of work. For a detailed image a worker clusters the small color histogram, and a newer request discards any stale result. The picker and shelf use the same sampling and clustering rules.
 
 Editable open reuses the revision from the validated manifest under the document lock. Manifests longer than 131,072 characters are parsed on a worker. Collecting file references walks the cel maps directly so duplicated frame references do not require a second full list in memory.
