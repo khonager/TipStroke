@@ -1,7 +1,9 @@
 """Measure the same large brush inside two signed Android builds on one emulator."""
 from io import BytesIO
 import json
+import math
 import re
+import shlex
 from pathlib import Path
 import subprocess
 import tempfile
@@ -24,6 +26,51 @@ def _span(center, limit, matches):
     while end < limit and matches(end):
         end += 1
     return start, end
+
+
+def _presented_frames(output):
+    lines = output.strip().splitlines()
+    if not lines or not lines[0].strip().isdigit():
+        return 0, []
+    times = set()
+    for row in lines[1:]:
+        values = row.split()
+        if len(values) == 3 and all(value.isdigit() for value in values):
+            presented = int(values[1])
+            if 0 < presented < 2**63 - 1:
+                times.add(presented)
+    return int(lines[0]), sorted(times)
+
+
+def _measure_presentation(package, adb, draw):
+    names = adb("shell", "dumpsys", "SurfaceFlinger", "--list").splitlines()
+    surfaces = [name for name in names if package in name and "SurfaceView" in name]
+    # Modern Android also lists parent and background container layers. Only
+    # the BLAST buffer surface carries the Flutter frames in that hierarchy.
+    buffers = [name for name in surfaces if "(BLAST)" in name]
+    candidates = buffers or [name for name in surfaces if "Background" not in name]
+    if len(candidates) != 1:
+        return {"unavailable": "Could not identify one Flutter buffer surface"}
+
+    command = "dumpsys SurfaceFlinger --latency " + shlex.quote(candidates[0])
+    period, before = _presented_frames(adb("shell", command))
+    if period <= 0 or not before:
+        return {"unavailable": "SurfaceFlinger did not report presentation history"}
+    draw()
+    time.sleep(.12)
+    final_period, after = _presented_frames(adb("shell", command))
+    fresh = [ns for ns in after if ns > before[-1]]
+    intervals = sorted(b - a for a, b in zip(fresh, fresh[1:]))
+    if len(intervals) < 2 or period != final_period:
+        return {"unavailable": "Too few presented frames or display period changed"}
+    # Exclude the idle interval before contact. This measures presentation
+    # intervals for the app surface, not physical input-to-display latency.
+    return {
+        "presented_frames": len(fresh),
+        "display_period_ms": round(period / 1e6, 3),
+        "p95_interval_ms": round(intervals[math.ceil(.95 * len(intervals)) - 1] / 1e6, 3),
+        "intervals_over_1_5_periods": sum(delta > 1.5 * period for delta in intervals),
+    }
 
 
 def measure_large_brush(package, adb, launch, find):
@@ -103,6 +150,15 @@ def measure_large_brush(package, adb, launch, find):
             time.sleep(1)
             result = dict(version=version, swipes=6, swipe_ms=250, canvas_size=1024, brush="Direct round",
                           measured_brush_px=round(diameter, 1), process_cpu_seconds=round(cpu() - start, 3))
+            # Replay the last verified swipe separately so reading system frame
+            # timestamps cannot change the six-swipe CPU measurement.
+            try:
+                find("Undo", tap=True)
+                time.sleep(.3)
+                result["presentation"] = _measure_presentation(
+                    package, adb, lambda: draw(top + round(side * .78)))
+            except (ValueError, RuntimeError, subprocess.SubprocessError) as error:
+                result["presentation"] = {"unavailable": str(error)}
         except (ValueError, RuntimeError, subprocess.SubprocessError) as error:
             # Telemetry cannot approve or block a release. Never report a time
             # when the actual canvas or applied brush width was not verified.
