@@ -103,6 +103,14 @@ before the stamp optimization and 23 ms after it, with identical saved pixels.
 Physical S25 input-to-display latency remains open.
 [Signed Android comparison](https://github.com/khonager/TipStroke/actions/runs/46950914911/job/143711566896)
 
+A sparse 8192 × 8192 history fixture repeats 32 strokes across 3,967 document
+pixels with a 24 px Direct brush. With the fixed 16 MiB fallback, seven edits
+could be undone and redone. With a 32 MiB host layer allowance and undo charged
+against the occupied tiles, all 32 survived. Both runs restored identical
+document bytes after redoing and reopening. The artwork occupied 33 tiles.
+Run `flutter test tool/capacity_benchmark_test.dart --plain-name 'large sparse canvas'`
+from `flutter_lab` to reproduce this shared-engine check.
+
 ## Original Android editor
 
 The latency budget belongs to stylus sampling and wet rendering. `MotionEvent`s go directly to the native drawing surface—Jetpack Ink for Pencil and Ink, a native raster preview for Airbrush, and sparse tile transactions for erasing. Compose sees only occasional diagnostics/control state.
