@@ -86,7 +86,7 @@ introduced.
 
 Hold and drag a brush row to reorder it. All, Favorites, Pinned and each category remember their own order after reopening. A filtered search moves the brush relative to the target in its section.
 
-In the shared brush library, open a tip’s options and choose **Share tip** to send its editable `.tipbrush` file through the system share sheet. **Export tip** saves the same file to Files.
+In the shared brush library, open a tip’s options and choose **Share tip** to send its editable `.tipbrush` file through the system share sheet. **Export tip** saves the same file to Files. **Delete tip** removes a custom brush after confirmation. If it occupied a pin, the shortcut restores an available previous tip. Painted artwork stays in its drawing.
 
 The shared Flutter editor shows five ordered brush shortcuts when using the pen. Tap a shortcut to equip it. Hold it, or tap the equipped shortcut again, to replace that slot from All, Favorites, Pinned, Custom or a category. The library menu can move a pin earlier or later. Each slot remembers its previous tips independently from Favorites.
 

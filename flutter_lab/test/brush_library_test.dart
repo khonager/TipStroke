@@ -15,6 +15,34 @@ void main() {
     );
   });
   LibraryBrush brush(String id) => brushes.singleWhere((b) => b.id == id);
+  test(
+    'deleting a custom tip restores its pin and clears library references',
+    () async {
+      final dir = Directory.systemTemp.createTempSync('brush-delete');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final prefs = BrushPreferences(File('${dir.path}/brushes.json'), brushes);
+      final original = prefs.pinnedTips.first;
+      final copy = prefs.create('Imported nib', original);
+      expect(prefs.assignPin(0, copy.id), isTrue);
+      prefs.penId = prefs.eraserId = copy.id;
+      expect(prefs.eraserTip?.id, copy.id);
+      prefs.favorites.add(copy.id);
+      prefs.category('Sketching');
+      prefs.categories['Sketching']!.add(copy.id);
+      prefs.moveInShelf(null, copy.id, original.id);
+      expect(prefs.deleteCustom(original.id), isFalse);
+      expect(prefs.deleteCustom(copy.id), isTrue);
+      expect(prefs.pinnedTips.first.id, original.id);
+      await prefs.save();
+      final reopened = await BrushPreferences.load(dir);
+      expect(reopened.penTip, isNull);
+      expect(reopened.eraserTip, isNull);
+      expect(reopened.pinnedTips.first.id, original.id);
+      expect(reopened.favorites, isNot(contains(copy.id)));
+      expect(reopened.categories['Sketching'], isEmpty);
+      expect(reopened.brushes.any((b) => b.id == copy.id), isFalse);
+    },
+  );
   test('pinning restores the last available tip in the former slot', () async {
     final directory = Directory.systemTemp.createTempSync('tipstroke-pins');
     addTearDown(() => directory.deleteSync(recursive: true));

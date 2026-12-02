@@ -86,6 +86,31 @@ class _BrushShelfState extends State<BrushShelf> {
     group = '/custom';
   }
 
+  Future<void> delete(LibraryBrush brush) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Delete ${brush.name}?'),
+        content: const Text(
+          'Remove this tip from your library. Existing drawings keep their painted strokes.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true && shelf.deleteCustom(brush.id)) {
+      current = shelf.brushes.first;
+    }
+  }
+
   Future<void> load() async {
     final file = await FilePicker.pickFile(type: FileType.any);
     if (file == null) return;
@@ -254,6 +279,8 @@ class _BrushShelfState extends State<BrushShelf> {
                         current = b;
                         if (value == '/new') {
                           await create(b);
+                        } else if (value == '/delete') {
+                          await delete(b);
                         } else if (value == '/export' || value == '/share') {
                           await export([b], share: value == '/share');
                         } else if (value == '/earlier' || value == '/later') {
@@ -276,6 +303,11 @@ class _BrushShelfState extends State<BrushShelf> {
                           value: '/export',
                           child: Text('Export tip'),
                         ),
+                        if (shelf.custom.contains(b.id))
+                          const PopupMenuItem(
+                            value: '/delete',
+                            child: Text('Delete tip'),
+                          ),
                         if (shelf.pinnedTips.indexOf(b) > 0)
                           const PopupMenuItem(
                             value: '/earlier',

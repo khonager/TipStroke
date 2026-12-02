@@ -371,6 +371,15 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       ),
     );
     if (!mounted) return;
+    final pen = doc.libraryBrush, eraser = doc.eraserBrush;
+    if (pen != null && !prefs.brushes.any((b) => b.id == pen.id)) {
+      doc.libraryBrush = prefs.penTip;
+      if (doc.tool == DrawingTool.pen) doc.size = doc.preferredSize;
+    }
+    if (eraser != null && !prefs.brushes.any((b) => b.id == eraser.id)) {
+      doc.eraserBrush = prefs.eraserTip;
+      if (doc.tool == DrawingTool.eraser) doc.size = doc.preferredSize;
+    }
     if (chosen == null) {
       setState(() {});
       return;

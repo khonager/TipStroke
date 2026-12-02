@@ -175,6 +175,37 @@ class BrushPreferences {
     return b;
   }
 
+  bool deleteCustom(String id) {
+    if (!custom.remove(id)) return false;
+    brushes.removeWhere((brush) => brush.id == id);
+    favorites.remove(id);
+    _libraryOrder.remove(id);
+    _eraserTips.remove(id);
+    if (penId == id) penId = null;
+    if (eraserId == id) eraserId = null;
+    for (final members in categories.values) {
+      members.remove(id);
+    }
+    for (final history in _pinHistory) {
+      history.remove(id);
+    }
+    final slot = _pins.indexOf(id);
+    if (slot >= 0) {
+      final available = brushes.map((b) => b.id).toSet()..removeAll(_pins);
+      final replacement = [
+        ..._pinHistory[slot].reversed,
+        ...starterPins,
+        ...available,
+      ].where(available.contains).firstOrNull;
+      if (replacement == null) {
+        _pins.removeAt(slot);
+      } else {
+        _pins[slot] = replacement;
+      }
+    }
+    return true;
+  }
+
   void category(String name) {
     if (name.trim().isEmpty ||
         name.trim().length > 80 ||
