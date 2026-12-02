@@ -1,3 +1,4 @@
+import 'package:share_plus/share_plus.dart' show XFile;
 import 'export_destination.dart';
 import 'dart:io';
 import 'dart:typed_data';
@@ -176,13 +177,14 @@ Future<void> exportGallerySelection(
   );
 }
 
-Future<bool> saveSelectedMediaToLibrary(
+Future<bool> deliverSelectedMedia(
   BuildContext context,
   List<GalleryProject> projects,
   BatchFormat format,
   int edge,
-  void Function(int, String) progress,
-) async {
+  void Function(int, String) progress, {
+  bool share = false,
+}) async {
   final dir = await Directory.systemTemp.createTemp(
     'tipstroke-gallery-export-',
   );
@@ -206,6 +208,11 @@ Future<bool> saveSelectedMediaToLibrary(
       files.add({'path': file.path, 'name': result.name, 'mime': result.mime});
     }
     if (!context.mounted) return false;
+    if (share) {
+      return await shareExportFiles(context, [
+        for (final item in files) XFile(item['path']!, mimeType: item['mime']),
+      ]);
+    }
     return await deliverLibraryBatch(context, files, () async {
       final archive = File('${dir.path}/Drawings.zip');
       final zip = ZipFileEncoder()..create(archive.path);
@@ -238,13 +245,15 @@ class _BatchState extends State<_Batch> {
   String? error;
   int index = 0;
   String current = '';
-  Future<void> save() async {
+  Future<void> save({bool share = false}) async {
     setState(() {
       busy = true;
       error = null;
     });
     try {
-      final destination = await chooseExportDestination(context, format.mime);
+      final destination = share
+          ? ExportDestination.share
+          : await chooseExportDestination(context, format.mime);
       if (destination == null || !mounted) return;
       void progress(int i, String name) {
         if (mounted)
@@ -255,14 +264,18 @@ class _BatchState extends State<_Batch> {
       }
 
       bool saved;
-      if (destination == ExportDestination.library &&
+      if ((destination == ExportDestination.library ||
+              (share &&
+                  (format.mime.startsWith('image/') ||
+                      format.mime.startsWith('video/')))) &&
           widget.projects.length > 1) {
-        saved = await saveSelectedMediaToLibrary(
+        saved = await deliverSelectedMedia(
           context,
           widget.projects,
           format,
           edge,
           progress,
+          share: share,
         );
       } else {
         final result = await encodeGallerySelection(
@@ -333,6 +346,11 @@ class _BatchState extends State<_Batch> {
         TextButton(
           onPressed: busy ? null : () => Navigator.pop(context),
           child: const Text('Cancel'),
+        ),
+        TextButton.icon(
+          onPressed: busy ? null : () => save(share: true),
+          icon: const Icon(Icons.ios_share),
+          label: const Text('Share'),
         ),
         FilledButton(onPressed: busy ? null : save, child: const Text('Save')),
       ],

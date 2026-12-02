@@ -307,14 +307,16 @@ class _ClipDialogState extends State<_ClipDialog> {
   bool busy = false;
   String? error;
   int complete = 0;
-  Future<void> save() async {
+  Future<void> save({bool share = false}) async {
     setState(() {
       busy = true;
       error = null;
       complete = 0;
     });
     try {
-      final destination = await chooseExportDestination(context, format.mime);
+      final destination = share
+          ? ExportDestination.share
+          : await chooseExportDestination(context, format.mime);
       if (destination == null || !mounted) return;
       final bytes = await encodeClip(
         widget.source,
@@ -388,6 +390,11 @@ class _ClipDialogState extends State<_ClipDialog> {
         TextButton(
           onPressed: busy ? null : () => Navigator.pop(context),
           child: const Text('Cancel'),
+        ),
+        TextButton.icon(
+          onPressed: busy ? null : () => save(share: true),
+          icon: const Icon(Icons.ios_share),
+          label: const Text('Share'),
         ),
         FilledButton(onPressed: busy ? null : save, child: const Text('Save')),
       ],

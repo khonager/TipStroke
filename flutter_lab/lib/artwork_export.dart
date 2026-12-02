@@ -144,13 +144,15 @@ class _ExportDialogState extends State<_ExportDialog> {
   bool white = true, busy = false;
   String? error;
 
-  Future<void> save() async {
+  Future<void> save({bool share = false}) async {
     setState(() {
       busy = true;
       error = null;
     });
     try {
-      final destination = await chooseExportDestination(context, format.mime);
+      final destination = share
+          ? ExportDestination.share
+          : await chooseExportDestination(context, format.mime);
       if (destination == null || !mounted) return;
       final bytes = await compute(encodeArtwork, (
         document: widget.doc.encode(),
@@ -223,6 +225,11 @@ class _ExportDialogState extends State<_ExportDialog> {
       TextButton(
         onPressed: busy ? null : () => Navigator.pop(context),
         child: const Text('Cancel'),
+      ),
+      TextButton.icon(
+        onPressed: busy ? null : () => save(share: true),
+        icon: const Icon(Icons.ios_share),
+        label: const Text('Share'),
       ),
       FilledButton(onPressed: busy ? null : save, child: const Text('Save')),
     ],

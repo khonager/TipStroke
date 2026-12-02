@@ -6,8 +6,15 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
+import 'package:share_plus/share_plus.dart';
 
-enum ExportDestination { ask, library, files }
+enum ExportDestination { ask, library, files, share }
+
+const _saveChoices = [
+  ExportDestination.ask,
+  ExportDestination.library,
+  ExportDestination.files,
+];
 
 String get _library =>
     defaultTargetPlatform == TargetPlatform.iOS ? 'Photos' : 'Gallery';
@@ -15,6 +22,7 @@ String _label(ExportDestination value) => switch (value) {
   ExportDestination.ask => 'Ask every time',
   ExportDestination.library => _library,
   ExportDestination.files => 'Files',
+  ExportDestination.share => 'Share',
 };
 
 Future<File> _setting() async => File(
@@ -24,7 +32,7 @@ Future<File> _setting() async => File(
 Future<ExportDestination> _preference() async {
   try {
     final name = await (await _setting()).readAsString();
-    return ExportDestination.values.asNameMap()[name] ?? ExportDestination.ask;
+    return _saveChoices.asNameMap()[name] ?? ExportDestination.ask;
   } on FileSystemException {
     return ExportDestination.ask;
   } on FormatException {
@@ -40,7 +48,7 @@ Future<void> showExportSettings(BuildContext context) async {
     builder: (ctx) => SimpleDialog(
       title: const Text('Export destination'),
       children: [
-        for (final value in ExportDestination.values)
+        for (final value in _saveChoices)
           ListTile(
             title: Text(_label(value)),
             selected: value == previous,
@@ -120,11 +128,18 @@ Future<bool> deliverExport(
   Uint8List bytes,
   String mime,
 ) async {
-  if (destination == ExportDestination.library) {
+  if (destination == ExportDestination.library ||
+      destination == ExportDestination.share) {
     final folder = await Directory.systemTemp.createTemp('tipstroke-export-');
     try {
       final safe = name.replaceAll(RegExp(r'[/\\\x00-\x1f]'), '_');
       final file = await File('${folder.path}/$safe').writeAsBytes(bytes);
+      if (destination == ExportDestination.share) {
+        if (!context.mounted) return false;
+        return await shareExportFiles(context, [
+          XFile(file.path, mimeType: mime),
+        ]);
+      }
       await const MethodChannel('dev.tipstroke/media').invokeMethod<void>(
         'saveToLibrary',
         {'path': file.path, 'name': safe, 'mime': mime},
@@ -132,6 +147,7 @@ Future<bool> deliverExport(
       _reportLibrarySave(context);
       return true;
     } on PlatformException catch (error) {
+      if (destination == ExportDestination.share) rethrow;
       if (!await _offerFiles(context, error)) return false;
     } finally {
       await folder.delete(recursive: true);
@@ -143,6 +159,18 @@ Future<bool> deliverExport(
         mimeType: mime,
       ) !=
       null;
+}
+
+Future<bool> shareExportFiles(BuildContext context, List<XFile> files) async {
+  final box = context.findRenderObject() as RenderBox;
+  final center = box.localToGlobal(box.size.center(Offset.zero));
+  final result = await SharePlus.instance.share(
+    ShareParams(
+      files: files,
+      sharePositionOrigin: Rect.fromCenter(center: center, width: 1, height: 1),
+    ),
+  );
+  return result.status != ShareResultStatus.dismissed;
 }
 
 void _reportLibrarySave(BuildContext context) {

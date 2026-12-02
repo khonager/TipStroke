@@ -170,6 +170,16 @@ find("Animation timeline", tap=True)
 find("Add blank frame", tap=True)
 find("Export", identifier="editor-export", tap=True)
 find("Export animation", tap=True)
+find("Share", tap=True)
+for _ in range(30):
+    activities = adb("shell", "dumpsys", "activity", "activities")
+    if any("ChooserActivity" in line and ("topResumedActivity" in line or "mResumedActivity" in line)
+           for line in activities.splitlines()):
+        break
+    time.sleep(1)
+else:
+    raise AssertionError("Android did not open its share sheet for the GIF")
+adb("shell", "input", "keyevent", "KEYCODE_BACK")
 find("Save", tap=True)
 find("Gallery", tap=True)
 collection = "content://media/external/images/media"

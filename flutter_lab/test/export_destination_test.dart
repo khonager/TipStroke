@@ -232,6 +232,54 @@ void main() {
           }
           return result;
         }))!;
+        const sharing = MethodChannel('dev.fluttercommunity.plus/share');
+        final shared = <File>[];
+        var dismissShare = false;
+        messenger.setMockMethodCallHandler(sharing, (call) async {
+          expect(call.method, 'share');
+          expect(call.arguments['originWidth'], greaterThan(0));
+          expect(call.arguments['originHeight'], greaterThan(0));
+          for (final path in call.arguments['paths'] as List) {
+            final attachment = File(path as String);
+            expect(attachment.existsSync(), isTrue);
+            shared.add(attachment);
+          }
+          expect(call.arguments['mimeTypes'], everyElement('image/gif'));
+          if (shared.length == 1)
+            expect(shared.single.readAsBytesSync(), bytes);
+          return dismissShare ? '' : 'test';
+        });
+        addTearDown(() => messenger.setMockMethodCallHandler(sharing, null));
+        expect(
+          await t.runAsync(
+            () => deliverExport(
+              ctx,
+              ExportDestination.share,
+              'motion.gif',
+              bytes,
+              'image/gif',
+            ),
+          ),
+          isTrue,
+        );
+        expect(shared.single.existsSync(), isFalse);
+        shared.clear();
+        dismissShare = true;
+        expect(
+          await t.runAsync(
+            () => deliverSelectedMedia(
+              ctx,
+              projects,
+              BatchFormat.gif,
+              0,
+              (_, _) {},
+              share: true,
+            ),
+          ),
+          isFalse,
+        );
+        expect(shared.map((f) => f.path).toSet(), hasLength(2));
+        expect(shared.every((f) => !f.existsSync()), isTrue);
         final staged = <String, Uint8List>{};
         messenger.setMockMethodCallHandler(channel, (call) async {
           expect(call.method, 'saveBatchToLibrary');
@@ -245,7 +293,7 @@ void main() {
         });
         late Future<bool> batch;
         await t.runAsync(() async {
-          batch = saveSelectedMediaToLibrary(
+          batch = deliverSelectedMedia(
             ctx,
             projects,
             BatchFormat.gif,

@@ -1,12 +1,14 @@
 # Flutter migration build
 
-The migration build opens the shared Flutter gallery on Android and iOS. On Android it uses the usual TipStroke package and signing key. In Core, open **TipStroke → Development → Other versions**, choose **0.1.0-flutter.17** in **App versions**, and tap **Install**. A sketch from the single-canvas prototype appears as **Lab sketch**.
+The migration build opens the shared Flutter gallery on Android and iOS. On Android it uses the usual TipStroke package and signing key. In Core, open **TipStroke → Development → Other versions**, choose **0.1.0-flutter.18** in **App versions**, and tap **Install**. A sketch from the single-canvas prototype appears as **Lab sketch**.
 
 In Gallery, open **Settings → Export destination** for **Ask every time**, **Photos** (iOS) or **Gallery** (Android), and **Files**. Canvas actions also opens this setting. Ask every time is the default for images, GIFs and MP4s. When exporting several drawings as images or movies, Photos and Gallery receive separate assets. Choosing Files saves a ZIP. Editable drawings and ZIPs go through the Files picker. If the photo library denies access, Save to Files keeps the encoded export available.
 
 Choose **Import → Copy existing drawings** in the shared gallery to copy one drawing or a set. Copies keep each stack name and the original order when imported together. A copy made from this version is reused on subsequent attempts, including after a rename. A trashed copy can be restored in **Trash**. **Gallery options → Native gallery** opens the compatibility gallery and its original files. Export a `.tipstroke` file to move the edited drawing between installations.
 
 **Import → Photo** uses the photo's dimensions (fitted to the canvas limit where needed) and places editable paint above it. **Import → GIF or video** uses the media's oriented dimensions, opens on the first frame and keeps a local copy of the source. **Gallery options → Gestures and pen** uses the same preferences as the editor.
+
+The **Share** button in the artwork, motion and gallery export dialogs opens the system share sheet for the chosen format. **Save** continues to use the export destination preference. Sharing several selected images or movies provides separate attachments. Sharing an editable selection preserves its project package.
 
 Editable gallery exports include the names and order of selected stacks. Importing a `.tipstroke` album reads one drawing at a time and recreates its stacks in the shared gallery.
 

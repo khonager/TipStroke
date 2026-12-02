@@ -78,6 +78,22 @@ final class FlutterGalleryTests: XCTestCase {
         item("Add blank frame").tap()
         export.tap()
         item("Export animation").tap()
+        item("Share").tap()
+        let saveToFiles = item("Save to Files")
+        let copy = item("Copy")
+        let shareSheet = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            saveToFiles.exists || copy.exists
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [shareSheet], timeout: 20), .completed, app.debugDescription)
+        let close = app.buttons["Close"].firstMatch
+        if close.isHittable {
+            close.tap()
+        } else if UIDevice.current.userInterfaceIdiom == .pad {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.03, dy: 0.05)).tap()
+        } else {
+            app.swipeDown()
+        }
+        XCTAssertTrue(item("Save").waitForExistence(timeout: 8), app.debugDescription)
         item("Save").tap()
         let photos = item("Photos")
         XCTAssertTrue(photos.waitForExistence(timeout: 6))

@@ -45,7 +45,7 @@ jobs:
           export TIPSTROKE_KEYSTORE_FILE="$RUNNER_TEMP/lab.jks"
           printf '%s' "${SIGNING_KEY:?Missing signing key}" | base64 -d > "$TIPSTROKE_KEYSTORE_FILE"
           export TIPSTROKE_VERSION_CODE=$(( $(date -u +%s) - 1577836800 ))
-          export TIPSTROKE_VERSION_NAME=0.1.0-flutter.17
+          export TIPSTROKE_VERSION_NAME=0.1.0-flutter.18
           ./gradlew -Ptipstroke.flutterLab=true :app:assembleRelease
           cp app/build/outputs/apk/release/app-release.apk TipStroke-Flutter-Lab.apk
           signer=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
@@ -65,7 +65,7 @@ jobs:
         run: |
           gh release download flutter-lab-3 --pattern 'TipStroke-Flutter-Lab.apk*' --dir original-lab
           (cd original-lab && sha256sum -c TipStroke-Flutter-Lab.apk.sha256)
-          gh release download flutter-lab-16 --pattern 'TipStroke-Flutter-Lab.apk*' --dir previous-lab
+          gh release download flutter-lab-17 --pattern 'TipStroke-Flutter-Lab.apk*' --dir previous-lab
           (cd previous-lab && sha256sum -c TipStroke-Flutter-Lab.apk.sha256)
       - run: python3 -m pip install Pillow
       - run: sudo chmod a+rw /dev/kvm
@@ -107,16 +107,16 @@ jobs:
         run: |
           sha256sum -c TipStroke-Flutter-Lab.apk.sha256
           cat > release-notes.md <<'NOTES'
-          Version: 0.1.0-flutter.17
+          Version: 0.1.0-flutter.18
 
-          In Core, open TipStroke, choose Development → Other versions, select 0.1.0-flutter.17, and tap Install. The update opens the shared Flutter gallery and keeps drawings saved in earlier versions.
+          In Core, open TipStroke, choose Development → Other versions, select 0.1.0-flutter.18, and tap Install. The update opens the shared Flutter gallery and keeps drawings saved in earlier versions.
 
-          Choose Gallery or Photos to save selected images and animations as individual items. Choosing Files saves a multi-selection as a ZIP. If library access is denied you can keep the same exports in Files.
+          Save remembers your Photos, Gallery or Files preference. Share opens the system share sheet for this export. Selected images and animations can be shared as individual files, including drawings with the same name.
 
-          Drawing tools → Colorize mask creates linked line art, hints and generated colors. Preview the colors before applying them. Undo restores the previous output and hint visibility. Layers explains when a selection exceeds the layer limit and shows device memory warnings. Opacity previews reuse per-alpha coverage. Undo accounts for occupied paint tiles, photos and the host memory allowance. Closing the timeline keeps completed frame previews. Copied performance reports include the device model and installed app build.
+          The quick color strip shows paired swatches in landscape. Refreshing drawing colors updates just the swatches. Gallery previews skip hidden paint while preserving clipping masks, and large project manifests are parsed off the editor thread.
           NOTES
           if [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/experiment/flutter-drawing" --jq .object.sha)" != "$GITHUB_SHA" ]]; then
             echo "A newer candidate is being tested."
             exit 0
           fi
-          gh release create flutter-lab-17 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false --title 'TipStroke Flutter migration 0.1.0-flutter.17' --notes-file release-notes.md TipStroke-Flutter-Lab.apk TipStroke-Flutter-Lab.apk.sha256
+          gh release create flutter-lab-18 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false --title 'TipStroke Flutter migration 0.1.0-flutter.18' --notes-file release-notes.md TipStroke-Flutter-Lab.apk TipStroke-Flutter-Lab.apk.sha256
