@@ -52,6 +52,12 @@ that saving to Gallery still produced a multi-frame GIF.
 [Core upgrade](https://github.com/khonager/TipStroke/actions/runs/46976866592) ·
 [Android share and save](https://github.com/khonager/TipStroke/actions/runs/46976866537)
 
+On iPhone and iPad simulators the share-and-save release preserved multiple GIF
+frames in Photos and saved two PNGs as separate assets. App Store Connect
+confirmed build 0.1.1 (49.2) in internal beta testing with all three groups.
+[Apple simulator checks](https://github.com/khonager/TipStroke/actions/runs/46982408021) ·
+[Build 49.2 distribution](https://github.com/khonager/TipStroke/actions/runs/46983626027)
+
 ## Checks for each workflow
 
 Use the same saved artwork, settings, canvas size and action order in both editors. For editable operations, compare before the gesture, during any preview, after confirmation, after Cancel, after Undo and Redo, and after reopening. Record separate results for layouts and platform capabilities that a single emulator run cannot cover.
