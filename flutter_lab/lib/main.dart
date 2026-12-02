@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart'
     show Clipboard, ClipboardData, HardwareKeyboard, HapticFeedback, LogicalKeyboardKey;
@@ -238,6 +239,7 @@ class _DrawingPageState extends State<DrawingPage> {
     clipPlayback.dispose();
     stylusHost.setActive(false);
     _paletteTimer?.cancel();
+    _drawingColors.dispose();
     _clearFillHover();
     _pendingFill?.cancel();
     _editableFill?.cancel();
@@ -507,16 +509,18 @@ class _DrawingPageState extends State<DrawingPage> {
   }
 
   final colors = ArtistColors();
-  List<int> _drawingColors = [];
+  final _drawingColors = ValueNotifier<List<int>>(const []);
   Timer? _paletteTimer;
   int _paletteRequest = 0;
 
   List<int> _sampleDrawingPalette(int count) {
-    return _drawingColors = drawingPalette(
+    final sampled = drawingPalette(
       doc,
       count,
       originalImageColors: colors.originalImageColors,
     );
+    if (!listEquals(sampled, _drawingColors.value)) _drawingColors.value = sampled;
+    return sampled;
   }
 
   void _queueDrawingPalette() {
@@ -530,8 +534,8 @@ class _DrawingPageState extends State<DrawingPage> {
         originalImageColors: colors.originalImageColors,
         cancelled: cancelled,
       );
-      if (!cancelled() && result != null) {
-        setState(() => _drawingColors = result);
+      if (!cancelled() && result != null && !listEquals(result, _drawingColors.value)) {
+        _drawingColors.value = result;
       }
     });
   }
@@ -1375,15 +1379,18 @@ class _DrawingPageState extends State<DrawingPage> {
           ),
       ],
     );
-    final inkControls = QuickColorShelf(
-      vertical: landscapeRails,
-      colors: colors,
-      drawn: _drawingColors,
-      selected: doc.color,
-      openPicker: _openColors,
-      onDropEnded: _clearFillHover,
-      onSourceChanged: () => setState(colors.switchSource),
-      onSelected: (ink) => setState(() => doc.color = ink),
+    final inkControls = ValueListenableBuilder<List<int>>(
+      valueListenable: _drawingColors,
+      builder: (_, drawn, _) => QuickColorShelf(
+        vertical: landscapeRails,
+        colors: colors,
+        drawn: drawn,
+        selected: doc.color,
+        openPicker: _openColors,
+        onDropEnded: _clearFillHover,
+        onSourceChanged: () => setState(colors.switchSource),
+        onSelected: (ink) => setState(() => doc.color = ink),
+      ),
     );
     final tipControls = TipControls(
       doc: doc,
