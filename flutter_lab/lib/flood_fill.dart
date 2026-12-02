@@ -1,6 +1,17 @@
 part of 'sketch.dart';
 
 extension FloodFill on Sketch {
+  String? get colorDropUnavailableReason {
+    final layer = _layers[_active];
+    if (layer.photo != null || !layer.visible || layer.opacity <= 0) {
+      return 'Choose a visible paint layer to fill.';
+    }
+    if (layer.locked) return 'Unlock the layer to fill it.';
+    if (hasReferenceLayer)
+      return 'Turn off Reference strokes to use ColorDrop.';
+    return null;
+  }
+
   /// Speculative preparation reads the current cel without creating one or changing history.
   PreparedFill? prepareFill(
     int x,
@@ -12,11 +23,8 @@ extension FloodFill on Sketch {
     final layer = _layers[_active];
     if (_before != null ||
         !_hasActiveCel ||
-        !layer.visible ||
-        layer.locked ||
-        layer.activePhoto != null ||
+        colorDropUnavailableReason != null ||
         layer.alphaLocked ||
-        _layers.any((l) => l.reference) ||
         x < 0 ||
         y < 0 ||
         x >= width ||
@@ -81,9 +89,7 @@ extension FloodFill on Sketch {
       }
       return plan.commit();
     }
-    if (!activeLayerVisible ||
-        _layers[_active].locked ||
-        _layers[_active].photo != null ||
+    if (colorDropUnavailableReason != null ||
         startX < 0 ||
         startX >= width ||
         startY < 0 ||
@@ -372,11 +378,8 @@ class PreparedFill {
         !doc._hasActiveCel ||
         layer.frameId != frame ||
         !identical(selection, doc.region) ||
-        !layer.visible ||
-        layer.locked ||
-        layer.activePhoto != null ||
+        doc.colorDropUnavailableReason != null ||
         layer.alphaLocked ||
-        doc._layers.any((l) => l.reference) ||
         color != ink ||
         tolerance != margin ||
         gap != gapSize ||

@@ -632,6 +632,11 @@ class _DrawingPageState extends State<DrawingPage> {
     } else {
       final canvas = surface.currentState;
       final ink = doc.color;
+      if (doc.colorDropUnavailableReason case final reason?) {
+        prepared?.cancel();
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(reason)));
+        return;
+      }
       final editable = _editableFill = doc.beginEditableFill(
         x,
         y,
@@ -2887,6 +2892,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin {
           widget.gestures.drag == FingerDrag.disabled)
         return;
       if (widget.gestures.drag == FingerDrag.smudge) {
+        if (widget.doc.hasReferenceLayer) return;
         useTemporaryTool(DrawingTool.smudge);
       }
     }

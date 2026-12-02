@@ -5,6 +5,29 @@ import 'package:ink_lab/sketch.dart';
 
 void main() {
   test(
+    'ColorDrop explains a reference, hidden or locked target and keeps its pixels',
+    () async {
+      final doc = Sketch(width: 16, height: 16);
+      doc.addLayer();
+      doc.setReferenceLayer(0, true);
+      final before = doc.undoCount;
+      expect(doc.colorDropUnavailableReason, contains('Reference strokes'));
+      expect(await doc.fillAt(0, 0), isFalse);
+      expect(doc.read(0, 0), 0);
+      expect(doc.undoCount, before);
+      doc.setReferenceLayer(0, false);
+      doc.setLayerOpacity(1, 0);
+      expect(doc.colorDropUnavailableReason, contains('visible'));
+      expect(await doc.fillAt(0, 0), isFalse);
+      doc.setLayerOpacity(1, 1);
+      doc.setLayerLocked(1, true);
+      expect(doc.colorDropUnavailableReason, contains('Unlock'));
+      doc.setLayerLocked(1, false);
+      expect(await doc.fillAt(0, 0), isTrue);
+    },
+  );
+
+  test(
     'fill preparation shows partial coverage without editing the drawing',
     () async {
       // At 513 px wide each preview cell covers three document pixels per axis.

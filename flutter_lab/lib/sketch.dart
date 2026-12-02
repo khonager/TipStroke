@@ -1338,7 +1338,7 @@ class Sketch {
       if (tool != DrawingTool.eraser ||
           photo == null ||
           layer.alphaLocked ||
-          layer.reference ||
+          hasReferenceLayer ||
           !_hasActiveCel)
         return;
       _imageErase = photo;
@@ -2659,6 +2659,7 @@ class Sketch {
   double layerOpacity(int i) => _layers[i].opacity;
   LayerBlendMode layerBlendMode(int i) => _layers[i].blendMode;
   bool isLayerLocked(int i) => _layers[i].locked;
+  bool get hasReferenceLayer => _layers.any((layer) => layer.reference);
   bool isReferenceLayer(int i) => _layers[i].reference;
   bool setLayerLocked(int i, bool value) =>
       _changeLayer(i, value, (l) => l.locked, (l, v) => l.locked = v);

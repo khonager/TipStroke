@@ -11,7 +11,7 @@ class _EraseTarget {
 
 extension _MultiLayerErase on Sketch {
   bool _beginMultiErase() {
-    final reference = _layers.any((layer) => layer.reference);
+    final reference = hasReferenceLayer;
     final targets = <_EraseTarget>[];
     for (final layer in _selectedLayers) {
       if ((!mediaDrawingActive && layer.backgroundTiles == null) ||
