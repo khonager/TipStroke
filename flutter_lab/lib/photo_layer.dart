@@ -43,6 +43,11 @@ class PhotoLayer {
     'masks': [
       for (final m in masks) [m.x, m.y, m.bytes],
     ],
+    ...(poseMetadata..removeWhere((_, value) => value == null)),
+  };
+
+  // Null fields clear a crop, warp or coverage-only pose inherited from the base frame.
+  Map<String, dynamic> get poseMetadata => {
     'x': x,
     'y': y,
     'scale': scale,
@@ -50,27 +55,19 @@ class PhotoLayer {
     'stretchX': stretchX,
     'stretchY': stretchY,
     'filtered': filtered,
-    if (crop != null) 'crop': crop,
-    if (warp != null) 'warp': warp,
-    if (coverageOnly) 'coverageOnly': true,
+    'crop': crop,
+    'warp': warp,
+    'coverageOnly': coverageOnly ? true : null,
   };
 
   factory PhotoLayer.fromMetadata(
     Map<String, dynamic> data,
     Uint8List original,
   ) {
-    double number(String key) {
-      final n = data[key];
-      if (n is! num || !n.isFinite)
-        throw const FormatException('Invalid image transform.');
-      return n.toDouble();
-    }
-
     final w = data['width'],
         h = data['height'],
         length = data['imageBytes'],
-        list = data['masks'],
-        filter = data['filtered'];
+        list = data['masks'];
     if (w is! int ||
         h is! int ||
         w <= 0 ||
@@ -78,8 +75,7 @@ class PhotoLayer {
         w * h > 64 * 1024 * 1024 ||
         length is! int ||
         length <= 0 ||
-        list is! List ||
-        filter is! bool)
+        list is! List)
       throw const FormatException('Invalid source image.');
     final masks = <({int x, int y, int bytes})>[];
     var total = length;
@@ -98,8 +94,36 @@ class PhotoLayer {
       masks.add((x: m[0] as int, y: m[1] as int, bytes: m[2] as int));
       total += m[2] as int;
     }
+    if (total != original.length)
+      throw const FormatException('Invalid image attachment.');
+    return PhotoLayer._fromPose(
+      original,
+      w,
+      h,
+      length,
+      List.unmodifiable(masks),
+      data,
+    );
+  }
+
+  factory PhotoLayer._fromPose(
+    Uint8List original,
+    int w,
+    int h,
+    int length,
+    List<({int x, int y, int bytes})> masks,
+    Map<String, dynamic> data,
+  ) {
+    double number(String key) {
+      final n = data[key];
+      if (n is! num || !n.isFinite)
+        throw const FormatException('Invalid image transform.');
+      return n.toDouble();
+    }
+
     final s = number('scale'), sx = number('stretchX'), sy = number('stretchY');
-    if (total != original.length || s <= 0 || sx == 0 || sy == 0)
+    final filter = data['filtered'];
+    if (filter is! bool || s <= 0 || sx == 0 || sy == 0)
       throw const FormatException('Invalid image attachment.');
     List<double>? coordinates(String key, int length) {
       final dataPoints = data[key];
@@ -118,7 +142,7 @@ class PhotoLayer {
       w,
       h,
       length,
-      List.unmodifiable(masks),
+      masks,
       number('x'),
       number('y'),
       s,
@@ -458,10 +482,25 @@ class PhotoFrameSources {
     final ref = pose['maskRef'];
     final source = ref == null ? base : _variants[ref];
     if (source == null) throw const FormatException('Unknown frame masks.');
-    return PhotoLayer.fromMetadata({
-      ...source.metadata,
-      ...pose,
-    }, source.original);
+    // Older imports can include attachment fields in a frame entry. Validate
+    // those independently. Normal poses share their already-validated mask list.
+    if (pose.containsKey('masks') ||
+        pose.containsKey('imageBytes') ||
+        pose.containsKey('width') ||
+        pose.containsKey('height')) {
+      return PhotoLayer.fromMetadata({
+        ...source.metadata,
+        ...pose,
+      }, source.original);
+    }
+    return PhotoLayer._fromPose(
+      source.original,
+      source.width,
+      source.height,
+      source.encodedLength,
+      source.masks,
+      {...source.poseMetadata, ...pose},
+    );
   }
 }
 

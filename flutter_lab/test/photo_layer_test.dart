@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 import 'dart:ui';
+import 'dart:typed_data';
 import 'package:ink_lab/photo_layer.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
@@ -12,6 +13,48 @@ import 'package:ink_lab/sketch_store.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  test(
+    'reopened frame poses share mask descriptors and can clear an inherited crop',
+    () {
+      final base = PhotoLayer.fromMetadata({
+        'imageBytes': 1,
+        'width': 4096,
+        'height': 4096,
+        'x': 0,
+        'y': 0,
+        'scale': 1,
+        'angle': 0,
+        'stretchX': 1,
+        'stretchY': 1,
+        'filtered': true,
+        'coverageOnly': true,
+        'crop': [0, 0, 1, 0, 1, 1, 0, 1],
+        'masks': [
+          for (int i = 0; i < 256; i++) [i % 16, i ~/ 16, 1],
+        ],
+      }, Uint8List(257));
+      final poses = PhotoFrameSources(base, {
+        'photoPoses': {
+          for (int i = 0; i < 100; i++)
+            '$i': {'x': i, 'crop': null, 'coverageOnly': null},
+          'bad': {'scale': 0},
+          'legacy': {'width': 1, 'height': 1},
+        },
+      }, {});
+      for (int i = 0; i < 100; i++) {
+        final pose = poses.forFrame('$i');
+        expect(pose.original, same(base.original));
+        expect(pose.masks, same(base.masks));
+        expect(pose.x, i.toDouble());
+        expect(pose.crop, isNull);
+        expect(pose.coverageOnly, isFalse);
+      }
+      expect(poses.forFrame('missing'), same(base));
+      expect(() => poses.forFrame('bad'), throwsFormatException);
+      expect(() => poses.forFrame('legacy'), throwsFormatException);
+    },
+  );
+
   test(
     'a still photo layer displays the first GIF frame and keeps all source bytes',
     () async {

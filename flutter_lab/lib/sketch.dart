@@ -96,19 +96,7 @@ class _Layer {
             e.key: {
               if (maskRefs[e.value.original] != null)
                 'maskRef': maskRefs[e.value.original],
-              for (final k in [
-                'x',
-                'y',
-                'scale',
-                'angle',
-                'stretchX',
-                'stretchY',
-                'filtered',
-                'crop',
-                'warp',
-                'coverageOnly',
-              ])
-                k: e.value.metadata[k],
+              ...e.value.poseMetadata,
             },
         },
     };

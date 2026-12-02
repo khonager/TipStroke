@@ -662,6 +662,15 @@ On iOS, undo and redo exchange the current tile with the retained tile state. A 
 
 iOS composites unmasked affine photos directly into the destination, including small previews. Stroke completion invalidates its touched bounds and autosaves can hard-link immutable photos from the preceding revision.
 
+## Shared photo frames
+
+Editable frame transforms share their source photo's validated mask descriptors.
+In a Linux Flutter microbenchmark, reconstructing 300 poses with 256 descriptors
+on the same source took a median 0.61 ms, down from 6.38 ms with the previous
+per-frame reconstruction. The benchmark alternated the two implementations for
+11 measured iterations after three warmups. It covers in-memory transform and
+mask metadata. Document I/O, tile inflation and painting are additional costs.
+
 ## New drawing size
 
 The Max one-layer square uses up to two viewport areas of pixels, rounded down to
