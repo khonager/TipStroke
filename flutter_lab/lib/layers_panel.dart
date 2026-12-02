@@ -7,6 +7,7 @@ Future<void> showLayersPanel(
   Sketch doc,
   VoidCallback onChanged, {
   Rect? anchor,
+  Rect Function()? visibleDocumentRect,
   LayerThumbnailCache? thumbnails,
   VoidCallback? onPreview,
   Future<void> Function(String layerId)? onCanvasTransform,
@@ -91,6 +92,7 @@ Future<void> showLayersPanel(
                     onPreview: onPreview,
                     onCanvasTransform: onCanvasTransform,
                     onChanged: onChanged,
+                    visibleDocumentRect: visibleDocumentRect,
                     floating: true,
                     height: maxHeight,
                   ),
@@ -112,6 +114,7 @@ class _LayerControls extends StatefulWidget {
     this.onPreview,
     this.onImporting,
     this.onCanvasTransform,
+    this.visibleDocumentRect,
     this.floating = false,
     this.height = double.infinity,
   });
@@ -121,6 +124,7 @@ class _LayerControls extends StatefulWidget {
   final VoidCallback? onPreview;
   final ValueChanged<bool>? onImporting;
   final Future<void> Function(String layerId)? onCanvasTransform;
+  final Rect Function()? visibleDocumentRect;
   final bool floating;
   final double height;
 
@@ -715,11 +719,20 @@ class _LayerControlsState extends State<_LayerControls>
               ),
               _opacitySlider(i, label: 'Layer opacity'),
               if (photo != null)
+                PhotoScaleSlider(
+                  key: ValueKey(doc.layerId(i)),
+                  doc: doc,
+                  index: i,
+                  visibleDocumentRect: widget.visibleDocumentRect,
+                  onPreview: widget.onPreview,
+                  onChanged: widget.onChanged,
+                ),
+              if (photo != null)
                 Row(
                   children: [
                     Expanded(
                       child: Text(
-                        '${(photo.scale * 100).round()}% · ${photo.width} × ${photo.height} px',
+                        'Original ${photo.width} × ${photo.height} px',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                       ),

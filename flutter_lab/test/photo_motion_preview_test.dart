@@ -2,9 +2,11 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
 import 'package:ink_lab/photo_layer.dart';
+import 'package:ink_lab/photo_scale_slider.dart';
 import 'package:ink_lab/photo_snapping.dart';
 import 'package:ink_lab/gesture_options.dart';
 import 'package:ink_lab/sketch.dart';
@@ -100,6 +102,76 @@ void main() {
         ..imageSnapStrength = .75;
       final restored = GestureOptions()..restore(prefs.toJson());
       expect(restored.toJson(), prefs.toJson());
+    },
+  );
+
+  testWidgets(
+    'inline image scale previews the chosen cel and records one edit on release',
+    (t) async {
+      final seed = (await t.runAsync(() => scene(foreground: true)))!;
+      final view = CanvasSnapshot(t);
+      await view.open(seed);
+      final live = view.paper.widget.doc as Sketch;
+      final original = live.layerPhoto(1)!;
+      final before = live.undoCount;
+      await t.tap(find.bySemanticsIdentifier('editor-layers'));
+      await t.pumpAndSettle();
+      await t.tap(find.byTooltip('Expand settings for ${live.layerName(1)}'));
+      await t.pumpAndSettle();
+      final finder = find.descendant(
+        of: find.byType(PhotoScaleSlider),
+        matching: find.byType(Slider),
+      );
+      await t.ensureVisible(finder);
+      final center = t.getCenter(finder);
+      final canceled = await t.startGesture(center);
+      await canceled.moveBy(const Offset(24, 0));
+      await view.cycle();
+      await canceled.cancel();
+      await view.cycle();
+      expect(live.undoCount, before);
+      expect(live.layerPhoto(1)!.scale, original.scale);
+      expect(t.widget<Slider>(finder).value, original.scale);
+      final gesture = await t.startGesture(center);
+      await gesture.moveBy(const Offset(30, 0));
+      await t.pump();
+      final scale = t.widget<Slider>(finder).value;
+      expect(scale, greaterThan(1));
+      final comparison = Sketch()..restoreFromDisk(live.snapshotForDisk());
+      await t.runAsync(
+        () => comparison.placePhoto(
+          1,
+          original.positioned(original.x, original.y, scale, original.angle),
+        ),
+      );
+      final expected = comparison.compositeTile(0)!;
+      expect(listEquals(expected, live.compositeTile(0)), isFalse);
+      for (var i = 0; i < 80; i++) {
+        await view.cycle();
+        if (listEquals(expected, live.compositeTile(0, showPhotoPreview: true)))
+          break;
+      }
+      expect(
+        listEquals(expected, live.compositeTile(0, showPhotoPreview: true)),
+        isTrue,
+      );
+      expect(live.layerPhoto(1)!.scale, original.scale);
+      expect(live.undoCount, before);
+      await gesture.up();
+      for (var i = 0; i < 80 && live.undoCount == before; i++)
+        await view.cycle();
+      expect(live.undoCount, before + 1);
+      final result = live.layerPhoto(1)!;
+      expect(result.scale, greaterThan(1));
+      expect(
+        [result.x, result.y, result.angle],
+        [original.x, original.y, original.angle],
+      );
+      expect(result.original, same(original.original));
+      live.undo();
+      expect(live.layerPhoto(1)!.scale, original.scale);
+      await t.pumpWidget(const SizedBox.shrink());
+      await view.cycle();
     },
   );
 

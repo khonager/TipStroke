@@ -6,6 +6,7 @@ import 'package:flutter/services.dart' show LengthLimitingTextInputFormatter;
 
 import 'sketch.dart';
 import 'photo_controls.dart';
+import 'photo_scale_slider.dart';
 import 'filter_dialogs.dart';
 import 'canvas_resize_panel.dart';
 import 'photo_import.dart';

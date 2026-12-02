@@ -989,6 +989,7 @@ class _DrawingPageState extends State<DrawingPage> {
             canvas?.queueOpacityWarmup();
           },
           anchor: anchor,
+          visibleDocumentRect: canvas?._visibleDocumentRect,
           thumbnails: layerThumbnails,
           onPreview: () {
             canvas?.cancelOpacityWarmup();

@@ -991,23 +991,34 @@ class Sketch {
       ? _motionTiles![key]
       : layer.tiles[key];
 
+  bool clearPhotoPreview(String layerId) {
+    final layer = _motionLayer;
+    if (layer == null || layer.id != layerId) return false;
+    _motionTiles?.keys.forEach(_touch);
+    layer.tiles.keys.forEach(_touch);
+    _motionTiles = null;
+    _motionLayer = null;
+    return true;
+  }
+
   /// Only the on-screen compositor opts into this draft. Saves, exports and
   /// history continue to read the original cel until the recording is applied.
   void previewPhotoTiles(int layerIndex, Map<int, Uint32List>? tiles) {
     final layer = _layers[layerIndex];
-    if (_motionLayer == null && tiles == null) return;
+    if (tiles == null) {
+      clearPhotoPreview(layer.id);
+      return;
+    }
     if (_motionLayer != null && !identical(layer, _motionLayer)) {
       _motionLayer!.tiles.keys.forEach(_touch);
     }
     (_motionTiles ?? layer.tiles).keys.forEach(_touch);
-    _motionLayer = tiles == null ? null : layer;
-    _motionTiles = tiles == null
-        ? null
-        : {
-            for (final e in tiles.entries)
-              (e.key ~/ columns) * _stride + e.key % columns: e.value,
-          };
-    (_motionTiles ?? layer.tiles).keys.forEach(_touch);
+    _motionLayer = layer;
+    _motionTiles = {
+      for (final e in tiles.entries)
+        (e.key ~/ columns) * _stride + e.key % columns: e.value,
+    };
+    _motionTiles!.keys.forEach(_touch);
   }
 
   Uint32List? compositeTile(
