@@ -88,6 +88,9 @@ Each brush row shows a stroke rendered with its own settings, pressure variation
 
 Use **Duplicate and edit** to customize a copy, or **Edit tip** to change a custom brush. Brush Studio saves its name, author, description and tip settings together. Size and opacity response exponents independently control how quickly pressure reaches the tip’s full strength. Done and Cancel stay beside the stroke preview while scrolling. Cancel discards the edits.
 
+In Flutter Brush Studio, stamp tips have separate shape and grain controls. Import a picture or draw the source directly. White applies the tip and black cuts it away. Transparent images use alpha coverage, while opaque images use brightness. Each source can be inverted or rotated clockwise. The preview reflects the edited tip and a shared brush file includes both sources.
+
+
 In the shared brush library, open a tip’s options and choose **Share tip** to send its editable `.tipbrush` file through the system share sheet. **Export tip** saves the same file to Files. **Delete tip** removes a custom brush after confirmation. If it occupied a pin, the shortcut restores an available previous tip. Painted artwork stays in its drawing.
 
 The shared Flutter editor shows five ordered brush shortcuts when using the pen. Tap a shortcut to equip it. Hold it, or tap the equipped shortcut again, to replace that slot from All, Favorites, Pinned, Custom or a category. The library menu can move a pin earlier or later. Each slot remembers its previous tips independently from Favorites.

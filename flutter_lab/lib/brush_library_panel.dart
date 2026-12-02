@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'brush_catalog.dart';
 import 'brush_specimen.dart';
+import 'brush_source.dart';
+import 'brush_source_controls.dart';
 import 'stamp_dynamics.dart';
 
 Future<bool> tuneLibraryBrush(
@@ -294,6 +296,13 @@ Future<bool> tuneLibraryBrush(
                           ],
                           onChanged: (v) => update(() => brush.shape = v!),
                         ),
+                        BrushSourceControls(
+                          grain: false,
+                          source: brushSource(brush, grain: false),
+                          onChanged: (v) => update(
+                            () => setBrushSource(brush, v, grain: false),
+                          ),
+                        ),
                         DropdownButtonFormField<String>(
                           initialValue: brush.grainType,
                           decoration: const InputDecoration(labelText: 'Grain'),
@@ -311,6 +320,13 @@ Future<bool> tuneLibraryBrush(
                               ),
                           ],
                           onChanged: (v) => update(() => brush.grainType = v!),
+                        ),
+                        BrushSourceControls(
+                          grain: true,
+                          source: brushSource(brush, grain: true),
+                          onChanged: (v) => update(
+                            () => setBrushSource(brush, v, grain: true),
+                          ),
                         ),
                         slider(
                           'Grain scale',
