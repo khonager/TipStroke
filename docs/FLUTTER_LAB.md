@@ -45,6 +45,21 @@ At fit zoom, each screen pixel can cover many original ink pixels. The shared ed
 
 The mobile workflow replays recorded pressure, tilt and direction samples through every stock tip and each pen nib. It tests pencil, smudge, eraser, compositing and undo/redo, saves and reopens the picture on each OS, then compares the full 256² ARGB buffers byte for byte. It also checks native H.264 encode/decode with known video frames. The signed Android upgrade and embedded iPhone gallery checks exercise actual app entry points and persistence.
 
+## Large brushes in the eighth trial
+
+The shared renderer fills the fully covered rows of a hard round dab directly in sparse tiles. It still computes the anti-aliased rim and retains each touched tile’s pre-stroke pixels for cancellation, undo and partial opacity. Textured brushes write contiguous parts of a tile together. Smudge copies its source pixels before it writes overlapping strokes.
+
+The cloud Flutter test applied 20 pointer updates over 120 document pixels. Each result is the median of five warm runs, including starting and committing the stroke. The following times are for a 256 px brush on the same 4096 × 4096 canvas.
+
+| Tool | .7, ms per stroke | .8, ms per stroke |
+| --- | ---: | ---: |
+| Direct round | 118 | 4.7 |
+| Pencil | 178 | 81 |
+| Eraser | 179 | 4.5 |
+| Smudge | 208 | 70 |
+
+Run `flutter test tool/large_brush_benchmark_test.dart -r expanded` from `flutter_lab` to repeat the workload at 64, 256 and 512 px. These CPU-side debug timings exclude display refresh and stylus delivery. Pencil and Smudge still process individual pixels across the brush footprint.
+
 ## Signed Android comparison for 0.1.0-flutter.5
 
 These runs used the universal APK from Core on API 35. Each editor received the same 32 measured stylus swipes after four warm-up strokes. Memory is total process PSS after the workload. CPU time includes rendering and autosave.

@@ -941,6 +941,16 @@ class Sketch {
       value = (old & 0xff000000) | (value & 0xffffff);
     }
     if ((tile?[offset] ?? 0) == value) return;
+    tile = _writableStrokeTile(layer.tiles, key, tile);
+    tile[offset] = value;
+    _touch(key);
+  }
+
+  Uint32List _writableStrokeTile(
+    Map<int, Uint32List> tiles,
+    int key,
+    Uint32List? tile,
+  ) {
     final before = _before!;
     if (!before.containsKey(key)) {
       // A progressive animation frame can start a new undo transaction midstroke.
@@ -948,13 +958,11 @@ class Sketch {
         _strokeBase!.putIfAbsent(key, () => tile);
       }
       before[key] = tile;
-      tile = layer.tiles[key] = tile == null
+      return tiles[key] = tile == null
           ? Uint32List(tilePixels)
           : Uint32List.fromList(tile);
     }
-    tile ??= layer.tiles[key] = Uint32List(tilePixels);
-    tile[offset] = value;
-    _touch(key);
+    return tile ?? (tiles[key] = Uint32List(tilePixels));
   }
 
   static int blend(int dst, int src, double coverage) {
@@ -963,6 +971,9 @@ class Sketch {
     if (sa <= 0) return dst;
     final da = (dst >>> 24) / 255 * (1 - sa);
     final a = sa + da;
+    if (da == 0 || ((src ^ dst) & 0x00ffffff) == 0) {
+      return ((a * 255).round() << 24) | (src & 0x00ffffff);
+    }
     int channel(int shift) =>
         ((((src >> shift) & 255) * sa + ((dst >> shift) & 255) * da) / a)
             .round();
@@ -1220,74 +1231,257 @@ class Sketch {
       (center.dy + wide + 1).ceil(),
     );
     if (right <= left || bottom <= top) return;
+    final layer = _layers[_active];
+    final unrestricted =
+        !_inside &&
+        !layer.locked &&
+        !layer.alphaLocked &&
+        !_layers.any((l) => l.reference);
+    final flatPen =
+        tool == DrawingTool.pen &&
+        !shading &&
+        !chisel &&
+        (opacity == 1 ? color >>> 24 == 255 : _strokeBase != null);
+    final flatEraser =
+        tool == DrawingTool.eraser && opacity == 1 && _photoMask == null;
+    if (radius >= 8 &&
+        brush == null &&
+        region == null &&
+        unrestricted &&
+        (flatPen || flatEraser)) {
+      _solidRoundDab(center, radius, sn, cs, left, top, right, bottom, opacity);
+      return;
+    }
     final ox = (previous.dx - center.dx).round(),
         oy = (previous.dy - center.dy).round();
     final smudge = tool == DrawingTool.smudge;
     // Snapshot the entire source footprint before changing overlapping destination pixels.
-    final pickup = smudge ? Uint32List((right - left) * (bottom - top)) : null;
-    if (pickup != null) {
-      for (int y = top; y < bottom; y++) {
-        for (int x = left; x < right; x++) {
-          pickup[(y - top) * (right - left) + x - left] = read(x + ox, y + oy);
+    final tiles = layer.tiles;
+    final pickup = smudge
+        ? _pickupPixels(tiles, left + ox, top + oy, right - left, bottom - top)
+        : null;
+    final selection = region;
+    final square = brush?.shape == 'SQUARE' || brush?.shape == 'IMAGE';
+    for (int y = top; y < bottom; y++) {
+      for (int span = left; span < right;) {
+        final key = (y ~/ tileSize) * _stride + span ~/ tileSize;
+        final stop = math.min(right, span + tileSize - span % tileSize);
+        final row = (y % tileSize) * tileSize - (span ~/ tileSize) * tileSize;
+        var tile = tiles[key];
+        var changed = false;
+        for (int x = span; x < stop; x++) {
+          if (selection != null && !selection.contains(x, y)) continue;
+          final X = x + .5 - center.dx, Y = y + .5 - center.dy;
+          final u = (reflected ? -1 : 1) * (X * cs + Y * sn) / wide,
+              v = (Y * cs - X * sn) / minor;
+          final d = square
+              ? math.max(u.abs(), v.abs())
+              : math.sqrt(u * u + v * v);
+          final edge = ((1 - d) * radius + .5).clamp(0.0, 1.0);
+          if (edge <= 0) continue;
+          final offset = row + x;
+          // Masked edits may detach the tile via _write instead of the span below.
+          final old = unrestricted ? (tile?[offset] ?? 0) : read(x, y);
+          int value;
+          if (tool == DrawingTool.eraser && brush == null) {
+            _eraseAt(x, y, edge * opacity, accumulate: opacity == 1);
+            continue;
+          } else if (pickup != null) {
+            final picked = pickup[(y - top) * (right - left) + x - left];
+            // Mix premultiplied colors so wet pigment can also be lifted off paper.
+            final t =
+                (smudgeStrength / .45 * .65).clamp(0, 1) *
+                opacity *
+                edge *
+                (1 - math.min(1.0, d * d));
+            value = _mixPixels(old, picked, t);
+          } else {
+            var amount = edge * baseOpacity * stampOpacity;
+            if (brush != null) {
+              if (brush.soft || brush.source['stamp'] != null) {
+                final hardness = brush.soft && brush.usesInkMesh
+                    ? .04
+                    : brush.hardness;
+                if (d > hardness && hardness < 1) {
+                  final feather = ((1 - d) / (1 - hardness)).clamp(0.0, 1.0);
+                  amount *= feather * feather;
+                }
+              }
+              amount *= brush.shapeAt(u, v) * brush.textureAt(x, y, u: u, v: v);
+            }
+            if (pencil || shading || brush?.graphite == true) {
+              final grain = ((x * 73856093) ^ (y * 19349663)) & 255;
+              amount *= grain < 40
+                  ? .025
+                  : (.08 + grain / 255 * .28) * (.3 + .7 * pressure);
+            }
+            if (tool == DrawingTool.eraser) {
+              _eraseAt(x, y, amount, accumulate: true);
+              continue;
+            } else if (brush == null && opacity < 1) {
+              final target = _inkOver(_beforePixel(x, y, old), color, opacity);
+              value = _mixPixels(
+                _inside ? old | 0xff000000 : old,
+                target,
+                amount,
+              );
+            } else {
+              value = _inkOver(old, strokeColor ?? color, amount);
+            }
+          }
+          if (!unrestricted) {
+            _write(x, y, value);
+          } else if (old != value) {
+            if (!changed) {
+              tile = _writableStrokeTile(tiles, key, tile);
+              changed = true;
+            }
+            tile![offset] = value;
+          }
         }
+        if (changed) _touch(key);
+        span = stop;
       }
     }
+  }
+
+  Uint32List _pickupPixels(
+    Map<int, Uint32List> tiles,
+    int left,
+    int top,
+    int w,
+    int h,
+  ) {
+    final pixels = Uint32List(w * h);
+    final right = math.min(width, left + w);
+    for (int y = math.max(0, top); y < math.min(height, top + h); y++) {
+      for (int x = math.max(0, left); x < right;) {
+        final n = math.min(right - x, tileSize - x % tileSize);
+        final tile = tiles[(y ~/ tileSize) * _stride + x ~/ tileSize];
+        if (tile != null) {
+          final dst = (y - top) * w + x - left;
+          pixels.setRange(
+            dst,
+            dst + n,
+            tile,
+            (y % tileSize) * tileSize + x % tileSize,
+          );
+        }
+        x += n;
+      }
+    }
+    return pixels;
+  }
+
+  // The center of a hard round dab has uniform coverage. Fill those runs in
+  // the existing tiles and use the original coverage calculation at the rim.
+  void _solidRoundDab(
+    Offset center,
+    double radius,
+    double sn,
+    double cs,
+    int left,
+    int top,
+    int right,
+    int bottom,
+    double opacity,
+  ) {
+    final erase = tool == DrawingTool.eraser;
+    final value = erase ? 0 : blend(0, color, opacity);
+    final base = opacity < 1 ? _strokeBase : null;
+    final tiles = _layers[_active].tiles;
+    final inner = radius - 1, outer = radius + 1;
     for (int y = top; y < bottom; y++) {
-      for (int x = left; x < right; x++) {
-        if (!selectionContains(x, y)) continue;
-        final X = x + .5 - center.dx, Y = y + .5 - center.dy;
-        final u = (reflected ? -1 : 1) * (X * cs + Y * sn) / wide,
-            v = (Y * cs - X * sn) / minor;
-        final d = brush?.shape == 'SQUARE' || brush?.shape == 'IMAGE'
-            ? math.max(u.abs(), v.abs())
-            : math.sqrt(u * u + v * v);
-        final edge = ((1 - d) * radius + .5).clamp(0.0, 1.0);
-        if (edge <= 0) continue;
-        final old = read(x, y);
-        if (tool == DrawingTool.eraser && brush == null) {
-          _eraseAt(x, y, edge * opacity, accumulate: opacity == 1);
-        } else if (pickup != null) {
-          final picked = pickup[(y - top) * (right - left) + x - left];
-          // Mix premultiplied colors so wet pigment can also be lifted off paper.
-          final t =
-              (smudgeStrength / .45 * .65).clamp(0, 1) *
-              opacity *
-              edge *
-              (1 - math.min(1.0, d * d));
-          _write(x, y, _mixPixels(old, picked, t));
-        } else {
-          var amount = edge * baseOpacity * stampOpacity;
-          if (brush != null) {
-            if (brush.soft || brush.source['stamp'] != null) {
-              final hardness = brush.soft && brush.usesInkMesh
-                  ? .04
-                  : brush.hardness;
-              if (d > hardness && hardness < 1) {
-                final feather = ((1 - d) / (1 - hardness)).clamp(0.0, 1.0);
-                amount *= feather * feather;
-              }
-            }
-            amount *= brush.shapeAt(u, v) * brush.textureAt(x, y, u: u, v: v);
-          }
-          if (pencil || shading || brush?.graphite == true) {
-            final grain = ((x * 73856093) ^ (y * 19349663)) & 255;
-            amount *= grain < 40
-                ? .025
-                : (.08 + grain / 255 * .28) * (.3 + .7 * pressure);
-          }
-          if (tool == DrawingTool.eraser) {
-            _eraseAt(x, y, amount, accumulate: true);
-          } else if (brush == null && opacity < 1) {
-            final target = _inkOver(_beforePixel(x, y, old), color, opacity);
-            _write(
-              x,
-              y,
-              _mixPixels(_inside ? old | 0xff000000 : old, target, amount),
-            );
+      final dy = y + .5 - center.dy;
+      final outerSquared = outer * outer - dy * dy;
+      if (outerSquared <= 0) continue;
+      final outerHalf = math.sqrt(outerSquared);
+      final from = math.max(left, (center.dx - .5 - outerHalf).ceil());
+      final to = math.min(right, (center.dx - .5 + outerHalf).floor() + 1);
+      if (from >= to) continue;
+
+      final innerSquared = inner * inner - dy * dy;
+      final innerHalf = innerSquared > 0 ? math.sqrt(innerSquared) : 0.0;
+      final solidFrom = (center.dx - .5 - innerHalf).ceil().clamp(from, to);
+      final solidTo = innerSquared > 0
+          ? ((center.dx - .5 + innerHalf).floor() + 1).clamp(solidFrom, to)
+          : solidFrom;
+      _fillStrokeSpan(tiles, y, solidFrom, solidTo, value, base, opacity);
+
+      void paintRim(int start, int end) {
+        for (int x = start; x < end; x++) {
+          final dx = x + .5 - center.dx;
+          final u = (dx * cs + dy * sn) / radius,
+              v = (dy * cs - dx * sn) / radius;
+          final edge = ((1 - math.sqrt(u * u + v * v)) * radius + .5).clamp(
+            0.0,
+            1.0,
+          );
+          if (edge <= 0) continue;
+          if (erase) {
+            _eraseAt(x, y, edge, accumulate: true);
           } else {
-            _write(x, y, _inkOver(old, strokeColor ?? color, amount));
+            final old = read(x, y);
+            final next = base == null
+                ? blend(old, color, edge)
+                : _mixPixels(
+                    old,
+                    blend(_beforePixel(x, y, old), color, opacity),
+                    edge,
+                  );
+            _write(x, y, next);
           }
         }
+      }
+
+      paintRim(from, solidFrom);
+      paintRim(solidTo, to);
+    }
+  }
+
+  void _fillStrokeSpan(
+    Map<int, Uint32List> tiles,
+    int y,
+    int x,
+    int end,
+    int value,
+    _TileState? base,
+    double opacity,
+  ) {
+    final tileRow = (y ~/ tileSize) * _stride;
+    final rowStart = (y % tileSize) * tileSize;
+    while (x < end) {
+      final key = tileRow + x ~/ tileSize;
+      final start = rowStart + x % tileSize;
+      final length = math.min(end - x, tileSize - x % tileSize);
+      x += length;
+      final tile = tiles[key];
+      final stop = start + length;
+      final original = base == null
+          ? null
+          : (base.containsKey(key) ? base[key] : tile);
+      if (original != null) {
+        // Partial opacity is applied once to the color before the stroke.
+        Uint32List? writable;
+        for (var i = start; i < stop; i++) {
+          final target = blend(original[i], color, opacity);
+          if ((tile?[i] ?? 0) == target) continue;
+          writable ??= _writableStrokeTile(tiles, key, tile);
+          writable[i] = target;
+        }
+        if (writable != null) _touch(key);
+        continue;
+      }
+      if (tile == null && value == 0) continue;
+      var first = start;
+      if (tile != null) {
+        while (first < stop && tile[first] == value) {
+          first++;
+        }
+      }
+      if (first < stop) {
+        _writableStrokeTile(tiles, key, tile).fillRange(first, stop, value);
+        _touch(key);
       }
     }
   }
@@ -1383,6 +1577,10 @@ class Sketch {
     final a = (old >>> 24) * (1 - amount), b = (target >>> 24) * amount;
     final alpha = a + b;
     if (alpha < .5) return 0;
+    if (a == 0 || ((old ^ target) & 0x00ffffff) == 0) {
+      return (alpha.round() << 24) | (target & 0x00ffffff);
+    }
+    if (b == 0) return (alpha.round() << 24) | (old & 0x00ffffff);
     int channel(int shift) =>
         ((((old >> shift) & 255) * a + ((target >> shift) & 255) * b) / alpha)
             .round();
