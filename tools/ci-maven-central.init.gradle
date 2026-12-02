@@ -9,9 +9,8 @@ settingsEvaluated { settings ->
             name = 'TipStrokePinnedCentralMirror'
             url = uri('https://maven-central.storage-download.googleapis.com/maven2/')
             content {
-                ['2.2.20', '2.3.20'].each { version ->
-                    includeVersion('org.jetbrains.kotlin', 'kotlin-gradle-plugins-bom', version)
-                }
+                // Flutter's Gradle SDK resolves the whole Kotlin family through this BOM.
+                includeVersionByRegex('org[.]jetbrains[.]kotlin', '.*', '2[.](2|3)[.]20')
                 includeVersion('org.robolectric', 'nativeruntime-dist-compat', '1.0.18')
                 ['10-robolectric-5803371-i7', '15-robolectric-13954326-i7', '16-robolectric-13921718-i7'].each { sdk ->
                     includeVersion('org.robolectric', 'android-all-instrumented', sdk)
