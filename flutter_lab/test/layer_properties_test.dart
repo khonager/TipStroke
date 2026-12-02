@@ -9,6 +9,25 @@ void paintPixel(Sketch doc, int index, int pixel, {int offset = 0}) {
 }
 
 void main() {
+  test(
+    'single-layer opacity preserves source-over rounding for every alpha',
+    () {
+      final doc = Sketch(width: 128, height: 128);
+      final tile = Uint32List(Sketch.tilePixels);
+      for (var i = 0; i < 256; i++) {
+        tile[i] = i << 24 | 0x24cd87;
+      }
+      doc.addImportedTiles(0, {0: tile});
+      for (final opacity in [.005, .125, .5, .99, .125]) {
+        doc.previewLayerAppearance(0, opacity, LayerBlendMode.normal);
+        final output = doc.compositeTile(0, showAppearancePreview: true)!;
+        for (var i = 0; i < 256; i++) {
+          expect(output[i], Sketch.blend(0, tile[i], opacity));
+        }
+      }
+    },
+  );
+
   test('normal layers match source-over at each alpha on mixed backdrops', () {
     final doc = Sketch(width: 128, height: 128);
     final lower = Uint32List(Sketch.tilePixels);

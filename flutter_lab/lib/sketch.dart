@@ -1027,6 +1027,20 @@ class Sketch {
     _motionTiles!.keys.forEach(_touch);
   }
 
+  final _scaledAlpha = Uint32List(256);
+  double _scaledOpacity = -1;
+
+  Uint32List _alphaAtOpacity(double opacity) {
+    if (_scaledOpacity != opacity) {
+      for (var a = 1; a < 256; a++) {
+        // Preserve the compositor's rounding for all source alpha values.
+        _scaledAlpha[a] = ((a / 255 * opacity * 255).round() << 24);
+      }
+      _scaledOpacity = opacity;
+    }
+    return _scaledAlpha;
+  }
+
   Uint32List? compositeTile(
     int index, {
     bool includeBackground = false,
@@ -1156,12 +1170,10 @@ class Sketch {
         }
         if (mode == LayerBlendMode.normal) {
           final output = Uint32List(tilePixels);
+          final alphaAtOpacity = _alphaAtOpacity(opacity);
           for (var i = 0; i < tilePixels; i++) {
             final src = tile[i], alpha = src >>> 24;
-            if (alpha == 0) continue;
-            // Match blend(0, src, opacity) over transparent paper.
-            final a = (alpha / 255 * opacity * 255).round();
-            output[i] = (a << 24) | (src & 0x00ffffff);
+            if (alpha != 0) output[i] = alphaAtOpacity[alpha] | (src & 0x00ffffff);
           }
           result = output;
           owned = true;
