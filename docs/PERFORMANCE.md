@@ -135,7 +135,11 @@ presentation timestamps from the Flutter SurfaceView when SurfaceFlinger
 exposes them. Its JSON records the number of presented frames, p95 interval
 and intervals longer than 1.5 refresh periods. It excludes the idle interval
 before the swipe and reports when the surface or timings are unavailable.
-The six-swipe CPU measurement runs before collecting these timestamps.
+The six-swipe CPU measurement runs before collecting these timestamps. The
+probe then opens Layers and drags the active opacity slider for 450 ms. It
+only reports an opacity measurement when the previously dark stroke is
+visibly lighter after closing the panel. Its process CPU and presentation
+timings are recorded separately from the brush timings.
 
 The signed Android emulator compared the same 256 px Direct round brush in
 `.15` and `.16` on a 1024 × 1024 canvas. Six 250 ms swipes used 2.03 seconds

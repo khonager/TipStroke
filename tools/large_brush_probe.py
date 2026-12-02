@@ -8,6 +8,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 import time
+import xml.etree.ElementTree as ET
 
 from PIL import Image
 
@@ -71,6 +72,44 @@ def _measure_presentation(package, adb, draw):
         "p95_interval_ms": round(intervals[math.ceil(.95 * len(intervals)) - 1] / 1e6, 3),
         "intervals_over_1_5_periods": sum(delta > 1.5 * period for delta in intervals),
     }
+
+
+def _measure_layer_opacity(package, adb, find, cpu, point):
+    before = _screen().getpixel(point)
+    if max(before) >= 128:
+        return {"unavailable": "Could not verify the dark stroke for the opacity drag"}
+    find("Layers", identifier="editor-layers", tap=True)
+    try:
+        find("Close layers")
+        root = ET.fromstring(adb("shell", "cat", "/sdcard/lab-ui.xml"))
+        nodes = list(root.iter("node"))
+        sliders = [node for node in nodes if "Active layer opacity" in node.get("content-desc", "")]
+        if not sliders:
+            sliders = [node for node in nodes if node.get("class") == "android.widget.SeekBar"]
+        if len(sliders) != 1:
+            return {"unavailable": "Could not identify one layer opacity slider"}
+        left, top, right, bottom = map(int, re.findall(r"-?\d+", sliders[0].get("bounds", "")))
+        width, y = right - left, (top + bottom) // 2
+        elapsed = None
+
+        def drag():
+            nonlocal elapsed
+            start = cpu()
+            adb("shell", "input", "swipe", str(left + width * 9 // 10), str(y),
+                str(left + width // 4), str(y), "450")
+            elapsed = cpu() - start
+
+        timing = _measure_presentation(package, adb, drag)
+        if elapsed is None:
+            drag()
+    finally:
+        find("Close layers", tap=True)
+    time.sleep(.3)
+    after = _screen().getpixel(point)
+    if min(after) < max(before) + 35 or max(after) >= 245:
+        return {"unavailable": "The committed opacity change was not visible on the stroke"}
+    return {"swipe_ms": 450, "drag_process_cpu_seconds": round(elapsed, 3),
+            "before_rgb": before, "after_rgb": after, "presentation": timing}
 
 
 def measure_large_brush(package, adb, launch, find):
@@ -159,6 +198,11 @@ def measure_large_brush(package, adb, launch, find):
                     package, adb, lambda: draw(top + round(side * .78)))
             except (ValueError, RuntimeError, subprocess.SubprocessError) as error:
                 result["presentation"] = {"unavailable": str(error)}
+            try:
+                result["layer_opacity"] = _measure_layer_opacity(
+                    package, adb, find, cpu, (midpoint_x, top + round(side * .34)))
+            except (ValueError, ET.ParseError, RuntimeError, subprocess.SubprocessError) as error:
+                result["layer_opacity"] = {"unavailable": str(error)}
         except (ValueError, RuntimeError, subprocess.SubprocessError) as error:
             # Telemetry cannot approve or block a release. Never report a time
             # when the actual canvas or applied brush width was not verified.
