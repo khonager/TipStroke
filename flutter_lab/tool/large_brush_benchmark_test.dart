@@ -58,7 +58,8 @@ void main() {
     const expected = {
       'Ink': 4177574720,
       'Calligraphy': 212073192,
-      'Pencil': 673554808,
+      // Shared Pencil uses the original editor's upright and tilted contact dimensions.
+      'Pencil': 142957648,
       'Airbrush': 2275728264,
       'Manga dots 10%': 1507426608,
     };
