@@ -144,10 +144,12 @@ class _BrushShelfState extends State<BrushShelf> {
     if (!accepted || !mounted) return;
     if (duplicate) {
       current = shelf.create(brush.name, brush);
-      if (selectedCategory case final category?)
+      if (selectedCategory case final category?
+          when shelf.categories[category]!.length < maxBrushPackMembers)
         shelf.categories[category]!.add(current.id);
       group = '/custom';
     } else {
+      current = brush;
       _samples.remove(brush);
       _sampleRevisions[brush] = (_sampleRevisions[brush] ?? 0) + 1;
     }
@@ -223,13 +225,17 @@ class _BrushShelfState extends State<BrushShelf> {
                               CheckboxListTile(
                                 title: Text(brush.name),
                                 value: draft.contains(brush.id),
-                                onChanged: (on) => update(() {
-                                  if (on == true) {
-                                    draft.add(brush.id);
-                                  } else {
-                                    draft.remove(brush.id);
-                                  }
-                                }),
+                                onChanged:
+                                    !draft.contains(brush.id) &&
+                                        draft.length >= maxBrushPackMembers
+                                    ? null
+                                    : (on) => update(() {
+                                        if (on == true) {
+                                          draft.add(brush.id);
+                                        } else {
+                                          draft.remove(brush.id);
+                                        }
+                                      }),
                               ),
                         ],
                       ),
@@ -279,7 +285,7 @@ class _BrushShelfState extends State<BrushShelf> {
       ),
     );
     if (confirmed == true && shelf.deleteCustom(brush.id)) {
-      current = shelf.brushes.first;
+      if (current.id == brush.id) current = shelf.brushes.first;
     }
   }
 
@@ -573,7 +579,6 @@ class _BrushShelfState extends State<BrushShelf> {
                       tooltip: 'Options for ${b.name}',
                       enabled: !busy,
                       onSelected: (value) => action(() async {
-                        current = b;
                         if (value == '/new' || value == '/edit') {
                           await editTip(b, duplicate: value == '/new');
                         } else if (value == '/delete') {
@@ -629,6 +634,9 @@ class _BrushShelfState extends State<BrushShelf> {
                           CheckedPopupMenuItem(
                             value: BrushPreferences.categorySection(e.key),
                             checked: e.value.contains(b.id),
+                            enabled:
+                                e.value.contains(b.id) ||
+                                e.value.length < maxBrushPackMembers,
                             child: Text(e.key),
                           ),
                       ],

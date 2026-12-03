@@ -340,7 +340,15 @@ class BrushPreferences {
           LibraryBrush.fromPackage({...b.package(), 'id': _id()}),
     ];
     final group = incoming.group?.trim();
-    if (group != null) category(group);
+    if (group != null) {
+      if ((categories[group]?.length ?? 0) + added.length >
+          maxBrushPackMembers) {
+        throw FormatException(
+          'Import would exceed the 200-brush limit for $group.',
+        );
+      }
+      category(group);
+    }
     brushes.addAll(added);
     custom.addAll(added.map((b) => b.id));
     if (group != null) categories[group]!.addAll(added.map((b) => b.id));

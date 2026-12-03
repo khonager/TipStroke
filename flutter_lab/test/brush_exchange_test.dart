@@ -293,6 +293,98 @@ void main() {
       }
     },
   );
+  test('pack import checks the category limit before installing any tips', () {
+    final prefs = BrushPreferences(File('unused'), [...stock]);
+    prefs.category('Studio');
+    final members = prefs.categories['Studio']!;
+    members.addAll(
+      List.generate(maxBrushPackMembers - 1, (i) => 'existing-$i'),
+    );
+    final count = prefs.brushes.length;
+    expect(
+      () => prefs.importFile(
+        encodeBrushFile(stock.take(2).toList(), group: 'Studio'),
+      ),
+      throwsFormatException,
+    );
+    expect(prefs.brushes.length, count);
+    expect(prefs.custom, isEmpty);
+    expect(members.length, maxBrushPackMembers - 1);
+    final imported = prefs.importFile(
+      encodeBrushFile([stock.first], group: 'Studio'),
+    );
+    expect(members.length, maxBrushPackMembers);
+    expect(members.last, imported.single.id);
+  });
+  testWidgets('manage another tip without changing the selected brush', (
+    tester,
+  ) async {
+    final dir = Directory.systemTemp.createTempSync('brush-membership');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final prefs = BrushPreferences(
+      File('${dir.path}/brushes.json'),
+      stock.take(2).toList(),
+    );
+    prefs.category('Studio');
+    final members = prefs.categories['Studio']!;
+    members.addAll(
+      List.generate(maxBrushPackMembers - 1, (i) => 'existing-$i'),
+    );
+    members.add(stock.first.id);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: BrushShelf(library: prefs, active: stock.first),
+        ),
+      ),
+    );
+    Future<void> open(LibraryBrush brush) async {
+      await tester.tap(find.byTooltip('Options for ${brush.name}'));
+      await tester.pumpAndSettle();
+    }
+
+    Finder category() =>
+        find.widgetWithText(CheckedPopupMenuItem<String>, 'Studio');
+    await open(stock[1]);
+    expect(
+      tester.widget<CheckedPopupMenuItem<String>>(category()).enabled,
+      isFalse,
+    );
+    await tester.tapAt(const Offset(2, 2));
+    await tester.pumpAndSettle();
+    await open(stock.first);
+    expect(
+      tester.widget<CheckedPopupMenuItem<String>>(category()).enabled,
+      isTrue,
+    );
+    await tester.tap(category());
+    for (var i = 0; i < 60; i++) {
+      await tester.pump(const Duration(milliseconds: 25));
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 4)),
+      );
+      if (members.length < maxBrushPackMembers &&
+          find.byType(LinearProgressIndicator).evaluate().isEmpty)
+        break;
+    }
+    await tester.pumpAndSettle();
+    await open(stock[1]);
+    await tester.tap(category());
+    for (var i = 0; i < 60; i++) {
+      await tester.pump(const Duration(milliseconds: 25));
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 4)),
+      );
+      if (members.contains(stock[1].id) &&
+          find.byType(LinearProgressIndicator).evaluate().isEmpty)
+        break;
+    }
+    expect(members.last, stock[1].id);
+    expect(
+      tester.widget<ListTile>(find.byKey(ValueKey(stock.first.id))).selected,
+      isTrue,
+    );
+  });
   testWidgets('search finds an imported author and reports an empty result', (
     tester,
   ) async {
