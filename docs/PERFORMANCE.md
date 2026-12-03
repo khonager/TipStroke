@@ -994,3 +994,19 @@ in `flutter_lab`. Add `--dart-define=TIPSTROKE_OPACITY_RUN_LENGTH=20` for the
 flat pattern. The benchmark excludes presentation, input dispatch and GPU
 upload. Exact output is checked across changing alpha and color pairs in
 `layer_properties_test.dart`.
+
+The signed Android comparison installed `.26` and then the `.27` candidate on
+the same 60 Hz emulator. Five quick fits and five alternating opacity drags
+were checked against the canvas screenshot on each version. The last rolling
+sample on two overlapping paint layers showed the following results.
+
+| Interaction | .26 frames over 16.7 ms | .27 frames over 16.7 ms | .26 build / raster p95 | .27 build / raster p95 |
+| --- | ---: | ---: | ---: | ---: |
+| Live opacity | 55 / 120 | 11 / 120 | 24.2 / 20.2 ms | 11.5 / 16.6 ms |
+| Quick pinch to fit | 5 / 70 | 6 / 70 | 1.6 / 16.9 ms | 3.4 / 16.8 ms |
+
+Both final fits returned to the reference framing. The last low-opacity sample
+was RGB (175, 175, 178) on .26 and (176, 176, 179) on .27. These are separate
+touch drags. The shared compositor regression uses identical numeric opacity
+and compares all pixel channels. S25 and Apple hardware timings remain open.
+[Signed Android comparison](https://github.com/khonager/TipStroke/actions/runs/47035750691)
