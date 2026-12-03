@@ -101,7 +101,7 @@ class _GalleryPageState extends State<GalleryPage> {
             staged: true,
           );
         } else {
-          await _import(Directory('${support.path}/drawings/$id'));
+          await _import(Directory('${support.path}/drawings/$id'), sourceId: id);
         }
       }
     } catch (e) {
@@ -132,6 +132,7 @@ class _GalleryPageState extends State<GalleryPage> {
     } finally {
       try {
         projects = await store.list(trash: trash);
+        _hasOriginals = null;
         await layout.load();
       } catch (e) {
         error ??= _message(e);
@@ -282,8 +283,19 @@ class _GalleryPageState extends State<GalleryPage> {
     }
   }
 
-  Future<void> _import(Directory dir, {bool staged = false}) async {
-    await _open(await _copyNative(dir, staged: staged));
+  Future<void> _import(Directory dir, {bool staged = false, String? sourceId}) async {
+    final copy = await _copyNative(dir, staged: staged, sourceId: sourceId);
+    if (copy.id.startsWith('native-') && !layout.order.contains(copy.id) &&
+        !layout.membership.containsKey(copy.id)) {
+      final original = copy.id.substring('native-'.length);
+      final order = await LegacyGallery(support).organizationFor(original, copy.name);
+      final drawing = order.drawings.where((item) => item.id == original).firstOrNull;
+      if (drawing != null) {
+        organizeLegacyCopy(layout, copy, drawing, order.stacks);
+        await layout.save();
+      }
+    }
+    await _open(copy);
     projects = await store.list();
   }
 
@@ -339,14 +351,19 @@ class _GalleryPageState extends State<GalleryPage> {
     }
   });
 
+  Future<bool>? _hasOriginals;
+  Future<({List<GallerySourceDrawing> available, GallerySourceOrder library})> _legacyChoices() async {
+    final library = await LegacyGallery(support).list();
+    final copied = await store.copiedNativeIds();
+    return (
+      available: [for (final drawing in library.drawings) if (!copied.contains(drawing.id)) drawing],
+      library: library,
+    );
+  }
+
   Future<void> _chooseImport() => _perform(() async {
     final legacy = LegacyGallery(support);
-    final library = await legacy.list();
-    final existing = await store.copiedNativeIds();
-    final available = [
-      for (final drawing in library.drawings)
-        if (!existing.contains(drawing.id)) drawing,
-    ];
+    final (:available, :library) = await _legacyChoices();
     if (!mounted) return;
     final choice = await showModalBottomSheet<Set<String>>(
       context: context,
@@ -849,13 +866,17 @@ class _GalleryPageState extends State<GalleryPage> {
               Expanded(
                 child: ids.isEmpty
                     ? Center(
-                        child: Text(
-                          busy
-                              ? ''
-                              : trash
-                              ? 'Trash is empty'
-                              : 'No drawings yet',
-                        ),
+                        child: busy || !initialized ? const SizedBox.shrink()
+                          : trash ? const Text('Trash is empty')
+                          : stack != null ? const Text('No drawings yet')
+                          : FutureBuilder<bool>(
+                              future: _hasOriginals ??= _legacyChoices().then((items) => items.available.isNotEmpty),
+                              builder: (_, result) => result.data == true
+                                  ? FilledButton.icon(onPressed: _chooseImport,
+                                      icon: const Icon(Icons.collections_bookmark_outlined),
+                                      label: const Text('Bring in existing drawings'))
+                                  : const Text('No drawings yet'),
+                            ),
                       )
                     : _grid(ids, byId),
               ),
