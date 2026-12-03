@@ -1269,7 +1269,7 @@ void main() {
   );
 
   test(
-    'splitting a keyed clip retains its curve without duplicating unrelated keys',
+    'split clips restore offscreen motion keys when extended after reopening',
     () {
       final edit = fixture();
       final original = edit.clips.first;
@@ -1282,11 +1282,14 @@ void main() {
       for (final cut in [2000000, 2025000]) {
         final split = edit.replace(0, clip).split(0, cut, 'later');
         final left = split.clips[0], right = split.clips[1];
-        expect(
-          left.keys.length + right.keys.length,
-          lessThanOrEqualTo(clip.keys.length + 2),
-        );
-        for (final time in [
+        final reopened = VideoEdit.fromJson(split.json);
+      for (final half in reopened.clips.take(2)) {
+        final restored = half.trim(clip.sourceInUs, clip.sourceInUs + clip.durationUs);
+        for (final key in clip.keys) {
+          expect(restored.poseAt(key.timeUs).x, clip.poseAt(key.timeUs).x);
+        }
+      }
+      for (final time in [
           0,
           cut - 1,
           cut,

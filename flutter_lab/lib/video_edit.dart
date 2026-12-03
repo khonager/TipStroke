@@ -255,12 +255,7 @@ class VideoClip {
           transitionUs: us,
           keys: keys,
         );
-  VideoClip trim(
-    int start,
-    int end, {
-    String? newId,
-    Iterable<ClipKey>? retainedKeys,
-  }) {
+  VideoClip trim(int start, int end, {String? newId}) {
     final shift = start - sourceInUs;
     return VideoClip(
       newId ?? id,
@@ -271,10 +266,7 @@ class VideoClip {
       overlayHidden: overlayHidden,
       abovePaintLayer: abovePaintLayer,
       transitionUs: shift == 0 ? math.min(transitionUs, (end - start) ~/ 2) : 0,
-      keys: [
-        for (final k in retainedKeys ?? keys)
-          ClipKey(k.timeUs - shift, k.pose, k.easing),
-      ],
+      keys: [for (final k in keys) ClipKey(k.timeUs - shift, k.pose, k.easing)],
     );
   }
 }
@@ -461,19 +453,11 @@ class VideoEdit {
   VideoEdit split(int index, int localUs, String newId) {
     final c = clips[index], point = c.sourceInUs + localUs;
     _check(localUs > 0 && localUs < c.durationUs, 'Split inside a clip');
-    // Keep the keys bracketing the cut so both sides retain the original easing.
-    final after = c.firstKeyAtOrAfter(localUs);
-    final exact = after < c.keys.length && c.keys[after].timeUs == localUs;
     return normalized(
       [
         ...clips.take(index),
-        c.trim(c.sourceInUs, point, retainedKeys: c.keys.take(after + 1)),
-        c.trim(
-          point,
-          c.sourceInUs + c.durationUs,
-          newId: newId,
-          retainedKeys: c.keys.skip(math.max(0, exact ? after : after - 1)),
-        ),
+        c.trim(c.sourceInUs, point),
+        c.trim(point, c.sourceInUs + c.durationUs, newId: newId),
         ...clips.skip(index + 1),
       ],
       starts: {
