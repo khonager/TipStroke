@@ -13,6 +13,35 @@ import 'package:ink_lab/tip_controls.dart';
 import 'support/canvas_snapshot.dart';
 
 void main() {
+  testWidgets('animated fit follows the original scale and center path', (
+    t,
+  ) async {
+    final view = CanvasSnapshot(t);
+    await view.open(Sketch(width: 512, height: 512));
+    final paper = view.paper;
+    const startZoom = 16.0, angle = .7;
+    const pan = Offset(187, -91);
+    paper.zoom = startZoom;
+    paper.rotation = angle;
+    paper.pan = pan;
+    paper.fit();
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 110));
+    final remaining = math.pow(.5, 3.2).toDouble();
+    final zoom = math.pow(startZoom, remaining).toDouble();
+    expect(paper.zoom, closeTo(zoom, .0001));
+    expect(paper.rotation, closeTo(angle * remaining, .0001));
+    final Offset expected = paper.rotate(
+      pan * (remaining * zoom / startZoom),
+      angle * (remaining - 1),
+    );
+    expect(((paper.pan as Offset) - expected).distance, lessThan(.001));
+    await t.pump(const Duration(milliseconds: 110));
+    expect(paper.zoom, 1);
+    expect(paper.pan, Offset.zero);
+    expect(paper.rotation, 0);
+  });
+
   testWidgets(
     'memory pressure frees offscreen display textures and fitting restores their artwork',
     (t) async {

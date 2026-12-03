@@ -2398,7 +2398,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
     vsync: this,
     duration: const Duration(milliseconds: 220),
   )..addListener(_animateFit);
-  ({double scale, double angle, Offset pan})? fitStart;
+  ({double scale, double angle, Offset centerOffset})? fitStart;
   int? _fitTileStep, _fitTileFrame;
   int _fitTileRefinements = 0;
   bool _fitTilesDeferred = false;
@@ -2526,17 +2526,19 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
   void _animateFit() {
     final start = fitStart;
     if (start == null) return;
-    final progress = Curves.easeOutCubic.transform(fitAnimation.value);
+    final remaining = math.pow(1 - fitAnimation.value, 3.2).toDouble();
+    final progress = 1 - remaining;
     if (progress >= 1) {
       _finishFit();
       return;
     }
     setState(() {
-      zoom =
-          (start.scale + (_fitScale(0) - start.scale) * progress) /
-          _fitScale(fittedTurns);
-      rotation = start.angle * (1 - progress);
-      pan = start.pan * (1 - progress);
+      // Both original editors interpolate magnification by a ratio and move
+      // the document point beneath the viewport center toward the paper center.
+      final scale = start.scale * math.exp(math.log(_fitScale(0) / start.scale) * progress);
+      zoom = scale / _fitScale(fittedTurns);
+      rotation = start.angle * remaining;
+      pan = rotate(start.centerOffset * (remaining * scale), rotation);
     });
   }
 
@@ -2559,7 +2561,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
     fitStart = (
       scale: base * zoom,
       angle: math.atan2(math.sin(rotation), math.cos(rotation)),
-      pan: pan,
+      centerOffset: rotate(pan, -rotation) / (base * zoom),
     );
     _fitTileStep = overviewStep(
       _fitScale(0) * View.of(context).devicePixelRatio,
