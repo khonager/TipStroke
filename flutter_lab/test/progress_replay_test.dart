@@ -1,0 +1,71 @@
+import 'dart:async';
+import 'dart:io';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:ink_lab/progress_recording.dart';
+import 'package:ink_lab/progress_replay.dart';
+import 'package:ink_lab/sketch.dart';
+
+class _Recording extends ProgressRecording {
+  _Recording() : super(Directory.systemTemp) {
+    count = frames.length;
+    bytes = 1024;
+  }
+  final frames = List.generate(3, (_) => Completer<Sketch>());
+  @override
+  Future<Sketch> frame(int index) => frames[index].future;
+}
+
+void main() {
+  testWidgets(
+    'scrubbing reports the displayed frame and keeps controls in place',
+    (t) async {
+      final recording = _Recording();
+      await t.pumpWidget(
+        MaterialApp(
+          home: Builder(
+            builder: (context) => TextButton(
+              onPressed: () =>
+                  showDrawingProgress(context, recording, 'Replay'),
+              child: const Text('Open'),
+            ),
+          ),
+        ),
+      );
+      await t.tap(find.text('Open'));
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 300));
+      expect(find.text('0 / 3 steps · 1.0 KiB'), findsOneWidget);
+      final slider = find.byType(Slider);
+      final position = t.getCenter(slider);
+      Future<void> waitFor(String label) async {
+        for (var i = 0; i < 160 && find.text(label).evaluate().isEmpty; i++) {
+          await t.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 12)),
+          );
+          await t.pump(const Duration(milliseconds: 16));
+        }
+        expect(find.text(label), findsOneWidget);
+      }
+
+      recording.frames.first.complete(Sketch(width: 8, height: 8));
+      await waitFor('1 / 3 steps · 1.0 KiB');
+      expect(t.getCenter(slider), position);
+      t.widget<Slider>(slider).onChanged!(2);
+      await t.pump();
+      expect(find.text('1 / 3 steps · 1.0 KiB'), findsOneWidget);
+      expect(find.byType(LinearProgressIndicator), findsOneWidget);
+      recording.frames.last.complete(Sketch(width: 8, height: 8));
+      await waitFor('3 / 3 steps · 1.0 KiB');
+      expect(t.getCenter(slider), position);
+      await t.tap(find.byTooltip('Play'));
+      await t.pump();
+      await t.tap(find.byTooltip('Restart'));
+      await t.pump();
+      expect(find.byTooltip('Play'), findsOneWidget);
+      await t.tap(find.text('Close'));
+      await t.pumpAndSettle();
+      expect(t.takeException(), isNull);
+    },
+  );
+}
