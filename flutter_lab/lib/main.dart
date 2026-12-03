@@ -1935,59 +1935,71 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
                   )),
                 if (committingPhoto) const LinearProgressIndicator(),
                 if (colorAction != null)
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          colorAction == 'pick'
-                              ? 'Tap the color to sample'
-                              : 'Tap an area to fill',
-                        ),
-                      ),
-                      if (colorAction == 'fill')
-                        Expanded(
-                          child: Slider(
-                            value: tolerance.toDouble(),
-                            max: 255,
-                            divisions: 255,
-                            label: 'Tolerance $tolerance',
-                            onChanged: (v) =>
-                                setState(() => tolerance = v.round()),
-                          ),
-                        ),
-                      if (colorAction == 'fill')
-                        PopupMenuButton<int>(
-                          tooltip: 'Close outline gaps',
-                          initialValue: fillGap,
-                          onSelected: (gap) {
-                            _clearFillHover();
-                            setState(() => fillGap = gap);
-                          },
-                          itemBuilder: (_) => [
-                            for (int gap = 0; gap <= 4; gap++)
-                              PopupMenuItem(
-                                value: gap,
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 6),
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 420),
+                      child: ChromeIsland(
+                        child: Padding(
+                          padding: const EdgeInsets.only(left: 12),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Flexible(
                                 child: Text(
-                                  gap == 0 ? 'Off' : 'Close up to $gap px',
+                                  colorAction == 'pick'
+                                      ? 'Tap the color to sample'
+                                      : 'Tap an area to fill',
                                 ),
                               ),
-                          ],
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 6,
-                              vertical: 10,
-                            ),
-                            child: Text(
-                              fillGap == 0 ? 'Gaps off' : 'Gaps $fillGap px',
-                            ),
+                              if (colorAction == 'fill')
+                                Expanded(
+                                  child: Slider(
+                                    value: tolerance.toDouble(),
+                                    max: 255,
+                                    divisions: 255,
+                                    label: 'Tolerance $tolerance',
+                                    onChanged: (v) =>
+                                        setState(() => tolerance = v.round()),
+                                  ),
+                                ),
+                              if (colorAction == 'fill')
+                                PopupMenuButton<int>(
+                                  tooltip: 'Close outline gaps',
+                                  initialValue: fillGap,
+                                  onSelected: (gap) {
+                                    _clearFillHover();
+                                    setState(() => fillGap = gap);
+                                  },
+                                  itemBuilder: (_) => [
+                                    for (int gap = 0; gap <= 4; gap++)
+                                      PopupMenuItem(
+                                        value: gap,
+                                        child: Text(
+                                          gap == 0 ? 'Off' : 'Close up to $gap px',
+                                        ),
+                                      ),
+                                  ],
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 6,
+                                      vertical: 10,
+                                    ),
+                                    child: Text(
+                                      fillGap == 0 ? 'Gaps off' : 'Gaps $fillGap px',
+                                    ),
+                                  ),
+                                ),
+                              IconButton(
+                                tooltip: 'Cancel',
+                                onPressed: () => setState(() => colorAction = null),
+                                icon: const Icon(Icons.close),
+                              ),
+                            ],
                           ),
                         ),
-                      IconButton(
-                        tooltip: 'Cancel',
-                        onPressed: () => setState(() => colorAction = null),
-                        icon: const Icon(Icons.close),
                       ),
-                    ],
+                    ),
                   ),
                 if (error != null && _strokeViewport == null) Text(error!),
                 if (timelineVisible)

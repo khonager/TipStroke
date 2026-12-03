@@ -328,6 +328,11 @@ void main() {
         await tester.tap(find.text('Bucket fill'));
         await tester.pumpAndSettle();
         final cancel = find.byTooltip('Cancel');
+        final rowY = tester.getCenter(cancel).dy;
+        expect(
+          surface.hitTestable(at: Alignment(-.99, 2 * rowY / viewport.height - 1)),
+          findsOneWidget,
+        );
         expect(cancel.hitTestable(), findsOneWidget);
         expect(
           find.byTooltip('Close outline gaps').hitTestable(),
