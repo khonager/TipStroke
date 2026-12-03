@@ -37,6 +37,8 @@ jobs:
           retention-days: 1
   android:
     needs: motion-fixture
+    outputs:
+      result-artifact: ${{ steps.result.outputs.artifact-id }}
     if: ${{ !cancelled() && !failure() }}
     runs-on: ubuntu-latest
     timeout-minutes: ${{ inputs.episode_export && 120 || 30 }}
@@ -71,12 +73,15 @@ jobs:
           disable-animations: true
           script: bash tools/check-flutter-codec.sh android
       - uses: actions/upload-artifact@v4
+        id: result
         if: always()
         with:
           name: android-codec-roundtrip
           path: build/codec-check/
   ios:
     needs: motion-fixture
+    outputs:
+      result-artifact: ${{ steps.result.outputs.artifact-id }}
     if: ${{ !cancelled() && !failure() }}
     runs-on: xcode-27
     timeout-minutes: ${{ inputs.episode_export && 120 || 35 }}
@@ -99,6 +104,7 @@ jobs:
       - name: Encode and decode the test movie on iPhone
         run: bash tools/check-flutter-codec.sh ios
       - uses: actions/upload-artifact@v4
+        id: result
         if: always()
         with:
           name: iphone-codec-roundtrip
@@ -111,7 +117,8 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          pattern: '*-codec-roundtrip'
+          github-token: ${{ github.token }}
+          artifact-ids: ${{ needs.android.outputs.result-artifact }},${{ needs.ios.outputs.result-artifact }}
       - name: Compare every pixel of the recorded strokes
         run: |
           cmp android-codec-roundtrip/brush-scene.argb iphone-codec-roundtrip/brush-scene.argb
