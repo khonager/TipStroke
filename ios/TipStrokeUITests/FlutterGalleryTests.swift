@@ -1,6 +1,6 @@
 #if TIPSTROKE_FLUTTER_HOST
 import XCTest
-import Darwin
+import CoreFoundation
 import UIKit
 
 final class FlutterGalleryTests: XCTestCase {
@@ -290,8 +290,11 @@ final class FlutterGalleryTests: XCTestCase {
                 }
                 // CoreSimulator delivers these matches to LocalAuthentication.
                 // No credential handler or test-only unlock exists in the app.
-                notify_post("com.apple.BiometricKit_Sim.pearl.match")
-                notify_post("com.apple.BiometricKit_Sim.fingerTouch.match")
+                for name in ["com.apple.BiometricKit_Sim.pearl.match",
+                             "com.apple.BiometricKit_Sim.fingerTouch.match"] {
+                    CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(),
+                        CFNotificationName(rawValue: name as CFString), nil, nil, true)
+                }
                 return false
             }, object: nil)
             XCTAssertEqual(XCTWaiter.wait(for: [opened], timeout: 35), .completed, app.debugDescription)
