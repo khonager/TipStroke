@@ -116,13 +116,21 @@ def _measure_quick_fit(package, find, draw, left, top, side):
     import uiautomator2
 
     find("Canvas actions", tap=True)
-    find("Diagnostics", tap=True)
-    # Capture Flutter's own build/raster stages on a separate gesture, after
-    # the uninstrumented CPU and presentation measurements have finished.
-    draw(top + round(side * .77))
-    time.sleep(.6)
     device = uiautomator2.connect()
     try:
+        # Short Android screens show only the first part of Canvas actions.
+        # Scroll its own menu and use the same accessibility session to tap.
+        diagnostics = device(description="Diagnostics", packageName=package)
+        if not diagnostics.exists:
+            menu = device(scrollable=True, packageName=package)
+            if menu.exists:
+                menu.scroll.vert.to(description="Diagnostics")
+        if not diagnostics.exists:
+            return {"unavailable": "Diagnostics did not appear after scrolling Canvas actions"}
+        diagnostics.click()
+        # Capture Flutter stages separately from the uninstrumented CPU trial.
+        draw(top + round(side * .77))
+        time.sleep(.6)
         app = device(packageName=package)
         if not app.exists:
             return {"unavailable": "Editor was not visible for the two-finger gesture"}
