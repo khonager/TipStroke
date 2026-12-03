@@ -328,8 +328,10 @@ class BrushPreferences {
       ..addAll(ordered);
   }
 
-  List<LibraryBrush> importFile(Uint8List bytes) {
-    final incoming = decodeBrushFile(bytes);
+  List<LibraryBrush> importFile(Uint8List bytes) =>
+      installPack(decodeBrushFile(bytes));
+
+  List<LibraryBrush> installPack(BrushPack incoming) {
     final existing = {for (final brush in brushes) brush.id: brush};
     final installed = <LibraryBrush>[];
     final members = <LibraryBrush>[];

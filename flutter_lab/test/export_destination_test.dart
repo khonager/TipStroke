@@ -10,6 +10,8 @@ import 'package:ink_lab/gallery_store.dart';
 import 'package:ink_lab/sketch_store.dart';
 
 import 'package:flutter/material.dart';
+import 'package:file_picker_linux/file_picker_linux.dart'
+    show LinuxPlatformFile;
 import 'package:file_picker_platform_interface/file_picker_platform_interface.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -29,6 +31,7 @@ class _Paths extends PathProviderPlatform {
 class _Files extends FilePickerPlatform {
   Uint8List? saved;
   FileType? picked;
+  PlatformFile? nextFile;
   List<String>? extensions;
   @override
   Future<PlatformFile?> pickFile({
@@ -46,7 +49,7 @@ class _Files extends FilePickerPlatform {
   }) async {
     picked = type;
     extensions = allowedExtensions;
-    return null;
+    return nextFile;
   }
 
   @override
@@ -112,6 +115,57 @@ void main() {
         );
         await tester.pump();
       }
+    },
+  );
+  testWidgets(
+    'importing a named pack opens its category and clears stale search',
+    (tester) async {
+      final dir = Directory.systemTemp.createTempSync('brush-pack-picker');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final brushes = LibraryBrush.parse(
+        File('assets/brushes/android_presets.json').readAsStringSync(),
+      );
+      final prefs = BrushPreferences(File('${dir.path}/brushes.json'), brushes);
+      final file = File('${dir.path}/Studio.tipbrushpack')
+        ..writeAsBytesSync(encodeBrushFile([brushes.first], group: 'Studio'));
+      final files = _Files()..nextFile = LinuxPlatformFile.fromPath(file.path);
+      final previous = FilePickerPlatform.instance;
+      FilePickerPlatform.instance = files;
+      addTearDown(() => FilePickerPlatform.instance = previous);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: BrushShelf(library: prefs, active: brushes.last),
+          ),
+        ),
+      );
+      await tester.enterText(find.byType(TextField), 'no matching tip');
+      await tester.pump();
+      expect(find.text('No matching brushes.'), findsOneWidget);
+      await tester.tap(find.byTooltip('Import tip or pack'));
+      for (var i = 0; i < 150; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 15)),
+        );
+        await tester.pump(const Duration(milliseconds: 25));
+        if (prefs.categories.containsKey('Studio') &&
+            find.byType(LinearProgressIndicator).evaluate().isEmpty)
+          break;
+      }
+      expect(
+        tester
+            .widget<ChoiceChip>(find.widgetWithText(ChoiceChip, 'Studio'))
+            .selected,
+        true,
+      );
+      expect(
+        tester.widget<TextField>(find.byType(TextField)).controller!.text,
+        isEmpty,
+      );
+      expect(
+        find.byKey(ValueKey(prefs.categories['Studio']!.single)),
+        findsOneWidget,
+      );
     },
   );
   testWidgets('landscape GIF export keeps Save reachable at large text sizes', (

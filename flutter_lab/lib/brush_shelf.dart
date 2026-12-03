@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart' show compute;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show rootBundle;
 import 'brush_catalog.dart';
@@ -39,6 +40,14 @@ class _BrushShelfState extends State<BrushShelf> {
       : widget.forPin
       ? (shelf.favorites.isEmpty ? '/pins' : '/stars')
       : null;
+  final _search = TextEditingController();
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
+
   final _sampleRevisions = <LibraryBrush, int>{};
   final _samples = <LibraryBrush, Future<Uint8List>>{};
   Future<void> _sampleQueue = Future.value();
@@ -314,8 +323,17 @@ class _BrushShelfState extends State<BrushShelf> {
         throw const FormatException('Brush pack exceeds 32 MB.');
       buffer.add(part);
     }
-    current = shelf.importFile(buffer.takeBytes()).first;
-    group = shelf.pixelTool(current) == null ? '/custom' : null;
+    final pack = await compute(decodeBrushFile, buffer.takeBytes());
+    if (!mounted) return;
+    current = shelf.installPack(pack).first;
+    final category = pack.group?.trim();
+    group = category != null
+        ? BrushPreferences.categorySection(category)
+        : shelf.pixelTool(current) == null
+        ? '/custom'
+        : null;
+    query = '';
+    _search.clear();
   }
 
   Future<void> export(
@@ -492,6 +510,11 @@ class _BrushShelfState extends State<BrushShelf> {
                       scrollDirection: Axis.horizontal,
                       child: Row(
                         children: [
+                          IconButton(
+                            tooltip: 'Import tip or pack',
+                            icon: const Icon(Icons.file_open_outlined),
+                            onPressed: busy ? null : () => action(load),
+                          ),
                           for (final e in <(String?, String)>[
                             (null, 'All'),
                             ('/stars', 'Favorites'),
@@ -520,6 +543,7 @@ class _BrushShelfState extends State<BrushShelf> {
                         vertical: 3,
                       ),
                       child: TextField(
+                        controller: _search,
                         decoration: const InputDecoration(
                           labelText: 'Search brushes',
                           prefixIcon: Icon(Icons.search),
