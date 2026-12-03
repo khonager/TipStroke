@@ -381,14 +381,18 @@ extension SketchTimeline on Sketch {
     swap();
     // Deleted cels retain their maps and unique paint buffers for undo. A
     // uniform layer can reference the same buffer at thousands of positions.
+    _remember(_retainedCelWeight(cels.values), swap);
+    return true;
+  }
+
+  int _retainedCelWeight(Iterable<Map<int, Uint32List>> cels) {
     final buffers = Set<TypedData>.identity();
-    for (final cel in cels.values) {
+    for (final cel in cels) {
       buffers.addAll(cel is CelTiles ? cel.retainedData : cel.values);
     }
     final bytes = buffers.fold<int>(0, (n, data) => n + data.lengthInBytes);
     const tileBytes = Sketch.tilePixels * 4;
-    _remember((bytes + tileBytes - 1) ~/ tileBytes + Sketch._sharedCelHistoryWeight(cels.values), swap);
-    return true;
+    return (bytes + tileBytes - 1) ~/ tileBytes + Sketch._sharedCelHistoryWeight(cels);
   }
 
   bool copyCelToLayer({bool move = false}) {
@@ -740,9 +744,9 @@ extension StrokeReveal on Sketch {
       if (_onionPreview) _invalidateNeighbors();
     }
 
-    final weight = generated.values.fold<int>(0, (n, cel) => n + cel.length);
+    final nextWeight = _retainedCelWeight(generated.values);
     swap();
-    _remember(weight, swap);
+    _remember(math.max(nextWeight, _retainedCelWeight(generated.values)), swap);
     return true;
   }
 }
@@ -841,9 +845,13 @@ extension ImageMotion on Sketch {
       if (_onionPreview) _invalidateNeighbors();
     }
 
-    final weight = nextTiles.values.fold<int>(0, (n, m) => n + m.length);
+    final nextWeight = _retainedCelWeight(nextTiles.values);
     swap();
-    _remember(weight, swap);
+    final previousWeight = _retainedCelWeight([
+      ...nextTiles.values,
+      if (alternateBackground != null) alternateBackground!,
+    ]);
+    _remember(math.max(nextWeight, previousWeight), swap);
     return true;
   }
 }

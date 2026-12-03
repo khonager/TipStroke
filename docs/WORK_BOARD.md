@@ -13,7 +13,7 @@
 
 - **Verify Apple vault access before TestFlight.** The Apple device archive passed. The earlier iPhone and iPad tests completed drawing and export but timed out opening the vault. The .39 retry checks that the simulator has an enrolled biometric and sends the match from the simulator host. Physical Face ID still needs a device. [iPad result](https://github.com/khonager/TipStroke/actions/runs/47138639425) · [.39 Apple release checks](https://github.com/khonager/TipStroke/actions/runs/47152353589) · [Simulator biometric check](https://github.com/khonager/TipStroke/actions/runs/47153102086)
 
-After the .40 cutoff, the frame strip keeps the scrubbed thumbnail visible in long animations. Releasing inside a held drawing preserves the exact tick for playback. Shared tests scrub between frames 1 and 50 and resume from inside an eight-tick hold.
+After the .40 cutoff, the frame strip keeps the scrubbed thumbnail visible in long animations. Releasing inside a held drawing preserves the exact tick for playback. Shared tests scrub between frames 1 and 50 and resume from inside an eight-tick hold. Onion skins now follow each neighboring drawing’s clipping mask. Recorded image motion preserves flips, stretches and mesh changes. A 300-cel held pose reuses its painted tiles and keeps the edit preceding the recording available to undo.
 
 ## Next milestones
 

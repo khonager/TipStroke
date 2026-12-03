@@ -70,6 +70,29 @@ Future<Sketch> scene({required bool foreground}) async {
 }
 
 void main() {
+  test('a held photo motion across 300 cels keeps prior undo history', () async {
+    final doc = Sketch(width: 96, height: 96);
+    doc.configureImportedTimeline(
+      [for (var i = 0; i < 300; i++) (id: 'cel-$i', exposure: 1)],
+      fps: 12, mode: PlaybackMode.loop, selected: 0,
+    );
+    final source = (await scene(foreground: false)).layerPhoto(1)!;
+    final destination = source.positioned(60, 56, 1, 0);
+    await doc.placePhoto(0, source);
+    final before = doc.undoTileWeight;
+    expect(await doc.recordImageMotion(
+      [(micros: 0, pose: source), (micros: 10000, pose: destination)],
+      0, 299, RecordingTiming.realTime,
+    ), isTrue);
+    expect(doc.undoTileWeight - before, inInclusiveRange(1, 5));
+    doc.selectFrame(299);
+    expect(doc.layerPhoto(0)!.x, 60);
+    doc.undo();
+    expect(doc.layerPhoto(0)!.x, source.x);
+    doc.undo();
+    expect(doc.layerPhoto(0), isNull);
+  });
+
   test('recorded image motion blends a flat mesh into a warp and switches crops at halfway', () async {
     final doc = await scene(foreground: false);
     final warped = doc.layerPhoto(1)!;
