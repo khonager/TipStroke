@@ -1065,3 +1065,10 @@ solid fills. Across five measured changes after two warmups, the median time to
 compose all 1,024 tiles fell from 29.4 ms to 1.88 ms. Equal source and backdrop
 tiles share their composed pixels until the opacity or artwork changes. The
 check verifies the color sum each pass and excludes GPU upload and presentation.
+
+Twelve layer thumbnails on an 8192-square canvas became ready in 406 ms in the
+cloud widget harness, compared with 7,073 ms before the shared solid-tile
+optimization. Each layer covered all 4,096 tile positions with one flat color.
+Each run preserved the same images when the panel reopened. These are harness
+times for this fill-heavy fixture. A photo or a textured brush layer generally
+has different pixels across its tiles.

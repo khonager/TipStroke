@@ -202,13 +202,48 @@ void main() {
     },
   );
   testWidgets(
+    'shared solid tiles match independent buffers across partial thumbnail bins',
+    (t) async {
+      final tile = Uint32List(Sketch.tilePixels)
+        ..fillRange(0, Sketch.tilePixels, 0x8055aa33);
+      final other = Uint32List.fromList(tile)..[1] = 0xff0000ff;
+      Future<Uint8List> preview(bool shared) async {
+        final doc = Sketch(width: 515, height: 219);
+        doc.addImportedTiles(0, {
+          for (var i = 0; i < doc.tileCount; i++)
+            i: i == 3
+                ? other
+                : shared
+                ? tile
+                : Uint32List.fromList(tile),
+        });
+        await t.pumpWidget(
+          MaterialApp(
+            home: LayerArtworkThumbnail(doc: doc, index: 0, size: 39),
+          ),
+        );
+        await waitForImage(t);
+        final image = t.widget<RawImage>(find.byType(RawImage)).image!;
+        final data = await t.runAsync(
+          () => image.toByteData(format: ui.ImageByteFormat.rawStraightRgba),
+        );
+        await t.pumpWidget(const SizedBox.shrink());
+        return data!.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes);
+      }
+
+      expect(await preview(true), orderedEquals(await preview(false)));
+    },
+  );
+
+  testWidgets(
     'a dense 8192 preview yields and cancels when its row is replaced',
     (t) async {
       final doc = Sketch(width: 8192, height: 8192);
       // Reuse a committed tile buffer so the fixture exercises every dense source
       // coordinate without duplicating 256MB of test data.
       final full = Uint32List(Sketch.tilePixels)
-        ..fillRange(0, Sketch.tilePixels, 0xffdb331f);
+        ..fillRange(0, Sketch.tilePixels, 0xffdb331f)
+        ..[4096] = 0xff00cc44;
       doc.addImportedTiles(0, {
         for (var i = 0; i < doc.tileCount; i++) i: full,
       });
