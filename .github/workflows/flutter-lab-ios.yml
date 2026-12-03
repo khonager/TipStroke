@@ -95,6 +95,10 @@ jobs:
                   header = json.loads(archive.read('tipstroke.json'))
                   assert header['format'] == 'TipStroke' and len(header['drawings']) == 1
                   assert archive.testzip() is None
+                  replay = 'drawings/' + header['drawings'][0] + '/flutter-progress-v1/'
+                  frames = sorted(n for n in archive.namelist() if n.startswith(replay + 'frame-'))
+                  assert len(frames) >= 2, 'Expected original blank and painted Flutter recording steps'
+                  assert any(layer['tiles'] for layer in json.loads(archive.read(frames[-1]))['layers']), 'Expected paint in the last replay step'
                   assert any(n.endswith('.png') and '/tiles/' in n for n in archive.namelist()), 'Expected editable painted tiles'
           print('Verified editable package integrity in Files')
           container = Path(sys.argv[1])

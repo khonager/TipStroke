@@ -37,5 +37,11 @@ jobs:
 
       - name: Reopen the edited Flutter package with Android's native project importer
         env:
+          TIPSTROKE_NATIVE_RETURN_PACKAGE: ${{ runner.temp }}/returned.tipstroke
           TIPSTROKE_EDITED_PACKAGE: ${{ runner.temp }}/native-raster_edited.tipstroke
         run: ./gradlew :drawing-android:testDebugUnitTest --tests '*FlutterTransferFixtureTest.readFlutterPackageInNativeEditor'
+      - name: Replay the native re-export in Flutter
+        working-directory: flutter_lab
+        env:
+          TIPSTROKE_NATIVE_RETURN_PACKAGE: ${{ runner.temp }}/returned.tipstroke
+        run: flutter test test/native_import_test.dart --plain-name 'Flutter reads its recording after Android imports and re-exports the project'
