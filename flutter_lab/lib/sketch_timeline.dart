@@ -348,7 +348,13 @@ extension SketchTimeline on Sketch {
     }
 
     swap();
-    _remember(cels.values.fold(0, (n, m) => n + m.length), swap);
+    // Deleted cels retain their maps and unique paint buffers for undo. A
+    // uniform layer can reference the same buffer at thousands of positions.
+    final buffers = Set<Uint32List>.identity();
+    for (final cel in cels.values) {
+      buffers.addAll(cel.values);
+    }
+    _remember(buffers.length + Sketch._sharedCelHistoryWeight(cels.values), swap);
     return true;
   }
 

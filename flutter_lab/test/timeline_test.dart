@@ -15,6 +15,24 @@ void dot(Sketch s, int x, int color) {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  test('deleting a large solid cel preserves the preceding undo history', () async {
+    final doc = Sketch(width: 8192, height: 8192);
+    doc.addFrame();
+    doc.color = 0xffff0080;
+    expect(await doc.fillAt(0, 0), isTrue);
+    final prior = doc.undoCount;
+    expect(doc.deleteFrame(), isTrue);
+    expect(doc.undoCount, prior + 1);
+    doc.undo();
+    expect(doc.read(8191, 8191), doc.color);
+    doc.undo();
+    expect(doc.read(8191, 8191), 0);
+    doc.redo();
+    doc.redo();
+    expect(doc.frameCount, 1);
+    expect(doc.read(8191, 8191), 0);
+  });
+
   test('playback follows exposure edits, reorder, delete and history', () {
     final doc = Sketch();
     void check(List<int> holds) {
