@@ -163,7 +163,8 @@ void main() {
       sameRenderedFrame: (_, b) => b != 28776,
       renderVideo: (i, w, h) async {
         rendered.add(i);
-        final pixels = Uint8List(w * h * 4);
+        // Native decoders may return a view into a larger byte buffer.
+        final pixels = Uint8List.sublistView(Uint8List(16 + w * h * 4), 16);
         for (var n = 0; n < pixels.length; n += 4) {
           pixels[n + (i == 0 ? 0 : 2)] = pixels[n + 3] = 255;
         }

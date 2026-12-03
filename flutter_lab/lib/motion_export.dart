@@ -390,6 +390,7 @@ Uint8List encodeFramePng(RasterFrame frame) => img.encodePng(
     width: frame.w,
     height: frame.h,
     bytes: frame.rgba.buffer,
+    bytesOffset: frame.rgba.offsetInBytes,
     numChannels: 4,
   ),
 );
