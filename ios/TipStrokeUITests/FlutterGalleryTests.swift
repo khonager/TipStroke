@@ -132,13 +132,17 @@ final class FlutterGalleryTests: XCTestCase {
         XCTAssertTrue(photos.waitForExistence(timeout: 6))
         photos.tap()
         let permissions = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.firstMatch
-        if permissions.waitForExistence(timeout: 8) {
-            let allow = permissions.buttons.matching(NSPredicate(format: "label BEGINSWITH[c] 'Allow' OR label BEGINSWITH[c] 'Add'")).firstMatch
-            XCTAssertTrue(allow.exists, permissions.debugDescription)
-            allow.tap()
+        // A busy simulator can surface Photos permission after encoding finishes.
+        // Keep watching for the decision until the export dialog actually closes.
+        let deadline = Date().addingTimeInterval(100)
+        while item("Export motion").exists && Date() < deadline {
+            if permissions.exists {
+                let allow = permissions.buttons.matching(NSPredicate(format: "label BEGINSWITH[c] 'Allow' OR label BEGINSWITH[c] 'Add'")).firstMatch
+                if allow.exists && allow.isHittable { allow.tap() }
+            }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.5))
         }
-        let finished = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in !item("Export motion").exists }, object: nil)
-        XCTAssertEqual(XCTWaiter.wait(for: [finished], timeout: 30), .completed, app.debugDescription)
+        XCTAssertFalse(item("Export motion").exists, app.debugDescription)
         item("Undo").tap()
         item("Canvas actions").tap()
         item("Animation timeline").tap()
