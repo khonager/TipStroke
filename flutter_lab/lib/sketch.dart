@@ -311,6 +311,13 @@ class Sketch {
   SketchDiskImage snapshotForFramePreview(int index) =>
       _snapshot(currentFrameOnly: true, previewFrameId: frameId(index));
 
+  SketchDiskImage snapshotForMediaPreview(int timeUs) {
+    final frame = drawingFrameAtUs(timeUs);
+    return frame < 0
+        ? snapshotForDisk(currentFrameOnly: true, backgroundOnly: true)
+        : snapshotForFramePreview(frame);
+  }
+
   SketchDiskImage _snapshot({
     required bool currentFrameOnly,
     bool backgroundOnly = false,

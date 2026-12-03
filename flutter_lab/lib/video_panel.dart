@@ -7,11 +7,7 @@ import 'package:flutter/material.dart';
 import 'media_import.dart';
 import 'gallery_resample.dart' show decodePreviewPixels;
 import 'motion_export.dart'
-    show
-        renderClipFrame,
-        renderClipSnapshot,
-        renderLayeredClipSnapshot,
-        encodeFramePng;
+    show renderClipSnapshot, renderLayeredClipSnapshot, encodeFramePng;
 import 'package:flutter/foundation.dart' show compute;
 import 'dart:typed_data';
 import 'sketch.dart';
@@ -131,7 +127,7 @@ class _VideoPanelState extends State<_VideoPanel> {
                   doc,
                   widget.project,
                   doc.videoPositionUs,
-                  doc.snapshotForDisk(currentFrameOnly: true),
+                  doc.snapshotForMediaPreview(doc.videoPositionUs),
                   w,
                   h,
                 ),
@@ -366,6 +362,7 @@ class _VideoPanelState extends State<_VideoPanel> {
     _stop();
     final index = selected;
     final position = edit.startUs(index) + local;
+    final paint = doc.snapshotForMediaPreview(position);
     Future<Uint8List> previewFrame(ClipKey key) async {
       final ratio = math.min(1.0, 640 / math.max(doc.width, doc.height));
       final w = math.max(1, (doc.width * ratio).round());
@@ -375,7 +372,7 @@ class _VideoPanelState extends State<_VideoPanel> {
           doc,
           widget.project,
           position,
-          doc.snapshotForDisk(currentFrameOnly: true),
+          paint,
           w,
           h,
           editOverride: edit.replace(index, clip.withKey(key)),
@@ -390,19 +387,7 @@ class _VideoPanelState extends State<_VideoPanel> {
         h,
         editOverride: edit.replace(index, clip.withKey(key)),
       );
-      final cel = doc.drawingFrameAtUs(position);
-      final drawing = cel >= 0 && cel != doc.selectedFrame
-          ? (Sketch()
-              ..restoreFromDisk(doc.snapshotForDisk())
-              ..selectFrame(cel))
-          : doc;
-      final rgba = await renderClipFrame(
-        drawing,
-        w,
-        h,
-        video: video,
-        backgroundOnly: cel < 0,
-      );
+      final rgba = await renderClipSnapshot(paint, w, h, video: video);
       return compute(encodeFramePng, (w: w, h: h, rgba: rgba));
     }
 
@@ -420,9 +405,8 @@ class _VideoPanelState extends State<_VideoPanel> {
       // Normal paint can be flattened once above the moving actor. Other
       // blend modes depend on its position and use the exact composed preview.
       if (edit.hasPaintLayerPlacement) {
-        final snapshot = doc.snapshotForDisk(currentFrameOnly: true);
         final depth =
-            snapshot.layers.indexWhere(
+            paint.layers.indexWhere(
               (layer) => layer.metadata['id'] == clip.abovePaintLayer,
             ) +
             1;
@@ -430,7 +414,7 @@ class _VideoPanelState extends State<_VideoPanel> {
           doc,
           widget.project,
           position,
-          snapshot,
+          paint,
           w,
           h,
           firstDepth: foreground ? depth : 0,
@@ -441,9 +425,6 @@ class _VideoPanelState extends State<_VideoPanel> {
         );
         return decodePreviewPixels(pixels, w, h);
       }
-      final paint = foreground && !doc.needsBackgroundInTiles
-          ? doc.snapshotForDisk(currentFrameOnly: true)
-          : null;
       final media = await videoFrameImage(
         doc,
         widget.project,
@@ -453,7 +434,9 @@ class _VideoPanelState extends State<_VideoPanel> {
         editOverride: edit,
         includedClips: active.map((s) => s.clip.id).toSet(),
       );
-      if (paint == null || !paint.layers.any((layer) => layer.tiles.isNotEmpty))
+      if (!foreground ||
+          doc.needsBackgroundInTiles ||
+          !paint.layers.any((layer) => layer.tiles.isNotEmpty))
         return media;
       try {
         final bytes = await media?.toByteData(

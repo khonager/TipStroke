@@ -21,6 +21,30 @@ class _CountingSketch extends Sketch {
 
 void main() {
   test(
+    'clip placement captures paint at the key time without changing the open cel',
+    () {
+      final doc = Sketch(width: 32, height: 32);
+      doc.addLayer();
+      doc.addImportedTiles(1, {
+        0: Uint32List(Sketch.tilePixels)..[0] = 0xffaa3322,
+      });
+      doc.addFrame();
+      doc.addImportedTiles(1, {
+        0: Uint32List(Sketch.tilePixels)..[0] = 0xff1166cc,
+      });
+      doc.setFrameMediaTiming(0, sourceTimeUs: 0, durationUs: 10);
+      doc.setFrameMediaTiming(1, sourceTimeUs: 20, durationUs: 10);
+      final first = doc.snapshotForMediaPreview(5);
+      expect(doc.snapshotForMediaPreview(15).layers[1].tiles, isEmpty);
+      expect(
+        doc.snapshotForMediaPreview(25).layers[1].tiles[0]![0],
+        0xff1166cc,
+      );
+      expect(first.layers[1].tiles[0]![0], 0xffaa3322);
+      expect(doc.selectedFrame, 1);
+    },
+  );
+  test(
     'timeline thumbnails and canvas previews skip hidden paint but keep clipping alpha',
     () {
       final doc = Sketch(width: 32, height: 32);
