@@ -62,6 +62,29 @@ void main() {
     expect(await stale, isNull);
   });
 
+  test('duplicating a saved layer and frame keeps compressed paint lazy and editable independently', () async {
+    final doc = Sketch(width: 128, height: 128);
+    mark(doc, 32, 32, 0xff225588);
+    doc.addFrame();
+    final store = SketchStore(file);
+    await store.save(doc);
+    final reopened = Sketch();
+    await store.open(reopened);
+    final dormant = reopened.snapshotForDisk().layers.single.cels.values.single as CelTiles;
+    final cold = dormant.encoded.values.single;
+    expect(reopened.duplicateLayer(0), isTrue);
+    expect(cold.cached, isNull);
+    reopened.selectFrame(0);
+    expect(reopened.duplicateLayer(1), isTrue);
+    expect(reopened.addFrame(duplicate: true), isTrue);
+    expect(cold.cached, isNull);
+    mark(reopened, 32, 32, 0xffaa3300);
+    expect(reopened.layerPixel(2, 32, 32), 0xffaa3300);
+    expect(reopened.layerPixel(1, 32, 32), 0xff225588);
+    reopened.selectFrame(0);
+    expect(reopened.layerPixel(2, 32, 32), 0xff225588);
+  });
+
   test('unopened editable frames survive save, eviction, edits and a new store', () async {
     final doc = Sketch(width: 128, height: 128);
     for (var i = 0; i < 3; i++) {

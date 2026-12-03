@@ -295,7 +295,7 @@ extension SketchTimeline on Sketch {
         if (pose != null) poses[layer] = pose;
         if (!isTimelineBackground(_layers.indexOf(layer)) &&
             layer.existingTiles.isNotEmpty)
-          cels[layer] = Map.of(layer.existingTiles);
+          cels[layer] = CelTiles.snapshotOf(layer.existingTiles);
       }
     }
     bool present = false;
@@ -1042,7 +1042,7 @@ extension MediaDrawings on Sketch {
     if (duplicate && mediaDrawingActive) {
       for (final l in _layers) {
         if (l.backgroundTiles == null) {
-          copies[l] = Map.of(l.tiles);
+          copies[l] = CelTiles.snapshotOf(l.existingTiles);
           final pose = photoAtFrame(_layers.indexOf(l), _selectedFrame);
           if (pose != null) poses[l] = pose;
         }

@@ -64,7 +64,7 @@ extension SketchEffects on Sketch {
   }) async {
     if (!stillNeeded()) return null;
     final original = _filterSource(_layers[index]).existingTiles;
-    final tiles = original is CelTiles ? original.snapshot() : Map.of(original);
+    final tiles = CelTiles.snapshotOf(original);
     final srcWidth = width, srcHeight = height;
     final scale = math.min(1.0, maxEdge / math.max(srcWidth, srcHeight));
     final w = math.max(1, (srcWidth * scale).round());
@@ -204,7 +204,7 @@ extension SketchEffects on Sketch {
     final tiles = layer.existingTiles;
     return FilterInput(
       width, height, Sketch.tileSize, Sketch._stride,
-      tiles is CelTiles ? tiles.snapshot() : Map.of(tiles), region,
+      CelTiles.snapshotOf(tiles), region,
     );
   }
   bool _current(_Layer layer, String frame, FilterInput input) =>

@@ -255,9 +255,7 @@ class Sketch {
         rowMajor ? key ~/ _stride * columns + key % _stride : key;
     final tiles = rowMajor
         ? {for (final e in layer.existingTiles.entries) index(e.key): e.value}
-        : layer.existingTiles is CelTiles
-            ? (layer.existingTiles as CelTiles).snapshot()
-            : Map.of(layer.existingTiles);
+        : CelTiles.snapshotOf(layer.existingTiles);
     // A save started during the next gesture must contain only finished edits.
     final provisional =
         _selectionEdit?.before[layer] ??
@@ -2868,12 +2866,17 @@ class Sketch {
     copy.frameId = source.frameId;
     for (final cel in source.cels.entries) {
       if (source.backgroundTiles != null || cel.key != source.frameId)
-        copy.cels[cel.key] = Map.of(cel.value);
+        copy.cels[cel.key] = CelTiles.snapshotOf(cel.value);
     }
     // The painting engine replaces a committed tile before mutating it.
     // Copy buffers here as independent imported/duplicate layers can outlive history.
-    for (final entry in source.tiles.entries) {
-      copy.tiles[entry.key] = Uint32List.fromList(entry.value);
+    final active = source.existingTiles;
+    if (active is CelTiles && source.backgroundTiles == null) {
+      copy.cels[source.frameId] = active.snapshot(copyEditedPixels: true);
+    } else {
+      for (final entry in active.entries) {
+        copy.tiles[entry.key] = Uint32List.fromList(entry.value);
+      }
     }
     return copy;
   }

@@ -1173,6 +1173,8 @@ Changing brushes or finishing a size adjustment saves the shared brush preferenc
 
 The cloud Flutter benchmark uses 24 custom brushes with separate 128 × 128 shape and grain masks, adjusts one brush 15 times, and measures the time until the save call returns. Median caller time fell from 9.48 ms to 0.65 ms on the same runner. The benchmark waits for the file write between samples and excludes that wait from caller time. Run `flutter test tool/brush_preferences_benchmark_test.dart` in `flutter_lab`.
 
+Duplicating a saved animation frame, a video cel or a layer keeps untouched compressed paint shared until an edit needs its pixels. The duplicate keeps its own tile map. The layer and frame regression checks that writing to the copy preserves both the original layer and the previous frame.
+
 The full-resolution filter and colorize workers receive snapshots of compressed saved cels. Checking whether the result still matches the open drawing compares tile identities without decompressing the source again. A regression edits the cel during filtering and checks that the obsolete result is discarded.
 
 Bounded filter previews sample each touched source tile once and yield between tiles after roughly 2 ms of sampling work. A saved cel decodes through a temporary snapshot that releases its tile after sampling. Closing the filter dialog cancels the remaining sampling work.

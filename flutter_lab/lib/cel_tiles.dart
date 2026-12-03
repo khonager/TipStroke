@@ -43,7 +43,16 @@ class CelTiles extends MapBase<int, Uint32List> {
   final Map<int, Uint32List> _edits;
   final _resident = <int, Uint32List>{};
 
-  CelTiles snapshot() => CelTiles(Map.of(encoded), Map.of(_edits));
+  CelTiles snapshot({bool copyEditedPixels = false}) => CelTiles(
+    Map.of(encoded),
+    copyEditedPixels
+        ? {for (final e in _edits.entries) e.key: Uint32List.fromList(e.value)}
+        : Map.of(_edits),
+  );
+
+  static Map<int, Uint32List> snapshotOf(Map<int, Uint32List> tiles) =>
+      tiles is CelTiles ? tiles.snapshot() : Map.of(tiles);
+
   static Object? identityOf(Map<int, Uint32List> tiles, int key) =>
       tiles is CelTiles ? tiles.encoded[key] ?? tiles._edits[key] : tiles[key];
 
