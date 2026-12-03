@@ -78,6 +78,18 @@ Repeated quick-fit and opacity trials still exceeded the emulator frame budget.
 [Cross-platform codec checks](https://github.com/khonager/TipStroke/actions/runs/47021794877) ·
 [Gesture measurements](PERFORMANCE.md#signed-flutter-25-pinch-and-opacity-comparison)
 
+Core installed the published Android `.26` over `.25`. Its four signed comparison
+jobs covered 1K, 2K, 4K and 8K canvases. Both mobile hosts decoded the exported
+MP4 and matched the reopened brush artwork. In the development build after
+`.26`, Select exposes the shape, operation, move, copy, cut, erase and reference
+controls on the canvas. Transform exposes Freeform, Uniform, Distort and Warp,
+exact width and height (1–800%), and rotation. Adding a second contact during
+a drag restores the prior transform. Physical pen input and S25 frame pacing
+still need a device comparison.
+[Core install](https://github.com/khonager/TipStroke/actions/runs/47030002824) ·
+[Signed Android comparisons](https://github.com/khonager/TipStroke/actions/runs/47029983842) ·
+[Mobile MP4 and artwork checks](https://github.com/khonager/TipStroke/actions/runs/47029983789)
+
 ## Checks for each workflow
 
 Use the same saved artwork, settings, canvas size and action order in both editors. For editable operations, compare before the gesture, during any preview, after confirmation, after Cancel, after Undo and Redo, and after reopening. Record separate results for layouts and platform capabilities that a single emulator run cannot cover.
