@@ -1025,3 +1025,10 @@ editable reopen and the reveal boundary on a partially transparent layer.
 Animation export shares immutable paint between frames while an encoder holds
 them, and ordinary timeline playback looks up exposure boundaries by binary
 search. Galaxy S25 frame pacing and physical pen latency remain unmeasured.
+
+A cloud fixture saved 120 editable 512-square animation frames, each containing
+16 distinct flat-color tiles. On reopening, the 119 inactive frames retained
+173,752 bytes of compressed paint. The same tile payloads expanded to
+124,780,544 bytes. These figures exclude the current frame, map overhead and
+temporary validation buffers. Flat colors compress much better than noisy
+paint or photographs.
