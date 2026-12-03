@@ -97,7 +97,10 @@ final class FlutterGalleryTests: XCTestCase {
         // accessibility tree. Wait for dismissal, then use a fresh button query.
         XCTAssertTrue(filesSave.waitForNonExistence(timeout: 90), app.debugDescription)
         let canvasActions = app.buttons["Canvas actions"]
-        XCTAssertTrue(canvasActions.waitForExistence(timeout: 30), app.debugDescription)
+        let actionsReady = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            canvasActions.exists && canvasActions.isEnabled && canvasActions.isHittable
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [actionsReady], timeout: 30), .completed, app.debugDescription)
         canvasActions.tap()
         item("Animation timeline").tap()
         item("Add blank frame").tap()
