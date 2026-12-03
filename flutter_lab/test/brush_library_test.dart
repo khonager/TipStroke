@@ -148,6 +148,36 @@ void main() {
     },
   );
 
+  test(
+    'native pins reserve assigned tips before resolving empty shortcuts',
+    () async {
+      final dir = Directory.systemTemp.createTempSync('tipstroke-native-pins');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      const channel = MethodChannel('dev.tipstroke/media');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      final initial = brushes.take(8).map((b) => b.id).toList();
+      final dock = [
+        [null, initial[1], initial[0]],
+        for (final id in initial.skip(1)) [id],
+      ];
+      messenger.setMockMethodCallHandler(
+        channel,
+        (call) async => {'dock': jsonEncode(dock)},
+      );
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      final prefs = await BrushPreferences.load(dir);
+      expect(prefs.pinnedTips.map((b) => b.id), initial);
+      final replacement = prefs.create('Layout nib', brushes.first);
+      prefs.assignPin(7, replacement.id);
+      await prefs.save();
+      final reopened = await BrushPreferences.load(dir);
+      expect(reopened.pinnedTips.last.id, replacement.id);
+      reopened.deleteCustom(replacement.id);
+      expect(reopened.pinnedTips.map((b) => b.id), initial);
+    },
+  );
+
   LibraryBrush brush(String id) => brushes.singleWhere((b) => b.id == id);
   test(
     'Pencil contact follows point size, side contact and graphite grain',

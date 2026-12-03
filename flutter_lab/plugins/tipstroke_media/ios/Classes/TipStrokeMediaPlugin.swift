@@ -71,6 +71,8 @@ public final class TipStrokeMediaPlugin: NSObject, FlutterPlugin {
             let defaults = UserDefaults.standard
             var saved = [String: Any]()
             saved["favorites"] = defaults.stringArray(forKey: "tip.pins")
+            saved["dock"] = defaults.string(forKey: "tip.dockSlots")
+            saved["legacyPins"] = defaults.stringArray(forKey: "tip.dockPins") ?? defaults.stringArray(forKey: "tip.pins")
             if let groups = defaults.string(forKey: "tip.groups.v2") {
                 saved["categories"] = groups
                 saved["defaultGroupsAdded"] = true

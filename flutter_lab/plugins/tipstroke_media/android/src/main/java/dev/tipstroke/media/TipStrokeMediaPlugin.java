@@ -89,7 +89,10 @@ public final class TipStrokeMediaPlugin implements FlutterPlugin, MethodChannel.
         }
         if (call.method.equals("legacyBrushLibrary")) {
             Map<String, Object> saved = new HashMap<>();
-            saved.put("favorites", context.getSharedPreferences("brush-shelf", Context.MODE_PRIVATE).getAll().get("favorites"));
+            Map<String, ?> shelf = context.getSharedPreferences("brush-shelf", Context.MODE_PRIVATE).getAll();
+            saved.put("favorites", shelf.get("favorites"));
+            saved.put("dock", shelf.get("dock-slots"));
+            saved.put("legacyPins", shelf.containsKey("pins") ? shelf.get("pins") : shelf.get("favorites"));
             File library = new File(context.getFilesDir(), "brush-library.json");
             File backup = new File(library.getPath() + ".bak");
             Map<String, ?> groups = context.getSharedPreferences("brush-categories", Context.MODE_PRIVATE).getAll();

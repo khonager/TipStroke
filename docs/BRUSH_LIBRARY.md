@@ -97,7 +97,7 @@ In Flutter Brush Studio, stamp tips have separate shape and grain controls. Impo
 
 In the shared brush library, open a tip’s options and choose **Share tip** to send its editable `.tipbrush` file through the system share sheet. **Export tip** saves the same file to Files. **Delete tip** removes a custom brush after confirmation. If it occupied a pin, the shortcut restores an available previous tip. Painted artwork stays in its drawing.
 
-The shared Flutter editor shows five ordered brush shortcuts when using the pen. Tap a shortcut to equip it. Hold it, or tap the equipped shortcut again, to replace that slot from All, Favorites, Pinned, Custom or a category. The library menu can move a pin earlier or later. Each slot remembers its previous tips independently from Favorites.
+The shared Flutter editor starts with five pen shortcuts. An existing native dock retains its assigned tips, order and replacement history. Brush categories can be shown or hidden in the dock from the category menu. Tap a shortcut to equip it. Hold it, or tap the equipped shortcut again, to replace that slot from All, Favorites, Pinned, Custom or a category. The library menu can move a pin earlier or later. Each slot remembers its previous tips independently from Favorites.
 
 Tap a dock swatch to draw with its tip. Tap the active swatch again, or hold any swatch,
 to browse All, Favorites, Pinned, or a group. Choosing a tip replaces the swatch in that

@@ -159,22 +159,76 @@ class BrushPreferences {
 
   void _restorePins(Object? ids, Object? history) {
     final available = brushes.map((brush) => brush.id).toSet();
-    final saved = ids is List
-        ? ids.whereType<String>().where(available.contains)
-        : const <String>[];
-    final selected = {...saved, ...starterPins.where(available.contains)};
+    if (ids is! List) return;
+    final selected = <String>{};
+    final previous = <List<String>>[];
+    for (var i = 0; i < ids.length && i < 200; i++) {
+      final id = ids[i];
+      if (id is! String || !available.contains(id) || !selected.add(id))
+        continue;
+      final entries = history is List && i < history.length ? history[i] : null;
+      previous.add(
+        entries is List
+            ? entries
+                  .whereType<String>()
+                  .where(available.contains)
+                  .take(20)
+                  .toList()
+            : <String>[],
+      );
+    }
+    for (final id in starterPins) {
+      if (selected.length >= starterPins.length) break;
+      if (available.contains(id) && selected.add(id)) previous.add([]);
+    }
     _pins
       ..clear()
-      ..addAll(selected.take(starterPins.length));
-    if (history is List) {
-      for (var i = 0; i < history.length && i < _pinHistory.length; i++) {
-        if (history[i] case final List entries) {
-          _pinHistory[i].addAll(
-            entries.whereType<String>().where(available.contains).take(20),
-          );
-        }
+      ..addAll(selected);
+    _pinHistory
+      ..clear()
+      ..addAll(previous);
+  }
+
+  static List? _nativeList(Object? value) {
+    if (value is String) {
+      try {
+        value = jsonDecode(value);
+      } on FormatException {
+        return null;
       }
     }
+    return value is List ? value : null;
+  }
+
+  void _restoreNativePins(Map? legacy) {
+    final slots = _nativeList(legacy?['dock']);
+    if (slots == null || slots.any((s) => s is! List || s.isEmpty)) {
+      _restorePins(_nativeList(legacy?['legacyPins']), null);
+      return;
+    }
+    final rows = slots.take(200).cast<List>().toList();
+    final available = brushes.map((b) => b.id).toSet();
+    final occupied = rows.map((row) => row.first).whereType<String>().toSet();
+    final ids = <String>[], histories = <List<String>>[];
+    for (final row in rows) {
+      final history = row
+          .skip(1)
+          .whereType<String>()
+          .where(available.contains)
+          .take(20);
+      final id =
+          row.first ??
+          [...history, ...starterPins, ...available]
+              .where(
+                (candidate) =>
+                    available.contains(candidate) && occupied.add(candidate),
+              )
+              .firstOrNull;
+      if (id is! String || !available.contains(id)) continue;
+      ids.add(id);
+      histories.add(history.toList().reversed.toList());
+    }
+    _restorePins(ids, histories);
   }
 
   String _id() =>
@@ -424,7 +478,8 @@ class BrushPreferences {
     if (!result._importedNativeLibrary ||
         !prefs.containsKey('favorites') ||
         !prefs.containsKey('libraryOrder') ||
-        !prefs.containsKey('categories')) {
+        !prefs.containsKey('categories') ||
+        !prefs.containsKey('pins')) {
       Map<dynamic, dynamic>? legacy;
       try {
         legacy = await const MethodChannel(
@@ -438,15 +493,9 @@ class BrushPreferences {
       if (!result._importedNativeLibrary && legacy?['path'] is String) {
         await result._importNativeFile(legacy!['path'] as String);
       }
+      if (!prefs.containsKey('pins')) result._restoreNativePins(legacy);
       if (!prefs.containsKey('categories')) {
-        var categories = legacy?['categories'];
-        if (categories is String) {
-          try {
-            categories = jsonDecode(categories);
-          } on FormatException {
-            categories = null;
-          }
-        }
+        final categories = _nativeList(legacy?['categories']);
         if (categories is List) {
           for (final item in categories.take(64).whereType<Map>()) {
             final name = item['name'], members = item['tips'];
@@ -481,15 +530,8 @@ class BrushPreferences {
         }
       }
       Iterable<String> ids(String key) {
-        var value = legacy?[key];
-        if (value is String) {
-          try {
-            value = jsonDecode(value);
-          } on FormatException {
-            return const [];
-          }
-        }
-        if (value is! List) return const [];
+        final value = _nativeList(legacy?[key]);
+        if (value == null) return const [];
         return value
             .whereType<String>()
             .where((id) => id.isNotEmpty)
