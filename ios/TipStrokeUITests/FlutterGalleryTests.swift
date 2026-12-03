@@ -314,6 +314,44 @@ final class FlutterGalleryTests: XCTestCase {
         XCTAssertFalse(vault.exists)
         unlock.tap()
         authenticate()
+        item("Vault passcode").tap()
+        let pin = "951370"
+        func enterPin(_ title: String, _ action: String) {
+            XCTAssertTrue(item(title).waitForExistence(timeout: 10), app.debugDescription)
+            let field = app.secureTextFields.firstMatch
+            XCTAssertTrue(field.waitForExistence(timeout: 10), app.debugDescription)
+            field.tap()
+            field.typeText(pin)
+            item(action).tap()
+        }
+        enterPin("Choose vault passcode", "Continue")
+        enterPin("Confirm vault passcode", "Save")
+        XCTAssertTrue(item("Vault passcode").waitForExistence(timeout: 10))
+        XCUIDevice.shared.press(.home)
+        app.activate()
+        XCTAssertTrue(unlock.waitForExistence(timeout: 10))
+        unlock.tap()
+        let forgot = item("Forgot passcode?")
+        XCTAssertTrue(forgot.waitForExistence(timeout: 10))
+        forgot.tap()
+        item("Start 24-hour wait").tap()
+        let cancelReset = item("Cancel reset")
+        let requested = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            if cancelReset.exists && cancelReset.isHittable { return true }
+            for host in [app, system] {
+                let allow = host.alerts.buttons["Allow"].firstMatch
+                if allow.exists { allow.tap() }
+            }
+            return false
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [requested], timeout: 25), .completed, app.debugDescription)
+        cancelReset.tap()
+        XCTAssertTrue(item("Start 24-hour wait").waitForExistence(timeout: 10))
+        item("Cancel").tap()
+        unlock.tap()
+        enterPin("Forgot passcode?", "Unlock")
+        XCTAssertTrue(vault.waitForExistence(timeout: 10), app.debugDescription)
+
     }
     #endif
 
