@@ -1,5 +1,6 @@
 import 'dart:io';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'canvas_presets.dart';
 import 'paper_size_browser.dart';
 import 'sketch.dart';
@@ -97,7 +98,7 @@ class _NewDrawingState extends State<_NewDrawingDialog> {
     return 'Estimated $count fully painted ${count == 1 ? 'layer' : 'layers'} · empty tiles use less memory';
   }
 
-  Future<void> persist(VoidCallback change) async {
+  Future<void> persist(VoidCallback change, {VoidCallback? onSaved}) async {
     final oldCustom = [...prefs.custom], oldPins = [...prefs.favorites];
     final oldDefault = prefs.defaultName, oldSelected = selected;
     setState(() {
@@ -107,6 +108,7 @@ class _NewDrawingState extends State<_NewDrawingDialog> {
     });
     try {
       await prefs.save();
+      if (mounted) onSaved?.call();
     } on FileSystemException catch (e) {
       prefs.custom
         ..clear()
@@ -210,7 +212,11 @@ class _NewDrawingState extends State<_NewDrawingDialog> {
                       padding: const EdgeInsets.symmetric(horizontal: 3),
                       child: TextField(
                         controller: field.$2,
+                        enabled: !saving,
                         keyboardType: TextInputType.number,
+                        inputFormatters: [
+                          FilteringTextInputFormatter.digitsOnly,
+                        ],
                         decoration: InputDecoration(
                           labelText: field.$1,
                           suffixText: 'px',
@@ -233,6 +239,7 @@ class _NewDrawingState extends State<_NewDrawingDialog> {
             if (item == null && dims != null) ...[
               TextField(
                 controller: presetName,
+                enabled: !saving,
                 maxLength: 64,
                 decoration: const InputDecoration(
                   labelText: 'Preset name (optional)',
@@ -302,8 +309,7 @@ class _NewDrawingState extends State<_NewDrawingDialog> {
                               prefs.favorites.remove(item);
                               if (prefs.defaultName == item)
                                 prefs.defaultName = 'Max one-layer square';
-                              selected = null;
-                            }),
+                            }, onSaved: () => choose(widget.builtIns.first)),
                     ),
                 ],
               ),

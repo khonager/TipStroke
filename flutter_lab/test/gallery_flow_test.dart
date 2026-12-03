@@ -3,6 +3,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
@@ -94,6 +95,72 @@ void main() {
         );
         expect(t.takeException(), isNull);
       }
+    },
+  );
+
+  testWidgets(
+    'jumping to a distant size keeps the chosen sheet on top during motion',
+    (t) async {
+      const presets = [
+        (name: 'Large', width: 1024, height: 1024),
+        (name: 'Wide', width: 1024, height: 512),
+        (name: 'Small', width: 128, height: 128),
+      ];
+      final selected = ValueNotifier('Large');
+      addTearDown(selected.dispose);
+      final boundary = GlobalKey();
+      await t.pumpWidget(
+        MaterialApp(
+          home: Material(
+            child: Center(
+              child: SizedBox(
+                width: 450,
+                child: RepaintBoundary(
+                  key: boundary,
+                  child: ValueListenableBuilder<String>(
+                    valueListenable: selected,
+                    builder: (_, name, _) => PaperSizeBrowser(
+                      presets: presets,
+                      selectedName: name,
+                      customSize: null,
+                      onSelected: (p) => selected.value = p.name,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      Future<int> highlightedArea() async => (await t.runAsync(() async {
+        final image =
+            await (boundary.currentContext!.findRenderObject()!
+                    as RenderRepaintBoundary)
+                .toImage();
+        try {
+          final bytes = (await image.toByteData(
+            format: ui.ImageByteFormat.rawRgba,
+          ))!;
+          int count = 0;
+          for (var i = 0; i < bytes.lengthInBytes; i += 4) {
+            if (bytes.getUint32(i) == 0xfffdf7ff) count++;
+          }
+          return count;
+        } finally {
+          image.dispose();
+        }
+      }))!;
+      await t.pumpAndSettle();
+      final largeArea = await highlightedArea();
+      expect(largeArea, greaterThan(2000));
+      selected.value = 'Small';
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 45));
+      final movingArea = await highlightedArea();
+      expect(movingArea, inInclusiveRange(20, largeArea ~/ 20));
+      await t.pumpAndSettle();
+      expect(await highlightedArea(), inInclusiveRange(20, largeArea ~/ 20));
+      expect(selected.value, 'Small');
     },
   );
 
@@ -442,7 +509,31 @@ void main() {
       expect(created, (name: 'Untitled drawing', width: 333, height: 444));
       await tester.tap(find.text('Open'));
       await advance();
-      await tester.enterText(find.widgetWithText(TextField, 'Width'), '8192');
+      await tapReady(find.byTooltip('Delete preset'));
+      await advance();
+      expect(
+        find.bySemanticsLabel(RegExp('^Screen size paper,')),
+        findsOneWidget,
+      );
+      expect(find.widgetWithText(OutlinedButton, 'Comic draft'), findsNothing);
+      final preferences = jsonDecode(
+        File('${root.path}/canvas-presets.json').readAsStringSync(),
+      );
+      expect(preferences['custom'], isEmpty);
+      expect(preferences['favorites'], isEmpty);
+      expect(preferences['default'], 'Max one-layer square');
+      await tester.ensureVisible(find.widgetWithText(TextField, 'Width'));
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Width'),
+        '8,192 px',
+      );
+      expect(
+        tester
+            .widget<TextField>(find.widgetWithText(TextField, 'Width'))
+            .controller!
+            .text,
+        '8192',
+      );
       await tester.enterText(find.widgetWithText(TextField, 'Height'), '8192');
       await tester.pump();
       expect(find.textContaining('1 fully painted layer ·'), findsOneWidget);
