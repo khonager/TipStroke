@@ -1174,3 +1174,9 @@ Changing brushes or finishing a size adjustment saves the shared brush preferenc
 The cloud Flutter benchmark uses 24 custom brushes with separate 128 × 128 shape and grain masks, adjusts one brush 15 times, and measures the time until the save call returns. Median caller time fell from 9.48 ms to 0.65 ms on the same runner. The benchmark waits for the file write between samples and excludes that wait from caller time. Run `flutter test tool/brush_preferences_benchmark_test.dart` in `flutter_lab`.
 
 Bounded filter previews sample each touched source tile once and yield between tiles after roughly 2 ms of sampling work. A saved cel decodes through a temporary snapshot that releases its tile after sampling. Closing the filter dialog cancels the remaining sampling work.
+
+### Cold layer-opacity drags
+
+The signed Android emulator compared .32 and .33 on the same two-layer 1024² drawing. In the last 120 sampled opacity frames, p95 build time went from 15.4 to 8.0 ms and p95 raster time from 23.3 to 24.0 ms. Frames with either stage over the 16.7 ms budget increased from 70 to 92. The quick-fit gesture restored the same viewport in every trial. FrameTimeline supplied no presentation samples on that emulator. These measurements leave S25 fluidity open. [Signed comparison](https://github.com/khonager/TipStroke/actions/runs/47082223803)
+
+The next implementation starts preparing visible overlapping opacity textures while Layers is open. It starts after the panel transition and prepares at most one pair per frame. Closing the panel or receiving a memory warning releases those textures. In the 512² widget trial with 16 overlapping tiles and time to locate the slider, the first 20 slider moves went from 72 texture uploads to zero. A signed-device comparison is needed to evaluate frame times.

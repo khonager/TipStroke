@@ -670,13 +670,17 @@ class Sketch {
   // endpoints by the same transmittance and adds the same foreground color.
   int? get interpolatedOpacityLayer {
     final preview = _layerPreview;
-    if (preview == null || _layers.length < 2 || !preview.layer.visible ||
-        preview.mode != LayerBlendMode.normal || !_canCacheOpacity ||
-        _paperPreview != null || previewBase != null || effectiveBackground >>> 24 != 255 ||
-        _layers.any((layer) => layer.visible && (layer.activePhoto != null ||
-            layer.clipSourceId != null || layer.blendMode != LayerBlendMode.normal))) return null;
-    return _layers.indexOf(preview.layer);
+    if (preview == null || preview.mode != LayerBlendMode.normal) return null;
+    final index = _layers.indexOf(preview.layer);
+    return canInterpolateLayerOpacity(index) ? index : null;
   }
+
+  bool canInterpolateLayerOpacity(int index) =>
+      _validLayer(index) && _layers.length >= 2 && _layers[index].visible &&
+      _canCacheOpacity && _paperPreview == null && previewBase == null &&
+      effectiveBackground >>> 24 == 255 &&
+      !_layers.any((layer) => layer.visible && (layer.activePhoto != null ||
+          layer.clipSourceId != null || layer.blendMode != LayerBlendMode.normal));
 
   (Uint32List, Uint32List)? opacityEndpoints(int index, int layerIndex) {
     final key = index ~/ columns * _stride + index % columns;

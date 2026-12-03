@@ -1246,6 +1246,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
         );
       } finally {
         canvas?.cancelOpacityWarmup();
+        canvas?._clearOpacityTextures();
       }
     } else if (v == 'document') {
       surface.currentState?.abort();
@@ -2118,6 +2119,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
   final opacityTextures = <int, _OpacityTextures>{};
   (int, int, int, int)? _opacityContext;
   int _preparedOpacityTiles = 0;
+  int? _warmingOpacityLayer;
 
   void _clearOpacityTextures() {
     for (final pair in opacityTextures.values) {
@@ -2157,7 +2159,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
         } else {
           slot.below = result;
         }
-        if (slot.below != null && slot.full != null) _schedule();
+        if (slot.below != null && slot.full != null && doc.previewingLayerOpacity) _schedule();
       }
       slot.below = _uploadTile(endpoints.$1, step, (image) => accept(image, false));
       slot.full = _uploadTile(endpoints.$2, step, (image) => accept(image, true));
@@ -2604,6 +2606,11 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
       final doc = widget.doc;
       final layer = doc.activeLayer, id = doc.layerId(doc.activeLayer);
       final generation = doc.generation;
+      final prepareTextures = doc.canInterpolateLayerOpacity(layer);
+      if (prepareTextures) {
+        _warmingOpacityLayer = layer;
+        _setOpacityContext(layer);
+      }
       final tiles = doc
           .opacityWarmTiles(layer, _visibleDocumentRect())
           .iterator;
@@ -2620,6 +2627,17 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
         for (var i = 0; i < 2 && clock.elapsedMicroseconds < 2000; i++) {
           if (!tiles.moveNext() || !doc.warmOpacityTile(layer, tiles.current))
             return;
+          if (prepareTextures) {
+            _setOpacityContext(layer);
+            _preparedOpacityTiles = 0;
+            final step = overviewStep(base * zoom * View.of(context).devicePixelRatio, Sketch.tileSize);
+            _opacityTexturesFor(tiles.current, step);
+            // Upload deduplication only lives for one paint or warmup callback.
+            _uploadPixels = null;
+            _uploadedImage = null;
+            _waitingForUpload = null;
+            break;
+          }
         }
         _opacityWarmFrame = WidgetsBinding.instance.scheduleFrameCallback(next);
       }
@@ -2629,6 +2647,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
   }
 
   void cancelOpacityWarmup() {
+    _warmingOpacityLayer = null;
     _opacityWarmDelay?.cancel();
     if (_opacityWarmFrame case final frame?) {
       WidgetsBinding.instance.cancelFrameCallbackWithId(frame);
@@ -3164,15 +3183,19 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
     return image;
   }
 
-  void _beginTilePaint() {
+  void _setOpacityContext(int? layer) {
     final doc = widget.doc;
-    final layer = doc.interpolatedOpacityLayer;
     final contextKey = layer == null ? null :
         (doc.generation, doc.artworkRevision, doc.effectiveBackground, layer);
     if (contextKey != _opacityContext) {
       _clearOpacityTextures();
       _opacityContext = contextKey;
     }
+  }
+
+  void _beginTilePaint() {
+    final doc = widget.doc;
+    _setOpacityContext(doc.interpolatedOpacityLayer ?? _warmingOpacityLayer);
     _preparedOpacityTiles = 0;
     final measures = widget.diagnostics;
     if (measures != null) {
