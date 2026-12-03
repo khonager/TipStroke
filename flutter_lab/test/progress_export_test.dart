@@ -209,13 +209,18 @@ void main() {
       expect(zip.files.map((f) => f.name), [
         'frame-000001.png',
         'frame-000002.png',
+        'frame-000003.png',
         'timing.json',
       ]);
       expect(jsonDecode(utf8.decode(zip.findFile('timing.json')!.content)), {
         'fps': 10,
-        'exposures': [2, 1],
+        'frameCount': 3,
+        'durationUs': 300000,
+        'exposures': [1, 1, 1],
       });
-      final second = img.decodePng(zip.findFile('frame-000002.png')!.content)!;
+      expect(zip.findFile('frame-000002.png')!.content,
+          zip.findFile('frame-000001.png')!.content);
+      final second = img.decodePng(zip.findFile('frame-000003.png')!.content)!;
       expect(second.getPixel(8, 8).b, 176);
       expect(doc.selectedFrame, 0);
     },
@@ -264,6 +269,8 @@ void main() {
       expect(zip.length, 21);
       expect(jsonDecode(utf8.decode(zip.last.content)), {
         'fps': 24,
+        'frameCount': 20,
+        'durationUs': 833333,
         'exposures': List.filled(20, 1),
       });
     },
