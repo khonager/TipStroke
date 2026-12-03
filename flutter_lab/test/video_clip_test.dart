@@ -1189,6 +1189,41 @@ void main() {
   );
 
   test(
+    'splitting a keyed clip retains its curve without duplicating unrelated keys',
+    () {
+      final edit = fixture();
+      final original = edit.clips.first;
+      var clip = original;
+      for (var i = 1; i < 80; i++) {
+        clip = clip.withKey(
+          ClipKey(i * 50000, ClipPose(x: i / 100), ClipEasing.smooth),
+        );
+      }
+      for (final cut in [2000000, 2025000]) {
+        final split = edit.replace(0, clip).split(0, cut, 'later');
+        final left = split.clips[0], right = split.clips[1];
+        expect(
+          left.keys.length + right.keys.length,
+          lessThanOrEqualTo(clip.keys.length + 2),
+        );
+        for (final time in [
+          0,
+          cut - 1,
+          cut,
+          cut + 1,
+          cut + 13000,
+          clip.durationUs - 1,
+        ]) {
+          final pose = time < cut
+              ? left.poseAt(time)
+              : right.poseAt(time - cut);
+          expect(pose.x, closeTo(clip.poseAt(time).x, 1e-10));
+        }
+      }
+    },
+  );
+
+  test(
     'video track and playhead survive reopened sketch and incremental document',
     () async {
       final dir = Directory.systemTemp.createTempSync('tipstroke-clips');
