@@ -112,6 +112,7 @@ class VideoClip {
     this.sourceInUs,
     this.durationUs, {
     this.transitionUs = 0,
+    this.overlayHidden = false,
     List<ClipKey> keys = const [],
   }) : keys = List.unmodifiable(keys) {
     _check(
@@ -140,6 +141,7 @@ class VideoClip {
   final String id, assetId, name;
   final int sourceInUs, durationUs, transitionUs;
   final List<ClipKey> keys;
+  final bool overlayHidden;
   Map<String, dynamic> get json => {
     'id': id,
     'assetId': assetId,
@@ -147,6 +149,7 @@ class VideoClip {
     'sourceInUs': sourceInUs,
     'durationUs': durationUs,
     'transitionUs': transitionUs,
+    if (overlayHidden) 'overlayHidden': true,
     'keyframes': [for (final k in keys) k.json],
   };
   factory VideoClip.fromJson(Map<String, dynamic> j) => VideoClip(
@@ -156,6 +159,7 @@ class VideoClip {
     j['sourceInUs'],
     j['durationUs'],
     transitionUs: j['transitionUs'] ?? 0,
+    overlayHidden: j['overlayHidden'] ?? false,
     keys: [for (final k in (j['keyframes'] ?? []) as List) ClipKey.fromJson(k)],
   );
   ClipPose poseAt(int us) {
@@ -172,12 +176,24 @@ class VideoClip {
     });
   }
 
+  VideoClip toggleOverlayVisibility() => VideoClip(
+    id,
+    assetId,
+    name,
+    sourceInUs,
+    durationUs,
+    transitionUs: transitionUs,
+    keys: keys,
+    overlayHidden: !overlayHidden,
+  );
+
   VideoClip withKey(ClipKey key) => VideoClip(
     id,
     assetId,
     name,
     sourceInUs,
     durationUs,
+    overlayHidden: overlayHidden,
     transitionUs: transitionUs,
     keys: ([...keys.where((k) => k.timeUs != key.timeUs), key]
       ..sort((a, b) => a.timeUs.compareTo(b.timeUs))),
@@ -188,6 +204,7 @@ class VideoClip {
     name,
     sourceInUs,
     durationUs,
+    overlayHidden: overlayHidden,
     transitionUs: transitionUs,
     keys: keys.where((k) => k.timeUs != time).toList(),
   );
@@ -197,6 +214,7 @@ class VideoClip {
     name,
     sourceInUs,
     durationUs,
+    overlayHidden: overlayHidden,
     transitionUs: us,
     keys: keys,
   );
@@ -208,6 +226,7 @@ class VideoClip {
       name,
       start,
       end - start,
+      overlayHidden: overlayHidden,
       transitionUs: shift == 0 ? math.min(transitionUs, (end - start) ~/ 2) : 0,
       keys: [for (final k in keys) ClipKey(k.timeUs - shift, k.pose, k.easing)],
     );
@@ -402,7 +421,9 @@ class VideoEdit {
         ),
       ],
       for (int i = sequenceLength; i < clips.length; i++)
-        if (time >= startUs(i) && time < startUs(i) + clips[i].durationUs)
+        if (!clips[i].overlayHidden &&
+            time >= startUs(i) &&
+            time < startUs(i) + clips[i].durationUs)
           (clip: clips[i], localUs: time - startUs(i), opacity: 1.0),
     ];
   }

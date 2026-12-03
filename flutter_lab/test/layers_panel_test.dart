@@ -74,6 +74,16 @@ void main() {
     String? opened;
     await openLayers(t, doc, const Size(400, 900), onMediaTrack: () {}, onMediaClip: (id) => opened = id);
     expect(t.getTopLeft(find.text('Actor')).dy, lessThan(t.getTopLeft(find.text('Scene')).dy));
+    await t.ensureVisible(find.byTooltip('Hide Actor'));
+    await t.tap(find.byTooltip('Hide Actor'));
+    await t.pumpAndSettle();
+    expect(doc.videoEdit!.samples(250000).map((s) => s.clip.id), ['scene']);
+    expect(doc.videoEdit!.durationUs, 1000000);
+    final restored = VideoEdit.fromJson(doc.videoEdit!.json).split(1, 200000, 'second');
+    expect(restored.clips.skip(1).every((c) => c.overlayHidden), isTrue);
+    await t.tap(find.byTooltip('Show Actor'));
+    await t.pumpAndSettle();
+    expect(doc.videoEdit!.samples(250000).last.clip.id, 'actor');
     await t.ensureVisible(find.text('Actor'));
     await t.tap(find.text('Actor'));
     await t.pumpAndSettle();

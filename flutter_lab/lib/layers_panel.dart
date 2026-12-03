@@ -1438,7 +1438,16 @@ class _LayerControlsState extends State<_LayerControls>
         leading: Icon(overlay ? Icons.layers_outlined : Icons.movie_outlined),
         title: Text(clip?.name ?? 'Add timed media', maxLines: 1, overflow: TextOverflow.ellipsis),
         subtitle: Text(clip == null ? 'Video, GIF or still image' : overlay ? 'Timed overlay' : 'Media track'),
-        trailing: const Icon(Icons.chevron_right),
+        trailing: overlay && edit != null && clip != null
+            ? IconButton(
+                tooltip: '${clip.overlayHidden ? 'Show' : 'Hide'} ${clip.name}',
+                icon: Icon(clip.overlayHidden ? Icons.visibility_off_outlined : Icons.visibility_outlined),
+                onPressed: () {
+                  setState(() => doc.setVideoEdit(edit.replace(index, clip.toggleOverlayVisibility())));
+                  widget.onChanged();
+                },
+              )
+            : const Icon(Icons.chevron_right),
         onTap: () {
           Navigator.pop(context);
           if (clip != null && widget.onMediaClip != null) {
