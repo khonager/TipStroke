@@ -160,6 +160,14 @@ def add_layer(native, count):
         find(f"Layers ({count})")
         shell("input", "keyevent", "BACK")
 
+        # BACK starts the sheet's dismissal. Wait until it has actually
+        # released the canvas before injecting the next layer's first stroke.
+        for _ in range(9):
+            if not any(f"Layers ({count})" in labels(n) for n in tree().iter("node")):
+                break
+        else:
+            raise AssertionError(f"Layer sheet still open after adding layer {count}")
+
 
 def stroke(y, duration):
     shell("input", "stylus", "swipe", 295, y, 473, y, duration)
@@ -222,6 +230,7 @@ def saved_geometry(native, side, count):
     # on-disk project/tiles that each editor reopens, after timing and screenshots.
     shell("input", "keyevent", "HOME")
     files = f"/data/user/0/{PACKAGE}/files"
+    observed = None
     for _ in range(18):
         time.sleep(.5)
         if native:
@@ -258,9 +267,10 @@ def saved_geometry(native, side, count):
                     tile_counts.append(tiles)
                     offset += 8 + tiles * (4 + 128 * 128 * 4)
                 assert offset == len(raw)
+        observed = dict(width=width, height=height, tiles_per_layer=tile_counts)
         if (width, height, len(tile_counts)) == (side, side, count) and all(tile_counts):
-            return dict(width=width, height=height, tiles_per_layer=tile_counts)
-    raise AssertionError("Saved project did not contain the requested dimensions and painted layers")
+            return observed
+    raise AssertionError(f"Expected {side} × {side} with {count} painted layers. Observed: {observed}")
 
 
 def diagnose_blank(editor, native, baseline, painted):
