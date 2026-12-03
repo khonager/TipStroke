@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'package:archive/archive.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter/services.dart';
 import 'package:ink_lab/media_import.dart';
@@ -11,6 +12,66 @@ import 'package:ink_lab/sketch.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  test(
+    'ambiguous duplicate project files are rejected before import',
+    () async {
+      final dir = await Directory.systemTemp.createTemp('duplicate-project');
+      addTearDown(() => dir.delete(recursive: true));
+      final stream = OutputMemoryStream();
+      final encoder = ZipEncoder()..startEncode(stream);
+      encoder.add(ArchiveFile.string('gallery.json', '{}'));
+      encoder.add(ArchiveFile.string('gallery.json', '{"items":[]}'));
+      encoder.endEncode();
+      final file = await File(
+        '${dir.path}/duplicate.tipstroke',
+      ).writeAsBytes(stream.getBytes());
+      await expectLater(
+        openNativePackage(file),
+        throwsA(
+          isA<FormatException>().having(
+            (e) => e.message,
+            'reason',
+            'Duplicate project file.',
+          ),
+        ),
+      );
+    },
+  );
+  test('a damaged stored file fails before any drawing is imported', () async {
+    final dir = await Directory.systemTemp.createTemp('damaged-project');
+    addTearDown(() => dir.delete(recursive: true));
+    final blank = encodeNativePackage((
+      name: 'Blank',
+      drawing: Sketch().snapshotForDisk(),
+    ));
+    final archive = ZipDecoder().decodeBytes(blank);
+    const original = 'Original media payload';
+    archive.add(
+      ArchiveFile.string('media/check.txt', original)
+        ..compression = CompressionType.none,
+    );
+    final bytes = ZipEncoder().encodeBytes(archive);
+    final offset = latin1.decode(bytes).indexOf(original);
+    expect(offset, greaterThan(0));
+    bytes[offset] ^= 1;
+    final file = await File(
+      '${dir.path}/damaged.tipstroke',
+    ).writeAsBytes(bytes);
+    var imported = false;
+    await expectLater(
+      visitNativePackage(file, (_, _, _, _) async {
+        imported = true;
+      }),
+      throwsA(
+        isA<FormatException>().having(
+          (e) => e.message,
+          'damaged file',
+          contains('media/check.txt'),
+        ),
+      ),
+    );
+    expect(imported, isFalse);
+  });
   test(
     'long source videos use the device metadata reader and enforce the portable limit only on packaging',
     () async {

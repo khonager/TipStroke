@@ -12,25 +12,35 @@ import 'sketch.dart';
 Future<List<String>> _unpack(({String file, String dest}) request) async {
   final input = InputFileStream(request.file);
   try {
-    final archive = ZipDecoder().decodeStream(input, throwOnError: true);
-    var total = 0;
-    if (archive.length > nativePackageEntryLimit)
-      throw const FormatException('Too many project files.');
     final names = <String>{};
+    var entries = 0;
+    final archive = ZipDecoder().decodeStream(
+      input,
+      verify: true,
+      callback: (entry) {
+        if (++entries > nativePackageEntryLimit) {
+          throw const FormatException('Too many project files.');
+        }
+        // Archive keeps only the last entry with a given name.
+        if (entry.isFile && !names.add(entry.name)) {
+          throw const FormatException('Duplicate project file.');
+        }
+      },
+    );
+    var total = 0;
     for (final entry in archive) {
       if (entry.isSymbolicLink)
         throw const FormatException('Invalid project file.');
       if (!entry.isFile) continue;
       final parts = entry.name.split('/');
       if (parts.any(
-            (p) =>
-                p.isEmpty ||
-                p == '.' ||
-                p == '..' ||
-                p.contains('\\') ||
-                p.contains('\u0000'),
-          ) ||
-          !names.add(entry.name))
+        (p) =>
+            p.isEmpty ||
+            p == '.' ||
+            p == '..' ||
+            p.contains('\\') ||
+            p.contains('\u0000'),
+      ))
         throw const FormatException('Invalid project file path.');
       total += entry.size;
       if (entry.size < 0 || total > nativePackageByteLimit)
@@ -42,6 +52,8 @@ Future<List<String>> _unpack(({String file, String dest}) request) async {
       final out = OutputFileStream(file.path);
       try {
         entry.writeContent(out);
+      } on ArchiveChecksumException {
+        throw FormatException('Damaged project file: ${entry.name}');
       } finally {
         await out.close();
       }
