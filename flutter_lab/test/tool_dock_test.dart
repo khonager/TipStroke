@@ -141,7 +141,7 @@ void main() {
       expect(find.byTooltip('Drawing tools · Lasso fill'), findsOneWidget);
       for (final key in keys)
         expect(tester.getRect(find.byKey(key)), before[key]);
-      await tester.tap(find.text('Eraser'));
+      await tester.tap(find.byKey(const ValueKey('dock-eraser')));
       await tester.pumpAndSettle();
       expect(current, DrawingTool.eraser);
       expect(action, isNull);

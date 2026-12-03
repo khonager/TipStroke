@@ -183,7 +183,7 @@ void main() {
       await view.open(seed);
       final live = view.paper.widget.doc as Sketch;
       final original = live.layerPhoto(1)!;
-      await t.tap(find.text('Select'));
+      await t.tap(find.byKey(const ValueKey('dock-select')));
       await t.pumpAndSettle();
       Future<void> open() async {
         await t.tap(find.byTooltip('Transform image'));
@@ -323,12 +323,12 @@ void main() {
     expect(live.layerPhoto(1)!.x, original.x);
     for (
       var i = 0;
-      i < 80 && find.text('Select').hitTestable().evaluate().isEmpty;
+      i < 80 && find.byKey(const ValueKey('dock-select')).hitTestable().evaluate().isEmpty;
       i++
     ) {
       await view.cycle();
     }
-    await tester.tap(find.text('Select'));
+    await tester.tap(find.byKey(const ValueKey('dock-select')));
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Transform image'));
     await tester.pumpAndSettle();

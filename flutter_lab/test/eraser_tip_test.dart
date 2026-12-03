@@ -267,7 +267,7 @@ void main() {
       }
 
       await waitFor(() => surface.evaluate().isNotEmpty);
-      await tester.tap(find.text('Eraser'));
+      await tester.tap(find.byKey(const ValueKey('dock-eraser')));
       await tester.pumpAndSettle();
       expect(find.text('Pixel pencil eraser'), findsOneWidget);
       await tester.tap(find.byTooltip('Eraser tips'));
@@ -288,10 +288,10 @@ void main() {
       await tester.pumpAndSettle();
       expect(doc.layerPhoto(0)!.masks, isEmpty);
       expect(doc.read(48, 48), 0xffffffff);
-      await tester.tap(find.text('Pen'));
+      await tester.tap(find.byKey(const ValueKey('dock-pen')));
       await tester.pumpAndSettle();
       expect(find.text('Pixel pencil'), findsOneWidget);
-      await tester.tap(find.text('Eraser'));
+      await tester.tap(find.byKey(const ValueKey('dock-eraser')));
       await tester.pumpAndSettle();
       expect(find.text('Ink'), findsOneWidget);
       await tester.tap(find.byType(BackButton));

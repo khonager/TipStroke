@@ -58,6 +58,7 @@ class _VideoPanelState extends State<_VideoPanel> {
   @override
   void initState() {
     super.initState();
+    selected = doc.videoEdit?.indexAt(doc.videoPositionUs) ?? 0;
     widget.playback.addListener(_playbackChanged);
     _preview();
   }
@@ -225,9 +226,22 @@ class _VideoPanelState extends State<_VideoPanel> {
   }
 
   Future<void> _key(VideoEdit edit, VideoClip clip, int local) async {
+    _stop();
     final result = await showDialog<ClipKey>(
       context: context,
-      builder: (_) => _PoseDialog(local, clip),
+      builder: (_) => _PoseDialog(
+        local,
+        clip,
+        doc.width / doc.height,
+        () => clipSourceFrame(
+          doc,
+          widget.project,
+          clip,
+          edit.assets[clip.assetId]!,
+          local,
+          512,
+        ),
+      ),
     );
     if (result != null && mounted)
       _commit(edit.replace(selected, clip.withKey(result)));
@@ -532,7 +546,9 @@ class _TrimState extends State<_TrimDialog> {
 }
 
 class _PoseDialog extends StatefulWidget {
-  const _PoseDialog(this.local, this.clip);
+  const _PoseDialog(this.local, this.clip, this.aspect, this.load);
+  final double aspect;
+  final Future<ui.Image> Function() load;
   final int local;
   final VideoClip clip;
   @override
@@ -552,6 +568,110 @@ class _PoseState extends State<_PoseDialog> {
           .firstOrNull
           ?.easing ??
       ClipEasing.linear;
+  ui.Image? image;
+  bool failed = false;
+  late Offset startFocus, startCenter;
+  late double startScale, startRotation;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadFrame();
+  }
+
+  Future<void> _loadFrame() async {
+    try {
+      final result = await widget.load();
+      if (mounted) {
+        setState(() => image = result);
+      } else {
+        result.dispose();
+      }
+    } catch (_) {
+      if (mounted) setState(() => failed = true);
+    }
+  }
+
+  @override
+  void dispose() {
+    image?.dispose();
+    super.dispose();
+  }
+
+  Widget get placementPad => SizedBox(
+    height: 160,
+    child: Center(
+      child: AspectRatio(
+        aspectRatio: widget.aspect,
+        child: LayoutBuilder(
+          builder: (_, bounds) {
+            final size = bounds.biggest;
+            final center = Offset(
+              size.width * (.5 + x),
+              size.height * (.5 + y),
+            );
+            return GestureDetector(
+              key: const ValueKey('clip-placement-pad'),
+              behavior: HitTestBehavior.opaque,
+              onScaleStart: (d) {
+                startFocus = d.localFocalPoint;
+                startCenter = center;
+                startScale = s;
+                startRotation = r;
+              },
+              onScaleUpdate: (d) {
+                final scale = (startScale * d.scale).clamp(.05, 20.0);
+                final angle = (startRotation + d.rotation * 180 / math.pi)
+                    .clamp(-3600.0, 3600.0);
+                final delta = (angle - startRotation) * math.pi / 180;
+                final arm = (startCenter - startFocus) * (scale / startScale);
+                final position =
+                    d.localFocalPoint +
+                    Offset(
+                      arm.dx * math.cos(delta) - arm.dy * math.sin(delta),
+                      arm.dx * math.sin(delta) + arm.dy * math.cos(delta),
+                    );
+                setState(() {
+                  x = (position.dx / size.width - .5).clamp(-4.0, 4.0);
+                  y = (position.dy / size.height - .5).clamp(-4.0, 4.0);
+                  s = scale;
+                  r = angle;
+                });
+              },
+              child: ClipRect(
+                child: ColoredBox(
+                  color: const Color(0xff303238),
+                  child: image == null
+                      ? Center(
+                          child: failed
+                              ? const Text('Preview unavailable')
+                              : const CircularProgressIndicator(),
+                        )
+                      : Transform.translate(
+                          offset: center - size.center(Offset.zero),
+                          child: Transform.rotate(
+                            angle: r * math.pi / 180,
+                            child: Transform.scale(
+                              scale: s,
+                              child: Opacity(
+                                opacity: o,
+                                child: RawImage(
+                                  image: image,
+                                  fit: BoxFit.contain,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                ),
+              ),
+            );
+          },
+        ),
+      ),
+    ),
+  );
+
   Widget slider(
     String name,
     double v,
@@ -577,6 +697,7 @@ class _PoseState extends State<_PoseDialog> {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
+          placementPad,
           slider('Horizontal offset', x, -4, 4, (v) => x = v),
           slider('Vertical offset', y, -4, 4, (v) => y = v),
           slider('Scale', s, .05, 20, (v) => s = v),

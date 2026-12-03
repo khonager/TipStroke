@@ -20,7 +20,7 @@ import 'artwork_export.dart';
 import 'color_tools.dart';
 import 'color_pick_loupe.dart';
 import 'drawing_palette.dart';
-import 'pixel_tip_preview.dart';
+import 'brush_specimen.dart' show PenNibSample;
 import 'fill_feedback.dart';
 import 'tile_overview.dart';
 import 'sketch_store.dart';
@@ -1244,6 +1244,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
           },
           onCanvasTransform: _transformPhotoLayer,
           onCanvasFilter: _editCanvasFilter,
+          onMediaTrack: _openVideoPanel,
         );
       } finally {
         canvas?.cancelOpacityWarmup();
@@ -1304,13 +1305,10 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     );
     final nibPicker = PopupMenuButton<Object>(
       tooltip: 'Pen brushes',
+      constraints: const BoxConstraints(minWidth: 250, maxWidth: 320),
       initialValue:
-          doc.activePixelTip ?? (doc.libraryBrush == null ? doc.nib : null),
+          doc.activePixelTip == null && doc.libraryBrush == null ? doc.nib : null,
       onSelected: (value) {
-        if (value is PixelTip) {
-          _selectPixelTip(value);
-          return;
-        }
         final nib = value as InkNib;
         surface.currentState?.abort();
         _changeTool(() {
@@ -1331,19 +1329,9 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
                 doc.activePixelTip == null &&
                 doc.libraryBrush == null &&
                 entry.key == doc.nib,
-            child: Text(entry.value),
-          ),
-        for (final tip in PixelTip.values)
-          CheckedPopupMenuItem<Object>(
-            value: tip,
-            checked: doc.activePixelTip == tip,
-            child: Row(
-              children: [
-                PixelTipPreview(tip),
-                const SizedBox(width: 8),
-                Text(tip.label),
-              ],
-            ),
+            child: Row(mainAxisSize: MainAxisSize.min, children: [
+              PenNibSample(entry.key), const SizedBox(width: 8), Flexible(child: Text(entry.value)),
+            ]),
           ),
       ],
       child: Padding(
@@ -3158,12 +3146,21 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
     ui.Image? image;
     if (tile != null) {
       final requestedGeneration = generation, pressureEpoch = texturePressureEpoch;
+      final requestedFrame = widget.doc.frameId(widget.doc.selectedFrame);
+      final covered = widget.doc.mediaDrawingActive;
       image = _uploadTile(tile, level, (result) {
         if (!mounted || requestedGeneration != generation) {
           result.dispose();
           return;
         }
         pending.remove(index);
+        if (widget.doc.revisions[index] != revision &&
+            (requestedFrame != widget.doc.frameId(widget.doc.selectedFrame) ||
+             covered != widget.doc.mediaDrawingActive)) {
+          result.dispose();
+          _schedule();
+          return;
+        }
         if (pressureEpoch != texturePressureEpoch && !_tileOnScreen(index, _visibleDocumentRect())) {
           result.dispose();
           return;

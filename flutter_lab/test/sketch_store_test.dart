@@ -85,6 +85,33 @@ void main() {
     expect(reopened.layerPixel(2, 32, 32), 0xff225588);
   });
 
+  test('moving cold animation paint to a layer preserves its frame on undo and redo', () async {
+    final doc = Sketch(width: 128, height: 128);
+    mark(doc, 32, 32, 0xff225588);
+    doc.addFrame();
+    final store = SketchStore(file);
+    await store.save(doc);
+    final reopened = Sketch();
+    await store.open(reopened);
+    final dormant = reopened.snapshotForDisk().layers.single.cels.values.single as CelTiles;
+    final cold = dormant.encoded.values.single;
+    reopened.selectFrame(0);
+    expect(reopened.copyCelToLayer(move: true), isTrue);
+    expect(cold.cached, isNull);
+    expect(reopened.layerPixel(0, 32, 32), 0);
+    reopened.selectFrame(1);
+    reopened.undo();
+    expect(reopened.layerCount, 1);
+    expect(reopened.layerPixel(0, 32, 32), 0);
+    reopened.redo();
+    reopened.selectFrame(0);
+    expect(cold.cached, isNull);
+    expect(reopened.layerPixel(0, 32, 32), 0);
+    expect(reopened.layerPixel(1, 32, 32), 0xff225588);
+    reopened.undo();
+    expect(reopened.layerPixel(0, 32, 32), 0xff225588);
+  });
+
   test('unopened editable frames survive save, eviction, edits and a new store', () async {
     final doc = Sketch(width: 128, height: 128);
     for (var i = 0; i < 3; i++) {

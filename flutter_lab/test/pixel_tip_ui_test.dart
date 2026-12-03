@@ -97,16 +97,10 @@ void main() {
       expect(find.text('Dither'), findsOneWidget);
       await tester.tap(find.byTooltip('Pen brushes'));
       await tester.pumpAndSettle();
-      expect(find.text('Pixel line'), findsOneWidget);
-      final line = find.widgetWithText(
-        CheckedPopupMenuItem<Object>,
-        'Pixel line',
-      );
-      await tester.ensureVisible(line);
+      expect(find.text('Pixel line'), findsNothing);
+      expect(find.text('Pixel pencil'), findsNothing);
+      await tester.tapAt(const Offset(2, 2));
       await tester.pumpAndSettle();
-      await tester.tap(line);
-      await tester.pumpAndSettle();
-      expect(find.text('Pixel line'), findsOneWidget);
       await tester.tap(find.byTooltip('Canvas actions'));
       await tester.pumpAndSettle();
       await tester.ensureVisible(find.text('Drawing tools'));

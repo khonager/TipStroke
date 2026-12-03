@@ -171,7 +171,7 @@ void main() {
     t,
   ) async {
     final doc = await open(t);
-    await t.tap(find.text('Select'));
+    await t.tap(find.byKey(const ValueKey('dock-select')));
     await t.pump();
     final bytes = img.encodePng(
       img.Image(width: 8, height: 8)..setPixelRgba(1, 1, 255, 40, 20, 255),
@@ -339,7 +339,7 @@ void main() {
       final doc = await open(t),
           surface = find.byKey(const ValueKey('drawing-surface'));
       final center = t.getCenter(surface);
-      await t.tap(find.text('Pencil'));
+      await t.tap(find.byKey(const ValueKey('dock-pencil')));
       await t.pump();
       expect(doc.tool, DrawingTool.pencil);
       await send(t, 'primary');
@@ -358,7 +358,7 @@ void main() {
       expect(doc.tool, DrawingTool.pencil);
       await send(t, 'previousTool');
       expect(doc.tool, DrawingTool.eraser);
-      await t.tap(find.text('Pen'));
+      await t.tap(find.byKey(const ValueKey('dock-pen')));
       await t.pump();
       await t.tap(find.byTooltip('Pen brushes'));
       await t.pumpAndSettle();

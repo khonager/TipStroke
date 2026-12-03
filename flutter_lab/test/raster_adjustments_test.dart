@@ -188,7 +188,7 @@ void main() {
       expect(read(original, left), 0xff0000ff);
       expect(read(original, cover), 0x00ff00ff);
       final history = doc.undoCount;
-      await t.longPress(find.text('Eraser'));
+      await t.longPress(find.byKey(const ValueKey('dock-eraser')));
       await t.pumpAndSettle();
       await t.ensureVisible(find.text('Blur & bloom'));
       await t.tap(find.text('Blur & bloom'));
@@ -316,7 +316,7 @@ void main() {
       await canvas.open(Sketch(width: 32, height: 32));
       final doc = t.widget<TipControls>(find.byType(TipControls)).doc;
       Future<void> openMask() async {
-        await t.longPress(find.text('Eraser'));
+        await t.longPress(find.byKey(const ValueKey('dock-eraser')));
         await t.pumpAndSettle();
         await t.ensureVisible(find.text('Colorize mask'));
         await t.tap(find.text('Colorize mask'));

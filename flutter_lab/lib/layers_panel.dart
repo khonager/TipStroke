@@ -12,6 +12,7 @@ Future<void> showLayersPanel(
   VoidCallback? onPreview,
   Future<void> Function(String layerId)? onCanvasTransform,
   Future<void> Function(String layerId)? onCanvasFilter,
+  VoidCallback? onMediaTrack,
 }) {
   final overlay = Navigator.of(
     context,
@@ -93,6 +94,7 @@ Future<void> showLayersPanel(
                     onPreview: onPreview,
                     onCanvasTransform: onCanvasTransform,
                     onCanvasFilter: onCanvasFilter,
+                    onMediaTrack: onMediaTrack,
                     onChanged: onChanged,
                     visibleDocumentRect: visibleDocumentRect,
                     floating: true,
@@ -135,6 +137,7 @@ class _LayerControls extends StatefulWidget {
     this.onImporting,
     this.onCanvasTransform,
     this.onCanvasFilter,
+    this.onMediaTrack,
     this.visibleDocumentRect,
     this.floating = false,
     this.height = double.infinity,
@@ -145,6 +148,7 @@ class _LayerControls extends StatefulWidget {
   final VoidCallback? onPreview;
   final ValueChanged<bool>? onImporting;
   final Future<void> Function(String layerId)? onCanvasTransform, onCanvasFilter;
+  final VoidCallback? onMediaTrack;
   final Rect Function()? visibleDocumentRect;
   final bool floating;
   final double height;
@@ -1422,6 +1426,17 @@ class _LayerControlsState extends State<_LayerControls>
     final cramped =
         widget.height <
         compactHeight * MediaQuery.textScalerOf(context).scale(1);
+    final edit = doc.videoEdit;
+    final mediaRow = edit == null || widget.onMediaTrack == null ? null : ListTile(
+      leading: const Icon(Icons.movie_outlined),
+      title: Text(edit.clips[edit.indexAt(doc.videoPositionUs)].name, maxLines: 1, overflow: TextOverflow.ellipsis),
+      subtitle: const Text('Media track'),
+      trailing: const Icon(Icons.chevron_right),
+      onTap: () {
+        Navigator.pop(context);
+        widget.onMediaTrack!();
+      },
+    );
     final contents = cramped
         ? ListView(
             shrinkWrap: true,
@@ -1431,6 +1446,7 @@ class _LayerControlsState extends State<_LayerControls>
               actions,
               ...feedback,
               for (int i = doc.layerCount - 1; i >= 0; i--) row(i),
+              if (mediaRow != null) mediaRow,
               footer,
             ],
           )
@@ -1445,8 +1461,8 @@ class _LayerControlsState extends State<_LayerControls>
                   shrinkWrap: true,
                   controller: scroll,
                   padding: EdgeInsets.zero,
-                  itemCount: doc.layerCount,
-                  itemBuilder: (_, index) => row(doc.layerCount - 1 - index),
+                  itemCount: doc.layerCount + (mediaRow == null ? 0 : 1),
+                  itemBuilder: (_, index) => index == doc.layerCount ? mediaRow! : row(doc.layerCount - 1 - index),
                 ),
               ),
               footer,

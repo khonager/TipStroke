@@ -92,7 +92,7 @@ extension SketchTimeline on Sketch {
     final initial = layer.backgroundTiles;
     final oldPhoto = layer.photo, activePhoto = layer.activePhoto;
     final current = layer.cels[frame];
-    final visible = Map<int, Uint32List>.of(layer.tiles);
+    final visible = CelTiles.snapshotOf(layer.existingTiles);
     var applied = false;
     void swap() {
       layer.existingTiles.keys.forEach(_touch);
@@ -378,18 +378,24 @@ extension SketchTimeline on Sketch {
     if (layerCount >= Sketch.maxLayers || !mediaDrawingActive) return false;
     final src = _layers[_active];
     if (src.photo != null || move && src.locked) return false;
-    final original = src.tiles, copy = Map<int, Uint32List>.of(src.tiles);
-    final dst = _Layer(name: '${src.name} cel')
-      ..frameId = frameId(_selectedFrame);
-    dst.tiles.addAll(copy);
+    cancel();
+    final frame = frameId(_selectedFrame);
+    final background = src.backgroundTiles != null;
+    final original = src.tiles;
+    final empty = <int, Uint32List>{};
+    final dst = _Layer(name: '${src.name} cel')..frameId = frame;
+    dst.cels[frame] = CelTiles.snapshotOf(original);
     return _insertLayer(
       dst,
       onToggle: (adding) {
-        if (move) {
-          original.clear();
-          if (!adding) original.addAll(copy);
-          copy.keys.forEach(_touch);
+        if (!move) return;
+        final restored = adding ? empty : original;
+        if (background) {
+          src.backgroundTiles = restored;
+        } else {
+          src.cels[frame] = restored;
         }
+        original.keys.forEach(_touch);
       },
     );
   }
@@ -857,7 +863,7 @@ extension LiveAnimation on Sketch {
     final last = _last, pressure = _pressure, tilt = _tilt;
     if (last != null) finish();
     while (_selectedFrame < target) {
-      final carried = Map<int, Uint32List>.of(layer.tiles);
+      final carried = CelTiles.snapshotOf(layer.existingTiles);
       if (_selectedFrame + 1 == frameCount) {
         if (!addFrame()) break;
       } else {
@@ -982,6 +988,8 @@ extension MediaDrawings on Sketch {
     final slot = drawingFrameAtUs(_videoPositionUs);
     final covered = _videoEdit == null || slot >= 0;
     if (covered != _covered) {
+      // A video gap hides ghosts even on tiles the current cel never painted.
+      if (_onionPreview) _invalidateNeighbors();
       for (final layer in _layers) {
         if (layer.backgroundTiles == null) layer.tiles.keys.forEach(_touch);
       }
