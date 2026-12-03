@@ -1404,12 +1404,17 @@ class Sketch {
             tile[i] != 0 && tile[i] == tile[i + 1] && output[i] == output[i + 1];
         final hasSpans = repeatsAt(0) || repeatsAt(tilePixels ~/ 3) ||
             repeatsAt(2 * tilePixels ~/ 3);
+        Uint32List? scaledAlpha;
         for (var i = 0; i < tilePixels; i++) {
           final src = tile[i];
           if (src == 0) continue;
           final dst = output[i], alpha = src >>> 24;
           if (alpha == 255 && opacity == 1) {
             output[i] = src;
+          } else if (dst >>> 24 == 0 && alpha != 0) {
+            // Overlapping tiles can still have clear paper between strokes.
+            scaledAlpha ??= _alphaAtOpacity(opacity);
+            output[i] = scaledAlpha[alpha] | (src & 0x00ffffff);
           } else if (dst >>> 24 == 255) {
             // An opaque backdrop keeps output alpha at one. Use the same
             // floating-point channel operations as blend, without normalizing.
@@ -1423,7 +1428,11 @@ class Sketch {
             final blue = ((src & 255) * weight + (dst & 255) * keep).round();
             output[i] = 0xff000000 | red << 16 | green << 8 | blue;
           } else {
-            output[i] = blend(dst, src, opacity);
+            // Layer opacity is already bounded. Keep the general blend's
+            // handling of invisible source RGB when coverage is exactly one.
+            output[i] = alpha == 0
+                ? blend(dst, src, opacity)
+                : _sourceOver(dst, src, alpha / 255 * opacity);
           }
           if (hasSpans) {
             final value = output[i];
@@ -1547,7 +1556,10 @@ class Sketch {
 
   static int blend(int dst, int src, double coverage) {
     if (coverage == 1 && (dst == 0 || (src >>> 24) == 255)) return src;
-    final sa = (src >>> 24) / 255 * coverage.clamp(0, 1);
+    return _sourceOver(dst, src, (src >>> 24) / 255 * coverage.clamp(0, 1));
+  }
+
+  static int _sourceOver(int dst, int src, double sa) {
     if (sa <= 0) return dst;
     final da = (dst >>> 24) / 255 * (1 - sa);
     final a = sa + da;

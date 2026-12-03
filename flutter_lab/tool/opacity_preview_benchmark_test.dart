@@ -125,4 +125,41 @@ void main() {
       }
     }
   });
+
+  test('two-layer opacity over clear and painted pixels', () {
+    for (final solid in [false, true]) {
+      final doc = Sketch(width: 512, height: 512);
+      for (var layer = 0; layer < 2; layer++) {
+        if (layer > 0) doc.addLayer();
+        final tiles = <int, Uint32List>{};
+        for (var index = 0; index < doc.tileCount; index++) {
+          final tile = Uint32List(Sketch.tilePixels);
+          for (var i = 0; i < tile.length; i++) {
+            if (layer == 0 && !solid && i % 8 != 0) continue;
+            tile[i] =
+                (i % 192 + 63) << 24 |
+                ((i * 33157 + index * 7919 + layer * 31) & 0xffffff);
+          }
+          tiles[index] = tile;
+        }
+        doc.addImportedTiles(layer, tiles);
+      }
+      final samples = <int>[];
+      var checksum = 0;
+      for (var i = 0; i < 50; i++) {
+        final sw = Stopwatch()..start();
+        doc.previewLayerAppearance(1, (i + 1) / 51, LayerBlendMode.normal);
+        for (var key = 0; key < doc.tileCount; key++) {
+          checksum ^= doc.compositeTile(
+            key,
+            showAppearancePreview: true,
+          )![i + 11];
+        }
+        if (i > 9) samples.add(sw.elapsedMicroseconds);
+      }
+      samples.sort();
+      expect(checksum, solid ? 1067358 : 1067451);
+      print('dense=$solid median=${samples[20]} microseconds');
+    }
+  });
 }
