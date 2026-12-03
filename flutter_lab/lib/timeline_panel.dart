@@ -635,12 +635,7 @@ class TimelinePanelState extends State<TimelinePanel>
                             !doc.mediaDrawingActive
                         ? null
                         : () {
-                            doc.deleteFrame();
-                            if (doc.videoEdit != null)
-                              doc.seekVideo(
-                                doc.frameSourceTimeUs(doc.selectedFrame) ?? 0,
-                              );
-                            widget.change();
+                            if (doc.deleteFrame()) widget.change();
                           },
                     icon: const Icon(Icons.delete_outline),
                   ),

@@ -347,6 +347,7 @@ extension SketchTimeline on Sketch {
     if (frameCount <= 1) return false;
     cancel();
     final index = _selectedFrame, frame = _frames[index];
+    final originalTimeUs = videoPositionUs;
     final cels = <_Layer, Map<int, Uint32List>>{};
     final poses = <_Layer, PhotoLayer>{};
     var present = true;
@@ -374,6 +375,11 @@ extension SketchTimeline on Sketch {
           e.key.cels[frame.id] = e.value;
         }
         selectFrame(index);
+      }
+      if (videoEdit case final edit?) {
+        final targetUs = present ? (_frames[_selectedFrame].sourceTimeUs ?? 0) : originalTimeUs;
+        _videoPositionUs = targetUs.clamp(0, edit.durationUs - 1);
+        _syncVideoCel();
       }
       present = !present;
     }
