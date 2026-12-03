@@ -469,7 +469,7 @@ class _VideoPanelState extends State<_VideoPanel> {
           ),
           includePaper: false,
         );
-        return decodePreviewPixels(pixels, w, h);
+        return await decodePreviewPixels(pixels, w, h);
       } finally {
         media?.dispose();
       }

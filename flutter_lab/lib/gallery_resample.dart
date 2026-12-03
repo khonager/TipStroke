@@ -119,7 +119,7 @@ Future<Uint8List?> resamplePreview(
   int base(int x, int y) {
     if (video == null) {
       if (mediaBelow == null && mediaAbove.isEmpty) return paper;
-      final sx = x * doc.width ~/ w, sy = y * doc.height ~/ h;
+      final sx = (x * doc.width + w - 1) ~/ w, sy = (y * doc.height + h - 1) ~/ h;
       var result = mediaBelow == null
           ? paper
           : Sketch.blend(paper, mediaBelow(sx, sy), 1);
