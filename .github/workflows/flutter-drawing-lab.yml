@@ -112,6 +112,8 @@ jobs:
 
           In Core, open TipStroke, choose Development → Other versions, select 0.1.0-flutter.23, and tap Install. The update opens the shared Flutter gallery and keeps drawings saved in earlier versions.
 
+          Large elliptical brushes skip pixels outside the nib. The saved Calligraphy and tilted Pencil strokes match the earlier renderer.
+
           Name still images and animations before saving or sharing. JPEG and WebP offer quality adjustments. WebP also offers lossless encoding.
 
           Animation export offers 25%, 50% and full canvas size with exact output dimensions. Use Export current frame as an image to switch directly to a still.

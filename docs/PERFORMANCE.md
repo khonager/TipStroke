@@ -776,3 +776,24 @@ entries. On the 4K trial above, 20 updates with a 256 px Pencil went from 76.1 m
 to 45.4 ms, and a 512 px Pencil went from 312.7 ms to 172.3 ms. The latter still
 averages 8.6 ms per update before rendering. A separate regression compares every
 pixel against the uncached path across changes of pressure, angle and pigment alpha.
+
+
+### Elliptical brush coverage
+
+Wide elliptical tips intersect each pixel row with the rotated brush footprint before
+testing individual pixels. A conservative margin keeps edge coverage and the existing
+grain calculation intact. Five tilted Pencil angles match the earlier renderer’s
+pixel hashes, including strokes that cross tile and document edges.
+
+On the same Linux runner, alternating the earlier and updated versions gave these
+ranges for 20 pointer updates. Each run reports its median after warmup.
+
+| Workload | Previous | Updated |
+| --- | ---: | ---: |
+| 256 px stock Calligraphy, 1024² canvas | 20.8–25.4 ms | 2.07–2.20 ms |
+| 512 px Pencil, 4096² canvas | 152.6–165.8 ms | 133.0–138.5 ms |
+| 512 px Smudge over multicolor paint, 4096² canvas | 359.7–362.5 ms | 344.7–352.5 ms |
+
+These timings cover brush processing. Dense 512 px Smudge still averages about
+17 ms per update before rendering. Reproduce with
+`flutter test tool/large_brush_benchmark_test.dart -r expanded`.

@@ -1786,13 +1786,30 @@ class Sketch {
     final fullEdgeSquared = fullEdge > 0 && hardness >= 1 && !smudge
         ? fullEdge * fullEdge - 1e-12
         : 0.0;
+    // Intersect wide elliptical nibs with each scanline. Keep a one-pixel
+    // margin so the existing per-pixel calculation still decides coverage.
+    final clipEllipse = !square && radius >= 24;
+    final wide2 = wide * wide, minor2 = minor * minor;
+    final yVariance = wide2 * sn * sn + minor2 * cs * cs;
+    final skew = clipEllipse ? sn * cs * (wide2 - minor2) / yVariance : 0.0;
+    final xScale = clipEllipse ? wide * minor / math.sqrt(yVariance) : 0.0;
+    final outerEdge = 1 + .5 / radius;
     for (int y = top; y < bottom; y++) {
       final Y = y + .5 - center.dy;
+      var rowLeft = left, rowRight = right;
+      if (clipEllipse) {
+        final remaining = outerEdge * outerEdge - Y * Y / yVariance;
+        if (remaining < -1e-12) continue;
+        final half = xScale * math.sqrt(math.max(0.0, remaining));
+        final middle = center.dx - .5 + skew * Y;
+        rowLeft = math.max(left, (middle - half).floor() - 1);
+        rowRight = math.min(right, (middle + half).ceil() + 2);
+      }
       final grainRow = y * 19349663;
       final pickupRow = (y - top) * pickupWidth - left;
-      for (int span = left; span < right;) {
+      for (int span = rowLeft; span < rowRight;) {
         final key = (y ~/ tileSize) * _stride + span ~/ tileSize;
-        final stop = math.min(right, span + tileSize - span % tileSize);
+        final stop = math.min(rowRight, span + tileSize - span % tileSize);
         final row = (y % tileSize) * tileSize - (span ~/ tileSize) * tileSize;
         var tile = tiles[key];
         var changed = false;
