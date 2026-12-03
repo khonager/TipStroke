@@ -10,13 +10,55 @@ import 'gallery_resample.dart';
 import 'layer_filters.dart';
 import 'sketch.dart';
 
-Future<bool> editFilter(BuildContext context, Sketch sketch, int layer) async =>
-    await showDialog<bool>(
-      context: context,
-      barrierDismissible: false,
-      builder: (_) => _FilterEditor(sketch, layer),
-    ) ??
-    false;
+Future<bool> editFilter(
+  BuildContext context,
+  Sketch sketch,
+  int layer, {
+  VoidCallback? repaintCanvas,
+  ValueChanged<ui.Image?>? overlay,
+}) async {
+  final exact = repaintCanvas != null && sketch.canPreviewFilterOnCanvas(layer);
+  final useOverlay =
+      !exact && overlay != null && sketch.canOverlayFilterPreview(layer);
+  final onCanvas = exact || useOverlay;
+  final id = sketch.layerId(layer);
+  var open = true;
+  void publish(Map<int, Uint32List> tiles) {
+    if (!open || sketch.indexOfLayerId(id) != layer) return;
+    sketch.previewPhotoTiles(layer, tiles);
+    repaintCanvas!();
+  }
+
+  var sourceHidden = false;
+  void publishOverlay(ui.Image image) {
+    if (!open || sketch.indexOfLayerId(id) != layer) return;
+    if (!sourceHidden) {
+      sketch.previewPhotoTiles(layer, {});
+      sourceHidden = true;
+    }
+    overlay!(image);
+  }
+
+  try {
+    return await showDialog<bool>(
+          context: context,
+          barrierDismissible: false,
+          barrierColor: onCanvas ? Colors.transparent : null,
+          builder: (_) => _FilterEditor(
+            sketch,
+            layer,
+            exact ? publish : null,
+            useOverlay ? publishOverlay : null,
+          ),
+        ) ??
+        false;
+  } finally {
+    open = false;
+    if (onCanvas && sketch.clearPhotoPreview(id)) repaintCanvas?.call();
+    if (sourceHidden) overlay!(null);
+  }
+}
+
 Future<bool> editColorize(
   BuildContext context,
   Sketch sketch,
@@ -30,7 +72,10 @@ Future<bool> editColorize(
     false;
 
 class _FilterEditor extends StatefulWidget {
-  const _FilterEditor(this.doc, this.index);
+  const _FilterEditor(this.doc, this.index, this.publish, this.overlay);
+  final ValueChanged<ui.Image>? overlay;
+  bool get onCanvas => publish != null || overlay != null;
+  final ValueChanged<Map<int, Uint32List>>? publish;
   final Sketch doc;
   final int index;
   @override
@@ -62,6 +107,14 @@ class _FilterState extends State<_FilterEditor> {
   Widget build(BuildContext context) => PopScope(
     canPop: !busy,
     child: AlertDialog(
+      alignment: widget.onCanvas ? Alignment.bottomCenter : null,
+      insetPadding: widget.onCanvas ? const EdgeInsets.all(8) : null,
+      constraints: !widget.onCanvas
+          ? null
+          : BoxConstraints(
+              maxWidth: 440,
+              maxHeight: MediaQuery.sizeOf(context).height * .5,
+            ),
       title: const Text('Raster adjustment'),
       content: SingleChildScrollView(
         child: AbsorbPointer(
@@ -74,6 +127,8 @@ class _FilterState extends State<_FilterEditor> {
                 doc: widget.doc,
                 index: widget.index,
                 settings: settings,
+                publish: widget.publish,
+                overlay: widget.overlay,
               ),
               DropdownButton<RasterFilter>(
                 value: kind,
@@ -250,7 +305,11 @@ class _FilterPreview extends StatefulWidget {
     required this.doc,
     required this.index,
     required this.settings,
+    required this.publish,
+    required this.overlay,
   });
+  final ValueChanged<ui.Image>? overlay;
+  final ValueChanged<Map<int, Uint32List>>? publish;
   final Sketch doc;
   final int index;
   final FilterSettings settings;
@@ -264,7 +323,10 @@ class _PreviewState extends State<_FilterPreview> {
   int revision = 0;
   bool rendering = false;
   int? frame;
-  late final source = widget.doc.effectPreview(widget.index, 128);
+  late final source = widget.doc.effectPreview(
+    widget.index,
+    widget.overlay == null ? 128 : 448,
+  );
   @override
   void initState() {
     super.initState();
@@ -289,23 +351,35 @@ class _PreviewState extends State<_FilterPreview> {
   Future<void> _render() async {
     rendering = true;
     final version = revision;
-    final (w, h, pixels, mask) = source;
-    final v = widget.settings;
-    final scaled = FilterSettings(
-      kind: v.kind,
-      radius: math.max(1, (v.radius * w / widget.doc.width).round()),
-      angle: v.angle,
-      centerX: v.centerX,
-      centerY: v.centerY,
-      threshold: v.threshold,
-      intensity: v.intensity,
-    );
     try {
+      if (widget.publish case final publish?) {
+        final tiles = await widget.doc.renderFilterPreview(
+          widget.index,
+          widget.settings,
+        );
+        if (mounted && tiles != null) {
+          publish(tiles);
+          if (previewFailed) setState(() => previewFailed = false);
+        }
+        return;
+      }
+      final (w, h, pixels, mask) = source;
+      final v = widget.settings;
+      final scaled = FilterSettings(
+        kind: v.kind,
+        radius: math.max(1, (v.radius * w / widget.doc.width).round()),
+        angle: v.angle,
+        centerX: v.centerX,
+        centerY: v.centerY,
+        threshold: v.threshold,
+        intensity: v.intensity,
+      );
       final result = await _renderFilterPreview(pixels, mask, w, h, scaled);
       if (!mounted) {
         result.dispose();
         return;
       }
+      widget.overlay?.call(result);
       setState(() {
         image?.dispose();
         image = result;
@@ -331,15 +405,20 @@ class _PreviewState extends State<_FilterPreview> {
   }
 
   @override
-  Widget build(BuildContext context) => SizedBox(
-    height: 112,
-    child: ColoredBox(
-      color: Color(widget.doc.effectiveBackground),
-      child: previewFailed
-          ? const Center(child: Text('Preview unavailable'))
-          : RawImage(image: image, fit: BoxFit.contain),
-    ),
-  );
+  Widget build(BuildContext context) =>
+      widget.publish != null || widget.overlay != null
+      ? (previewFailed
+            ? const Text('Preview unavailable')
+            : const SizedBox.shrink())
+      : SizedBox(
+          height: 112,
+          child: ColoredBox(
+            color: Color(widget.doc.effectiveBackground),
+            child: previewFailed
+                ? const Center(child: Text('Preview unavailable'))
+                : RawImage(image: image, fit: BoxFit.contain),
+          ),
+        );
 }
 
 Future<ui.Image> _renderFilterPreview(

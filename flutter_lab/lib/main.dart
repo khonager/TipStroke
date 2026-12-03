@@ -915,10 +915,22 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     }
   }
 
+  Future<void> _editCanvasFilter(String id) async {
+    final layer = doc.indexOfLayerId(id);
+    if (layer < 0 || !mounted) return;
+    final opacity = doc.layerOpacity(layer);
+    final applied = await editFilter(
+      context, doc, layer,
+      repaintCanvas: () => surface.currentState?._schedule(),
+      overlay: (image) => surface.currentState?.setFilterOverlay(image, opacity),
+    );
+    if (applied && mounted) _changed();
+  }
+
   Future<void> _chooseDrawingTool(String choice) async {
     surface.currentState?.abort();
     if (choice == 'filter') {
-      if (await editFilter(context, doc, doc.activeLayer) && mounted) _changed();
+      await _editCanvasFilter(doc.layerId(doc.activeLayer));
       return;
     }
     if (choice == 'adjust') {
@@ -1218,6 +1230,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
             _redrawAppearance();
           },
           onCanvasTransform: _transformPhotoLayer,
+          onCanvasFilter: _editCanvasFilter,
         );
       } finally {
         canvas?.cancelOpacityWarmup();
@@ -2838,6 +2851,15 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
 
   void _schedule() => paintRevision.value++;
 
+  ({ui.Image image, double opacity})? filterOverlay;
+
+  void setFilterOverlay(ui.Image? image, double opacity) {
+    filterOverlay?.image.dispose();
+    setState(() {
+      filterOverlay = image == null ? null : (image: image.clone(), opacity: opacity);
+    });
+  }
+
   ({PhotoLayer pose, ui.Picture image, double opacity})? motionOverlay;
 
   Future<bool> recordMotion(int end, RecordingTiming timing) =>
@@ -3109,6 +3131,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
       WidgetsBinding.instance.cancelFrameCallbackWithId(frame);
     }
     widget.doc.previewBase = null;
+    filterOverlay?.image.dispose();
     mediaImage?.dispose();
     holdTimer?.cancel();
     clearShape();
@@ -3829,6 +3852,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
                   mediaImage,
                   nativeVideo,
                   motionOverlay,
+                  filterOverlay,
                   imageFor,
                   (index) => rawVersions[index]?.$1,
                   _beginTilePaint,
@@ -3869,6 +3893,7 @@ class _CanvasPainter extends CustomPainter {
     this.mediaImage,
     this.nativeVideo,
     this.motionOverlay,
+    this.filterOverlay,
     this.imageFor,
     this.rawImageLayer,
     this.beginTilePaint,
@@ -3887,6 +3912,7 @@ class _CanvasPainter extends CustomPainter {
   final ui.Image? mediaImage;
   final bool nativeVideo;
   final ({PhotoLayer pose, ui.Picture image, double opacity})? motionOverlay;
+  final ({ui.Image image, double opacity})? filterOverlay;
   final FillFeedback fillFeedback;
   final Sketch doc;
   final ui.Image? Function(int, int, bool, int?) imageFor;
@@ -4031,6 +4057,17 @@ class _CanvasPainter extends CustomPainter {
     beginTilePaint();
     drawTiles();
     endTilePaint();
+    if (filterOverlay case final draft?) {
+      final image = draft.image;
+      canvas.drawImageRect(
+        image,
+        Rect.fromLTWH(0, 0, image.width.toDouble(), image.height.toDouble()),
+        paper,
+        Paint()
+          ..filterQuality = FilterQuality.low
+          ..color = Colors.white.withValues(alpha: draft.opacity),
+      );
+    }
     final motion = motionOverlay;
     if (motion != null) {
       final photo = motion.pose;

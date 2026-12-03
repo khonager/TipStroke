@@ -1,10 +1,50 @@
 part of 'sketch.dart';
 
 extension SketchEffects on Sketch {
+  _Layer _filterSource(_Layer layer) =>
+      _layers.where((l) => l.id == layer.filterSourceId).firstOrNull ?? layer;
+
+  bool canPreviewFilterOnCanvas(int index) {
+    final layer = _layers[index];
+    if (!layer.visible || layer.opacity == 0) return false;
+    final source = _filterSource(layer);
+    // Even the widest motion kernel reaches at most two neighboring tiles on
+    // either side. Keep the transient full-resolution replacement under 3 MiB.
+    return source.existingTiles.isNotEmpty &&
+        math.min(tileCount, source.existingTiles.length * 25) <= 48;
+  }
+
+  bool canOverlayFilterPreview(int index) {
+    final layer = _layers[index];
+    return layer.visible &&
+        layer.opacity > 0 &&
+        layer.blendMode == LayerBlendMode.normal &&
+        layer.clipSourceId == null &&
+        layer.activePhoto?.coverageOnly != true &&
+        !_hasOnionNeighbors &&
+        (mediaDrawingActive || layer.backgroundTiles != null) &&
+        !_layers.skip(index + 1).any((other) => other.visible);
+  }
+
+  Future<Map<int, Uint32List>?> renderFilterPreview(
+    int index,
+    FilterSettings settings,
+  ) async {
+    final layer = _layers[index], source = _filterSource(layer);
+    final input = _capture(source), frame = source.frameId;
+    final output = await filterInWorker(input, settings);
+    if (!_current(source, frame, input) || !_layers.contains(layer))
+      return null;
+    return {
+      for (final entry in output.entries)
+        entry.key ~/ Sketch._stride * columns + entry.key % Sketch._stride:
+            entry.value,
+    };
+  }
+
   (int, int, Uint32List, Uint8List?) effectPreview(int index, int maxEdge) {
     final layer = _layers[index];
-    final source =
-        _layers.where((l) => l.id == layer.filterSourceId).firstOrNull ?? layer;
+    final source = _filterSource(layer);
     final scale = math.min(1.0, maxEdge / math.max(width, height));
     final w = math.max(1, (width * scale).round()),
         h = math.max(1, (height * scale).round());
@@ -140,8 +180,7 @@ extension SketchEffects on Sketch {
       return false;
     cancel();
     final layer = _layers[index];
-    final source =
-        _layers.where((l) => l.id == layer.filterSourceId).firstOrNull ?? layer;
+    final source = _filterSource(layer);
     final oldResult = source == layer ? null : layer;
     if (source.tiles.isEmpty)
       throw const FormatException('The layer has no painted pixels.');

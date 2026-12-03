@@ -11,6 +11,7 @@ Future<void> showLayersPanel(
   LayerThumbnailCache? thumbnails,
   VoidCallback? onPreview,
   Future<void> Function(String layerId)? onCanvasTransform,
+  Future<void> Function(String layerId)? onCanvasFilter,
 }) {
   final overlay = Navigator.of(
     context,
@@ -91,6 +92,7 @@ Future<void> showLayersPanel(
                     thumbnails: thumbnails,
                     onPreview: onPreview,
                     onCanvasTransform: onCanvasTransform,
+                    onCanvasFilter: onCanvasFilter,
                     onChanged: onChanged,
                     visibleDocumentRect: visibleDocumentRect,
                     floating: true,
@@ -132,6 +134,7 @@ class _LayerControls extends StatefulWidget {
     this.onPreview,
     this.onImporting,
     this.onCanvasTransform,
+    this.onCanvasFilter,
     this.visibleDocumentRect,
     this.floating = false,
     this.height = double.infinity,
@@ -141,7 +144,7 @@ class _LayerControls extends StatefulWidget {
   final LayerThumbnailCache? thumbnails;
   final VoidCallback? onPreview;
   final ValueChanged<bool>? onImporting;
-  final Future<void> Function(String layerId)? onCanvasTransform;
+  final Future<void> Function(String layerId)? onCanvasTransform, onCanvasFilter;
   final Rect Function()? visibleDocumentRect;
   final bool floating;
   final double height;
@@ -1002,7 +1005,13 @@ class _LayerControlsState extends State<_LayerControls>
     onSelected: (action) async {
       switch (action) {
         case 'filter':
-          if (await editFilter(context, doc, i) && mounted) update(true);
+          if (widget.onCanvasFilter case final edit?) {
+            final id = doc.layerId(i);
+            Navigator.pop(context);
+            await edit(id);
+          } else if (await editFilter(context, doc, i) && mounted) {
+            update(true);
+          }
         case 'colorize':
           if (await editColorize(context, doc, i) && mounted) update(true);
         case 'photo':
