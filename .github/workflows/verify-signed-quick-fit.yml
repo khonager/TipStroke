@@ -1,0 +1,41 @@
+name: Measure quick-fit in the signed Flutter .19 and .20 APKs
+on:
+  push:
+    branches: [verify/flutter20-pinch]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  measure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: tipstroke-flutter-lab
+          run-id: 47001223691
+          github-token: ${{ github.token }}
+      - name: Verify signed inputs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha256sum -c TipStroke-Flutter-Lab.apk.sha256
+          gh release download flutter-lab-3 --pattern 'TipStroke-Flutter-Lab.apk*' --dir original-lab
+          (cd original-lab && sha256sum -c TipStroke-Flutter-Lab.apk.sha256)
+          gh release download flutter-lab-19 --pattern 'TipStroke-Flutter-Lab.apk*' --dir previous-lab
+          (cd previous-lab && sha256sum -c TipStroke-Flutter-Lab.apk.sha256)
+          python3 -m pip install Pillow uiautomator2==3.7.1
+          sudo chmod a+rw /dev/kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          script: python3 tools/test-flutter-lab.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: signed-gesture-results
+          path: large-brush-*.json
