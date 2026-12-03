@@ -211,13 +211,15 @@ class _VideoPanelState extends State<_VideoPanel> {
     super.dispose();
   }
 
-  void _commit(VideoEdit? edit, {int? select}) {
+  void _commit(VideoEdit? edit, {int? select, bool seekToSelection = true}) {
     _stop();
     doc.setVideoEdit(edit);
     selected = edit == null
         ? 0
         : (select ?? selected).clamp(0, edit.clips.length - 1);
-    if (edit != null && select != null) doc.seekVideo(edit.startUs(selected));
+    if (edit != null && select != null && seekToSelection) {
+      doc.seekVideo(edit.startUs(selected));
+    }
     widget.changed();
     setState(() {});
     _preview();
@@ -423,7 +425,11 @@ class _VideoPanelState extends State<_VideoPanel> {
                       onSelected: (_) {
                         _stop();
                         selected = i;
-                        _seek(edit.startUs(i));
+                        final start = edit.startUs(i);
+                        final position = doc.videoPositionUs;
+                        final visible = position >= start &&
+                            position < start + edit.clips[i].durationUs;
+                        _seek(edit.isOverlay(i) && visible ? position : start);
                       },
                     ),
                   ),
@@ -457,6 +463,7 @@ class _VideoPanelState extends State<_VideoPanel> {
                     ? () => _commit(
                         edit.move(selected, selected - 1),
                         select: selected - 1,
+                        seekToSelection: !edit.isOverlay(selected),
                       )
                     : null,
                 icon: const Icon(Icons.arrow_back),
@@ -471,6 +478,7 @@ class _VideoPanelState extends State<_VideoPanel> {
                     ? () => _commit(
                         edit.move(selected, selected + 1),
                         select: selected + 1,
+                        seekToSelection: !edit.isOverlay(selected),
                       )
                     : null,
                 icon: const Icon(Icons.arrow_forward),

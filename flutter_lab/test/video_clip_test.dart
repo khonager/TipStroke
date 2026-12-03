@@ -230,6 +230,28 @@ void main() {
     expect(edit.clips.map((c) => c.durationUs), [1000000, 150000, 150000]);
     expect(edit.startUs(2), 350000);
     expect(doc.videoPositionUs, 350000);
+    t.widget<Slider>(find.byType(Slider).first).onChanged!(400000);
+    await t.pump();
+    await t.ensureVisible(find.text('3. Actor'));
+    await t.tap(find.text('3. Actor'));
+    await t.pump();
+    expect(doc.videoPositionUs, 400000);
+    await t.tap(find.text('2. Actor'));
+    await t.pump();
+    expect(doc.videoPositionUs, 200000);
+    await t.tap(find.text('3. Actor'));
+    await t.pump();
+    expect(doc.videoPositionUs, 350000);
+    t.widget<Slider>(find.byType(Slider).first).onChanged!(400000);
+    await t.pump();
+    for (final (label, index) in [('Lower overlay', 1), ('Raise overlay', 2)]) {
+      await t.ensureVisible(find.byTooltip(label));
+      await t.tap(find.byTooltip(label));
+      await t.pump();
+      expect(doc.videoEdit!.clips[index].id, edit.clips.last.id);
+      expect(doc.videoPositionUs, 400000);
+      expect(doc.videoEdit!.startUs(index), 350000);
+    }
   });
   testWidgets(
     'a PNG clip moves under the finger at the playhead and Cancel preserves its previous pose',
