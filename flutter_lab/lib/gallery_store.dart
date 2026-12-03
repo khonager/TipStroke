@@ -160,20 +160,37 @@ class GalleryStore {
     return await folder.exists() ? _read(folder) : null;
   }
 
+  Future<Set<String>> copiedNativeIds() async {
+    final ids = <String>{};
+    for (final folder in [_projects, _trash, _vault]) {
+      await for (final entry in folder.list(followLinks: false)) {
+        if (entry is! Directory) continue;
+        final name = entry.uri.pathSegments.lastWhere((part) => part.isNotEmpty);
+        if (name.startsWith('native-')) ids.add(name.substring(7));
+      }
+    }
+    return ids;
+  }
+
+  Future<GalleryProject?> reusableNativeCopy(String sourceId) async {
+    final id = nativeCopyId(sourceId);
+    if (await Directory('${_vault.path}/$id').exists()) {
+      throw const FormatException('An editable copy already exists.');
+    }
+    if (await Directory('${_trash.path}/$id').exists()) {
+      throw const FormatException('Restore the editable copy from Trash.');
+    }
+    return nativeCopy(sourceId);
+  }
+
   Future<GalleryProject> createNativeCopy(
     String sourceId,
     String name,
     Future<void> Function(File) initializeDrawing,
   ) async {
     final id = nativeCopyId(sourceId);
-    if (await Directory('${_vault.path}/$id').exists()) {
-      throw const FormatException('An editable copy already exists.');
-    }
-    final existing = await nativeCopy(sourceId);
+    final existing = await reusableNativeCopy(sourceId);
     if (existing != null) return existing;
-    if (await nativeCopy(sourceId, trash: true) != null) {
-      throw const FormatException('Restore the editable copy from Trash.');
-    }
     try {
       return await _stage(
         name,

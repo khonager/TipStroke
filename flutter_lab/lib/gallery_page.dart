@@ -249,11 +249,8 @@ class _GalleryPageState extends State<GalleryPage> {
     try {
       sourceId ??= await readNativeDrawingId(dir);
       if (sourceId != null) {
-        final existing = await store.nativeCopy(sourceId);
+        final existing = await store.reusableNativeCopy(sourceId);
         if (existing != null) return existing;
-        if (await store.nativeCopy(sourceId, trash: true) != null) {
-          throw const FormatException('Restore the editable copy from Trash.');
-        }
       }
       final source = await importEditableNativeCopy(dir);
       final title = _importTitle(source.name, 'Untitled drawing');
@@ -339,15 +336,10 @@ class _GalleryPageState extends State<GalleryPage> {
   Future<void> _chooseImport() => _perform(() async {
     final legacy = LegacyGallery(support);
     final library = await legacy.list();
-    final active = projects.map((project) => project.id).toSet();
-    final discarded = {
-      for (final project in await store.list(trash: true)) project.id,
-    };
+    final existing = await store.copiedNativeIds();
     final available = [
       for (final drawing in library.drawings)
-        if (!active.contains(store.nativeCopyId(drawing.id)) &&
-            !discarded.contains(store.nativeCopyId(drawing.id)))
-          drawing,
+        if (!existing.contains(drawing.id)) drawing,
     ];
     if (!mounted) return;
     final choice = await showModalBottomSheet<Set<String>>(

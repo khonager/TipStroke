@@ -110,7 +110,14 @@ void main() {
     ).createNativeCopy('source-id', 'Copy', write);
     expect(same.id, copy.id);
     expect(await same.sketchFile.readAsString(), 'edited');
-    await gallery.move(same, toTrash: true);
+    expect(await gallery.copiedNativeIds(), {'source-id'});
+    final hidden = await gallery.moveVault(same, intoVault: true);
+    expect(await gallery.copiedNativeIds(), {'source-id'});
+    await expectLater(gallery.reusableNativeCopy('source-id'), throwsFormatException);
+    expect(await gallery.list(), isEmpty);
+    final restored = await gallery.moveVault(hidden, intoVault: false);
+    await gallery.move(restored, toTrash: true);
+    expect(await gallery.copiedNativeIds(), {'source-id'});
     await expectLater(
       gallery.createNativeCopy('source-id', 'Copy', write),
       throwsFormatException,
