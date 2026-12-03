@@ -349,6 +349,8 @@ extension _GalleryGrid on _GalleryPageState {
             ),
           );
           if (busy || trash || selecting) return card;
+          late Size dragSize;
+          late Offset grabPoint;
           return MetaData(
             key: ValueKey('drop-$id'),
             metaData: _GalleryCardId(id),
@@ -370,12 +372,22 @@ extension _GalleryGrid on _GalleryPageState {
               onDraggableCanceled: (_, _) {
                 if (mounted) _stopDragScroll();
               },
-              dragAnchorStrategy: pointerDragAnchorStrategy,
-              feedback: Material(
-                elevation: 8,
-                child: Padding(
-                  padding: const EdgeInsets.all(12),
-                  child: Text(name),
+              dragAnchorStrategy: (_, context, position) {
+                final box = context.findRenderObject()! as RenderBox;
+                dragSize = box.size;
+                grabPoint = box.globalToLocal(position);
+                // The grid uses the finger position to distinguish an edge drop
+                // from stacking. Offset the overlay artwork independently.
+                return Offset.zero;
+              },
+              feedback: Builder(
+                builder: (_) => Transform.translate(
+                  offset: -grabPoint,
+                  child: SizedBox.fromSize(
+                    key: const ValueKey('gallery-drag-preview'),
+                    size: dragSize,
+                    child: Opacity(opacity: .72, child: card),
+                  ),
                 ),
               ),
               childWhenDragging: Opacity(opacity: .4, child: card),
