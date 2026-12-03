@@ -1,7 +1,7 @@
 import 'dart:collection';
 import 'dart:async';
 import 'dart:math' as math;
-import 'dart:typed_data';
+import 'cel_tiles.dart';
 import 'dart:ui' as ui;
 
 import 'package:flutter/widgets.dart';
@@ -70,6 +70,14 @@ class FrameThumbnailCache {
         final (snapshot, edge) = job;
         final work = entry.work = PreviewWork();
         try {
+          for (final layer in snapshot.layers) {
+            if (layer.tiles case final CelTiles cold) {
+              await cold.prepare(
+                stillNeeded: () => !work.cancelled && !entry.closed,
+              );
+            }
+          }
+          if (work.cancelled || entry.closed) continue;
           final scale = math.min(
             1.0,
             edge / math.max(snapshot.width, snapshot.height),
@@ -127,7 +135,7 @@ class _FramePreview extends ValueNotifier<ui.Image?> {
   PreviewWork? work;
   (SketchDiskImage, int)? pending;
   List<Object?> _properties = const [];
-  List<Map<int, WeakReference<Uint32List>>> _tiles = const [];
+  List<Map<int, WeakReference<Object>>> _tiles = const [];
 
   void prepare(Sketch source, int index, int target) {
     if (!invalid &&
@@ -162,8 +170,11 @@ class _FramePreview extends ValueNotifier<ui.Image?> {
         Iterable<int>.generate(_tiles.length).every((index) {
           final before = _tiles[index], after = snapshot.layers[index].tiles;
           return before.length == after.length &&
-              after.entries.every(
-                (entry) => identical(before[entry.key]?.target, entry.value),
+              after.keys.every(
+                (key) => identical(
+                  before[key]?.target,
+                  after is CelTiles ? after.paintIdentity(key) : after[key],
+                ),
               );
         })) {
       return;
@@ -174,8 +185,12 @@ class _FramePreview extends ValueNotifier<ui.Image?> {
     _tiles = [
       for (final layer in snapshot.layers)
         {
-          for (final entry in layer.tiles.entries)
-            entry.key: WeakReference(entry.value),
+          for (final key in layer.tiles.keys)
+            key: WeakReference(
+              layer.tiles is CelTiles
+                  ? (layer.tiles as CelTiles).paintIdentity(key)!
+                  : layer.tiles[key]!,
+            ),
         },
     ];
     pending = (snapshot, target);

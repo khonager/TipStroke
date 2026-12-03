@@ -1,3 +1,4 @@
+import 'package:ink_lab/cel_tiles.dart';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -26,6 +27,55 @@ void main() {
       jsonDecode(file.readAsStringSync()) as Map<String, dynamic>;
   Map<String, dynamic> tileNames() =>
       (manifest()['layers'] as List).first['tiles'] as Map<String, dynamic>;
+
+  test('unopened editable frames survive save, eviction, edits and a new store', () async {
+    final doc = Sketch(width: 128, height: 128);
+    for (var i = 0; i < 3; i++) {
+      if (i > 0) doc.addFrame();
+      mark(doc, 32, 32, 0xff003300 + i);
+    }
+    final store = SketchStore(file);
+    await store.save(doc);
+    final reopened = Sketch();
+    await store.open(reopened);
+    final dormant = reopened.snapshotForDisk().layers.single.cels.values;
+    expect(dormant, hasLength(2));
+    expect(dormant.every((cel) => cel is CelTiles && cel.encoded.length == 1), isTrue);
+    var needed = true;
+    final canceled = reopened.prepareFrame(0, () => needed);
+    needed = false;
+    await canceled;
+    expect(reopened.selectedFrame, 2);
+    final loading = reopened.prepareFrame(0, () => true);
+    expect(loading, isNotNull);
+    await loading;
+    expect(reopened.prepareFrame(0, () => true), isNull);
+    final copy = SketchStore(File('${file.path}-portable'));
+    await copy.save(reopened);
+    reopened.renameLayer(0, 'Saved while inactive');
+    await store.save(reopened);
+    reopened.selectFrame(0);
+    expect(reopened.read(32, 32), 0xff003300);
+    mark(reopened, 32, 32, 0xff990011);
+    reopened.selectFrame(1);
+    reopened.reportMemoryPressure();
+    reopened.selectFrame(0);
+    expect(reopened.read(32, 32), 0xff990011);
+    reopened.undo();
+    expect(reopened.read(32, 32), 0xff003300);
+    reopened.redo();
+    await store.save(reopened);
+    for (final entry in [(copy, 0xff003300), (store, 0xff990011)]) {
+      final loaded = Sketch();
+      await entry.$1.open(loaded);
+      loaded.selectFrame(0);
+      expect(loaded.read(32, 32), entry.$2);
+      loaded.selectFrame(1);
+      expect(loaded.read(32, 32), 0xff003301);
+      loaded.selectFrame(2);
+      expect(loaded.read(32, 32), 0xff003302);
+    }
+  });
 
   test(
     'gallery skips invisible paint but retains hidden clipping sources',

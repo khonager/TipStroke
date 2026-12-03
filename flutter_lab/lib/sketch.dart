@@ -18,6 +18,7 @@ import 'tip_adjustments.dart';
 
 import 'selection_geometry.dart';
 import 'canvas_resize.dart';
+import 'cel_tiles.dart';
 part 'selection_edits.dart';
 part 'shadow_pull.dart';
 part 'flood_fill.dart';
@@ -253,7 +254,9 @@ class Sketch {
         rowMajor ? key ~/ _stride * columns + key % _stride : key;
     final tiles = rowMajor
         ? {for (final e in layer.existingTiles.entries) index(e.key): e.value}
-        : Map.of(layer.existingTiles);
+        : layer.existingTiles is CelTiles
+            ? (layer.existingTiles as CelTiles).snapshot()
+            : Map.of(layer.existingTiles);
     // A save started during the next gesture must contain only finished edits.
     final provisional =
         _selectionEdit?.before[layer] ??
@@ -320,8 +323,9 @@ class Sketch {
           previewFrameId != null &&
           layer.backgroundTiles == null &&
           layer.frameId != previewFrameId;
+      final otherTiles = layer.cels[previewFrameId];
       final tiles = otherFrame
-          ? Map<int, Uint32List>.of(layer.cels[previewFrameId] ?? const {})
+          ? otherTiles is CelTiles ? otherTiles.snapshot() : Map<int, Uint32List>.of(otherTiles ?? const {})
           : _committedLayerTiles(layer);
       final maskBytes = <String, Uint8List>{};
       final metadata = layer.metadata(
@@ -357,7 +361,9 @@ class Sketch {
           if ((e.key != frameId(_selectedFrame) ||
                   _layers[i].backgroundTiles != null) &&
               e.value.isNotEmpty)
-            layers[i].cels[e.key] = Map.of(e.value);
+            layers[i].cels[e.key] = e.value is CelTiles
+                ? (e.value as CelTiles).snapshot()
+                : Map.of(e.value);
         }
       }
     return SketchDiskImage(
@@ -430,7 +436,15 @@ class Sketch {
 
       if (saved.tiles.isNotEmpty) restoreTiles(saved.tiles, layer.tiles);
       for (final cel in saved.cels.entries) {
-        restoreTiles(cel.value, layer.cels.putIfAbsent(cel.key, () => {}));
+        final tiles = cel.value;
+        if (tiles is CelTiles) {
+          if (tiles.keys.any((key) => key < 0 || key % _stride >= cols || key ~/ _stride >= rows)) {
+            throw const FormatException('Invalid layer tile');
+          }
+          layer.cels[cel.key] = tiles.snapshot();
+        } else {
+          restoreTiles(tiles, layer.cels.putIfAbsent(cel.key, () => {}));
+        }
       }
       restored.add(layer);
     }
@@ -512,11 +526,12 @@ class Sketch {
     remaining -= references * _tileReferenceBytes;
     if (remaining - references * tileBytes >= maximum * tileBytes) return maximum;
     if (remaining <= minimum * tileBytes) return minimum;
-    final counted = Set<Uint32List>.identity();
+    final counted = Set<TypedData>.identity();
     for (final layer in _layers) {
       for (final tiles in layer.paintStores) {
-        for (final tile in tiles.values) {
-          if (counted.add(tile)) remaining -= tileBytes;
+        final retained = tiles is CelTiles ? tiles.retainedData : tiles.values;
+        for (final buffer in retained) {
+          if (counted.add(buffer)) remaining -= buffer.lengthInBytes;
           if (remaining <= minimum * tileBytes) return minimum;
         }
       }
@@ -527,6 +542,13 @@ class Sketch {
   void reportMemoryPressure() {
     hasMemoryWarning = true;
     _receivedMemoryPressure = true;
+    for (final layer in _layers) {
+      for (final cel in layer.cels.entries) {
+        if (cel.key != layer.frameId && cel.value is CelTiles) {
+          (cel.value as CelTiles).evict();
+        }
+      }
+    }
   }
   // Document tile keys stay stable as canvas dimensions change.
   static const _stride = maxDimension ~/ tileSize;
@@ -2735,7 +2757,9 @@ class Sketch {
     toggle();
     // Undo owns the removed layer, including cels outside the visible frame.
     final buffers = Set<TypedData>.identity();
-    for (final cel in deleted.cels.values) { buffers.addAll(cel.values); }
+    for (final cel in deleted.cels.values) {
+      buffers.addAll(cel is CelTiles ? cel.retainedData : cel.values);
+    }
     if (deleted.backgroundTiles case final tiles?) buffers.addAll(tiles.values);
     if (deleted.photo case final photo?) buffers.add(photo.original);
     for (final pose in deleted.photoPoses.values) { buffers.add(pose.original); }

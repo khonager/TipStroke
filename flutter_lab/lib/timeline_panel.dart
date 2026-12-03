@@ -85,7 +85,57 @@ class _TimelineState extends State<TimelinePanel>
       widget.thumbnails ?? (_localThumbnails ??= FrameThumbnailCache());
   Sketch get doc => widget.doc;
   bool get running => ticker.isActive;
+  Object? _frameRequest;
+  String? _loadingFrame;
+  VoidCallback? _afterFrame;
+
+  void showFrame(int index, VoidCallback changed, {bool playback = false, bool last = false}) {
+    final source = doc, id = source.frameId(index);
+    if (_loadingFrame != null && (playback || _loadingFrame == id)) {
+      if (!playback) _afterFrame = changed;
+      return;
+    }
+    _afterFrame = changed;
+    if (_loadingFrame == null && index == source.selectedFrame) {
+      if (last) stop();
+      return;
+    }
+    final previous = source.frameId(source.selectedFrame);
+    final request = _frameRequest = Object();
+    _loadingFrame = null;
+    bool current() => mounted && identical(doc, source) && _frameRequest == request &&
+        index < source.frameCount && source.frameId(index) == id &&
+        source.frameId(source.selectedFrame) == previous;
+    void display() {
+      if (!current()) return;
+      if (source.selectFrame(index)) _afterFrame?.call();
+      if (last) stop();
+    }
+    if (index == source.selectedFrame) {
+      if (last) stop();
+      return;
+    }
+    final loading = source.prepareFrame(index, current);
+    if (loading == null) {
+      display();
+      return;
+    }
+    _loadingFrame = id;
+    loading.then((_) {
+      if (_frameRequest == request) _loadingFrame = null;
+      display();
+    }, onError: (Object error, StackTrace stack) {
+      if (_frameRequest == request) _loadingFrame = null;
+      if (!current()) return;
+      if (running) stop();
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        SnackBar(content: Text('Could not load animation frame: $error')),
+      );
+    });
+  }
   void stop() {
+    _frameRequest = null;
+    _loadingFrame = null;
     ticker.stop();
     doc.stopLiveRecording();
     widget.playing(false);
@@ -105,9 +155,8 @@ class _TimelineState extends State<TimelinePanel>
       return;
     }
     final tick = startTick + elapsed.inMicroseconds * doc.fps ~/ 1000000;
-    final changed = doc.selectFrame(doc.frameAtPlaybackTick(tick));
-    if (changed) widget.preview();
-    if (doc.playbackMode == PlaybackMode.once && tick >= doc.totalTicks) stop();
+    showFrame(doc.frameAtPlaybackTick(tick), widget.preview,
+      playback: true, last: doc.playbackMode == PlaybackMode.once && tick >= doc.totalTicks);
   }
 
   void play() {
@@ -229,8 +278,9 @@ class _TimelineState extends State<TimelinePanel>
                     if (doc.videoEdit != null) {
                       doc.seekVideo(doc.frameSourceTimeUs(i) ?? 0);
                       widget.change();
-                    } else if (doc.selectFrame(i))
-                      widget.change();
+                    } else {
+                      showFrame(i, widget.change);
+                    }
                   },
           );
           if (doc.videoEdit != null || doc.frameCount < 2 || running) {
@@ -380,9 +430,15 @@ class _TimelineState extends State<TimelinePanel>
               onChanged: running || doc.frameCount == 1
                   ? null
                   : (v) {
-                      if (doc.selectFrame(v.round())) widget.preview();
+                      showFrame(v.round(), widget.preview);
                     },
-              onChangeEnd: (_) => widget.change(),
+              onChangeEnd: (value) {
+                if (_loadingFrame == doc.frameId(value.round())) {
+                  _afterFrame = widget.change;
+                } else {
+                  widget.change();
+                }
+              },
             ),
           if (expanded)
             SingleChildScrollView(

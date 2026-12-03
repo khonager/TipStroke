@@ -224,6 +224,24 @@ extension SketchTimeline on Sketch {
     return low;
   }
 
+  Future<void>? prepareFrame(int index, bool Function() stillNeeded) {
+    final id = frameId(index);
+    final cold = [
+      for (final layer in _layers)
+        if (layer.backgroundTiles == null)
+          if (layer.cels[id] case final CelTiles tiles)
+          if (tiles.needsPreparation) tiles,
+    ];
+    if (cold.isEmpty) return null;
+    Future<void> load() async {
+      for (final cel in cold) {
+        if (!stillNeeded()) return;
+        await cel.prepare(stillNeeded: stillNeeded);
+      }
+    }
+    return load();
+  }
+
   bool selectFrame(int index) {
     if (index < 0 ||
         index >= frameCount ||
@@ -250,13 +268,16 @@ extension SketchTimeline on Sketch {
       } else if (!identical(previous, next)) {
         // A duplicated cel shares immutable tile buffers until its first edit.
         // The same buffer at the same coordinate has the same display pixels.
-        for (final tile in previous.entries) {
-          if (!identical(tile.value, next[tile.key])) _touch(tile.key);
+        for (final key in previous.keys) {
+          final prior = previous is CelTiles ? previous.paintIdentity(key) : previous[key];
+          final after = next is CelTiles ? next.paintIdentity(key) : next[key];
+          if (!identical(prior, after)) _touch(key);
         }
         for (final key in next.keys) {
           if (!previous.containsKey(key)) _touch(key);
         }
       }
+      if (previous is CelTiles && !identical(previous, next)) previous.evict();
     }
     _selectedFrame = index;
     if (_onionPreview) _invalidateNeighbors();
@@ -350,11 +371,13 @@ extension SketchTimeline on Sketch {
     swap();
     // Deleted cels retain their maps and unique paint buffers for undo. A
     // uniform layer can reference the same buffer at thousands of positions.
-    final buffers = Set<Uint32List>.identity();
+    final buffers = Set<TypedData>.identity();
     for (final cel in cels.values) {
-      buffers.addAll(cel.values);
+      buffers.addAll(cel is CelTiles ? cel.retainedData : cel.values);
     }
-    _remember(buffers.length + Sketch._sharedCelHistoryWeight(cels.values), swap);
+    final bytes = buffers.fold<int>(0, (n, data) => n + data.lengthInBytes);
+    const tileBytes = Sketch.tilePixels * 4;
+    _remember((bytes + tileBytes - 1) ~/ tileBytes + Sketch._sharedCelHistoryWeight(cels.values), swap);
     return true;
   }
 

@@ -1,0 +1,132 @@
+import 'dart:collection';
+import 'dart:io';
+import 'dart:typed_data';
+import 'package:flutter/foundation.dart' show compute;
+
+List<Uint32List> _expandTiles(List<Uint8List> sources) => [
+  for (final bytes in sources) _expandTile(bytes),
+];
+
+Uint32List _expandTile(Uint8List bytes) {
+  final raw = zlib.decode(bytes);
+  return Uint32List.sublistView(
+    raw is Uint8List ? raw : Uint8List.fromList(raw),
+  ).asUnmodifiableView();
+}
+
+/// A validated tile from a saved generation. The compressed bytes keep undo
+/// and snapshots usable even after another writer replaces that generation.
+class EncodedCelTile {
+  EncodedCelTile(this.bytes);
+  final Uint8List bytes;
+  static final _decoded = Expando<WeakReference<Uint32List>>(
+    'decoded cel paint',
+  );
+
+  Uint32List? get cached => _decoded[this]?.target;
+  void remember(Uint32List pixels) => _decoded[this] = WeakReference(pixels);
+
+  Uint32List decode() {
+    final existing = _decoded[this]?.target;
+    if (existing != null) return existing;
+    final view = _expandTile(bytes);
+    _decoded[this] = WeakReference(view);
+    return view;
+  }
+}
+
+/// Ordinary map operations stay editable. Snapshots and eviction only touch
+/// references. Edited pixels have no encoded equivalent and remain resident.
+class CelTiles extends MapBase<int, Uint32List> {
+  CelTiles(this.encoded, [Map<int, Uint32List>? edits]) : _edits = edits ?? {};
+  final Map<int, EncodedCelTile> encoded;
+  final Map<int, Uint32List> _edits;
+  final _resident = <int, Uint32List>{};
+
+  CelTiles snapshot() => CelTiles(Map.of(encoded), Map.of(_edits));
+  Object? paintIdentity(int key) => encoded[key] ?? _edits[key];
+
+  Iterable<TypedData> get retainedData sync* {
+    for (final tile in encoded.values) {
+      yield tile.bytes;
+    }
+    yield* residentBuffers;
+  }
+
+  Iterable<Uint32List> get residentBuffers sync* {
+    yield* _edits.values;
+    yield* _resident.values;
+  }
+
+  bool get needsPreparation => _resident.length < encoded.length;
+  void evict() => _resident.clear();
+
+  Future<void> prepare({bool Function()? stillNeeded}) async {
+    final missing = <EncodedCelTile, List<int>>{};
+    for (final e in encoded.entries) {
+      if (_resident.containsKey(e.key)) continue;
+      if (e.value.cached case final pixels?) {
+        _resident[e.key] = pixels;
+      } else {
+        (missing[e.value] ??= []).add(e.key);
+      }
+    }
+    final sources = missing.keys.toList();
+    for (var i = 0; i < sources.length; i += 32) {
+      if (stillNeeded?.call() == false) return;
+      final batch = sources.skip(i).take(32).toList();
+      final pixels = await compute(_expandTiles, [
+        for (final source in batch) source.bytes,
+      ]);
+      if (stillNeeded?.call() == false) return;
+      for (var j = 0; j < batch.length; j++) {
+        final source = batch[j], buffer = source.cached ?? pixels[j];
+        source.remember(buffer);
+        for (final key in missing[source]!) {
+          if (identical(encoded[key], source)) _resident[key] = buffer;
+        }
+      }
+    }
+  }
+
+  @override
+  Iterable<int> get keys sync* {
+    yield* encoded.keys;
+    yield* _edits.keys;
+  }
+
+  @override
+  int get length => encoded.length + _edits.length;
+  @override
+  bool containsKey(Object? key) =>
+      _edits.containsKey(key) || encoded.containsKey(key);
+  @override
+  Uint32List? operator [](Object? key) {
+    if (key is! int) return null;
+    final source = encoded[key];
+    return source == null ? _edits[key] : _resident[key] ??= source.decode();
+  }
+
+  @override
+  void operator []=(int key, Uint32List value) {
+    encoded.remove(key);
+    _resident.remove(key);
+    _edits[key] = value;
+  }
+
+  @override
+  Uint32List? remove(Object? key) {
+    final value = this[key];
+    _edits.remove(key);
+    encoded.remove(key);
+    _resident.remove(key);
+    return value;
+  }
+
+  @override
+  void clear() {
+    _edits.clear();
+    encoded.clear();
+    _resident.clear();
+  }
+}

@@ -4,6 +4,7 @@ import 'dart:math';
 import 'dart:typed_data';
 import 'package:flutter/foundation.dart' show compute;
 import 'sketch.dart';
+import 'cel_tiles.dart';
 
 class _SavedReadFailure implements Exception {
   _SavedReadFailure(this.error, this.stack);
@@ -37,6 +38,22 @@ Map<String, Uint32List> _readTiles(
       throw const FormatException('Invalid tile payload');
     final bytes = decoded is Uint8List ? decoded : Uint8List.fromList(decoded);
     result[name] = Uint32List.sublistView(bytes);
+  }
+  return result;
+}
+
+// Validate the entire generation before recovery chooses it. Only the current
+// frame needs expanded paint at editable open.
+Map<String, EncodedCelTile> _readDormantTiles(
+  ({String directory, List<String> names}) request,
+) {
+  final result = <String, EncodedCelTile>{};
+  for (final name in request.names) {
+    final bytes = File('${request.directory}/$name').readAsBytesSync();
+    if (zlib.decode(bytes).length != Sketch.tilePixels * 4) {
+      throw const FormatException('Invalid tile payload');
+    }
+    result[name] = EncodedCelTile(bytes);
   }
   return result;
 }
@@ -200,8 +217,20 @@ class SketchStore {
     final references = _references(index, preview: preview);
     final names = references.where((n) => n.endsWith('.z')).toList();
     final tiles = <String, Uint32List>{};
+    final dormant = <String, EncodedCelTile>{};
+    if (openingForChanges && timeline != null) {
+      final activeNames = _references(index, preview: true);
+      final dormantNames = names.where((n) => !activeNames.contains(n)).toList();
+      if (dormantNames.isNotEmpty) {
+        dormant.addAll(await compute(_readDormantTiles, (directory: _blobs.path, names: dormantNames)));
+        for (final tile in dormant.entries) {
+          _stored[tile.value] = tile.key;
+        }
+      }
+    }
     final missing = <String>[];
     for (final name in names) {
+      if (dormant.containsKey(name)) continue;
       final retained = frameTiles?[name]?.target;
       if (retained == null) {
         missing.add(name);
@@ -272,7 +301,18 @@ class SketchStore {
       if (!preview) {
         for (final cel
             in ((layer['cels'] as Map<String, dynamic>?) ?? {}).entries) {
-          result.cels[cel.key] = readMap(cel.value as Map<String, dynamic>);
+          final refs = cel.value as Map<String, dynamic>;
+          if (dormant.isEmpty || !refs.values.any(dormant.containsKey)) {
+            result.cels[cel.key] = readMap(refs);
+          } else {
+            result.cels[cel.key] = CelTiles({
+              for (final e in refs.entries)
+                if (dormant[e.value] case final tile?) int.parse(e.key): tile,
+            }, {
+              for (final e in refs.entries)
+                if (tiles[e.value] case final tile?) int.parse(e.key): tile,
+            });
+          }
         }
       }
       layers.add(result);
@@ -436,7 +476,16 @@ class SketchStore {
             _previousBlobs.contains(name));
     Map<String, String> tileMap(Map<int, Uint32List> tiles) {
       final names = <String, String>{};
-      for (final e in tiles.entries) {
+      for (final key in tiles.keys) {
+        if (tiles is CelTiles && tiles.encoded.containsKey(key)) {
+          final name = _stored[tiles.encoded[key]!];
+          if (known(name)) {
+            names[key.toString()] = name!;
+            references.add(name);
+            continue;
+          }
+        }
+        final e = MapEntry(key, tiles[key]!);
         final old = _stored[e.value];
         final name = known(old)
             ? old!
