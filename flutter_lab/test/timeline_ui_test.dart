@@ -96,6 +96,30 @@ void main() {
     for (var i = 0; i < 12; i++) await view.cycle();
   });
 
+  testWidgets('both frames of a two-drawing animation have a reachable scrub area', (t) async {
+    final doc = Sketch()..addFrame()..selectFrame(0);
+    await t.pumpWidget(MaterialApp(home: Scaffold(body: StatefulBuilder(
+      builder: (_, refresh) => TimelinePanel(
+        doc: doc, change: () => refresh(() {}), preview: () => refresh(() {}),
+        playing: (_) => refresh(() {}),
+      ),
+    ))));
+    final scrubber = find.byKey(const ValueKey('animation-time-scrubber'));
+    final bounds = t.getRect(scrubber);
+    for (final (fraction, frame) in [(.75, 1), (.25, 0)]) {
+      await t.tapAt(Offset(bounds.left + bounds.width * fraction, bounds.center.dy));
+      await t.pump();
+      expect(doc.selectedFrame, frame);
+      expect(t.widget<Slider>(scrubber).value, frame.toDouble());
+    }
+    t.semantics.performAction(find.semantics.byValue('Frame 1 of 2'), ui.SemanticsAction.increase);
+    await t.pump();
+    expect(doc.selectedFrame, 1);
+    t.semantics.performAction(find.semantics.byValue('Frame 2 of 2'), ui.SemanticsAction.decrease);
+    await t.pump();
+    expect(doc.selectedFrame, 0);
+  });
+
   testWidgets('the visible scrubber pauses playback and follows a drag in both directions', (t) async {
     final doc = Sketch();
     for (var i = 0; i < 49; i++) doc.addFrame();
@@ -162,11 +186,11 @@ void main() {
     final finder = find.byKey(const ValueKey('animation-time-scrubber'));
     final slider = t.widget<Slider>(finder);
     expect(slider.max, 8);
-    slider.onChanged!(6.5);
+    slider.onChanged!(6.25);
     await t.pump();
     expect(doc.selectedFrame, 0);
-    expect(t.widget<Slider>(finder).value, 6.5);
-    slider.onChangeEnd!(6.5);
+    expect(t.widget<Slider>(finder).value, 6.25);
+    slider.onChangeEnd!(6.25);
     await t.pump();
     expect(t.widget<Slider>(finder).value, 6);
     await t.tap(find.byTooltip('Play animation'));

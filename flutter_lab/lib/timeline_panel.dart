@@ -955,19 +955,23 @@ class TimelinePanelState extends State<TimelinePanel>
                 key: const ValueKey('animation-time-scrubber'),
                 value: _scrubberPosition.clamp(0, doc.totalTicks - 1).toDouble(),
                 max: (doc.totalTicks - 1).toDouble(),
+                divisions: running || scrubTick != null ? null : doc.totalTicks - 1,
                 semanticFormatterCallback: (v) =>
-                    'Frame ${doc.frameAtPlaybackTick(v.floor()) + 1} of ${doc.frameCount}',
-                onChangeStart: (_) => pausePlayback(),
+                    'Frame ${doc.frameAtPlaybackTick(v.round()) + 1} of ${doc.frameCount}',
+                onChangeStart: (v) {
+                  pausePlayback();
+                  setState(() => scrubTick = v);
+                },
                 onChanged: doc.liveRecording ? null : (v) {
                   setState(() => scrubTick = v);
-                  final frame = doc.frameAtPlaybackTick(v.floor());
+                  final frame = doc.frameAtPlaybackTick(v.round());
                   _revealFrame(frame);
                   showFrame(frame, widget.preview);
                 },
                 onChangeEnd: (v) {
-                  _playhead.value = v.floor();
+                  _playhead.value = v.round();
                   setState(() => scrubTick = null);
-                  if (_loadingFrame == doc.frameId(doc.frameAtPlaybackTick(v.floor()))) {
+                  if (_loadingFrame == doc.frameId(doc.frameAtPlaybackTick(v.round()))) {
                     _afterFrame = widget.change;
                   } else {
                     widget.change();
