@@ -18,7 +18,7 @@ Future<Uint8List> recordedBrushScene(Directory directory) async {
   final tips = LibraryBrush.parse(
     await rootBundle.loadString('assets/brushes/android_presets.json'),
   );
-  final sketch = Sketch(width: 256, height: 256)..tool = DrawingTool.pen;
+  final sketch = Sketch(width: 256, height: 336)..tool = DrawingTool.pen;
   void stroke(double y, {bool stabilized = false}) {
     final filter = StrokeFilter();
     final initial = Offset(18, y);
@@ -67,6 +67,42 @@ Future<Uint8List> recordedBrushScene(Directory directory) async {
   stroke(231);
   sketch.undo();
   sketch.redo();
+
+  // Keep the original eight bands and compare editable custom tip variants
+  // separately so their strokes cannot be hidden behind the original artwork.
+  final templates = LibraryBrush.parse(
+    await rootBundle.loadString('assets/brushes/new_tip_templates.json'),
+  );
+  final stamp = templates.firstWhere((brush) => brush.dynamics != null)
+    ..shape = 'OVAL'
+    ..angle = .6
+    ..tiltSize = 1.4;
+  final customInk = templates.firstWhere((brush) => brush.usesInkMesh)
+    ..inkRounding = .35
+    ..angle = .4
+    ..tiltSize = .6;
+  sketch
+    ..tool = DrawingTool.pen
+    ..size = 8
+    ..color = 0xffc167ad;
+  void sampleCustom(LibraryBrush brush, double y) {
+    sketch.libraryBrush = LibraryBrush.fromPackage(brush.package());
+    stroke(y);
+  }
+
+  sampleCustom(stamp, 264);
+  stamp.shape = 'BRISTLES';
+  sampleCustom(stamp, 280);
+  sampleCustom(customInk, 296);
+  customInk
+    ..inkParticles = true
+    ..spacing = 1.6;
+  sampleCustom(customInk, 312);
+  customInk
+    ..inkTexture = 'SOFT'
+    ..inkBuildup = true
+    ..spacing = .16;
+  sampleCustom(customInk, 328);
 
   final project = File('${directory.path}/recorded-brush-sketch');
   // Save on an empty frame so the recorded artwork reopens as dormant paint.
