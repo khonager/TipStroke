@@ -241,6 +241,7 @@ class Sketch {
   _RevealCapture? _capture;
   _LiveRecording? _live;
   final _frames = [_Frame('frame-1')];
+  List<int>? _frameEndTicks;
   int _selectedFrame = 0, _frameSerial = 1, _fps = 12;
   PlaybackMode _playbackMode = PlaybackMode.loop;
   // Snapshots share immutable, committed tile buffers with the editor.

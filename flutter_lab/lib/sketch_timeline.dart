@@ -171,6 +171,7 @@ extension SketchTimeline on Sketch {
     void swap() {
       final active = frameId(_selectedFrame);
       if (_onionPreview) _invalidateNeighbors();
+      _frameEndTicks = null;
       final frame = _frames.removeAt(from);
       _frames.insert(to, frame);
       _selectedFrame = _frames.indexWhere((f) => f.id == active);
@@ -185,9 +186,17 @@ extension SketchTimeline on Sketch {
 
   int get fps => _fps;
   PlaybackMode get playbackMode => _playbackMode;
-  int get totalTicks => _frames.fold(0, (n, f) => n + f.exposure);
-  int tickAtFrame(int index) =>
-      _frames.take(index).fold(0, (n, f) => n + f.exposure);
+  List<int> get _exposureEnds {
+    if (_frameEndTicks case final ends?) return ends;
+    var tick = 0;
+    return _frameEndTicks = [for (final frame in _frames) tick += frame.exposure];
+  }
+
+  int get totalTicks => _exposureEnds.last;
+  int tickAtFrame(int index) {
+    RangeError.checkNotNegative(index, 'index');
+    return index == 0 ? 0 : _exposureEnds[math.min(index, frameCount) - 1];
+  }
 
   int frameAtPlaybackTick(int tick) {
     final count = totalTicks;
@@ -202,11 +211,17 @@ extension SketchTimeline on Sketch {
         final phase = end == 0 ? 0 : tick % (2 * end);
         position = phase <= end ? phase : 2 * end - phase;
     }
-    for (var i = 0; i < _frames.length; i++) {
-      if (position < _frames[i].exposure) return i;
-      position -= _frames[i].exposure;
+    final ends = _exposureEnds;
+    var low = 0, high = ends.length - 1;
+    while (low < high) {
+      final middle = (low + high) ~/ 2;
+      if (position < ends[middle]) {
+        high = middle;
+      } else {
+        low = middle + 1;
+      }
     }
-    return _frames.length - 1;
+    return low;
   }
 
   bool selectFrame(int index) {
@@ -271,6 +286,7 @@ extension SketchTimeline on Sketch {
     }
     bool present = false;
     void swap() {
+      _frameEndTicks = null;
       if (present) {
         selectFrame(index - 1);
         _frames.removeAt(index);
@@ -304,6 +320,7 @@ extension SketchTimeline on Sketch {
     final poses = <_Layer, PhotoLayer>{};
     var present = true;
     void swap() {
+      _frameEndTicks = null;
       if (present) {
         final next = math.min(index + 1, frameCount - 1);
         selectFrame(next == index ? index - 1 : next);
@@ -360,6 +377,7 @@ extension SketchTimeline on Sketch {
     if (ticks < 1 || ticks > 600 || frame.exposure == ticks) return false;
     var next = ticks;
     void swap() {
+      _frameEndTicks = null;
       final old = frame.exposure;
       frame.exposure = next;
       next = old;
@@ -486,6 +504,7 @@ extension SketchTimeline on Sketch {
     final mode = PlaybackMode.values.byName(
       (data?['mode'] ?? 'loop') as String,
     );
+    _frameEndTicks = null;
     _frames
       ..clear()
       ..addAll(frames);
@@ -1009,6 +1028,7 @@ extension MediaDrawings on Sketch {
     }
     var inserted = false;
     void swap() {
+      _frameEndTicks = null;
       if (inserted) {
         selectFrame(_frames.indexWhere((f) => f.id == selected));
         _frames.remove(frame);

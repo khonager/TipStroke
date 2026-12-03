@@ -15,6 +15,35 @@ void dot(Sketch s, int x, int color) {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  test('playback follows exposure edits, reorder, delete and history', () {
+    final doc = Sketch();
+    void check(List<int> holds) {
+      final expected = [
+        for (var i = 0; i < holds.length; i++) ...List.filled(holds[i], i),
+      ];
+      expect(doc.totalTicks, expected.length);
+      for (var i = 0; i < holds.length; i++) {
+        expect(doc.tickAtFrame(i), expected.indexOf(i));
+      }
+      expect([for (var t = 0; t < expected.length; t++) doc.frameAtPlaybackTick(t)], expected);
+    }
+
+    check([1]);
+    doc.setExposure(3);
+    check([3]);
+    doc.addFrame();
+    check([3, 1]);
+    doc.moveFrame(1, 0);
+    check([1, 3]);
+    doc.deleteFrame();
+    check([3]);
+    doc.undo();
+    check([1, 3]);
+    doc.undo();
+    check([3, 1]);
+    doc.redo();
+    check([1, 3]);
+  });
   test(
     'changing cels reuses static background tiles and refreshes overlapping paint',
     () {
