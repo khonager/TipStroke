@@ -80,6 +80,97 @@ class _TimelineState extends State<TimelinePanel>
     if (mounted && draggedFrame != null) setState(() => draggedFrame = null);
   }
 
+  Future<void> _onionSettings() async {
+    final original = (doc.onionBefore, doc.onionAfter, doc.onionOpacity);
+    await showModalBottomSheet<void>(
+      context: context,
+      useSafeArea: true,
+      showDragHandle: true,
+      barrierColor: Colors.transparent,
+      builder: (context) => StatefulBuilder(
+        builder: (context, update) {
+          void preview(int before, int after, double opacity) {
+            if ((before, after, opacity) ==
+                (doc.onionBefore, doc.onionAfter, doc.onionOpacity))
+              return;
+            doc.setOnionSettings(before, after, opacity);
+            widget.preview();
+            update(() {});
+          }
+          Widget count(String name, int value, ValueChanged<int> change) => Row(
+            children: [
+              Expanded(child: Text(name)),
+              IconButton(
+                tooltip: 'Fewer ${name.toLowerCase()}',
+                icon: const Icon(Icons.remove),
+                onPressed: value == 0 ? null : () => change(value - 1),
+              ),
+              Text('$value'),
+              IconButton(
+                tooltip: 'More ${name.toLowerCase()}',
+                icon: const Icon(Icons.add),
+                onPressed: value == 6 ? null : () => change(value + 1),
+              ),
+            ],
+          );
+          return SafeArea(
+            top: false,
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.symmetric(horizontal: 20),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          'Onion skins',
+                          style: Theme.of(context).textTheme.titleMedium,
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: 'Done',
+                        onPressed: () => Navigator.pop(context),
+                        icon: const Icon(Icons.check),
+                      ),
+                    ],
+                  ),
+                  count(
+                    'Previous frames',
+                    doc.onionBefore,
+                    (n) => preview(n, doc.onionAfter, doc.onionOpacity),
+                  ),
+                  count(
+                    'Next frames',
+                    doc.onionAfter,
+                    (n) => preview(doc.onionBefore, n, doc.onionOpacity),
+                  ),
+                  Row(
+                    children: [
+                      const Text('Opacity'),
+                      Expanded(
+                        child: Slider(
+                          value: doc.onionOpacity,
+                          semanticFormatterCallback: (v) =>
+                              '${(v * 100).round()}%',
+                          onChanged: (v) =>
+                              preview(doc.onionBefore, doc.onionAfter, v),
+                        ),
+                      ),
+                      Text('${(doc.onionOpacity * 100).round()}%'),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+    if (mounted &&
+        original != (doc.onionBefore, doc.onionAfter, doc.onionOpacity))
+      widget.change();
+  }
   FrameThumbnailCache? _localThumbnails;
   FrameThumbnailCache get thumbnails =>
       widget.thumbnails ?? (_localThumbnails ??= FrameThumbnailCache());
@@ -111,6 +202,7 @@ class _TimelineState extends State<TimelinePanel>
       if (source.selectFrame(index)) _afterFrame?.call();
       if (last) stop();
     }
+
     if (index == source.selectedFrame) {
       if (last) stop();
       return;
@@ -133,6 +225,7 @@ class _TimelineState extends State<TimelinePanel>
       );
     });
   }
+
   void stop() {
     _frameRequest = null;
     _loadingFrame = null;
@@ -643,9 +736,7 @@ class _TimelineState extends State<TimelinePanel>
                         ? null
                         : () async {
                             final result =
-                                await showDialog<
-                                  (int, int?, PlaybackMode, int, int, double)
-                                >(
+                                await showDialog<(int, int?, PlaybackMode)>(
                                   context: context,
                                   builder: (context) => _Timing(doc),
                                 );
@@ -660,17 +751,17 @@ class _TimelineState extends State<TimelinePanel>
                                 }
                               }
                               doc.setPlaybackMode(result.$3);
-                              doc.setOnionSettings(
-                                result.$4,
-                                result.$5,
-                                result.$6,
-                              );
                               widget.change();
                             }
                           },
                     child: Text(
                       '${doc.fps} fps · Hold ${doc.frameHoldTicks(doc.selectedFrame)}',
                     ),
+                  ),
+                  IconButton(
+                    tooltip: 'Onion skins',
+                    icon: const Icon(Icons.filter_none),
+                    onPressed: running ? null : _onionSettings,
                   ),
                 ],
               ),
@@ -790,19 +881,13 @@ class _TimingState extends State<_Timing> {
   late final fps = TextEditingController(text: widget.doc.fps.toString());
   late final originalHold = widget.doc.frameHoldTicks(widget.doc.selectedFrame);
   late final hold = TextEditingController(text: originalHold.toString());
-  late final before = TextEditingController(
-        text: widget.doc.onionBefore.toString(),
-      ),
-      after = TextEditingController(text: widget.doc.onionAfter.toString());
-  late double opacity = widget.doc.onionOpacity;
+
   late var mode = widget.doc.playbackMode;
   final key = GlobalKey<FormState>();
   @override
   void dispose() {
     fps.dispose();
     hold.dispose();
-    before.dispose();
-    after.dispose();
     super.dispose();
   }
 
@@ -834,13 +919,6 @@ class _TimingState extends State<_Timing> {
               field('Frames per second', fps, 60),
               if (widget.doc.mediaDrawingActive)
                 field('Hold this frame (ticks)', hold, 600),
-              field('Previous onion frames', before, 6, min: 0),
-              field('Next onion frames', after, 6, min: 0),
-              Text('Onion opacity ${(opacity * 100).round()}%'),
-              Slider(
-                value: opacity,
-                onChanged: (v) => setState(() => opacity = v),
-              ),
               DropdownButton<PlaybackMode>(
                 isExpanded: true,
                 value: mode,
@@ -878,9 +956,6 @@ class _TimingState extends State<_Timing> {
                     ? int.parse(hold.text)
                     : null,
                 mode,
-                int.parse(before.text),
-                int.parse(after.text),
-                opacity,
               ));
           },
           child: const Text('Apply'),
