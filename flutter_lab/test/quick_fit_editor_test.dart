@@ -2,6 +2,7 @@ import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -13,6 +14,70 @@ import 'package:ink_lab/tip_controls.dart';
 import 'support/canvas_snapshot.dart';
 
 void main() {
+  testWidgets('wheel modifiers preserve the original navigation and zoom anchor', (t) async {
+    final view = CanvasSnapshot(t);
+    await view.open(Sketch(width: 512, height: 512));
+    final cursor = view.screen(190, 220);
+    final local = cursor - t.getTopLeft(view.canvas);
+    Future<void> wheel() async {
+      await t.sendEventToBinding(PointerScrollEvent(
+        position: cursor,
+        scrollDelta: const Offset(0, -48),
+      ));
+      await t.pump();
+    }
+
+    await wheel();
+    expect(view.paper.pan, const Offset(0, 48));
+    await t.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+    await wheel();
+    expect(view.paper.pan, const Offset(48, 48));
+    await t.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await wheel();
+    expect(view.paper.zoom, 1);
+    expect(view.paper.pan, const Offset(48, 48));
+    await t.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+    final Offset previous = view.paper.logical(local);
+    await wheel();
+    expect(view.paper.zoom, closeTo(math.exp(.12), .0001));
+    expect(((view.paper.logical(local) as Offset) - previous).distance, lessThan(.001));
+    expect(view.paper.widget.doc.undoCount, 0);
+    await t.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await t.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('mouse panning and trackpad gestures keep ink under the cursor', (t) async {
+    final view = CanvasSnapshot(t);
+    await view.open(Sketch(width: 512, height: 512));
+    final cursor = view.screen(230, 230);
+    for (final buttons in [kMiddleMouseButton, kSecondaryMouseButton]) {
+      final before = view.paper.pan as Offset;
+      final mouse = await t.startGesture(cursor, kind: PointerDeviceKind.mouse, buttons: buttons);
+      await mouse.moveBy(const Offset(12, 9));
+      await mouse.up();
+      await t.pump();
+      expect(view.paper.pan, before + const Offset(12, 9));
+    }
+
+    final local = cursor - t.getTopLeft(view.canvas);
+    final anchor = view.paper.logical(local) as Offset;
+    final pad = await t.createGesture(kind: PointerDeviceKind.trackpad);
+    await pad.panZoomStart(cursor);
+    for (final (pan, scale, angle) in [
+      (const Offset(15, 10), 1.3, .4),
+      (const Offset(41, -7), 2.2, -.2),
+    ]) {
+      await pad.panZoomUpdate(cursor, pan: pan, scale: scale, rotation: angle);
+      await t.pump();
+      expect(view.paper.zoom, closeTo(scale, .0001));
+      expect(view.paper.rotation, closeTo(angle, .0001));
+      expect(((view.paper.logical(local + pan) as Offset) - anchor).distance, lessThan(.001));
+    }
+    await pad.panZoomEnd();
+    expect(view.paper.widget.doc.undoCount, 0);
+    await t.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets('animated fit follows the original scale and center path', (
     t,
   ) async {

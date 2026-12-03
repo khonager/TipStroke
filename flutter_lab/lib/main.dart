@@ -2626,12 +2626,12 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
       final keyboard = HardwareKeyboard.instance;
       final scroll = signal.scrollDelta;
       final cursor = signal.localPosition;
+      final delta = keyboard.isShiftPressed && scroll.dx == 0
+          ? Offset(scroll.dy, 0)
+          : scroll;
       if (keyboard.isControlPressed || keyboard.isMetaPressed) {
-        _navigate(cursor, cursor, math.exp(-scroll.dy / 400), 0);
+        if (delta.dy != 0) _navigate(cursor, cursor, math.exp(-delta.dy / 400), 0);
       } else {
-        final delta = keyboard.isShiftPressed && scroll.dx == 0
-            ? Offset(scroll.dy, 0)
-            : scroll;
         _navigate(cursor, cursor - delta, 1, 0);
       }
     });
@@ -2646,10 +2646,12 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
   void _trackpadUpdate(PointerPanZoomUpdateEvent event) {
     final previous = trackpad;
     if (previous == null || previous.pointer != event.pointer) return;
-    final center = event.localPosition + event.localPan;
+    // Pan is a displacement. Transform the two global focal points so
+    // the canvas layout offset is applied only once.
+    final center = event.position + event.pan;
     _navigate(
-      center - event.localPanDelta,
-      center,
+      PointerEvent.transformPosition(event.transform, center - event.panDelta),
+      PointerEvent.transformPosition(event.transform, center),
       event.scale / previous.scale,
       event.rotation - previous.angle,
     );
