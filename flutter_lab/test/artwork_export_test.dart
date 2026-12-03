@@ -17,7 +17,7 @@ void main() {
       sketch.finish();
       for (final f in ArtworkFormat.values) {
         final encoded = encodeArtwork((
-          document: sketch.encode(),
+          document: sketch.snapshotForDisk(currentFrameOnly: true),
           format: f,
           divisor: 2,
           whitePaper: false,
@@ -33,4 +33,30 @@ void main() {
       }
     },
   );
+  test('a still exports the selected cel without the other frames', () {
+    final doc = Sketch(width: 32, height: 32)
+      ..tool = DrawingTool.pen
+      ..nib = InkNib.direct
+      ..size = 6
+      ..color = 0xffff0000;
+    doc.start(const Offset(5, 5), 1, 0, 0);
+    doc.finish();
+    doc.addFrame();
+    doc.color = 0xff0000ff;
+    doc.start(const Offset(20, 20), 1, 0, 0);
+    doc.finish();
+    final image = doc.snapshotForDisk(currentFrameOnly: true);
+    expect(image.timeline, isNull);
+    expect(image.layers.every((layer) => layer.cels.isEmpty), isTrue);
+    final bytes = encodeArtwork((
+      document: image,
+      format: ArtworkFormat.png,
+      divisor: 1,
+      whitePaper: false,
+    ));
+    final png = img.decodePng(bytes)!;
+    expect(png.getPixel(5, 5).a, 0);
+    expect(png.getPixel(20, 20).b, 255);
+    expect(doc.selectedFrame, 1);
+  });
 }

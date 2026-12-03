@@ -22,7 +22,7 @@ enum ArtworkFormat {
 }
 
 typedef ExportRequest = ({
-  Uint8List document,
+  SketchDiskImage document,
   ArtworkFormat format,
   int divisor,
   bool whitePaper,
@@ -51,7 +51,7 @@ class _PngChunks implements Sink<List<int>> {
 
 /// Compose one tile row at a time. PNG additionally streams scanlines through zlib.
 Uint8List encodeArtwork(ExportRequest request) {
-  final doc = Sketch()..load(request.document);
+  final doc = Sketch()..restoreFromDisk(request.document);
   final step = request.divisor;
   if (![1, 2, 4].contains(step)) throw ArgumentError.value(step, 'divisor');
   final width = (doc.width + step - 1) ~/ step,
@@ -155,7 +155,7 @@ class _ExportDialogState extends State<_ExportDialog> {
           : await chooseExportDestination(context, format.mime);
       if (destination == null || !mounted) return;
       final bytes = await compute(encodeArtwork, (
-        document: widget.doc.encode(),
+        document: widget.doc.snapshotForDisk(currentFrameOnly: true),
         format: format,
         divisor: divisor,
         whitePaper: format == ArtworkFormat.jpeg || white,

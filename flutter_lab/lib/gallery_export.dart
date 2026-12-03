@@ -59,23 +59,29 @@ Future<({Uint8List bytes, String name, String mime})> encodeGallerySelection(
     for (int i = 0; i < projects.length; i++) {
       final p = projects[i], doc = Sketch();
       progress(i, p.name);
-      await SketchStore(p.sketchFile).open(doc);
+      final still = const {
+        BatchFormat.png,
+        BatchFormat.jpeg,
+        BatchFormat.webp,
+      }.contains(format);
+      final store = SketchStore(p.sketchFile);
+      if (still) {
+        await store.readArtwork(doc);
+      } else {
+        await store.open(doc);
+      }
       Uint8List data;
       if (format == BatchFormat.editable) {
         package.add((drawing: doc.snapshotForDisk(), name: p.name));
         continue;
-      } else if ([
-        BatchFormat.png,
-        BatchFormat.jpeg,
-        BatchFormat.webp,
-      ].contains(format)) {
+      } else if (still) {
         final f = switch (format) {
           BatchFormat.png => ArtworkFormat.png,
           BatchFormat.jpeg => ArtworkFormat.jpeg,
           _ => ArtworkFormat.webp,
         };
         data = await compute(encodeArtwork, (
-          document: doc.encode(),
+          document: doc.snapshotForDisk(currentFrameOnly: true),
           format: f,
           divisor: 1,
           whitePaper: true,
