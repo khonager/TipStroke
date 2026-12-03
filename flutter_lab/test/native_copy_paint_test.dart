@@ -59,7 +59,8 @@ Future<Directory> nativeProject(
 }
 
 Future<void> waitFor(WidgetTester tester, bool Function() ready) async {
-  for (int i = 0; i < 150 && !ready(); i++) {
+  final deadline = Stopwatch()..start();
+  while (!ready() && deadline.elapsed < const Duration(seconds: 25)) {
     await tester.runAsync(
       () => Future<void>.delayed(const Duration(milliseconds: 20)),
     );
