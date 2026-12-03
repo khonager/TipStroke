@@ -65,6 +65,7 @@ saved_movie=
 report_polls=90
 # Allow the iOS app to finish its screenshot wait and write the pixel report.
 if [[ "$1" == ios ]]; then report_polls=330; fi
+if [[ "${TIPSTROKE_EPISODE_EXPORT:-false}" == true ]]; then report_polls=900; fi
 for ((i=0; i<report_polls; i++)); do
     if [[ "$1" == android && -z "$captured" ]] && texture_ready; then
         capture_texture

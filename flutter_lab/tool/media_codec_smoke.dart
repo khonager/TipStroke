@@ -115,6 +115,55 @@ Future<void> checkLongTimeline(Directory project, File movie) async {
   });
 }
 
+// Full-length encoder trial. The hold and the midpoint pose change exercise
+// frame reuse and invalidation through the same export used by the gallery.
+Future<String> checkEpisodeExport(Directory project) async {
+  final media = await Directory('${project.path}/media').create();
+  final still = img.Image(width: 8, height: 8)..clear(img.ColorRgb8(255, 0, 255));
+  await File('${media.path}/actor.png').writeAsBytes(img.encodePng(still));
+  final asset = VideoAsset('p', 'Actor', 'image', 'actor.png', 1000000);
+  final clip = VideoClip('c', 'p', 'Actor', 0, 1200000000, keys: const [
+    ClipKey(0, ClipPose(x: -.25, scale: .25), ClipEasing.hold),
+    ClipKey(600000000, ClipPose(x: .25, scale: .25)),
+  ]);
+  final doc = Sketch(width: 192, height: 108)
+    ..setFps(24)
+    ..setVideoEdit(VideoEdit({'p': asset}, [clip]));
+  final store = SketchStore(File('${project.path}/sketch.bin'));
+  await store.save(doc);
+  final file = File('${project.path}/episode.mp4');
+  final clock = Stopwatch()..start();
+  final startRss = ProcessInfo.currentRss;
+  int peak = startRss, last = 0;
+  await store.withAnimationFrames((drawing, read) async {
+    final source = timelineSource(drawing, project: project, readFrame: read, format: ClipFormat.mp4);
+    if (source.count != 28800) throw StateError('Expected 28,800 output frames');
+    await writeClipMp4(file, source, progress: (done, total) {
+      last = done;
+      if (done == 1 || done % 120 == 0) {
+        final rss = ProcessInfo.currentRss;
+        if (rss > peak) peak = rss;
+      }
+    });
+  });
+  final ms = await MediaDecoder.durationMs(file.path);
+  if (last != 28800 || (ms - 1200000).abs() > 100) {
+    throw StateError('Incomplete episode: $last frames, $ms ms');
+  }
+  for (final (ms, x) in [(500, 48), (600500, 144), (1199500, 144)]) {
+    final frame = img.decodePng(await MediaDecoder.frame(file.path, ms, 192));
+    if (frame == null) throw StateError('Missing episode frame at $ms');
+    bool magenta(int at) {
+      final p = frame.getPixel(at, 54);
+      return p.r > 180 && p.b > 180 && p.g < 70;
+    }
+    if (!magenta(x) || magenta(192 - x)) throw StateError('Incorrect actor pose at $ms');
+  }
+  return '20-minute 192x108 MP4: $last frames, ${await file.length()} bytes, '
+      '${clock.elapsedMilliseconds} ms export and verification, '
+      '$startRss bytes starting RSS, $peak bytes sampled peak RSS';
+}
+
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final root = await getApplicationSupportDirectory();
@@ -193,6 +242,15 @@ Future<void> main() async {
     } finally {
       await episode.delete(recursive: true);
     }
+    String episodeReport = '';
+    if (const bool.fromEnvironment('TIPSTROKE_EPISODE_EXPORT')) {
+      final scratch = await root.createTemp('full-episode-export-');
+      try {
+        episodeReport = await checkEpisodeExport(scratch);
+      } finally {
+        await scratch.delete(recursive: true);
+      }
+    }
     final texture = await checkTexturePlayback(movie, ms);
     if (Platform.isAndroid) {
       final saved = await const MethodChannel('dev.tipstroke/media').invokeMethod<bool>(
@@ -201,7 +259,7 @@ Future<void> main() async {
       if (saved != true) throw StateError('The Files export did not finish.');
     }
     await report.writeAsString(
-      'passed $ms ms ${mp4.length} bytes, native photo copy and outside pen stroke reopened, paged gallery MP4 preserved paint and video gaps, 20-minute scene reopened and sought across 28,800 frames, $texture',
+      'passed $ms ms ${mp4.length} bytes, native photo copy and outside pen stroke reopened, paged gallery MP4 preserved paint and video gaps, 20-minute scene reopened and sought across 28,800 frames, $episodeReport $texture',
       flush: true,
     );
   } catch (e, stack) {

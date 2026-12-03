@@ -8,6 +8,14 @@ on:
       - 'tools/check-flutter-codec.sh'
       - '.github/workflows/flutter-media-codecs.yml'
   workflow_dispatch:
+    inputs:
+      episode_export:
+        description: Measure a full 20-minute held-photo MP4 export
+        type: boolean
+        default: false
+
+env:
+  TIPSTROKE_EPISODE_EXPORT: ${{ inputs.episode_export && 'true' || 'false' }}
 
 permissions:
   contents: read
@@ -32,7 +40,7 @@ jobs:
         run: |
           flutter pub get
           bash ../tools/configure-flutter-android.sh
-          flutter build apk --debug --target=tool/media_codec_smoke.dart
+          flutter build apk --debug --target=tool/media_codec_smoke.dart --dart-define=TIPSTROKE_EPISODE_EXPORT="$TIPSTROKE_EPISODE_EXPORT"
       - run: sudo chmod a+rw /dev/kvm
       - uses: reactivecircus/android-emulator-runner@v2
         with:
@@ -59,7 +67,7 @@ jobs:
         working-directory: flutter_lab
         run: |
           flutter pub get
-          flutter build ios --simulator --debug --target=tool/media_codec_smoke.dart
+          flutter build ios --simulator --debug --target=tool/media_codec_smoke.dart --dart-define=TIPSTROKE_EPISODE_EXPORT="$TIPSTROKE_EPISODE_EXPORT"
       - name: Encode and decode the test movie on iPhone
         run: bash tools/check-flutter-codec.sh ios
       - uses: actions/upload-artifact@v4

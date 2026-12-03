@@ -30,6 +30,7 @@ typedef ClipSource = ({
   Future<Sketch> Function(int) frame,
   int Function(int) ticks,
   Future<Uint8List> Function(int, int, int)? renderVideo,
+  bool Function(int, int)? sameRenderedFrame,
 });
 
 enum VideoExportTiming {
@@ -136,6 +137,11 @@ ClipSource timelineSource(
       height: copy.height,
       ticks: (_) => 1,
       frame: frame,
+      sameRenderedFrame: (a, b) {
+        final from = time(a), to = time(b);
+        return copy.drawingFrameAtUs(from) == copy.drawingFrameAtUs(to) &&
+            media.sameStillFrame(from, to);
+      },
       renderVideo: (i, w, h) async {
         final painting = await frame(i);
         final video = await videoFrameRgba(document, project, time(i), w, h);
@@ -155,6 +161,7 @@ ClipSource timelineSource(
   return (
     count: order.length,
     renderVideo: null,
+    sameRenderedFrame: null,
     fps: copy.fps,
     width: copy.width,
     height: copy.height,
@@ -171,6 +178,7 @@ ClipSource progressSource(ProgressRecording progress, int width, int height) =>
     (
       count: progress.count,
       renderVideo: null,
+      sameRenderedFrame: null,
       fps: ProgressRecording.framesPerSecond,
       width: width,
       height: height,
@@ -322,8 +330,13 @@ Stream<Uint8List> _samples(
   int h,
   void Function(int, int)? progress,
 ) async* {
+  Uint8List? previous;
   for (int i = 0; i < source.count; i++) {
-    final rgba = await _renderSourceFrame(source, i, w, h);
+    if (i == 0 || source.sameRenderedFrame?.call(i - 1, i) != true) {
+      previous = null;
+      previous = await _renderSourceFrame(source, i, w, h);
+    }
+    final rgba = previous!;
     for (int n = 0; n < source.ticks(i); n++) yield rgba;
     progress?.call(i + 1, source.count);
   }

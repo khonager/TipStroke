@@ -297,6 +297,7 @@ void main() {
         },
         ticks: (int _) => 1,
         renderVideo: null,
+        sameRenderedFrame: null,
       );
       final root = Directory.systemTemp.createTempSync('gif-progress');
       final original = PathProviderPlatform.instance;

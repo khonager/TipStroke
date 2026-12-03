@@ -233,6 +233,12 @@ void main() {
             return read!(i);
           },
         );
+        for (final source in [editor, gallery]) {
+          expect(source.sameRenderedFrame!(0, 1), isTrue);
+          expect(source.sameRenderedFrame!(1, 2), isFalse);
+          expect(source.sameRenderedFrame!(2, 3), isFalse);
+          expect(source.sameRenderedFrame!(3, 4), isFalse);
+        }
         for (final i in [0, 1, 2, 3, 4, 0]) {
           final actual = await gallery.renderVideo!(i, 16, 16);
           expect(actual, await editor.renderVideo!(i, 16, 16));
