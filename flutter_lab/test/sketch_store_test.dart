@@ -127,6 +127,24 @@ void main() {
     );
   }
 
+  test('two nonselected export frames share their retained paint', () async {
+    final doc = Sketch(width: 128, height: 128);
+    mark(doc, 32, 32, 0xffcc2200);
+    doc.addFrame(duplicate: true);
+    doc.addFrame();
+    final store = SketchStore(file);
+    await store.save(doc);
+    await store.withAnimationFrames((selected, read) async {
+      expect(selected.allocatedTileCount, 0);
+      final first = await read!(0);
+      final second = await read(1);
+      expect(second.tiles.single, same(first.tiles.single));
+      mark(second, 32, 32, 0xff117799);
+      expect(first.read(32, 32), 0xffcc2200);
+      expect(second.read(32, 32), 0xff117799);
+    });
+  });
+
   test(
     'export frames reuse shared paint and isolate edits to a duplicate',
     () async {

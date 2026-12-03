@@ -157,7 +157,7 @@ class SketchStore {
     bool openingForChanges = false,
     Map<String, dynamic>? manifest,
     int? artworkFrame,
-    Map<String, Uint32List>? selectedFrameTiles,
+    Map<String, WeakReference<Uint32List>>? frameTiles,
   }) async {
     doc.videoDirectory = file.parent;
     var index = manifest ?? await _manifest(source);
@@ -199,24 +199,31 @@ class SketchStore {
     }
     final references = _references(index, preview: preview);
     final names = references.where((n) => n.endsWith('.z')).toList();
-    final missing = selectedFrameTiles == null || selectedFrameTiles.isEmpty
-        ? names
-        : names.where((name) => !selectedFrameTiles.containsKey(name)).toList();
-    final tiles = missing.isEmpty
-        ? <String, Uint32List>{}
-        : await compute(_readTiles, (directory: _blobs.path, names: missing));
-    if (selectedFrameTiles != null) {
-      if (artworkFrame == null) {
-        // The encoder retains the selected drawing for the duration of export.
-        // Reuse just those buffers for shared backgrounds and duplicated cels.
-        tiles.updateAll((_, pixels) => pixels.asUnmodifiableView());
-        selectedFrameTiles.addAll(tiles);
+    final tiles = <String, Uint32List>{};
+    final missing = <String>[];
+    for (final name in names) {
+      final retained = frameTiles?[name]?.target;
+      if (retained == null) {
+        missing.add(name);
       } else {
-        for (final name in names) {
-          if (selectedFrameTiles[name] case final retained?)
-            tiles[name] = retained;
-        }
+        tiles[name] = retained;
       }
+    }
+    if (missing.isNotEmpty) {
+      final decoded = await compute(_readTiles, (
+        directory: _blobs.path,
+        names: missing,
+      ));
+      if (frameTiles != null) {
+        // Encoders can hold consecutive frames for interpolation. Share their
+        // immutable paint without keeping finished frames alive during export.
+        decoded.updateAll((name, pixels) {
+          final buffer = pixels.asUnmodifiableView();
+          frameTiles[name] = WeakReference(buffer);
+          return buffer;
+        });
+      }
+      tiles.addAll(decoded);
     }
     // Duplicated photo layers can refer to the same immutable attachment.
     // Keep ownership shared after reopening, as it was before saving.
@@ -323,14 +330,14 @@ class SketchStore {
       final timeline = manifest?['timeline'];
       final paged = timeline is Map;
       final initial = Sketch();
-      final selectedTiles = paged ? <String, Uint32List>{} : null;
+      final frameTiles = paged ? <String, WeakReference<Uint32List>>{} : null;
       await read(
         _load(
           initial,
           source,
           manifest: manifest,
           preview: paged,
-          selectedFrameTiles: selectedTiles,
+          frameTiles: frameTiles,
         ),
       );
       Future<Sketch> readFrame(int index) async {
@@ -346,7 +353,7 @@ class SketchStore {
             manifest: manifest,
             preview: true,
             artworkFrame: index,
-            selectedFrameTiles: selectedTiles,
+            frameTiles: frameTiles,
           ),
         );
         return frame;
