@@ -257,6 +257,7 @@ find("Close layers", tap=True)
 adb("shell", "input", "keyevent", "BACK")
 find("New drawing", tap=True)
 find("Choose your paper")
+find("From image")
 find("Studio postcard")
 find("Create")
 Path("flutter-paper-chooser.png").write_bytes(

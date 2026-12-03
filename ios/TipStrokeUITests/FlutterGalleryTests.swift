@@ -25,6 +25,7 @@ final class FlutterGalleryTests: XCTestCase {
         let create = item("Create")
         XCTAssertTrue(create.waitForExistence(timeout: 8))
         XCTAssertTrue(item("Choose your paper").exists, app.debugDescription)
+        XCTAssertTrue(item("From image").isHittable, app.debugDescription)
         let migratedPaper = app.descendants(matching: .any).matching(
             NSPredicate(format: "label CONTAINS %@", "Studio postcard")
         ).firstMatch
