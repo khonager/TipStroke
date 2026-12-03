@@ -174,6 +174,36 @@ void main() {
       expect(reopened.brushes.any((b) => b.id == copy.id), isFalse);
     },
   );
+  for (final drag in [false, true]) {
+    test(
+      'reordering a pin retains its previous tip after reopen (drag=$drag)',
+      () async {
+        final directory = Directory.systemTemp.createTempSync(
+          'tipstroke-pin-history',
+        );
+        addTearDown(() => directory.deleteSync(recursive: true));
+        final prefs = BrushPreferences(
+          File('${directory.path}/brushes.json'),
+          brushes,
+        );
+        final previous = prefs.create('Previous tip', brushes.first);
+        final current = prefs.create('Current tip', brushes.first);
+        prefs.assignPin(0, previous.id);
+        prefs.assignPin(0, current.id);
+        final to = drag ? 3 : 1;
+        final moved = drag
+            ? prefs.moveInShelf('/pins', current.id, prefs.pinnedTips[to].id)
+            : prefs.movePin(current.id, 1);
+        expect(moved, isTrue);
+        await prefs.save();
+        final reopened = await BrushPreferences.load(directory);
+        expect(reopened.pinnedTips[to].id, current.id);
+        expect(reopened.deleteCustom(current.id), isTrue);
+        expect(reopened.pinnedTips[to].id, previous.id);
+      },
+    );
+  }
+
   test('pinning restores the last available tip in the former slot', () async {
     final directory = Directory.systemTemp.createTempSync('tipstroke-pins');
     addTearDown(() => directory.deleteSync(recursive: true));

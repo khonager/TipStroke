@@ -54,7 +54,9 @@ class BrushPreferences {
     if (from < 0 || to < 0 || from == to) return false;
     ids.insert(to, ids.removeAt(from));
     if (section == '/pins' || section == null || section == '/custom') {
-      // Pin histories belong to the shortcut slots, independently of tip order.
+      if (section == '/pins') {
+        _pinHistory.insert(to, _pinHistory.removeAt(from));
+      }
       final order = section == '/pins' ? _pins : _libraryOrder;
       order
         ..clear()
@@ -144,9 +146,7 @@ class BrushPreferences {
     if (from < 0 || direction.abs() != 1 || to < 0 || to >= _pins.length) {
       return false;
     }
-    _pins[from] = _pins[to];
-    _pins[to] = id;
-    return true;
+    return moveInShelf('/pins', id, _pins[to]);
   }
 
   void _restorePins(Object? ids, Object? history) {
@@ -214,6 +214,7 @@ class BrushPreferences {
       ].where(available.contains).firstOrNull;
       if (replacement == null) {
         _pins.removeAt(slot);
+        _pinHistory.removeAt(slot);
       } else {
         _pins[slot] = replacement;
       }
