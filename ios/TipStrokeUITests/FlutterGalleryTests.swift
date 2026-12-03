@@ -272,8 +272,10 @@ final class FlutterGalleryTests: XCTestCase {
         }
         let create = item("New drawing")
         XCTAssertTrue(create.waitForExistence(timeout: 25), app.debugDescription)
-        let origin = app.coordinate(withNormalizedOffset: .zero)
-        let start = origin.withOffset(CGVector(dx: 20, dy: create.frame.maxY + 24))
+        let gallery = app.scrollViews.firstMatch
+        XCTAssertTrue(gallery.waitForExistence(timeout: 12), app.debugDescription)
+        let start = gallery.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: gallery.frame.width / 2, dy: 24))
         let end = start.withOffset(CGVector(dx: 0, dy: 90))
         start.press(forDuration: 0.1, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 1.1)
 
@@ -281,11 +283,15 @@ final class FlutterGalleryTests: XCTestCase {
         func authenticate() {
             let opened = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
                 if vault.exists && vault.isHittable { return true }
-                let consent = system.alerts.containing(NSPredicate(format: "label CONTAINS[c] %@", "Face ID")).firstMatch
-                if consent.exists {
-                    for label in ["Allow", "OK"] where consent.buttons[label].exists {
-                        consent.buttons[label].tap()
-                        break
+                // Privacy consent can belong to the app or SpringBoard. Its Face ID
+                // explanation may be a child label of an otherwise unnamed alert.
+                for host in [app, system] {
+                    let alert = host.alerts.firstMatch
+                    if alert.exists {
+                        for label in ["Allow", "OK"] where alert.buttons[label].exists {
+                            alert.buttons[label].tap()
+                            break
+                        }
                     }
                 }
                 // CoreSimulator delivers these matches to LocalAuthentication.
@@ -297,7 +303,8 @@ final class FlutterGalleryTests: XCTestCase {
                 }
                 return false
             }, object: nil)
-            XCTAssertEqual(XCTWaiter.wait(for: [opened], timeout: 35), .completed, app.debugDescription)
+            XCTAssertEqual(XCTWaiter.wait(for: [opened], timeout: 35), .completed,
+                "\(app.debugDescription)\nSystem UI: \(system.debugDescription)")
         }
         authenticate()
         XCUIDevice.shared.press(.home)
