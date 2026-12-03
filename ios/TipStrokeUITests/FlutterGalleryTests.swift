@@ -284,14 +284,18 @@ final class FlutterGalleryTests: XCTestCase {
         XCTAssertTrue(create.waitForExistence(timeout: 25), app.debugDescription)
         let vault = item("Vault")
         func authenticate(retryAfterFailure: (() -> Void)? = nil, until completed: @escaping () -> Bool) {
-            var retry = retryAfterFailure
+            var retries = 0
+            var retryAfter = Date.distantPast
             let opened = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
                 if completed() { return true }
                 // On a cold simulator the OS may time out launching its own
-                // authentication UI. Retry the user action once after the app
-                // reports the failure. Only the actual vault transition passes.
-                if let action = retry, item("Authentication failure.").exists {
-                    retry = nil
+                // authentication UI. On the iPad the service first activated
+                // 24 seconds after the second rejected request. Give it time
+                // to launch before the final attempt at the same user action.
+                if let action = retryAfterFailure, retries < 2, Date() >= retryAfter,
+                   item("Authentication failure.").exists {
+                    retries += 1
+                    retryAfter = Date().addingTimeInterval(35)
                     action()
                     return false
                 }
@@ -308,7 +312,7 @@ final class FlutterGalleryTests: XCTestCase {
                 }
                 return false
             }, object: nil)
-            XCTAssertEqual(XCTWaiter.wait(for: [opened], timeout: 35), .completed,
+            XCTAssertEqual(XCTWaiter.wait(for: [opened], timeout: retryAfterFailure == nil ? 35 : 100), .completed,
                 "\(app.debugDescription)\nSystem UI: \(system.debugDescription)")
         }
         let options = app.descendants(matching: .any).matching(
