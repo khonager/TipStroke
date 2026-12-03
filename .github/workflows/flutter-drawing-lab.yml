@@ -45,7 +45,7 @@ jobs:
           export TIPSTROKE_KEYSTORE_FILE="$RUNNER_TEMP/lab.jks"
           printf '%s' "${SIGNING_KEY:?Missing signing key}" | base64 -d > "$TIPSTROKE_KEYSTORE_FILE"
           export TIPSTROKE_VERSION_CODE=$(( $(date -u +%s) - 1577836800 ))
-          export TIPSTROKE_VERSION_NAME=0.1.0-flutter.23
+          export TIPSTROKE_VERSION_NAME=0.1.0-flutter.24
           ./gradlew -Ptipstroke.flutterLab=true :app:assembleRelease
           cp app/build/outputs/apk/release/app-release.apk TipStroke-Flutter-Lab.apk
           signer=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
@@ -65,7 +65,7 @@ jobs:
         run: |
           gh release download flutter-lab-3 --pattern 'TipStroke-Flutter-Lab.apk*' --dir original-lab
           (cd original-lab && sha256sum -c TipStroke-Flutter-Lab.apk.sha256)
-          gh release download flutter-lab-22 --pattern 'TipStroke-Flutter-Lab.apk*' --dir previous-lab
+          gh release download flutter-lab-23 --pattern 'TipStroke-Flutter-Lab.apk*' --dir previous-lab
           (cd previous-lab && sha256sum -c TipStroke-Flutter-Lab.apk.sha256)
       - run: python3 -m pip install Pillow uiautomator2==3.7.1
       - run: sudo chmod a+rw /dev/kvm
@@ -108,22 +108,18 @@ jobs:
         run: |
           sha256sum -c TipStroke-Flutter-Lab.apk.sha256
           cat > release-notes.md <<'NOTES'
-          Version: 0.1.0-flutter.23
+          Version: 0.1.0-flutter.24
 
-          In Core, open TipStroke, choose Development → Other versions, select 0.1.0-flutter.23, and tap Install. The update opens the shared Flutter gallery and keeps drawings saved in earlier versions.
+          In Core, open TipStroke, choose Development → Other versions, select 0.1.0-flutter.24, and tap Install. The update opens the shared Flutter gallery and keeps drawings saved in earlier versions.
 
-          Large elliptical brushes skip pixels outside the nib. The saved Calligraphy and tilted Pencil strokes match the earlier renderer.
+          Original custom brushes, favorites, categories and pinned slots carry over. Brushes keep their current settings and reset values. Each category can appear directly in the pen dock.
 
-          Name still images and animations before saving or sharing. JPEG and WebP offer quality adjustments. WebP also offers lossless encoding.
+          Saved colors, recent colors and quick shelf preferences carry over. Open Settings from the gear in the gallery to choose where exports are saved.
 
-          Animation export offers 25%, 50% and full canvas size with exact output dimensions. Use Export current frame as an image to switch directly to a still.
-
-          Video exports can follow the source frame rate with held drawings or sample at the drawing frame rate. Both keep the timeline duration to within one output frame.
-
-          Saving a still reads only its active frame and shared layers, including when exporting from the gallery. Editable projects continue to include the whole timeline.
+          Opening a drawing with a long progress recording now checks its files on a worker. Recording consecutive edits shares memory for unchanged paint tiles.
           NOTES
           if [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/experiment/flutter-drawing" --jq .object.sha)" != "$GITHUB_SHA" ]]; then
             echo "A newer candidate is being tested."
             exit 0
           fi
-          gh release create flutter-lab-23 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false --title 'TipStroke Flutter migration 0.1.0-flutter.23' --notes-file release-notes.md TipStroke-Flutter-Lab.apk TipStroke-Flutter-Lab.apk.sha256
+          gh release create flutter-lab-24 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false --title 'TipStroke Flutter migration 0.1.0-flutter.24' --notes-file release-notes.md TipStroke-Flutter-Lab.apk TipStroke-Flutter-Lab.apk.sha256
