@@ -162,7 +162,8 @@ Future<ClipKey?> showClipPlacement(
         640,
       ),
       previewFrame,
-      edit.isOverlay(index) ? contextFrame : null,
+      contextFrame,
+      edit.samples(position).where((sample) => sample.clip.id == clip.id).firstOrNull?.opacity ?? 1.0,
       Color(doc.effectiveBackground),
       expanded,
     ),
@@ -1023,10 +1024,12 @@ class _PoseDialog extends StatefulWidget {
     this.load,
     this.previewFrame,
     this.contextFrame,
+    this.transitionWeight,
     this.paper,
     this.expanded,
   );
-  final Future<ui.Image?> Function(bool foreground)? contextFrame;
+  final Future<ui.Image?> Function(bool foreground) contextFrame;
+  final double transitionWeight;
   final Color paper;
   final bool expanded;
   final Future<Uint8List> Function(ClipKey) previewFrame;
@@ -1109,15 +1112,13 @@ class _PoseState extends State<_PoseDialog> {
   void initState() {
     super.initState();
     _loadFrame();
-    if (widget.contextFrame != null) {
-      _loadContext(false);
-      _loadContext(true);
-    }
+    _loadContext(false);
+    _loadContext(true);
   }
 
   Future<void> _loadContext(bool foreground) async {
     try {
-      final result = await widget.contextFrame!(foreground);
+      final result = await widget.contextFrame(foreground);
       if (result == null) return;
       if (!mounted) {
         result.dispose();
@@ -1198,9 +1199,7 @@ class _PoseState extends State<_PoseDialog> {
               },
               child: ClipRect(
                 child: ColoredBox(
-                  color: widget.contextFrame == null
-                      ? const Color(0xff303238)
-                      : widget.paper,
+                  color: widget.paper,
                   child: Stack(
                     fit: StackFit.expand,
                     children: [
@@ -1223,7 +1222,7 @@ class _PoseState extends State<_PoseDialog> {
                                 child: Transform.scale(
                                   scale: s,
                                   child: Opacity(
-                                    opacity: o,
+                                    opacity: o * widget.transitionWeight,
                                     child: RawImage(
                                       image: image,
                                       fit: BoxFit.contain,
