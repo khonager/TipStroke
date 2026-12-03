@@ -375,25 +375,81 @@ class _TransformPageState extends State<_TransformPage> {
               },
             ),
           ),
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: [
+                for (final (tool, icon, label) in const [
+                  (
+                    SelectionTransformMode.freeform,
+                    Icons.crop_free,
+                    'Freeform',
+                  ),
+                  (
+                    SelectionTransformMode.uniform,
+                    Icons.aspect_ratio,
+                    'Uniform',
+                  ),
+                  (SelectionTransformMode.distort, Icons.transform, 'Distort'),
+                  (SelectionTransformMode.warp, Icons.grid_on, 'Warp'),
+                ])
+                  Semantics(
+                    selected: mode == tool,
+                    child: TextButton(
+                      style: TextButton.styleFrom(
+                        backgroundColor: mode == tool
+                            ? Theme.of(context).colorScheme.secondaryContainer
+                            : null,
+                        foregroundColor: mode == tool
+                            ? Theme.of(context).colorScheme.onSecondaryContainer
+                            : null,
+                      ),
+                      onPressed: () => setState(() => mode = tool),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [Icon(icon), Text(label)],
+                      ),
+                    ),
+                  ),
+                PopupMenuButton<SelectionTransformMode>(
+                  tooltip: 'More transform tools',
+                  initialValue: local ? mode : null,
+                  onSelected: (value) => setState(() => mode = value),
+                  itemBuilder: (_) => [
+                    for (final (tool, label) in const [
+                      (SelectionTransformMode.push, 'Push'),
+                      (SelectionTransformMode.bulge, 'Bulge'),
+                      (SelectionTransformMode.pinch, 'Pinch'),
+                    ])
+                      CheckedPopupMenuItem(
+                        value: tool,
+                        checked: mode == tool,
+                        child: Text(label),
+                      ),
+                  ],
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(Icons.more_horiz),
+                        Text(
+                          local
+                              ? mode.name[0].toUpperCase() +
+                                    mode.name.substring(1)
+                              : 'More',
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
           Wrap(
             alignment: WrapAlignment.center,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              DropdownButton<SelectionTransformMode>(
-                value: mode,
-                items: [
-                  for (final v in SelectionTransformMode.values)
-                    DropdownMenuItem(
-                      value: v,
-                      child: Text(
-                        v.name[0].toUpperCase() + v.name.substring(1),
-                      ),
-                    ),
-                ],
-                onChanged: (v) => setState(() {
-                  mode = v!;
-                }),
-              ),
               if (mode == SelectionTransformMode.warp)
                 DropdownButton<int>(
                   value: divisions,

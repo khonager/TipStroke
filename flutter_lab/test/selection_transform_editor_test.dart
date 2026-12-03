@@ -96,9 +96,9 @@ void main() {
             .onPressed,
         isNull,
       );
-      await tester.tap(find.text('Uniform'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Warp').last);
+      expect(find.text('Freeform'), findsOneWidget);
+      expect(find.text('Distort'), findsOneWidget);
+      await tester.tap(find.text('Warp'));
       await tester.pumpAndSettle();
       expect(find.text('4 × 4'), findsOneWidget);
       await tester.tap(find.byTooltip('Flip horizontally'));
