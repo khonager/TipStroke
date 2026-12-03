@@ -7,6 +7,7 @@ import 'package:image/image.dart' as img;
 import 'package:path_provider/path_provider.dart';
 import 'package:tipstroke_media/tipstroke_media.dart';
 import 'package:ink_lab/mp4_export.dart';
+import 'package:ink_lab/progress_recording.dart';
 import 'package:ink_lab/media_import.dart';
 import 'package:ink_lab/motion_export.dart';
 import 'package:ink_lab/sketch.dart';
@@ -69,6 +70,36 @@ Future<void> checkSavedVideoExport(
         channels[expected] - channels[(expected + 1) % 3] < 60 ||
         channels[expected] - channels[(expected + 2) % 3] < 60) {
       throw StateError('Unexpected gallery export color at $ms ms: $pixel');
+    }
+  }
+}
+
+Future<void> checkProgressSpeed(Directory project) async {
+  final doc = Sketch(width: 64, height: 64)..setBackground(0xffcc2222, 1);
+  final recording = ProgressRecording(Directory('${project.path}/sketch.bin.progress'));
+  await recording.open(doc);
+  for (var step = 1; step < 24; step++) {
+    if (step == 12) doc.setBackground(0xff2222cc, 1);
+    recording.capture(doc);
+  }
+  await recording.drained;
+  if (recording.count != 24) throw StateError('Expected 24 progress steps');
+  for (final speed in [ProgressExportSpeed.quarter, ProgressExportSpeed.quadruple]) {
+    final movie = File('${project.path}/progress-${speed.fps}.mp4');
+    await writeClipMp4(movie, progressSource(recording, 64, 64, speed: speed));
+    final metadata = await MediaDecoder.videoInfo(movie.path);
+    final expectedMs = 24000 ~/ speed.fps;
+    if (metadata.frameRate == null || (metadata.frameRate! - speed.fps).abs() > 0.1 ||
+        (metadata.durationMs - expectedMs).abs() > 1000 / speed.fps + 2) {
+      throw StateError('Unexpected ${speed.label} progress movie timing: $metadata');
+    }
+    for (final early in [true, false]) {
+      final time = early ? expectedMs ~/ 4 : expectedMs * 3 ~/ 4;
+      final frame = img.decodePng(await MediaDecoder.frame(movie.path, time, 64))!;
+      final color = frame.getPixel(32, 32);
+      if ((early ? color.r - color.b : color.b - color.r) < 100) {
+        throw StateError('Wrong progress step in ${speed.label} movie at $time ms');
+      }
     }
   }
 }
@@ -298,6 +329,7 @@ Future<void> main() async {
     final project = await root.createTemp('saved-video-export-');
     try {
       await checkSavedVideoExport(project, movie, ms);
+      await checkProgressSpeed(project);
     } finally {
       await project.delete(recursive: true);
     }
