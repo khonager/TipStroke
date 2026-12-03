@@ -141,7 +141,7 @@ extension SketchTimeline on Sketch {
     return true;
   }
 
-  bool get _hasUntimedSequence => frameCount > 1 &&
+  bool get _hasUntimedSequence =>
       _frames.every((frame) => frame.sourceTimeUs == null && frame.durationUs == null);
 
   void _timeSequenceByExposure() {

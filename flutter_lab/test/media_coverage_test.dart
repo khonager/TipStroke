@@ -20,6 +20,16 @@ void dot(Sketch doc) {
 }
 
 void main() {
+  test('changing the video drawing grid preserves the first single drawing hold', () {
+    final doc = videoSketch();
+    dot(doc);
+    expect(doc.frameDurationUs(0), 100000);
+    doc.setFps(30);
+    expect(doc.frameDurationUs(0), 100000);
+    expect(doc.drawingFrameAtUs(99999), 0);
+    expect(doc.drawingFrameAtUs(100000), -1);
+  });
+
   test('attaching media preserves held paint frames, exact boundaries and undo', () {
     final doc = Sketch(width: 16, height: 16)
       ..tool = DrawingTool.pen
