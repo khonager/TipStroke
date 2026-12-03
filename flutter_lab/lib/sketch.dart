@@ -181,6 +181,7 @@ class _Layer {
   }
   String frameId = 'frame-1';
   final cels = <String, Map<int, Uint32List>>{};
+  Map<int, Uint32List> get existingTiles => backgroundTiles ?? cels[frameId] ?? const {};
   Map<int, Uint32List> get tiles =>
       backgroundTiles ?? cels.putIfAbsent(frameId, () => {});
 }
@@ -604,10 +605,10 @@ class Sketch {
   /// The stored pixels and export compositor continue to use straight ARGB.
   ({int index, double opacity})? get isolatedPaint {
     final preview = _layerPreview;
-    if ((_layers.length != 1 && preview == null) ||
-        _onionPreview || _videoEdit != null || _motionLayer != null ||
+    if (_onionPreview || _videoEdit != null || _motionLayer != null ||
         displayNeedsBackgroundInTiles) return null;
-    final layer = preview?.layer ?? _layers.single;
+    final layer = preview?.layer ?? _layers[_active];
+    if (_layers.length > 1 && layer.existingTiles.isEmpty) return null;
     if (!layer.visible || layer.photo != null || layer.clipSourceId != null ||
         layer.blendMode != LayerBlendMode.normal) return null;
     return (index: _layers.indexOf(layer), opacity: preview?.opacity ?? layer.opacity);
@@ -616,10 +617,10 @@ class Sketch {
   bool isIsolatedPaintTile(int index, int layerIndex) {
     if (_layers.length == 1) return true;
     final key = index ~/ columns * _stride + index % columns;
-    if (!_layers[layerIndex].tiles.containsKey(key)) return false;
+    if (!_layers[layerIndex].existingTiles.containsKey(key)) return false;
     for (var i = 0; i < _layers.length; i++) {
       final other = _layers[i];
-      if (i != layerIndex && other.visible && other.opacity > 0 && other.tiles.containsKey(key)) {
+      if (i != layerIndex && other.visible && other.opacity > 0 && other.existingTiles.containsKey(key)) {
         return false;
       }
     }
@@ -627,7 +628,7 @@ class Sketch {
   }
 
   Uint32List? isolatedPaintTile(int index, int layerIndex) =>
-      _layers[layerIndex].tiles[index ~/ columns * _stride + index % columns];
+      _layers[layerIndex].existingTiles[index ~/ columns * _stride + index % columns];
 
   static const _opacityCacheTileLimit = 128;
   _Layer? _opacityPrefixLayer;

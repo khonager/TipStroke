@@ -22,7 +22,10 @@ void main() {
       final dynamic page = t.state(find.byType(DrawingPage));
       final Sketch active = page.doc;
       final left = view.screen(64, 64), right = view.screen(192, 64);
-      Object? isolatedTexture, mixedTexture;
+      await view.pixels();
+      final isolatedTexture = view.paper.images[0];
+      expect(isolatedTexture, isNotNull);
+      Object? mixedTexture;
       for (final opacity in [.25, .75]) {
         active.previewLayerAppearance(1, opacity, LayerBlendMode.normal);
         page.setState(() {});
@@ -34,17 +37,26 @@ void main() {
         expect(b >>> 24, closeTo(255 * opacity, 1));
         expect((b >>> 16) & 255, 0);
         expect((b >>> 8) & 255, closeTo(255 * (1 - opacity), 1));
-        if (isolatedTexture != null) {
-          expect(view.paper.images[0], same(isolatedTexture));
+        expect(view.paper.images[0], same(isolatedTexture));
+        if (mixedTexture != null) {
           expect(view.paper.images[1], isNot(same(mixedTexture)));
         }
-        isolatedTexture = view.paper.images[0];
         mixedTexture = view.paper.images[1];
       }
       active.clearLayerAppearancePreview();
       page.setState(() {});
       final finalPixels = await view.pixels();
       expect(finalPixels(right.dx.floor(), right.dy.floor()), 0xff0000ff);
+      expect(view.paper.images[0], same(isolatedTexture));
+      active.setLayerOpacity(1, .5);
+      page.setState(() {});
+      final committed = await view.pixels();
+      expect(committed(left.dx.floor(), left.dy.floor()) >>> 16 & 255, closeTo(128, 1));
+      expect(view.paper.images[0], same(isolatedTexture));
+      active.undo();
+      page.setState(() {});
+      await view.pixels();
+      expect(view.paper.images[0], same(isolatedTexture));
     },
   );
 
