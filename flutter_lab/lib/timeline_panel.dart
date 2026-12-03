@@ -221,6 +221,8 @@ class TimelinePanelState extends State<TimelinePanel>
   Object? _frameRequest;
   String? _loadingFrame;
   VoidCallback? _afterFrame;
+  bool _decodingFrame = false;
+  VoidCallback? _nextDecode;
 
   void showFrame(int index, VoidCallback changed, {bool playback = false, bool last = false}) {
     final source = doc, id = source.frameId(index);
@@ -236,6 +238,7 @@ class TimelinePanelState extends State<TimelinePanel>
     final previous = source.frameId(source.selectedFrame);
     final request = _frameRequest = Object();
     _loadingFrame = null;
+    _nextDecode = null;
     bool current() => mounted && identical(doc, source) && _frameRequest == request &&
         index < source.frameCount && source.frameId(index) == id &&
         source.frameId(source.selectedFrame) == previous;
@@ -249,23 +252,44 @@ class TimelinePanelState extends State<TimelinePanel>
       if (last) stop();
       return;
     }
-    final loading = source.prepareFrame(index, current);
-    if (loading == null) {
-      display();
-      return;
+    void prepare() {
+      if (!current()) {
+        if (_frameRequest == request) _loadingFrame = null;
+        return;
+      }
+      final loading = source.prepareFrame(index, current);
+      if (loading == null) {
+        _loadingFrame = null;
+        display();
+        return;
+      }
+      _decodingFrame = true;
+      loading.then((_) {
+        if (_frameRequest == request) _loadingFrame = null;
+        display();
+      }, onError: (Object error, StackTrace stack) {
+        if (_frameRequest == request) _loadingFrame = null;
+        if (!current()) return;
+        if (running) stop();
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          SnackBar(content: Text('Could not load animation frame: $error')),
+        );
+      }).whenComplete(() {
+        _decodingFrame = false;
+        final next = _nextDecode;
+        _nextDecode = null;
+        next?.call();
+      });
     }
+
     _loadingFrame = id;
-    loading.then((_) {
-      if (_frameRequest == request) _loadingFrame = null;
-      display();
-    }, onError: (Object error, StackTrace stack) {
-      if (_frameRequest == request) _loadingFrame = null;
-      if (!current()) return;
-      if (running) stop();
-      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-        SnackBar(content: Text('Could not load animation frame: $error')),
-      );
-    });
+    if (_decodingFrame) {
+      // A worker can finish its current tile batch. Keep just the newest
+      // destination when the finger crosses several frames in that time.
+      _nextDecode = prepare;
+    } else {
+      prepare();
+    }
   }
 
   void pausePlayback() {
@@ -275,6 +299,7 @@ class TimelinePanelState extends State<TimelinePanel>
   void stop() {
     _frameRequest = null;
     _loadingFrame = null;
+    _nextDecode = null;
     ticker.stop();
     _revealFrame(doc.selectedFrame);
     doc.stopLiveRecording();

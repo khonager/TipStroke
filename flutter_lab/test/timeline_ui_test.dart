@@ -4,12 +4,61 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ink_lab/main.dart';
+import 'package:ink_lab/cel_tiles.dart';
 import 'package:ink_lab/frame_thumbnail.dart';
 import 'package:ink_lab/sketch.dart';
 import 'package:ink_lab/sketch_store.dart';
 import 'package:ink_lab/timeline_panel.dart';
 
+class _TrackedTile extends EncodedCelTile {
+  _TrackedTile(super.bytes);
+  int reads = 0;
+  @override
+  Uint8List get bytes {
+    reads++;
+    return super.bytes;
+  }
+}
+
 void main() {
+  testWidgets('fast scrubbing starts only the first and final cold frame decodes', (t) async {
+    final doc = Sketch(width: 128, height: 128);
+    for (var i = 1; i < 50; i++) doc.addFrame();
+    doc.selectFrame(0);
+    final saved = doc.snapshotForDisk();
+    final cold = <int, _TrackedTile>{};
+    for (final i in [40, 41, 42, 43]) {
+      final pixels = Uint32List(Sketch.tilePixels)..[0] = 0xff112200 + i;
+      final tile = _TrackedTile(Uint8List.fromList(zlib.encode(Uint8List.sublistView(pixels))));
+      cold[i] = tile;
+      saved.layers.single.cels[doc.frameId(i)] = CelTiles({0: tile});
+    }
+    doc.restoreFromDisk(saved);
+    var saves = 0;
+    await t.pumpWidget(MaterialApp(home: Scaffold(body: TimelinePanel(
+      doc: doc, change: () => saves++, preview: () {}, playing: (_) {},
+    ))));
+    final slider = t.widget<Slider>(find.byKey(const ValueKey('animation-time-scrubber')));
+    await t.runAsync(() async {
+      for (final frame in [40, 41, 43, 42]) {
+        slider.onChanged!(frame.toDouble());
+      }
+      slider.onChangeEnd!(42);
+      expect(cold[40]!.reads, 1);
+      expect(cold[41]!.reads, 0);
+      expect(cold[43]!.reads, 0);
+      expect(cold[42]!.reads, 0);
+      for (var i = 0; i < 100 && doc.selectedFrame != 42; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+    });
+    expect(doc.selectedFrame, 42);
+    expect(cold[42]!.reads, 1);
+    expect(doc.read(0, 0), 0xff112200 + 42);
+    expect(saves, 1);
+    await t.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets('the visible scrubber pauses playback and follows a drag in both directions', (t) async {
     final doc = Sketch();
     for (var i = 0; i < 49; i++) doc.addFrame();
