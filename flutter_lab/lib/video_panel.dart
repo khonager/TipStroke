@@ -20,6 +20,7 @@ Future<void> showVideoPanel(
   ValueChanged<bool> preview,
   ClipPlayback playback, {
   bool importOnOpen = false,
+  String? clipId,
 }) => showModalBottomSheet<void>(
   context: context,
   isScrollControlled: true,
@@ -27,7 +28,15 @@ Future<void> showVideoPanel(
   showDragHandle: true,
   builder: (_) => FractionallySizedBox(
     heightFactor: .88,
-    child: _VideoPanel(doc, project, changed, preview, playback, importOnOpen),
+    child: _VideoPanel(
+      doc,
+      project,
+      changed,
+      preview,
+      playback,
+      importOnOpen,
+      clipId,
+    ),
   ),
 );
 
@@ -41,6 +50,7 @@ class _VideoPanel extends StatefulWidget {
     this.preview,
     this.playback,
     this.importOnOpen,
+    this.clipId,
   );
   final Sketch doc;
   final Directory project;
@@ -48,6 +58,7 @@ class _VideoPanel extends StatefulWidget {
   final ValueChanged<bool> preview;
   final ClipPlayback playback;
   final bool importOnOpen;
+  final String? clipId;
   @override
   State<_VideoPanel> createState() => _VideoPanelState();
 }
@@ -65,6 +76,20 @@ class _VideoPanelState extends State<_VideoPanel> {
   void initState() {
     super.initState();
     selected = doc.videoEdit?.indexAt(doc.videoPositionUs) ?? 0;
+    final edit = doc.videoEdit;
+    if (edit != null && widget.clipId != null) {
+      final i = edit.clips.indexWhere((c) => c.id == widget.clipId);
+      if (i >= 0) {
+        selected = i;
+        final start = edit.startUs(i);
+        if (doc.videoPositionUs < start ||
+            doc.videoPositionUs >= start + edit.clips[i].durationUs) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted) _seek(start);
+          });
+        }
+      }
+    }
     widget.playback.addListener(_playbackChanged);
     _preview();
     if (widget.importOnOpen) {
@@ -126,7 +151,8 @@ class _VideoPanelState extends State<_VideoPanel> {
     seekDirty = true;
     final drawing = doc.drawingFrameAtUs(doc.videoPositionUs);
     if (drawing >= 0 && drawing != doc.selectedFrame) doc.selectFrame(drawing);
-    if (trackSelection) selected = doc.videoEdit!.indexAt(doc.videoPositionUs);
+    if (trackSelection && !doc.videoEdit!.isOverlay(selected))
+      selected = doc.videoEdit!.indexAt(doc.videoPositionUs);
     widget.playback.sync(doc, playing: timer != null);
     widget.preview(timer != null);
     setState(() {});
@@ -197,7 +223,7 @@ class _VideoPanelState extends State<_VideoPanel> {
     _preview();
   }
 
-  Future<void> _add() async {
+  Future<void> _add({bool overlay = false}) async {
     _stop();
     setState(() {
       busy = true;
@@ -211,12 +237,18 @@ class _VideoPanelState extends State<_VideoPanel> {
       final path = picked.path;
       if (path == null) throw const FormatException('Could not read the file.');
       final incoming = await ImportedClip.read(File(path), picked.name);
-      final edit = incoming.appendTo(doc.videoEdit);
+      final edit = incoming.appendTo(
+        doc.videoEdit,
+        overlayAt: overlay ? doc.videoPositionUs : null,
+      );
       if (!mounted) return;
       staged = await incoming.copyInto(widget.project);
       if (!mounted) return;
       doc.videoDirectory = widget.project;
-      _commit(edit, select: edit.clips.length - 1);
+      _commit(
+        edit,
+        select: edit.clips.indexWhere((c) => c.id == incoming.clip.id),
+      );
       installed = true;
     } catch (e) {
       if (mounted) setState(() => error = 'Could not add clip: $e');
@@ -314,6 +346,12 @@ class _VideoPanelState extends State<_VideoPanel> {
                 style: Theme.of(context).textTheme.titleLarge,
               ),
             ),
+            if (edit != null)
+              IconButton(
+                tooltip: 'Add overlay at playhead',
+                onPressed: busy ? null : () => _add(overlay: true),
+                icon: const Icon(Icons.layers_outlined),
+              ),
             TextButton.icon(
               onPressed: busy ? null : _add,
               icon: const Icon(Icons.add),
@@ -373,6 +411,9 @@ class _VideoPanelState extends State<_VideoPanel> {
                   Padding(
                     padding: const EdgeInsets.only(right: 6),
                     child: ChoiceChip(
+                      avatar: edit.isOverlay(i)
+                          ? const Icon(Icons.layers_outlined, size: 16)
+                          : null,
                       label: Text('${i + 1}. ${edit.clips[i].name}'),
                       selected: i == selected,
                       onSelected: (_) {
@@ -406,8 +447,12 @@ class _VideoPanelState extends State<_VideoPanel> {
                 child: const Text('Split here'),
               ),
               IconButton(
-                tooltip: 'Move clip earlier',
-                onPressed: selected > 0
+                tooltip: edit.isOverlay(selected)
+                    ? 'Lower overlay'
+                    : 'Move clip earlier',
+                onPressed:
+                    selected > 0 &&
+                        edit.isOverlay(selected) == edit.isOverlay(selected - 1)
                     ? () => _commit(
                         edit.move(selected, selected - 1),
                         select: selected - 1,
@@ -416,8 +461,12 @@ class _VideoPanelState extends State<_VideoPanel> {
                 icon: const Icon(Icons.arrow_back),
               ),
               IconButton(
-                tooltip: 'Move clip later',
-                onPressed: selected + 1 < edit.clips.length
+                tooltip: edit.isOverlay(selected)
+                    ? 'Raise overlay'
+                    : 'Move clip later',
+                onPressed:
+                    selected + 1 < edit.clips.length &&
+                        edit.isOverlay(selected) == edit.isOverlay(selected + 1)
                     ? () => _commit(
                         edit.move(selected, selected + 1),
                         select: selected + 1,
@@ -431,7 +480,7 @@ class _VideoPanelState extends State<_VideoPanel> {
               ),
             ],
           ),
-          if (selected > 0)
+          if (selected > 0 && !edit.isOverlay(selected))
             _FadeSlider(
               key: ValueKey(clip.id),
               duration: clip.transitionUs,
@@ -540,9 +589,13 @@ class _TrimState extends State<_TrimDialog> {
                     1e6)
                 .toString(),
       );
+  late final timelineStart = TextEditingController(
+    text: (widget.edit.startUs(widget.index) / 1e6).toString(),
+  );
   String? error;
   @override
   void dispose() {
+    timelineStart.dispose();
     a.dispose();
     b.dispose();
     super.dispose();
@@ -550,10 +603,19 @@ class _TrimState extends State<_TrimDialog> {
 
   @override
   Widget build(BuildContext c) => AlertDialog(
+    scrollable: true,
     title: Text(still ? 'Image duration' : 'Trim source'),
     content: Column(
       mainAxisSize: MainAxisSize.min,
       children: [
+        if (widget.edit.isOverlay(widget.index))
+          TextField(
+            controller: timelineStart,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            decoration: const InputDecoration(
+              labelText: 'Visible from (timeline seconds)',
+            ),
+          ),
         if (!still)
           TextField(
             controller: a,
@@ -598,11 +660,27 @@ class _TrimState extends State<_TrimDialog> {
             return;
           }
           try {
-            final updated = widget.edit.replace(
-              widget.index,
-              widget.clip.trim(from, end),
+            int? overlayStart;
+            if (widget.edit.isOverlay(widget.index)) {
+              final seconds = double.tryParse(timelineStart.text);
+              if (seconds == null ||
+                  !seconds.isFinite ||
+                  seconds < 0 ||
+                  seconds > maxVideoUs / 1e6) {
+                throw const FormatException(
+                  'Enter a valid start on the timeline.',
+                );
+              }
+              overlayStart = (seconds * 1e6).round();
+            }
+            Navigator.pop(
+              c,
+              widget.edit.replace(
+                widget.index,
+                widget.clip.trim(from, end),
+                overlayStartUs: overlayStart,
+              ),
             );
-            Navigator.pop(c, updated);
           } on FormatException catch (e) {
             setState(() => error = e.message);
           }

@@ -157,7 +157,18 @@ void main() {
       art.setVideoEdit(
         VideoEdit(
           {asset.id: asset},
-          [VideoClip('clip', asset.id, 'Page', 0, 1000000)],
+          [
+            VideoClip('clip', asset.id, 'Page', 0, 1000000),
+            VideoClip(
+              'actor',
+              asset.id,
+              'Actor',
+              0,
+              500000,
+              keys: [const ClipKey(0, ClipPose(x: .2))],
+            ),
+          ],
+          overlayStarts: {'actor': 200000},
         ),
       );
       art.pendingVideoSources[asset.fileName] = file;
@@ -184,6 +195,8 @@ void main() {
           doc.selectFrame(0);
           expect(doc.read(12, 12), isNot(0));
           expect(doc.videoEdit!.assets['still']!.nativeMetadata!['width'], 3);
+          expect(doc.videoEdit!.overlayStarts, {'actor': 200000});
+          expect(doc.videoEdit!.samples(220000).last.clip.poseAt(20000).x, .2);
           expect(doc.videoPositionUs, 123456);
         },
       );

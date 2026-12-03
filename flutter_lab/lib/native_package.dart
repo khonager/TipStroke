@@ -348,7 +348,16 @@ void _addNativeDrawing(
         'canvasScale': 1.0,
         'durationUs': edit.durationUs,
         'assets': assets,
-        'edit': edit.json['clips'],
+        'edit': [
+          for (final c in edit.clips.take(math.max(1, edit.sequenceLength)))
+            c.json,
+        ],
+        if (edit.overlayStarts.isNotEmpty)
+          'timedOverlays': [
+            for (final c in edit.clips.skip(edit.sequenceLength))
+              {'startUs': edit.overlayStarts[c.id], 'clip': c.json},
+          ],
+        if (edit.sequenceLength == 0) 'overlayOnly': true,
       };
     }
     for (final l in image.layers) {

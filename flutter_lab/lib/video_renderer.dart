@@ -118,6 +118,8 @@ Future<ui.Image?> videoFrameImage(
   try {
     for (int i = 0; i < active.length; i++) {
       final sample = active[i], c = sample.clip, a = edit.assets[c.assetId]!;
+      final pose = c.poseAt(sample.localUs);
+      if (sample.opacity * pose.opacity * 255 < 1) continue;
       final frame = await clipSourceFrame(
         doc,
         project,
@@ -128,7 +130,7 @@ Future<ui.Image?> videoFrameImage(
       );
       images.add(frame);
       final placement = clipPlacement(
-        c.poseAt(sample.localUs),
+        pose,
         sample.opacity,
         ui.Size(width.toDouble(), height.toDouble()),
         ui.Size(frame.width.toDouble(), frame.height.toDouble()),
@@ -136,7 +138,8 @@ Future<ui.Image?> videoFrameImage(
       final paint = ui.Paint()
         ..filterQuality = ui.FilterQuality.low
         ..color = ui.Color.fromARGB(placement.alpha, 255, 255, 255);
-      if (i == 1) paint.blendMode = ui.BlendMode.plus;
+      if (i == 1 && !edit.overlayStarts.containsKey(c.id))
+        paint.blendMode = ui.BlendMode.plus;
       canvas.save();
       canvas.translate(placement.center.dx, placement.center.dy);
       canvas.rotate(placement.radians);

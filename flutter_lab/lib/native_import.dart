@@ -576,6 +576,19 @@ Future<void> _readMedia(
             'keyframes': [],
           },
         ];
-  sketch.setVideoEdit(VideoEdit.fromJson({'assets': assets, 'clips': clips}));
+  final overlays = raw['timedOverlays'] as List? ?? const [];
+  sketch.setVideoEdit(
+    VideoEdit.fromJson({
+      'assets': assets,
+      'clips': [
+        if (raw['overlayOnly'] != true) ...clips,
+        for (final overlay in overlays) overlay['clip'],
+      ],
+      'overlayStarts': {
+        for (final overlay in overlays)
+          overlay['clip']['id']: overlay['startUs'],
+      },
+    }),
+  );
   sketch.seekVideo(animation['mediaPositionUs'] as int? ?? 0);
 }

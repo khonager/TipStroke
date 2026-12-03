@@ -132,8 +132,17 @@ class ImportedClip {
     }
   }
 
-  VideoEdit appendTo(VideoEdit? current) => VideoEdit(
+  VideoEdit appendTo(VideoEdit? current, {int? overlayAt}) => VideoEdit(
     {...?current?.assets, asset.id: asset},
-    [...?current?.clips, clip],
+    [
+      ...?current?.clips.take(current.sequenceLength),
+      if (overlayAt == null) clip,
+      ...?current?.clips.skip(current.sequenceLength),
+      if (overlayAt != null) clip,
+    ],
+    overlayStarts: {
+      ...?current?.overlayStarts,
+      if (overlayAt != null) clip.id: overlayAt,
+    },
   );
 }

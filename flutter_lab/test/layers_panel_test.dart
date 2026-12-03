@@ -18,6 +18,7 @@ Future<void> openLayers(
   VoidCallback? change,
   VoidCallback? preview,
   VoidCallback? onMediaTrack,
+  ValueChanged<String>? onMediaClip,
   LayerThumbnailCache? thumbnails,
 }) async {
   tester.view.physicalSize = size;
@@ -50,6 +51,7 @@ Future<void> openLayers(
                   thumbnails: thumbnails,
                   onPreview: preview,
                   onMediaTrack: onMediaTrack,
+                  onMediaClip: onMediaClip,
                 );
               },
             ),
@@ -63,6 +65,20 @@ Future<void> openLayers(
 }
 
 void main() {
+  testWidgets('Layers shows the independently timed actor above the backing scene and opens it by ID', (t) async {
+    final asset = VideoAsset('a', 'Artwork', 'image', 'art.png', 1000000);
+    final doc = Sketch()..setVideoEdit(VideoEdit({'a': asset}, [
+      VideoClip('scene', 'a', 'Scene', 0, 1000000),
+      VideoClip('actor', 'a', 'Actor', 0, 500000),
+    ], overlayStarts: {'actor': 200000}));
+    String? opened;
+    await openLayers(t, doc, const Size(400, 900), onMediaTrack: () {}, onMediaClip: (id) => opened = id);
+    expect(t.getTopLeft(find.text('Actor')).dy, lessThan(t.getTopLeft(find.text('Scene')).dy));
+    await t.ensureVisible(find.text('Actor'));
+    await t.tap(find.text('Actor'));
+    await t.pumpAndSettle();
+    expect(opened, 'actor');
+  });
   testWidgets('empty animation accepts timed media from the layer stack', (t) async {
     var opened = 0;
     await openLayers(t, Sketch(), const Size(400, 800), onMediaTrack: () => opened++);

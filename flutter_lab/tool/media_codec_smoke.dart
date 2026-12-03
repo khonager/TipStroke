@@ -76,9 +76,17 @@ Future<void> checkSavedVideoExport(
 Future<void> checkLongTimeline(Directory project, File movie) async {
   final incoming = await ImportedClip.read(movie, 'Episode.mp4');
   await incoming.copyInto(project);
+  final actorFile = File('${project.path}/actor.png');
+  final pixels = img.Image(width: 8, height: 8, numChannels: 4)..clear(img.ColorRgba8(255, 0, 255, 255));
+  await actorFile.writeAsBytes(img.encodePng(pixels));
+  final actor = await ImportedClip.read(actorFile, 'Actor.png');
+  await actor.copyInto(project);
+  final edit = actor.appendTo(incoming.appendTo(null), overlayAt: 599000000);
+  final moving = actor.clip.withKey(const ClipKey(0, ClipPose(x: -.25, scale: .25)))
+      .withKey(const ClipKey(1000000, ClipPose(x: .25, scale: .25)));
   final doc = Sketch(width: 32, height: 32)
     ..setFps(24)
-    ..setVideoEdit(incoming.appendTo(null))
+    ..setVideoEdit(edit.replace(1, moving))
     ..seekVideo(600000000);
   final store = SketchStore(File('${project.path}/sketch.bin'));
   await store.save(doc);
@@ -88,8 +96,16 @@ Future<void> checkLongTimeline(Directory project, File movie) async {
     }
     final source = timelineSource(reopened, project: project, readFrame: read, format: ClipFormat.mp4);
     if (source.count != 28800) throw StateError('Unexpected frame count: ${source.count}');
-    for (final (index, channel) in [(28776, 2), (24, 0), (14400, 1), (28776, 2)]) {
+    for (final (index, channel) in [(28776, 2), (24, 0), (14376, 1), (14400, 1), (14472, 1), (28776, 2)]) {
       final rgba = await source.renderVideo!(index, 32, 32);
+      if (index == 14376 || index == 14400 || index == 14472) {
+        final x = index == 14376 ? 8 : 24;
+        final at = 4 * (16 * 32 + x);
+        final magenta = rgba[at] > 230 && rgba[at + 1] < 30 && rgba[at + 2] > 230;
+        if (magenta != (index != 14472)) {
+          throw StateError('The moving actor has the wrong visibility or pose at frame $index.');
+        }
+      }
       const center = 4 * (16 * 32 + 16);
       if (rgba[center + channel] < 160 || rgba[center + (channel + 1) % 3] > 80 ||
           rgba[center + (channel + 2) % 3] > 80) {

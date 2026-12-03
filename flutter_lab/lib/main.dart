@@ -824,12 +824,12 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     await preferenceWrite;
   }
 
-  Future<void> _openVideoPanel({bool importOnOpen = false}) async {
+  Future<void> _openVideoPanel({bool importOnOpen = false, String? clipId}) async {
     final dir = doc.videoDirectory;
     if (dir != null)
       await showVideoPanel(context, doc, dir, _changed, (playing) {
         if (mounted) setState(() => clipPanelPlaying = playing);
-      }, clipPlayback, importOnOpen: importOnOpen);
+      }, clipPlayback, importOnOpen: importOnOpen, clipId: clipId);
   }
 
   Future<bool> _withPhotoControls(Future<bool>? Function() open) async {
@@ -1244,6 +1244,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
           },
           onCanvasTransform: _transformPhotoLayer,
           onCanvasFilter: _editCanvasFilter,
+          onMediaClip: (id) => _openVideoPanel(clipId: id),
           onMediaTrack: doc.videoEdit != null || timelineVisible
               ? () => _openVideoPanel(importOnOpen: doc.videoEdit == null)
               : null,

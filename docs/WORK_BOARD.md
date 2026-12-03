@@ -23,7 +23,7 @@
 
 ### Next milestones
 
-1. **Animation layers.** Support independently timed, overlapping images and videos, position them among paint layers and verify splits, poses, transparency, undo, reopening and export together.
+1. **Animation layers.** Independently timed PNG, GIF and movie overlays now have stacking order, splits, transform keys and Layers entries. Shared tests cover actual composited pixels, undo, gaps and editable round trips. Verify moving overlays on both mobile hosts and support positioning media among paint layers.
 2. **Close native feature gaps.** Compare the remaining brush, fill, selection, layer, gesture and gallery workflows against the originals. The detailed checklist records each area and its acceptance checks. [Native parity checklist](FLUTTER_PARITY.md)
 3. **Private gallery vault.** Project storage and restore tests are in place. The access gesture, authentication, optional in-app passcode and its 24-hour recovery flow are still open. Keep the distinction between device credentials and the app passcode.
 4. **Retire the original editor.** Verify migration of existing drawings, media and editable exports, then verify installable Android and Apple releases before switching away from the legacy editor.
