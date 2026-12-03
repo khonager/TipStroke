@@ -58,6 +58,16 @@ confirmed build 0.1.1 (49.2) in internal beta testing with all three groups.
 [Apple simulator checks](https://github.com/khonager/TipStroke/actions/runs/46982408021) ·
 [Build 49.2 distribution](https://github.com/khonager/TipStroke/actions/runs/46983626027)
 
+Core verified the signed Android upgrade from `.18` to `.19`. The same release revision
+passed the iPhone and iPad simulator drawing and export checks. App Store Connect
+reported `0.1.1 (50)` valid and in beta testing with all three internal groups.
+The Android comparison covered 32 undo and redo steps and four sparse canvases from
+1K to 8K. Physical pen latency, sustained thermal load and Galaxy S25 frame pacing remain open.
+[Core upgrade](https://github.com/khonager/TipStroke/actions/runs/46989671905) ·
+[iPhone and iPad](https://github.com/khonager/TipStroke/actions/runs/46989649762) ·
+[TestFlight](https://github.com/khonager/TipStroke/actions/runs/46989818274) ·
+[Comparison measurements](PERFORMANCE.md#android-emulator-comparison-for-flutter-19)
+
 ## Checks for each workflow
 
 Use the same saved artwork, settings, canvas size and action order in both editors. For editable operations, compare before the gesture, during any preview, after confirmation, after Cancel, after Undo and Redo, and after reopening. Record separate results for layouts and platform capabilities that a single emulator run cannot cover.
