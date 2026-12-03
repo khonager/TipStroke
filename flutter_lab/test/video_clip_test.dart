@@ -183,6 +183,40 @@ void main() {
     },
   );
 
+  testWidgets('a successful seek clears the previous clip preview error', (t) async {
+    const channel = MethodChannel('dev.tipstroke/media');
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    final red = await t.runAsync(() => solid(0xffff0000));
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method != 'frame') return null;
+      if (call.arguments['ms'] == 3000) throw PlatformException(code: 'decode');
+      return red;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    final doc = Sketch(width: 16, height: 16)..setVideoEdit(fixture());
+    final playback = ClipPlayback();
+    addTearDown(playback.dispose);
+    await t.pumpWidget(MaterialApp(home: Builder(builder: (ctx) => Scaffold(
+      body: TextButton(onPressed: () => showVideoPanel(
+        ctx, doc, Directory.systemTemp, () {}, (_) {}, playback,
+      ), child: const Text('Open')),
+    ))));
+    await t.tap(find.text('Open'));
+    await t.pumpAndSettle();
+    final error = find.textContaining('Could not read video frame');
+    expect(error, findsOneWidget);
+    final slider = t.widget<Slider>(find.byType(Slider).first);
+    slider.onChanged!(1000000);
+    slider.onChangeEnd!(1000000);
+    final preview = find.byType(RawImage).first;
+    for (var i = 0; i < 80 && t.widget<RawImage>(preview).image == null; i++) {
+      await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
+      await t.pump();
+    }
+    expect(t.widget<RawImage>(preview).image, isNotNull);
+    expect(error, findsNothing);
+  });
+
   testWidgets('scrubbing or tapping the clip preview pauses playback', (t) async {
     final dir = Directory.systemTemp.createTempSync('clip-preview-pause');
     addTearDown(() => dir.deleteSync(recursive: true));
@@ -191,7 +225,10 @@ void main() {
         File('${media.path}/photo.png').writeAsBytes(await solid(0xff22aa66)));
     final photo = VideoAsset('p', 'Photo', 'image', 'photo.png', 3000000);
     final doc = Sketch(width: 16, height: 16)..setVideoEdit(
-      VideoEdit({'p': photo}, [VideoClip('c', 'p', 'Clip', 0, 3000000)]),
+      VideoEdit({'p': photo}, [VideoClip('c', 'p', 'Clip', 0, 3000000, keys: const [
+        ClipKey(0, ClipPose(), ClipEasing.hold),
+        ClipKey(2000000, ClipPose(x: .75)),
+      ])]),
     );
     final photoFile = _CountedPhoto(File('${media.path}/photo.png'));
     doc.pendingVideoSources['photo.png'] = photoFile;
@@ -210,8 +247,12 @@ void main() {
     }
     expect(t.widget<RawImage>(find.byType(RawImage).first).image, isNotNull);
     final reads = photoFile.reads;
+    doc.seekVideo(2999999);
     await t.tap(find.byTooltip('Play video'));
     await t.pump();
+    expect(doc.videoPositionUs, 0);
+    await t.pump(const Duration(milliseconds: 34));
+    expect(doc.videoPositionUs, 34000);
     final slider = find.byType(Slider).first;
     await t.tapAt(t.getCenter(slider));
     await t.pump();
@@ -221,6 +262,20 @@ void main() {
     await t.pump(const Duration(milliseconds: 200));
     expect(doc.videoPositionUs, chosen);
     expect(photoFile.reads, reads, reason: 'The still photo has the same pose at both times.');
+    final preview = find.byType(RawImage).first;
+    final beforeMove = t.widget<RawImage>(preview).image!;
+    final scrub = t.widget<Slider>(slider);
+    scrub.onChanged!(2500000);
+    scrub.onChangeEnd!(2500000);
+    for (var i = 0; i < 80 && identical(t.widget<RawImage>(preview).image, beforeMove); i++) {
+      await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
+      await t.pump();
+    }
+    final afterMove = t.widget<RawImage>(preview).image!;
+    expect(afterMove, isNot(same(beforeMove)));
+    final pixels = await t.runAsync(() => afterMove.toByteData(format: ui.ImageByteFormat.rawRgba));
+    expect(pixels!.getUint8(3), 0, reason: 'The translated photo has left the top-left corner.');
+    expect(photoFile.reads, reads, reason: 'A new pose uses the same decoded source photo.');
     await t.tap(find.byTooltip('Play video'));
     await t.pump();
     await t.tap(find.byType(RawImage).first);
@@ -246,7 +301,11 @@ void main() {
             {'p': asset},
             [
               for (int i = 0; i < 300; i++)
-                VideoClip('c$i', 'p', 'Clip $i', 0, 1000000),
+                VideoClip('c$i', 'p', 'Clip $i', 0, 1000000, keys: [
+                  if (i == 0)
+                    for (int tick = -1; tick <= 100; tick++)
+                      ClipKey(tick * 10000, const ClipPose()),
+                ]),
             ],
           ),
         );
@@ -271,7 +330,26 @@ void main() {
         find.byType(ChoiceChip, skipOffstage: false).evaluate().length,
         lessThan(40),
       );
-      await t.ensureVisible(find.text('2. Clip 1'));
+      final keyStrip = find.byKey(const ValueKey('transform-keys-c0'));
+      final vertical = find.byWidgetPredicate(
+        (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
+      ).last;
+      await t.scrollUntilVisible(keyStrip, 240, scrollable: vertical);
+      await t.pumpAndSettle();
+      expect(find.text('Key 0.00 s'), findsOneWidget);
+      expect(find.text('Key -0.01 s'), findsNothing);
+      expect(find.byType(ActionChip).evaluate().length, lessThan(40));
+      final scroll = find.descendant(of: keyStrip, matching: find.byType(Scrollable));
+      await t.scrollUntilVisible(find.text('Key 0.99 s'), 650, scrollable: scroll);
+      await t.pumpAndSettle();
+      expect(find.text('Key 1.00 s'), findsNothing);
+      await t.tap(find.text('Key 0.99 s'));
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 350));
+      expect(doc.videoPositionUs, 990000);
+      await t.tap(find.text('Cancel'));
+      await t.pumpAndSettle();
+      await t.scrollUntilVisible(find.text('2. Clip 1'), -240, scrollable: vertical);
       await t.tap(find.text('2. Clip 1'));
       await t.pump();
       await t.ensureVisible(find.text('Crossfade 0.00 s'));
@@ -961,7 +1039,10 @@ void main() {
         ..setVideoEdit(
           VideoEdit(
             {'p': asset},
-            [VideoClip('c', 'p', 'Held pose', 0, 1200000000)],
+            [VideoClip('c', 'p', 'Held pose', 0, 1200000000, keys: const [
+              ClipKey(0, ClipPose(), ClipEasing.hold),
+              ClipKey(1199500000, ClipPose(x: .75)),
+            ])],
           ),
         );
       seed.pendingVideoSources['actor.png'] = photo;
@@ -982,6 +1063,24 @@ void main() {
         expect(paper.mediaImage, same(first));
         expect(live.previewBase!(16, 16), 0xff1368af);
       }
+      final counted = _CountedPhoto(photo);
+      live.pendingVideoSources['actor.png'] = counted;
+      Future<void> seekPose(int time) async {
+        live.seekVideo(time);
+        paper.requestMedia();
+        for (var i = 0; i < 80 && paper.decodingMedia == true; i++) {
+          await view.cycle();
+        }
+        expect(paper.decodingMedia, false);
+      }
+
+      await seekPose(1199500000);
+      expect(live.previewBase!(0, 0), live.effectiveBackground);
+      expect(counted.reads, 0);
+      paper.didHaveMemoryPressure();
+      await seekPose(0);
+      expect(live.previewBase!(16, 16), 0xff1368af);
+      expect(counted.reads, greaterThan(0));
     },
   );
 

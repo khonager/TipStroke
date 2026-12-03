@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
 import 'media_import.dart';
 import 'gallery_resample.dart' show decodePreviewPixels;
 import 'motion_export.dart'
@@ -237,13 +238,16 @@ class _VideoPanel extends StatefulWidget {
   State<_VideoPanel> createState() => _VideoPanelState();
 }
 
-class _VideoPanelState extends State<_VideoPanel> {
+class _VideoPanelState extends State<_VideoPanel> with SingleTickerProviderStateMixin {
   Sketch get doc => widget.doc;
-  Timer? timer;
+  late final Ticker _ticker = createTicker(_advance);
+  int _playFromUs = 0, _lastTick = 0;
   String? error;
+  String? previewError;
   bool busy = false, seekDirty = false;
   int selected = 0;
   ui.Image? image;
+  final _sourceFrames = ClipPlacementFrames(onlyStills: true);
   VideoEdit? presentedEdit;
   int presentedTimeUs = 0;
   bool decoding = false;
@@ -309,6 +313,7 @@ class _VideoPanelState extends State<_VideoPanel> {
                   doc.snapshotForMediaPreview(timeUs),
                   w,
                   h,
+                  placementFrames: _sourceFrames,
                 ),
                 w,
                 h,
@@ -319,24 +324,30 @@ class _VideoPanelState extends State<_VideoPanel> {
                 timeUs,
                 w,
                 h,
+                placementFrames: _sourceFrames,
               );
         if (!mounted || widget.playback.active != null) {
           next?.dispose();
           break;
         }
-        if (version != revision && timer == null) {
+        if (version != revision && !_ticker.isActive) {
           next?.dispose();
           continue;
         }
         setState(() {
           image?.dispose();
           image = next;
+          previewError = null;
           presentedEdit = edit;
           presentedTimeUs = timeUs;
         });
       } catch (e) {
         if (mounted && version == revision && widget.playback.active == null) {
-          setState(() => error = 'Could not read video frame: $e');
+          setState(() {
+            image?.dispose();
+            image = null;
+            previewError = 'Could not read video frame: $e';
+          });
         }
       }
       if (version == revision) break;
@@ -351,16 +362,15 @@ class _VideoPanelState extends State<_VideoPanel> {
     if (drawing >= 0 && drawing != doc.selectedFrame) doc.selectFrame(drawing);
     if (trackSelection && !doc.videoEdit!.isOverlay(selected))
       selected = doc.videoEdit!.indexAt(doc.videoPositionUs);
-    widget.playback.sync(doc, playing: timer != null);
-    widget.preview(timer != null);
+    widget.playback.sync(doc, playing: _ticker.isActive);
+    widget.preview(_ticker.isActive);
     setState(() {});
     _preview();
   }
 
   void _stop() {
-    timer?.cancel();
-    final wasPlaying = timer != null;
-    timer = null;
+    final wasPlaying = _ticker.isActive;
+    _ticker.stop();
     if (wasPlaying) {
       widget.playback.sync(doc, playing: false);
       widget.preview(false);
@@ -373,37 +383,40 @@ class _VideoPanelState extends State<_VideoPanel> {
   }
 
   void _play() {
-    if (timer != null) {
+    if (_ticker.isActive) {
       _stop();
       setState(() {});
       return;
     }
-    final edit = doc.videoEdit!,
-        origin = doc.videoPositionUs == edit.durationUs - 1
-            ? 0
-            : doc.videoPositionUs;
-    final clock = Stopwatch()..start();
-    timer = Timer.periodic(const Duration(milliseconds: 67), (timer) {
-      final pos = origin + clock.elapsedMicroseconds;
-      _seek(pos, trackSelection: true);
-      if (pos >= edit.durationUs) {
-        _stop();
-        setState(() {});
-      }
-    });
-    widget.playback.sync(doc, playing: true);
-    widget.preview(true);
-    setState(() {});
+    final last = doc.videoEdit!.durationUs - 1;
+    _playFromUs = doc.videoPositionUs == last ? 0 : doc.videoPositionUs;
+    _lastTick = 0;
+    _ticker.start();
+    _seek(_playFromUs, trackSelection: true);
+  }
+
+  void _advance(Duration elapsed) {
+    final last = doc.videoEdit!.durationUs - 1;
+    final position = _playFromUs + elapsed.inMicroseconds;
+    final tick = elapsed.inMicroseconds * math.max(30, doc.fps) ~/ 1000000;
+    if (tick == _lastTick && position < last) return;
+    _lastTick = tick;
+    _seek(position, trackSelection: true);
+    if (position >= last) {
+      _stop();
+      setState(() {});
+    }
   }
 
   @override
   void dispose() {
     widget.playback.removeListener(_playbackChanged);
-    if (timer != null) {
-      timer?.cancel();
+    if (_ticker.isActive) {
       final update = widget.preview;
       WidgetsBinding.instance.addPostFrameCallback((_) => update(false));
     }
+    _sourceFrames.dispose();
+    _ticker.dispose();
     image?.dispose();
     if (seekDirty) widget.changed();
     super.dispose();
@@ -568,6 +581,9 @@ class _VideoPanelState extends State<_VideoPanel> {
         ? 0
         : doc.videoPositionUs - edit!.startUs(selected);
     final insideClip = clip != null && local >= 0 && local < clip.durationUs;
+    final firstKey = clip?.firstKeyAtOrAfter(0) ?? 0;
+    final endKey = clip?.firstKeyAtOrAfter(clip.durationUs) ?? 0;
+    final cursorKey = clip?.firstKeyAtOrAfter(local) ?? 0;
     final texturePose = widget.playback.activePose;
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
@@ -615,11 +631,12 @@ class _VideoPanelState extends State<_VideoPanel> {
         if (error != null) Text(error!),
         if (busy) const LinearProgressIndicator(),
         if (clip != null && edit != null) ...[
+          if (texturePose == null && previewError != null) Text(previewError!),
           SizedBox(
             height: 150,
             child: GestureDetector(
               behavior: HitTestBehavior.opaque,
-              onTap: timer == null ? null : _play,
+              onTap: !_ticker.isActive ? null : _play,
               child: ColoredBox(
                 color: Colors.black,
                 child: texturePose != null
@@ -640,8 +657,8 @@ class _VideoPanelState extends State<_VideoPanel> {
             children: [
               IconButton(
                 onPressed: _play,
-                tooltip: timer == null ? 'Play video' : 'Pause video',
-                icon: Icon(timer == null ? Icons.play_arrow : Icons.pause),
+                tooltip: !_ticker.isActive ? 'Play video' : 'Pause video',
+                icon: Icon(!_ticker.isActive ? Icons.play_arrow : Icons.pause),
               ),
               Expanded(
                 child: Slider(
@@ -649,7 +666,7 @@ class _VideoPanelState extends State<_VideoPanel> {
                   min: 0,
                   max: math.max(1, edit.durationUs - 1).toDouble(),
                   onChangeStart: (_) {
-                    if (timer != null) _stop();
+                    if (_ticker.isActive) _stop();
                   },
                   onChanged: (v) => _seek(v.round(), trackSelection: true),
                   onChangeEnd: (_) {
@@ -804,7 +821,7 @@ class _VideoPanelState extends State<_VideoPanel> {
                 child: const Text('Set transform key'),
               ),
               TextButton(
-                onPressed: insideClip && clip.keys.any((k) => k.timeUs == local)
+                onPressed: insideClip && cursorKey < endKey && clip.keys[cursorKey].timeUs == local
                     ? () => _commit(
                         edit.replace(selected, clip.withoutKey(local)),
                       )
@@ -820,22 +837,26 @@ class _VideoPanelState extends State<_VideoPanel> {
               ),
             ],
           ),
-          if (clip.keys.isNotEmpty)
-            Wrap(
-              spacing: 6,
-              children: [
-                for (final k in clip.keys.where(
-                  (k) => k.timeUs >= 0 && k.timeUs < clip.durationUs,
-                ))
-                  ActionChip(
-                    label: Text('Key ${_seconds(k.timeUs)} s'),
+          if (firstKey < endKey)
+            SizedBox(
+              height: math.max(48.0, MediaQuery.textScalerOf(context).scale(16) + 32),
+              child: ListView.separated(
+                key: ValueKey('transform-keys-${clip.id}'),
+                scrollDirection: Axis.horizontal,
+                itemCount: endKey - firstKey,
+                separatorBuilder: (_, _) => const SizedBox(width: 6),
+                itemBuilder: (_, i) {
+                  final key = clip.keys[firstKey + i];
+                  return ActionChip(
+                    label: Text('Key ${_seconds(key.timeUs)} s'),
                     onPressed: () {
                       _stop();
-                      _seek(edit.startUs(selected) + k.timeUs);
-                      _key(edit, clip, k.timeUs);
+                      _seek(edit.startUs(selected) + key.timeUs);
+                      _key(edit, clip, key.timeUs);
                     },
-                  ),
-              ],
+                  );
+                },
+              ),
             ),
         ],
       ],

@@ -347,6 +347,7 @@ extension SketchTimeline on Sketch {
     if (frameCount <= 1) return false;
     cancel();
     final index = _selectedFrame, frame = _frames[index];
+    final originalTimeUs = videoPositionUs;
     final cels = <_Layer, Map<int, Uint32List>>{};
     final poses = <_Layer, PhotoLayer>{};
     var present = true;
@@ -374,6 +375,11 @@ extension SketchTimeline on Sketch {
           e.key.cels[frame.id] = e.value;
         }
         selectFrame(index);
+      }
+      if (videoEdit case final edit?) {
+        final targetUs = present ? (_frames[_selectedFrame].sourceTimeUs ?? 0) : originalTimeUs;
+        _videoPositionUs = targetUs.clamp(0, edit.durationUs - 1);
+        _syncVideoCel();
       }
       present = !present;
     }
@@ -805,8 +811,7 @@ extension ImageMotion on Sketch {
     final nextPoses = <String, PhotoLayer?>{};
     // Keep at most 16 MiB of finished raw motion tiles before storing later
     // cels in the same compressed, editable format used on reopen.
-    const rawTileLimit = (16 * 1024 * 1024) ~/ (Sketch.tilePixels * 4);
-    var rawTiles = 0;
+    final celBudget = AnimationCelBudget();
     var cursor = 0;
     final duration = math.max(1, samples.last.micros - samples.first.micros);
     final source = samples.first.pose;
@@ -838,12 +843,7 @@ extension ImageMotion on Sketch {
             for (final e in tiles.entries)
               (e.key ~/ columns) * Sketch._stride + e.key % columns: e.value,
           };
-          if (rawTiles + cel.length <= rawTileLimit) {
-            nextTiles[ids[i]] = cel;
-            rawTiles += cel.length;
-          } else {
-            nextTiles[ids[i]] = await CelTiles.packMotionFrame(cel);
-          }
+          nextTiles[ids[i]] = await celBudget.retain(cel);
         }
         nextPoses[ids[i]] = pose;
       }

@@ -1620,7 +1620,8 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     final drawingSurface = ready
         ? _Paper(
             key: surface,
-            navigationOnly: animationPlaying && !doc.liveRecording,
+            canOnlyNavigate: () => (animationPlaying && !doc.liveRecording) ||
+                (_timelineKey.currentState?.loadingDrawing ?? false),
             edgeAxis: tablet || _controlsHidden ? null : landscapeRails ? Axis.horizontal : Axis.vertical,
             fitViewport: _strokeViewport,
             onStrokeEdge: (viewport) {
@@ -2109,7 +2110,7 @@ class _Paper extends StatefulWidget {
     required this.onChanged,
     required this.onOrientationChanged,
     required this.onPhotoErase,
-    required this.navigationOnly,
+    required this.canOnlyNavigate,
     required this.edgeAxis,
     required this.fitViewport,
     required this.onStrokeEdge,
@@ -2130,7 +2131,8 @@ class _Paper extends StatefulWidget {
     required this.onSelection,
     this.onColorPoint,
   });
-  final bool navigationOnly;
+  final ValueGetter<bool> canOnlyNavigate;
+  bool get navigationOnly => canOnlyNavigate();
   final Axis? edgeAxis;
   final Rect? fitViewport;
   final ValueChanged<Rect?> onStrokeEdge;
@@ -2648,6 +2650,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
   void didHaveMemoryPressure() {
     widget.doc.reportMemoryPressure();
     texturePressureEpoch++;
+    _releaseMediaSources();
     _clearOpacityTextures();
     cancelOpacityWarmup();
     widget.doc.releaseOpacityPreviewCache();
@@ -2863,6 +2866,15 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
     saveOrientation();
   }
 
+  // The preview decodes at most 1024 px per edge. Two source images retain
+  // at most 8 MiB of RGBA, independent of the length of the animation.
+  var _mediaSources = ClipPlacementFrames(onlyStills: true, maxEntries: 2);
+
+  void _releaseMediaSources() {
+    _mediaSources.dispose();
+    _mediaSources = ClipPlacementFrames(onlyStills: true, maxEntries: 2);
+  }
+
   ui.Image? mediaImage;
   VideoEdit? lastEdit;
   int lastPosition = -1, mediaRevision = 0;
@@ -2905,6 +2917,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
     lastMediaSize = dims;
     mediaRevision++;
     if (edit == null) {
+      _releaseMediaSources();
       mediaImage?.dispose();
       mediaImage = null;
       doc.previewBase = null;
@@ -2931,7 +2944,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
         ui.Image? next;
         try {
           if (edit?.hasPaintLayerPlacement == true) {
-            final layered = await layeredMediaPreview(doc, dir, edit!, doc.videoPositionUs, w, h);
+            final layered = await layeredMediaPreview(doc, dir, edit!, doc.videoPositionUs, w, h, placementFrames: _mediaSources);
             if (!canPresent()) {
               layered.image.dispose();
               continue;
@@ -2947,7 +2960,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
             if (revision == mediaRevision) break;
             continue;
           }
-          next = await videoFrameImage(doc, dir, doc.videoPositionUs, w, h);
+          next = await videoFrameImage(doc, dir, doc.videoPositionUs, w, h, placementFrames: _mediaSources);
           if (!canPresent()) {
             next?.dispose();
             continue;
@@ -3372,6 +3385,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
     widget.doc.previewMediaAbove = const {};
     _clearOpacityTextures();
     filterOverlay?.image.dispose();
+    _mediaSources.dispose();
     mediaImage?.dispose();
     holdTimer?.cancel();
     clearShape();

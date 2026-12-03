@@ -220,7 +220,18 @@ class TimelinePanelState extends State<TimelinePanel>
   bool get running => ticker.isActive;
   Object? _frameRequest;
   String? _loadingFrame;
+  bool get loadingDrawing => _loadingFrame != null;
+  double get _scrubberPosition {
+    if (scrubTick case final position?) return position;
+    final tick = _playhead.value;
+    if (!running && tick != null && _loadingFrame == doc.frameId(doc.frameAtPlaybackTick(tick))) {
+      return doc.playbackPosition(tick).toDouble();
+    }
+    return doc.playbackPosition(_currentTick).toDouble();
+  }
   VoidCallback? _afterFrame;
+  bool _decodingFrame = false;
+  VoidCallback? _nextDecode;
 
   void showFrame(int index, VoidCallback changed, {bool playback = false, bool last = false}) {
     final source = doc, id = source.frameId(index);
@@ -236,6 +247,7 @@ class TimelinePanelState extends State<TimelinePanel>
     final previous = source.frameId(source.selectedFrame);
     final request = _frameRequest = Object();
     _loadingFrame = null;
+    _nextDecode = null;
     bool current() => mounted && identical(doc, source) && _frameRequest == request &&
         index < source.frameCount && source.frameId(index) == id &&
         source.frameId(source.selectedFrame) == previous;
@@ -249,23 +261,45 @@ class TimelinePanelState extends State<TimelinePanel>
       if (last) stop();
       return;
     }
-    final loading = source.prepareFrame(index, current);
-    if (loading == null) {
-      display();
-      return;
+    void prepare() {
+      if (!current()) {
+        if (_frameRequest == request) _loadingFrame = null;
+        return;
+      }
+      final loading = source.prepareFrame(index, current);
+      if (loading == null) {
+        _loadingFrame = null;
+        display();
+        return;
+      }
+      _decodingFrame = true;
+      loading.then((_) {
+        if (_frameRequest == request) _loadingFrame = null;
+        display();
+      }, onError: (Object error, StackTrace stack) {
+        if (_frameRequest == request) _loadingFrame = null;
+        if (!current()) return;
+        if (running) stop();
+        setState(() {});
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          SnackBar(content: Text('Could not load animation frame: $error')),
+        );
+      }).whenComplete(() {
+        _decodingFrame = false;
+        final next = _nextDecode;
+        _nextDecode = null;
+        next?.call();
+      });
     }
+
     _loadingFrame = id;
-    loading.then((_) {
-      if (_frameRequest == request) _loadingFrame = null;
-      display();
-    }, onError: (Object error, StackTrace stack) {
-      if (_frameRequest == request) _loadingFrame = null;
-      if (!current()) return;
-      if (running) stop();
-      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-        SnackBar(content: Text('Could not load animation frame: $error')),
-      );
-    });
+    if (_decodingFrame) {
+      // A worker can finish its current tile batch. Keep just the newest
+      // destination when the finger crosses several frames in that time.
+      _nextDecode = prepare;
+    } else {
+      prepare();
+    }
   }
 
   void pausePlayback() {
@@ -275,6 +309,7 @@ class TimelinePanelState extends State<TimelinePanel>
   void stop() {
     _frameRequest = null;
     _loadingFrame = null;
+    _nextDecode = null;
     ticker.stop();
     _revealFrame(doc.selectedFrame);
     doc.stopLiveRecording();
@@ -307,7 +342,7 @@ class TimelinePanelState extends State<TimelinePanel>
     }
     videoStart =
         doc.videoEdit != null &&
-            doc.videoPositionUs >= doc.videoEdit!.durationUs - 2000
+            doc.videoPositionUs >= doc.videoEdit!.durationUs - 1
         ? 0
         : doc.videoPositionUs;
     startTick =
@@ -635,12 +670,7 @@ class TimelinePanelState extends State<TimelinePanel>
                             !doc.mediaDrawingActive
                         ? null
                         : () {
-                            doc.deleteFrame();
-                            if (doc.videoEdit != null)
-                              doc.seekVideo(
-                                doc.frameSourceTimeUs(doc.selectedFrame) ?? 0,
-                              );
-                            widget.change();
+                            if (doc.deleteFrame()) widget.change();
                           },
                     icon: const Icon(Icons.delete_outline),
                   ),
@@ -923,22 +953,25 @@ class TimelinePanelState extends State<TimelinePanel>
               valueListenable: _playhead,
               builder: (_, __, ___) => Slider(
                 key: const ValueKey('animation-time-scrubber'),
-                value: (scrubTick ?? doc.playbackPosition(_currentTick).toDouble())
-                    .clamp(0, doc.totalTicks - 1).toDouble(),
+                value: _scrubberPosition.clamp(0, doc.totalTicks - 1).toDouble(),
                 max: (doc.totalTicks - 1).toDouble(),
+                divisions: running || scrubTick != null ? null : doc.totalTicks - 1,
                 semanticFormatterCallback: (v) =>
-                    'Frame ${doc.frameAtPlaybackTick(v.floor()) + 1} of ${doc.frameCount}',
-                onChangeStart: (_) => pausePlayback(),
+                    'Frame ${doc.frameAtPlaybackTick(v.round()) + 1} of ${doc.frameCount}',
+                onChangeStart: (v) {
+                  pausePlayback();
+                  setState(() => scrubTick = v);
+                },
                 onChanged: doc.liveRecording ? null : (v) {
                   setState(() => scrubTick = v);
-                  final frame = doc.frameAtPlaybackTick(v.floor());
+                  final frame = doc.frameAtPlaybackTick(v.round());
                   _revealFrame(frame);
                   showFrame(frame, widget.preview);
                 },
                 onChangeEnd: (v) {
-                  _playhead.value = v.floor();
+                  _playhead.value = v.round();
                   setState(() => scrubTick = null);
-                  if (_loadingFrame == doc.frameId(doc.frameAtPlaybackTick(v.floor()))) {
+                  if (_loadingFrame == doc.frameId(doc.frameAtPlaybackTick(v.round()))) {
                     _afterFrame = widget.change;
                   } else {
                     widget.change();

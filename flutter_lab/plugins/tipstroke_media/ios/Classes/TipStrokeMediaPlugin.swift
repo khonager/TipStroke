@@ -73,8 +73,16 @@ public final class TipStrokeMediaPlugin: NSObject, FlutterPlugin, UIDocumentPick
                 result(FlutterError(code: "unavailable", message: error?.localizedDescription ?? "Set a device passcode to use the vault.", details: nil))
                 return
             }
-            auth.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: "Unlock your TipStroke vault") { success, _ in
-                DispatchQueue.main.async { result(success) }
+            auth.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: "Unlock your TipStroke vault") { [auth] success, error in
+                DispatchQueue.main.async {
+                    defer { auth.invalidate() }
+                    if !success, let failure = error as? LAError,
+                       ![LAError.Code.userCancel, .appCancel, .systemCancel].contains(failure.code) {
+                        result(FlutterError(code: "authentication", message: failure.localizedDescription, details: nil))
+                    } else {
+                        result(success)
+                    }
+                }
             }
             return
         }

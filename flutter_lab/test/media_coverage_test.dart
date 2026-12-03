@@ -209,6 +209,28 @@ void main() {
     }
   });
 
+  test('deleting a video drawing and undoing restores the cursor inside its hold', () {
+    final doc = videoSketch();
+    doc.seekVideo(300000);
+    expect(doc.addMediaDrawing(), isTrue);
+    final removed = doc.frameId(doc.selectedFrame);
+    doc.seekVideo(700000);
+    expect(doc.addMediaDrawing(), isTrue);
+    final next = doc.frameId(doc.selectedFrame);
+    doc.seekVideo(345678);
+    expect(doc.frameId(doc.selectedFrame), removed);
+    expect(doc.deleteFrame(), isTrue);
+    expect(doc.videoPositionUs, 700000);
+    expect(doc.mediaDrawingActive, isTrue);
+    expect(doc.frameId(doc.selectedFrame), next);
+    doc.undo();
+    expect(doc.videoPositionUs, 345678);
+    expect(doc.frameId(doc.selectedFrame), removed);
+    doc.redo();
+    expect(doc.videoPositionUs, 700000);
+    expect(doc.frameId(doc.selectedFrame), next);
+  });
+
   testWidgets('expanded video step buttons seek adjacent drawing boundaries', (t) async {
     final doc = videoSketch()..setFps(24);
     await t.pumpWidget(MaterialApp(home: Scaffold(body: StatefulBuilder(
@@ -238,6 +260,24 @@ void main() {
     await t.tap(previous);
     await t.pump();
     expect(doc.videoPositionUs, 958333);
+  });
+
+  testWidgets('play resumes near the end and replays after the final position', (t) async {
+    final doc = videoSketch()..seekVideo(999000);
+    await t.pumpWidget(MaterialApp(home: Scaffold(body: StatefulBuilder(
+      builder: (_, refresh) => TimelinePanel(
+        doc: doc, change: () => refresh(() {}), preview: () => refresh(() {}),
+        playing: (_) => refresh(() {}),
+      ),
+    ))));
+    await t.tap(find.byTooltip('Play animation'));
+    await t.pump();
+    expect(doc.videoPositionUs, 999000);
+    await t.pump(const Duration(milliseconds: 1));
+    expect(doc.videoPositionUs, 999999);
+    await t.tap(find.byTooltip('Play animation'));
+    await t.pump();
+    expect(doc.videoPositionUs, 0);
   });
 
   testWidgets('scrubbing a video reveals its drawing thumbnail in both directions', (t) async {

@@ -8,6 +8,11 @@ on:
       - 'tools/prepare-ios-flutter-host.sh'
       - '.github/workflows/flutter-lab-ios.yml'
   workflow_dispatch:
+    inputs:
+      simulators_only:
+        description: Run iPhone and iPad tests when the unchanged device build already passed
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -18,7 +23,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        check: [iPhone, iPad, device]
+        check: ${{ fromJSON(inputs.simulators_only && '["iPhone","iPad"]' || '["iPhone","iPad","device"]') }}
     runs-on: xcode-27
     timeout-minutes: 60
     steps:
