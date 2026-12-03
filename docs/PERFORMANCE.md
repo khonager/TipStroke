@@ -952,3 +952,24 @@ smudge and moving by (0.2, 0.1) took a median 15.0 ms before and 0.002 ms after
 in the local Flutter benchmark. The same 12-pixel horizontal drag now produces
 identical paint at one or eight evenly spaced samples per pixel. Full moving
 512 px smudges over dense paint still take substantially longer.
+
+### Signed Flutter .26 with two overlapping paint layers
+
+The same Android emulator installed the signed .25 and .26 APKs. For each
+version it drew an opaque stroke across a partly transparent lower layer,
+verified five inward pinches returned the paper to its original fit, and
+checked five alternating opacity adjustments against screenshot pixels.
+The final low-opacity sample was RGB (175, 175, 178) on both versions.
+
+| Final rolling Flutter diagnostic | .25 | .26 |
+| --- | ---: | ---: |
+| Quick-fit frames exceeding 16.7 ms in either stage | 21 / 70 | 16 / 70 |
+| Quick-fit build / raster p95 (ms) | 2.6 / 17.8 | 2.6 / 17.5 |
+| Opacity frames exceeding 16.7 ms in either stage | 46 / 120 | 43 / 120 |
+| Opacity build / raster p95 (ms) | 21.0 / 18.1 | 21.0 / 17.5 |
+
+This is one paired emulator run with a 60 Hz display. Frame budgets were
+still exceeded on both builds. The opacity diagnostic retains the last 120
+reported frames. Galaxy S25 presentation and pen-to-ink latency remain open.
+
+[Signed two-layer comparison](https://github.com/khonager/TipStroke/actions/runs/47030349099)
