@@ -3,6 +3,7 @@ import 'dart:ui' as ui;
 import 'dart:math' as math;
 import 'package:flutter/foundation.dart' show SynchronousFuture;
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart' show CustomSemanticsAction;
 import 'gallery_store.dart';
 import 'gallery_thumbnail.dart';
 
@@ -263,13 +264,29 @@ class _PinchArtworkState extends State<PinchArtwork> {
     onPointerMove: move,
     onPointerUp: (e) => end(e, false),
     onPointerCancel: (e) => end(e, true),
-    child: InkWell(
-      onTap: widget.enabled
-          ? () {
-              if (!pinched) widget.open();
+    child: Semantics(
+      button: true,
+      enabled: widget.enabled,
+      label: 'Open ${widget.project.name}',
+      onTap: widget.enabled ? widget.open : null,
+      customSemanticsActions: widget.enabled
+          ? {
+              const CustomSemanticsAction(label: 'Inspect drawing'):
+                  widget.inspect,
             }
           : null,
-      child: artworkImage(galleryThumbnail(widget.project), fit: BoxFit.cover),
+      excludeSemantics: true,
+      child: InkWell(
+        onTap: widget.enabled
+            ? () {
+                if (!pinched) widget.open();
+              }
+            : null,
+        child: artworkImage(
+          galleryThumbnail(widget.project),
+          fit: BoxFit.cover,
+        ),
+      ),
     ),
   );
 }

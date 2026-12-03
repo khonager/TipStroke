@@ -251,7 +251,10 @@ Shared core/UI code and portable tests live under `src/commonMain/kotlin` and `s
 
 Gallery **Image / GIF / video** creates a document at the imported asset's oriented
 pixel dimensions, with an empty paint layer selected and the timeline opened for
-moving media. The eyedropper samples media beneath the paint layers. Still photos are normalized
+moving media. A timed overlay can reference the ID of the paint layer beneath it.
+The canvas and eyedropper composite the backing track, paint and overlays in that order at each occupied depth.
+The preview shares a two-megapixel sampling budget across depths. Still and motion exports
+composite one depth at a time at the chosen output size. Still photos are normalized
 once for EXIF orientation and retained as an image layer below that paint layer.
 The existing editor image import continues to place images in an existing canvas.
 

@@ -2,6 +2,11 @@ package dev.tipstroke.media;
 
 import android.app.Activity;
 import android.app.ActivityManager;
+import android.app.KeyguardManager;
+import android.view.Window;
+import android.view.WindowManager;
+import android.hardware.biometrics.BiometricPrompt;
+import android.os.CancellationSignal;
 import android.content.ContentResolver;
 import android.content.BroadcastReceiver;
 import android.content.Intent;
@@ -53,13 +58,31 @@ public final class TipStrokeMediaPlugin implements FlutterPlugin, MethodChannel.
     private ActivityPluginBinding activity;
     private MethodChannel.Result pendingExport;
     private File exportSource;
+    private CancellationSignal vaultPrompt;
+    private boolean vaultActive, addedSecureFlag;
+
+    private void protectVaultWindow(boolean active) {
+        if (activity == null) return;
+        Window window = activity.getActivity().getWindow();
+        int secure = WindowManager.LayoutParams.FLAG_SECURE;
+        if (active && (window.getAttributes().flags & secure) == 0) {
+            window.addFlags(secure);
+            addedSecureFlag = true;
+        } else if (!active && addedSecureFlag) {
+            window.clearFlags(secure);
+            addedSecureFlag = false;
+        }
+    }
 
     @Override public void onAttachedToActivity(ActivityPluginBinding binding) {
         activity = binding;
+        protectVaultWindow(vaultActive);
         binding.addActivityResultListener(this);
     }
 
     @Override public void onDetachedFromActivityForConfigChanges() {
+        protectVaultWindow(false);
+        if (vaultPrompt != null) vaultPrompt.cancel();
         if (activity != null) activity.removeActivityResultListener(this);
         activity = null;
     }
@@ -70,6 +93,7 @@ public final class TipStrokeMediaPlugin implements FlutterPlugin, MethodChannel.
 
     @Override public void onDetachedFromActivity() {
         onDetachedFromActivityForConfigChanges();
+        vaultActive = false;
         if (pendingExport != null) pendingExport.success(false);
         pendingExport = null;
         exportSource = null;
@@ -115,6 +139,49 @@ public final class TipStrokeMediaPlugin implements FlutterPlugin, MethodChannel.
     }
 
     @Override public void onMethodCall(MethodCall call, MethodChannel.Result result) {
+        if (call.method.equals("setVaultActive")) {
+            vaultActive = Boolean.TRUE.equals(call.arguments);
+            protectVaultWindow(vaultActive);
+            result.success(null);
+            return;
+        }
+        if (call.method.equals("authenticateVault")) {
+            if (activity == null || vaultPrompt != null) {
+                result.success(false);
+                return;
+            }
+            Activity host = activity.getActivity();
+            KeyguardManager keyguard = host.getSystemService(KeyguardManager.class);
+            if (keyguard == null || !keyguard.isDeviceSecure()) {
+                result.error("unavailable", "Set a device screen lock to use the vault.", null);
+                return;
+            }
+            try {
+                BiometricPrompt prompt = new BiometricPrompt.Builder(host)
+                    .setTitle("Unlock TipStroke vault").setDeviceCredentialAllowed(true).build();
+                CancellationSignal signal = new CancellationSignal();
+                vaultPrompt = signal;
+                prompt.authenticate(signal, host.getMainExecutor(), new BiometricPrompt.AuthenticationCallback() {
+                    @Override public void onAuthenticationSucceeded(BiometricPrompt.AuthenticationResult auth) {
+                        vaultPrompt = null;
+                        result.success(!signal.isCanceled());
+                    }
+                    @Override public void onAuthenticationError(int code, CharSequence error) {
+                        vaultPrompt = null;
+                        if (code == BiometricPrompt.BIOMETRIC_ERROR_USER_CANCELED ||
+                            code == BiometricPrompt.BIOMETRIC_ERROR_CANCELED) {
+                            result.success(false);
+                        } else {
+                            result.error("authentication", error.toString(), null);
+                        }
+                    }
+                });
+            } catch (RuntimeException error) {
+                vaultPrompt = null;
+                result.error("authentication", error.getMessage(), null);
+            }
+            return;
+        }
         if (call.method.equals("saveFileFromPath")) {
             if (activity == null || pendingExport != null) {
                 result.error("export_file", "The document picker is unavailable.", null);

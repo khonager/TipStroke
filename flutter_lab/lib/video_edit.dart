@@ -113,11 +113,13 @@ class VideoClip {
     this.durationUs, {
     this.transitionUs = 0,
     this.overlayHidden = false,
+    this.abovePaintLayer,
     List<ClipKey> keys = const [],
   }) : keys = List.unmodifiable(keys) {
     _check(
       _safeId.hasMatch(id) &&
           _safeId.hasMatch(assetId) &&
+          (abovePaintLayer == null || abovePaintLayer!.isNotEmpty) &&
           name.length <= 120 &&
           sourceInUs >= 0 &&
           durationUs > 0 &&
@@ -142,6 +144,7 @@ class VideoClip {
   final int sourceInUs, durationUs, transitionUs;
   final List<ClipKey> keys;
   final bool overlayHidden;
+  final String? abovePaintLayer;
   Map<String, dynamic> get json => {
     'id': id,
     'assetId': assetId,
@@ -150,6 +153,7 @@ class VideoClip {
     'durationUs': durationUs,
     'transitionUs': transitionUs,
     if (overlayHidden) 'overlayHidden': true,
+    if (abovePaintLayer != null) 'abovePaintLayer': abovePaintLayer,
     'keyframes': [for (final k in keys) k.json],
   };
   factory VideoClip.fromJson(Map<String, dynamic> j) => VideoClip(
@@ -160,6 +164,7 @@ class VideoClip {
     j['durationUs'],
     transitionUs: j['transitionUs'] ?? 0,
     overlayHidden: j['overlayHidden'] ?? false,
+    abovePaintLayer: j['abovePaintLayer'] as String?,
     keys: [for (final k in (j['keyframes'] ?? []) as List) ClipKey.fromJson(k)],
   );
   ClipPose poseAt(int us) {
@@ -176,6 +181,18 @@ class VideoClip {
     });
   }
 
+  VideoClip placedAbove(String? layerId) => VideoClip(
+    id,
+    assetId,
+    name,
+    sourceInUs,
+    durationUs,
+    transitionUs: transitionUs,
+    keys: keys,
+    overlayHidden: overlayHidden,
+    abovePaintLayer: layerId,
+  );
+
   VideoClip toggleOverlayVisibility() => VideoClip(
     id,
     assetId,
@@ -185,6 +202,7 @@ class VideoClip {
     transitionUs: transitionUs,
     keys: keys,
     overlayHidden: !overlayHidden,
+    abovePaintLayer: abovePaintLayer,
   );
 
   VideoClip withKey(ClipKey key) => VideoClip(
@@ -194,6 +212,7 @@ class VideoClip {
     sourceInUs,
     durationUs,
     overlayHidden: overlayHidden,
+    abovePaintLayer: abovePaintLayer,
     transitionUs: transitionUs,
     keys: ([...keys.where((k) => k.timeUs != key.timeUs), key]
       ..sort((a, b) => a.timeUs.compareTo(b.timeUs))),
@@ -205,19 +224,23 @@ class VideoClip {
     sourceInUs,
     durationUs,
     overlayHidden: overlayHidden,
+    abovePaintLayer: abovePaintLayer,
     transitionUs: transitionUs,
     keys: keys.where((k) => k.timeUs != time).toList(),
   );
-  VideoClip transition(int us) => VideoClip(
-    id,
-    assetId,
-    name,
-    sourceInUs,
-    durationUs,
-    overlayHidden: overlayHidden,
-    transitionUs: us,
-    keys: keys,
-  );
+  VideoClip transition(int us) => us == transitionUs
+      ? this
+      : VideoClip(
+          id,
+          assetId,
+          name,
+          sourceInUs,
+          durationUs,
+          overlayHidden: overlayHidden,
+          abovePaintLayer: abovePaintLayer,
+          transitionUs: us,
+          keys: keys,
+        );
   VideoClip trim(int start, int end, {String? newId}) {
     final shift = start - sourceInUs;
     return VideoClip(
@@ -227,6 +250,7 @@ class VideoClip {
       start,
       end - start,
       overlayHidden: overlayHidden,
+      abovePaintLayer: abovePaintLayer,
       transitionUs: shift == 0 ? math.min(transitionUs, (end - start) ~/ 2) : 0,
       keys: [for (final k in keys) ClipKey(k.timeUs - shift, k.pose, k.easing)],
     );
@@ -255,7 +279,11 @@ class VideoEdit {
       overlayStarts.length <= clips.length &&
           clips
               .take(sequenceLength)
-              .every((c) => !overlayStarts.containsKey(c.id)) &&
+              .every(
+                (c) =>
+                    !overlayStarts.containsKey(c.id) &&
+                    c.abovePaintLayer == null,
+              ) &&
           clips
               .skip(sequenceLength)
               .every(
@@ -286,6 +314,9 @@ class VideoEdit {
   final Map<String, VideoAsset> assets;
   final List<VideoClip> clips;
   final Map<String, int> overlayStarts;
+  late final bool hasPaintLayerPlacement = clips.any(
+    (c) => c.abovePaintLayer != null,
+  );
   int get sequenceLength => clips.length - overlayStarts.length;
   bool isOverlay(int i) => i >= sequenceLength;
   late final List<int> _starts = () {
@@ -319,6 +350,41 @@ class VideoEdit {
     return math.max(0, lo - 1);
   }
 
+  /// A held still or empty gap can reuse the composited preview across ticks.
+  /// Moving sources and changing crossfades always request their next frame.
+  bool sameStillFrame(int previousUs, int nextUs) {
+    if (previousUs == nextUs) return true;
+    final previous = samples(previousUs), next = samples(nextUs);
+    if (previous.length != next.length) return false;
+    for (var i = 0; i < next.length; i++) {
+      final a = previous[i], b = next[i], clip = b.clip;
+      if (!identical(a.clip, clip) ||
+          a.opacity != b.opacity ||
+          assets[clip.assetId]!.kind != 'image')
+        return false;
+      final p = clip.poseAt(a.localUs), q = clip.poseAt(b.localUs);
+      if (p.x != q.x ||
+          p.y != q.y ||
+          p.rotation != q.rotation ||
+          p.scale != q.scale ||
+          p.opacity != q.opacity)
+        return false;
+    }
+    return true;
+  }
+
+  /// Groups sampled media by the number of paint layers underneath it.
+  /// A removed paint layer returns its overlays to the backing media track.
+  Map<int, Set<String>> mediaByPaintDepth(int timeUs, List<String> paintIds) {
+    final depths = {for (final (i, id) in paintIds.indexed) id: i + 1};
+    final groups = <int, Set<String>>{};
+    for (final sample in samples(timeUs)) {
+      final depth = depths[sample.clip.abovePaintLayer] ?? 0;
+      (groups[depth] ??= <String>{}).add(sample.clip.id);
+    }
+    return groups;
+  }
+
   Map<String, dynamic> get json => {
     'assets': [for (final a in assets.values) a.json],
     'clips': [for (final c in clips) c.json],
@@ -341,25 +407,28 @@ class VideoEdit {
       throw FormatException('Invalid video edit: $e');
     }
   }
-  VideoEdit normalized(List<VideoClip> next, {Map<String, int>? starts}) =>
-      VideoEdit(
-        assets,
-        {
-          for (int i = 0; i < next.length; i++)
-            i: next[i].transition(
-              i == 0 || (starts ?? overlayStarts).containsKey(next[i].id)
-                  ? 0
-                  : math.min(
-                      next[i].transitionUs,
-                      math.min(next[i].durationUs, next[i - 1].durationUs) ~/ 2,
-                    ),
-            ),
-        }.values.toList(),
-        overlayStarts: {
-          for (final clip in next)
-            if ((starts ?? overlayStarts)[clip.id] case final int t) clip.id: t,
-        },
-      );
+  VideoEdit normalized(
+    List<VideoClip> next, {
+    Map<String, int>? starts,
+    Map<String, VideoAsset>? remainingAssets,
+  }) => VideoEdit(
+    remainingAssets ?? assets,
+    [
+      for (int i = 0; i < next.length; i++)
+        next[i].transition(
+          i == 0 || (starts ?? overlayStarts).containsKey(next[i].id)
+              ? 0
+              : math.min(
+                  next[i].transitionUs,
+                  math.min(next[i].durationUs, next[i - 1].durationUs) ~/ 2,
+                ),
+        ),
+    ],
+    overlayStarts: {
+      for (final clip in next)
+        if ((starts ?? overlayStarts)[clip.id] case final int t) clip.id: t,
+    },
+  );
   VideoEdit replace(int index, VideoClip clip, {int? overlayStartUs}) =>
       normalized(
         List.of(clips)..[index] = clip,
@@ -384,6 +453,24 @@ class VideoEdit {
     );
   }
 
+  VideoEdit duplicate(int index, String newId) {
+    final original = clips[index];
+    final copy = VideoClip(
+      newId,
+      original.assetId,
+      original.name,
+      original.sourceInUs,
+      original.durationUs,
+      keys: original.keys,
+      overlayHidden: original.overlayHidden,
+      abovePaintLayer: original.abovePaintLayer,
+    );
+    return normalized(
+      List.of(clips)..insert(index + 1, copy),
+      starts: {...overlayStarts, if (isOverlay(index)) newId: startUs(index)},
+    );
+  }
+
   VideoEdit moveOverlayTo(int index, int timeUs) {
     _check(isOverlay(index), 'Select an overlay');
     return VideoEdit(
@@ -400,8 +487,19 @@ class VideoEdit {
     return normalized(copy);
   }
 
-  VideoEdit? remove(int index) =>
-      clips.length == 1 ? null : normalized(List.of(clips)..removeAt(index));
+  VideoEdit? remove(int index) {
+    final remaining = List.of(clips);
+    final removed = remaining.removeAt(index);
+    if (remaining.isEmpty) return null;
+    final stillUsed = remaining.any((clip) => clip.assetId == removed.assetId);
+    return normalized(
+      remaining,
+      remainingAssets: stillUsed
+          ? assets
+          : (Map.of(assets)..remove(removed.assetId)),
+    );
+  }
+
   List<({VideoClip clip, int localUs, double opacity})> samples(int timeUs) {
     final time = timeUs.clamp(0, durationUs - 1), index = indexAt(time);
     final local = time - startUs(index);

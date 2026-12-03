@@ -1,0 +1,294 @@
+import 'dart:async';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'gallery_store.dart';
+import 'gallery_inspection.dart';
+
+Future<bool> authenticateVault() async =>
+    await const MethodChannel(
+      'dev.tipstroke/media',
+    ).invokeMethod<bool>('authenticateVault') ??
+    false;
+
+/// Above the app navigator so editor dialogs are covered when a private
+/// session returns from the background. Keep the editor mounted while locked.
+class VaultShield extends StatefulWidget {
+  const VaultShield({super.key, required this.child});
+  final Widget child;
+  static VaultShieldState? of(BuildContext context) =>
+      context.findAncestorStateOfType<VaultShieldState>();
+  @override
+  State<VaultShield> createState() => VaultShieldState();
+}
+
+class VaultShieldState extends State<VaultShield> with WidgetsBindingObserver {
+  bool active = false, locked = false, prompting = false;
+  String? error;
+  int session = 0;
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (active && state != AppLifecycleState.resumed && !locked) {
+      setState(() => locked = true);
+    } else if (active && state == AppLifecycleState.resumed) {
+      setState(() {});
+    }
+  }
+
+  bool get backgrounded {
+    final state = WidgetsBinding.instance.lifecycleState;
+    return state == AppLifecycleState.hidden ||
+        state == AppLifecycleState.paused ||
+        state == AppLifecycleState.detached;
+  }
+
+  Future<void> begin() async {
+    await const MethodChannel(
+      'dev.tipstroke/media',
+    ).invokeMethod<void>('setVaultActive', true);
+    if (!mounted) return;
+    session++;
+    setState(() {
+      active = true;
+      locked = backgrounded;
+      error = null;
+    });
+  }
+
+  Future<void> finish() async {
+    try {
+      await const MethodChannel(
+        'dev.tipstroke/media',
+      ).invokeMethod<void>('setVaultActive', false);
+    } finally {
+      if (mounted) {
+        session++;
+        setState(() {
+          active = locked = prompting = false;
+          error = null;
+        });
+      }
+    }
+  }
+
+  Future<void> unlock() async {
+    if (prompting) return;
+    final id = session;
+    setState(() {
+      prompting = true;
+      error = null;
+    });
+    try {
+      final success = await authenticateVault();
+      if (mounted && id == session && success && !backgrounded)
+        setState(() => locked = false);
+    } on PlatformException catch (e) {
+      if (mounted && id == session)
+        setState(() => error = e.message ?? 'Could not unlock.');
+    } finally {
+      if (mounted && id == session) setState(() => prompting = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final state = WidgetsBinding.instance.lifecycleState;
+    final covered =
+        active &&
+        (locked || (state != null && state != AppLifecycleState.resumed));
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        Offstage(
+          offstage: covered,
+          child: ExcludeFocus(excluding: covered, child: widget.child),
+        ),
+        if (covered)
+          Material(
+            child: SafeArea(
+              child: Center(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    FilledButton.icon(
+                      onPressed: prompting ? null : unlock,
+                      icon: const Icon(Icons.lock_outline),
+                      label: const Text('Unlock vault'),
+                    ),
+                    if (error != null) Text(error!),
+                  ],
+                ),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+/// Recognize a downward pull followed by a stationary hold without claiming
+/// the gallery's scroll, tap, pinch or card reorder gestures.
+class VaultPull extends StatefulWidget {
+  const VaultPull({
+    super.key,
+    required this.enabled,
+    required this.open,
+    required this.child,
+  });
+  final bool enabled;
+  final VoidCallback open;
+  final Widget child;
+  @override
+  State<VaultPull> createState() => _VaultPullState();
+}
+
+class _VaultPullState extends State<VaultPull> {
+  Timer? timer;
+  int? pointer;
+  Offset start = Offset.zero, anchor = Offset.zero;
+  void clear() {
+    timer?.cancel();
+    timer = null;
+    pointer = null;
+  }
+
+  @override
+  void dispose() {
+    clear();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Listener(
+    behavior: HitTestBehavior.translucent,
+    onPointerDown: (e) {
+      if (pointer != null || !widget.enabled || e.localPosition.dy > 96) {
+        clear();
+        return;
+      }
+      pointer = e.pointer;
+      start = anchor = e.position;
+    },
+    onPointerMove: (e) {
+      if (e.pointer != pointer) return;
+      final delta = e.position - start;
+      if (delta.dx.abs() > 40 || delta.dy < -8) {
+        clear();
+        return;
+      }
+      if (delta.dy < 64) {
+        timer?.cancel();
+        timer = null;
+        return;
+      }
+      if (timer != null && (e.position - anchor).distance < 10) return;
+      anchor = e.position;
+      timer?.cancel();
+      timer = Timer(const Duration(milliseconds: 650), () {
+        clear();
+        if (mounted && widget.enabled) widget.open();
+      });
+    },
+    onPointerUp: (e) {
+      if (pointer == e.pointer) clear();
+    },
+    onPointerCancel: (_) => clear(),
+    child: widget.child,
+  );
+}
+
+class PrivateDrawings extends StatefulWidget {
+  const PrivateDrawings({super.key, required this.store, required this.editor});
+  final GalleryStore store;
+  final Widget Function(GalleryProject) editor;
+  @override
+  State<PrivateDrawings> createState() => _PrivateDrawingsState();
+}
+
+class _PrivateDrawingsState extends State<PrivateDrawings> {
+  late Future<List<GalleryProject>> items = widget.store.listVault();
+  bool busy = false;
+  void refresh() {
+    final updated = widget.store.listVault();
+    setState(() {
+      items = updated;
+    });
+  }
+
+  Future<void> restore(GalleryProject p) async {
+    if (busy) return;
+    setState(() => busy = true);
+    try {
+      await widget.store.moveVault(p, intoVault: false);
+      if (mounted) refresh();
+    } catch (e) {
+      if (mounted)
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not return drawing to gallery. $e')),
+        );
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('Vault')),
+    body: FutureBuilder<List<GalleryProject>>(
+      future: items,
+      builder: (_, state) {
+        if (state.hasError)
+          return Center(
+            child: TextButton(
+              onPressed: refresh,
+              child: const Text('Retry loading drawings'),
+            ),
+          );
+        if (!state.hasData)
+          return const Center(child: CircularProgressIndicator());
+        final projects = state.data!;
+        if (projects.isEmpty)
+          return const Center(child: Text('No drawings in the vault'));
+        return ListView.builder(
+          itemCount: projects.length,
+          itemBuilder: (_, i) {
+            final p = projects[i];
+            return ListTile(
+              leading: SizedBox(
+                width: 56,
+                child: artworkImage(galleryThumbnail(p)),
+              ),
+              title: Text(p.name),
+              trailing: IconButton(
+                tooltip: 'Return to gallery',
+                icon: const Icon(Icons.drive_file_move_outlined),
+                onPressed: busy ? null : () => restore(p),
+              ),
+              onTap: busy
+                  ? null
+                  : () async {
+                      await Navigator.push<void>(
+                        context,
+                        MaterialPageRoute(builder: (_) => widget.editor(p)),
+                      );
+                      await galleryThumbnail(p).evict();
+                      if (mounted) refresh();
+                    },
+            );
+          },
+        );
+      },
+    ),
+  );
+}

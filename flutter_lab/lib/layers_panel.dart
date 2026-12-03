@@ -174,6 +174,7 @@ class _LayerControlsState extends State<_LayerControls>
   final _rowKeys = <String, GlobalKey>{},
       _thumbnailKeys = <String, GlobalKey>{};
   ScrollableState? _dragScroll;
+  EdgeDraggingAutoScroller? _mediaScroll;
   late final Ticker _dragTicker = createTicker(_scrollDrag);
   Duration _lastDragTick = Duration.zero;
   OverlayEntry? _dragOverlay;
@@ -211,6 +212,7 @@ class _LayerControlsState extends State<_LayerControls>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _clearDrag();
+    _stopMediaScroll();
     _dragTicker.dispose();
     clearOpacity();
     doc.releaseOpacityPreviewCache();
@@ -223,6 +225,11 @@ class _LayerControlsState extends State<_LayerControls>
     final group = doc.layerGroup(i);
     return group != null &&
         (i + 1 == doc.layerCount || doc.layerGroup(i + 1) != group);
+  }
+
+  void _stopMediaScroll() {
+    _mediaScroll?.stopAutoScroll();
+    _mediaScroll = null;
   }
 
   double _layerTop(int index) {
@@ -1434,10 +1441,43 @@ class _LayerControlsState extends State<_LayerControls>
     Widget mediaRow(int index) {
       final clip = edit?.clips[index];
       final overlay = edit?.isOverlay(index) ?? false;
-      return ListTile(
-        leading: Icon(overlay ? Icons.layers_outlined : Icons.movie_outlined),
+      final start = edit?.startUs(index) ?? 0;
+      final reorderable = overlay && edit != null &&
+          doc.layerCount > 0;
+      final tile = ListTile(
+        leading: reorderable && clip != null
+            ? Builder(builder: (handleContext) => Tooltip(
+                message: 'Drag to reorder ${clip.name}',
+                child: Draggable<VideoClip>(
+                  data: clip,
+                  maxSimultaneousDrags: 1,
+                  onDragStarted: () {
+                    _mediaScroll?.stopAutoScroll();
+                    _mediaScroll = EdgeDraggingAutoScroller(
+                      Scrollable.of(handleContext), velocityScalar: 8,
+                    );
+                  },
+                  onDragUpdate: (event) => _mediaScroll?.startAutoScrollIfNecessary(
+                    Rect.fromCenter(center: event.globalPosition, width: 1, height: 50),
+                  ),
+                  onDragCompleted: _stopMediaScroll,
+                  onDraggableCanceled: (_, _) => _stopMediaScroll(),
+                  feedback: Material(
+                    elevation: 4,
+                    child: Padding(padding: const EdgeInsets.all(8), child: Text(clip.name)),
+                  ),
+                  child: const SizedBox.square(dimension: 40, child: Icon(Icons.drag_handle)),
+                ),
+              ))
+            : Icon(overlay ? Icons.layers_outlined : Icons.movie_outlined),
         title: Text(clip?.name ?? 'Add timed media', maxLines: 1, overflow: TextOverflow.ellipsis),
-        subtitle: Text(clip == null ? 'Video, GIF or still image' : overlay ? 'Timed overlay' : 'Media track'),
+        subtitle: Text(
+          clip == null ? 'Video, GIF or still image'
+              : overlay ? '${(start / 1e6).toStringAsFixed(2)}–${((start + clip.durationUs) / 1e6).toStringAsFixed(2)} s'
+              : 'Media track',
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
         trailing: overlay && edit != null && clip != null
             ? IconButton(
                 tooltip: '${clip.overlayHidden ? 'Show' : 'Hide'} ${clip.name}',
@@ -1457,13 +1497,66 @@ class _LayerControlsState extends State<_LayerControls>
           }
         },
       );
+      if (!reorderable || clip == null) return tile;
+      return DragTarget<VideoClip>(
+        onWillAcceptWithDetails: (details) => details.data.id != clip.id,
+        onAcceptWithDetails: (details) {
+          final current = doc.videoEdit;
+          if (current == null) return;
+          final from = current.clips.indexWhere((c) => c.id == details.data.id);
+          final to = current.clips.indexWhere((c) => c.id == clip.id);
+          if (from < current.sequenceLength || to < current.sequenceLength || from == to) return;
+          final source = current.clips[from];
+          final anchor = current.clips[to].abovePaintLayer;
+          final aligned = source.abovePaintLayer == anchor ? current
+              : current.replace(from, source.placedAbove(anchor));
+          setState(() => doc.setVideoEdit(aligned.move(from, to)));
+          widget.onChanged();
+        },
+        builder: (_, candidates, _) => ColoredBox(
+          color: candidates.isEmpty ? Colors.transparent : dropColor.withValues(alpha: .2),
+          child: tile,
+        ),
+      );
     }
-    final mediaIndices = [
-      if (edit != null && widget.onMediaClip != null)
-        for (int i = edit.clips.length - 1; i >= edit.sequenceLength; i--) i,
+    final anchors = <String?, List<int>>{};
+    final paintIds = {for (var i = 0; i < doc.layerCount; i++) doc.layerId(i)};
+    if (edit != null && widget.onMediaClip != null) {
+      for (int i = edit.clips.length - 1; i >= edit.sequenceLength; i--) {
+        final id = edit.clips[i].abovePaintLayer;
+        (anchors[paintIds.contains(id) ? id : null] ??= []).add(i);
+      }
+    }
+    Widget paintRow(int i) {
+      final child = row(i);
+      if (anchors.isEmpty) return child;
+      return DragTarget<VideoClip>(
+        onWillAcceptWithDetails: (details) => details.data.abovePaintLayer != doc.layerId(i),
+        onAcceptWithDetails: (details) {
+          final current = doc.videoEdit;
+          if (current == null) return;
+          final from = current.clips.indexWhere((c) => c.id == details.data.id);
+          if (from < current.sequenceLength) return;
+          setState(() => doc.setVideoEdit(current.replace(from,
+              current.clips[from].placedAbove(doc.layerId(i)))));
+          widget.onChanged();
+        },
+        builder: (_, candidates, _) => ColoredBox(
+          color: candidates.isEmpty ? Colors.transparent : dropColor.withValues(alpha: .2),
+          child: child,
+        ),
+      );
+    }
+    final entries = <({int index, bool media})>[
+      for (int i = doc.layerCount - 1; i >= 0; i--) ...[
+        for (final m in anchors[doc.layerId(i)] ?? const <int>[]) (index: m, media: true),
+        (index: i, media: false),
+      ],
+      for (final m in anchors[null] ?? const <int>[]) (index: m, media: true),
       if (widget.onMediaTrack != null && (edit == null || edit.sequenceLength > 0))
-        edit?.indexAt(doc.videoPositionUs) ?? 0,
+        (index: edit?.indexAt(doc.videoPositionUs) ?? 0, media: true),
     ];
+    Widget entry(int i) => entries[i].media ? mediaRow(entries[i].index) : paintRow(entries[i].index);
     final contents = cramped
         ? ListView(
             shrinkWrap: true,
@@ -1472,8 +1565,7 @@ class _LayerControlsState extends State<_LayerControls>
               header,
               actions,
               ...feedback,
-              for (int i = doc.layerCount - 1; i >= 0; i--) row(i),
-              for (final i in mediaIndices) mediaRow(i),
+              for (int i = 0; i < entries.length; i++) entry(i),
               footer,
             ],
           )
@@ -1488,8 +1580,8 @@ class _LayerControlsState extends State<_LayerControls>
                   shrinkWrap: true,
                   controller: scroll,
                   padding: EdgeInsets.zero,
-                  itemCount: doc.layerCount + mediaIndices.length,
-                  itemBuilder: (_, index) => index >= doc.layerCount ? mediaRow(mediaIndices[index - doc.layerCount]) : row(doc.layerCount - 1 - index),
+                  itemCount: entries.length,
+                  itemBuilder: (_, index) => entry(index),
                 ),
               ),
               footer,

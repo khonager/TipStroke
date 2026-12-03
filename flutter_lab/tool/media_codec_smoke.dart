@@ -84,10 +84,19 @@ Future<void> checkLongTimeline(Directory project, File movie) async {
   final edit = actor.appendTo(incoming.appendTo(null), overlayAt: 599000000);
   final moving = actor.clip.withKey(const ClipKey(0, ClipPose(x: -.25, scale: .25)))
       .withKey(const ClipKey(1000000, ClipPose(x: .25, scale: .25)));
-  final doc = Sketch(width: 32, height: 32)
-    ..setFps(24)
-    ..setVideoEdit(edit.replace(1, moving))
-    ..seekVideo(600000000);
+  final doc = Sketch(width: 32, height: 32)..setFps(24);
+  void mark(double x, int color) {
+    doc..tool = DrawingTool.pen..size = 2..color = color
+      ..start(Offset(x, 16), 1, 0, 0)..finish();
+  }
+  mark(8, 0xff00ffff);
+  doc.setTimelineBackground(0, true);
+  final anchor = doc.layerId(0);
+  doc.addLayer();
+  mark(26, 0xffffff00);
+  doc.setTimelineBackground(1, true);
+  doc.setVideoEdit(edit.replace(1, moving.placedAbove(anchor)));
+  doc.seekVideo(600000000);
   final store = SketchStore(File('${project.path}/sketch.bin'));
   await store.save(doc);
   await store.withAnimationFrames((reopened, read) async {
@@ -106,6 +115,11 @@ Future<void> checkLongTimeline(Directory project, File movie) async {
           throw StateError('The moving actor has the wrong visibility or pose at frame $index.');
         }
       }
+      const lower = 4 * (16 * 32 + 8), upper = 4 * (16 * 32 + 26);
+      if (rgba[upper] != 255 || rgba[upper+1] != 255 || rgba[upper+2] != 0 ||
+          (index != 14376 && (rgba[lower] != 0 || rgba[lower+1] != 255 || rgba[lower+2] != 255))) {
+        throw StateError('Media and paint lost their layer order at frame $index.');
+      }
       const center = 4 * (16 * 32 + 16);
       if (rgba[center + channel] < 160 || rgba[center + (channel + 1) % 3] > 80 ||
           rgba[center + (channel + 2) % 3] > 80) {
@@ -113,6 +127,55 @@ Future<void> checkLongTimeline(Directory project, File movie) async {
       }
     }
   });
+}
+
+// Full-length encoder trial. The hold and the midpoint pose change exercise
+// frame reuse and invalidation through the same export used by the gallery.
+Future<String> checkEpisodeExport(Directory project) async {
+  final media = await Directory('${project.path}/media').create();
+  final still = img.Image(width: 8, height: 8)..clear(img.ColorRgb8(255, 0, 255));
+  await File('${media.path}/actor.png').writeAsBytes(img.encodePng(still));
+  final asset = VideoAsset('p', 'Actor', 'image', 'actor.png', 1000000);
+  final clip = VideoClip('c', 'p', 'Actor', 0, 1200000000, keys: const [
+    ClipKey(0, ClipPose(x: -.25, scale: .25), ClipEasing.hold),
+    ClipKey(600000000, ClipPose(x: .25, scale: .25)),
+  ]);
+  final doc = Sketch(width: 192, height: 108)
+    ..setFps(24)
+    ..setVideoEdit(VideoEdit({'p': asset}, [clip]));
+  final store = SketchStore(File('${project.path}/sketch.bin'));
+  await store.save(doc);
+  final file = File('${project.path}/episode.mp4');
+  final clock = Stopwatch()..start();
+  final startRss = ProcessInfo.currentRss;
+  int peak = startRss, last = 0;
+  await store.withAnimationFrames((drawing, read) async {
+    final source = timelineSource(drawing, project: project, readFrame: read, format: ClipFormat.mp4);
+    if (source.count != 28800) throw StateError('Expected 28,800 output frames');
+    await writeClipMp4(file, source, progress: (done, total) {
+      last = done;
+      if (done == 1 || done % 120 == 0) {
+        final rss = ProcessInfo.currentRss;
+        if (rss > peak) peak = rss;
+      }
+    });
+  });
+  final ms = await MediaDecoder.durationMs(file.path);
+  if (last != 28800 || (ms - 1200000).abs() > 100) {
+    throw StateError('Incomplete episode: $last frames, $ms ms');
+  }
+  for (final (ms, x) in [(500, 48), (600500, 144), (1199500, 144)]) {
+    final frame = img.decodePng(await MediaDecoder.frame(file.path, ms, 192));
+    if (frame == null) throw StateError('Missing episode frame at $ms');
+    bool magenta(int at) {
+      final p = frame.getPixel(at, 54);
+      return p.r > 180 && p.b > 180 && p.g < 70;
+    }
+    if (!magenta(x) || magenta(192 - x)) throw StateError('Incorrect actor pose at $ms');
+  }
+  return '20-minute 192x108 MP4: $last frames, ${await file.length()} bytes, '
+      '${clock.elapsedMilliseconds} ms export and verification, '
+      '$startRss bytes starting RSS, $peak bytes sampled peak RSS';
 }
 
 Future<void> main() async {
@@ -193,6 +256,15 @@ Future<void> main() async {
     } finally {
       await episode.delete(recursive: true);
     }
+    String episodeReport = '';
+    if (const bool.fromEnvironment('TIPSTROKE_EPISODE_EXPORT')) {
+      final scratch = await root.createTemp('full-episode-export-');
+      try {
+        episodeReport = await checkEpisodeExport(scratch);
+      } finally {
+        await scratch.delete(recursive: true);
+      }
+    }
     final texture = await checkTexturePlayback(movie, ms);
     if (Platform.isAndroid) {
       final saved = await const MethodChannel('dev.tipstroke/media').invokeMethod<bool>(
@@ -201,7 +273,7 @@ Future<void> main() async {
       if (saved != true) throw StateError('The Files export did not finish.');
     }
     await report.writeAsString(
-      'passed $ms ms ${mp4.length} bytes, native photo copy and outside pen stroke reopened, paged gallery MP4 preserved paint and video gaps, 20-minute scene reopened and sought across 28,800 frames, $texture',
+      'passed $ms ms ${mp4.length} bytes, native photo copy and outside pen stroke reopened, paged gallery MP4 preserved paint and video gaps, 20-minute scene reopened and sought across 28,800 frames, $episodeReport $texture',
       flush: true,
     );
   } catch (e, stack) {

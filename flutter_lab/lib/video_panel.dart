@@ -5,7 +5,13 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'media_import.dart';
-import 'motion_export.dart' show renderClipFrame, encodeFramePng;
+import 'gallery_resample.dart' show decodePreviewPixels;
+import 'motion_export.dart'
+    show
+        renderClipFrame,
+        renderClipSnapshot,
+        renderLayeredClipSnapshot,
+        encodeFramePng;
 import 'package:flutter/foundation.dart' show compute;
 import 'dart:typed_data';
 import 'sketch.dart';
@@ -117,13 +123,28 @@ class _VideoPanelState extends State<_VideoPanel> {
       final version = revision,
           scale = math.min(1.0, 360 / math.max(doc.width, doc.height));
       try {
-        final next = await videoFrameImage(
-          doc,
-          widget.project,
-          doc.videoPositionUs,
-          math.max(1, (doc.width * scale).round()),
-          math.max(1, (doc.height * scale).round()),
-        );
+        final w = math.max(1, (doc.width * scale).round()),
+            h = math.max(1, (doc.height * scale).round());
+        final next = doc.videoEdit?.hasPaintLayerPlacement == true
+            ? await decodePreviewPixels(
+                await renderLayeredClipSnapshot(
+                  doc,
+                  widget.project,
+                  doc.videoPositionUs,
+                  doc.snapshotForDisk(currentFrameOnly: true),
+                  w,
+                  h,
+                ),
+                w,
+                h,
+              )
+            : await videoFrameImage(
+                doc,
+                widget.project,
+                doc.videoPositionUs,
+                w,
+                h,
+              );
         if (!mounted || widget.playback.active != null) {
           next?.dispose();
           break;
@@ -211,16 +232,77 @@ class _VideoPanelState extends State<_VideoPanel> {
     super.dispose();
   }
 
-  void _commit(VideoEdit? edit, {int? select}) {
+  void _commit(
+    VideoEdit? edit, {
+    int? select,
+    bool seekToSelection = true,
+    int? positionUs,
+  }) {
     _stop();
-    doc.setVideoEdit(edit);
     selected = edit == null
         ? 0
         : (select ?? selected).clamp(0, edit.clips.length - 1);
-    if (edit != null && select != null) doc.seekVideo(edit.startUs(selected));
+    if (edit != null && select != null && seekToSelection) {
+      positionUs = edit.startUs(selected);
+    }
+    doc.setVideoEdit(edit, positionUs: positionUs);
     widget.changed();
     setState(() {});
     _preview();
+  }
+
+  void _split(VideoEdit edit, int local) {
+    try {
+      _commit(edit.split(selected, local, mediaId()), select: selected + 1);
+    } on FormatException catch (e) {
+      setState(() => error = e.message);
+    }
+  }
+
+  void _history({required bool redo}) {
+    _stop();
+    final selectedId = doc.videoEdit?.clips[selected].id;
+    if (redo) {
+      doc.redo();
+    } else {
+      doc.undo();
+    }
+    final edit = doc.videoEdit;
+    final retained = edit?.clips.indexWhere((c) => c.id == selectedId) ?? -1;
+    selected = retained >= 0
+        ? retained
+        : edit?.indexAt(doc.videoPositionUs) ?? 0;
+    widget.changed();
+    setState(() {});
+    _preview();
+  }
+
+  void _duplicate(VideoEdit edit) {
+    try {
+      final next = edit.duplicate(selected, mediaId());
+      _commit(
+        next,
+        select: selected + 1,
+        seekToSelection: !edit.isOverlay(selected),
+      );
+    } on FormatException catch (e) {
+      setState(() => error = e.message);
+    }
+  }
+
+  Future<void> _goToTime(VideoEdit edit, int local) async {
+    _stop();
+    final index = selected;
+    final duration = edit.clips[index].durationUs;
+    final time = await _clipTimeDialog(
+      context,
+      initial: local.clamp(0, duration - 1),
+      maximum: duration - 1,
+      title: 'Go to clip time',
+      label: 'Seconds within selected clip',
+      action: 'Seek',
+    );
+    if (time != null && mounted) _seek(edit.startUs(index) + time);
   }
 
   Future<void> _add({bool overlay = false}) async {
@@ -266,7 +348,18 @@ class _VideoPanelState extends State<_VideoPanel> {
       context: context,
       builder: (_) => _TrimDialog(edit, index),
     );
-    if (result != null && mounted) _commit(result);
+    if (result == null || !mounted) return;
+    final original = edit.clips[index];
+    final local = doc.videoPositionUs - edit.startUs(index);
+    int? position;
+    if (edit.isOverlay(index) && local >= 0 && local < original.durationUs) {
+      final trimmed = result.clips[index];
+      final sourceTime = original.sourceInUs + local;
+      position =
+          result.startUs(index) +
+          (sourceTime - trimmed.sourceInUs).clamp(0, trimmed.durationUs - 1);
+    }
+    _commit(result, positionUs: position);
   }
 
   Future<void> _key(VideoEdit edit, VideoClip clip, int local) async {
@@ -277,6 +370,18 @@ class _VideoPanelState extends State<_VideoPanel> {
       final ratio = math.min(1.0, 640 / math.max(doc.width, doc.height));
       final w = math.max(1, (doc.width * ratio).round());
       final h = math.max(1, (doc.height * ratio).round());
+      if (edit.hasPaintLayerPlacement) {
+        final pixels = await renderLayeredClipSnapshot(
+          doc,
+          widget.project,
+          position,
+          doc.snapshotForDisk(currentFrameOnly: true),
+          w,
+          h,
+          editOverride: edit.replace(index, clip.withKey(key)),
+        );
+        return compute(encodeFramePng, (w: w, h: h, rgba: pixels));
+      }
       final video = await videoFrameRgba(
         doc,
         widget.project,
@@ -301,6 +406,75 @@ class _VideoPanelState extends State<_VideoPanel> {
       return compute(encodeFramePng, (w: w, h: h, rgba: rgba));
     }
 
+    Future<ui.Image?> contextFrame(bool foreground) async {
+      final clips = foreground
+          ? edit.clips.skip(index + 1)
+          : edit.clips.take(index);
+      final ids = clips.map((c) => c.id).toSet();
+      final active = edit
+          .samples(position)
+          .where((s) => ids.contains(s.clip.id));
+      final scale = math.min(1.0, 640 / math.max(doc.width, doc.height));
+      final w = math.max(1, (doc.width * scale).round());
+      final h = math.max(1, (doc.height * scale).round());
+      // Normal paint can be flattened once above the moving actor. Other
+      // blend modes depend on its position and use the exact composed preview.
+      if (edit.hasPaintLayerPlacement) {
+        final snapshot = doc.snapshotForDisk(currentFrameOnly: true);
+        final depth =
+            snapshot.layers.indexWhere(
+              (layer) => layer.metadata['id'] == clip.abovePaintLayer,
+            ) +
+            1;
+        final pixels = await renderLayeredClipSnapshot(
+          doc,
+          widget.project,
+          position,
+          snapshot,
+          w,
+          h,
+          firstDepth: foreground ? depth : 0,
+          lastDepth: foreground ? null : depth,
+          boundaryDepth: depth,
+          clipsAtBoundary: ids,
+          includePaper: !foreground,
+        );
+        return decodePreviewPixels(pixels, w, h);
+      }
+      final paint = foreground && !doc.needsBackgroundInTiles
+          ? doc.snapshotForDisk(currentFrameOnly: true)
+          : null;
+      final media = await videoFrameImage(
+        doc,
+        widget.project,
+        position,
+        w,
+        h,
+        editOverride: edit,
+        includedClips: active.map((s) => s.clip.id).toSet(),
+      );
+      if (paint == null || !paint.layers.any((layer) => layer.tiles.isNotEmpty))
+        return media;
+      try {
+        final bytes = await media?.toByteData(
+          format: ui.ImageByteFormat.rawStraightRgba,
+        );
+        final pixels = await renderClipSnapshot(
+          paint,
+          w,
+          h,
+          video: bytes?.buffer.asUint8List(
+            bytes.offsetInBytes,
+            bytes.lengthInBytes,
+          ),
+          includePaper: false,
+        );
+        return await decodePreviewPixels(pixels, w, h);
+      } finally {
+        media?.dispose();
+      }
+    }
+
     final result = await showDialog<ClipKey>(
       context: context,
       builder: (_) => _PoseDialog(
@@ -316,10 +490,16 @@ class _VideoPanelState extends State<_VideoPanel> {
           640,
         ),
         previewFrame,
+        edit.isOverlay(index) ? contextFrame : null,
+        Color(doc.effectiveBackground),
       ),
     );
-    if (result != null && mounted)
-      _commit(edit.replace(selected, clip.withKey(result)));
+    if (result == null || !mounted) return;
+    try {
+      _commit(edit.replace(index, clip.withKey(result)));
+    } on FormatException catch (e) {
+      setState(() => error = e.message);
+    }
   }
 
   @override
@@ -330,10 +510,8 @@ class _VideoPanelState extends State<_VideoPanel> {
         : edit.clips[selected.clamp(0, edit.clips.length - 1)];
     final local = clip == null
         ? 0
-        : (doc.videoPositionUs - edit!.startUs(selected)).clamp(
-            0,
-            clip.durationUs - 1,
-          );
+        : doc.videoPositionUs - edit!.startUs(selected);
+    final insideClip = clip != null && local >= 0 && local < clip.durationUs;
     final texturePose = widget.playback.activePose;
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
@@ -359,6 +537,25 @@ class _VideoPanelState extends State<_VideoPanel> {
             ),
           ],
         ),
+        if (doc.canUndoVideoEdit || doc.canRedoVideoEdit)
+          Row(
+            children: [
+              IconButton(
+                tooltip: 'Undo clip edit',
+                icon: const Icon(Icons.undo),
+                onPressed: !busy && doc.canUndoVideoEdit
+                    ? () => _history(redo: false)
+                    : null,
+              ),
+              IconButton(
+                tooltip: 'Redo clip edit',
+                icon: const Icon(Icons.redo),
+                onPressed: !busy && doc.canRedoVideoEdit
+                    ? () => _history(redo: true)
+                    : null,
+              ),
+            ],
+          ),
         if (error != null) Text(error!),
         if (busy) const LinearProgressIndicator(),
         if (clip != null && edit != null) ...[
@@ -403,27 +600,35 @@ class _VideoPanelState extends State<_VideoPanel> {
               ),
             ],
           ),
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Row(
-              children: [
-                for (int i = 0; i < edit.clips.length; i++)
-                  Padding(
-                    padding: const EdgeInsets.only(right: 6),
-                    child: ChoiceChip(
-                      avatar: edit.isOverlay(i)
-                          ? const Icon(Icons.layers_outlined, size: 16)
-                          : null,
-                      label: Text('${i + 1}. ${edit.clips[i].name}'),
-                      selected: i == selected,
-                      onSelected: (_) {
-                        _stop();
-                        selected = i;
-                        _seek(edit.startUs(i));
-                      },
-                    ),
-                  ),
-              ],
+          SizedBox(
+            height: math.max(
+              48.0,
+              MediaQuery.textScalerOf(context).scale(16) + 32,
+            ),
+            child: ListView.builder(
+              scrollDirection: Axis.horizontal,
+              itemCount: edit.clips.length,
+              itemBuilder: (_, i) => Padding(
+                key: ValueKey(edit.clips[i].id),
+                padding: const EdgeInsets.only(right: 6),
+                child: ChoiceChip(
+                  avatar: edit.isOverlay(i)
+                      ? const Icon(Icons.layers_outlined, size: 16)
+                      : null,
+                  label: Text('${i + 1}. ${edit.clips[i].name}'),
+                  selected: i == selected,
+                  onSelected: (_) {
+                    _stop();
+                    selected = i;
+                    final start = edit.startUs(i);
+                    final position = doc.videoPositionUs;
+                    final visible =
+                        position >= start &&
+                        position < start + edit.clips[i].durationUs;
+                    _seek(edit.isOverlay(i) && visible ? position : start);
+                  },
+                ),
+              ),
             ),
           ),
           Wrap(
@@ -438,11 +643,8 @@ class _VideoPanelState extends State<_VideoPanel> {
                 ),
               ),
               TextButton(
-                onPressed: local > 0 && local < clip.durationUs
-                    ? () => _commit(
-                        edit.split(selected, local, mediaId()),
-                        select: selected + 1,
-                      )
+                onPressed: insideClip && local > 0
+                    ? () => _split(edit, local)
                     : null,
                 child: const Text('Split here'),
               ),
@@ -456,6 +658,7 @@ class _VideoPanelState extends State<_VideoPanel> {
                     ? () => _commit(
                         edit.move(selected, selected - 1),
                         select: selected - 1,
+                        seekToSelection: !edit.isOverlay(selected),
                       )
                     : null,
                 icon: const Icon(Icons.arrow_back),
@@ -470,9 +673,46 @@ class _VideoPanelState extends State<_VideoPanel> {
                     ? () => _commit(
                         edit.move(selected, selected + 1),
                         select: selected + 1,
+                        seekToSelection: !edit.isOverlay(selected),
                       )
                     : null,
                 icon: const Icon(Icons.arrow_forward),
+              ),
+              if (edit.isOverlay(selected))
+                PopupMenuButton<int>(
+                  tooltip: 'Place overlay in layer stack',
+                  icon: const Icon(Icons.layers_outlined),
+                  initialValue: [
+                    for (var i = 0; i < doc.layerCount; i++) doc.layerId(i),
+                  ].indexWhere((id) => id == clip.abovePaintLayer),
+                  itemBuilder: (_) => [
+                    for (int i = doc.layerCount - 1; i >= 0; i--)
+                      PopupMenuItem(
+                        value: i,
+                        child: Text('Above ${doc.layerName(i)}'),
+                      ),
+                    const PopupMenuItem(
+                      value: -1,
+                      child: Text('Below all paint'),
+                    ),
+                  ],
+                  onSelected: (i) {
+                    final anchor = i < 0 ? null : doc.layerId(i);
+                    if (anchor != clip.abovePaintLayer)
+                      _commit(edit.replace(selected, clip.placedAbove(anchor)));
+                  },
+                ),
+              IconButton(
+                tooltip: 'Duplicate clip',
+                icon: const Icon(Icons.copy_outlined),
+                onPressed: edit.clips.length < 1000
+                    ? () => _duplicate(edit)
+                    : null,
+              ),
+              IconButton(
+                tooltip: 'Go to clip time',
+                icon: const Icon(Icons.schedule),
+                onPressed: () => _goToTime(edit, local),
               ),
               TextButton(
                 onPressed: () => _commit(edit.remove(selected)),
@@ -497,11 +737,11 @@ class _VideoPanelState extends State<_VideoPanel> {
             spacing: 8,
             children: [
               TextButton(
-                onPressed: () => _key(edit, clip, local),
+                onPressed: insideClip ? () => _key(edit, clip, local) : null,
                 child: const Text('Set transform key'),
               ),
               TextButton(
-                onPressed: clip.keys.any((k) => k.timeUs == local)
+                onPressed: insideClip && clip.keys.any((k) => k.timeUs == local)
                     ? () => _commit(
                         edit.replace(selected, clip.withoutKey(local)),
                       )
@@ -509,8 +749,11 @@ class _VideoPanelState extends State<_VideoPanel> {
                 child: const Text('Remove key'),
               ),
               TextButton(
-                onPressed: () => _seek(edit.startUs(selected) + local),
-                child: Text('Clip time ${_seconds(local)} s'),
+                onPressed: () =>
+                    _seek(edit.startUs(selected) + (insideClip ? local : 0)),
+                child: Text(
+                  insideClip ? 'Clip time ${_seconds(local)} s' : 'Go to clip',
+                ),
               ),
             ],
           ),
@@ -523,7 +766,11 @@ class _VideoPanelState extends State<_VideoPanel> {
                 ))
                   ActionChip(
                     label: Text('Key ${_seconds(k.timeUs)} s'),
-                    onPressed: () => _seek(edit.startUs(selected) + k.timeUs),
+                    onPressed: () {
+                      _stop();
+                      _seek(edit.startUs(selected) + k.timeUs);
+                      _key(edit, clip, k.timeUs);
+                    },
                   ),
               ],
             ),
@@ -531,6 +778,57 @@ class _VideoPanelState extends State<_VideoPanel> {
       ],
     );
   }
+}
+
+Future<int?> _clipTimeDialog(
+  BuildContext context, {
+  required int initial,
+  required int maximum,
+  required String title,
+  required String label,
+  required String action,
+}) {
+  var value = (initial / 1e6).toString();
+  return showDialog<int>(
+    context: context,
+    builder: (context) => StatefulBuilder(
+      builder: (context, update) {
+        final seconds = double.tryParse(value);
+        final us =
+            seconds != null &&
+                seconds.isFinite &&
+                seconds >= 0 &&
+                seconds <= maximum / 1e6
+            ? (seconds * 1e6).round()
+            : null;
+        final valid = us != null && us <= maximum;
+        return AlertDialog(
+          title: Text(title),
+          content: TextFormField(
+            initialValue: value,
+            autofocus: true,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            decoration: InputDecoration(labelText: label),
+            onChanged: (v) => update(() => value = v),
+            onFieldSubmitted: (_) {
+              if (valid) Navigator.pop(context, us);
+            },
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Cancel'),
+            ),
+            IconButton(
+              tooltip: action,
+              icon: const Icon(Icons.check),
+              onPressed: valid ? () => Navigator.pop(context, us) : null,
+            ),
+          ],
+        );
+      },
+    ),
+  );
 }
 
 class _FadeSlider extends StatefulWidget {
@@ -551,7 +849,24 @@ class _FadeState extends State<_FadeSlider> {
   @override
   Widget build(BuildContext context) => Column(
     children: [
-      Text('Crossfade ${_seconds(draft?.round() ?? widget.duration)} s'),
+      TextButton.icon(
+        icon: const Icon(Icons.edit_outlined, size: 16),
+        label: Text(
+          'Crossfade ${_seconds(draft?.round() ?? widget.duration)} s',
+        ),
+        onPressed: () async {
+          final value = await _clipTimeDialog(
+            context,
+            initial: widget.duration,
+            maximum: widget.maximum,
+            title: 'Crossfade into clip',
+            label: 'Crossfade seconds (up to ${widget.maximum / 1e6})',
+            action: 'Apply transition',
+          );
+          if (mounted && value != null && value != widget.duration)
+            widget.change(value);
+        },
+      ),
       Slider(
         value: (draft ?? widget.duration.toDouble()).clamp(
           0.0,
@@ -673,6 +988,13 @@ class _TrimState extends State<_TrimDialog> {
               }
               overlayStart = (seconds * 1e6).round();
             }
+            if (from == widget.clip.sourceInUs &&
+                end - from == widget.clip.durationUs &&
+                (overlayStart == null ||
+                    overlayStart == widget.edit.startUs(widget.index))) {
+              Navigator.pop(c);
+              return;
+            }
             Navigator.pop(
               c,
               widget.edit.replace(
@@ -698,7 +1020,11 @@ class _PoseDialog extends StatefulWidget {
     this.aspect,
     this.load,
     this.previewFrame,
+    this.contextFrame,
+    this.paper,
   );
+  final Future<ui.Image?> Function(bool foreground)? contextFrame;
+  final Color paper;
   final Future<Uint8List> Function(ClipKey) previewFrame;
   final double aspect;
   final Future<ui.Image> Function() load;
@@ -721,7 +1047,7 @@ class _PoseState extends State<_PoseDialog> {
           .firstOrNull
           ?.easing ??
       ClipEasing.linear;
-  ui.Image? image;
+  ui.Image? image, behind, inFront;
   bool failed = false, expanded = false;
   ClipKey get draft => ClipKey(
     widget.local,
@@ -778,6 +1104,30 @@ class _PoseState extends State<_PoseDialog> {
   void initState() {
     super.initState();
     _loadFrame();
+    if (widget.contextFrame != null) {
+      _loadContext(false);
+      _loadContext(true);
+    }
+  }
+
+  Future<void> _loadContext(bool foreground) async {
+    try {
+      final result = await widget.contextFrame!(foreground);
+      if (result == null) return;
+      if (!mounted) {
+        result.dispose();
+        return;
+      }
+      setState(() {
+        if (foreground) {
+          inFront = result;
+        } else {
+          behind = result;
+        }
+      });
+    } catch (error) {
+      debugPrint('Could not preview surrounding media: $error');
+    }
   }
 
   Future<void> _loadFrame() async {
@@ -795,6 +1145,8 @@ class _PoseState extends State<_PoseDialog> {
 
   @override
   void dispose() {
+    behind?.dispose();
+    inFront?.dispose();
     image?.dispose();
     super.dispose();
   }
@@ -841,29 +1193,48 @@ class _PoseState extends State<_PoseDialog> {
               },
               child: ClipRect(
                 child: ColoredBox(
-                  color: const Color(0xff303238),
-                  child: image == null
-                      ? Center(
-                          child: failed
-                              ? const Text('Preview unavailable')
-                              : const CircularProgressIndicator(),
-                        )
-                      : Transform.translate(
-                          offset: center - size.center(Offset.zero),
-                          child: Transform.rotate(
-                            angle: r * math.pi / 180,
-                            child: Transform.scale(
-                              scale: s,
-                              child: Opacity(
-                                opacity: o,
-                                child: RawImage(
-                                  image: image,
-                                  fit: BoxFit.contain,
+                  color: widget.contextFrame == null
+                      ? const Color(0xff303238)
+                      : widget.paper,
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      if (behind != null)
+                        RawImage(
+                          key: const ValueKey("placement-behind"),
+                          image: behind,
+                          fit: BoxFit.fill,
+                        ),
+                      image == null
+                          ? Center(
+                              child: failed
+                                  ? const Text('Preview unavailable')
+                                  : const CircularProgressIndicator(),
+                            )
+                          : Transform.translate(
+                              offset: center - size.center(Offset.zero),
+                              child: Transform.rotate(
+                                angle: r * math.pi / 180,
+                                child: Transform.scale(
+                                  scale: s,
+                                  child: Opacity(
+                                    opacity: o,
+                                    child: RawImage(
+                                      image: image,
+                                      fit: BoxFit.contain,
+                                    ),
+                                  ),
                                 ),
                               ),
                             ),
-                          ),
+                      if (inFront != null)
+                        RawImage(
+                          key: const ValueKey("placement-in-front"),
+                          image: inFront,
+                          fit: BoxFit.fill,
                         ),
+                    ],
+                  ),
                 ),
               ),
             );

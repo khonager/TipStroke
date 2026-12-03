@@ -240,6 +240,41 @@ void main() {
     expect(doc.selectedFrame, 1);
   });
   for (final platform in [TargetPlatform.android, TargetPlatform.iOS]) {
+    testWidgets('Files receives both numbered PNG sequences when drawing names match on $platform', (t) async {
+      final root = Directory.systemTemp.createTempSync('batch-sequence');
+      addTearDown(() => root.deleteSync(recursive: true));
+      await t.pumpWidget(const MaterialApp(home: Scaffold()));
+      final ctx = t.element(find.byType(Scaffold));
+      final messenger = t.binding.defaultBinaryMessenger;
+      const media = MethodChannel('dev.tipstroke/media');
+      File? temporary;
+      messenger.setMockMethodCallHandler(media, (call) async {
+        expect(call.method, 'saveFileFromPath');
+        expect(call.arguments['name'], 'Drawings.zip');
+        final file = temporary = File(call.arguments['path']);
+        final zip = ZipDecoder().decodeBytes(file.readAsBytesSync(), verify: true);
+        expect(zip.files.map((e) => e.name), ['001-Scene.zip', '002-Scene.zip']);
+        for (final entry in zip) {
+          final frames = ZipDecoder().decodeBytes(entry.content, verify: true);
+          expect(frames.files.map((f) => f.name), ['frame-000001.png', 'frame-000002.png', 'timing.json']);
+        }
+        return true;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(media, null));
+      final saved = await t.runAsync(() async {
+        final store = GalleryStore(root);
+        await store.initialize();
+        final doc = Sketch(width: 8, height: 8)..addFrame();
+        final projects = [
+          for (var i = 0; i < 2; i++)
+            await store.create('Scene', initializeDrawing: (f) => SketchStore(f).save(doc)),
+        ];
+        return deliverSelectedMedia(ctx, projects, BatchFormat.sequence, 0, (_, _) {},
+          destination: ExportDestination.files);
+      });
+      expect(saved, isTrue);
+      expect(temporary!.existsSync(), isFalse);
+    }, variant: TargetPlatformVariant.only(platform));
     testWidgets(
       'mobile movie export hands a completed file to Files and the media library on $platform',
       (t) async {
@@ -297,6 +332,7 @@ void main() {
         },
         ticks: (int _) => 1,
         renderVideo: null,
+        sameRenderedFrame: null,
       );
       final root = Directory.systemTemp.createTempSync('gif-progress');
       final original = PathProviderPlatform.instance;

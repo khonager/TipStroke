@@ -1,12 +1,32 @@
 import AVFoundation
 import Darwin
 import Photos
+import LocalAuthentication
 import Flutter
 import UIKit
 
 public final class TipStrokeMediaPlugin: NSObject, FlutterPlugin, UIDocumentPickerDelegate, UIAdaptivePresentationControllerDelegate {
     private let queue = DispatchQueue(label: "dev.tipstroke.media.decode")
     private var fileExport: FlutterResult?
+    private var vaultActive = false
+    private var vaultCovers: [UIView] = []
+
+    @objc private func coverVault() {
+        guard vaultActive, vaultCovers.isEmpty else { return }
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        for window in scenes.flatMap({ $0.windows }).filter({ $0.isKeyWindow }) {
+            let cover = UIView(frame: window.bounds)
+            cover.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            cover.backgroundColor = .systemBackground
+            window.addSubview(cover)
+            vaultCovers.append(cover)
+        }
+    }
+
+    @objc private func uncoverVault() {
+        for cover in vaultCovers { cover.removeFromSuperview() }
+        vaultCovers.removeAll()
+    }
 
     private func finishFileExport(_ saved: Bool) {
         let reply = fileExport
@@ -28,9 +48,31 @@ public final class TipStrokeMediaPlugin: NSObject, FlutterPlugin, UIDocumentPick
 
     public static func register(with registrar: FlutterPluginRegistrar) {
         let channel = FlutterMethodChannel(name: "dev.tipstroke/media", binaryMessenger: registrar.messenger())
-        registrar.addMethodCallDelegate(TipStrokeMediaPlugin(), channel: channel)
+        let plugin = TipStrokeMediaPlugin()
+        NotificationCenter.default.addObserver(plugin, selector: #selector(coverVault), name: UIApplication.willResignActiveNotification, object: nil)
+        NotificationCenter.default.addObserver(plugin, selector: #selector(uncoverVault), name: UIApplication.didBecomeActiveNotification, object: nil)
+        registrar.addMethodCallDelegate(plugin, channel: channel)
     }
     public func handle(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
+        if call.method == "setVaultActive" {
+            vaultActive = call.arguments as? Bool == true
+            if !vaultActive { uncoverVault() }
+            else if UIApplication.shared.applicationState != .active { coverVault() }
+            result(nil)
+            return
+        }
+        if call.method == "authenticateVault" {
+            let auth = LAContext()
+            var error: NSError?
+            guard auth.canEvaluatePolicy(.deviceOwnerAuthentication, error: &error) else {
+                result(FlutterError(code: "unavailable", message: error?.localizedDescription ?? "Set a device passcode to use the vault.", details: nil))
+                return
+            }
+            auth.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: "Unlock your TipStroke vault") { success, _ in
+                DispatchQueue.main.async { result(success) }
+            }
+            return
+        }
         if call.method == "saveFileFromPath" {
             guard fileExport == nil, let args = call.arguments as? [String: String], let path = args["path"],
                   var presenter = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene })

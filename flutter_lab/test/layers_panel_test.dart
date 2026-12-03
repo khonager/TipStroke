@@ -73,6 +73,7 @@ void main() {
     ], overlayStarts: {'actor': 200000}));
     String? opened;
     await openLayers(t, doc, const Size(400, 900), onMediaTrack: () {}, onMediaClip: (id) => opened = id);
+    expect(find.text('0.20–0.70 s'), findsOneWidget);
     expect(t.getTopLeft(find.text('Actor')).dy, lessThan(t.getTopLeft(find.text('Scene')).dy));
     await t.ensureVisible(find.byTooltip('Hide Actor'));
     await t.tap(find.byTooltip('Hide Actor'));
@@ -88,6 +89,45 @@ void main() {
     await t.tap(find.text('Actor'));
     await t.pumpAndSettle();
     expect(opened, 'actor');
+  });
+  testWidgets('dragging a timed media layer changes stacking without changing timing', (t) async {
+    final asset = VideoAsset('p', 'Photo', 'image', 'photo.png', 1000000);
+    final edit = VideoEdit({'p': asset}, [
+      VideoClip('base', 'p', 'Scene', 0, 1000000),
+      VideoClip('back', 'p', 'Backdrop', 0, 800000),
+      VideoClip('actor', 'p', 'Actor', 0, 600000),
+    ], overlayStarts: {'back': 100000, 'actor': 200000});
+    final doc = Sketch()..setVideoEdit(edit);
+    int changes = 0;
+    await openLayers(t, doc, const Size(600, 1100), change: () => changes++,
+        onMediaTrack: () {}, onMediaClip: (_) {});
+    final handle = find.byTooltip('Drag to reorder Actor');
+    final target = find.text('Backdrop');
+    await t.ensureVisible(target);
+    final start = t.getCenter(handle);
+    final gesture = await t.startGesture(start);
+    await gesture.moveBy(const Offset(0, 20));
+    await t.pump();
+    await gesture.moveTo(t.getCenter(target));
+    await t.pump();
+    await gesture.up();
+    await t.pumpAndSettle();
+    expect(changes, 1);
+    expect(doc.videoEdit!.samples(300000).map((s) => s.clip.id), ['base', 'actor', 'back']);
+    expect(doc.videoEdit!.overlayStarts, edit.overlayStarts);
+    doc.undo();
+    expect(doc.videoEdit!.samples(300000).map((s) => s.clip.id), ['base', 'back', 'actor']);
+    final paint = find.text('Layer 1');
+    await t.ensureVisible(paint);
+    final toPaint = await t.startGesture(t.getCenter(handle));
+    await toPaint.moveBy(const Offset(0, -20));
+    await t.pump();
+    await toPaint.moveTo(t.getCenter(paint));
+    await t.pump();
+    await toPaint.up();
+    await t.pumpAndSettle();
+    expect(doc.videoEdit!.clips.last.abovePaintLayer, doc.layerId(0));
+    expect(t.getTopLeft(find.text('Actor')).dy, lessThan(t.getTopLeft(paint).dy));
   });
   testWidgets('empty animation accepts timed media from the layer stack', (t) async {
     var opened = 0;

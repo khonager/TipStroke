@@ -30,6 +30,7 @@ typedef ClipSource = ({
   Future<Sketch> Function(int) frame,
   int Function(int) ticks,
   Future<Uint8List> Function(int, int, int)? renderVideo,
+  bool Function(int, int)? sameRenderedFrame,
 });
 
 enum VideoExportTiming {
@@ -70,9 +71,11 @@ ClipSource timelineSource(
 }) {
   // Work on a copy so export never changes the visible cel or edit history.
   final copy = readFrame == null
-      ? (Sketch()..restoreFromDisk(document.snapshotForDisk()))
+      ? (Sketch()
+          ..restoreFromDisk(document.snapshotForDisk())
+          ..pendingVideoSources.addAll(document.pendingVideoSources))
       : document;
-  final media = document.videoEdit;
+  final media = copy.videoEdit;
   if (media != null) {
     if (project == null)
       throw StateError('The media files for this project are unavailable.');
@@ -100,6 +103,7 @@ ClipSource timelineSource(
           ? 60
           : 120,
     );
+
     final count = math.max(1, (media.durationUs * fps / 1000000).ceil());
     int time(int index) => (index * 1000000 / fps).round();
     int? lastCel;
@@ -136,9 +140,28 @@ ClipSource timelineSource(
       height: copy.height,
       ticks: (_) => 1,
       frame: frame,
+      sameRenderedFrame: (a, b) {
+        final from = time(a), to = time(b);
+        return copy.drawingFrameAtUs(from) == copy.drawingFrameAtUs(to) &&
+            media.sameStillFrame(from, to);
+      },
       renderVideo: (i, w, h) async {
         final painting = await frame(i);
-        final video = await videoFrameRgba(document, project, time(i), w, h);
+        if (media.hasPaintLayerPlacement) {
+          final snapshot = painting.snapshotForDisk(
+            currentFrameOnly: true,
+            backgroundOnly: copy.drawingFrameAtUs(time(i)) < 0,
+          );
+          return renderLayeredClipSnapshot(
+            copy,
+            project,
+            time(i),
+            snapshot,
+            w,
+            h,
+          );
+        }
+        final video = await videoFrameRgba(copy, project, time(i), w, h);
         return renderClipFrame(
           painting,
           w,
@@ -155,6 +178,7 @@ ClipSource timelineSource(
   return (
     count: order.length,
     renderVideo: null,
+    sameRenderedFrame: null,
     fps: copy.fps,
     width: copy.width,
     height: copy.height,
@@ -171,6 +195,7 @@ ClipSource progressSource(ProgressRecording progress, int width, int height) =>
     (
       count: progress.count,
       renderVideo: null,
+      sameRenderedFrame: null,
       fps: ProgressRecording.framesPerSecond,
       width: width,
       height: height,
@@ -183,9 +208,11 @@ typedef _FrameInput = ({
   int w,
   int h,
   Uint8List? video,
+  bool includePaper,
 });
 Uint8List _render(_FrameInput input) {
   final doc = Sketch()..restoreFromDisk(input.snapshot);
+  final paper = input.includePaper ? doc.effectiveBackground : 0;
   final bytes = Uint8List(input.w * input.h * 4);
   const tile = Sketch.tileSize;
   var lastRow = -1;
@@ -198,7 +225,7 @@ Uint8List _render(_FrameInput input) {
         doc.columns,
         (x) => doc.compositeTile(
           lastRow * doc.columns + x,
-          includeBackground: true,
+          includeBackground: input.includePaper,
         ),
       );
     }
@@ -208,11 +235,9 @@ Uint8List _render(_FrameInput input) {
       final v = input.video;
       final int p;
       if (v == null) {
-        p =
-            tiles[sx ~/ tile]?[(sy % tile) * tile + sx % tile] ??
-            doc.effectiveBackground;
+        p = tiles[sx ~/ tile]?[(sy % tile) * tile + sx % tile] ?? paper;
       } else {
-        p = compositeMediaPixel(doc, sx, sy, v, i, doc.effectiveBackground);
+        p = compositeMediaPixel(doc, sx, sy, v, i, paper);
       }
       bytes[i] = p >> 16 & 255;
       bytes[i + 1] = p >> 8 & 255;
@@ -234,7 +259,123 @@ Future<Uint8List> renderClipFrame(
     currentFrameOnly: true,
     backgroundOnly: backgroundOnly,
   );
-  return compute(_render, (snapshot: visible, w: w, h: h, video: video));
+  return renderClipSnapshot(visible, w, h, video: video);
+}
+
+Future<Uint8List> renderClipSnapshot(
+  SketchDiskImage snapshot,
+  int w,
+  int h, {
+  Uint8List? video,
+  bool includePaper = true,
+}) => compute(_render, (
+  snapshot: snapshot,
+  w: w,
+  h: h,
+  video: video,
+  includePaper: includePaper,
+));
+
+/// Composite one occupied depth into the output before decoding the next.
+Future<Uint8List> renderLayeredClipSnapshot(
+  Sketch mediaDoc,
+  Directory project,
+  int timeUs,
+  SketchDiskImage paint,
+  int width,
+  int height, {
+  bool includePaper = true,
+  int? sampleStep,
+  VideoEdit? editOverride,
+  int firstDepth = 0,
+  int? lastDepth,
+  Set<String>? clipsAtBoundary,
+  int? boundaryDepth,
+}) async {
+  final ids = [
+    for (final layer in paint.layers) layer.metadata['id'] as String,
+  ];
+  final edit = editOverride ?? mediaDoc.videoEdit!;
+  final groups = edit.mediaByPaintDepth(timeUs, ids);
+  final end = lastDepth ?? ids.length;
+  final depths = {
+    firstDepth,
+    ...groups.keys.where((d) => d >= firstDepth && d <= end),
+  }.toList()..sort();
+  if (boundaryDepth != null && clipsAtBoundary != null) {
+    groups[boundaryDepth]?.retainAll(clipsAtBoundary);
+  }
+  Uint8List? previous;
+  for (var i = 0; i < depths.length; i++) {
+    final depth = depths[i];
+    final media = await videoFrameRgba(
+      mediaDoc,
+      project,
+      timeUs,
+      width,
+      height,
+      editOverride: edit,
+      includedClips: groups[depth] ?? const {},
+    );
+    previous = await compute(_renderDepth, (
+      paint: paint,
+      width: width,
+      height: height,
+      previous: previous,
+      includePaper: includePaper,
+      sampleStep: sampleStep,
+      media: media,
+      first: depth,
+      end: i + 1 == depths.length ? end : depths[i + 1],
+    ));
+  }
+  return previous!;
+}
+
+Uint8List _renderDepth(
+  ({
+    SketchDiskImage paint,
+    int width,
+    int height,
+    Uint8List? previous,
+    Uint8List? media,
+    bool includePaper,
+    int? sampleStep,
+    int first,
+    int end,
+  })
+  input,
+) {
+  final doc = Sketch()..restoreFromDisk(input.paint);
+  final out = input.previous ?? Uint8List(input.width * input.height * 4);
+  final paper = input.includePaper ? doc.effectiveBackground : 0;
+  final step = input.sampleStep;
+  for (var y = 0; y < input.height; y++) {
+    final sy = step != null
+        ? y * step
+        : ((y + .5) * doc.height / input.height).floor();
+    for (var x = 0; x < input.width; x++) {
+      final i = 4 * (y * input.width + x);
+      var base = input.previous == null ? paper : rgbaPixel(out, i);
+      final media = input.media;
+      if (media != null) base = Sketch.blend(base, rgbaPixel(media, i), 1);
+      final sx = step != null
+          ? x * step
+          : ((x + .5) * doc.width / input.width).floor();
+      final p = doc.compositePixel(
+        sx,
+        sy,
+        baseColor: base,
+        firstLayer: input.first,
+        endLayer: input.end,
+      );
+      out[i] = p >> 16 & 255;
+      out[i + 1] = p >> 8 & 255;
+      out[i + 2] = p & 255;
+      out[i + 3] = p >>> 24;
+    }
+  }
+  return out;
 }
 
 typedef RasterFrame = ({int w, int h, Uint8List rgba});
@@ -247,49 +388,29 @@ Uint8List encodeFramePng(RasterFrame frame) => img.encodePng(
   ),
 );
 
-typedef _CombineInput = ({
-  String directory,
-  List<int> ticks,
-  int fps,
-  ClipFormat format,
-});
-Future<Uint8List> _combine(_CombineInput input) async {
+typedef _CombineInput = ({String directory, List<int> ticks, int fps});
+Future<Uint8List> _combineGif(_CombineInput input) async {
   final dir = input.directory;
   String path(int i) => '$dir/frame-${(i + 1).toString().padLeft(6, '0')}.png';
-  if (input.format == ClipFormat.gif) {
-    final encoder = img.GifEncoder(
-      repeat: 0,
-      quantizerType: img.QuantizerType.octree,
+  final encoder = img.GifEncoder(
+    repeat: 0,
+    quantizerType: img.QuantizerType.octree,
+  );
+  int elapsed = 0, lastCs = 0;
+  for (int i = 0; i < input.ticks.length; i++) {
+    elapsed += input.ticks[i];
+    final cs = (elapsed * 100 / input.fps).round();
+    encoder.addFrame(
+      img.decodePng(await File(path(i)).readAsBytes())!,
+      duration: math.max(1, cs - lastCs),
     );
-    int elapsed = 0, lastCs = 0;
-    for (int i = 0; i < input.ticks.length; i++) {
-      elapsed += input.ticks[i];
-      final cs = (elapsed * 100 / input.fps).round();
-      encoder.addFrame(
-        img.decodePng(await File(path(i)).readAsBytes())!,
-        duration: math.max(1, cs - lastCs),
+    if ((encoder.output?.length ?? 0) > 128 * 1024 * 1024)
+      throw StateError(
+        'The GIF exceeds the 128 MiB export budget. Choose a smaller size.',
       );
-      if ((encoder.output?.length ?? 0) > 128 * 1024 * 1024)
-        throw StateError(
-          'The GIF exceeds the 128 MiB export budget. Choose a smaller size.',
-        );
-      lastCs = cs;
-    }
-    return encoder.finish()!;
+    lastCs = cs;
   }
-  final zip = ZipFileEncoder()..create('$dir/frames.zip');
-  try {
-    for (int i = 0; i < input.ticks.length; i++)
-      await zip.addFile(File(path(i)));
-    final timing = File('$dir/timing.json');
-    await timing.writeAsString(
-      jsonEncode({'fps': input.fps, 'exposures': input.ticks}),
-    );
-    await zip.addFile(timing);
-  } finally {
-    await zip.close();
-  }
-  return File('$dir/frames.zip').readAsBytes();
+  return encoder.finish()!;
 }
 
 (int, int) _clipSize(ClipSource source, int longEdge, double? scaleFraction) {
@@ -322,8 +443,13 @@ Stream<Uint8List> _samples(
   int h,
   void Function(int, int)? progress,
 ) async* {
+  Uint8List? previous;
   for (int i = 0; i < source.count; i++) {
-    final rgba = await _renderSourceFrame(source, i, w, h);
+    if (i == 0 || source.sameRenderedFrame?.call(i - 1, i) != true) {
+      previous = null;
+      previous = await _renderSourceFrame(source, i, w, h);
+    }
+    final rgba = previous!;
     for (int n = 0; n < source.ticks(i); n++) yield rgba;
     progress?.call(i + 1, source.count);
   }
@@ -346,6 +472,47 @@ Future<void> writeClipMp4(
   );
 }
 
+/// Writes each PNG directly into the destination ZIP, keeping only the current
+/// encoded frame. The timing manifest preserves holds for sequence importers.
+Future<void> writeClipSequence(
+  File file,
+  ClipSource source, {
+  int longEdge = 0,
+  double? scaleFraction,
+  void Function(int, int)? progress,
+}) async {
+  final (w, h) = _clipSize(source, longEdge, scaleFraction);
+  final zip = ZipFileEncoder()..create(file.path, level: ZipFileEncoder.store);
+  try {
+    Uint8List? png;
+    for (var i = 0; i < source.count; i++) {
+      if (i == 0 || source.sameRenderedFrame?.call(i - 1, i) != true) {
+        png = await compute(encodeFramePng, (
+          w: w,
+          h: h,
+          rgba: await _renderSourceFrame(source, i, w, h),
+        ));
+      }
+      final name = 'frame-${(i + 1).toString().padLeft(6, '0')}.png';
+      zip.addArchiveFile(ArchiveFile.bytes(name, png!));
+      progress?.call(i + 1, source.count);
+      // A long hold can reuse its PNG for thousands of consecutive frames.
+      if (i % 16 == 15) await Future<void>.delayed(Duration.zero);
+    }
+    zip.addArchiveFile(
+      ArchiveFile.string(
+        'timing.json',
+        jsonEncode({
+          'fps': source.fps,
+          'exposures': List.generate(source.count, source.ticks),
+        }),
+      ),
+    );
+  } finally {
+    await zip.close();
+  }
+}
+
 Future<Uint8List> encodeClip(
   ClipSource source,
   ClipFormat format,
@@ -366,6 +533,22 @@ Future<Uint8List> encodeClip(
   }
   final dir = await Directory.systemTemp.createTemp('tipstroke-frames-');
   try {
+    if (format == ClipFormat.sequence) {
+      final file = File('${dir.path}/frames.zip');
+      await writeClipSequence(
+        file,
+        source,
+        longEdge: longEdge,
+        scaleFraction: scaleFraction,
+        progress: progress,
+      );
+      if (await file.length() > 256 * 1024 * 1024) {
+        throw StateError(
+          'The ZIP exceeds the 256 MiB in-memory export budget.',
+        );
+      }
+      return await file.readAsBytes();
+    }
     int temporaryBytes = 0;
     for (int i = 0; i < source.count; i++) {
       final bytes = await compute(encodeFramePng, (
@@ -383,11 +566,10 @@ Future<Uint8List> encodeClip(
       ).writeAsBytes(bytes);
       progress?.call(i + 1, source.count);
     }
-    return await compute(_combine, (
+    return await compute(_combineGif, (
       directory: dir.path,
       ticks: List.generate(source.count, source.ticks),
       fps: source.fps,
-      format: format,
     ));
   } finally {
     await dir.delete(recursive: true);
@@ -474,18 +656,16 @@ class _ClipDialogState extends State<_ClipDialog> {
       }
 
       final bool saved;
-      if (format == ClipFormat.mp4) {
+      if (format == ClipFormat.mp4 || format == ClipFormat.sequence) {
         final scratch = await Directory.systemTemp.createTemp(
-          'tipstroke-movie-',
+          'tipstroke-motion-',
         );
         try {
           final file = File('${scratch.path}/$name');
-          await writeClipMp4(
-            file,
-            source,
-            scaleFraction: scale,
-            progress: progress,
-          );
+          final write = format == ClipFormat.mp4
+              ? writeClipMp4
+              : writeClipSequence;
+          await write(file, source, scaleFraction: scale, progress: progress);
           if (!mounted) return;
           saved = await deliverExportFile(
             context,

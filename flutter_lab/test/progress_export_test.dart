@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:archive/archive.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -8,6 +9,10 @@ import 'package:ink_lab/sketch.dart';
 import 'package:ink_lab/sketch_store.dart';
 import 'package:ink_lab/progress_recording.dart';
 import 'package:ink_lab/motion_export.dart';
+import 'package:ink_lab/artwork_export.dart';
+import 'package:ink_lab/gallery_thumbnail.dart';
+import 'package:ink_lab/gallery_export.dart';
+import 'package:ink_lab/gallery_store.dart';
 
 void dab(Sketch doc, int color, {double x = 8}) {
   doc
@@ -193,6 +198,135 @@ void main() {
     },
   );
   test(
+    'file-based PNG sequence writes each held frame and renders only changed poses',
+    () async {
+      final rendered = <int>[], progress = <int>[];
+      final ClipSource source = (
+        count: 20,
+        fps: 24,
+        width: 4,
+        height: 4,
+        frame: (_) => throw StateError('Expected composited media'),
+        ticks: (_) => 1,
+        sameRenderedFrame: (a, b) => a ~/ 10 == b ~/ 10,
+        renderVideo: (i, w, h) async {
+          rendered.add(i);
+          final data = Uint8List(w * h * 4);
+          for (var p = 0; p < data.length; p += 4) {
+            data[p] = i == 0 ? 20 : 200;
+            data[p + 3] = 255;
+          }
+          return data;
+        },
+      );
+      final path = File('${dir.path}/sequence.zip');
+      await writeClipSequence(
+        path,
+        source,
+        progress: (done, _) => progress.add(done),
+      );
+      expect(rendered, [0, 10]);
+      expect(progress, List.generate(20, (i) => i + 1));
+      final zip = ZipDecoder().decodeBytes(
+        await path.readAsBytes(),
+        verify: true,
+      );
+      for (final (i, entry) in zip.files.take(20).indexed) {
+        expect(entry.name, 'frame-${(i + 1).toString().padLeft(6, '0')}.png');
+        expect(
+          img.decodePng(entry.content)!.getPixel(0, 0).r,
+          i < 10 ? 20 : 200,
+        );
+      }
+      expect(zip.length, 21);
+      expect(jsonDecode(utf8.decode(zip.last.content)), {
+        'fps': 24,
+        'exposures': List.filled(20, 1),
+      });
+    },
+  );
+  test(
+    'an animated overlay can export between paint layers and keep its place when split',
+    () async {
+      final media = await Directory('${dir.path}/media').create();
+      final bitmap = img.Image(width: 16, height: 16)
+        ..clear(img.ColorRgb8(32, 200, 80));
+      await File('${media.path}/actor.png').writeAsBytes(img.encodePng(bitmap));
+      final asset = VideoAsset('p', 'Actor', 'image', 'actor.png', 1000000);
+      final doc = Sketch(width: 16, height: 16)..setFps(4);
+      dab(doc, 0xffff0000, x: 4);
+      final lowerId = doc.layerId(0);
+      doc.addLayer();
+      dab(doc, 0xff0000ff, x: 12);
+      final clip = VideoClip('c', 'p', 'Actor', 0, 1000000);
+      final original = VideoEdit({'p': asset}, [clip], overlayStarts: {'c': 0});
+      doc.setVideoEdit(original);
+      doc.setFrameMediaTiming(0, sourceTimeUs: 0, durationUs: 1000000);
+      final between = original.replace(0, clip.placedAbove(lowerId));
+      doc.setVideoEdit(between);
+      doc.undo();
+      expect(doc.videoEdit!.clips.first.abovePaintLayer, isNull);
+      doc.redo();
+      final split = doc.videoEdit!.split(0, 500000, 'second');
+      final copy = split.duplicate(1, 'copy');
+      final reopened = VideoEdit.fromJson(copy.json);
+      expect(reopened.clips.every((c) => c.abovePaintLayer == lowerId), isTrue);
+      expect(reopened.mediaByPaintDepth(700000, ['other']), {
+        0: {'second', 'copy'},
+      });
+      doc.setVideoEdit(split);
+      doc.videoDirectory = dir;
+      final file = File('${dir.path}/sketch.bin');
+      await SketchStore(file).save(doc);
+      final portable = await encodeGallerySelection(
+        [GalleryProject(dir, 'Scene', DateTime(2026))],
+        BatchFormat.editable,
+        0,
+        (_, _) {},
+      );
+      final archive = ZipDecoder().decodeBytes(portable.bytes, verify: true);
+      final cover = img.decodePng(
+        archive.files
+            .singleWhere((f) => f.name.endsWith('/thumbnail.png'))
+            .content,
+      )!;
+      expect(cover.getPixel(4, 8).g, 200);
+      expect(cover.getPixel(12, 8).b, 255);
+      final full = img.decodePng(await galleryArtworkFile(file, 16))!;
+      final small = img.decodePng(await galleryArtworkFile(file, 8))!;
+      expect(full.getPixel(12, 8).b, 255);
+      expect(small.getPixel(2, 4).g, 200);
+      final blue = [
+        for (final y in [8, 9])
+          for (final x in [12, 13]) full.getPixel(x, y).b,
+      ];
+      expect(
+        small.getPixel(6, 4).b,
+        (blue.reduce((a, b) => a + b) / 4).round(),
+      );
+      for (final step in [1, 2, 4]) {
+        final still = img.decodePng(
+          await encodeCurrentArtwork(
+            doc,
+            ArtworkFormat.png,
+            divisor: step,
+            includePaper: false,
+          ),
+        )!;
+        expect(still.getPixel(4 ~/ step, 8 ~/ step).g, 200);
+        expect(still.getPixel(12 ~/ step, 8 ~/ step).b, 255);
+      }
+      final source = timelineSource(doc, project: dir);
+      for (final frame in [0, 3]) {
+        final rgba = await source.renderVideo!(frame, 16, 16);
+        List<int> at(int x) =>
+            rgba.sublist(4 * (8 * 16 + x), 4 * (8 * 16 + x + 1));
+        expect(at(4), [32, 200, 80, 255]);
+        expect(at(12), [0, 0, 255, 255]);
+      }
+    },
+  );
+  test(
     'paged video export preserves held cels and shared paint across gaps',
     () async {
       final media = await Directory('${dir.path}/media').create();
@@ -233,6 +367,12 @@ void main() {
             return read!(i);
           },
         );
+        for (final source in [editor, gallery]) {
+          expect(source.sameRenderedFrame!(0, 1), isTrue);
+          expect(source.sameRenderedFrame!(1, 2), isFalse);
+          expect(source.sameRenderedFrame!(2, 3), isFalse);
+          expect(source.sameRenderedFrame!(3, 4), isFalse);
+        }
         for (final i in [0, 1, 2, 3, 4, 0]) {
           final actual = await gallery.renderVideo!(i, 16, 16);
           expect(actual, await editor.renderVideo!(i, 16, 16));
@@ -253,10 +393,10 @@ void main() {
     () async {
       final asset = VideoAsset('blue', 'Blue', 'image', 'blue.png', 1000000);
       final clip = VideoClip('clip', 'blue', 'Blue', 0, 200000);
-      final media = await Directory('${dir.path}/media').create();
+      final incoming = File('${dir.path}/unsaved-import.png');
       final image = img.Image(width: 16, height: 8);
       img.fill(image, color: img.ColorRgb8(16, 32, 237));
-      await File('${media.path}/blue.png').writeAsBytes(img.encodePng(image));
+      await incoming.writeAsBytes(img.encodePng(image));
       final doc = Sketch(width: 16, height: 8)
         ..setVideoEdit(VideoEdit({'blue': asset}, [clip]))
         ..setFps(10);
@@ -267,7 +407,10 @@ void main() {
         ..color = 0xffe21c33;
       doc.start(const Offset(4, 4), 1, 0, 0);
       doc.finish();
+      doc.pendingVideoSources['blue.png'] = incoming;
       final source = timelineSource(doc, project: dir);
+      doc.setVideoEdit(null);
+      doc.pendingVideoSources.clear();
       final encoded = await encodeClip(source, ClipFormat.sequence, 0);
       final zip = ZipDecoder().decodeBytes(encoded);
       final first = img.decodePng(zip.findFile('frame-000001.png')!.content)!;

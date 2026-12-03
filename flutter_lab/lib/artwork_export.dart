@@ -11,6 +11,8 @@ import 'package:image/image.dart' as img;
 import 'sketch.dart';
 import 'native_package.dart';
 import 'video_renderer.dart';
+import 'gallery_thumbnail.dart';
+import 'motion_export.dart' show renderLayeredClipSnapshot;
 
 enum ArtworkFormat {
   png('PNG', 'png', 'image/png'),
@@ -68,22 +70,38 @@ Future<Uint8List> encodeCurrentArtwork(
   final project = doc.videoDirectory;
   if (project == null)
     throw StateError('The media files for this project are unavailable.');
-  final media = await videoFrameRgba(
-    doc,
-    project,
-    doc.videoPositionUs,
-    (doc.width + divisor - 1) ~/ divisor,
-    (doc.height + divisor - 1) ~/ divisor,
-  );
-  return compute(_encodeMediaArtwork, (request: request, media: media));
+  final w = (doc.width + divisor - 1) ~/ divisor,
+      h = (doc.height + divisor - 1) ~/ divisor;
+  final layered = doc.videoEdit!.hasPaintLayerPlacement;
+  final media = layered
+      ? await renderLayeredClipSnapshot(
+          doc,
+          project,
+          doc.videoPositionUs,
+          request.document,
+          w,
+          h,
+          includePaper: includePaper,
+          sampleStep: divisor,
+        )
+      : await videoFrameRgba(doc, project, doc.videoPositionUs, w, h);
+  return compute(_encodeMediaArtwork, (
+    request: request,
+    media: media,
+    layered: layered,
+  ));
 }
 
 Uint8List _encodeMediaArtwork(
-  ({ExportRequest request, Uint8List? media}) input,
-) => encodeArtwork(input.request, input.media);
+  ({ExportRequest request, Uint8List? media, bool layered}) input,
+) => encodeArtwork(input.request, input.media, input.layered);
 
 /// Compose one tile row at a time. PNG additionally streams scanlines through zlib.
-Uint8List encodeArtwork(ExportRequest request, [Uint8List? media]) {
+Uint8List encodeArtwork(
+  ExportRequest request, [
+  Uint8List? media,
+  bool alreadyComposed = false,
+]) {
   final doc = Sketch()..restoreFromDisk(request.document);
   final step = request.divisor;
   if (![1, 2, 4].contains(step)) throw ArgumentError.value(step, 'divisor');
@@ -123,14 +141,17 @@ Uint8List encodeArtwork(ExportRequest request, [Uint8List? media]) {
       final y = (ty * size + row) ~/ step;
       for (int x = 0; x < width; x++) {
         final sx = x * step;
-        final p = media == null
+        final offset = (y * width + x) * 4;
+        final p = alreadyComposed && media != null
+            ? rgbaPixel(media, offset)
+            : media == null
             ? (tiles![sx ~/ size]?[row * size + sx % size] ?? backdrop)
             : compositeMediaPixel(
                 doc,
                 sx,
                 ty * size + row,
                 media,
-                (y * width + x) * 4,
+                offset,
                 backdrop,
               );
         final alpha = p >>> 24;
@@ -315,12 +336,32 @@ class _ExportDialogState extends State<_ExportDialog> {
   );
 }
 
+Future<void> addEditableDrawing(
+  List<ProjectPackageInput> projects,
+  Map<int, Uint8List> covers,
+  Sketch doc,
+  String name,
+  Directory? directory,
+) async {
+  final index = projects.length;
+  projects.add((drawing: doc.snapshotForDisk(), name: name));
+  if (doc.videoEdit != null && directory != null) {
+    // An unsupported preview codec must still allow the editable sources to travel.
+    try {
+      covers[index] = await renderGalleryCover(doc, directory, 256);
+    } catch (error) {
+      debugPrint('Could not render media cover for editable project: $error');
+    }
+  }
+}
+
 Future<bool> deliverEditableProjects(
   BuildContext context,
   ExportDestination destination,
   String title,
   List<ProjectPackageInput> projects, {
   List<ProjectPackageStack> stacks = const [],
+  Map<int, Uint8List> covers = const {},
 }) async {
   final dir = await Directory.systemTemp.createTemp(
     'tipstroke-project-export-',
@@ -329,8 +370,13 @@ Future<bool> deliverEditableProjects(
     final name = '${exportBaseName(title)}.tipstroke';
     final file = File('${dir.path}/$name');
     await compute(
-      (r) => writeNativePackages(r.file, r.projects, stacks: r.stacks),
-      (file: file, projects: projects, stacks: stacks),
+      (r) => writeNativePackages(
+        r.file,
+        r.projects,
+        stacks: r.stacks,
+        covers: r.covers,
+      ),
+      (file: file, projects: projects, stacks: stacks, covers: covers),
     );
     if (!context.mounted) return false;
     return await deliverExportFile(
@@ -351,9 +397,16 @@ Future<void> exportEditableProject(
   String title,
 ) async {
   try {
-    await deliverEditableProjects(context, ExportDestination.files, title, [
-      (drawing: doc.snapshotForDisk(), name: title),
-    ]);
+    final projects = <ProjectPackageInput>[], covers = <int, Uint8List>{};
+    await addEditableDrawing(projects, covers, doc, title, doc.videoDirectory);
+    if (!context.mounted) return;
+    await deliverEditableProjects(
+      context,
+      ExportDestination.files,
+      title,
+      projects,
+      covers: covers,
+    );
   } catch (error) {
     if (context.mounted)
       ScaffoldMessenger.of(

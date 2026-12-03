@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:io';
+import 'video_renderer.dart';
 import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
@@ -72,12 +74,42 @@ class PreviewWork {
   }
 }
 
+Future<Uint8List?> resampleLayeredPreview(
+  Sketch doc,
+  Directory project,
+  SketchDiskImage paint,
+  int width,
+  int height, {
+  PreviewWork? previewWork,
+}) async {
+  final layers = await layeredMediaPreview(
+    doc,
+    project,
+    doc.videoEdit!,
+    doc.videoPositionUs,
+    width,
+    height,
+  );
+  layers.image.dispose();
+  return resamplePreview(
+    paint,
+    width,
+    height,
+    null,
+    previewWork: previewWork,
+    mediaBelow: layers.base,
+    mediaAbove: layers.above,
+  );
+}
+
 Future<Uint8List?> resamplePreview(
   SketchDiskImage source,
   int w,
   int h,
   Uint8List? video, {
   PreviewWork? previewWork,
+  int Function(int, int)? mediaBelow,
+  Map<String, int Function(int, int)> mediaAbove = const {},
 }) async {
   if (previewWork?.cancelled == true) return null;
   // Completed tile buffers are immutable, so the preview can yield without
@@ -85,7 +117,17 @@ Future<Uint8List?> resamplePreview(
   final doc = Sketch()..restoreFromDisk(source);
   final paper = doc.effectiveBackground;
   int base(int x, int y) {
-    if (video == null) return paper;
+    if (video == null) {
+      if (mediaBelow == null && mediaAbove.isEmpty) return paper;
+      final sx = (x * doc.width + w - 1) ~/ w, sy = (y * doc.height + h - 1) ~/ h;
+      var result = mediaBelow == null
+          ? paper
+          : Sketch.blend(paper, mediaBelow(sx, sy), 1);
+      for (final sample in mediaAbove.values) {
+        result = Sketch.blend(result, sample(sx, sy), 1);
+      }
+      return result;
+    }
     final i = (y * w + x) * 4;
     return Sketch.blend(
       paper,
@@ -97,7 +139,10 @@ Future<Uint8List?> resamplePreview(
     );
   }
 
-  if (video != null) {
+  doc.previewMediaAbove = mediaAbove;
+  if (mediaBelow != null) {
+    doc.previewBase = (x, y) => Sketch.blend(paper, mediaBelow(x, y), 1);
+  } else if (video != null) {
     doc.previewBase = (x, y) => base(
       (x * w ~/ doc.width).clamp(0, w - 1),
       (y * h ~/ doc.height).clamp(0, h - 1),

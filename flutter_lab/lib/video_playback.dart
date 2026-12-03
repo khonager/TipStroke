@@ -27,6 +27,7 @@ class ClipPlayback extends ChangeNotifier {
     final edit = doc.videoEdit, project = doc.videoDirectory;
     if (!playing ||
         edit == null ||
+        edit.hasPaintLayerPlacement ||
         project == null ||
         doc.liveRecording ||
         doc.displayNeedsBackgroundInTiles ||

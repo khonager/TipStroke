@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ink_lab/main.dart';
+import 'package:ink_lab/native_import.dart';
 import 'package:ink_lab/progress_recording.dart';
 import 'package:ink_lab/sketch.dart';
 import 'package:ink_lab/sketch_store.dart';
@@ -28,6 +29,7 @@ class CanvasSnapshot {
     addTearDown(() => dir.deleteSync(recursive: true));
     final file = File('${dir.path}/sketch');
     await tester.runAsync(() async {
+      await persistImportedMedia(seed, dir);
       await SketchStore(file).save(seed);
       // The editor queues this baseline on its first open. Finish the seed
       // recording here so it cannot race the fixture's directory cleanup.

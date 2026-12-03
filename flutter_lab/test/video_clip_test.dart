@@ -48,6 +48,54 @@ Future<Uint8List> solid(int color) async {
 
 void main() {
   test(
+    'held stills and empty gaps reuse the preview while changed media redraws',
+    () {
+      final photo = VideoAsset('p', 'Photo', 'image', 'photo.png', 1000000);
+      final clip = VideoClip(
+        'a',
+        'p',
+        'Actor',
+        0,
+        1000000,
+        keys: const [
+          ClipKey(0, ClipPose(x: -.5), ClipEasing.hold),
+          ClipKey(500000, ClipPose()),
+          ClipKey(750000, ClipPose(x: .5)),
+        ],
+      );
+      final edit = VideoEdit(
+        {'p': photo},
+        [clip],
+        overlayStarts: {'a': 250000},
+      );
+      expect(edit.sameStillFrame(0, 249999), isTrue);
+      expect(edit.sameStillFrame(249999, 250000), isFalse);
+      expect(edit.sameStillFrame(250000, 749999), isTrue);
+      expect(edit.sameStillFrame(749999, 750000), isFalse);
+      expect(edit.sameStillFrame(750000, 800000), isFalse);
+      expect(edit.sameStillFrame(1100000, 1000000), isTrue);
+      final sequence = VideoEdit(
+        {'p': photo},
+        [
+          VideoClip('a', 'p', 'First', 0, 1000000),
+          VideoClip('b', 'p', 'Second', 0, 1000000, transitionUs: 200000),
+        ],
+      );
+      expect(sequence.sameStillFrame(850000, 900000), isFalse);
+      for (final kind in ['video', 'gif']) {
+        final movie = VideoAsset('v', 'Moving', kind, 'v.bin', 1000000);
+        expect(
+          VideoEdit(
+            {'v': movie},
+            [VideoClip('c', 'v', 'Clip', 0, 1000000)],
+          ).sameStillFrame(0, 100),
+          isFalse,
+        );
+      }
+    },
+  );
+
+  test(
     'timed overlays composite in layer order, split independently and survive gaps and undo',
     () async {
       final dir = Directory.systemTemp.createTempSync('layered-clip');
@@ -109,6 +157,335 @@ void main() {
       expect(only.samples(500000).single.clip.id, 'a');
     },
   );
+  test(
+    'duplicating a sequence clip retains its source and keys and starts with a cut',
+    () {
+      final edit = fixture();
+      final duplicate = edit.duplicate(1, 'copy');
+      expect(duplicate.startUs(2), edit.durationUs);
+      expect(duplicate.clips.last.transitionUs, 0);
+      expect(duplicate.assets.keys, edit.assets.keys);
+      final keyed = edit.duplicate(0, 'keyed');
+      expect(keyed.clips[1].sourceInUs, edit.clips.first.sourceInUs);
+      expect(keyed.clips[1].keys, edit.clips.first.keys);
+    },
+  );
+
+  testWidgets(
+    'a long sequence builds visible clips and accepts an exact crossfade',
+    (t) async {
+      final dir = Directory.systemTemp.createTempSync('many-clips');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final media = Directory('${dir.path}/media')..createSync();
+      await t.runAsync(
+        () async => File(
+          '${media.path}/actor.png',
+        ).writeAsBytes(await solid(0xff229944)),
+      );
+      final asset = VideoAsset('p', 'Photo', 'image', 'actor.png', 1000000);
+      final doc = Sketch(width: 16, height: 16)
+        ..setVideoEdit(
+          VideoEdit(
+            {'p': asset},
+            [
+              for (int i = 0; i < 300; i++)
+                VideoClip('c$i', 'p', 'Clip $i', 0, 1000000),
+            ],
+          ),
+        );
+      final playback = ClipPlayback();
+      addTearDown(playback.dispose);
+      await t.pumpWidget(
+        MaterialApp(
+          home: Builder(
+            builder: (ctx) => Scaffold(
+              body: TextButton(
+                onPressed: () =>
+                    showVideoPanel(ctx, doc, dir, () {}, (_) {}, playback),
+                child: const Text('Open'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await t.tap(find.text('Open'));
+      await t.pumpAndSettle();
+      expect(
+        find.byType(ChoiceChip, skipOffstage: false).evaluate().length,
+        lessThan(40),
+      );
+      await t.ensureVisible(find.text('2. Clip 1'));
+      await t.tap(find.text('2. Clip 1'));
+      await t.pump();
+      await t.ensureVisible(find.text('Crossfade 0.00 s'));
+      await t.tap(find.text('Crossfade 0.00 s'));
+      await t.pumpAndSettle();
+      await t.enterText(find.byType(TextFormField), '0.500001');
+      await t.pump();
+      expect(
+        t
+            .widget<IconButton>(find.widgetWithIcon(IconButton, Icons.check))
+            .onPressed,
+        isNull,
+      );
+      await t.enterText(find.byType(TextFormField), '0.123456');
+      await t.pump();
+      await t.tap(find.byTooltip('Apply transition'));
+      await t.pumpAndSettle();
+      expect(doc.videoEdit!.clips[1].transitionUs, 123456);
+      expect(doc.videoEdit!.startUs(1), 876544);
+    },
+  );
+
+  testWidgets(
+    'placing an actor keeps lower and upper media stationary during a drag',
+    (t) async {
+      final dir = Directory.systemTemp.createTempSync('placement-stack');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final media = Directory('${dir.path}/media')..createSync();
+      final assets = <String, VideoAsset>{};
+      final clips = <VideoClip>[];
+      for (final (name, color) in [
+        ('scene', 0xff0000ff),
+        ('actor', 0xff00ff00),
+        ('foreground', 0xffff0000),
+      ]) {
+        await t.runAsync(
+          () async =>
+              File('${media.path}/$name.png').writeAsBytes(await solid(color)),
+        );
+        assets[name] = VideoAsset(name, name, 'image', '$name.png', 1000000);
+        clips.add(VideoClip(name, name, name, 0, 1000000));
+      }
+      final doc = Sketch(width: 32, height: 32)
+        ..setVideoEdit(
+          VideoEdit(
+            assets,
+            clips,
+            overlayStarts: {'actor': 0, 'foreground': 0},
+          ),
+        );
+      doc
+        ..tool = DrawingTool.pen
+        ..size = 6
+        ..color = 0xffaa33cc
+        ..start(const Offset(16, 16), 1, 0, 0)
+        ..finish();
+      final playback = ClipPlayback();
+      addTearDown(playback.dispose);
+      await t.pumpWidget(
+        MaterialApp(
+          home: Builder(
+            builder: (ctx) => Scaffold(
+              body: TextButton(
+                onPressed: () => showVideoPanel(
+                  ctx,
+                  doc,
+                  dir,
+                  () {},
+                  (_) {},
+                  playback,
+                  clipId: 'actor',
+                ),
+                child: const Text('Open'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await t.tap(find.text('Open'));
+      await t.pumpAndSettle();
+      final key = find.text('Set transform key');
+      await t.ensureVisible(key);
+      await t.tap(key);
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 300));
+      final lower = find.byKey(const ValueKey('placement-behind'));
+      final upper = find.byKey(const ValueKey('placement-in-front'));
+      for (
+        var i = 0;
+        i < 80 && (lower.evaluate().isEmpty || upper.evaluate().isEmpty);
+        i++
+      ) {
+        await t.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 10)),
+        );
+        await t.pump();
+      }
+      final back = t.widget<RawImage>(lower).image!;
+      final front = t.widget<RawImage>(upper).image!;
+      Future<List<int>> pixel(ui.Image image, [int x = 0, int y = 0]) async {
+        final rgba = await image.toByteData(
+          format: ui.ImageByteFormat.rawStraightRgba,
+        );
+        final offset = 4 * (y * image.width + x);
+        return rgba!.buffer.asUint8List().sublist(offset, offset + 4);
+      }
+
+      expect(await t.runAsync(() => pixel(back)), [0, 0, 255, 255]);
+      expect(await t.runAsync(() => pixel(front)), [255, 0, 0, 255]);
+      expect(await t.runAsync(() => pixel(front, 16, 16)), [170, 51, 204, 255]);
+      await t.drag(
+        find.byKey(const ValueKey('clip-placement-pad')),
+        const Offset(34, 0),
+      );
+      await t.pump();
+      expect(t.widget<RawImage>(lower).image, same(back));
+      expect(t.widget<RawImage>(upper).image, same(front));
+      await t.tap(find.text('Cancel'));
+      await t.pumpAndSettle();
+      expect(doc.videoEdit!.clips[1].keys, isEmpty);
+    },
+  );
+  testWidgets('a split requires the playhead inside the selected overlay', (
+    t,
+  ) async {
+    await t.binding.setSurfaceSize(const Size(620, 960));
+    addTearDown(() => t.binding.setSurfaceSize(null));
+    final dir = Directory.systemTemp.createTempSync('overlay-split');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final media = Directory('${dir.path}/media')..createSync();
+    await t.runAsync(
+      () async =>
+          File('${media.path}/actor.png').writeAsBytes(await solid(0xff229944)),
+    );
+    final asset = VideoAsset('p', 'Photo', 'image', 'actor.png', 1000000);
+    final doc = Sketch(width: 32, height: 32)
+      ..setVideoEdit(
+        VideoEdit(
+          {'p': asset},
+          [
+            VideoClip('scene', 'p', 'Scene', 0, 1000000),
+            VideoClip('actor', 'p', 'Actor', 0, 300000),
+          ],
+          overlayStarts: {'actor': 200000},
+        ),
+      );
+    final playback = ClipPlayback();
+    addTearDown(playback.dispose);
+    await t.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (ctx) => Scaffold(
+            body: TextButton(
+              onPressed: () => showVideoPanel(
+                ctx,
+                doc,
+                dir,
+                () {},
+                (_) {},
+                playback,
+                clipId: 'actor',
+              ),
+              child: const Text('Open'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await t.tap(find.text('Open'));
+    await t.pumpAndSettle();
+    TextButton button(String text) =>
+        t.widget(find.widgetWithText(TextButton, text));
+    for (final position in [100000, 500000, 700000]) {
+      t.widget<Slider>(find.byType(Slider).first).onChanged!(
+        position.toDouble(),
+      );
+      await t.pump();
+      expect(button('Split here').onPressed, isNull);
+      expect(button('Set transform key').onPressed, isNull);
+      expect(button('Remove key').onPressed, isNull);
+    }
+    await t.ensureVisible(find.text('Go to clip'));
+    await t.tap(find.text('Go to clip'));
+    await t.pump();
+    expect(doc.videoPositionUs, 200000);
+    expect(button('Split here').onPressed, isNull);
+    t.widget<Slider>(find.byType(Slider).first).onChanged!(350000);
+    await t.pump();
+    await t.ensureVisible(find.text('Split here'));
+    await t.tap(find.text('Split here'));
+    await t.pump();
+    final edit = doc.videoEdit!;
+    expect(edit.clips.map((c) => c.durationUs), [1000000, 150000, 150000]);
+    expect(edit.startUs(2), 350000);
+    expect(doc.videoPositionUs, 350000);
+    t.widget<Slider>(find.byType(Slider).first).onChanged!(400000);
+    await t.pump();
+    await t.ensureVisible(find.text('3. Actor'));
+    await t.tap(find.text('3. Actor'));
+    await t.pump();
+    expect(doc.videoPositionUs, 400000);
+    await t.tap(find.text('2. Actor'));
+    await t.pump();
+    expect(doc.videoPositionUs, 200000);
+    await t.tap(find.text('3. Actor'));
+    await t.pump();
+    expect(doc.videoPositionUs, 350000);
+    t.widget<Slider>(find.byType(Slider).first).onChanged!(400000);
+    await t.pump();
+    for (final (label, index) in [('Lower overlay', 1), ('Raise overlay', 2)]) {
+      await t.ensureVisible(find.byTooltip(label));
+      await t.tap(find.byTooltip(label));
+      await t.pump();
+      expect(doc.videoEdit!.clips[index].id, edit.clips.last.id);
+      expect(doc.videoPositionUs, 400000);
+      expect(doc.videoEdit!.startUs(index), 350000);
+    }
+
+    Future<void> durationDialog() async {
+      await t.ensureVisible(find.text('Image duration'));
+      await t.tap(find.text('Image duration'));
+      await t.pumpAndSettle();
+    }
+
+    final beforeTrim = doc.videoEdit;
+    await durationDialog();
+    await t.tap(find.text('Apply'));
+    await t.pumpAndSettle();
+    expect(doc.videoEdit, same(beforeTrim));
+    await durationDialog();
+    await t.enterText(find.byType(TextField).first, '0.6');
+    await t.tap(find.text('Apply'));
+    await t.pumpAndSettle();
+    expect(doc.videoPositionUs, 650000);
+    expect(doc.videoEdit!.startUs(2), 600000);
+    doc.undo();
+    expect(doc.videoEdit, same(beforeTrim));
+    expect(doc.videoPositionUs, 400000);
+    doc.redo();
+    expect(doc.videoPositionUs, 650000);
+    await t.ensureVisible(find.byTooltip('Duplicate clip'));
+    await t.tap(find.byTooltip('Duplicate clip'));
+    await t.pump();
+    expect(doc.videoEdit!.assets.length, 1);
+    expect(doc.videoEdit!.startUs(3), 600000);
+    expect(doc.videoEdit!.clips[3].id, isNot(doc.videoEdit!.clips[2].id));
+    expect(doc.videoPositionUs, 650000);
+    await t.ensureVisible(find.byTooltip('Go to clip time'));
+    await t.tap(find.byTooltip('Go to clip time'));
+    await t.pumpAndSettle();
+    await t.enterText(find.byType(TextFormField), '0.15');
+    await t.pump();
+    expect(
+      t
+          .widget<IconButton>(find.widgetWithIcon(IconButton, Icons.check))
+          .onPressed,
+      isNull,
+    );
+    await t.enterText(find.byType(TextFormField), '0.012345');
+    await t.pump();
+    await t.tap(find.byTooltip('Seek'));
+    await t.pumpAndSettle();
+    expect(doc.videoPositionUs, 612345);
+    await t.ensureVisible(find.byTooltip('Undo clip edit'));
+    await t.tap(find.byTooltip('Undo clip edit'));
+    await t.pump();
+    expect(doc.videoEdit!.clips.length, 3);
+    await t.tap(find.byTooltip('Redo clip edit'));
+    await t.pump();
+    expect(doc.videoEdit!.clips.length, 4);
+  });
   testWidgets(
     'a PNG clip moves under the finger at the playhead and Cancel preserves its previous pose',
     (t) async {
@@ -218,6 +595,16 @@ void main() {
         clip.poseAt(duration ~/ 4).x,
         closeTo((clip.keys.first.pose.x + clip.keys.last.pose.x) / 2, .00001),
       );
+      final firstKey = find.text('Key 0.00 s');
+      await t.ensureVisible(firstKey);
+      await t.tap(firstKey);
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 300));
+      expect(doc.videoPositionUs, 0);
+      expect(find.byKey(const ValueKey('clip-placement-pad')), findsOneWidget);
+      await t.tap(find.text('Cancel'));
+      await t.pumpAndSettle();
+      expect(doc.videoEdit!.clips.single, same(clip));
       final durationButton = find.text('Image duration');
       await t.ensureVisible(durationButton);
       await t.tap(durationButton);
@@ -238,6 +625,96 @@ void main() {
       expect(doc.frameCount, 1);
       expect(doc.videoEdit!.assets, hasLength(1));
       await t.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets(
+    'canvas and eyedropper agree when an actor sits between two paint layers',
+    (t) async {
+      final dir = Directory.systemTemp.createTempSync('layered-actor');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final photo = File('${dir.path}/actor.png');
+      await t.runAsync(() async => photo.writeAsBytes(await solid(0xff1368af)));
+      final doc = Sketch(width: 32, height: 32);
+      void paint(int x, int color) {
+        doc
+          ..tool = DrawingTool.pen
+          ..size = 5
+          ..color = color
+          ..start(Offset(x.toDouble(), 16), 1, 0, 0)
+          ..finish();
+      }
+
+      paint(8, 0xffff0000);
+      final lowerId = doc.layerId(0);
+      doc.addLayer();
+      paint(24, 0xff00ff00);
+      final asset = VideoAsset('p', 'Actor', 'image', 'actor.png', 1000000);
+      final actor = VideoClip(
+        'c',
+        'p',
+        'Actor',
+        0,
+        1000000,
+        abovePaintLayer: lowerId,
+      );
+      doc.setVideoEdit(
+        VideoEdit({'p': asset}, [actor], overlayStarts: {'c': 0}),
+      );
+      doc.pendingVideoSources['actor.png'] = photo;
+      final view = CanvasSnapshot(t);
+      await view.open(doc);
+      final live = view.paper.widget.doc as Sketch;
+      for (var i = 0; i < 80 && live.previewMediaAbove.isEmpty; i++)
+        await view.cycle();
+      expect(live.previewMediaAbove.keys, [lowerId]);
+      final pixels = await view.pixels();
+      for (final (x, argb, rgba) in [
+        (8, 0xff1368af, 0x1368afff),
+        (24, 0xff00ff00, 0x00ff00ff),
+      ]) {
+        expect(live.compositePixel(x, 16), argb);
+        final center = view.screen(x + .5, 16.5);
+        expect(pixels(center.dx.round(), center.dy.round()), rgba);
+      }
+    },
+  );
+
+  testWidgets(
+    'a held photo keeps its decoded canvas image when the playhead moves',
+    (tester) async {
+      final dir = Directory.systemTemp.createTempSync('held-photo');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final photo = File('${dir.path}/actor.png');
+      await tester.runAsync(
+        () async => photo.writeAsBytes(await solid(0xff1368af)),
+      );
+      final asset = VideoAsset('p', 'Actor', 'image', 'actor.png', 1000000);
+      final seed = Sketch(width: 32, height: 32)
+        ..setVideoEdit(
+          VideoEdit(
+            {'p': asset},
+            [VideoClip('c', 'p', 'Held pose', 0, 1200000000)],
+          ),
+        );
+      seed.pendingVideoSources['actor.png'] = photo;
+      final view = CanvasSnapshot(tester);
+      await view.open(seed);
+      final paper = view.paper;
+      for (var i = 0; i < 80 && paper.mediaImage == null; i++) {
+        await view.cycle();
+      }
+      final first = paper.mediaImage;
+      expect(first, isNotNull);
+      final live = paper.widget.doc as Sketch;
+      expect(live.previewBase!(16, 16), 0xff1368af);
+      for (final time in [500000, 1199000000, 100000]) {
+        live.seekVideo(time);
+        paper.requestMedia();
+        expect(paper.decodingMedia, false);
+        expect(paper.mediaImage, same(first));
+        expect(live.previewBase!(16, 16), 0xff1368af);
+      }
     },
   );
 

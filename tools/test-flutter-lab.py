@@ -30,11 +30,15 @@ def touch(node):
     adb("shell", "input", "tap", str((x + right) // 2), str((y + bottom) // 2))
 
 
-def find(label, tap=False, identifier=None, scroll_filter_row=False, scroll_gallery=False):
+def find(label, tap=False, identifier=None, scroll_filter_row=False, scroll_gallery=False, device=None):
     for _ in range(25):
         try:
-            adb("shell", "uiautomator", "dump", "/sdcard/lab-ui.xml")
-            root = ET.fromstring(adb("shell", "cat", "/sdcard/lab-ui.xml"))
+            if device is None:
+                adb("shell", "uiautomator", "dump", "/sdcard/lab-ui.xml")
+                xml = adb("shell", "cat", "/sdcard/lab-ui.xml")
+            else:
+                xml = device.dump_hierarchy()
+            root = ET.fromstring(xml)
             nodes = list(root.iter("node"))
             if any("could not be" in str(node.attrib).lower() for node in nodes):
                 raise RuntimeError("The editor reported a storage error")
@@ -70,7 +74,7 @@ def find(label, tap=False, identifier=None, scroll_filter_row=False, scroll_gall
         except (ET.ParseError, subprocess.CalledProcessError):
             pass
         time.sleep(1)
-    print(adb("shell", "cat", "/sdcard/lab-ui.xml"), flush=True)
+    print(device.dump_hierarchy() if device is not None else adb("shell", "cat", "/sdcard/lab-ui.xml"), flush=True)
     print(adb("logcat", "-d", "-s", "AndroidRuntime:E", "flutter:I"), flush=True)
     raise RuntimeError(f"Could not find {label} in Android accessibility tree")
 
@@ -338,3 +342,61 @@ find("Settings", tap=True)
 find("Crash and debug log", tap=True)
 find("TIPSTROKE LOCAL DIAGNOSTICS")
 find("Close", tap=True)
+
+# Exercise the real credential prompt only on the disposable CI emulator.
+if adb("shell", "getprop", "ro.kernel.qemu").strip() == "1":
+    import uiautomator2
+
+    pin = "483962"
+    assert "set to" in adb("shell", "locksettings", "set-pin", pin).lower()
+    try:
+        adb("shell", "am", "force-stop", PACKAGE)
+        launch()
+        find("Options for Lab sketch", tap=True, scroll_gallery=True)
+        find("Move to vault", tap=True)
+        device = uiautomator2.connect()
+
+        def unlock_with_emulator_pin():
+            # No fingerprint is enrolled. Android opens the system PIN keypad.
+            keypad = device(resourceIdMatches=r".*:id/key1")
+            field = device(className="android.widget.EditText", packageNameMatches=r"com.android.(settings|systemui)")
+            if not keypad.exists(timeout=3) and not field.exists:
+                credential = device(textMatches=r"(?i).*use pin.*")
+                if credential.exists:
+                    credential.click()
+            if keypad.exists(timeout=4):
+                for digit in pin:
+                    device(resourceIdMatches=r".*:id/key" + digit).click()
+            else:
+                assert field.exists(timeout=6), "Android did not show the device PIN field"
+                adb("shell", "input", "text", pin)
+            adb("shell", "input", "keyevent", "ENTER")
+
+        unlock_with_emulator_pin()
+        public_drawing = device(description="Options for Lab sketch")
+        assert public_drawing.wait_gone(timeout=10), "Moved project remained visible"
+        header = device(description="New drawing").info["bounds"]
+        density = float(re.findall(r"(\d+)", adb("shell", "wm", "density"))[-1]) / 160
+        x, y = round(16 * density), header["bottom"] + round(24 * density)
+        device.touch.down(x, y)
+        try:
+            device.touch.move(x, y + round(80 * density))
+            time.sleep(1)
+        finally:
+            device.touch.up(x, y + round(80 * density))
+        unlock_with_emulator_pin()
+        find("Vault", device=device)
+        find("Lab sketch", tap=True, scroll_gallery=True, device=device)
+        find("Pen", device=device)
+        adb("shell", "input", "keyevent", "HOME")
+        launch()
+        find("Unlock vault", tap=True, device=device)
+        unlock_with_emulator_pin()
+        find("Pen", device=device)
+        adb("shell", "input", "keyevent", "BACK")
+        find("Return to gallery", tap=True, device=device)
+        find("No drawings in the vault", device=device)
+        adb("shell", "input", "keyevent", "BACK")
+        find("Options for Lab sketch", scroll_gallery=True, device=device)
+    finally:
+        adb("shell", "locksettings", "clear", "--old", pin)

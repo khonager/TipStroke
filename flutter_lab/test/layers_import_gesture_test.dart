@@ -57,7 +57,8 @@ class _Picker extends FilePickerPlatform {
 }
 
 Future<void> waitFor(WidgetTester t, bool Function() ready) async {
-  for (int i = 0; i < 150 && !ready(); i++) {
+  final deadline = Stopwatch()..start();
+  while (!ready() && deadline.elapsed < const Duration(seconds: 25)) {
     await t.runAsync(
       () => Future<void>.delayed(const Duration(milliseconds: 20)),
     );

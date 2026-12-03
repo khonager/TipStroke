@@ -1,12 +1,13 @@
 import 'dart:io';
 import 'dart:math' as math;
 import 'gallery_inspection.dart';
+import 'gallery_vault.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/gestures.dart' show HitTestResult;
 import 'package:flutter/rendering.dart' show BoxHitTestEntry, RenderMetaData;
 import 'package:path_provider/path_provider.dart';
 
-import 'package:flutter/services.dart' show SystemNavigator;
+import 'package:flutter/services.dart' show PlatformException, SystemNavigator;
 import 'gallery_store.dart';
 import 'gallery_masonry.dart';
 import 'gallery_thumbnail.dart';
@@ -107,9 +108,13 @@ class _GalleryPageState extends State<GalleryPage> {
     }
   }
 
-  String _message(Object error) => error is FormatException
-      ? error.message
-      : 'Could not complete this operation. ${error is FileSystemException ? error.message : error}';
+  String _message(Object error) {
+    if (error is FormatException) return error.message;
+    if (error is PlatformException) {
+      return error.message ?? 'The device could not complete this operation.';
+    }
+    return 'Could not complete this operation. ${error is FileSystemException ? error.message : error}';
+  }
 
   Future<void> _perform(Future<void> Function() action) async {
     if (busy) return;
@@ -451,7 +456,34 @@ class _GalleryPageState extends State<GalleryPage> {
     }
   }
 
+  Future<void> _openVault() => _perform(() async {
+    final shield = VaultShield.of(context);
+    if (shield == null || !await authenticateVault() || !mounted) return;
+    final route = MaterialPageRoute<void>(builder: (_) => PrivateDrawings(store: store, editor: widget.editor));
+    await shield.begin();
+    try {
+      if (!mounted) return;
+      await Navigator.of(context).push(route);
+      await route.completed;
+    } finally {
+      if (shield.mounted) await shield.finish();
+    }
+  });
+
   Future<void> _action(GalleryProject p, String action) async {
+    if (action == 'vault') {
+      await _perform(() async {
+        if (!await authenticateVault() || !mounted) return;
+        await store.moveVault(p, intoVault: true);
+        await galleryThumbnail(p).evict();
+        if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(p.id.startsWith('native-')
+            ? 'Copy moved to vault. The original remains in the legacy gallery.'
+            : 'Moved to vault. Pull down from the top of Drawings and hold to open it.'),
+        ));
+      });
+      return;
+    }
     if (action == 'export') {
       await exportGallerySelection(context, [p]);
       return;
@@ -773,7 +805,9 @@ class _GalleryPageState extends State<GalleryPage> {
               ),
           ],
         ),
-        body: SafeArea(
+        body: SafeArea(child: VaultPull(
+          enabled: initialized && !busy && !trash && !selecting && !reordering && stack == null && VaultShield.of(context) != null,
+          open: _openVault,
           child: Column(
             children: [
               if (busy && (ModalRoute.isCurrentOf(context) ?? true))
@@ -807,7 +841,7 @@ class _GalleryPageState extends State<GalleryPage> {
               ),
             ],
           ),
-        ),
+        )),
       ),
     );
   }

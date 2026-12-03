@@ -84,6 +84,12 @@ Future<ui.Image> clipSourceFrame(
   alpha: (255 * pose.opacity * weight).floor().clamp(0, 255),
 );
 
+int rgbaPixel(Uint8List rgba, int offset) =>
+    (rgba[offset + 3] << 24) |
+    (rgba[offset] << 16) |
+    (rgba[offset + 1] << 8) |
+    rgba[offset + 2];
+
 int compositeMediaPixel(
   Sketch doc,
   int x,
@@ -92,11 +98,7 @@ int compositeMediaPixel(
   int offset,
   int paper,
 ) {
-  final pixel =
-      (rgba[offset + 3] << 24) |
-      (rgba[offset] << 16) |
-      (rgba[offset + 1] << 8) |
-      rgba[offset + 2];
+  final pixel = rgbaPixel(rgba, offset);
   return doc.compositePixel(x, y, baseColor: Sketch.blend(paper, pixel, 1));
 }
 
@@ -108,16 +110,19 @@ Future<ui.Image?> videoFrameImage(
   int width,
   int height, {
   VideoEdit? editOverride,
+  Set<String>? includedClips,
 }) async {
   final edit = editOverride ?? doc.videoEdit;
   if (edit == null) return null;
   if (width < 1 || height < 1) throw ArgumentError('Invalid output dimensions');
+  if (includedClips != null && includedClips.isEmpty) return null;
   final recorder = ui.PictureRecorder(), canvas = ui.Canvas(recorder);
   final active = edit.samples(timeUs);
   final images = <ui.Image>[];
   try {
     for (int i = 0; i < active.length; i++) {
       final sample = active[i], c = sample.clip, a = edit.assets[c.assetId]!;
+      if (includedClips != null && !includedClips.contains(c.id)) continue;
       final pose = c.poseAt(sample.localUs);
       if (sample.opacity * pose.opacity * 255 < 1) continue;
       final frame = await clipSourceFrame(
@@ -163,6 +168,85 @@ Future<ui.Image?> videoFrameImage(
   }
 }
 
+/// Keep the media-only image for empty paper and each occupied depth for
+/// touched paint tiles. Budget all sampled planes together for long stacks.
+Future<
+  ({
+    ui.Image image,
+    int Function(int, int)? base,
+    Map<String, int Function(int, int)> above,
+  })
+>
+layeredMediaPreview(
+  Sketch doc,
+  Directory project,
+  VideoEdit edit,
+  int time,
+  int width,
+  int height,
+) async {
+  final ids = [for (var i = 0; i < doc.layerCount; i++) doc.layerId(i)];
+  final groups = edit.mediaByPaintDepth(time, ids);
+  final ratio = math.min(
+    1.0,
+    math.sqrt(2 * 1024 * 1024 / (width * height * math.max(1, groups.length))),
+  );
+  final w = math.max(1, (width * ratio).round()),
+      h = math.max(1, (height * ratio).round());
+  final docWidth = doc.width, docHeight = doc.height;
+  final recorder = ui.PictureRecorder();
+  final canvas = ui.Canvas(recorder);
+  final above = <String, int Function(int, int)>{};
+  int Function(int, int)? base;
+  final depths = groups.keys.toList()..sort();
+  try {
+    for (final depth in depths) {
+      final image = await videoFrameImage(
+        doc,
+        project,
+        time,
+        w,
+        h,
+        editOverride: edit,
+        includedClips: groups[depth],
+      );
+      if (image == null) continue;
+      try {
+        canvas.drawImage(image, ui.Offset.zero, ui.Paint());
+        final data = await image.toByteData(
+          format: ui.ImageByteFormat.rawStraightRgba,
+        );
+        if (data == null) throw StateError('Could not read media layer');
+        final bytes = data.buffer.asUint8List(
+          data.offsetInBytes,
+          data.lengthInBytes,
+        );
+        int sample(int x, int y) => rgbaPixel(
+          bytes,
+          4 *
+              ((y * h ~/ docHeight).clamp(0, h - 1) * w +
+                  (x * w ~/ docWidth).clamp(0, w - 1)),
+        );
+        if (depth == 0) {
+          base = sample;
+        } else {
+          above[ids[depth - 1]] = sample;
+        }
+      } finally {
+        image.dispose();
+      }
+    }
+    final picture = recorder.endRecording();
+    try {
+      return (image: await picture.toImage(w, h), base: base, above: above);
+    } finally {
+      picture.dispose();
+    }
+  } finally {
+    if (recorder.isRecording) recorder.endRecording().dispose();
+  }
+}
+
 Future<Uint8List?> videoFrameRgba(
   Sketch doc,
   Directory project,
@@ -170,6 +254,7 @@ Future<Uint8List?> videoFrameRgba(
   int width,
   int height, {
   VideoEdit? editOverride,
+  Set<String>? includedClips,
 }) async {
   final image = await videoFrameImage(
     doc,
@@ -178,6 +263,7 @@ Future<Uint8List?> videoFrameRgba(
     width,
     height,
     editOverride: editOverride,
+    includedClips: includedClips,
   );
   if (image == null) return null;
   try {
