@@ -279,17 +279,10 @@ final class FlutterGalleryTests: XCTestCase {
         }
         let create = item("New drawing")
         XCTAssertTrue(create.waitForExistence(timeout: 25), app.debugDescription)
-        let gallery = app.scrollViews.firstMatch
-        XCTAssertTrue(gallery.waitForExistence(timeout: 12), app.debugDescription)
-        let start = gallery.coordinate(withNormalizedOffset: .zero)
-            .withOffset(CGVector(dx: gallery.frame.width / 2, dy: 24))
-        let end = start.withOffset(CGVector(dx: 0, dy: 90))
-        start.press(forDuration: 0.1, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 1.1)
-
         let vault = item("Vault")
-        func authenticate() {
+        func authenticate(until completed: @escaping () -> Bool) {
             let opened = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-                if vault.exists && vault.isHittable { return true }
+                if completed() { return true }
                 // Privacy consent can belong to the app or SpringBoard. Its Face ID
                 // explanation may be a child label of an otherwise unnamed alert.
                 for host in [app, system] {
@@ -306,14 +299,29 @@ final class FlutterGalleryTests: XCTestCase {
             XCTAssertEqual(XCTWaiter.wait(for: [opened], timeout: 35), .completed,
                 "\(app.debugDescription)\nSystem UI: \(system.debugDescription)")
         }
-        authenticate()
+        let drawingOptions = item("Options for Untitled drawing")
+        XCTAssertTrue(drawingOptions.waitForExistence(timeout: 12), app.debugDescription)
+        drawingOptions.tap()
+        let move = item("Move to vault")
+        XCTAssertTrue(move.waitForExistence(timeout: 8), app.debugDescription)
+        move.tap()
+        // Authenticate a normal button action first. Failure here isolates the
+        // native prompt from the gallery's pull-and-hold recognizer.
+        authenticate { !drawingOptions.exists && create.exists && create.isHittable }
+        let gallery = app.scrollViews.firstMatch
+        XCTAssertTrue(gallery.waitForExistence(timeout: 12), app.debugDescription)
+        let start = gallery.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: 16, dy: 24))
+        let end = start.withOffset(CGVector(dx: 0, dy: 90))
+        start.press(forDuration: 0.1, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 1.1)
+        authenticate { vault.exists && vault.isHittable }
         XCUIDevice.shared.press(.home)
         app.activate()
         let unlock = item("Unlock vault")
         XCTAssertTrue(unlock.waitForExistence(timeout: 10), app.debugDescription)
         XCTAssertFalse(vault.exists)
         unlock.tap()
-        authenticate()
+        authenticate { vault.exists && vault.isHittable }
         item("Vault passcode").tap()
         let pin = "951370"
         func enterPin(_ title: String, _ action: String) {
@@ -351,7 +359,10 @@ final class FlutterGalleryTests: XCTestCase {
         unlock.tap()
         enterPin("Forgot passcode?", "Unlock")
         XCTAssertTrue(vault.waitForExistence(timeout: 10), app.debugDescription)
-
+        let restore = item("Return to gallery")
+        XCTAssertTrue(restore.waitForExistence(timeout: 10), app.debugDescription)
+        restore.tap()
+        XCTAssertTrue(item("No drawings in the vault").waitForExistence(timeout: 10))
     }
     #endif
 
