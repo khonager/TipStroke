@@ -265,8 +265,8 @@ extension SketchTimeline on Sketch {
         final pose = photoAtFrame(_layers.indexOf(layer), _selectedFrame);
         if (pose != null) poses[layer] = pose;
         if (!isTimelineBackground(_layers.indexOf(layer)) &&
-            layer.tiles.isNotEmpty)
-          cels[layer] = Map.of(layer.tiles);
+            layer.existingTiles.isNotEmpty)
+          cels[layer] = Map.of(layer.existingTiles);
       }
     }
     bool present = false;

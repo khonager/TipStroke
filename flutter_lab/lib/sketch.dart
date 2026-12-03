@@ -251,8 +251,8 @@ class Sketch {
     int index(int key) =>
         rowMajor ? key ~/ _stride * columns + key % _stride : key;
     final tiles = rowMajor
-        ? {for (final e in layer.tiles.entries) index(e.key): e.value}
-        : Map.of(layer.tiles);
+        ? {for (final e in layer.existingTiles.entries) index(e.key): e.value}
+        : Map.of(layer.existingTiles);
     // A save started during the next gesture must contain only finished edits.
     final provisional =
         _selectionEdit?.before[layer] ??
@@ -427,7 +427,7 @@ class Sketch {
         }
       }
 
-      restoreTiles(saved.tiles, layer.tiles);
+      if (saved.tiles.isNotEmpty) restoreTiles(saved.tiles, layer.tiles);
       for (final cel in saved.cels.entries) {
         restoreTiles(cel.value, layer.cels.putIfAbsent(cel.key, () => {}));
       }
@@ -653,7 +653,7 @@ class Sketch {
 
   void _touchLayerAppearance(_Layer layer, {bool preview = false}) {
     void touch(int key) => _touch(key, appearanceOnly: preview);
-    layer.tiles.keys.forEach(touch);
+    layer.existingTiles.keys.forEach(touch);
     if (_onionPreview && layer.backgroundTiles == null) {
       final start = math.max(0, _selectedFrame - _onionBefore);
       final end = math.min(frameCount - 1, _selectedFrame + _onionAfter);
@@ -741,13 +741,13 @@ class Sketch {
     final firstY = (viewport.top / tileSize).floor();
     final lastX = (viewport.right / tileSize).ceil();
     final lastY = (viewport.bottom / tileSize).ceil();
-    final target = layer.tiles;
+    final target = layer.existingTiles;
     final lower = [
       for (final other in _layers.take(layerIndex))
         if (other.visible &&
             other.opacity > 0 &&
             other.activePhoto?.coverageOnly != true)
-          other.tiles,
+          other.existingTiles,
     ];
     // At high zoom the viewport can be much smaller than either paint map.
     final lowerCount = lower.fold<int>(0, (sum, map) => sum + map.length);
@@ -796,7 +796,7 @@ class Sketch {
     }
     if (_opacityPrefix.length >= _opacityCacheTileLimit) return false;
     final key = (index ~/ columns) * _stride + index % columns;
-    if (layer.tiles.containsKey(key) && !_opacityPrefix.containsKey(key)) {
+    if (layer.existingTiles.containsKey(key) && !_opacityPrefix.containsKey(key)) {
       final backdrop = _compositeTile(index, beforeLayer: layerIndex);
       if (backdrop != null) _opacityPrefix[key] = backdrop;
     }
@@ -843,11 +843,11 @@ class Sketch {
   int get activeLayer => _active;
   int get layerCount => _layers.length;
   int get allocatedTileCount =>
-      _layers.fold(0, (n, layer) => n + layer.tiles.length);
+      _layers.fold(0, (n, layer) => n + layer.existingTiles.length);
   bool get activeLayerVisible => _layers[_active].visible;
   bool get activeLayerOnTop =>
       activeLayerVisible && !_layers.skip(_active + 1).any((l) => l.visible);
-  Iterable<Uint32List> get tiles => _layers[_active].tiles.values;
+  Iterable<Uint32List> get tiles => _layers[_active].existingTiles.values;
 
   final _undo = <_Edit>[];
   final _redo = <_Edit>[];
@@ -1031,7 +1031,7 @@ class Sketch {
     _pastTouchedColumn = Uint8List(rows);
     _contentRevisions = List.filled(tileCount, 0);
     for (final layer in _layers) {
-      for (final key in layer.tiles.keys) {
+      for (final key in layer.existingTiles.keys) {
         _touch(key);
       }
     }
@@ -1116,7 +1116,7 @@ class Sketch {
           opacity <= 0 ||
           photo?.coverageOnly == true)
         continue;
-      final src = layer.tiles[key]?[offset] ?? 0;
+      final src = layer.existingTiles[key]?[offset] ?? 0;
       if (src == 0) continue;
       final masks = layer.clipSourceId == null ? null : _maskTiles(layer, key);
       if (layer.clipSourceId != null && masks == null) continue;
@@ -1138,7 +1138,7 @@ class Sketch {
   Uint32List? _displayTile(_Layer layer, int key, bool preview) =>
       preview && identical(layer, _motionLayer)
       ? _motionTiles![key]
-      : layer.tiles[key];
+      : layer.existingTiles[key];
 
   bool clearPhotoPreview(String layerId) {
     final layer = _motionLayer;
@@ -1399,7 +1399,7 @@ class Sketch {
         y < 0 ||
         y >= height)
       return 0;
-    final tile = layer.tiles[(y ~/ tileSize) * _stride + x ~/ tileSize];
+    final tile = layer.existingTiles[(y ~/ tileSize) * _stride + x ~/ tileSize];
     return tile?[(y % tileSize) * tileSize + x % tileSize] ?? 0;
   }
 
@@ -3593,13 +3593,14 @@ class Sketch {
     for (var i = 0; i < layerCount; i++) {
       final layer = _layers[i], header = metadata[i];
       put(header.length);
-      put(layer.tiles.length);
+      final tiles = layer.existingTiles;
+      put(tiles.length);
       data.setRange(offset, offset + header.length, header);
       offset += header.length;
       // Stable ordering makes round trips and undo byte-comparable.
-      for (final key in layer.tiles.keys.toList()..sort()) {
+      for (final key in tiles.keys.toList()..sort()) {
         put(key);
-        final pixels = layer.tiles[key]!;
+        final pixels = tiles[key]!;
         data.setRange(
           offset,
           offset + tilePixels * 4,
