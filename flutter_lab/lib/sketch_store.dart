@@ -5,6 +5,12 @@ import 'dart:typed_data';
 import 'package:flutter/foundation.dart' show compute;
 import 'sketch.dart';
 
+class _SavedReadFailure implements Exception {
+  _SavedReadFailure(this.error, this.stack);
+  final Object error;
+  final StackTrace stack;
+}
+
 typedef _Blob = ({String path, Uint32List pixels});
 
 // The callback and its data cross the isolate boundary without capturing editor state.
@@ -144,39 +150,52 @@ class SketchStore {
     return names;
   }
 
-  Future<String?> _load(Sketch doc, File source, {bool preview = false}) async {
+  Future<String?> _load(
+    Sketch doc,
+    File source, {
+    bool preview = false,
+    Map<String, dynamic>? manifest,
+    int? artworkFrame,
+  }) async {
     doc.videoDirectory = file.parent;
-    final index = await _manifest(source);
+    var index = manifest ?? await _manifest(source);
     if (index == null) {
       doc.load(await compute(_readLegacy, await source.readAsBytes()));
       _currentBlobs = {};
       return null;
     }
-    if (preview) {
-      final layers = index['layers'] as List;
-      // Hidden clipping sources still provide raw alpha to visible artwork.
-      final masks = {
-        for (final layer in layers) layer['metadata']['clipSourceId'],
-      }..remove(null);
-      for (final layer in layers) {
-        final meta = layer['metadata'] as Map;
-        if ((meta['visible'] == false || meta['opacity'] == 0) &&
-            !masks.contains(meta['id'])) {
-          layer['tiles'] = <String, dynamic>{};
-        }
-      }
-    }
-    final references = _references(index, preview: preview);
     final timeline = index['timeline'] as Map<String, dynamic>?;
     String? selected;
-    if (preview && timeline != null) {
-      final frames = timeline['frames'] as List;
-      final active = (timeline['selected'] ?? 0) as int;
-      if (active < 0 || active >= frames.length) {
-        throw const FormatException('Invalid preview frame');
+    if (preview) {
+      final saved = (timeline?['selected'] ?? 0) as int;
+      final active = artworkFrame ?? saved;
+      if (timeline != null) {
+        final frames = timeline['frames'] as List;
+        if (active < 0 || active >= frames.length)
+          throw const FormatException('Invalid preview frame');
+        selected = (frames[active] as Map)['id'] as String;
       }
-      selected = (frames[active] as Map)['id'] as String;
+      final layers = index['layers'] as List;
+      // Hidden clipping sources still supply the raw alpha for visible paint.
+      final masks = {for (final l in layers) l['metadata']['clipSourceId']}
+        ..remove(null);
+      final rasterLayers = <Map<String, dynamic>>[];
+      for (final layer in layers) {
+        final meta = Map<String, dynamic>.of(
+          layer['metadata'] as Map<String, dynamic>,
+        );
+        var tiles = layer['tiles'];
+        if ((meta['visible'] == false || meta['opacity'] == 0) &&
+            !masks.contains(meta['id'])) {
+          tiles = <String, dynamic>{};
+        } else if (active != saved && meta['timelineBackground'] != true) {
+          tiles = layer['cels']?[selected] ?? <String, dynamic>{};
+        }
+        rasterLayers.add({'metadata': meta, 'tiles': tiles});
+      }
+      index = {...index, 'layers': rasterLayers};
     }
+    final references = _references(index, preview: preview);
     final names = references.where((n) => n.endsWith('.z')).toList();
     final tiles = names.isEmpty
         ? <String, Uint32List>{}
@@ -239,7 +258,7 @@ class SketchStore {
         index['height'] as int,
         index['active'] as int,
         layers,
-        timeline: timeline,
+        timeline: artworkFrame == null ? timeline : null,
         galleryRotationQuarterTurns:
             index['galleryRotationQuarterTurns'] as int? ?? 0,
         backgroundColor: (index['backgroundColor'] ?? 0xffffffff) as int,
@@ -263,6 +282,55 @@ class SketchStore {
     } on Object {
       if (!await _previous.exists()) rethrow;
       await _load(doc, _previous, preview: true);
+    }
+  });
+
+  /// Keep the saved generation available throughout export. Ordinary animation
+  /// cels are decoded one frame at a time; video retains its source-time lookup.
+  Future<T> withAnimationFrames<T>(
+    Future<T> Function(Sketch, Future<Sketch> Function(int)? readFrame) encode,
+  ) => _exclusive(() async {
+    Future<R> read<R>(Future<R> operation) async {
+      try {
+        return await operation;
+      } catch (error, stack) {
+        throw _SavedReadFailure(error, stack);
+      }
+    }
+
+    Future<T> from(File source) async {
+      final manifest = await read(_manifest(source));
+      final timeline = manifest?['timeline'];
+      final paged = timeline is Map && timeline['videoEdit'] == null;
+      final initial = Sketch();
+      await read(_load(initial, source, manifest: manifest, preview: paged));
+      Future<Sketch> readFrame(int index) async {
+        if (index == initial.selectedFrame) return initial;
+        final frame = Sketch();
+        await read(
+          _load(
+            frame,
+            source,
+            manifest: manifest,
+            preview: true,
+            artworkFrame: index,
+          ),
+        );
+        return frame;
+      }
+
+      return encode(initial, paged ? readFrame : null);
+    }
+
+    try {
+      try {
+        return await from(file);
+      } on _SavedReadFailure {
+        if (!await _previous.exists()) rethrow;
+        return await from(_previous);
+      }
+    } on _SavedReadFailure catch (failure) {
+      Error.throwWithStackTrace(failure.error, failure.stack);
     }
   });
 

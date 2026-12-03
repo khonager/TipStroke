@@ -72,7 +72,7 @@ Future<({Uint8List bytes, String name, String mime})> encodeGallerySelection(
       final store = SketchStore(p.sketchFile);
       if (still) {
         await store.readArtwork(doc);
-      } else if (!process) {
+      } else if (format == BatchFormat.editable) {
         await store.open(doc);
       }
       Uint8List data;
@@ -98,25 +98,35 @@ Future<({Uint8List bytes, String name, String mime})> encodeGallerySelection(
           BatchFormat.progressSequence => ClipFormat.sequence,
           _ => ClipFormat.gif,
         };
-        ClipSource source;
         if (process) {
           final dir = Directory('${p.sketchFile.path}.progress');
           if (!await dir.exists())
             throw StateError('“${p.name}” has no drawing progress recording.');
           final recording = ProgressRecording(dir);
           await recording.open(doc, createBaseline: false);
-          source = progressSource(recording, recording.width, recording.height);
-        } else {
-          if (doc.frameCount < 2 && doc.videoEdit == null)
-            throw StateError('“${p.name}” has no animation.');
-          source = timelineSource(
-            doc,
-            project: p.directory,
-            timing: timing,
-            format: f,
+          data = await encodeClip(
+            progressSource(recording, recording.width, recording.height),
+            f,
+            edge,
           );
+        } else {
+          data = await store.withAnimationFrames((drawing, readFrame) async {
+            if (drawing.frameCount < 2 && drawing.videoEdit == null) {
+              throw StateError('“${p.name}” has no animation.');
+            }
+            return encodeClip(
+              timelineSource(
+                drawing,
+                project: p.directory,
+                timing: timing,
+                format: f,
+                readFrame: readFrame,
+              ),
+              f,
+              edge,
+            );
+          });
         }
-        data = await encodeClip(source, f, edge);
       }
       final name = '${safeExportName(p.name)}.${format.ext}';
       if (zip == null) return (bytes: data, name: name, mime: format.mime);

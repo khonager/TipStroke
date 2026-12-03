@@ -61,6 +61,63 @@ void main() {
     },
   );
 
+  test(
+    'animation export holds one saved generation and reads only requested cels',
+    () async {
+      final doc = Sketch(width: 128, height: 128);
+      for (var i = 0; i < 32; i++) {
+        if (i > 0) doc.addFrame();
+        mark(doc, 32, 32, 0xff110000 + i);
+      }
+      final store = SketchStore(file);
+      await store.save(doc);
+      Future<void>? saving;
+      var saved = false;
+      await store.withAnimationFrames((selected, read) async {
+        expect(read, isNotNull);
+        expect(selected.snapshotForDisk().layers.first.cels, isEmpty);
+        mark(doc, 32, 32, 0xff005511);
+        saving = store.save(doc).then((_) => saved = true);
+        for (final i in [31, 0, 15, 31]) {
+          final frame = await read!(i);
+          expect(frame.allocatedTileCount, 1);
+          expect(frame.snapshotForDisk().layers.first.cels, isEmpty);
+          expect(frame.read(32, 32), 0xff110000 + i);
+        }
+        expect(saved, isFalse);
+      });
+      await saving;
+      final reopened = Sketch();
+      await store.open(reopened);
+      expect(reopened.read(32, 32), 0xff005511);
+    },
+  );
+  test(
+    'a damaged dormant cel restarts the whole export from the backup',
+    () async {
+      final doc = Sketch(width: 128, height: 128);
+      mark(doc, 32, 32, 0xffff0000);
+      doc.addFrame();
+      mark(doc, 32, 32, 0xff00ff00);
+      final store = SketchStore(file);
+      await store.save(doc);
+      doc.selectFrame(0);
+      mark(doc, 32, 32, 0xff0000ee);
+      doc.selectFrame(1);
+      mark(doc, 32, 32, 0xff880011);
+      await store.save(doc);
+      final cels = manifest()['layers'][0]['cels'] as Map;
+      final name = (cels.values.single as Map).values.single;
+      await File('${file.path}.tiles/$name').delete();
+      final result = await store.withAnimationFrames(
+        (selected, read) async => [
+          selected.read(32, 32),
+          (await read!(0)).read(32, 32),
+        ],
+      );
+      expect(result, [0xff00ff00, 0xffff0000]);
+    },
+  );
   test('gallery artwork loads only the saved frame and shared paint', () async {
     final doc = Sketch(width: 128, height: 128);
     mark(doc, 20, 20, 0xffff2200);

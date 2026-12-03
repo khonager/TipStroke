@@ -772,6 +772,17 @@ This measures opening an already saved drawing with a warm filesystem cache. Run
 `flutter test tool/timeline_open_benchmark_test.dart` from `flutter_lab` to measure
 the current implementation and verify every saved tile's marked pixel across all eight frames.
 
+Gallery exports of paint animations can now read cels from one locked generation on disk.
+On the eight-frame fixture, the snapshot of the selected frame and the frame being
+encoded together reference at most 128 decoded paint tiles (8 MiB). An editable open
+references all 512 tiles (32 MiB). These figures exclude the encoder, output buffers
+and Dart runtime. Across seven warm Linux runs, the first requested export frame
+was ready in a median 9 ms, compared with 63 ms for opening the full editable
+document. Reading all eight on demand and checking every tile took a median 28 ms.
+Storage regression tests also check that a concurrent save waits for export and that a damaged
+cel restarts export from one complete backup generation. Video timelines and
+legacy monolithic drawings still use the editable reader.
+
 ## Large Direct and Eraser tips
 
 The round brush now visits edge pixels in tile spans. All changes in a span share the

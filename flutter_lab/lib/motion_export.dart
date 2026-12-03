@@ -66,9 +66,12 @@ ClipSource timelineSource(
   Directory? project,
   VideoExportTiming timing = VideoExportTiming.smooth,
   ClipFormat format = ClipFormat.gif,
+  Future<Sketch> Function(int)? readFrame,
 }) {
   // Work on a copy so export never changes the visible cel or edit history.
-  final copy = Sketch()..restoreFromDisk(document.snapshotForDisk());
+  final copy = readFrame == null
+      ? (Sketch()..restoreFromDisk(document.snapshotForDisk()))
+      : document;
   final media = document.videoEdit;
   if (media != null) {
     if (project == null)
@@ -137,6 +140,7 @@ ClipSource timelineSource(
     width: copy.width,
     height: copy.height,
     frame: (i) async {
+      if (readFrame != null) return readFrame(order[i]);
       copy.selectFrame(order[i]);
       return copy;
     },

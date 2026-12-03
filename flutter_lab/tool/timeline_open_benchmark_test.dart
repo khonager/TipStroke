@@ -36,6 +36,26 @@ void main() {
         }
       }
     }
+    final firstFrameMs = <int>[], allFramesMs = <int>[];
+    for (var run = 0; run < 8; run++) {
+      final timer = Stopwatch()..start();
+      await SketchStore(file).withAnimationFrames((selected, read) async {
+        for (var f = 0; f < selected.frameCount; f++) {
+          final frame = await read!(f);
+          if (run > 0 && f == 0) firstFrameMs.add(timer.elapsedMilliseconds);
+          expect(frame.allocatedTileCount, 64);
+          for (var i = 0; i < 64; i++) {
+            expect(
+              frame.read(i % 8 * 128, i ~/ 8 * 128),
+              0xff000000 + f * 64 + i,
+            );
+          }
+        }
+      });
+      if (run > 0) allFramesMs.add(timer.elapsedMilliseconds);
+    }
+    print('PAGED FIRST FRAME MS: ${firstFrameMs..sort()}');
+    print('PAGED ALL FRAMES INCLUDING PIXEL CHECKS MS: ${allFramesMs..sort()}');
     print('TIMELINE OPEN MS: ${times..sort()}');
   });
 }
