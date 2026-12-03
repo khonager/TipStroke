@@ -264,7 +264,18 @@ def measure_large_brush(package, adb, launch, find):
             except (ValueError, ET.ParseError, RuntimeError, subprocess.SubprocessError) as error:
                 result["layer_opacity"] = {"unavailable": str(error)}
             try:
-                result["quick_fit"] = _measure_quick_fit(package, find, draw, left, top, side)
+                # CI disables Android animations for deterministic UI tests. Flutter
+                # honors that accessibility setting by fitting the canvas instantly.
+                key = "animator_duration_scale"
+                previous_scale = adb("shell", "settings", "get", "global", key).strip()
+                try:
+                    adb("shell", "settings", "put", "global", key, "1")
+                    result["quick_fit"] = _measure_quick_fit(package, find, draw, left, top, side)
+                finally:
+                    if previous_scale == "null":
+                        adb("shell", "settings", "delete", "global", key)
+                    else:
+                        adb("shell", "settings", "put", "global", key, previous_scale)
             except Exception as error:
                 # The optional instrumentation server may be unsupported on a
                 # device. Preserve the independently verified brush/opacity results.
