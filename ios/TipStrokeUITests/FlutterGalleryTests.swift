@@ -78,6 +78,25 @@ final class FlutterGalleryTests: XCTestCase {
         XCTAssertLessThanOrEqual(abs(try countDarkCenterPixels(reopened) - ink), max(20, (ink - clean) / 20))
         keep(reopened, "Reopened Flutter drawing")
 
+        export.tap()
+        item("Export editable project").tap()
+        let filesSave = app.buttons["Save"].firstMatch
+        XCTAssertTrue(filesSave.waitForExistence(timeout: 30), app.debugDescription)
+        if !filesSave.isEnabled {
+            let location = item(app.frame.width < 600 ? "On My iPhone" : "On My iPad")
+            if location.exists && location.isHittable { location.tap() }
+        }
+        let canSave = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            filesSave.exists && filesSave.isEnabled && filesSave.isHittable
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [canSave], timeout: 10), .completed, app.debugDescription)
+        keep(app.screenshot(), "Editable project in Files")
+        filesSave.tap()
+        let backInEditor = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            !filesSave.exists && export.isHittable
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [backInEditor], timeout: 20), .completed, app.debugDescription)
+
         item("Canvas actions").tap()
         item("Animation timeline").tap()
         item("Add blank frame").tap()

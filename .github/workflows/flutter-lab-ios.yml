@@ -82,9 +82,18 @@ jobs:
           SWIFT
           swift "$RUNNER_TEMP/check-export.swift" "$HOME/Library/Developer/CoreSimulator/Devices/$device/data/Media/DCIM"
           container=$(xcrun simctl get_app_container "$device" de.khonager.tipstroke data)
-          python3 - "$container" <<'PY'
+          python3 - "$container" "$HOME/Library/Developer/CoreSimulator/Devices/$device/data/Containers/Shared/AppGroup" <<'PY'
           from pathlib import Path
-          import json, sys, zlib
+          import json, sys, zipfile, zlib
+          exports = list(Path(sys.argv[2]).rglob('*.tipstroke'))
+          assert exports, 'Expected an editable package delivered to the Files provider'
+          for path in exports:
+              with zipfile.ZipFile(path) as archive:
+                  header = json.loads(archive.read('tipstroke.json'))
+                  assert header['format'] == 'TipStroke' and len(header['drawings']) == 1
+                  assert archive.testzip() is None
+                  assert any(n.endswith('.png') and '/tiles/' in n for n in archive.namelist()), 'Expected editable painted tiles'
+          print('Verified editable package integrity in Files')
           container = Path(sys.argv[1])
           assert not list(container.glob('Library/Caches/tipstroke-native-copy/*')), 'Imported copy still occupies the cache'
           sketches = list(container.rglob('projects/*/sketch.bin'))
