@@ -608,19 +608,23 @@ class _VideoPanelState extends State<_VideoPanel> {
         if (clip != null && edit != null) ...[
           SizedBox(
             height: 150,
-            child: ColoredBox(
-              color: Colors.black,
-              child: texturePose != null
-                  ? Center(
-                      child: AspectRatio(
-                        aspectRatio: doc.width / doc.height,
-                        child: ClipTexture(
-                          player: widget.playback.active!,
-                          pose: texturePose,
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: timer == null ? null : _play,
+              child: ColoredBox(
+                color: Colors.black,
+                child: texturePose != null
+                    ? Center(
+                        child: AspectRatio(
+                          aspectRatio: doc.width / doc.height,
+                          child: ClipTexture(
+                            player: widget.playback.active!,
+                            pose: texturePose,
+                          ),
                         ),
-                      ),
-                    )
-                  : RawImage(image: image, fit: BoxFit.contain),
+                      )
+                    : RawImage(image: image, fit: BoxFit.contain),
+              ),
             ),
           ),
           Row(
@@ -635,6 +639,9 @@ class _VideoPanelState extends State<_VideoPanel> {
                   value: doc.videoPositionUs.toDouble(),
                   min: 0,
                   max: math.max(1, edit.durationUs - 1).toDouble(),
+                  onChangeStart: (_) {
+                    if (timer != null) _stop();
+                  },
                   onChanged: (v) => _seek(v.round(), trackSelection: true),
                   onChangeEnd: (_) {
                     widget.changed();
