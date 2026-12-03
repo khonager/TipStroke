@@ -303,6 +303,21 @@ class _TimelineState extends State<TimelinePanel>
                   if (callback()) widget.change();
                 },
         );
+    final holdTicks = doc.frameHoldTicks(doc.selectedFrame);
+    Widget holdStep(int delta) => IconButton(
+      tooltip: delta < 0 ? 'Shorten drawing hold' : 'Extend drawing hold',
+      icon: Icon(delta < 0 ? Icons.remove : Icons.add),
+      onPressed: running || !doc.mediaDrawingActive ||
+              (delta < 0 ? holdTicks <= 1 : holdTicks >= 600)
+          ? null
+          : () {
+              final ticks = (holdTicks + delta).clamp(1, 600);
+              final changed = doc.videoEdit == null
+                  ? doc.setExposure(ticks)
+                  : doc.setMediaDurationTicks(ticks);
+              if (changed) widget.change();
+            },
+    );
     final coverage = doc.videoEdit == null ? null : doc.drawingCoverage;
     final nextUndrawn = coverage?.nextUndrawn(doc.videoPositionUs, doc.fps);
     final frameList = SizedBox(
@@ -724,6 +739,7 @@ class _TimelineState extends State<TimelinePanel>
                         ),
                     ],
                   ),
+                  holdStep(-1),
                   TextButton(
                     onPressed: running
                         ? null
@@ -748,9 +764,12 @@ class _TimelineState extends State<TimelinePanel>
                             }
                           },
                     child: Text(
-                      '${doc.fps} fps · Hold ${doc.frameHoldTicks(doc.selectedFrame)}',
+                      doc.mediaDrawingActive
+                          ? '${doc.fps} fps · Hold $holdTicks'
+                          : '${doc.fps} fps · No drawing here',
                     ),
                   ),
+                  holdStep(1),
                   IconButton(
                     tooltip: 'Onion skins',
                     icon: const Icon(Icons.filter_none),
@@ -781,25 +800,43 @@ class _TimelineState extends State<TimelinePanel>
                             .clamp(1, 1 << 52)
                             .toDouble(),
                         value: doc.videoPositionUs.toDouble(),
-                        onChanged: running
-                            ? null
-                            : (v) {
-                                if (doc.seekVideo(v.round())) widget.preview();
-                              },
+                        onChangeStart: (_) {
+                          if (running) stop();
+                        },
+                        onChanged: (v) {
+                          if (doc.seekVideo(v.round())) widget.preview();
+                        },
                         onChangeEnd: (_) => widget.change(),
                       ),
                       Padding(
                         padding: const EdgeInsets.symmetric(horizontal: 24),
                         child: Semantics(
-                          label: 'Painted drawing coverage',
+                          label: 'Drawing coverage. Solid spans are painted. Hatched spans are undrawn.',
                           child: SizedBox(
-                            height: 6,
+                            height: 10,
                             width: double.infinity,
-                            child: CustomPaint(
-                              painter: _CoveragePainter(
-                                coverage,
-                                Theme.of(context).colorScheme,
-                              ),
+                            child: Stack(
+                              fit: StackFit.expand,
+                              children: [
+                                RepaintBoundary(
+                                  child: CustomPaint(
+                                    painter: _CoveragePainter(
+                                      coverage,
+                                      Theme.of(context).colorScheme,
+                                    ),
+                                  ),
+                                ),
+                                Align(
+                                  alignment: Alignment(
+                                    2 * doc.videoPositionUs / coverage.durationUs - 1,
+                                    0,
+                                  ),
+                                  child: Container(
+                                    width: 2,
+                                    color: Theme.of(context).colorScheme.onSurface,
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
                         ),
@@ -869,14 +906,26 @@ class _CoveragePainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final brush = Paint()..color = colors.surfaceContainerHighest;
     canvas.drawRect(Offset.zero & size, brush);
+    canvas.save();
+    canvas.clipRect(Offset.zero & size);
+    brush.color = colors.outline;
+    for (double x = -size.height; x < size.width; x += 10) {
+      canvas.drawLine(Offset(x, size.height), Offset(x + size.height, 0), brush);
+    }
     brush.color = colors.primary;
     final scale = size.width / coverage.durationUs;
     for (final span in coverage.spans) {
       canvas.drawRect(
-        Rect.fromLTRB(span.startUs * scale, 0, span.endUs * scale, size.height),
+        Rect.fromLTRB(
+          span.startUs * scale,
+          0,
+          math.max(span.endUs * scale, span.startUs * scale + 1),
+          size.height,
+        ),
         brush,
       );
     }
+    canvas.restore();
   }
 
   @override

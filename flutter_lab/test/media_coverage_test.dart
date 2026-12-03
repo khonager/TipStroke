@@ -125,6 +125,42 @@ void main() {
     },
   );
 
+  testWidgets('scrubbing a playing video pauses at the chosen position', (
+    t,
+  ) async {
+    final doc = videoSketch();
+    final playback = <bool>[];
+    await t.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: StatefulBuilder(
+            builder: (_, refresh) => TimelinePanel(
+              doc: doc,
+              change: () => refresh(() {}),
+              preview: () => refresh(() {}),
+              playing: (playing) {
+                playback.add(playing);
+                refresh(() {});
+              },
+            ),
+          ),
+        ),
+      ),
+    );
+    await t.tap(find.byTooltip('Play animation'));
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 100));
+    expect(doc.videoPositionUs, greaterThan(0));
+    await t.tapAt(t.getCenter(find.byType(Slider)));
+    await t.pumpAndSettle();
+    expect(playback, [true, false]);
+    final chosen = doc.videoPositionUs;
+    expect(chosen, closeTo(500000, 3000));
+    await t.pump(const Duration(milliseconds: 250));
+    expect(doc.videoPositionUs, chosen);
+    expect(find.byTooltip('Play animation'), findsOneWidget);
+  });
+
   testWidgets(
     'timeline navigates gaps and editing FPS preserves exact source holds',
     (t) async {
@@ -159,6 +195,24 @@ void main() {
       await t.pumpAndSettle();
       expect(doc.videoPositionUs, 337777);
       expect(doc.mediaDrawingActive, isFalse);
+      expect(find.text('20 fps · No drawing here'), findsOneWidget);
+      final extend = find.widgetWithIcon(IconButton, Icons.add).last;
+      final shorten = find.widgetWithIcon(IconButton, Icons.remove).first;
+      expect(t.widget<IconButton>(extend).onPressed, isNull);
+      expect(t.widget<IconButton>(shorten).onPressed, isNull);
+      await t.tap(find.byType(ChoiceChip).first);
+      await t.pumpAndSettle();
+      await t.ensureVisible(extend);
+      await t.tap(extend);
+      await t.pump();
+      expect(doc.frameDurationUs(0), 400000);
+      await t.ensureVisible(shorten);
+      await t.tap(shorten);
+      await t.pump();
+      expect(doc.frameDurationUs(0), 350000);
+      doc.undo();
+      doc.undo();
+      expect(doc.frameDurationUs(0), 337777);
     },
   );
 }
