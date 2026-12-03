@@ -83,19 +83,41 @@ final class FlutterGalleryTests: XCTestCase {
         export.tap()
         item("Export animation").tap()
         item("Share").tap()
-        // Complete a real, local share activity. The phone sheet can change
-        // detents while its remote view loads, so a dismissal drag is ambiguous.
+        let sheet = item("ActivityListView")
+        let remote = item("ShareSheet.RemoteContainerView")
+        XCTAssertTrue(sheet.waitForExistence(timeout: 30) || remote.exists, app.debugDescription)
+        keep(app.screenshot(), "System GIF share sheet")
         let copyActivity = app.cells.matching(NSPredicate(format: "label == %@", "Copy")).firstMatch
         let copyButton = app.buttons["Copy"].firstMatch
         let copyReady = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
             (copyActivity.exists && copyActivity.isHittable) || (copyButton.exists && copyButton.isHittable)
         }, object: nil)
-        XCTAssertEqual(XCTWaiter.wait(for: [copyReady], timeout: 30), .completed, app.debugDescription)
-        if copyActivity.exists && copyActivity.isHittable { copyActivity.tap() } else { copyButton.tap() }
-        let dismissed = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-            !item("ActivityListView").exists && !item("ShareSheet.RemoteContainerView").exists
-        }, object: nil)
-        XCTAssertEqual(XCTWaiter.wait(for: [dismissed], timeout: 15), .completed, app.debugDescription)
+        func sheetClosed(within seconds: TimeInterval) -> Bool {
+            let closed = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                !sheet.exists && !remote.exists
+            }, object: nil)
+            return XCTWaiter.wait(for: [closed], timeout: seconds) == .completed
+        }
+        if XCTWaiter.wait(for: [copyReady], timeout: 6) == .completed {
+            if copyActivity.exists && copyActivity.isHittable { copyActivity.tap() } else { copyButton.tap() }
+        } else {
+            // A compact remote sheet can expose only its container and the
+            // backdrop. Tap an uncovered point; the backdrop's center can be
+            // inside the sheet and would deliver the tap to the shared file.
+            let frame = sheet.exists ? sheet.frame : remote.frame
+            let window = app.frame
+            if frame.minY > window.minY + 30 {
+                let point = CGVector(dx: frame.midX - window.minX, dy: (frame.minY - window.minY) / 2)
+                app.coordinate(withNormalizedOffset: .zero).withOffset(point).tap()
+            }
+            if !sheetClosed(within: 3) {
+                let start = app.coordinate(withNormalizedOffset: .zero).withOffset(
+                    CGVector(dx: frame.midX - window.minX, dy: frame.minY - window.minY + 12))
+                let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.99))
+                start.press(forDuration: 0.1, thenDragTo: end)
+            }
+        }
+        XCTAssertTrue(sheetClosed(within: 15), app.debugDescription)
         // Some activities complete the export while dismissing their sheet.
         if !item("Export motion").exists && export.isHittable {
             export.tap()
