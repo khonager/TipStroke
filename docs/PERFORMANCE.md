@@ -1059,3 +1059,9 @@ sparse diagonal brush stroke. The seeded noise sample took 6.81 and 6.50 ms
 respectively. The converter checks every pixel before treating a row as one
 color. Tests compare all four output channels against a per-pixel reference
 from half-size through 1:128. These timings measure texture preparation only.
+
+A second cloud check compared a live layer opacity adjustment on two 4096 × 4096
+solid fills. Across five measured changes after two warmups, the median time to
+compose all 1,024 tiles fell from 29.4 ms to 1.88 ms. Equal source and backdrop
+tiles share their composed pixels until the opacity or artwork changes. The
+check verifies the color sum each pass and excludes GPU upload and presentation.

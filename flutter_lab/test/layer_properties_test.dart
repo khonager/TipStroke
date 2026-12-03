@@ -9,6 +9,30 @@ void paintPixel(Sketch doc, int index, int pixel, {int offset = 0}) {
 }
 
 void main() {
+  test('equal overlapping fill tiles share one exact result per opacity value', () async {
+    final doc = Sketch(width: 384, height: 128)..color = 0xff123456;
+    await doc.fillAt(1, 1);
+    doc.addLayer();
+    doc.color = 0xffabcd78;
+    await doc.fillAt(1, 1);
+    for (final opacity in [.3, .7, 1.0]) {
+      doc.previewLayerAppearance(1, opacity, LayerBlendMode.normal);
+      final blend = doc.compositeTile(0, showAppearancePreview: true)!;
+      expect(doc.compositeTile(1, showAppearancePreview: true), same(blend));
+      expect(blend.first, Sketch.blend(0xff123456, 0xffabcd78, opacity));
+    }
+    doc.clearLayerAppearancePreview();
+    doc.tool = DrawingTool.pen;
+    doc.color = 0xff3344ee;
+    doc.start(const ui.Offset(192, 64), 1, 0, 0);
+    doc.finish();
+    doc.previewLayerAppearance(1, .7, LayerBlendMode.normal);
+    final left = doc.compositeTile(0, showAppearancePreview: true)!;
+    final center = doc.compositeTile(1, showAppearancePreview: true)!;
+    expect(left, isNot(same(center)));
+    expect(center[64 * Sketch.tileSize + 64], isNot(left.first));
+    expect(doc.compositeTile(2, showAppearancePreview: true)!.first, left.first);
+  });
   test(
     'duplicated timeline frames retain undo without charging shared paint twice',
     () {
