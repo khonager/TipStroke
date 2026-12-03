@@ -367,6 +367,7 @@ class _TimelineState extends State<TimelinePanel>
                   () => doc.addFrame(duplicate: true),
                 ),
                 Expanded(child: frames),
+                if (MediaQuery.sizeOf(context).width >= 360) expandButton,
                 menu,
               ],
             ),
@@ -460,6 +461,15 @@ class _TimelineState extends State<TimelinePanel>
                           widget.change();
                         return;
                       }
+                      if (action == 'copySelection' ||
+                          action == 'moveSelection') {
+                        if (doc.copySelectionToLayer(
+                          cut: action == 'moveSelection',
+                        )) {
+                          widget.change();
+                        }
+                        return;
+                      }
                       if (action == 'earlier' || action == 'later') {
                         if (doc.moveFrame(
                           doc.selectedFrame,
@@ -500,14 +510,37 @@ class _TimelineState extends State<TimelinePanel>
                     },
                     itemBuilder: (_) => [
                       if (doc.layerPhoto(doc.activeLayer) == null) ...[
-                        const PopupMenuItem(
+                        PopupMenuItem(
+                          enabled:
+                              doc.layerCount < Sketch.maxLayers &&
+                              doc.mediaDrawingActive,
                           value: 'copyCel',
                           child: Text('Copy cel to new layer'),
                         ),
-                        const PopupMenuItem(
+                        PopupMenuItem(
+                          enabled:
+                              doc.layerCount < Sketch.maxLayers &&
+                              doc.mediaDrawingActive &&
+                              !doc.isLayerLocked(doc.activeLayer),
                           value: 'moveCel',
-                          child: Text('Move cel to new layer'),
+                          child: const Text('Move cel to new layer'),
                         ),
+                        if (doc.region != null) ...[
+                          PopupMenuItem(
+                            value: 'copySelection',
+                            enabled:
+                                !doc.hasFloatingMove && doc.canCopySelection,
+                            child: const Text('Copy selection to new layer'),
+                          ),
+                          PopupMenuItem(
+                            value: 'moveSelection',
+                            enabled:
+                                !doc.hasFloatingMove &&
+                                doc.canCopySelection &&
+                                doc.canTransformSelection(),
+                            child: const Text('Move selection to new layer'),
+                          ),
+                        ],
                       ],
                       if (doc.videoEdit == null && doc.selectedFrame > 0)
                         const PopupMenuItem(

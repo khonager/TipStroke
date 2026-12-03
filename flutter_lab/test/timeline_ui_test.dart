@@ -10,6 +10,57 @@ import 'package:ink_lab/sketch_store.dart';
 import 'package:ink_lab/timeline_panel.dart';
 
 void main() {
+  testWidgets(
+    'frame actions can copy or move just the selected pixels in one undo',
+    (t) async {
+      final doc = Sketch(width: 32, height: 32);
+      doc.addFrame();
+      doc.addImportedTiles(0, {
+        0: Uint32List(Sketch.tilePixels)
+          ..[1] = 0xff115511
+          ..[8] = 0xffaa1122,
+      });
+      doc.selection = const Rect.fromLTWH(0, 0, 4, 4);
+      await t.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: TimelinePanel(
+              doc: doc,
+              change: () {},
+              preview: () {},
+              playing: (_) {},
+            ),
+          ),
+        ),
+      );
+      await t.tap(find.byTooltip('Expand timeline'));
+      await t.pumpAndSettle();
+      final history = doc.undoCount;
+      for (final copy in [true, false]) {
+        doc.selection = const Rect.fromLTWH(0, 0, 4, 4);
+        await t.tap(find.byTooltip('Frame actions'));
+        await t.pumpAndSettle();
+        await t.tap(
+          find.text(
+            copy
+                ? 'Copy selection to new layer'
+                : 'Move selection to new layer',
+          ),
+        );
+        await t.pumpAndSettle();
+        expect(doc.layerCount, 2);
+        expect(doc.selectedFrame, 1);
+        expect(doc.layerPixel(0, 1, 0), copy ? 0xff115511 : 0);
+        expect(doc.layerPixel(0, 8, 0), 0xffaa1122);
+        expect(doc.layerPixel(1, 1, 0), 0xff115511);
+        expect(doc.layerPixel(1, 8, 0), 0);
+        expect(doc.undoCount, history + 1);
+        doc.undo();
+        expect(doc.layerCount, 1);
+        expect(doc.layerPixel(0, 1, 0), 0xff115511);
+      }
+    },
+  );
   testWidgets('timeline thumbnails retain the artwork of their own frame', (
     tester,
   ) async {
