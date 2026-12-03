@@ -924,3 +924,13 @@ At 8K the native run painted 23 visible bands and saved 160 tiles. Flutter
 painted 32 bands and saved 368 tiles. These are finite sparse drawing workloads,
 not maximum supported canvas sizes or a like-for-like brush pixel throughput test.
 [Release comparison and artifacts](https://github.com/khonager/TipStroke/actions/runs/47020109076)
+
+A further check injected five outward zooms and quick fits and five alternating
+opacity drags per signed APK. All five fits per version restored the reference
+image, and all drags changed the stroke in the intended direction. The last
+displayed fit window reported 12/56 frames over budget on .20 and 17/56 on .25.
+The last opacity window reported 44/120 and 52/120 respectively. Timings arrive
+asynchronously, so the fit windows cover fewer than the 70 expected animation
+frames and the capped opacity windows cover only the latest reported frames.
+This repeated run also leaves S25 smoothness open.
+[Five gesture comparisons per signed APK](https://github.com/khonager/TipStroke/actions/runs/47022847764)
