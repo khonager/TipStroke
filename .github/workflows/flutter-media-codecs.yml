@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
     inputs:
       episode_export:
-        description: Measure a full 20-minute held-photo MP4 export
+        description: Measure 20-minute 1080p motion seeks and a held-photo MP4 export
         type: boolean
         default: false
 
@@ -21,11 +21,32 @@ permissions:
   contents: read
 
 jobs:
+  motion-fixture:
+    if: inputs.episode_export
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Generate the 20-minute moving 1080p source
+        run: |
+          if ! command -v ffmpeg >/dev/null; then sudo apt-get update -qq && sudo apt-get install -y ffmpeg; fi
+          bash tools/make-motion-episode.sh motion-episode.mp4
+      - uses: actions/upload-artifact@v4
+        with:
+          name: motion-episode
+          path: motion-episode.mp4
+          retention-days: 1
   android:
+    needs: motion-fixture
+    if: ${{ !cancelled() && !failure() }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        if: inputs.episode_export
+        with:
+          name: motion-episode
+          path: build/motion-fixture
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -55,10 +76,17 @@ jobs:
           name: android-codec-roundtrip
           path: build/codec-check/
   ios:
+    needs: motion-fixture
+    if: ${{ !cancelled() && !failure() }}
     runs-on: xcode-27
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        if: inputs.episode_export
+        with:
+          name: motion-episode
+          path: build/motion-fixture
       - uses: subosito/flutter-action@v2
         with:
           flutter-version: 3.50.1
@@ -78,6 +106,7 @@ jobs:
   compare-pixels:
     name: Compare reopened Android and iPhone artwork
     needs: [android, ios]
+    if: ${{ !cancelled() && needs.android.result == 'success' && needs.ios.result == 'success' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4

@@ -299,6 +299,15 @@ draw(stylus=True)
 adb("shell", "input", "keyevent", "BACK")
 find("New drawing")
 adb("shell", "am", "force-stop", PACKAGE)
+# Retain a known three-action Android brush recording through a real gallery copy.
+manifests = adb("shell", "find", app_path + "/files/drawings", "-maxdepth", "2",
+                "-name", "manifest.json").splitlines()
+assert len(manifests) == 1, manifests
+native_replay = manifests[0].strip().rsplit("/", 1)[0] + "/process.tsr"
+fixture = Path(__file__).resolve().parents[1] / "drawing-android/src/test/resources/recording/v1.tsr"
+adb("push", str(fixture), native_replay)
+adb("shell", "chown", owner, native_replay)
+adb("shell", "restorecon", native_replay)
 launch()
 find("Import", tap=True)
 find("Copy existing drawings", tap=True)
@@ -306,6 +315,16 @@ find("Select all", tap=True)
 find("Copy 1", tap=True)
 find("Pen")
 ink_on_paper()
+find("Canvas actions", tap=True)
+find("Replay drawing progress", tap=True, scroll_gallery=True)
+find("Drawing progress replay")
+replay_tree = adb("shell", "cat", "/sdcard/lab-ui.xml")
+steps = re.search(r"1 / (\d+) steps", replay_tree)
+assert steps and int(steps.group(1)) >= 4, "Missing original actions ahead of Flutter progress"
+find("Play", tap=True)
+find("Play")
+find("Close", tap=True)
+
 adb("shell", "input", "keyevent", "BACK")
 find("Import", tap=True)
 find("Copy existing drawings", tap=True)

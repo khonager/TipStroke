@@ -52,6 +52,60 @@ public final class TipStrokeMediaPlugin implements FlutterPlugin, MethodChannel.
     private ContentResolver resolver;
     private Context context;
     private ExecutorService worker;
+    // Access only on the serial media worker. The standalone lab omits the original editor.
+    private java.io.Closeable legacyReplay;
+    private File replaySource;
+
+    private void closeReplay() {
+        if (legacyReplay == null) return;
+        try {
+            legacyReplay.close();
+        } catch (IOException error) {
+            android.util.Log.w("TipStroke", "Closing drawing progress", error);
+        } finally {
+            legacyReplay = null;
+            replaySource = null;
+        }
+    }
+
+    private void legacyReplay(MethodCall call, MethodChannel.Result result) {
+        worker.execute(() -> {
+            try {
+                String path = call.argument("path");
+                File file = new File(path).getCanonicalFile();
+                if (!file.toPath().startsWith(context.getFilesDir().getCanonicalFile().toPath()) ||
+                        !file.getParentFile().getName().equals("native-replay") ||
+                        !(file.getName().equals("process.tsr") || file.getName().equals("process-portable.tsr"))) {
+                    throw new IOException("Invalid drawing progress file.");
+                }
+                Object value = null;
+                if (call.method.equals("closeLegacyReplay")) {
+                    if (file.equals(replaySource)) closeReplay();
+                } else {
+                    if (!file.equals(replaySource)) {
+                        closeReplay();
+                        Class<?> type = Class.forName("dev.tipstroke.drawing.android.LegacyRecordingBridge");
+                        legacyReplay = (java.io.Closeable) type.getConstructor(File.class, File.class)
+                                .newInstance(file, context.getCacheDir());
+                        replaySource = file;
+                    }
+                    if (call.method.equals("legacyReplayInfo")) {
+                        value = legacyReplay.getClass().getMethod("info").invoke(legacyReplay);
+                    } else {
+                        Integer index = call.argument("index"), edge = call.argument("edge");
+                        value = legacyReplay.getClass().getMethod("frame", int.class, int.class)
+                                .invoke(legacyReplay, index, edge);
+                    }
+                }
+                Object response = value;
+                ui.post(() -> result.success(response));
+            } catch (Exception error) {
+                closeReplay();
+                Throwable cause = error.getCause() == null ? error : error.getCause();
+                ui.post(() -> result.error("legacy_replay", cause.getMessage(), null));
+            }
+        });
+    }
     private final Handler ui = new Handler(Looper.getMainLooper());
 
     private static final int EXPORT_DOCUMENT = 0x5453;
@@ -135,10 +189,16 @@ public final class TipStrokeMediaPlugin implements FlutterPlugin, MethodChannel.
 
     @Override public void onDetachedFromEngine(FlutterPluginBinding binding) {
         channel.setMethodCallHandler(null);
+        worker.execute(this::closeReplay);
         worker.shutdown();
     }
 
     @Override public void onMethodCall(MethodCall call, MethodChannel.Result result) {
+        if (call.method.equals("legacyReplayInfo") || call.method.equals("legacyReplayFrame") ||
+                call.method.equals("closeLegacyReplay")) {
+            legacyReplay(call, result);
+            return;
+        }
         if (call.method.equals("setVaultActive")) {
             vaultActive = Boolean.TRUE.equals(call.arguments);
             protectVaultWindow(vaultActive);

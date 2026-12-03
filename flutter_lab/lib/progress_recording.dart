@@ -1,8 +1,13 @@
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
-import 'package:flutter/foundation.dart' show compute;
+import 'package:flutter/foundation.dart'
+    show compute, defaultTargetPlatform, TargetPlatform;
+import 'package:flutter/services.dart' show MethodChannel;
 import 'sketch.dart';
+import 'apple_progress.dart';
+import 'android_progress.dart';
+import 'native_replay_files.dart';
 import 'sketch_store.dart';
 
 // Run the directory traversal and file size queries together off the UI isolate.
@@ -91,10 +96,21 @@ class ProgressRecording {
   final int budget, queueBudget, actionLimit;
   int _width = 0,
       _height = 0,
-      count = 0,
+      _localCount = 0,
       bytes = 0,
       _queued = 0,
       _pendingBytes = 0;
+  AppleProgress? _original;
+  AndroidProgress? _android;
+  AndroidProgress? androidSource(int index) =>
+      index >= 0 && index < (_android?.count ?? 0) ? _android : null;
+  Future<void> closePlayback() async {
+    await _android?.close();
+  }
+
+  String? originalIssue;
+  int get replayBytes => bytes + (_original?.bytes ?? _android?.bytes ?? 0);
+  int get count => _localCount + (_original?.count ?? _android?.count ?? 0);
   String? stopped;
   Future<void> _tail = Future.value();
   Future<void> get drained => _tail;
@@ -106,21 +122,61 @@ class ProgressRecording {
     await store.resumeArchive();
     _width = doc.width;
     _height = doc.height;
+    await _openOriginal();
     final newIssue = await _readInventory();
     if (newIssue) await _persistReason();
-    if (count == 0 && stopped == null) capture(doc);
+    if (_localCount == 0 && stopped == null) capture(doc);
   }
 
   /// Completed recording steps are independent of the writer’s current manifest.
   Future<void> openForReplay() async {
-    await _readInventory();
+    await prepareOriginalPlayback();
+    if (await directory.exists()) await _readInventory();
+  }
+
+  Future<void> prepareOriginalPlayback() => _openOriginal(convertAndroid: true);
+
+  Future<void> _openOriginal({bool convertAndroid = false}) async {
+    try {
+      if (_original != null || _android != null) return;
+      final project = directory.parent;
+      final retained = Directory('${project.path}/$nativeReplayFolder');
+      var original = await AppleProgress.open(
+        Directory('${retained.path}/ios-progress'),
+      );
+      if (original == null &&
+          convertAndroid &&
+          defaultTargetPlatform == TargetPlatform.iOS &&
+          (await File('${retained.path}/process.tsr').exists() ||
+              await File('${retained.path}/process-portable.tsr').exists())) {
+        await const MethodChannel(
+          'dev.tipstroke/legacy-gallery',
+        ).invokeMethod<bool>('prepareAndroidReplay', project.path);
+        original = await AppleProgress.open(
+          Directory('${project.path}/android-replay-cache-v1'),
+        );
+      }
+      if (original == null &&
+          convertAndroid &&
+          defaultTargetPlatform == TargetPlatform.android) {
+        _android = await AndroidProgress.open(retained);
+      }
+      originalIssue = _android?.note;
+      _original = original;
+      if (_width == 0) {
+        _width = original?.width ?? _android?.width ?? 0;
+        _height = original?.height ?? _android?.height ?? 0;
+      }
+    } on Exception {
+      originalIssue = 'Earlier drawing progress could not be opened.';
+    }
   }
 
   Future<bool> _readInventory() async {
     final reason = File('${directory.path}/stopped.txt');
     if (await reason.exists()) stopped = await reason.readAsString();
     final inventory = await compute(_recordingInventory, directory.path);
-    count = inventory.frames;
+    _localCount = inventory.frames;
     bytes = inventory.bytes;
     _width = inventory.width ?? _width;
     _height = inventory.height ?? _height;
@@ -145,7 +201,7 @@ class ProgressRecording {
       _stop('Recording stopped when the canvas was resized.');
       return;
     }
-    if (count + _queued >= actionLimit) {
+    if (_localCount + _queued >= actionLimit) {
       _stop('Recording reached its action limit.');
       return;
     }
@@ -179,10 +235,10 @@ class ProgressRecording {
           if (_encodeFailed) return;
           try {
             final added = await store.saveCaptured(image, budget - bytes);
-            final frame = _frame(count);
+            final frame = _frame(_localCount);
             final temp = await store.file.copy('${frame.path}.tmp');
             await temp.rename(frame.path);
-            count++;
+            _localCount++;
             bytes += added;
           } catch (e) {
             _encodeFailed = true;
@@ -219,12 +275,16 @@ class ProgressRecording {
   Future<Sketch> frame(int index) async {
     if (index < 0 || index >= count)
       throw RangeError.index(index, this, 'frame', null, count);
+    final android = androidSource(index);
+    if (android != null) return android.frame(index);
+    final prefix = _original?.count ?? _android?.count ?? 0;
+    if (index < prefix) return _original!.frame(index);
     final doc = Sketch();
     // Use a separate reader to keep the writer's known revision and identity cache intact.
     await SketchStore(
       store.file,
       retainVersions: true,
-    ).readVersion(doc, _frame(index));
+    ).readVersion(doc, _frame(index - prefix));
     return doc;
   }
 }

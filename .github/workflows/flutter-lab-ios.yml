@@ -42,6 +42,8 @@ jobs:
           device=$(xcrun simctl list devices available -j | python3 -c 'import json,os,sys; print(next(d["udid"] for ds in json.load(sys.stdin)["devices"].values() for d in ds if d["name"].startswith(os.environ["SIMULATOR_FAMILY"]) and d["isAvailable"]))')
           xcrun simctl boot "$device"
           xcrun simctl bootstatus "$device" -b
+          xcrun simctl spawn "$device" notifyutil -s com.apple.BiometricKit.enrollmentChanged 1
+          xcrun simctl spawn "$device" notifyutil -p com.apple.BiometricKit.enrollmentChanged
           build_args=(-workspace ios/TipStrokeFlutter.xcworkspace -scheme TipStroke -configuration Debug
             -destination "platform=iOS Simulator,id=$device" -parallel-testing-enabled NO
             -derivedDataPath build/ios-flutter
@@ -58,6 +60,7 @@ jobs:
           [[ "$(xcrun simctl spawn "$device" defaults read "$domain" canvas.saved)" == "$saved" ]]
           [[ "$(xcrun simctl spawn "$device" defaults read "$domain" canvas.favorites)" == migration-paper ]]
           xcodebuild test-without-building "${build_args[@]}" \
+            -only-testing:TipStrokeTests/ProcessReplayTests/testLegacyAndroidBrushCommandReplaysAcrossScrub \
             -only-testing:TipStrokeTests/ProjectExchangeTests/testStageEditableFlutterCopy \
             -only-testing:TipStrokeUITests/FlutterGalleryTests \
             -resultBundlePath build/ios-flutter-test.xcresult

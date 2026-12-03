@@ -1,5 +1,6 @@
 #if TIPSTROKE_FLUTTER_HOST
 import XCTest
+import Darwin
 import UIKit
 
 final class FlutterGalleryTests: XCTestCase {
@@ -257,6 +258,54 @@ final class FlutterGalleryTests: XCTestCase {
         XCTAssertEqual(XCTWaiter.wait(for: [loaded], timeout: 12), .completed, app.debugDescription)
         item("Close").tap()
     }
+
+    #if targetEnvironment(simulator)
+    func testVaultRequiresAuthenticationAgainAfterReturningFromHome() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        let system = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        app.launch()
+        func item(_ label: String) -> XCUIElement {
+            app.descendants(matching: .any).matching(NSPredicate(
+                format: "label == %@ OR identifier == %@", label, label
+            )).firstMatch
+        }
+        let create = item("New drawing")
+        XCTAssertTrue(create.waitForExistence(timeout: 25), app.debugDescription)
+        let origin = app.coordinate(withNormalizedOffset: .zero)
+        let start = origin.withOffset(CGVector(dx: 20, dy: create.frame.maxY + 24))
+        let end = start.withOffset(CGVector(dx: 0, dy: 90))
+        start.press(forDuration: 0.1, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 1.1)
+
+        let vault = item("Vault")
+        func authenticate() {
+            let opened = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                if vault.exists && vault.isHittable { return true }
+                let consent = system.alerts.containing(NSPredicate(format: "label CONTAINS[c] %@", "Face ID")).firstMatch
+                if consent.exists {
+                    for label in ["Allow", "OK"] where consent.buttons[label].exists {
+                        consent.buttons[label].tap()
+                        break
+                    }
+                }
+                // CoreSimulator delivers these matches to LocalAuthentication.
+                // No credential handler or test-only unlock exists in the app.
+                notify_post("com.apple.BiometricKit_Sim.pearl.match")
+                notify_post("com.apple.BiometricKit_Sim.fingerTouch.match")
+                return false
+            }, object: nil)
+            XCTAssertEqual(XCTWaiter.wait(for: [opened], timeout: 35), .completed, app.debugDescription)
+        }
+        authenticate()
+        XCUIDevice.shared.press(.home)
+        app.activate()
+        let unlock = item("Unlock vault")
+        XCTAssertTrue(unlock.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertFalse(vault.exists)
+        unlock.tap()
+        authenticate()
+    }
+    #endif
 
     private func countDarkCenterPixels(_ source: XCUIScreenshot) throws -> Int {
         let image = try XCTUnwrap(source.image.cgImage)

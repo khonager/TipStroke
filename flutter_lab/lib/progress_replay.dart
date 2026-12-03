@@ -13,10 +13,24 @@ Future<void> showDrawingProgress(
 ) async {
   await recording.drained;
   if (!context.mounted) return;
-  await showDialog<void>(
-    context: context,
-    builder: (_) => _Replay(recording: recording, name: name),
-  );
+  final ready = recording.prepareOriginalPlayback();
+  try {
+    await showDialog<void>(
+      context: context,
+      builder: (_) => FutureBuilder<void>(
+        future: ready,
+        builder: (_, state) => state.connectionState == ConnectionState.done
+            ? _Replay(recording: recording, name: name)
+            : const AlertDialog(
+                title: Text('Opening drawing progress'),
+                content: LinearProgressIndicator(),
+              ),
+      ),
+    );
+  } finally {
+    await ready;
+    await recording.closePlayback();
+  }
 }
 
 class _Replay extends StatefulWidget {
@@ -56,14 +70,20 @@ class _ReplayState extends State<_Replay> {
         elapsed
           ..reset()
           ..start();
-        final doc = await widget.recording.frame(requested);
-        final scale = math.min(1.0, 512 / math.max(doc.width, doc.height));
-        final w = math.max(1, (doc.width * scale).round()),
-            h = math.max(1, (doc.height * scale).round());
-        if (!mounted || desired != requested) continue;
-        final rgba = await renderClipFrame(doc, w, h);
-        if (!mounted || desired != requested) continue;
-        final next = await decodePreviewPixels(rgba, w, h);
+        final android = widget.recording.androidSource(requested);
+        final ui.Image next;
+        if (android != null) {
+          next = await android.image(requested, 512);
+        } else {
+          final doc = await widget.recording.frame(requested);
+          final scale = math.min(1.0, 512 / math.max(doc.width, doc.height));
+          final w = math.max(1, (doc.width * scale).round()),
+              h = math.max(1, (doc.height * scale).round());
+          if (!mounted || desired != requested) continue;
+          final rgba = await renderClipFrame(doc, w, h);
+          if (!mounted || desired != requested) continue;
+          next = await decodePreviewPixels(rgba, w, h);
+        }
         if (!mounted || desired != requested) {
           next.dispose();
           continue;
@@ -160,10 +180,11 @@ class _ReplayState extends State<_Replay> {
                 ),
               ),
             if (error != null) Text(error!),
+            if (r.originalIssue != null) Text(r.originalIssue!),
             if (r.stopped != null) Text(r.stopped!),
             Text(
               '${displayed + 1} / $n steps · '
-              '${r.bytes < 1048576 ? "${(r.bytes / 1024).toStringAsFixed(1)} KiB" : "${(r.bytes / 1048576).toStringAsFixed(2)} MiB"}',
+              '${r.replayBytes < 1048576 ? "${(r.replayBytes / 1024).toStringAsFixed(1)} KiB" : "${(r.replayBytes / 1048576).toStringAsFixed(2)} MiB"}',
             ),
             if (n > 1)
               Slider(

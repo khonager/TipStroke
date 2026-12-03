@@ -22,6 +22,7 @@ import 'brush_preferences.dart';
 import 'gesture_panel.dart';
 import 'sketch.dart';
 import 'native_import.dart';
+import 'native_replay_files.dart';
 import 'copy_paint_layer.dart';
 import 'native_package_picker.dart';
 import 'sketch_store.dart';
@@ -68,6 +69,8 @@ class _GalleryPageState extends State<GalleryPage> {
   final selected = <String>{};
   var projects = <GalleryProject>[];
   var busy = true, trash = false, initialized = false;
+  ({int current, int total, String name})? copyProgress;
+  bool stopCopying = false;
   String? error;
   @override
   void initState() {
@@ -249,10 +252,10 @@ class _GalleryPageState extends State<GalleryPage> {
     try {
       sourceId ??= await readNativeDrawingId(dir);
       if (sourceId != null) {
-        final existing = await store.nativeCopy(sourceId);
-        if (existing != null) return existing;
-        if (await store.nativeCopy(sourceId, trash: true) != null) {
-          throw const FormatException('Restore the editable copy from Trash.');
+        final existing = await store.reusableNativeCopy(sourceId);
+        if (existing != null) {
+          if (await hasNativeReplay(dir)) await retainNativeReplay(dir, existing.directory);
+          return existing;
         }
       }
       final source = await importEditableNativeCopy(dir);
@@ -339,15 +342,10 @@ class _GalleryPageState extends State<GalleryPage> {
   Future<void> _chooseImport() => _perform(() async {
     final legacy = LegacyGallery(support);
     final library = await legacy.list();
-    final active = projects.map((project) => project.id).toSet();
-    final discarded = {
-      for (final project in await store.list(trash: true)) project.id,
-    };
+    final existing = await store.copiedNativeIds();
     final available = [
       for (final drawing in library.drawings)
-        if (!active.contains(store.nativeCopyId(drawing.id)) &&
-            !discarded.contains(store.nativeCopyId(drawing.id)))
-          drawing,
+        if (!existing.contains(drawing.id)) drawing,
     ];
     if (!mounted) return;
     final choice = await showModalBottomSheet<Set<String>>(
@@ -365,21 +363,30 @@ class _GalleryPageState extends State<GalleryPage> {
     final copied = <GalleryProject>[];
     final failed = <String>[];
     Object? firstError;
-    for (final drawing in available.where((d) => choice.contains(d.id))) {
-      try {
-        final source = await legacy.open(drawing.id);
-        final copy = await _copyNative(
-          source.directory,
-          staged: source.staged,
-          sourceId: drawing.id,
-        );
-        organizeLegacyCopy(layout, copy, drawing, library.stacks);
-        await layout.save();
-        copied.add(copy);
-      } catch (e) {
-        failed.add(drawing.name);
-        firstError ??= e;
+    final batch = available.where((d) => choice.contains(d.id)).toList();
+    stopCopying = false;
+    try {
+      for (var index = 0; index < batch.length; index++) {
+        if (!mounted || stopCopying) break;
+        final drawing = batch[index];
+        setState(() => copyProgress = (current: index + 1, total: batch.length, name: drawing.name));
+        try {
+          final source = await legacy.open(drawing.id);
+          final copy = await _copyNative(
+            source.directory,
+            staged: source.staged,
+            sourceId: drawing.id,
+          );
+          organizeLegacyCopy(layout, copy, drawing, library.stacks);
+          await layout.save();
+          copied.add(copy);
+        } catch (e) {
+          failed.add(drawing.name);
+          firstError ??= e;
+        }
       }
+    } finally {
+      if (mounted) setState(() => copyProgress = null);
     }
     if (!mounted) return;
     if (failed.isNotEmpty) {
@@ -391,7 +398,7 @@ class _GalleryPageState extends State<GalleryPage> {
         '${_message(firstError!)}',
       );
     }
-    if (copied.length == 1) {
+    if (copied.length == 1 && !stopCopying) {
       await _open(copied.single);
     } else {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -810,7 +817,20 @@ class _GalleryPageState extends State<GalleryPage> {
           open: _openVault,
           child: Column(
             children: [
-              if (busy && (ModalRoute.isCurrentOf(context) ?? true))
+              if (copyProgress case final progress?) ...[
+                LinearProgressIndicator(value: (progress.current - 1) / progress.total),
+                ListTile(
+                  title: Text('Copying ${progress.current} of ${progress.total}'),
+                  subtitle: Text(progress.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+                  trailing: progress.current == progress.total
+                      ? null
+                      : IconButton(
+                          tooltip: 'Stop after this drawing',
+                          onPressed: stopCopying ? null : () => setState(() => stopCopying = true),
+                          icon: const Icon(Icons.stop_circle_outlined),
+                        ),
+                ),
+              ] else if (busy && (ModalRoute.isCurrentOf(context) ?? true))
                 const LinearProgressIndicator(),
               if (error != null)
                 MaterialBanner(

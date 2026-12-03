@@ -8,10 +8,13 @@ import 'package:ink_lab/sketch.dart';
 
 class _Recording extends ProgressRecording {
   _Recording() : super(Directory.systemTemp) {
-    count = frames.length;
     bytes = 1024;
   }
+  @override
+  Future<void> prepareOriginalPlayback() async {}
   final frames = List.generate(3, (_) => Completer<Sketch>());
+  @override
+  int get count => frames.length;
   @override
   Future<Sketch> frame(int index) => frames[index].future;
 }

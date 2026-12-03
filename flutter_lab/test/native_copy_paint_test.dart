@@ -71,6 +71,74 @@ Future<void> waitFor(WidgetTester tester, bool Function() ready) async {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  testWidgets(
+    'stop a gallery migration between drawings and resume the remaining originals',
+    (t) async {
+      final root = Directory.systemTemp.createTempSync('batch-native-copy');
+      addTearDown(() => root.deleteSync(recursive: true));
+      await t.runAsync(() async {
+        for (final name in ['One', 'Two', 'Three']) {
+          final directory = await Directory(
+            '${root.path}/drawings/$name',
+          ).create(recursive: true);
+          await File('${directory.path}/manifest.json').writeAsString(
+            jsonEncode({
+              'schemaVersion': 14,
+              'name': name,
+              'widthPx': 64,
+              'heightPx': 64,
+              'layers': [paint('paint')],
+              'selectedLayerId': 'paint',
+            }),
+          );
+        }
+      });
+      await t.pumpWidget(
+        MaterialApp(
+          home: GalleryPage(
+            supportDirectory: root,
+            editor: (_) => const Scaffold(),
+          ),
+        ),
+      );
+      Future<void> openPicker() async {
+        await t.tap(find.byTooltip('Import'));
+        await t.pumpAndSettle();
+        await t.tap(find.text('Copy existing drawings'));
+        await waitFor(t, () => find.text('Select all').evaluate().isNotEmpty);
+        await t.pump(const Duration(milliseconds: 350));
+      }
+
+      await waitFor(
+        t,
+        () => find.text('No drawings yet').evaluate().isNotEmpty,
+      );
+      await openPicker();
+      await t.tap(find.text('Select all'));
+      await t.pump();
+      await t.tap(find.text('Copy 3'));
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 350));
+      final stop = find.byTooltip('Stop after this drawing');
+      expect(find.text('Copying 1 of 3'), findsOneWidget);
+      await t.tap(stop);
+      await waitFor(
+        t,
+        () => find.bySemanticsLabel('Open One').evaluate().isNotEmpty,
+      );
+      await openPicker();
+      expect(find.widgetWithText(CheckboxListTile, 'One'), findsNothing);
+      expect(find.byType(CheckboxListTile), findsNWidgets(2));
+      await t.tap(find.text('Select all'));
+      await t.pump();
+      await t.tap(find.text('Copy 2'));
+      await waitFor(
+        t,
+        () => find.bySemanticsLabel('Open Two').evaluate().isNotEmpty,
+      );
+      expect(find.bySemanticsLabel('Open Three'), findsOneWidget);
+    },
+  );
   for (final theme in [TargetPlatform.android, TargetPlatform.iOS]) {
     for (final existingPaint in [true, false]) {
       testWidgets(

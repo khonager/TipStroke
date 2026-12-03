@@ -52,11 +52,21 @@ Future<T> _withGalleryClip<T>(
 ) async {
   if (process) {
     final dir = Directory('${project.sketchFile.path}.progress');
-    if (!await dir.exists())
-      throw StateError('“${project.name}” has no drawing progress recording.');
     final recording = ProgressRecording(dir);
     await recording.openForReplay();
-    return encode(progressSource(recording, recording.width, recording.height));
+    try {
+      if (recording.count == 0) {
+        throw StateError(
+          recording.originalIssue ??
+              '“${project.name}” has no drawing progress recording.',
+        );
+      }
+      return await encode(
+        progressSource(recording, recording.width, recording.height),
+      );
+    } finally {
+      await recording.closePlayback();
+    }
   }
   return SketchStore(project.sketchFile).withAnimationFrames((
     drawing,
