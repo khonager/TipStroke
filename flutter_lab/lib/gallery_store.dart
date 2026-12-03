@@ -228,7 +228,8 @@ class GalleryStore {
     await to.create(recursive: true);
     await for (final entry in from.list(followLinks: false)) {
       final name = entry.uri.pathSegments.where((p) => p.isNotEmpty).last;
-      if (name == 'sketch.bin.timeline-visible' ||
+      if (name == 'android-replay-cache-v1' || name.startsWith('.replay-') ||
+          name == 'sketch.bin.timeline-visible' ||
           name == 'sketch.bin.timeline-visible.tmp')
         continue;
       final path = '${to.path}/$name';

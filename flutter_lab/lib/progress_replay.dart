@@ -13,9 +13,18 @@ Future<void> showDrawingProgress(
 ) async {
   await recording.drained;
   if (!context.mounted) return;
+  final ready = recording.prepareOriginalPlayback();
   await showDialog<void>(
     context: context,
-    builder: (_) => _Replay(recording: recording, name: name),
+    builder: (_) => FutureBuilder<void>(
+      future: ready,
+      builder: (_, state) => state.connectionState == ConnectionState.done
+          ? _Replay(recording: recording, name: name)
+          : const AlertDialog(
+              title: Text('Opening drawing progress'),
+              content: LinearProgressIndicator(),
+            ),
+    ),
   );
 }
 

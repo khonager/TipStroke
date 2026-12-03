@@ -60,6 +60,7 @@ jobs:
           [[ "$(xcrun simctl spawn "$device" defaults read "$domain" canvas.saved)" == "$saved" ]]
           [[ "$(xcrun simctl spawn "$device" defaults read "$domain" canvas.favorites)" == migration-paper ]]
           xcodebuild test-without-building "${build_args[@]}" \
+            -only-testing:TipStrokeTests/ProcessReplayTests/testLegacyAndroidBrushCommandReplaysAcrossScrub \
             -only-testing:TipStrokeTests/ProjectExchangeTests/testStageEditableFlutterCopy \
             -only-testing:TipStrokeUITests/FlutterGalleryTests \
             -resultBundlePath build/ios-flutter-test.xcresult

@@ -1,5 +1,7 @@
 import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:ink_lab/progress_recording.dart';
 import 'package:ink_lab/sketch.dart';
 import 'package:image/image.dart' as img;
@@ -8,6 +10,52 @@ import 'package:ink_lab/gallery_export.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  test(
+    'Android progress on iOS is prepared on first replay and kept separate from new edits',
+    () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+      final project = await Directory.systemTemp.createTemp('on-demand-replay');
+      addTearDown(() => project.delete(recursive: true));
+      final retained = await Directory(
+        '${project.path}/native-replay',
+      ).create();
+      await File('${retained.path}/process.tsr').writeAsBytes([1, 2]);
+      const channel = MethodChannel('dev.tipstroke/legacy-gallery');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      var calls = 0;
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        expect(call.method, 'prepareAndroidReplay');
+        expect(call.arguments, project.path);
+        calls++;
+        final cache = await Directory(
+          '${project.path}/android-replay-cache-v1',
+        ).create();
+        await for (final entry in Directory(
+          'test/fixtures/apple-progress',
+        ).list()) {
+          await (entry as File).copy(
+            '${cache.path}/${entry.uri.pathSegments.last}',
+          );
+        }
+        return true;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      final reader = ProgressRecording(
+        Directory('${project.path}/sketch.bin.progress'),
+      );
+      await reader.open(Sketch(width: 300, height: 100));
+      await reader.drained;
+      expect(calls, 0);
+      expect(reader.count, 1);
+      await reader.prepareOriginalPlayback();
+      await reader.prepareOriginalPlayback();
+      expect(calls, 1);
+      expect(reader.count, 4);
+      expect((await reader.frame(2)).read(262, 7), 0xff2163c3);
+    },
+  );
   test(
     'Apple progress seeks both ways, exports before opening the editor, and precedes new Flutter steps',
     () async {

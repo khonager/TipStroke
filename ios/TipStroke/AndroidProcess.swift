@@ -185,6 +185,20 @@ enum AndroidProcess {
         try Data(error.localizedDescription.prefix(512).utf8).write(to: folder.appendingPathComponent("import-note.txt"))
     }
 
+    /// Legacy brush commands are converted once, on demand, for the shared replay reader.
+    static func prepareFlutterReplay(project: URL) throws {
+        let fm = FileManager.default
+        let destination = project.appendingPathComponent("android-replay-cache-v1", isDirectory: true)
+        if fm.fileExists(atPath: ReplayFiles.indexURL(destination).path) { return }
+        let originals = project.appendingPathComponent("native-replay", isDirectory: true)
+        let portable = originals.appendingPathComponent("process-portable.tsr")
+        let source = fm.fileExists(atPath: portable.path) ? portable : originals.appendingPathComponent("process.tsr")
+        let staging = project.appendingPathComponent(".replay-" + UUID().uuidString, isDirectory: true)
+        defer { try? fm.removeItem(at: staging) }
+        try importRecording(source, to: staging)
+        try fm.moveItem(at: staging, to: destination)
+    }
+
     static func importRecording(_ file: URL, to folder: URL) throws {
         let size = try file.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
         guard (1...(ReplayFiles.limit + 200_000)).contains(size) else { throw invalid }

@@ -140,6 +140,29 @@ private final class SharedEditorController: FlutterViewController, UIPencilInter
                     }
                     DispatchQueue.main.async { result(reply) }
                 }
+            case "prepareAndroidReplay":
+                guard let path = call.arguments as? String else {
+                    result(FlutterError(code: "legacy_replay", message: "Missing drawing folder.", details: nil))
+                    return
+                }
+                store.queue.async {
+                    let reply: Any
+                    do {
+                        let project = URL(fileURLWithPath: path, isDirectory: true).resolvingSymlinksInPath()
+                        let library = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask,
+                            appropriateFor: nil, create: false).appendingPathComponent("flutter-ink-lab").resolvingSymlinksInPath()
+                        let collection = project.deletingLastPathComponent()
+                        guard ["projects", "vault", "trash"].contains(collection.lastPathComponent),
+                              collection.deletingLastPathComponent().standardizedFileURL.path == library.standardizedFileURL.path else {
+                            throw AndroidProcess.invalid
+                        }
+                        try AndroidProcess.prepareFlutterReplay(project: project)
+                        reply = true
+                    } catch {
+                        reply = FlutterError(code: "legacy_replay", message: error.localizedDescription, details: nil)
+                    }
+                    DispatchQueue.main.async { result(reply) }
+                }
             case "stage":
                 guard let text = call.arguments as? String, let id = UUID(uuidString: text) else {
                     result(FlutterError(code: "legacy_id", message: "Invalid drawing ID.", details: nil))

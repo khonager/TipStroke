@@ -1,7 +1,9 @@
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
-import 'package:flutter/foundation.dart' show compute;
+import 'package:flutter/foundation.dart'
+    show compute, defaultTargetPlatform, TargetPlatform;
+import 'package:flutter/services.dart' show MethodChannel;
 import 'sketch.dart';
 import 'apple_progress.dart';
 import 'native_replay_files.dart';
@@ -120,15 +122,33 @@ class ProgressRecording {
 
   /// Completed recording steps are independent of the writer’s current manifest.
   Future<void> openForReplay() async {
-    await _openOriginal();
+    await prepareOriginalPlayback();
     if (await directory.exists()) await _readInventory();
   }
 
-  Future<void> _openOriginal() async {
+  Future<void> prepareOriginalPlayback() => _openOriginal(convertAndroid: true);
+
+  Future<void> _openOriginal({bool convertAndroid = false}) async {
     try {
-      final original = await AppleProgress.open(Directory(
-        '${directory.parent.path}/$nativeReplayFolder/ios-progress',
-      ));
+      if (_original != null) return;
+      final project = directory.parent;
+      final retained = Directory('${project.path}/$nativeReplayFolder');
+      var original = await AppleProgress.open(
+        Directory('${retained.path}/ios-progress'),
+      );
+      if (original == null &&
+          convertAndroid &&
+          defaultTargetPlatform == TargetPlatform.iOS &&
+          (await File('${retained.path}/process.tsr').exists() ||
+              await File('${retained.path}/process-portable.tsr').exists())) {
+        await const MethodChannel(
+          'dev.tipstroke/legacy-gallery',
+        ).invokeMethod<bool>('prepareAndroidReplay', project.path);
+        original = await AppleProgress.open(
+          Directory('${project.path}/android-replay-cache-v1'),
+        );
+      }
+      originalIssue = null;
       _original = original;
       if (_width == 0 && original != null) {
         _width = original.width;
