@@ -9,9 +9,67 @@ import 'package:ink_lab/native_import.dart';
 import 'package:ink_lab/native_package.dart';
 import 'package:ink_lab/native_package_picker.dart';
 import 'package:ink_lab/sketch.dart';
+import 'package:ink_lab/sketch_store.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  test(
+    'editable copies keep native Android and Apple replay files across reopen and re-export',
+    () async {
+      final temp = await Directory.systemTemp.createTemp(
+        'native-replay-transfer',
+      );
+      addTearDown(() => temp.delete(recursive: true));
+      final blank = encodeNativePackage((
+        name: 'With progress',
+        drawing: Sketch().snapshotForDisk(),
+      ));
+      final archive = ZipDecoder().decodeBytes(blank);
+      final manifest = archive.files.singleWhere(
+        (f) => f.name.endsWith('/manifest.json'),
+      );
+      final prefix = manifest.name.substring(0, manifest.name.lastIndexOf('/'));
+      final tsr = await File(
+        '../drawing-android/src/test/resources/recording/v1.tsr',
+      ).readAsBytes();
+      final history = {
+        'process.tsr': tsr,
+        'process-portable.tsr': tsr,
+        'ios-progress/index.json': utf8.encode('{"version":1,"count":1}'),
+        'ios-progress/00000.action': [1, 5, 9],
+        'ios-progress/android-prefix.json': utf8.encode('{"count":1}'),
+      };
+      for (final entry in history.entries) {
+        archive.add(ArchiveFile.bytes('$prefix/${entry.key}', entry.value));
+      }
+      final input = await File(
+        '${temp.path}/import.tipstroke',
+      ).writeAsBytes(ZipEncoder().encodeBytes(archive));
+      final saved = SketchStore(File('${temp.path}/copy/sketch.bin'));
+      await visitNativePackage(input, (_, _, sketch, _) async {
+        await persistImportedMedia(sketch, saved.file.parent);
+        await saved.save(sketch);
+      });
+      await input.delete();
+      final reopened = Sketch();
+      await saved.open(reopened);
+      final exported = ZipDecoder().decodeBytes(
+        encodeNativePackage((
+          name: 'Edited',
+          drawing: reopened.snapshotForDisk(),
+        )),
+        verify: true,
+      );
+      for (final entry in history.entries) {
+        expect(
+          exported.files
+              .singleWhere((f) => f.name.endsWith('/${entry.key}'))
+              .content,
+          entry.value,
+        );
+      }
+    },
+  );
   test(
     'ambiguous duplicate project files are rejected before import',
     () async {

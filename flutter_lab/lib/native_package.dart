@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:archive/archive_io.dart';
 import 'package:image/image.dart' as img;
 import 'photo_layer.dart';
+import 'native_replay_files.dart';
 import 'sketch.dart';
 
 const nativePackageByteLimit = 2 * 1024 * 1024 * 1024;
@@ -168,6 +169,21 @@ void _addNativeDrawing(
         Uint8List.sublistView(source.original, pos, pos + m.bytes),
       );
       pos += m.bytes;
+    }
+  }
+
+  final replay = image.nativeReplayDirectory;
+  if (replay != null) {
+    for (final entry in nativeReplayFiles(replay)) {
+      final input = InputFileStream(entry.file.path);
+      try {
+        add(
+          ArchiveFile.stream('$root/${entry.name}', input)
+            ..compression = CompressionType.none,
+        );
+      } finally {
+        input.closeSync();
+      }
     }
   }
 

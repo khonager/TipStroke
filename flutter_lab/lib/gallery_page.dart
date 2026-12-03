@@ -22,6 +22,7 @@ import 'brush_preferences.dart';
 import 'gesture_panel.dart';
 import 'sketch.dart';
 import 'native_import.dart';
+import 'native_replay_files.dart';
 import 'copy_paint_layer.dart';
 import 'native_package_picker.dart';
 import 'sketch_store.dart';
@@ -252,7 +253,10 @@ class _GalleryPageState extends State<GalleryPage> {
       sourceId ??= await readNativeDrawingId(dir);
       if (sourceId != null) {
         final existing = await store.reusableNativeCopy(sourceId);
-        if (existing != null) return existing;
+        if (existing != null) {
+          if (await hasNativeReplay(dir)) await retainNativeReplay(dir, existing.directory);
+          return existing;
+        }
       }
       final source = await importEditableNativeCopy(dir);
       final title = _importTitle(source.name, 'Untitled drawing');

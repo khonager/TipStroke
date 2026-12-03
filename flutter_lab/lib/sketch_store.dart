@@ -4,6 +4,7 @@ import 'dart:math';
 import 'dart:typed_data';
 import 'package:flutter/foundation.dart' show compute;
 import 'sketch.dart';
+import 'native_replay_files.dart';
 import 'cel_tiles.dart';
 
 class _SavedReadFailure implements Exception {
@@ -177,6 +178,7 @@ class SketchStore {
     Map<String, WeakReference<Uint32List>>? frameTiles,
   }) async {
     doc.videoDirectory = file.parent;
+    doc.nativeReplayDirectory = Directory('${file.parent.path}/$nativeReplayFolder');
     var index = manifest ?? await _manifest(source);
     if (index == null) {
       doc.load(await compute(_readLegacy, await source.readAsBytes()));

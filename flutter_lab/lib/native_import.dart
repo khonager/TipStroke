@@ -6,6 +6,7 @@ import 'dart:ui' as ui;
 
 import 'sketch.dart';
 import 'photo_layer.dart';
+import 'native_replay_files.dart';
 
 final _id = RegExp(r'^[a-zA-Z0-9_-]+$');
 final _tileName = RegExp(r'^(\d+)_(\d+)\.png$');
@@ -62,7 +63,7 @@ Future<List<({String name, Directory directory})>> listNativeDrawings(
   return result..sort((a, b) => a.name.compareTo(b.name));
 }
 
-/// Read only the native package. Its replay log and undo state stay in the original.
+/// Read editable artwork and retain any native replay alongside its source.
 Future<({String name, Sketch sketch})> importNativeDrawing(
   Directory directory,
 ) async {
@@ -337,6 +338,8 @@ Future<({String name, Sketch sketch})> importNativeDrawing(
   }
   sketch.selectLayer(selected);
   sketch.resetHistory();
+  if (await hasNativeReplay(directory))
+    sketch.nativeReplayDirectory = directory;
   return (name: name, sketch: sketch);
 }
 
@@ -506,6 +509,10 @@ Map<String, dynamic> _pose(Map<String, dynamic> layer) {
 }
 
 Future<void> persistImportedMedia(Sketch doc, Directory project) async {
+  final replay = doc.nativeReplayDirectory;
+  if (replay != null) {
+    doc.nativeReplayDirectory = await retainNativeReplay(replay, project);
+  }
   if (doc.pendingVideoSources.isEmpty) return;
   final target = await Directory(
     '${project.path}/media',

@@ -107,9 +107,13 @@ Future<List<({String name, Sketch sketch})>> openNativePackage(
   ];
   if (persist != null) {
     await persist(drawings);
-  } else if (drawings.any((d) => d.sketch.pendingVideoSources.isNotEmpty)) {
+  } else if (drawings.any(
+    (d) =>
+        d.sketch.pendingVideoSources.isNotEmpty ||
+        d.sketch.nativeReplayDirectory != null,
+  )) {
     throw const FormatException(
-      'Use the gallery importer to keep video assets with a project.',
+      'Use the gallery importer to keep media and drawing progress with a project.',
     );
   }
   return drawings;

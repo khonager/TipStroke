@@ -161,6 +161,8 @@ The .32 signed Android build passed all four canvas sizes and the actual .31-to-
 - The next Android and iPhone comparison included opaque smudging and the three restored stamp grains. Their reopened ARGB outputs matched across both hosts. [Cross-platform smudge and grain comparison](https://github.com/khonager/TipStroke/actions/runs/47060904371)
 - The pinned Flutter 3.50.1 Android embedding already calls `requestUnbufferedDispatch` in `FlutterView.onTouchEvent`. The original Jetpack live preview also consumes predicted stylus events. The shared canvas currently paints received samples. Compare touch-to-display time on the S25 and Apple Pencil contact on iPad. Any predicted preview should be replaced as real samples arrive and leave saved pixels and undo history intact.
 
+Native progress recordings travel with editable copies on the development branch. Gallery import and re-export preserve the original Android TSR, its portable companion when supplied, and Apple replay steps. Opening an older editable copy from its original gallery entry can recover the recording. Playing those earlier native actions inside Flutter remains open.
+
 ## Checks for each workflow
 
 Use the same saved artwork, settings, canvas size and action order in both editors. For editable operations, compare before the gesture, during any preview, after confirmation, after Cancel, after Undo and Redo, and after reopening. Record separate results for layouts and platform capabilities that a single emulator run cannot cover.
