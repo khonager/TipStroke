@@ -130,6 +130,52 @@ Future<void> checkLongTimeline(Directory project, File movie) async {
   });
 }
 
+Future<String> checkFullHdSeeks(Directory project, File movie) async {
+  final incoming = await ImportedClip.read(movie, 'Moving episode.mp4');
+  if (incoming.width != 1920 || incoming.height != 1080 ||
+      (incoming.clip.durationUs - 1200000000).abs() > 42000) {
+    throw StateError('Unexpected 1080p episode dimensions or duration.');
+  }
+  await incoming.copyInto(project);
+  final doc = Sketch(width: 1920, height: 1080)
+    ..setFps(24)
+    ..setVideoEdit(incoming.appendTo(null))
+    ..tool = DrawingTool.pen
+    ..nib = InkNib.direct
+    ..size = 10
+    ..color = 0xff00ff00
+    ..start(const Offset(960.5, 400.5), 1, 0, 0)
+    ..finish();
+  doc.setTimelineBackground(0, true);
+  final store = SketchStore(File('${project.path}/sketch.bin'));
+  await store.save(doc);
+  final start = ProcessInfo.currentRss;
+  var peak = start;
+  final elapsed = <int>[];
+  await store.withAnimationFrames((drawing, read) async {
+    final source = timelineSource(drawing, project: project, readFrame: read, format: ClipFormat.mp4);
+    if (source.count != 28800) throw StateError('Unexpected full-HD frame count.');
+    for (final index in [12, 14436, 28764, 36, 14412, 28788]) {
+      final clock = Stopwatch()..start();
+      final rgba = await source.renderVideo!(index, 1920, 1080);
+      elapsed.add(clock.elapsedMilliseconds);
+      final rss = ProcessInfo.currentRss;
+      if (rss > peak) peak = rss;
+      final x = index % 48 == 12 ? 560 : 1280;
+      final actor = 4 * (540 * 1920 + x);
+      final back = 4 * (540 * 1920 + (1840 - x));
+      const paint = 4 * (400 * 1920 + 960);
+      if (rgba.length != 1920 * 1080 * 4 || rgba[actor] < 210 ||
+          rgba[actor + 1] < 210 || rgba[back] > 45 || rgba[back + 2] < 80 ||
+          rgba[paint + 1] < 240 || rgba[paint] > 15) {
+        throw StateError('Wrong moving subject, paper or paint at full-HD frame $index.');
+      }
+    }
+  });
+  return '20-minute 1920x1080 moving source: six paged composite seeks in $elapsed ms, '
+      '$start bytes starting RSS, $peak bytes sampled peak RSS';
+}
+
 // Full-length encoder trial. The hold and the midpoint pose change exercise
 // frame reuse and invalidation through the same export used by the gallery.
 Future<String> checkEpisodeExport(Directory project) async {
@@ -261,7 +307,9 @@ Future<void> main() async {
     if (const bool.fromEnvironment('TIPSTROKE_EPISODE_EXPORT')) {
       final scratch = await root.createTemp('full-episode-export-');
       try {
-        episodeReport = await checkEpisodeExport(scratch);
+        final moving = await scratch.createTemp('full-hd-seeks-');
+        final seeks = await checkFullHdSeeks(moving, File('${root.path}/motion-episode.mp4'));
+        episodeReport = '$seeks; ${await checkEpisodeExport(scratch)}';
       } finally {
         await scratch.delete(recursive: true);
       }

@@ -16,6 +16,9 @@ case "$1" in
         adb shell run-as "$pkg" mkdir -p files
         adb shell -T "run-as '$pkg' sh -c 'cat >files/video-with-longer-audio.mp4'" < tools/fixtures/video-with-longer-audio.mp4
         adb shell -T "run-as '$pkg' sh -c 'cat >files/three-colors-20min.mp4'" < tools/fixtures/three-colors-20min.mp4
+        if [[ "${TIPSTROKE_EPISODE_EXPORT:-false}" == true ]]; then
+            adb shell -T "run-as '$pkg' sh -c 'cat >files/motion-episode.mp4'" < build/motion-fixture/motion-episode.mp4
+        fi
         adb shell am start -W -n "$pkg/$activity"
         texture_ready() { adb shell run-as "$pkg" test -f files/texture-preview-ready; }
         capture_texture() {
@@ -38,6 +41,9 @@ case "$1" in
         support="$sandbox/Library/Application Support"
         mkdir -p "$support"
         cp tools/fixtures/three-colors-20min.mp4 "$support/"
+        if [[ "${TIPSTROKE_EPISODE_EXPORT:-false}" == true ]]; then
+            cp build/motion-fixture/motion-episode.mp4 "$support/"
+        fi
         rm -f "$support/codec-smoke.txt" "$support/texture-preview-ready" "$support/texture-preview.png"
         texture_ready() { test -f "$support/texture-preview-ready"; }
         capture_texture() {
