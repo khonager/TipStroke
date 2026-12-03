@@ -86,6 +86,54 @@ void main() {
       expect(doc.read(8, 8), 0xff559933);
     },
   );
+  test(
+    'a missing recorded step keeps later files intact and the drawing editable',
+    () async {
+      final doc = Sketch(width: 32, height: 32);
+      final first = ProgressRecording(dir);
+      await first.open(doc);
+      for (final color in [0xff123456, 0xffabcdef]) {
+        dab(doc, color);
+        first.capture(doc);
+      }
+      await first.drained;
+      final later = File('${dir.path}/frame-000002.json');
+      final original = await later.readAsString();
+      await File('${dir.path}/frame-000001.json').delete();
+      final recorder = ProgressRecording(dir);
+      await recorder.open(doc);
+      expect(recorder.count, 1);
+      expect(recorder.stopped, contains('missing'));
+      expect((await recorder.frame(0)).read(8, 8), 0);
+      dab(doc, 0xff229977);
+      recorder.capture(doc);
+      await recorder.drained;
+      expect(await later.readAsString(), original);
+      expect(doc.read(8, 8), 0xff229977);
+    },
+  );
+
+  test(
+    'a truncated last recording manifest preserves earlier replay steps',
+    () async {
+      final doc = Sketch(width: 32, height: 32);
+      final recorder = ProgressRecording(dir);
+      await recorder.open(doc);
+      dab(doc, 0xff334499);
+      recorder.capture(doc);
+      await recorder.drained;
+      final damaged = File('${dir.path}/frame-000001.json');
+      await damaged.writeAsString('{"format":');
+      final reopened = ProgressRecording(dir);
+      await reopened.open(doc);
+      expect(reopened.count, 1);
+      expect(reopened.stopped, contains('damaged'));
+      expect((await reopened.frame(0)).read(8, 8), 0);
+      reopened.capture(doc);
+      await reopened.drained;
+      expect(await damaged.readAsString(), '{"format":');
+    },
+  );
   test('recording stops on budget and leaves artwork writable', () async {
     final doc = Sketch(width: 32, height: 32);
     final r = ProgressRecording(dir, budget: 5);

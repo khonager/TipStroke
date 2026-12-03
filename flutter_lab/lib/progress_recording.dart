@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 import 'package:flutter/foundation.dart' show compute;
@@ -5,22 +6,73 @@ import 'sketch.dart';
 import 'sketch_store.dart';
 
 // Run the directory traversal and file size queries together off the UI isolate.
-({int frames, int bytes}) _recordingInventory(String path) {
-  final frameName = RegExp(r'^frame-\d{6}\.json$');
-  var frames = 0, bytes = 0;
+({int frames, int bytes, String? issue, int? width, int? height})
+_recordingInventory(String path) {
+  final frameName = RegExp(r'^frame-(\d{6})\.json$');
+  final root = Directory(path).uri;
+  final indices = <int>{};
+  var bytes = 0;
   for (final entry in Directory(
     path,
   ).listSync(recursive: true, followLinks: false)) {
     if (entry is! File) continue;
     final name = entry.uri.pathSegments.last;
-    if (frameName.hasMatch(name)) {
-      frames++;
+    final match = frameName.firstMatch(name);
+    if (match != null && entry.parent.uri == root) {
+      indices.add(int.parse(match[1]!));
     } else if (!name.endsWith('.z') && !name.endsWith('.photo')) {
       continue;
     }
     bytes += entry.lengthSync();
   }
-  return (frames: frames, bytes: bytes);
+  var frames = 0;
+  while (indices.contains(frames)) {
+    frames++;
+  }
+  int? width, height;
+  String? issue = frames == indices.length
+      ? null
+      : 'Recording stopped because a saved step is missing.';
+  if (frames > 0) {
+    final last = File(
+      '$path/frame-${(frames - 1).toString().padLeft(6, '0')}.json',
+    );
+    final input = last.openSync();
+    try {
+      // Width and height precede layer data in manifests written by SketchStore.
+      final header = String.fromCharCodes(input.readSync(256));
+      final dimensions = RegExp(
+        r'^\{"format":"tipstroke\.tiles","version":1,"revision":"[0-9a-f]+","width":(\d+),"height":(\d+),',
+      ).firstMatch(header);
+      if (dimensions != null) {
+        width = int.parse(dimensions[1]!);
+        height = int.parse(dimensions[2]!);
+      } else {
+        final manifest = jsonDecode(last.readAsStringSync());
+        if (manifest case {
+          'width': final int w,
+          'height': final int h,
+        } when w > 0 && h > 0) {
+          width = w;
+          height = h;
+        } else {
+          throw const FormatException('Invalid recorded canvas size');
+        }
+      }
+    } on FormatException {
+      frames--;
+      issue = 'Recording stopped because its last saved step is damaged.';
+    } finally {
+      input.closeSync();
+    }
+  }
+  return (
+    frames: frames,
+    bytes: bytes,
+    issue: issue,
+    width: width,
+    height: height,
+  );
 }
 
 class ProgressRecording {
@@ -57,17 +109,13 @@ class ProgressRecording {
     final inventory = await compute(_recordingInventory, directory.path);
     count = inventory.frames;
     bytes = inventory.bytes;
-    _width = doc.width;
-    _height = doc.height;
-    if (count > 0) {
-      // Only the manifest header is needed to enforce the native resize stop.
-      final prior = await _frame(count - 1).readAsString();
-      final m = RegExp(r'"width":(\d+),"height":(\d+)').firstMatch(prior);
-      if (m != null) {
-        _width = int.parse(m[1]!);
-        _height = int.parse(m[2]!);
-      }
-    } else if (stopped == null && createBaseline) {
+    _width = inventory.width ?? doc.width;
+    _height = inventory.height ?? doc.height;
+    if (inventory.issue != null && stopped == null) {
+      stopped = inventory.issue;
+      await _persistReason();
+    }
+    if (count == 0 && stopped == null && createBaseline) {
       capture(doc);
     }
   }
