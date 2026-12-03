@@ -169,10 +169,19 @@ class VideoClip {
   );
   ClipPose poseAt(int us) {
     if (keys.isEmpty) return const ClipPose();
-    final i = keys.indexWhere((k) => k.timeUs > us);
-    if (i <= 0) return i == 0 ? keys.first.pose : keys.last.pose;
-    final a = keys[i - 1],
-        b = keys[i],
+    if (us <= keys.first.timeUs) return keys.first.pose;
+    if (us >= keys.last.timeUs) return keys.last.pose;
+    var low = 1, high = keys.length - 1;
+    while (low < high) {
+      final mid = (low + high) ~/ 2;
+      if (keys[mid].timeUs <= us) {
+        low = mid + 1;
+      } else {
+        high = mid;
+      }
+    }
+    final a = keys[low - 1],
+        b = keys[low],
         t = ((us - a.timeUs) / (b.timeUs - a.timeUs)).clamp(0.0, 1.0);
     return a.pose.lerp(b.pose, switch (a.easing) {
       ClipEasing.linear => t,
