@@ -37,8 +37,19 @@ void main() {
       await SketchStore(file).open(reopened);
       expect(reopened.tiles.toSet(), hasLength(1));
       expect(reopened.read(8191, 8191), 0x804587cd);
+      reopened.color = 0xff795599;
+      expect(await reopened.fillAt(512, 600, gap: 3), isTrue);
+      expect(reopened.tiles.toSet(), hasLength(1));
+      expect(reopened.read(8191, 8191), reopened.color);
+      reopened.undo();
+      expect(reopened.read(8191, 8191), 0x804587cd);
+      reopened.redo();
+      expect(reopened.read(0, 0), 0xff795599);
       final partial = Sketch(width: 257, height: 255)..color = 0xff335577;
       await partial.fillAt(0, 0);
+      partial.color = 0x80789abc;
+      await partial.fillAt(256, 254);
+      expect(partial.tiles.toSet(), hasLength(4));
       final image = partial.snapshotForDisk();
       final last = image.layers.single.tiles.values.last;
       expect(partial.read(256, 254), partial.color);
@@ -46,6 +57,25 @@ void main() {
       expect(last[127 * Sketch.tileSize], 0);
     },
   );
+  test(
+    'a recolor preserves a single changed pixel in a repeated tile shape',
+    () async {
+      final s = Sketch(width: 512, height: 128)..color = 0xff112233;
+      await s.fillAt(0, 0);
+      s
+        ..tool = DrawingTool.pen
+        ..nib = InkNib.direct
+        ..size = 4
+        ..color = 0xff000000;
+      s.start(const Offset(300, 20), 1, 0, 0);
+      s.finish();
+      s.color = 0xff778899;
+      await s.fillAt(0, 0);
+      expect(s.read(300, 20), 0xff000000);
+      expect(s.read(511, 127), s.color);
+    },
+  );
+
   test(
     'an alpha-locked fill prepares without touching paint, preserves alpha and can cancel',
     () async {

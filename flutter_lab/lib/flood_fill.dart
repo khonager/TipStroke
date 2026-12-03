@@ -323,7 +323,7 @@ class PreparedFill {
   /// contributes only its covered fraction of a cell, including edge cells.
   Map<int, Path> preparationMask() {
     final paths = <int, Path>{};
-    if (_blankCanvas && _after.isNotEmpty) {
+    if (_uniformCanvas && _after.isNotEmpty) {
       return {
         72: Path()
           ..addRect(Rect.fromLTWH(0, 0, width.toDouble(), height.toDouble())),
@@ -363,12 +363,42 @@ class PreparedFill {
     return paths;
   }
 
-  // With no existing paint or selection, the connected region is known before
-  // the drop. Build just the distinct tile shapes when the user releases.
-  late final bool _blankCanvas =
-      source.isEmpty && selection == null && !alphaLocked && ink != 0;
+  // Whole-layer fills can reuse one immutable buffer per edge shape. Verify
+  // every distinct source shape so imported tiles and brush edits stay exact.
+  late final bool _uniformCanvas = _isUniformCanvas();
 
-  void _prepareBlankCanvas() {
+  bool _isUniformCanvas() {
+    if (selection != null || alphaLocked || ink == 0 || ink == target)
+      return false;
+    if (source.isEmpty) return true;
+    const side = Sketch.tileSize;
+    if (source.length !=
+        ((width + side - 1) ~/ side) * ((height + side - 1) ~/ side))
+      return false;
+    final shapes = <(int, int), Uint32List>{};
+    for (var y = 0; y < height; y += side) {
+      for (var x = 0; x < width; x += side) {
+        final tile = source[_key(x, y)];
+        if (tile == null) return false;
+        final w = math.min(side, width - x), h = math.min(side, height - y);
+        final previous = shapes[(w, h)];
+        if (previous != null) {
+          if (!identical(previous, tile)) return false;
+          continue;
+        }
+        for (var row = 0; row < side; row++) {
+          for (var col = 0; col < side; col++) {
+            if (tile[row * side + col] != (row < h && col < w ? target : 0))
+              return false;
+          }
+        }
+        shapes[(w, h)] = tile;
+      }
+    }
+    return true;
+  }
+
+  void _prepareUniformCanvas() {
     final shapes = <(int, int), Uint32List>{};
     const edge = Sketch.tileSize;
     for (var y = 0; y < height; y += edge) {
@@ -434,7 +464,7 @@ class PreparedFill {
 
   bool containsSeed(int px, int py) {
     if (px < 0 || py < 0 || px >= width || py >= height) return false;
-    if (_blankCanvas && _after.isNotEmpty) return true;
+    if (_uniformCanvas && _after.isNotEmpty) return true;
     final key = _key(px, py), bit = _bit(px, py);
     return (source[key]?[bit] ?? 0) == target &&
         ((visited[key]?[bit >> 3] ?? 0) & (1 << (bit & 7))) != 0;
@@ -523,9 +553,9 @@ class PreparedFill {
     bool Function()? continueWork,
     void Function(Map<int, Path>?)? onProgress,
   }) async {
-    if (_blankCanvas) {
+    if (_uniformCanvas) {
       if (!hover && !_cancelled && (continueWork?.call() ?? true))
-        _prepareBlankCanvas();
+        _prepareUniformCanvas();
       return;
     }
     final feedbackClock = Stopwatch()..start();
@@ -566,9 +596,10 @@ class PreparedFill {
       layer.tiles[entry.key] = entry.value;
       doc._touch(entry.key);
     }
-    if (_blankCanvas) {
+    if (_uniformCanvas) {
       final weight =
           _after.values.toSet().length +
+          source.values.toSet().length +
           Sketch._sharedCelHistoryWeight([_after]);
       doc._rememberTileChanges(layer, before, weight);
       return true;
