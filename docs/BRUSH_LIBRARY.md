@@ -13,6 +13,16 @@ sharing, export, duplicate/delete, description, and favorite reordering inline.
 The preview itself selects the tip. All card content remains scrollable at large
 font sizes and in split windows.
 
+The folder icon beside the filters opens all brush categories. Create an empty group, choose its brushes, rename it, change dock visibility or reorder it by dragging or using the arrows. Removing a category keeps its brushes.
+
+The import icon beside the library filters opens a tip or pack. Importing a named pack opens its category and clears the previous search so its brushes are visible. Large pack decoding runs off the drawing UI thread.
+
+Pixel pencil, Pixel line and Dither are available in the drawing brush library. They use the pixel renderer and can be favorited, categorized, reordered and assigned to dock slots. Previously saved native slot and category references resolve by their original tip IDs.
+
+You can find stock brushes by searching for their author, TipStroke. Imported tips retain their supplied author.
+
+Saving a created or edited tip equips it for drawing and keeps the library open. Opening the library from a dock slot also assigns the saved tip to that slot.
+
 In the Flutter library, open a category and tap its export icon to save the complete pack in shelf order. Search only changes which brushes are shown. **Export visible brushes** in Library actions saves the filtered selection. Each category holds up to 200 brushes. At capacity, existing members can still be removed. Importing a pack that would overflow an existing category leaves the library intact.
 
 ## Original tips

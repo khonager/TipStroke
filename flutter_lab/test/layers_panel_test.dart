@@ -165,10 +165,16 @@ void main() {
     expect(doc.opacityWarmTiles(1, visible), isEmpty);
     expect(doc.layerOpacity(1), 1);
     expect(doc.undoCount, 0);
+    for (var i = 0; i < 80 && view.paper.opacityTextures[0].full == null; i++) {
+      await view.cycle();
+    }
+    expect(view.paper.opacityTextures[0].below, isNotNull);
+    expect(view.paper.opacityTextures[0].full, isNotNull);
 
     await t.tap(find.byTooltip('Close layers'));
     await t.pumpAndSettle();
     expect(doc.opacityWarmTiles(1, visible), [0]);
+    expect(view.paper.opacityTextures, isEmpty);
   });
 
   testWidgets('layer drag and drop reorders and groups at the shown target', (

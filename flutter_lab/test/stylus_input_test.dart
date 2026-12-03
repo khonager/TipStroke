@@ -8,6 +8,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ink_lab/brush_preferences.dart';
 import 'package:ink_lab/gesture_options.dart';
 import 'package:ink_lab/main.dart';
+import 'package:ink_lab/photo_layer.dart';
+import 'package:image/image.dart' as img;
 import 'package:ink_lab/sketch.dart';
 import 'package:ink_lab/sketch_store.dart';
 import 'package:ink_lab/stylus_input.dart';
@@ -164,6 +166,69 @@ void main() {
       expect(focusChanges, [true, false, null]);
     },
   );
+
+  testWidgets('previous tool keeps a failed photo move available to retry', (
+    t,
+  ) async {
+    final doc = await open(t);
+    await t.tap(find.text('Select'));
+    await t.pump();
+    final bytes = img.encodePng(
+      img.Image(width: 8, height: 8)..setPixelRgba(1, 1, 255, 40, 20, 255),
+    );
+    final photo = PhotoLayer.fromMetadata({
+      'width': 8,
+      'height': 8,
+      'imageBytes': bytes.length,
+      'masks': [],
+      'x': 4,
+      'y': 4,
+      'scale': 1,
+      'angle': 0,
+      'stretchX': 1,
+      'stretchY': 1,
+      'filtered': false,
+    }, bytes);
+    expect(
+      await t.runAsync(() => doc.placePhoto(0, photo, importing: true)),
+      true,
+    );
+    doc.selection = const Rect.fromLTWH(0, 0, 8, 8);
+    expect(doc.beginFloatingMove(), true);
+    doc.previewFloatingMove(const Offset(10, 0));
+    final before = doc.undoCount;
+    final original = Uint8List.fromList(photo.original);
+    photo.original.fillRange(0, original.length, 0);
+    await send(t, 'previousTool');
+    for (
+      var i = 0;
+      i < 80 &&
+          find.textContaining('Could not place the image').evaluate().isEmpty;
+      i++
+    ) {
+      await t.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 10)),
+      );
+      await t.pump();
+    }
+    expect(find.textContaining('Could not place the image'), findsOneWidget);
+    expect(doc.tool, DrawingTool.select);
+    expect(doc.hasFloatingMove, true);
+    expect(doc.undoCount, before);
+    photo.original.setAll(0, original);
+    await send(t, 'previousTool');
+    for (var i = 0; i < 100 && doc.hasFloatingMove; i++) {
+      await t.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 10)),
+      );
+      await t.pump();
+    }
+    expect(doc.hasFloatingMove, false);
+    expect(doc.tool, DrawingTool.pen);
+    expect(doc.undoCount, before + 1);
+    expect(doc.layerPixel(0, 11, 1), 0xffff2814);
+    await close(t);
+  });
 
   testWidgets('drawing focus stays active in overlays and restores on exit', (
     t,

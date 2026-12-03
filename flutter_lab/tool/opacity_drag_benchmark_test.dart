@@ -59,6 +59,15 @@ void main() {
     await tester.pumpAndSettle();
     expect(slider.hitTestable(), findsOneWidget);
     final track = tester.getRect(slider);
+    // A user opens Layers, finds the slider, then starts the first drag.
+    await tester.pump(const Duration(milliseconds: 200));
+    for (var i = 0; i < 24; i++) {
+      await tester.pump(const Duration(milliseconds: 16));
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 2)),
+      );
+    }
+    final initialUploads = diagnostics.measurements.textures;
     final gesture = await tester.startGesture(track.center);
     Future<void> move(double fraction) async {
       await gesture.moveTo(
@@ -80,6 +89,9 @@ void main() {
         () => Future<void>.delayed(const Duration(milliseconds: 2)),
       );
     }
+    print(
+      'First 20 slider moves: ${diagnostics.measurements.textures - initialUploads} texture uploads',
+    );
     expect(diagnostics.doc.previewingLayerOpacity, isTrue);
     final before = diagnostics.measurements.textures;
     final times = <int>[];

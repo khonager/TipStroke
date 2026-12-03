@@ -5,7 +5,9 @@ import 'brush_catalog.dart';
 const maxBrushPackMembers = 200;
 const maxBrushFileBytes = 32 * 1024 * 1024;
 
-({String? group, List<LibraryBrush> brushes}) decodeBrushFile(Uint8List bytes) {
+typedef BrushPack = ({String? group, List<LibraryBrush> brushes});
+
+BrushPack decodeBrushFile(Uint8List bytes) {
   if (bytes.length > maxBrushFileBytes)
     throw const FormatException('Brush pack exceeds 32 MB.');
   final root = jsonDecode(utf8.decode(bytes));

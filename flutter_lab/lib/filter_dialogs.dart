@@ -345,6 +345,7 @@ class _PreviewState extends State<_FilterPreview> {
   late final source = widget.doc.effectPreview(
     widget.index,
     widget.overlay == null ? 128 : 448,
+    stillNeeded: () => mounted,
   );
   @override
   void initState() {
@@ -382,7 +383,9 @@ class _PreviewState extends State<_FilterPreview> {
         }
         return;
       }
-      final (w, h, pixels, mask) = source;
+      final sample = await source;
+      if (!mounted || sample == null) return;
+      final (w, h, pixels, mask) = sample;
       final v = widget.settings;
       final scaled = FilterSettings(
         kind: v.kind,

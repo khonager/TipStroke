@@ -24,10 +24,15 @@ void main() {
       final dir = Directory.systemTemp.createTempSync('tip-templates');
       addTearDown(() => dir.deleteSync(recursive: true));
       final prefs = BrushPreferences(File('${dir.path}/brushes.json'), stock);
+      final equipped = <LibraryBrush>[];
       await tester.pumpWidget(
         MaterialApp(
           home: Scaffold(
-            body: BrushShelf(library: prefs, active: stock.first),
+            body: BrushShelf(
+              library: prefs,
+              active: stock.first,
+              onTipSaved: equipped.add,
+            ),
           ),
         ),
       );
@@ -53,7 +58,12 @@ void main() {
           );
           await tester.pump(const Duration(milliseconds: 40));
         }
-        if (!accept) expect(prefs.custom, isEmpty);
+        if (!accept) {
+          expect(prefs.custom, isEmpty);
+          expect(equipped, isEmpty);
+        } else {
+          expect(equipped.last.id, prefs.custom.last);
+        }
       }
       final saved = (await tester.runAsync(() => BrushPreferences.load(dir)))!;
       final tips = saved.brushes
@@ -385,6 +395,68 @@ void main() {
       isTrue,
     );
   });
+  testWidgets(
+    'manage empty groups, reorder and change dock visibility without changing the open category',
+    (tester) async {
+      final dir = Directory.systemTemp.createTempSync('brush-groups');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final prefs = BrushPreferences(File('${dir.path}/brushes.json'), stock);
+      prefs.category('Paint');
+      prefs.categories['Paint']!.add(stock.first.id);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: BrushShelf(
+              library: prefs,
+              active: stock.first,
+              initialCategory: 'Paint',
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.byTooltip('Manage brush categories'));
+      await tester.pumpAndSettle();
+      Future<void> waitForSave() async {
+        final done = find.byWidgetPredicate(
+          (w) => w is IconButton && w.tooltip == 'Done' && w.onPressed != null,
+        );
+        for (var i = 0; i < 80; i++) {
+          await tester.pump(const Duration(milliseconds: 25));
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 4)),
+          );
+          if (done.evaluate().isNotEmpty) break;
+        }
+        await tester.pumpAndSettle();
+      }
+
+      await tester.tap(find.byTooltip('Create category'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+      await tester.enterText(find.byType(TextFormField), 'Fine tips');
+      await tester.tap(find.text('Save'));
+      await waitForSave();
+      expect(prefs.categories['Fine tips'], isEmpty);
+      await tester.tap(find.byTooltip('Move Fine tips earlier'));
+      await waitForSave();
+      await tester.tap(find.byTooltip('Hide Paint from dock'));
+      await waitForSave();
+      await tester.tap(find.byTooltip('Done'));
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widget<ChoiceChip>(find.widgetWithText(ChoiceChip, 'Paint'))
+            .selected,
+        true,
+      );
+      final reopened = (await tester.runAsync(
+        () => BrushPreferences.load(dir),
+      ))!;
+      expect(reopened.categories.keys, ['Fine tips', 'Paint']);
+      expect(reopened.dockCategories, isEmpty);
+      expect(reopened.categories['Paint'], [stock.first.id]);
+    },
+  );
   testWidgets('search finds an imported author and reports an empty result', (
     tester,
   ) async {
@@ -410,6 +482,11 @@ void main() {
     expect(find.byKey(ValueKey(brush.id)), findsOneWidget);
     expect(find.text('Studio Finch'), findsOneWidget);
     expect(find.byKey(ValueKey(stock.last.id)), findsNothing);
+    await tester.enterText(find.byType(TextField), ' tipSTROKE ');
+    await tester.pump();
+    expect(find.byKey(ValueKey(stock.last.id)), findsOneWidget);
+    expect(find.byKey(ValueKey(brush.id)), findsNothing);
+    expect(find.text('TipStroke'), findsOneWidget);
     await tester.enterText(find.byType(TextField), 'no such author');
     await tester.pump();
     expect(find.text('No matching brushes.'), findsOneWidget);
@@ -503,7 +580,7 @@ void main() {
     () async {
       final dir = Directory.systemTemp.createTempSync('tipstroke-brush-order');
       addTearDown(() => dir.deleteSync(recursive: true));
-      final prefs = BrushPreferences(File('${dir.path}/brushes.json'), stock);
+      final prefs = await BrushPreferences.load(dir);
       final ids = stock.take(3).map((b) => b.id).toList();
       prefs.favorites.addAll(ids);
       prefs.category('Ink');
@@ -530,6 +607,60 @@ void main() {
           prefs.brushesIn(section).map((b) => b.id),
         );
       }
+    },
+  );
+  test(
+    'previous pixel favorites, category and dock assignments resolve on upgrade',
+    () async {
+      final dir = Directory.systemTemp.createTempSync('pixel-upgrade');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final file = File('${dir.path}/brushes.json');
+      await file.writeAsString(
+        jsonEncode({
+          'favorites': ['pixel-dither-v1'],
+          'categories': {
+            'Pixel art': ['pixel-line-v1'],
+          },
+          'pins': ['pixel-pencil-v1'],
+        }),
+      );
+      final prefs = await BrushPreferences.load(dir);
+      expect(
+        prefs.pixelTool(prefs.brushesIn('/stars').single),
+        PixelTip.dither,
+      );
+      expect(
+        prefs.pixelTool(prefs.brushesIn('Pixel art').single),
+        PixelTip.line,
+      );
+      expect(prefs.pixelTool(prefs.pinnedTips.first), PixelTip.pencil);
+      final pencil = prefs.pinnedTips.first;
+      final pack = encodeBrushFile([pencil], group: 'Pixel art');
+      expect(prefs.importFile(pack).single, same(pencil));
+      expect(prefs.importFile(pack).single, same(pencil));
+      expect(prefs.categories['Pixel art'], [
+        'pixel-line-v1',
+        'pixel-pencil-v1',
+      ]);
+      expect(prefs.custom, isEmpty);
+      // Older Flutter versions allowed a custom import to own this ID.
+      await file.writeAsString(
+        jsonEncode({
+          'custom': [
+            {
+              ...stock.first.package(),
+              'id': 'pixel-dither-v1',
+              'name': 'My brush',
+            },
+          ],
+        }),
+      );
+      final upgraded = await BrushPreferences.load(dir);
+      final custom = upgraded.brushes.singleWhere(
+        (b) => b.id == 'pixel-dither-v1',
+      );
+      expect(custom.name, 'My brush');
+      expect(upgraded.pixelTool(custom), isNull);
     },
   );
   testWidgets('Share tip hands the selected editable brush to the system', (

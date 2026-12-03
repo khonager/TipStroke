@@ -9,6 +9,7 @@ import 'gesture_options.dart';
 import 'tip_adjustments.dart';
 import 'package:flutter/services.dart';
 import 'brush_catalog.dart';
+import 'sketch.dart' show PixelTip;
 
 class BrushPreferences {
   BrushPreferences(this.file, this.brushes);
@@ -327,35 +328,44 @@ class BrushPreferences {
       ..addAll(ordered);
   }
 
-  List<LibraryBrush> importFile(Uint8List bytes) {
-    final incoming = decodeBrushFile(bytes);
-    if (custom.length + incoming.brushes.length > 200)
+  List<LibraryBrush> importFile(Uint8List bytes) =>
+      installPack(decodeBrushFile(bytes));
+
+  List<LibraryBrush> installPack(BrushPack incoming) {
+    final existing = {for (final brush in brushes) brush.id: brush};
+    final installed = <LibraryBrush>[];
+    final members = <LibraryBrush>[];
+    for (final brush in incoming.brushes) {
+      final previous = existing[brush.id];
+      if (previous != null && pixelTool(previous) != null) {
+        members.add(previous);
+      } else {
+        final copy = previous == null
+            ? brush
+            : LibraryBrush.fromPackage({...brush.package(), 'id': _id()});
+        installed.add(copy);
+        members.add(copy);
+      }
+    }
+    if (custom.length + installed.length > 200)
       throw const FormatException('The library holds 200 custom tips.');
-    final ids = brushes.map((b) => b.id).toSet();
-    final added = [
-      for (final b in incoming.brushes)
-        if (ids.add(b.id))
-          b
-        else
-          LibraryBrush.fromPackage({...b.package(), 'id': _id()}),
-    ];
     final group = incoming.group?.trim();
+    final memberIds = members.map((brush) => brush.id);
     if (group != null) {
-      if ((categories[group]?.length ?? 0) + added.length >
-          maxBrushPackMembers) {
+      if ({...?categories[group], ...memberIds}.length > maxBrushPackMembers) {
         throw FormatException(
           'Import would exceed the 200-brush limit for $group.',
         );
       }
       category(group);
     }
-    brushes.addAll(added);
-    custom.addAll(added.map((b) => b.id));
-    if (group != null) categories[group]!.addAll(added.map((b) => b.id));
-    return added;
+    brushes.addAll(installed);
+    custom.addAll(installed.map((brush) => brush.id));
+    if (group != null) categories[group]!.addAll(memberIds);
+    return members;
   }
 
-  Future<void> _lastWrite = Future.value();
+  static final _pendingWrites = <String, Future<void>>{};
 
   // Decode textures on a worker. A damaged legacy file must not prevent the
   // editor from opening its existing shared brushes.
@@ -503,19 +513,34 @@ class BrushPreferences {
       );
   }
 
-  static Future<BrushPreferences> load(Directory directory) async {
-    final source = await rootBundle.loadString(
-      'assets/brushes/android_presets.json',
-    );
-    final result = BrushPreferences(
-      File('${directory.path}/brushes.json'),
-      LibraryBrush.parse(source),
-    );
+  PixelTip? pixelTool(LibraryBrush? brush) =>
+      brush == null || custom.contains(brush.id)
+      ? null
+      : PixelTip.values.where((tip) => tip.id == brush.id).firstOrNull;
+
+  void _addPixelTools() {
+    final ink = brushes.firstWhere((brush) => brush.id == 'ink-v1');
+    for (final tip in PixelTip.values) {
+      // Preserve older imported brushes that already own one of these IDs.
+      if (brushes.any((brush) => brush.id == tip.id)) continue;
+      brushes.add(
+        LibraryBrush.fromPackage({
+          ...ink.source,
+          'id': tip.id,
+          'name': tip.label,
+          'size': 1.0,
+        }),
+      );
+    }
+  }
+
+  static (BrushPreferences, Map<String, dynamic>, Map<String, dynamic>)
+  _readSaved(File file, String catalog) {
+    final result = BrushPreferences(file, LibraryBrush.parse(catalog));
     Map<String, dynamic> savedGestures = {};
     Map<String, dynamic> prefs = {};
-    if (await result.file.exists()) {
-      prefs =
-          jsonDecode(await result.file.readAsString()) as Map<String, dynamic>;
+    if (file.existsSync()) {
+      prefs = jsonDecode(file.readAsStringSync()) as Map<String, dynamic>;
       if (prefs['finger'] case final bool finger) {
         result.finger = finger;
         savedGestures['drag'] = result.gestures.drag.name;
@@ -537,6 +562,7 @@ class BrushPreferences {
         result.brushes.add(brush);
         result.custom.add(brush.id);
       }
+      result._addPixelTools();
       result._ownedDefaults.addAll(
         (prefs['ownedDefaults'] as List? ?? []).whereType<String>().where(
           result.custom.contains,
@@ -575,7 +601,21 @@ class BrushPreferences {
           )..restore(values);
         }
       }
+    } else {
+      result._addPixelTools();
     }
+    return (result, prefs, savedGestures);
+  }
+
+  static Future<BrushPreferences> load(Directory directory) async {
+    final source = await rootBundle.loadString(
+      'assets/brushes/android_presets.json',
+    );
+    final file = File('${directory.path}/brushes.json');
+    await _pendingWrites[file.absolute.path];
+    final (result, prefs, savedGestures) = await Isolate.run(
+      () => _readSaved(file, source),
+    );
     final readTuning = prefs['checkedNativeTuning'] != true;
     result._checkedNativeTuning = !readTuning;
     result._importedNativeLibrary = prefs['importedNativeLibrary'] == true;
@@ -689,8 +729,19 @@ class BrushPreferences {
     return result;
   }
 
+  static Future<void> _writeSnapshot(
+    String path,
+    Map<String, dynamic> snapshot,
+  ) => Isolate.run(() {
+    final file = File(path);
+    file.parent.createSync(recursive: true);
+    final tmp = File('$path.tmp');
+    tmp.writeAsStringSync(jsonEncode(snapshot), flush: true);
+    tmp.renameSync(path);
+  });
+
   Future<void> save() {
-    final json = jsonEncode({
+    final snapshot = <String, dynamic>{
       'finger': finger,
       'gestures': gestures.toJson(),
       'tipAdjustments': tips.toJson(),
@@ -705,25 +756,26 @@ class BrushPreferences {
       'ownedDefaults': _ownedDefaults.toList(),
       'custom': [
         for (final b in brushes)
-          if (custom.contains(b.id)) b.source,
+          if (custom.contains(b.id)) Map.of(b.source),
       ],
       'favorites': favorites.toList(),
-      'libraryOrder': _libraryOrder,
-      'pins': _pins,
-      'pinHistory': _pinHistory,
+      'libraryOrder': List.of(_libraryOrder),
+      'pins': List.of(_pins),
+      'pinHistory': [for (final entries in _pinHistory) List.of(entries)],
       'hiddenDockCategories': hiddenDockCategories.toList(),
       'categories': {
         for (final e in categories.entries) e.key: e.value.toList(),
       },
       'presets': {for (final brush in brushes) brush.id: brush.preferences()},
+    };
+    final path = file.absolute.path;
+    final previous = _pendingWrites[path] ?? Future<void>.value();
+    final write = previous.then((_) => _writeSnapshot(path, snapshot));
+    final settled = write.catchError((Object _) {});
+    _pendingWrites[path] = settled;
+    settled.then((_) {
+      if (identical(_pendingWrites[path], settled)) _pendingWrites.remove(path);
     });
-    final write = _lastWrite.then((_) async {
-      await file.parent.create(recursive: true);
-      final tmp = File('${file.path}.tmp');
-      await tmp.writeAsString(json, flush: true);
-      await tmp.rename(file.path);
-    });
-    _lastWrite = write.catchError((Object _) {});
     return write;
   }
 }
