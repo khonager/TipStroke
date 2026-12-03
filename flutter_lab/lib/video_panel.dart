@@ -158,32 +158,37 @@ Future<ClipKey?> showClipPlacement(
     }
   }
 
-  Widget editor(ClipCanvasViewport? viewport, ValueChanged<ClipKey?> finish) =>
-      _PoseDialog(
-        local,
-        clip,
-        doc.width / doc.height,
-        () => clipSourceFrame(
-          doc,
-          project,
-          clip,
-          edit.assets[clip.assetId]!,
-          local,
-          640,
-        ),
-        previewFrame,
-        contextFrame,
-        edit
-                .samples(position)
-                .where((sample) => sample.clip.id == clip.id)
-                .firstOrNull
-                ?.opacity ??
-            1.0,
-        Color(doc.effectiveBackground),
-        expanded,
-        viewport,
-        finish,
-      );
+  Widget editor(
+    ClipCanvasViewport? viewport,
+    ValueChanged<ClipKey?> finish,
+  ) => _PoseDialog(
+    local,
+    clip,
+    doc.width / doc.height,
+    () => clipSourceFrame(
+      doc,
+      project,
+      clip,
+      edit.assets[clip.assetId]!,
+      local,
+      640,
+    ),
+    previewFrame,
+    contextFrame,
+    edit
+            .samples(position)
+            .where((sample) => sample.clip.id == clip.id)
+            .firstOrNull
+            ?.opacity ??
+        1.0,
+    // The lower plane already includes paper when media sits between paint layers.
+    edit.hasPaintLayerPlacement
+        ? Colors.transparent
+        : Color(doc.effectiveBackground),
+    expanded,
+    viewport,
+    finish,
+  );
   if (onCanvas != null) return onCanvas(editor);
   return showDialog<ClipKey>(
     context: context,

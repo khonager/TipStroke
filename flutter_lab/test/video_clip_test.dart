@@ -748,7 +748,7 @@ void main() {
       addTearDown(() => dir.deleteSync(recursive: true));
       final photo = File('${dir.path}/actor.png');
       await t.runAsync(() async => photo.writeAsBytes(await solid(0xff1368af)));
-      final doc = Sketch(width: 32, height: 32);
+      final doc = Sketch(width: 32, height: 32)..setBackground(0xff654321, .5);
       void paint(int x, int color) {
         doc
           ..tool = DrawingTool.pen
@@ -790,6 +790,27 @@ void main() {
         final center = view.screen(x + .5, 16.5);
         expect(pixels(center.dx.round(), center.dy.round()), rgba);
       }
+      await t.tap(find.byTooltip('Layers'));
+      await t.pumpAndSettle();
+      final move = find.byTooltip('Transform Actor');
+      await t.ensureVisible(move);
+      await t.tap(move);
+      await t.pump(const Duration(milliseconds: 350));
+      final lower = find.byKey(const ValueKey('placement-behind'));
+      for (var i = 0; i < 80 && lower.evaluate().isEmpty; i++) {
+        await view.cycle();
+      }
+      final background = t.widget<RawImage>(lower).image!;
+      final rgba = await t.runAsync(
+        () => background.toByteData(format: ui.ImageByteFormat.rawStraightRgba),
+      );
+      expect(rgba!.getUint8(3), 128);
+      final paperBox = find
+          .ancestor(of: lower, matching: find.byType(ColoredBox))
+          .first;
+      expect(t.widget<ColoredBox>(paperBox).color.a, 0);
+      await t.tap(find.text('Cancel'));
+      await t.pumpAndSettle();
     },
   );
 
