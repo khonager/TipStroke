@@ -86,11 +86,16 @@ jobs:
           sensor_driver=$!
           trap 'kill "$sensor_driver" 2>/dev/null || true' EXIT
           set -o pipefail
+          export NSUnbufferedIO=YES
           xcodebuild test-without-building "${build_args[@]}" \
             -only-testing:TipStrokeTests/ProcessReplayTests/testLegacyAndroidBrushCommandReplaysAcrossScrub \
             -only-testing:TipStrokeTests/ProjectExchangeTests/testStageEditableFlutterCopy \
             -only-testing:TipStrokeUITests/FlutterGalleryTests \
-            -resultBundlePath build/ios-flutter-test.xcresult | tee "$testlog"
+            -resultBundlePath build/ios-flutter-test.xcresult | tee "$testlog" || {
+                xcrun simctl spawn "$device" log show --last 4m --style compact \
+                  --predicate 'process == "coreauthd" OR subsystem BEGINSWITH "com.apple.LocalAuthentication"' | tail -120
+                exit 1
+              }
           cat > "$RUNNER_TEMP/check-export.swift" <<'SWIFT'
           import Foundation
           import ImageIO
