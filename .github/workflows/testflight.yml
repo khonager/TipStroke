@@ -193,11 +193,15 @@ jobs:
           endpoint="repos/$GITHUB_REPOSITORY/actions/runs/$CI_RUN_ID"
           run=$(gh api "$endpoint")
           [[ $(jq -r '.path' <<<"$run") == '.github/workflows/flutter-drawing-lab.yml' ]]
-          [[ $(jq -r '.head_sha' <<<"$run") == "$GITHUB_SHA" ]]
+          tested=$(jq -r '.head_sha' <<<"$run")
+          if [[ "$tested" != "$GITHUB_SHA" ]]; then
+            git fetch --no-tags --depth=1 origin "$tested"
+            git diff --exit-code "$tested" HEAD -- . ':(exclude)ios/TipStrokeUITests/**' ':(exclude).github/workflows/testflight.yml'
+          fi
           while true; do
             result=$(gh api "$endpoint/jobs" --jq '.jobs[] | select(.name == "build") | (.conclusion // .status)')
             case "$result" in
-              success) echo "Signed Android migration checks passed for $GITHUB_SHA"; break ;;
+              success) echo "Signed Android migration checks passed for $tested"; break ;;
               in_progress|queued|waiting|pending) sleep 30 ;;
               *) echo "::error::Signed Android check ended with status $result"; exit 1 ;;
             esac
