@@ -1032,3 +1032,20 @@ A cloud fixture saved 120 editable 512-square animation frames, each containing
 124,780,544 bytes. These figures exclude the current frame, map overhead and
 temporary validation buffers. Flat colors compress much better than noisy
 paint or photographs.
+
+### Signed .27 release check
+
+The final APK was installed over .26 and exercised with two overlapping painted
+layers on the 60 Hz Android emulator. The last rolling sample from the repeated
+gesture checks was:
+
+| Gesture | .26 frames over 16.7 ms | .27 frames over 16.7 ms | .26 build / raster p95 | .27 build / raster p95 |
+| --- | ---: | ---: | ---: | ---: |
+| Live opacity | 57 / 120 | 36 / 120 | 22.9 / 22.5 ms | 12.1 / 20.3 ms |
+| Quick fit | 19 / 56 | 5 / 56 | 4.3 / 19.1 ms | 4.4 / 17.1 ms |
+
+The release run and the earlier comparison both show less build time for
+opacity. Rendering still misses the emulator frame budget, and the two runs
+differ enough that their counts should be reported separately. Android
+FrameTimeline did not report presentation timestamps for the brush gesture.
+[Signed release check](https://github.com/khonager/TipStroke/actions/runs/47038134040)
