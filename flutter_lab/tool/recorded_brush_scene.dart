@@ -69,11 +69,20 @@ Future<Uint8List> recordedBrushScene(Directory directory) async {
   sketch.redo();
 
   final project = File('${directory.path}/recorded-brush-sketch');
+  // Save on an empty frame so the recorded artwork reopens as dormant paint.
+  sketch.addFrame();
   await SketchStore(project).save(sketch);
+  sketch.selectFrame(0);
   final reopened = Sketch();
   if (!await SketchStore(project).open(reopened) || reopened.layerCount != 2) {
     throw StateError('Recorded brush scene could not be reopened');
   }
+  final pending = reopened.prepareFrame(0, () => true);
+  if (reopened.selectedFrame != 1 || pending == null) {
+    throw StateError('Expected a dormant recorded frame');
+  }
+  await pending;
+  reopened.selectFrame(0);
   final output = ByteData(reopened.width * reopened.height * 4);
   var offset = 0;
   for (var y = 0; y < reopened.height; y++) {
