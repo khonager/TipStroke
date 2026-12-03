@@ -2406,9 +2406,21 @@ class Sketch {
       final tile = layer.tiles[key];
       if (tile != null && !tile.any((v) => v != 0)) layer.tiles.remove(key);
     }
+    _rememberTileChanges(
+      layer, before, before.length,
+      selectedBefore: selectedBefore,
+      selectedAfter: selectedAfter,
+    );
+    return true;
+  }
+
+  void _rememberTileChanges(_Layer layer, _TileState before, int weight, {
+    PixelSelection? selectedBefore,
+    PixelSelection? selectedAfter,
+  }) {
     final id = layer.frameId;
     _remember(
-      before.length,
+      weight,
       () {
         final frame = _frames.indexWhere((f) => f.id == id);
         if (frame >= 0) selectFrame(frame);
@@ -2417,7 +2429,6 @@ class Sketch {
       selectedBefore: selectedBefore,
       selectedAfter: selectedAfter,
     );
-    return true;
   }
 
   void cancel() {

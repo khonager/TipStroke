@@ -264,7 +264,7 @@ class PreparedFill {
     this.ink,
     this.tolerance,
     this.gap,
-  ) : source = Map.of(layer.tiles),
+  ) : source = Map.of(layer.existingTiles),
       alphaLocked = layer.alphaLocked,
       erasingLockedLayer = layer.alphaLocked && doc.tool == DrawingTool.eraser,
       generation = doc.generation,
@@ -323,6 +323,12 @@ class PreparedFill {
   /// contributes only its covered fraction of a cell, including edge cells.
   Map<int, Path> preparationMask() {
     final paths = <int, Path>{};
+    if (_blankCanvas && _after.isNotEmpty) {
+      return {
+        72: Path()
+          ..addRect(Rect.fromLTWH(0, 0, width.toDouble(), height.toDouble())),
+      };
+    }
     final coverage = _coverage;
     if (coverage == null) return paths;
     for (var y = 0; y < _previewHeight; y++) {
@@ -355,6 +361,30 @@ class PreparedFill {
       }
     }
     return paths;
+  }
+
+  // With no existing paint or selection, the connected region is known before
+  // the drop. Build just the distinct tile shapes when the user releases.
+  late final bool _blankCanvas =
+      source.isEmpty && selection == null && !alphaLocked && ink != 0;
+
+  void _prepareBlankCanvas() {
+    final shapes = <(int, int), Uint32List>{};
+    const edge = Sketch.tileSize;
+    for (var y = 0; y < height; y += edge) {
+      final h = math.min(edge, height - y);
+      for (var x = 0; x < width; x += edge) {
+        final w = math.min(edge, width - x);
+        _after[_key(x, y)] = shapes.putIfAbsent((w, h), () {
+          final tile = Uint32List(Sketch.tilePixels);
+          for (var row = 0; row < h; row++) {
+            tile.fillRange(row * edge, row * edge + w, ink);
+          }
+          return tile.asUnmodifiableView();
+        });
+      }
+    }
+    pending.clear();
   }
 
   final _after = <int, Uint32List>{};
@@ -404,6 +434,7 @@ class PreparedFill {
 
   bool containsSeed(int px, int py) {
     if (px < 0 || py < 0 || px >= width || py >= height) return false;
+    if (_blankCanvas && _after.isNotEmpty) return true;
     final key = _key(px, py), bit = _bit(px, py);
     return (source[key]?[bit] ?? 0) == target &&
         ((visited[key]?[bit >> 3] ?? 0) & (1 << (bit & 7))) != 0;
@@ -492,6 +523,11 @@ class PreparedFill {
     bool Function()? continueWork,
     void Function(Map<int, Path>?)? onProgress,
   }) async {
+    if (_blankCanvas) {
+      if (!hover && !_cancelled && (continueWork?.call() ?? true))
+        _prepareBlankCanvas();
+      return;
+    }
     final feedbackClock = Stopwatch()..start();
     int cpuMicros = 0;
     while (!complete && !_cancelled && (continueWork?.call() ?? true)) {
@@ -525,11 +561,19 @@ class PreparedFill {
   bool _commitInk(int color) {
     if (!complete || !matches(doc, color, tolerance, gap) || _after.isEmpty)
       return false;
-    doc._before = {for (final key in _after.keys) key: source[key]};
+    final before = {for (final key in _after.keys) key: source[key]};
     for (final entry in _after.entries) {
       layer.tiles[entry.key] = entry.value;
       doc._touch(entry.key);
     }
+    if (_blankCanvas) {
+      final weight =
+          _after.values.toSet().length +
+          Sketch._sharedCelHistoryWeight([_after]);
+      doc._rememberTileChanges(layer, before, weight);
+      return true;
+    }
+    doc._before = before;
     return doc.finish();
   }
 }

@@ -1,9 +1,51 @@
 import 'dart:ui';
+import 'dart:io';
+import 'package:ink_lab/sketch_store.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ink_lab/fill_feedback.dart';
 import 'package:ink_lab/sketch.dart';
 
 void main() {
+  test(
+    '8K blank fill shares one paint tile and detaches only the edited tile',
+    () async {
+      final s = Sketch(width: 8192, height: 8192)..color = 0x804587cd;
+      expect(await s.fillAt(8191, 8191), isTrue);
+      expect(s.tiles.toSet(), hasLength(1));
+      expect(s.read(8191, 8191), 0x804587cd);
+      s
+        ..tool = DrawingTool.pen
+        ..nib = InkNib.direct
+        ..size = 4
+        ..color = 0xff000000;
+      s.start(const Offset(20, 20), 1, 0, 0);
+      s.finish();
+      expect(s.read(20, 20), 0xff000000);
+      expect(s.read(148, 20), 0x804587cd);
+      expect(s.tiles.toSet(), hasLength(2));
+      s.undo();
+      expect(s.read(20, 20), 0x804587cd);
+      s.undo();
+      expect(s.allocatedTileCount, 0);
+      s.redo();
+      expect(s.read(8191, 8191), 0x804587cd);
+      final folder = Directory.systemTemp.createTempSync('shared-solid-fill');
+      addTearDown(() => folder.deleteSync(recursive: true));
+      final file = File('${folder.path}/artwork');
+      await SketchStore(file).save(s);
+      final reopened = Sketch();
+      await SketchStore(file).open(reopened);
+      expect(reopened.tiles.toSet(), hasLength(1));
+      expect(reopened.read(8191, 8191), 0x804587cd);
+      final partial = Sketch(width: 257, height: 255)..color = 0xff335577;
+      await partial.fillAt(0, 0);
+      final image = partial.snapshotForDisk();
+      final last = image.layers.single.tiles.values.last;
+      expect(partial.read(256, 254), partial.color);
+      expect(last[1], 0);
+      expect(last[127 * Sketch.tileSize], 0);
+    },
+  );
   test(
     'an alpha-locked fill prepares without touching paint, preserves alpha and can cancel',
     () async {
