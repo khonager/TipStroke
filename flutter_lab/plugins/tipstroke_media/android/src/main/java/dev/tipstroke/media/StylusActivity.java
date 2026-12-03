@@ -7,6 +7,9 @@ import android.hardware.display.DisplayManager;
 import android.view.Display;
 import android.view.Surface;
 import android.view.WindowManager;
+import android.view.View;
+import android.view.WindowInsets;
+import android.view.WindowInsetsController;
 import io.flutter.plugin.common.EventChannel;
 import android.view.InputDevice;
 import android.view.KeyEvent;
@@ -64,6 +67,20 @@ public final class StylusActivity extends FlutterActivity {
                     if (!editorActive) { penDevice = -1; penTime = -1; restoreRefreshRate(); }
                     result.success(null);
                     break;
+                case "setDrawingFocus":
+                    setDrawingFocus(Boolean.TRUE.equals(call.arguments));
+                    result.success(null);
+                    break;
+                case "legacyDrawingPreferences":
+                    SharedPreferences gestures = getSharedPreferences("gesture-settings", MODE_PRIVATE);
+                    SharedPreferences drawing = getSharedPreferences("drawing-ui", MODE_PRIVATE);
+                    Map<String, Boolean> saved = new HashMap<>();
+                    if (gestures.contains("hide_navigation_bar"))
+                        saved.put("focusedDrawing", gestures.getBoolean("hide_navigation_bar", true));
+                    if (drawing.contains("hold-tool-picker"))
+                        saved.put("holdToolPicker", drawing.getBoolean("hold-tool-picker", true));
+                    result.success(saved);
+                    break;
                 case "legacyButtons":
                     SharedPreferences prefs = getSharedPreferences("gesture-settings", MODE_PRIVATE);
                     Map<String, String> actions = new HashMap<>();
@@ -88,9 +105,45 @@ public final class StylusActivity extends FlutterActivity {
         if (stylus != null) stylus.setMethodCallHandler(null);
         stylus = null;
         editorActive = false;
+        setDrawingFocus(false);
         restoreRefreshRate();
         heldKeys.clear();
         super.cleanUpFlutterEngine(engine);
+    }
+
+    private boolean focusRequested;
+    private boolean focusedDrawing;
+    private boolean previousNavigationVisible;
+    private int previousBarBehavior;
+    private int previousLegacyFlags;
+
+    @SuppressWarnings("deprecation")
+    private void setDrawingFocus(boolean focused) {
+        focusRequested = focused;
+        if (!focused && !focusedDrawing) return;
+        View decor = getWindow().getDecorView();
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            WindowInsetsController controller = getWindow().getInsetsController();
+            if (controller == null) return;
+            if (focused) {
+                if (!focusedDrawing) {
+                    WindowInsets insets = decor.getRootWindowInsets();
+                    previousNavigationVisible = insets == null || insets.isVisible(WindowInsets.Type.navigationBars());
+                    previousBarBehavior = controller.getSystemBarsBehavior();
+                }
+                controller.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+                controller.hide(WindowInsets.Type.navigationBars());
+            } else {
+                controller.setSystemBarsBehavior(previousBarBehavior);
+                if (previousNavigationVisible) controller.show(WindowInsets.Type.navigationBars());
+            }
+        } else {
+            int mask = View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY;
+            int flags = decor.getSystemUiVisibility();
+            if (focused && !focusedDrawing) previousLegacyFlags = flags & mask;
+            decor.setSystemUiVisibility((flags & ~mask) | (focused ? mask : previousLegacyFlags));
+        }
+        focusedDrawing = focused;
     }
 
     private float requestedRefreshRate;
@@ -178,6 +231,7 @@ public final class StylusActivity extends FlutterActivity {
 
     @Override public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
+        if (hasFocus && focusRequested) setDrawingFocus(true);
         if (!hasFocus) { heldKeys.clear(); penDevice = -1; penTime = -1; restoreRefreshRate(); }
     }
 

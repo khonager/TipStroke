@@ -238,6 +238,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     WidgetsBinding.instance.removeObserver(this);
     clipPlayback.dispose();
     stylusHost.setActive(false);
+    stylusHost.setDrawingFocus(null);
     _paletteTimer?.cancel();
     _drawingColors.dispose();
     _clearFillHover();
@@ -309,19 +310,20 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
             '${(await getApplicationSupportDirectory()).path}/flutter-ink-lab',
           );
       final result = await BrushPreferences.load(support);
-      if (mounted)
-        setState(() {
-          brushPrefs = result;
-          doc.tips = result.tips;
-          doc.eraserBrush = result.eraserTip;
-          doc.libraryBrush = result.penTip;
-          doc.nib =
-              InkNib.values.where((n) => n.name == result.penNib).firstOrNull ??
-              InkNib.direct;
-          doc.size = doc.preferredSize;
-          finger = result.finger;
-          doc.smudgeStrength = result.gestures.smudge;
-        });
+      if (!mounted) return;
+      setState(() {
+        brushPrefs = result;
+        doc.tips = result.tips;
+        doc.eraserBrush = result.eraserTip;
+        doc.libraryBrush = result.penTip;
+        doc.nib =
+            InkNib.values.where((n) => n.name == result.penNib).firstOrNull ??
+            InkNib.direct;
+        doc.size = doc.preferredSize;
+        finger = result.finger;
+        doc.smudgeStrength = result.gestures.smudge;
+      });
+      stylusHost.setDrawingFocus(result.gestures.focusedDrawing);
     } catch (e) {
       if (mounted) setState(() => error = 'Brush library could not be opened.');
     }
@@ -1139,6 +1141,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
         finger = brushPrefs!.finger;
         doc.smudgeStrength = brushPrefs!.gestures.smudge;
       });
+      stylusHost.setDrawingFocus(brushPrefs!.gestures.focusedDrawing);
       await _saveBrushPreferences();
     } else if (v == 'layers') {
       final canvas = surface.currentState;

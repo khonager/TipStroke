@@ -72,6 +72,15 @@ Future<void> showGestureSettings(
                 value: g.rotationLocked,
                 onChanged: (v) => setState(() => g.rotationLocked = v),
               ),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Focused drawing mode'),
+                subtitle: const Text(
+                  'Hide the system navigation bar while drawing. Swipe from the edge to reveal it.',
+                ),
+                value: g.focusedDrawing,
+                onChanged: (v) => setState(() => g.focusedDrawing = v),
+              ),
               action('Two-finger tap', g.two, (v) => g.two = v),
               action('Three-finger tap', g.three, (v) => g.three = v),
               Text('Hold delay ${g.holdMs} ms'),

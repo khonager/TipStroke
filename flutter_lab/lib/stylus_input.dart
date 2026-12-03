@@ -42,6 +42,30 @@ class StylusHost {
     }
   }
 
+  // The drawing page keeps system bars independent of pen shortcuts, which
+  // are temporarily suspended while a layer palette or settings panel is open.
+  static StylusHost? _focusOwner;
+  Future<void> setDrawingFocus(bool? enabled) async {
+    if (enabled == null && !identical(_focusOwner, this)) return;
+    _focusOwner = enabled != null ? this : null;
+    try {
+      await channel.invokeMethod<void>('setDrawingFocus', enabled == true);
+    } on MissingPluginException {
+      // Desktop hosts do not expose a system navigation bar.
+    }
+  }
+
+  static Future<Map<String, dynamic>> legacyDrawingPreferences() async {
+    try {
+      return await channel.invokeMapMethod<String, dynamic>(
+            'legacyDrawingPreferences',
+          ) ??
+          {};
+    } on MissingPluginException {
+      return {};
+    }
+  }
+
   static Future<Map<String, dynamic>> legacyButtonMappings() async {
     try {
       return await channel.invokeMapMethod<String, dynamic>('legacyButtons') ??

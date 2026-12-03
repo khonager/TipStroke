@@ -37,6 +37,10 @@ private final class EditorDisplayRotation: NSObject, FlutterStreamHandler {
 }
 
 private final class SharedEditorController: FlutterViewController, UIPencilInteractionDelegate {
+    private var focusedDrawing = false
+    override var prefersHomeIndicatorAutoHidden: Bool {
+        focusedDrawing || super.prefersHomeIndicatorAutoHidden
+    }
     let displayRotation = EditorDisplayRotation()
     private lazy var rotationChannel = FlutterEventChannel(
         name: "dev.tipstroke/display-rotation", binaryMessenger: binaryMessenger
@@ -57,6 +61,21 @@ private final class SharedEditorController: FlutterViewController, UIPencilInter
         pencil.delegate = self
         view.addInteraction(pencil)
         stylusCommands.setMethodCallHandler { [weak self] call, result in
+            if call.method == "setDrawingFocus" {
+                self?.focusedDrawing = (call.arguments as? Bool) == true
+                self?.setNeedsUpdateOfHomeIndicatorAutoHidden()
+                result(nil)
+                return
+            }
+            if call.method == "legacyDrawingPreferences" {
+                let defaults = UserDefaults.standard
+                var preferences = [String: Bool]()
+                for (key, old) in [("focusedDrawing", "canvas.focused"), ("holdToolPicker", "holdDrawingTools")] {
+                    if defaults.object(forKey: old) != nil { preferences[key] = defaults.bool(forKey: old) }
+                }
+                result(preferences)
+                return
+            }
             guard call.method == "setEditorActive" else {
                 result(FlutterMethodNotImplemented)
                 return

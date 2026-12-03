@@ -18,12 +18,19 @@ void main() {
   final messenger =
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
   final activations = <bool>[];
+  final focusChanges = <bool>[];
   setUp(() {
     dir = Directory.systemTemp.createTempSync('tipstroke-stylus-');
     activations.clear();
+    focusChanges.clear();
     messenger.setMockMethodCallHandler(StylusHost.channel, (call) async {
       if (call.method == 'setEditorActive')
         activations.add(call.arguments as bool);
+      if (call.method == 'setDrawingFocus')
+        focusChanges.add(call.arguments as bool);
+      if (call.method == 'legacyDrawingPreferences') {
+        return {'focusedDrawing': false, 'holdToolPicker': false};
+      }
       if (call.method == 'legacyButtons') return {'secondary': 'redo'};
       return null;
     });
@@ -105,6 +112,62 @@ void main() {
       );
     },
   );
+
+  test('native drawing settings fill only missing shared choices', () async {
+    final initial = (await BrushPreferences.load(dir)).gestures;
+    expect(initial.focusedDrawing, isFalse);
+    expect(initial.holdToolPicker, isFalse);
+    await File('${dir.path}/brushes.json').writeAsString(
+      jsonEncode({
+        'gestures': {'focusedDrawing': true},
+      }),
+    );
+    final saved = (await BrushPreferences.load(dir)).gestures;
+    expect(saved.focusedDrawing, isTrue);
+    expect(saved.holdToolPicker, isFalse);
+  });
+
+  test(
+    'closing a replaced editor preserves the current drawing focus',
+    () async {
+      final previous = StylusHost((_, _) {});
+      final current = StylusHost((_, _) {});
+      await previous.setDrawingFocus(true);
+      await current.setDrawingFocus(true);
+      await previous.setDrawingFocus(null);
+      expect(focusChanges, [true, true]);
+      await current.setDrawingFocus(null);
+      expect(focusChanges, [true, true, false]);
+    },
+  );
+
+  testWidgets('drawing focus stays active in overlays and restores on exit', (
+    t,
+  ) async {
+    await t.runAsync(
+      () => File('${dir.path}/brushes.json').writeAsString(
+        jsonEncode({
+          'gestures': {'focusedDrawing': true},
+        }),
+      ),
+    );
+    await open(t);
+    for (int i = 0; i < 60 && focusChanges.isEmpty; i++) {
+      await t.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 10)),
+      );
+      await t.pump();
+    }
+    expect(focusChanges, [true]);
+    await send(t, 'tools');
+    await t.pumpAndSettle();
+    expect(find.text('Drawing tools'), findsWidgets);
+    expect(focusChanges, [true]);
+    await t.binding.handlePopRoute();
+    await t.pumpAndSettle();
+    await close(t);
+    expect(focusChanges, [true, false]);
+  });
 
   testWidgets(
     'inverted regular pen erases one stroke, cancellation restores ink and selected tip',
