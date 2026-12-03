@@ -37,6 +37,28 @@ void main() {
       }
 
       await open();
+      await tester.tap(find.byTooltip('Exact size and rotation'));
+      await tester.pumpAndSettle();
+      final fields = find.byType(TextField);
+      await tester.enterText(fields.first, '900');
+      await tester.pump();
+      expect(
+        tester
+            .widget<FilledButton>(find.widgetWithText(FilledButton, 'Done'))
+            .onPressed,
+        isNull,
+      );
+      await tester.enterText(fields.last, '150');
+      await tester.pump();
+      expect(tester.widget<TextField>(fields.first).controller!.text, '150');
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widget<TextButton>(find.widgetWithText(TextButton, 'Apply'))
+            .onPressed,
+        isNull,
+      );
       await tester.tap(find.text('Uniform'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Warp').last);

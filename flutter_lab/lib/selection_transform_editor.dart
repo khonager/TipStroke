@@ -38,8 +38,11 @@ class _TransformPage extends StatefulWidget {
 class _TransformPageState extends State<_TransformPage> {
   var mode = SelectionTransformMode.uniform;
   var mesh = WarpMesh.identity(), offset = Offset.zero;
-  double sx = 1, sy = 1, degrees = 0, radius = .22;
-  bool flipX = false, flipY = false, smooth = false, changed = false;
+  double sx = 1, sy = 1, degrees = 0, radius = .25;
+  bool flipX = false, flipY = false, changed = false;
+  late bool smooth =
+      widget.doc.pixelTip == null &&
+      (widget.doc.width > 128 || widget.doc.height > 128);
   int divisions = 4;
   ui.Image? image;
   Rect get source => widget.bounds;
@@ -175,6 +178,31 @@ class _TransformPageState extends State<_TransformPage> {
     SchedulerBinding.instance.scheduleFrameCallback((_) {
       if (mounted) preview();
     });
+  }
+
+  Future<void> exactSize() async {
+    final oldX = sx, oldY = sy, oldAngle = degrees, wasChanged = changed;
+    final keep = await showDialog<bool>(
+      context: context,
+      builder: (_) => _ExactTransform(
+        scaleX: sx,
+        scaleY: sy,
+        angle: degrees,
+        linked: mode == SelectionTransformMode.uniform,
+        onPreview: (x, y, angle) => edit(() {
+          sx = x;
+          sy = y;
+          degrees = angle;
+        }),
+      ),
+    );
+    if (!mounted || keep == true) return;
+    edit(() {
+      sx = oldX;
+      sy = oldY;
+      degrees = oldAngle;
+    });
+    changed = wasChanged;
   }
 
   void fitToCanvas() {
@@ -383,8 +411,8 @@ class _TransformPageState extends State<_TransformPage> {
                   width: 164,
                   child: Slider(
                     value: radius,
-                    min: .04,
-                    max: .8,
+                    min: .08,
+                    max: 1,
                     label: 'Area ${(radius * 100).round()}%',
                     onChanged: (v) => setState(() => radius = v),
                   ),
@@ -396,6 +424,11 @@ class _TransformPageState extends State<_TransformPage> {
                   DropdownMenuItem(value: true, child: Text('Bilinear')),
                 ],
                 onChanged: (v) => edit(() => smooth = v!),
+              ),
+              IconButton(
+                tooltip: 'Exact size and rotation',
+                onPressed: exactSize,
+                icon: const Icon(Icons.straighten),
               ),
               for (final (icon, label, action)
                   in <(IconData, String, VoidCallback)>[
@@ -440,6 +473,112 @@ class _TransformPageState extends State<_TransformPage> {
       ),
     ),
   );
+}
+
+class _ExactTransform extends StatefulWidget {
+  const _ExactTransform({
+    required this.scaleX,
+    required this.scaleY,
+    required this.angle,
+    required this.linked,
+    required this.onPreview,
+  });
+  final double scaleX, scaleY, angle;
+  final bool linked;
+  final void Function(double, double, double) onPreview;
+
+  @override
+  State<_ExactTransform> createState() => _ExactTransformState();
+}
+
+class _ExactTransformState extends State<_ExactTransform> {
+  late final width = TextEditingController(
+    text: (widget.scaleX * 100).toString(),
+  );
+  late final height = TextEditingController(
+    text: (widget.scaleY * 100).toString(),
+  );
+  late double angle = (widget.angle + 180) % 360 - 180;
+  double? percent(TextEditingController field) {
+    final value = double.tryParse(field.text);
+    return value != null && value >= 1 && value <= 800 ? value : null;
+  }
+
+  void preview() {
+    setState(() {});
+    final x = percent(width), y = percent(height);
+    if (x != null && y != null) widget.onPreview(x / 100, y / 100, angle);
+  }
+
+  @override
+  void dispose() {
+    width.dispose();
+    height.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final valid = percent(width) != null && percent(height) != null;
+    return AlertDialog(
+      title: const Text('Exact size and rotation'),
+      scrollable: true,
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Row(
+            children: [
+              for (final (field, other, label) in [
+                (width, height, 'Width %'),
+                (height, width, 'Height %'),
+              ])
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 4),
+                    child: TextField(
+                      controller: field,
+                      decoration: InputDecoration(labelText: label),
+                      keyboardType: const TextInputType.numberWithOptions(
+                        decimal: true,
+                      ),
+                      onChanged: (text) {
+                        if (widget.linked) other.text = text;
+                        preview();
+                      },
+                    ),
+                  ),
+                ),
+            ],
+          ),
+          Text(
+            valid
+                ? (widget.linked ? '1–800% · linked in Uniform mode' : '1–800%')
+                : 'Enter a size from 1% to 800%.',
+          ),
+          Text('Rotation ${angle.round()}°'),
+          Slider(
+            value: angle,
+            min: -180,
+            max: 180,
+            onChanged: (v) {
+              angle = v;
+              preview();
+            },
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context, false),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: valid ? () => Navigator.pop(context, true) : null,
+          child: const Text('Done'),
+        ),
+      ],
+    );
+  }
 }
 
 class _GridPreview extends CustomPainter {
