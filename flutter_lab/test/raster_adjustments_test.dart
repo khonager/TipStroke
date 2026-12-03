@@ -11,6 +11,44 @@ import 'package:ink_lab/sketch.dart';
 
 void main() {
   testWidgets(
+    'canvas adjustment controls remain reachable in short landscape with large text',
+    (t) async {
+      await t.binding.setSurfaceSize(const Size(640, 320));
+      addTearDown(() => t.binding.setSurfaceSize(null));
+      final doc = Sketch(width: 32, height: 32)
+        ..addImportedTiles(0, {
+          0: Uint32List(Sketch.tilePixels)..[0] = 0xff225588,
+        });
+      await t.pumpWidget(
+        MaterialApp(
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(
+              context,
+            ).copyWith(textScaler: TextScaler.linear(2)),
+            child: child!,
+          ),
+          home: Builder(
+            builder: (context) => TextButton(
+              onPressed: () =>
+                  editFilter(context, doc, 0, repaintCanvas: () {}),
+              child: const Text('Open'),
+            ),
+          ),
+        ),
+      );
+      await t.tap(find.text('Open'));
+      await t.pumpAndSettle();
+      expect(t.takeException(), isNull);
+      await t.ensureVisible(find.byType(Slider).first);
+      await t.pumpAndSettle();
+      expect(find.byType(Slider).first.hitTestable(), findsOneWidget);
+      await t.ensureVisible(find.text('Cancel'));
+      await t.tap(find.text('Cancel'));
+      await t.pumpAndSettle();
+      expect(find.text('Raster adjustment'), findsNothing);
+    },
+  );
+  testWidgets(
     'Layers previews a large translucent top layer on the canvas and applies once',
     (t) async {
       final blue = Uint32List(Sketch.tilePixels)

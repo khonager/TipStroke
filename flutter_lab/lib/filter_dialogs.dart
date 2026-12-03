@@ -104,159 +104,178 @@ class _FilterState extends State<_FilterEditor> {
     intensity: intensity,
   );
   @override
-  Widget build(BuildContext context) => PopScope(
-    canPop: !busy,
-    child: AlertDialog(
-      alignment: widget.onCanvas ? Alignment.bottomCenter : null,
-      insetPadding: widget.onCanvas ? const EdgeInsets.all(8) : null,
-      constraints: !widget.onCanvas
-          ? null
-          : BoxConstraints(
-              maxWidth: 440,
-              maxHeight: MediaQuery.sizeOf(context).height * .5,
-            ),
-      title: const Text('Raster adjustment'),
-      content: SingleChildScrollView(
-        child: AbsorbPointer(
-          absorbing: busy,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              _FilterPreview(
-                doc: widget.doc,
-                index: widget.index,
-                settings: settings,
-                publish: widget.publish,
-                overlay: widget.overlay,
+  Widget build(BuildContext context) {
+    final area = MediaQuery.sizeOf(context);
+    final sidePanel = widget.onCanvas && area.width > area.height;
+    return PopScope(
+      canPop: !busy,
+      child: AlertDialog(
+        scrollable: widget.onCanvas,
+        alignment: sidePanel
+            ? Alignment.centerRight
+            : widget.onCanvas
+            ? Alignment.bottomCenter
+            : null,
+        insetPadding: widget.onCanvas ? const EdgeInsets.all(8) : null,
+        constraints: !widget.onCanvas
+            ? null
+            : BoxConstraints(
+                maxWidth: sidePanel ? math.min(440, area.width * .55) : 440,
+                maxHeight: sidePanel ? area.height : area.height * .5,
               ),
-              DropdownButton<RasterFilter>(
-                value: kind,
-                isExpanded: true,
-                items: [
-                  for (final k in RasterFilter.values)
-                    DropdownMenuItem(value: k, child: Text(k.label)),
-                ],
-                onChanged: (v) {
-                  if (v != null)
-                    setState(() {
-                      kind = v;
-                      radius = v == RasterFilter.motion
-                          ? math.max(32, radius)
-                          : math.min(32, radius);
-                    });
-                },
-              ),
-              _ValueSlider(
-                'Radius',
-                radius,
-                1,
-                kind == RasterFilter.motion ? 128 : 32,
-                '${radius.round()} px',
-                (v) => setState(() => radius = v),
-              ),
-              if (kind == RasterFilter.motion)
+        title: const Text('Raster adjustment'),
+        titlePadding: widget.onCanvas
+            ? const EdgeInsets.fromLTRB(16, 8, 16, 0)
+            : null,
+        actionsPadding: widget.onCanvas
+            ? const EdgeInsets.fromLTRB(8, 0, 8, 4)
+            : null,
+        content: SingleChildScrollView(
+          child: AbsorbPointer(
+            absorbing: busy,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _FilterPreview(
+                  doc: widget.doc,
+                  index: widget.index,
+                  settings: settings,
+                  publish: widget.publish,
+                  overlay: widget.overlay,
+                ),
+                DropdownButton<RasterFilter>(
+                  value: kind,
+                  isExpanded: true,
+                  items: [
+                    for (final k in RasterFilter.values)
+                      DropdownMenuItem(value: k, child: Text(k.label)),
+                  ],
+                  onChanged: (v) {
+                    if (v != null)
+                      setState(() {
+                        kind = v;
+                        radius = v == RasterFilter.motion
+                            ? math.max(32, radius)
+                            : math.min(32, radius);
+                      });
+                  },
+                ),
                 _ValueSlider(
-                  'Direction',
-                  angle < 0 ? angle + 180 : angle,
-                  0,
-                  180,
-                  '${(angle < 0 ? angle + 180 : angle).round()}°',
-                  (v) => setState(() => angle = v),
-                  leading: Transform.rotate(
-                    angle: angle * math.pi / 180,
-                    child: const Icon(Icons.horizontal_rule, size: 24),
+                  'Radius',
+                  radius,
+                  1,
+                  kind == RasterFilter.motion ? 128 : 32,
+                  '${radius.round()} px',
+                  (v) => setState(() => radius = v),
+                ),
+                if (kind == RasterFilter.motion)
+                  _ValueSlider(
+                    'Direction',
+                    angle < 0 ? angle + 180 : angle,
+                    0,
+                    180,
+                    '${(angle < 0 ? angle + 180 : angle).round()}°',
+                    (v) => setState(() => angle = v),
+                    leading: Transform.rotate(
+                      angle: angle * math.pi / 180,
+                      child: const Icon(Icons.horizontal_rule, size: 24),
+                    ),
                   ),
-                ),
-              if (kind == RasterFilter.perspective) ...[
-                _ValueSlider(
-                  'Center X',
-                  centerX,
-                  0,
-                  1,
-                  '${(centerX * 100).round()}%',
-                  (v) => setState(() => centerX = v),
-                ),
-                _ValueSlider(
-                  'Center Y',
-                  centerY,
-                  0,
-                  1,
-                  '${(centerY * 100).round()}%',
-                  (v) => setState(() => centerY = v),
-                ),
+                if (kind == RasterFilter.perspective) ...[
+                  _ValueSlider(
+                    'Center X',
+                    centerX,
+                    0,
+                    1,
+                    '${(centerX * 100).round()}%',
+                    (v) => setState(() => centerX = v),
+                  ),
+                  _ValueSlider(
+                    'Center Y',
+                    centerY,
+                    0,
+                    1,
+                    '${(centerY * 100).round()}%',
+                    (v) => setState(() => centerY = v),
+                  ),
+                ],
+                if (kind == RasterFilter.bloom) ...[
+                  _ValueSlider(
+                    'Threshold',
+                    threshold,
+                    0,
+                    1,
+                    '${(threshold * 100).round()}%',
+                    (v) => setState(() => threshold = v),
+                  ),
+                  _ValueSlider(
+                    'Intensity',
+                    intensity,
+                    0,
+                    3,
+                    '${(intensity * 100).round()}%',
+                    (v) => setState(() => intensity = v),
+                  ),
+                ],
+                if (widget.doc.layerFilter(widget.index) == null &&
+                    widget.doc.layerPhoto(widget.index) == null)
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Keep editable source layer'),
+                    value: copy,
+                    onChanged: (v) => setState(() => copy = v),
+                  ),
+                if (error != null)
+                  Text(
+                    error!,
+                    style: TextStyle(
+                      color: Theme.of(context).colorScheme.error,
+                    ),
+                  ),
+                if (busy) const LinearProgressIndicator(),
               ],
-              if (kind == RasterFilter.bloom) ...[
-                _ValueSlider(
-                  'Threshold',
-                  threshold,
-                  0,
-                  1,
-                  '${(threshold * 100).round()}%',
-                  (v) => setState(() => threshold = v),
-                ),
-                _ValueSlider(
-                  'Intensity',
-                  intensity,
-                  0,
-                  3,
-                  '${(intensity * 100).round()}%',
-                  (v) => setState(() => intensity = v),
-                ),
-              ],
-              if (widget.doc.layerFilter(widget.index) == null &&
-                  widget.doc.layerPhoto(widget.index) == null)
-                SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text('Keep editable source layer'),
-                  value: copy,
-                  onChanged: (v) => setState(() => copy = v),
-                ),
-              if (error != null)
-                Text(
-                  error!,
-                  style: TextStyle(color: Theme.of(context).colorScheme.error),
-                ),
-              if (busy) const LinearProgressIndicator(),
-            ],
+            ),
           ),
         ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: busy ? null : () => Navigator.pop(context, false),
-          child: const Text('Cancel'),
-        ),
-        FilledButton(
-          onPressed: busy
-              ? null
-              : () async {
-                  setState(() => busy = true);
-                  try {
-                    final ok = await widget.doc.applyFilter(
-                      widget.index,
-                      settings,
-                      preserveSource: copy,
-                    );
-                    if (!mounted) return;
-                    if (!ok)
-                      throw const FormatException(
-                        'The drawing changed. Reopen the adjustment.',
+        actions: [
+          TextButton(
+            onPressed: busy ? null : () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: busy
+                ? null
+                : () async {
+                    setState(() => busy = true);
+                    try {
+                      final ok = await widget.doc.applyFilter(
+                        widget.index,
+                        settings,
+                        preserveSource: copy,
                       );
-                    Navigator.pop(context, true);
-                  } catch (e) {
-                    if (mounted)
-                      setState(() {
-                        busy = false;
-                        error = e is FormatException ? e.message : e.toString();
-                      });
-                  }
-                },
-          child: const Text('Apply'),
-        ),
-      ],
-    ),
-  );
+                      if (!mounted) return;
+                      if (!ok)
+                        throw const FormatException(
+                          'The drawing changed. Reopen the adjustment.',
+                        );
+                      Navigator.pop(context, true);
+                    } catch (e) {
+                      if (mounted)
+                        setState(() {
+                          busy = false;
+                          error = e is FormatException
+                              ? e.message
+                              : e.toString();
+                        });
+                    }
+                  },
+            child: const Text('Apply'),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 class _ValueSlider extends StatelessWidget {
@@ -336,7 +355,7 @@ class _PreviewState extends State<_FilterPreview> {
   @override
   void didUpdateWidget(_FilterPreview old) {
     super.didUpdateWidget(old);
-    refresh();
+    if (widget.settings != old.settings) refresh();
   }
 
   void refresh() {

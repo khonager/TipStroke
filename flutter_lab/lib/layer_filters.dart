@@ -27,6 +27,21 @@ class FilterSettings {
   final RasterFilter kind;
   final int radius;
   final double angle, centerX, centerY, threshold, intensity;
+  @override
+  bool operator ==(Object other) =>
+      other is FilterSettings &&
+      kind == other.kind &&
+      radius == other.radius &&
+      angle == other.angle &&
+      centerX == other.centerX &&
+      centerY == other.centerY &&
+      threshold == other.threshold &&
+      intensity == other.intensity;
+
+  @override
+  int get hashCode =>
+      Object.hash(kind, radius, angle, centerX, centerY, threshold, intensity);
+
   int get maxRadius => kind == RasterFilter.motion ? 128 : 32;
   bool get valid =>
       radius >= 1 &&
