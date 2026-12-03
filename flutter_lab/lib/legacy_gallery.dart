@@ -34,6 +34,15 @@ class LegacyGallery {
     return readGalleryOrder(names, items);
   }
 
+  Future<bool> hasUncopiedDrawings(GalleryStore store) async {
+    final copied = await store.copiedNativeIds();
+    if (Platform.isIOS) {
+      final order = await list();
+      return order.drawings.any((drawing) => !copied.contains(drawing.id));
+    }
+    return !await nativeDrawingEntries(support, exclude: copied).isEmpty;
+  }
+
   Future<GallerySourceOrder> organizationFor(String id, String name) async {
     if (Platform.isIOS) {
       // A prepared drawing can still open when the host index is unavailable.
