@@ -666,24 +666,25 @@ class Sketch {
     return true;
   }
 
-  // Over opaque paper, normal top-layer opacity interpolates between the
-  // same two opaque colors at every pixel, including in a box-filtered tile.
-  bool get canInterpolateTopOpacity {
+  // Every normal source-over layer above the adjusted one multiplies both
+  // endpoints by the same transmittance and adds the same foreground color.
+  int? get interpolatedOpacityLayer {
     final preview = _layerPreview;
-    return preview != null && _layers.length == 2 &&
-        identical(preview.layer, _layers.last) && preview.mode == LayerBlendMode.normal &&
-        _canCacheOpacity && _paperPreview == null && previewBase == null && effectiveBackground >>> 24 == 255 &&
-        _layers.every((layer) => layer.visible && layer.activePhoto == null &&
-            layer.clipSourceId == null && layer.blendMode == LayerBlendMode.normal);
+    if (preview == null || _layers.length < 2 || !preview.layer.visible ||
+        preview.mode != LayerBlendMode.normal || !_canCacheOpacity ||
+        _paperPreview != null || previewBase != null || effectiveBackground >>> 24 != 255 ||
+        _layers.any((layer) => layer.visible && (layer.activePhoto != null ||
+            layer.clipSourceId != null || layer.blendMode != LayerBlendMode.normal))) return null;
+    return _layers.indexOf(preview.layer);
   }
 
-  (Uint32List, Uint32List)? opacityEndpoints(int index) {
+  (Uint32List, Uint32List)? opacityEndpoints(int index, int layerIndex) {
     final key = index ~/ columns * _stride + index % columns;
-    if (!_layers[0].existingTiles.containsKey(key) ||
-        !_layers[1].existingTiles.containsKey(key)) return null;
-    final below = _compositeTile(index, includeBackground: true, beforeLayer: 1);
-    final full = _compositeTile(index, includeBackground: true, fullOpacityLayer: 1);
-    return below == null || full == null ? null : (below, full);
+    if (!_layers[layerIndex].existingTiles.containsKey(key)) return null;
+    final without = _compositeTile(index, includeBackground: true, opacityOverride: (layerIndex, 0.0));
+    if (without == null) return null;
+    final full = _compositeTile(index, includeBackground: true, opacityOverride: (layerIndex, 1.0));
+    return full == null ? null : (without, full);
   }
 
   Uint32List? isolatedPaintTile(int index, int layerIndex) =>
@@ -1276,7 +1277,7 @@ class Sketch {
     bool showPhotoPreview = false,
     bool showAppearancePreview = false,
     int? beforeLayer,
-    int? fullOpacityLayer,
+    (int, double)? opacityOverride,
   }) {
     final key = (index ~/ columns) * _stride + index % columns;
     Uint32List? result;
@@ -1329,7 +1330,7 @@ class Sketch {
       final preview = identical(layer, layerPreview?.layer)
           ? layerPreview
           : null;
-      final opacity = index == fullOpacityLayer ? 1.0 : preview?.opacity ?? layer.opacity;
+      final opacity = index == opacityOverride?.$1 ? opacityOverride!.$2 : preview?.opacity ?? layer.opacity;
       final mode = preview?.mode ?? layer.blendMode;
       if ((!mediaDrawingActive && layer.backgroundTiles == null) ||
           !layer.visible ||

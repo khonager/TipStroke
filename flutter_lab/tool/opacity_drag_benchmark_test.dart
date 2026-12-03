@@ -15,8 +15,13 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetDevicePixelRatio);
     final sketch = Sketch(width: 512, height: 512);
-    for (var layer = 0; layer < 2; layer++) {
-      if (layer == 1) sketch.addLayer();
+    const layers = int.fromEnvironment(
+      'TIPSTROKE_BENCHMARK_LAYERS',
+      defaultValue: 2,
+    );
+    final adjusted = layers ~/ 2;
+    for (var layer = 0; layer < layers; layer++) {
+      if (layer > 0) sketch.addLayer();
       final tiles = <int, Uint32List>{};
       for (var index = 0; index < sketch.tileCount; index++) {
         final pixels = Uint32List(Sketch.tilePixels);
@@ -31,6 +36,7 @@ void main() {
       sketch.addImportedTiles(layer, tiles);
     }
 
+    sketch.selectLayer(adjusted);
     final view = CanvasSnapshot(tester);
     await view.open(sketch);
     await tester.tap(find.byTooltip('Canvas actions'));
@@ -92,7 +98,7 @@ void main() {
     await gesture.up();
     await tester.pumpAndSettle();
     expect(diagnostics.doc.previewingLayerOpacity, isFalse);
-    expect(diagnostics.doc.layerOpacity(1), lessThan(.5));
+    expect(diagnostics.doc.layerOpacity(adjusted), lessThan(.5));
     await tester.pumpWidget(const SizedBox());
     await view.cycle();
   });

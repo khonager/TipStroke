@@ -2104,7 +2104,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
   final versions = <int, int>{};
   final rawVersions = <int, (int, int)>{};
   final opacityTextures = <int, _OpacityTextures>{};
-  (int, int, int)? _opacityContext;
+  (int, int, int, int)? _opacityContext;
   int _preparedOpacityTiles = 0;
 
   void _clearOpacityTextures() {
@@ -2116,7 +2116,8 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
   }
 
   (ui.Image, ui.Image)? _opacityTexturesFor(int index, int step) {
-    if (_opacityContext == null) return null;
+    final contextKey = _opacityContext;
+    if (contextKey == null) return null;
     final doc = widget.doc;
     final revision = doc.contentRevision(index);
     var pair = opacityTextures[index];
@@ -2129,7 +2130,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
       // At full resolution 64 pairs occupy 8 MiB. Spread first uploads over
       // frames; cold tiles continue to use the normal display compositor.
       if (_preparedOpacityTiles >= 2 || opacityTextures.length >= 64) return null;
-      final endpoints = doc.opacityEndpoints(index);
+      final endpoints = doc.opacityEndpoints(index, contextKey.$4);
       if (endpoints == null) return null;
       _preparedOpacityTiles++;
       final slot = _OpacityTextures(revision, step);
@@ -3153,8 +3154,9 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
 
   void _beginTilePaint() {
     final doc = widget.doc;
-    final contextKey = doc.canInterpolateTopOpacity
-        ? (doc.generation, doc.artworkRevision, doc.effectiveBackground) : null;
+    final layer = doc.interpolatedOpacityLayer;
+    final contextKey = layer == null ? null :
+        (doc.generation, doc.artworkRevision, doc.effectiveBackground, layer);
     if (contextKey != _opacityContext) {
       _clearOpacityTextures();
       _opacityContext = contextKey;
@@ -4083,7 +4085,7 @@ class _CanvasPainter extends CustomPainter {
             (x * Sketch.tileSize).toDouble(),
             (y * Sketch.tileSize).toDouble(),
           );
-          if (circle == null && rawLayer == null && isolated?.index == 1) {
+          if (circle == null && rawLayer == null && isolated != null) {
             final endpoints = opacityTexturesFor(index, step);
             if (endpoints != null) {
               ink.color = Colors.white;

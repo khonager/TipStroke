@@ -19,21 +19,21 @@ void main() {
       void preview(int layer, [LayerBlendMode mode = LayerBlendMode.normal]) =>
           doc.previewLayerAppearance(layer, .75, mode);
       preview(0);
-      expect(doc.canInterpolateTopOpacity, isFalse);
+      expect(doc.interpolatedOpacityLayer, 0);
       preview(1);
-      expect(doc.canInterpolateTopOpacity, isTrue);
+      expect(doc.interpolatedOpacityLayer, 1);
       preview(1, LayerBlendMode.multiply);
-      expect(doc.canInterpolateTopOpacity, isFalse);
+      expect(doc.interpolatedOpacityLayer, isNull);
       preview(1);
       doc.setBackground(0xffabcdef, .5);
-      expect(doc.canInterpolateTopOpacity, isFalse);
+      expect(doc.interpolatedOpacityLayer, isNull);
       doc.setBackground(0xffabcdef, 1);
       doc.setLayerBlendMode(0, LayerBlendMode.multiply);
-      expect(doc.canInterpolateTopOpacity, isFalse);
+      expect(doc.interpolatedOpacityLayer, isNull);
       doc.setLayerBlendMode(0, LayerBlendMode.normal);
-      expect(doc.canInterpolateTopOpacity, isTrue);
+      expect(doc.interpolatedOpacityLayer, 1);
       doc.clearLayerAppearancePreview();
-      expect(doc.canInterpolateTopOpacity, isFalse);
+      expect(doc.interpolatedOpacityLayer, isNull);
     },
   );
 
@@ -144,18 +144,24 @@ void main() {
         ..addImportedTiles(0, {key: bottom})
         ..setLayerOpacity(0, .61)
         ..addLayer()
-        ..addImportedTiles(1, {key: top});
+        ..addImportedTiles(1, {key: top})
+        ..addLayer()
+        ..addImportedTiles(2, {key: bottom})
+        ..setLayerOpacity(2, .37)
+        ..addLayer()
+        ..addImportedTiles(3, {key: top})
+        ..setLayerVisible(3, false);
       final view = CanvasSnapshot(t);
       await view.open(doc);
       final dynamic page = t.state(find.byType(DrawingPage));
       final Sketch live = page.doc;
-      for (final opacity in [.17, .49, .86]) {
-        live.previewLayerAppearance(1, opacity, LayerBlendMode.normal);
+      for (final (layer, opacity) in [(0, .17), (1, .49), (2, .86)]) {
+        live.previewLayerAppearance(layer, opacity, LayerBlendMode.normal);
         page.setState(() {});
         final preview = await view.pixels();
         expect(view.paper.opacityTextures[key].step, greaterThan(1));
         live.clearLayerAppearancePreview();
-        live.setLayerOpacity(1, opacity);
+        live.setLayerOpacity(layer, opacity);
         page.setState(() {});
         final committed = await view.pixels();
         expect(view.paper.opacityTextures, isEmpty);
@@ -178,7 +184,7 @@ void main() {
         expect(
           largestDifference,
           lessThanOrEqualTo(2),
-          reason: 'top opacity $opacity',
+          reason: 'layer $layer opacity $opacity',
         );
       }
     },
