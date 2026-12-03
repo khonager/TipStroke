@@ -57,24 +57,57 @@ extension SketchEffects on Sketch {
     };
   }
 
-  (int, int, Uint32List, Uint8List?) effectPreview(int index, int maxEdge) {
-    final layer = _layers[index];
-    final source = _filterSource(layer);
-    final scale = math.min(1.0, maxEdge / math.max(width, height));
-    final w = math.max(1, (width * scale).round()),
-        h = math.max(1, (height * scale).round());
-    final input = _capture(source);
+  Future<(int, int, Uint32List, Uint8List?)?> effectPreview(
+    int index,
+    int maxEdge, {
+    required bool Function() stillNeeded,
+  }) async {
+    if (!stillNeeded()) return null;
+    final original = _filterSource(_layers[index]).existingTiles;
+    final tiles = original is CelTiles ? original.snapshot() : Map.of(original);
+    final srcWidth = width, srcHeight = height;
+    final scale = math.min(1.0, maxEdge / math.max(srcWidth, srcHeight));
+    final w = math.max(1, (srcWidth * scale).round());
+    final h = math.max(1, (srcHeight * scale).round());
+    final xs = List.generate(w, (x) => ((x + .5) * srcWidth / w).floor());
+    final ys = List.generate(h, (y) => ((y + .5) * srcHeight / h).floor());
     final pixels = Uint32List(w * h);
-    final selection = input.selection;
+    final selection = region;
     final mask = selection == null ? null : Uint8List(w * h);
-    for (int y = 0; y < h; y++) {
-      final sy = ((y + .5) * height / h).floor();
-      for (int x = 0; x < w; x++) {
-        final sx = ((x + .5) * width / w).floor();
-        final pos = y * w + x;
-        pixels[pos] = input.read(sx, sy);
-        if (selection != null && selection.contains(sx, sy)) mask![pos] = 1;
+    const size = Sketch.tileSize;
+    final slice = Stopwatch()..start();
+    for (var y = 0; y < h;) {
+      final tileY = ys[y] ~/ size;
+      var bottom = y + 1;
+      while (bottom < h && ys[bottom] ~/ size == tileY) bottom++;
+      for (var x = 0; x < w;) {
+        final tileX = xs[x] ~/ size;
+        var right = x + 1;
+        while (right < w && xs[right] ~/ size == tileX) right++;
+        final key = tileY * Sketch._stride + tileX;
+        final tile = tiles[key];
+        if (tile != null || selection != null) {
+          for (var row = y; row < bottom; row++) {
+            final offset = (ys[row] % size) * size;
+            for (var col = x; col < right; col++) {
+              final pos = row * w + col;
+              if (tile != null) pixels[pos] = tile[offset + xs[col] % size];
+              if (selection != null && selection.contains(xs[col], ys[row]))
+                mask![pos] = 1;
+            }
+          }
+        }
+        // The snapshot owns its decode cache. Release this tile after its final
+        // sample; a large saved layer must not become resident to open a filter.
+        if (tiles is CelTiles) tiles.evict();
+        if (slice.elapsedMicroseconds >= 2000) {
+          await Future<void>.delayed(Duration.zero);
+          if (!stillNeeded()) return null;
+          slice.reset();
+        }
+        x = right;
       }
+      y = bottom;
     }
     return (w, h, pixels, mask);
   }
