@@ -1,4 +1,5 @@
 import 'dart:typed_data';
+import 'dart:ui' show Offset;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ink_lab/main.dart';
 import 'package:ink_lab/sketch.dart';
@@ -79,9 +80,11 @@ void main() {
       active.setLayerOpacity(0, .3);
       page.setState(() {});
       expect(await red(), closeTo(178.5, 1));
+      expect(view.paper.images[0], same(initialImage));
       active.undo();
       page.setState(() {});
       expect(await red(), 0);
+      expect(view.paper.images[0], same(initialImage));
       active.addLayer();
       active.setBackground(0xff00ff00, 1);
       page.setState(() {});
@@ -89,6 +92,48 @@ void main() {
       expect(await red(), 0);
     },
   );
+
+  testWidgets('ColorDrop reveal keeps committed layer opacity on both sides', (
+    t,
+  ) async {
+    final doc = Sketch(width: 128, height: 128);
+    doc.addImportedTiles(0, {
+      0: Uint32List(Sketch.tilePixels)
+        ..fillRange(0, Sketch.tilePixels, 0xff000000),
+    });
+    doc.setLayerOpacity(0, .5);
+    final view = CanvasSnapshot(t);
+    await view.open(doc);
+    final dynamic page = t.state(find.byType(DrawingPage));
+    final Sketch active = page.doc;
+    final paper = view.paper;
+    final near = view.screen(64, 64), far = view.screen(120, 120);
+    final before = await view.pixels();
+    final grey = before(far.dx.floor(), far.dy.floor());
+    expect(grey >>> 24, closeTo(128, 1));
+    active.color = 0xffff0000;
+    paper.fillFeedback.begin(
+      active,
+      const Offset(64, 64),
+      active.color,
+      paper.images,
+      paper.versions,
+      tileOpacity: paper.displayedTileOpacity,
+    );
+    final changed = await t.runAsync(() => active.fillAt(64, 64));
+    expect(changed, true);
+    paper.fillFeedback.finish(active, true, 1000);
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 250));
+    final during = await view.pixels();
+    expect(during(far.dx.floor(), far.dy.floor()), grey);
+    final red = during(near.dx.floor(), near.dy.floor());
+    expect(red >>> 24, 255);
+    expect((red >>> 16) & 255, closeTo(128, 1));
+    await t.pump(const Duration(milliseconds: 800));
+    final after = await view.pixels();
+    expect(after(far.dx.floor(), far.dy.floor()), red);
+  });
 
   testWidgets(
     'adjacent opaque tiles cover their shared edge on fractional canvas coordinates',

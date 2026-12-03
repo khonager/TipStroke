@@ -609,8 +609,7 @@ class Sketch {
         displayNeedsBackgroundInTiles) return null;
     final layer = preview?.layer ?? _layers.single;
     if (!layer.visible || layer.photo != null || layer.clipSourceId != null ||
-        layer.blendMode != LayerBlendMode.normal ||
-        (preview == null && layer.opacity != 1)) return null;
+        layer.blendMode != LayerBlendMode.normal) return null;
     return (index: _layers.indexOf(layer), opacity: preview?.opacity ?? layer.opacity);
   }
 
@@ -3102,7 +3101,7 @@ class Sketch {
         // Changing the selected layer's appearance leaves the lower stack intact.
         _touchLayerAppearance(
           layer,
-          preview: identical(_opacityPrefixLayer, layer),
+          preview: _layers.length == 1 || identical(_opacityPrefixLayer, layer),
         );
       }
     }

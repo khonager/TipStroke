@@ -14,7 +14,7 @@ class FillFeedback {
   }
 
   final AnimationController animation;
-  final _before = <int, ui.Image>{};
+  final _before = <int, ({ui.Image image, double opacity})>{};
   final _changes = <int, int>{};
   List<int> _originalRevisions = [];
   Set<int> _unreadyTiles = {};
@@ -31,12 +31,13 @@ class FillFeedback {
     Map<int, ui.Image> images,
     Map<int, int> versions, {
     bool reducedMotion = false,
+    double Function(int)? tileOpacity,
   }) {
     clear();
     preparing = true;
     _origin = point;
     _ink = ui.Color(ink);
-    captureBackdrop(doc, images, versions);
+    captureBackdrop(doc, images, versions, tileOpacity: tileOpacity);
     if (reducedMotion) {
       animation.value = 1;
     } else {
@@ -48,10 +49,11 @@ class FillFeedback {
   void captureBackdrop(
     Sketch doc,
     Map<int, ui.Image> images,
-    Map<int, int> versions,
-  ) {
+    Map<int, int> versions, {
+    double Function(int)? tileOpacity,
+  }) {
     for (final image in _before.values) {
-      image.dispose();
+      image.image.dispose();
     }
     _before.clear();
     _originalRevisions = List.of(doc.revisions);
@@ -61,7 +63,10 @@ class FillFeedback {
     };
     for (final entry in images.entries) {
       if (!_unreadyTiles.contains(entry.key))
-        _before[entry.key] = entry.value.clone();
+        _before[entry.key] = (
+          image: entry.value.clone(),
+          opacity: tileOpacity?.call(entry.key) ?? 1,
+        );
     }
   }
 
@@ -95,7 +100,7 @@ class FillFeedback {
     }
     _before.removeWhere((i, image) {
       if (_changes.containsKey(i)) return false;
-      image.dispose();
+      image.image.dispose();
       return true;
     });
     _originalRevisions = [];
@@ -120,7 +125,7 @@ class FillFeedback {
   /// Edited tiles immediately switch to the current document so undo, redo
   /// and drawing remain live for the duration of the animation.
   bool affects(int index, int revision) => revision == _changes[index];
-  ui.Image? beforeImage(int index) => _before[index];
+  ({ui.Image image, double opacity})? beforeTile(int index) => _before[index];
 
   void drawPreparation(ui.Canvas canvas, double scale) {
     if (preparing && _origin != null) {
@@ -144,7 +149,7 @@ class FillFeedback {
 
   void _discard() {
     for (final image in _before.values) {
-      image.dispose();
+      image.image.dispose();
     }
     _before.clear();
     _changes.clear();

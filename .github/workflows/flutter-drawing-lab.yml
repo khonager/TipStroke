@@ -116,7 +116,9 @@ jobs:
 
           The editor carries over pen and eraser tuning from the original app. Drawing progress plays at 12 steps per second and keeps playback controls in place while you scrub.
 
-          Open Crash and debug log from the gallery settings to view or copy the device log.
+          A quick pinch now follows the original editor’s zoom and rotation curve. On single-layer drawings, finishing an opacity drag and undoing it reuse the same paint texture.
+
+          Progress replay keeps the intact steps if a recording has a gap. Open Crash and debug log from the gallery settings to view or copy the device log.
           NOTES
           if [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/experiment/flutter-drawing" --jq .object.sha)" != "$GITHUB_SHA" ]]; then
             echo "A newer candidate is being tested."

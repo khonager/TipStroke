@@ -705,6 +705,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
         ink,
         canvas.images,
         canvas.versions,
+        tileOpacity: canvas.displayedTileOpacity,
         reducedMotion: MediaQuery.disableAnimationsOf(context),
       );
       var changed = false;
@@ -724,6 +725,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
                   doc,
                   canvas.images,
                   canvas.versions,
+                  tileOpacity: canvas.displayedTileOpacity,
                 ),
               )
             : await doc.fillAt(
@@ -2872,7 +2874,14 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
     }
   }
 
-  ui.Image? imageFor(int index, int step, bool includeBackground, int? isolatedLayer, double opacity) {
+  double displayedTileOpacity(int index) {
+    final layer = rawVersions[index]?.$1;
+    if (layer == null || layer >= widget.doc.layerCount) return 1;
+    final isolated = widget.doc.isolatedPaint;
+    return isolated?.index == layer ? isolated!.opacity : widget.doc.layerOpacity(layer);
+  }
+
+  ui.Image? imageFor(int index, int step, bool includeBackground, int? isolatedLayer) {
     final isolated = isolatedLayer != null;
     final fitting = fitStart != null;
     final level = fitting ? _fitTileStep ?? step : step;
@@ -2882,7 +2891,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
     final current = isolated
         ? rawVersions[index] == (isolatedLayer, contentRevision)
         : !rawVersions.containsKey(index) && (versions[index] ?? 0) == revision;
-    if (current && isolated && opacity == 1) {
+    if (current && isolated) {
       versions[index] = revision;
     }
     if (pending.contains(index) ||
@@ -2909,12 +2918,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
       } else {
         rawVersions.remove(index);
       }
-      // Fill reveal captures exact displayed pixels as its starting image.
-      if (!isolated || opacity == 1) {
-        versions[index] = revision;
-      } else {
-        versions.remove(index);
-      }
+      versions[index] = revision;
     }
     ui.Image? image;
     if (tile != null) {
@@ -3797,7 +3801,7 @@ class _CanvasPainter extends CustomPainter {
   final ({PhotoLayer pose, ui.Picture image, double opacity})? motionOverlay;
   final FillFeedback fillFeedback;
   final Sketch doc;
-  final ui.Image? Function(int, int, bool, int?, double) imageFor;
+  final ui.Image? Function(int, int, bool, int?) imageFor;
   final int? Function(int) rawImageLayer;
   final VoidCallback beginTilePaint, endTilePaint;
   final Offset origin;
@@ -3848,7 +3852,7 @@ class _CanvasPainter extends CustomPainter {
     }
 
     final includeBackground = doc.displayNeedsBackgroundInTiles;
-    final isolated = fillFeedback.revealedCircle == null ? doc.isolatedPaint : null;
+    final isolated = doc.isolatedPaint;
     final rawTint = Colors.white.withValues(alpha: isolated?.opacity ?? 1);
     if (includeBackground) ink.blendMode = BlendMode.src;
     void drawTiles() {
@@ -3878,7 +3882,7 @@ class _CanvasPainter extends CustomPainter {
           if (revision == 0) continue;
           final rawLayer = isolated != null && doc.isIsolatedPaintTile(index, isolated.index)
               ? isolated.index : null;
-          final image = imageFor(index, step, includeBackground, rawLayer, isolated?.opacity ?? 1);
+          final image = imageFor(index, step, includeBackground, rawLayer);
           // On Skia a previous texture can remain visible during its asynchronous
           // replacement. Apply opacity only to images that actually hold raw ink.
           final previousLayer = rawImageLayer(index);
@@ -3894,11 +3898,14 @@ class _CanvasPainter extends CustomPainter {
             (y * Sketch.tileSize).toDouble(),
           );
           if (revealing) {
-            final old = fillFeedback.beforeImage(index);
+            final old = fillFeedback.beforeTile(index);
             if (old != null) {
               canvas.save();
               canvas.clipPath(outside);
-              paintTile(old, offset);
+              final currentColor = ink.color;
+              ink.color = Colors.white.withValues(alpha: old.opacity);
+              paintTile(old.image, offset);
+              ink.color = currentColor;
               canvas.restore();
             }
             if (image != null) {
