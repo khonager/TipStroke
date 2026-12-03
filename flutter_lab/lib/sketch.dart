@@ -1980,7 +1980,8 @@ class Sketch {
     final stampGrain = grain != null && !brush!.grainOnCanvas;
     final grainLeft = stampGrain ? center.dx - radius : 0.0;
     final grainTop = stampGrain ? center.dy - radius : 0.0;
-    final graphite = pencil || shading || brush?.graphite == true;
+    final inkGraphite = brush?.graphite == true;
+    final graphite = pencil || shading || inkGraphite;
     final graphiteValley = libraryPencil
         ? const [230, 190, 145, 100][(3 * shade * brush!.pencilGrain).round()]
         : 0;
@@ -2025,7 +2026,9 @@ class Sketch {
       }
       final grainRow = y * 19349663;
       // Android draws the permanent Pencil grain at .38 document px per texel.
-      final paperRow = libraryPencil ? ((y * 50 + 25) ~/ 19 & 255) * 256 : 0;
+      final paperRow = libraryPencil
+          ? ((y * 50 + 25) ~/ 19 & 255) * 256
+          : inkGraphite ? ((y * 256 + 128) ~/ 48 & 255) * 256 : 0;
       final pickupRow = (y - top) * pickupWidth - left;
       for (int span = rowLeft; span < rowRight;) {
         final key = (y ~/ tileSize) * _stride + span ~/ tileSize;
@@ -2099,6 +2102,10 @@ class Sketch {
               final tooth = nativeGraphiteGrain[paperRow + col];
               final coverage = graphiteValley + ((255 - graphiteValley) * tooth + 127) ~/ 255;
               amount *= coverage / 255;
+            } else if (inkGraphite) {
+              // Native Ink repeats its graphite texture every 48 stroke units.
+              final col = (x * 256 + 128) ~/ 48 & 255;
+              amount *= nativeGraphiteGrain[paperRow + col] / 255;
             } else if (graphite) {
               final grain = ((x * 73856093) ^ grainRow) & 255;
               amount *= _pencilGrainCoverage(grain, pressure);

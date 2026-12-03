@@ -419,6 +419,24 @@ void main() {
     },
   );
 
+  test('graphite Ink repeats the native coverage texture every 48 pixels', () {
+    final ink = brush('jetpack-graphite-v1')
+      ..opacity = 1
+      ..flow = 1
+      ..minOpacity = 1
+      ..minWidth = 1;
+    final doc = Sketch(width: 192, height: 160)
+      ..tool = DrawingTool.pen
+      ..libraryBrush = ink
+      ..size = 32;
+    for (final x in [80, 128]) {
+      doc.start(Offset(x + .5, 80.5), 1, 0, 0);
+      doc.finish();
+      expect([for (var dx = -3; dx <= 3; dx++) doc.read(x + dx, 80) >>> 24],
+          [75, 213, 85, 134, 90, 152, 106]);
+    }
+  });
+
   test('portable Pencil samples the original paper for upright and side contact', () {
     final pencil = brush('pencil-v1')
       ..opacity = .5
