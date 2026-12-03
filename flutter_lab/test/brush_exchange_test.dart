@@ -220,6 +220,35 @@ void main() {
       }
     },
   );
+  testWidgets('search finds an imported author and reports an empty result', (
+    tester,
+  ) async {
+    final brush = LibraryBrush.fromPackage({
+      ...stock.first.package(),
+      'author': 'Studio Finch',
+    });
+    final dir = Directory.systemTemp.createTempSync('brush-search');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final prefs = BrushPreferences(File('${dir.path}/brushes.json'), [
+      brush,
+      stock.last,
+    ]);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: BrushShelf(library: prefs, active: brush),
+        ),
+      ),
+    );
+    await tester.enterText(find.byType(TextField), ' fINch ');
+    await tester.pump();
+    expect(find.byKey(ValueKey(brush.id)), findsOneWidget);
+    expect(find.text('Studio Finch'), findsOneWidget);
+    expect(find.byKey(ValueKey(stock.last.id)), findsNothing);
+    await tester.enterText(find.byType(TextField), 'no such author');
+    await tester.pump();
+    expect(find.text('No matching brushes.'), findsOneWidget);
+  });
   testWidgets('hold and drag reorders and saves the brush library', (
     tester,
   ) async {

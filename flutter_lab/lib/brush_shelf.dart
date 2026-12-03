@@ -54,8 +54,14 @@ class _BrushShelfState extends State<BrushShelf> {
   String query = '';
   bool busy = false;
   BrushPreferences get shelf => widget.library;
+  bool matches(LibraryBrush brush, String query) =>
+      brush.name.toLowerCase().contains(query) ||
+      (brush.source['author'] as String? ?? '').toLowerCase().contains(query);
   Iterable<LibraryBrush> get visible =>
-      shelf.brushesIn(group).where((b) => b.name.toLowerCase().contains(query));
+      shelf.brushesIn(group).where((brush) => matches(brush, query));
+
+  bool favoritesFull(LibraryBrush brush) =>
+      shelf.favorites.length >= 200 && !shelf.favorites.contains(brush.id);
   Future<String?> name(String title, String initial, int limit) async {
     String input = initial;
     return showDialog<String>(
@@ -193,7 +199,7 @@ class _BrushShelfState extends State<BrushShelf> {
                       child: ListView(
                         children: [
                           for (final brush in brushes)
-                            if (brush.name.toLowerCase().contains(filter))
+                            if (matches(brush, filter))
                               CheckboxListTile(
                                 title: Text(brush.name),
                                 value: draft.contains(brush.id),
@@ -427,6 +433,9 @@ class _BrushShelfState extends State<BrushShelf> {
           if (busy) const LinearProgressIndicator(),
           Expanded(
             child: ReorderableListView(
+              footer: visible.isEmpty && query.isNotEmpty
+                  ? const Center(child: Text('No matching brushes.'))
+                  : null,
               onReorderItem: (from, to) {
                 if (busy || from == to) return;
                 final shown = visible.toList();
@@ -439,24 +448,39 @@ class _BrushShelfState extends State<BrushShelf> {
                   ListTile(
                     key: ValueKey(b.id),
                     title: Text(b.name),
-                    subtitle: BrushSpecimen(
-                      brush: b,
-                      revision: _sampleRevisions[b] ?? 0,
-                      height: 28,
-                      sample: _shelfSample,
+                    subtitle: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (b.source['author'] case final String author
+                            when author.isNotEmpty)
+                          Text(
+                            author,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        BrushSpecimen(
+                          brush: b,
+                          revision: _sampleRevisions[b] ?? 0,
+                          height: 28,
+                          sample: _shelfSample,
+                        ),
+                      ],
                     ),
                     selected: b.id == current.id,
                     onTap: busy ? null : () => Navigator.pop(context, b),
                     leading: IconButton(
                       tooltip: shelf.favorites.contains(b.id)
                           ? 'Remove favorite'
+                          : favoritesFull(b)
+                          ? 'Favorites full'
                           : 'Favorite brush',
                       icon: Icon(
                         shelf.favorites.contains(b.id)
                             ? Icons.star
                             : Icons.star_outline,
                       ),
-                      onPressed: busy
+                      onPressed: busy || favoritesFull(b)
                           ? null
                           : () => action(() async {
                               if (!shelf.favorites.remove(b.id))
