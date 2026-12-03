@@ -2,10 +2,20 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'gallery_store.dart';
+import 'vault_passcode.dart';
+import 'vault_passcode_prompt.dart';
 import 'gallery_masonry.dart';
 import 'gallery_inspection.dart';
 
-Future<bool> authenticateVault() async =>
+Future<bool> authenticateVault(BuildContext context, GalleryStore store) async {
+  final code = VaultPasscode(store.root);
+  if (await code.enabled) {
+    return context.mounted && await promptVaultPasscode(context, code);
+  }
+  return authenticateDevice();
+}
+
+Future<bool> authenticateDevice() async =>
     await const MethodChannel(
       'dev.tipstroke/media',
     ).invokeMethod<bool>('authenticateVault') ??
@@ -26,6 +36,16 @@ class VaultShieldState extends State<VaultShield> with WidgetsBindingObserver {
   bool active = false, locked = false, prompting = false;
   String? error;
   int session = 0;
+  VaultPasscode? code;
+  Completer<bool>? pinPrompt;
+
+  void closePin(bool success) {
+    final prompt = pinPrompt;
+    if (prompt == null) return;
+    pinPrompt = null;
+    prompt.complete(success);
+  }
+
   @override
   void initState() {
     super.initState();
@@ -34,12 +54,18 @@ class VaultShieldState extends State<VaultShield> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    closePin(false);
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (pinPrompt != null &&
+        (state == AppLifecycleState.paused ||
+            state == AppLifecycleState.hidden)) {
+      closePin(false);
+    }
     if (active && state != AppLifecycleState.resumed && !locked) {
       setState(() => locked = true);
     } else if (active && state == AppLifecycleState.resumed) {
@@ -54,13 +80,14 @@ class VaultShieldState extends State<VaultShield> with WidgetsBindingObserver {
         state == AppLifecycleState.detached;
   }
 
-  Future<void> begin() async {
+  Future<void> begin(GalleryStore store) async {
     await const MethodChannel(
       'dev.tipstroke/media',
     ).invokeMethod<void>('setVaultActive', true);
     if (!mounted) return;
     session++;
     setState(() {
+      code = VaultPasscode(store.root);
       active = true;
       locked = backgrounded;
       error = null;
@@ -76,6 +103,8 @@ class VaultShieldState extends State<VaultShield> with WidgetsBindingObserver {
       if (mounted) {
         session++;
         setState(() {
+          closePin(false);
+          code = null;
           active = locked = prompting = false;
           error = null;
         });
@@ -91,7 +120,16 @@ class VaultShieldState extends State<VaultShield> with WidgetsBindingObserver {
       error = null;
     });
     try {
-      final success = await authenticateVault();
+      final usePin = await code!.enabled;
+      if (!mounted || id != session || backgrounded) return;
+      final bool success;
+      if (usePin) {
+        final response = Completer<bool>();
+        setState(() => pinPrompt = response);
+        success = await response.future;
+      } else {
+        success = await authenticateDevice();
+      }
       if (mounted && id == session && success && !backgrounded)
         setState(() => locked = false);
     } on PlatformException catch (e) {
@@ -129,6 +167,18 @@ class VaultShieldState extends State<VaultShield> with WidgetsBindingObserver {
                     ),
                     if (error != null) Text(error!),
                   ],
+                ),
+              ),
+            ),
+          ),
+        if (covered && pinPrompt != null)
+          HeroControllerScope.none(
+            child: Navigator(
+              onGenerateRoute: (_) => MaterialPageRoute<void>(
+                builder: (_) => Material(
+                  child: Center(
+                    child: VaultPasscodeDialog(code!, false, onClose: closePin),
+                  ),
                 ),
               ),
             ),
@@ -262,7 +312,22 @@ class _PrivateDrawingsState extends State<PrivateDrawings> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Vault')),
+    appBar: AppBar(
+      title: const Text('Vault'),
+      actions: [
+        IconButton(
+          tooltip: 'Vault passcode',
+          icon: const Icon(Icons.password),
+          onPressed: busy
+              ? null
+              : () => promptVaultPasscode(
+                  context,
+                  VaultPasscode(widget.store.root),
+                  configure: true,
+                ),
+        ),
+      ],
+    ),
     body: FutureBuilder<List<GalleryProject>>(
       future: items,
       builder: (_, state) {

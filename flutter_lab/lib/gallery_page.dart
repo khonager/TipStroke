@@ -465,9 +465,9 @@ class _GalleryPageState extends State<GalleryPage> {
 
   Future<void> _openVault() => _perform(() async {
     final shield = VaultShield.of(context);
-    if (shield == null || !await authenticateVault() || !mounted) return;
+    if (shield == null || !await authenticateVault(context, store) || !mounted) return;
     final route = MaterialPageRoute<void>(builder: (_) => PrivateDrawings(store: store, editor: widget.editor, cardWidth: layout.cardWidth));
-    await shield.begin();
+    await shield.begin(store);
     try {
       if (!mounted) return;
       await Navigator.of(context).push(route);
@@ -480,7 +480,7 @@ class _GalleryPageState extends State<GalleryPage> {
   Future<void> _action(GalleryProject p, String action) async {
     if (action == 'vault') {
       await _perform(() async {
-        if (!await authenticateVault() || !mounted) return;
+        if (!await authenticateVault(context, store) || !mounted) return;
         await store.moveVault(p, intoVault: true);
         await galleryThumbnail(p).evict();
         if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(

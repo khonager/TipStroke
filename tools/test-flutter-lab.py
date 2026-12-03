@@ -413,6 +413,35 @@ if adb("shell", "getprop", "ro.kernel.qemu").strip() == "1":
         unlock_with_emulator_pin()
         find("Pen", device=device)
         adb("shell", "input", "keyevent", "BACK")
+        # Set a separate app passcode, then exercise the OS recovery notice
+        # and verify that cancelling it keeps the original passcode usable.
+        find("Vault passcode", tap=True, device=device)
+        find("Choose vault passcode", device=device)
+        app_code = "951370"
+        adb("shell", "input", "text", app_code)
+        find("Continue", tap=True, device=device)
+        find("Confirm vault passcode", device=device)
+        adb("shell", "input", "text", app_code)
+        find("Save", tap=True, device=device)
+        find("Return to gallery", device=device)
+        adb("shell", "input", "keyevent", "HOME")
+        launch()
+        find("Unlock vault", tap=True, device=device)
+        find("Forgot passcode?", tap=True, device=device)
+        if int(adb("shell", "getprop", "ro.build.version.sdk").strip()) >= 33:
+            adb("shell", "pm", "grant", PACKAGE, "android.permission.POST_NOTIFICATIONS")
+        find("Start 24-hour wait", tap=True, device=device)
+        find("Cancel reset", device=device)
+        notice_key = f"|{PACKAGE}|27845|"
+        assert notice_key in adb("shell", "cmd", "notification", "list"), "Missing recovery notification"
+        find("Cancel reset", tap=True, device=device)
+        find("Start 24-hour wait", device=device)
+        assert notice_key not in adb("shell", "cmd", "notification", "list"), "Recovery notification remained after cancel"
+        find("Cancel", tap=True, device=device)
+        find("Unlock vault", tap=True, device=device)
+        find("Forgot passcode?", device=device)
+        adb("shell", "input", "text", app_code)
+        find("Unlock", tap=True, device=device)
         find("Return to gallery", tap=True, device=device)
         find("No drawings in the vault", device=device)
         adb("shell", "input", "keyevent", "BACK")

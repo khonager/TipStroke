@@ -5,8 +5,19 @@ import Flutter
 import FlutterPluginRegistrant
 #endif
 
+#if canImport(tipstroke_media)
+import tipstroke_media
+#endif
+
 @main
-final class AppDelegate: UIResponder, UIApplicationDelegate {}
+final class AppDelegate: UIResponder, UIApplicationDelegate {
+    func application(_ application: UIApplication, didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
+        #if canImport(tipstroke_media)
+        VaultResetNotice.shared.install()
+        #endif
+        return true
+    }
+}
 
 #if canImport(Flutter) && canImport(FlutterPluginRegistrant)
 private final class EditorDisplayRotation: NSObject, FlutterStreamHandler {
