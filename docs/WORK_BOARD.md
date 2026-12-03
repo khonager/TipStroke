@@ -5,19 +5,30 @@
 ## What you can install
 
 - **Android via Core · .44 verified.** Choose TipStroke → Development → Other versions → 0.1.0-flutter.44. The Core picker upgraded .43 on an emulator. This build adds drawing through toolbar gaps, drawing-progress export speed and two-sided drops for timed media layers. [Core upgrade](https://github.com/khonager/TipStroke/actions/runs/47204199148) · [Signed APK](https://github.com/khonager/TipStroke/releases/tag/flutter-lab-44)
-- **Apple via TestFlight · 0.1.1 (69).** Apple confirmed the .36 build is available to all three existing internal tester groups. [Apple confirmation](https://github.com/khonager/TipStroke/actions/runs/47119977009)
+- **iPhone and iPad via TestFlight · .44 verified.** Install TipStroke **0.1.1 (81)**. App Store Connect confirmed the build is in beta testing and linked to all three existing internal groups. The iPhone and iPad simulators both passed the drawing and vault workflows. [TestFlight confirmation](https://github.com/khonager/TipStroke/actions/runs/47204785517) · [Device checks](https://github.com/khonager/TipStroke/actions/runs/47204727088)
 
 ## In progress
 
-- **.44 Android verification complete.** The release branch contains the full-screen canvas, progress export speed and floating preview changes. Its shared Flutter source passed 507 tests. The Android writer re-export check ran separately before the toolbar change. The final layer change also passed 40 focused tests. Drag a timed photo or video to the upper or lower half of a paint row to place it on either side, including behind the bottom layer. A drop indicator marks the destination and Undo restores its previous position. The signed Android build passed comparisons at 1K, 2K, 4K and 8K. [Core install](https://github.com/khonager/TipStroke/actions/runs/47204199148) · [Signed Android build](https://github.com/khonager/TipStroke/actions/runs/47204200498) [Release candidate](https://github.com/khonager/TipStroke/tree/release/flutter44-floating-controls) · [Native file exchange](https://github.com/khonager/TipStroke/actions/runs/47200314144)
+| Work | Current status |
+| --- | --- |
+| Next bundle | Bucket Fill and the eyedropper stay legible on white paper. A failed video seek clears the old frame and its sampled colors. Moving photos reuse decoded sources during export. The shared suite passed 511 tests. A separate check passed the Android → Flutter → Android editable round trip and replayed the result in Flutter. [Development review](https://github.com/khonager/TipStroke/pull/6) · [Native file exchange](https://github.com/khonager/TipStroke/actions/runs/47217554624) |
+| Animation parity | Reopened split PNGs and videos respect paint layer order and onion skins. Export omits the ghosts. Dense, continuously changing scenes still need sustained playback measurements. [Animation checklist](FLUTTER_PARITY.md#animation-and-the-native-editor-cutover) |
+
+## Next milestones
+
+1. **Finish the native workflow comparisons.** Check remaining gesture, layer, selection and file-exchange cases against the original editor. [Feature checklist](FLUTTER_PARITY.md#checks-for-each-workflow)
+2. **Check pen feel on hardware.** Confirm tilt, pressure, palm rejection and perceived input latency on physical devices. S25 frame pacing also needs a hardware measurement.
+3. **Retire the original editor.** Promote the shared editor after the remaining comparisons, hardware checks and migration of existing artwork are verified. Preserve the readers needed for original files and recordings.
+
+<details>
+<summary>Recent release and regression checks</summary>
+
+- **.44 Android verification complete.** The release branch contains the full-screen canvas, progress export speed and floating preview changes. Its shared Flutter source passed 507 tests. The Android writer re-export check ran separately before the toolbar change. The final layer change also passed 40 focused tests. Drag a timed photo or video to the upper or lower half of a paint row to place it on either side, including behind the bottom layer. A drop indicator marks the destination and Undo restores its previous position. The signed Android build passed comparisons at 1K, 2K, 4K and 8K. [Core install](https://github.com/khonager/TipStroke/actions/runs/47204199148) · [Signed Android build](https://github.com/khonager/TipStroke/actions/runs/47204200498) [Release candidate](https://github.com/khonager/TipStroke/tree/release/flutter44-floating-controls) · [Native file exchange](https://github.com/khonager/TipStroke/actions/runs/47204200343)
 - The shared drawing surface now extends under the top and bottom tools, side rails and system insets. Empty toolbar space passes touches through to the artwork. A rendered-pixel test paints through both toolbar rows while layout checks cover phone and tablet sizes, landscape and large text.
 - Drawing-progress export on the development branch offers 0.25×, 0.5×, 1×, 2× and 4× in the editor and gallery for GIF, MP4 and PNG sequences. The editor previews the duration. Exported GIF timing and PNG sequence timing passed in the full 505-test run, with one fixture-dependent check skipped locally. Android and iPhone encoded and decoded the slowest and fastest MP4s, verified their timing and sampled the rendered artwork. Both platforms also saved and reopened the same brush pixels. [Mobile MP4 timing](https://github.com/khonager/TipStroke/actions/runs/47204343131)
 - The floating canvas preview now reuses a moving photo across frames, including photos between paint layers. It releases its two cached source images when tucked, replaced or warned about memory. A test checks displayed pixels and file reads across a pose change and memory warning.
 - After splitting an animated image or video, either half can be extended to reveal the original motion keys again. A save/reopen regression checks both halves at and between keyframes. As in the original editor, each half retains its keys and they count toward the project keyframe limit.
 
-
-- **Apple verification.** The .44 iPhone and iPad simulators both passed the drawing and vault workflows, including authentication, relocking, recovery cancellation and restoration. The device archive also compiled. App Store Connect delivery is in progress. [Apple checks](https://github.com/khonager/TipStroke/actions/runs/47204727088) · [TestFlight](https://github.com/khonager/TipStroke/actions/runs/47204785517)
-- **After .44.** Bucket Fill and the eyedropper show their instructions on a compact dark panel so they stay readable over white paper. Exposed canvas beside the panel still receives touches in both orientations. The shared changes are in the [development review](https://github.com/khonager/TipStroke/pull/6). The development suite passed 509 tests with one Android re-export check run separately. A follow-up test also covers a failed seek on the drawing canvas. The editor clears the outdated video image and sampled colors, preserves the paint, and displays the next successful frame.
 
 After the .40 cutoff, the frame strip keeps the scrubbed thumbnail visible in long animations. Releasing inside a held drawing preserves the exact tick for playback. Shared tests scrub between frames 1 and 50 and resume from inside an eight-tick hold. Onion skins now follow each neighboring drawing’s clipping mask. Recorded image motion preserves flips, stretches and mesh changes. A 300-cel held pose reuses its painted tiles and keeps the edit preceding the recording available to undo. Stroke reveals respect layer locks and preserve each cel’s protected transparency. The .41 candidate passed 486 shared tests with one Android-writer check skipped locally. Larger moving-photo recordings compress inactive cels after 16 MiB of finished raw tiles. The regression checks saving, reopening, pixels, undo and redo. [Animation changes](https://github.com/khonager/TipStroke/compare/79293a8...3b6e22f)
 
@@ -29,11 +40,7 @@ After the .42 cutoff, importing a native animation keeps up to 16 MiB of inactiv
 
 After the .44 cutoff, motion exports from the editor and gallery reuse decoded photos as their position changes. The export can retain up to two source images totaling at most 16 MiB. A regression checks the exported pixels and counts image reads for placement above and below paint. The full shared suite passed 508 tests, with the separate Android writer check skipped locally.
 
-## Next milestones
-
-1. **Finish animation editing.** Verify moving and splitting timed photos and videos between paint layers, including the saved canvas, onion skin and export. On the development branch, the move icon places the clip on the current drawing canvas. The hand button pans and zooms without changing its pose. Cancel discards the move and Set key saves it at the visible time. [Layer comparison](https://github.com/khonager/TipStroke/actions/runs/47117805779)
-2. **Close native feature gaps.** Compare tools, gestures, layer controls, gallery actions and file exchange. The optional vault passcode and 24-hour reset passed shared tests. Device notification and cancellation checks are next. [Feature checklist](FLUTTER_PARITY.md)
-3. **Retire the original editor.** Confirm existing drawings, media and replay survive migration. Verify both install paths and the remaining physical pen checks before removing the fallback.
+</details>
 
 <details>
 <summary>Verification and changes in testing</summary>
