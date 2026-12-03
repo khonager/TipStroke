@@ -973,3 +973,24 @@ still exceeded on both builds. The opacity diagnostic retains the last 120
 reported frames. Galaxy S25 presentation and pen-to-ink latency remain open.
 
 [Signed two-layer comparison](https://github.com/khonager/TipStroke/actions/runs/47030349099)
+
+### Shared compositor during opacity changes in the .27 candidate
+
+The Flutter benchmark changes the opacity of the fourth layer across 16 visible
+128-pixel tiles on a 4096-square canvas, including conversion to upload bytes.
+Three local runs per version produced the following medians of run medians.
+The detailed pattern changes color every pixel. The flat pattern changes
+color every 20 pixels. Both retain a partly transparent top layer.
+
+| Input and texture size | Before | Candidate |
+| --- | ---: | ---: |
+| Detailed, full-size tiles | 6.83 ms | 6.99 ms |
+| Detailed, quarter-size tiles | 7.68 ms | 7.73 ms |
+| Flat spans, full-size tiles | 6.80 ms | 1.18 ms |
+| Flat spans, quarter-size tiles | 8.08 ms | 1.82 ms |
+
+Run `flutter test tool/opacity_preview_benchmark_test.dart --reporter expanded`
+in `flutter_lab`. Add `--dart-define=TIPSTROKE_OPACITY_RUN_LENGTH=20` for the
+flat pattern. The benchmark excludes presentation, input dispatch and GPU
+upload. Exact output is checked across changing alpha and color pairs in
+`layer_properties_test.dart`.
