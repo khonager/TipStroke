@@ -830,7 +830,7 @@ extension ImageMotion on Sketch {
             .clamp(0.0, 1.0);
         final pose = a.pose.interpolateMotion(b.pose, t);
         final previous = i == 0 ? null : nextPoses[ids[i - 1]];
-        if (identical(pose, previous)) {
+        if (previous != null && pose.rendersSamePose(previous)) {
           nextTiles[ids[i]] = CelTiles.snapshotOf(nextTiles[ids[i - 1]]!);
         } else {
           final tiles = await pose.render(w, h, Sketch.tileSize, artwork: image);

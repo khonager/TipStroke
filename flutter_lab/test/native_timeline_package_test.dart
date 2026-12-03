@@ -29,19 +29,28 @@ void main() {
     final sketch = Sketch(width: 32, height: 32);
     await sketch.placePhoto(0, flat);
     sketch.addFrame();
+    await sketch.placePhoto(0, flat);
+    sketch.addFrame();
     final shaped = flat.withMesh(WarpMesh.identity())
         .croppedToCanvasRect(const Rect.fromLTWH(12, 8, 4, 8));
     await sketch.placePhoto(0, shaped);
     final file = File('${directory.path}/photo.tipstroke');
     writeNativePackages(file, [(name: 'Photo animation', drawing: sketch.snapshotForDisk())]);
     await visitNativePackage(file, (_, _, copy, _) async {
-      expect(copy.selectedFrame, 1);
+      expect(copy.selectedFrame, 2);
       expect(copy.layerPhoto(0)!.crop, shaped.crop);
       expect(copy.layerPhoto(0)!.warp, shaped.warp);
       expect(copy.read(9, 10), 0);
       copy.selectFrame(0);
       expect(copy.layerPhoto(0)!.crop, isNull);
       expect(copy.layerPhoto(0)!.warp, isNull);
+      expect(copy.read(9, 10), 0xffff0000);
+      final pixels = copy.tiles.single;
+      copy.selectFrame(1);
+      expect(copy.tiles.single, same(pixels));
+      await copy.placePhoto(0, flat.positioned(24, 24, 1, 0));
+      expect(copy.read(9, 10), 0);
+      copy.selectFrame(0);
       expect(copy.read(9, 10), 0xffff0000);
     });
   });
