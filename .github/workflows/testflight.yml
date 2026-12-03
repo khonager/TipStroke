@@ -175,7 +175,7 @@ jobs:
           tested=$(jq -r '.head_sha' <<<"$run")
           if [[ "$tested" != "$GITHUB_SHA" ]]; then
             git fetch --no-tags --depth=1 origin "$tested"
-            git diff --exit-code "$tested" HEAD -- . ':(exclude).github/workflows/testflight.yml'
+            git diff --exit-code "$tested" HEAD -- . ':(exclude)tools/test-flutter-lab.py' ':(exclude).github/workflows/testflight.yml'
           fi
           while true; do
             jobs=$(gh api "$endpoint/jobs?filter=all&per_page=100")

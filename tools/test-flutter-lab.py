@@ -30,7 +30,7 @@ def touch(node):
     adb("shell", "input", "tap", str((x + right) // 2), str((y + bottom) // 2))
 
 
-def find(label, tap=False, identifier=None, scroll_filter_row=False):
+def find(label, tap=False, identifier=None, scroll_filter_row=False, scroll_gallery=False):
     for _ in range(25):
         try:
             adb("shell", "uiautomator", "dump", "/sdcard/lab-ui.xml")
@@ -46,6 +46,15 @@ def find(label, tap=False, identifier=None, scroll_filter_row=False):
                     if tap:
                         touch(node)
                     return node
+            if scroll_gallery:
+                gallery = next((node for node in nodes if node.get("class") == "android.widget.ScrollView"
+                                and node.get("scrollable") == "true"), None)
+                if gallery is not None:
+                    left, top, right, bottom = map(int, re.findall(r"-?\d+", gallery.get("bounds")))
+                    x = str((left + right) // 2)
+                    height = bottom - top
+                    adb("shell", "input", "swipe", x, str(bottom - height // 5),
+                        x, str(top + height // 5), "350")
             if scroll_filter_row:
                 row = next((node for node in nodes if node.get("class") == "android.widget.HorizontalScrollView"
                             and node.get("scrollable") == "true"), None)
@@ -112,7 +121,7 @@ previous = Path("previous-lab/TipStroke-Flutter-Lab.apk")
 adb("install", "-r", str(previous))
 previous.unlink()
 launch()
-find("Lab sketch", tap=True)
+find("Lab sketch", tap=True, scroll_gallery=True)
 find("Pen")
 ink_on_paper()
 adb("shell", "input", "keyevent", "BACK")
@@ -174,7 +183,7 @@ find("Untitled", tap=True)
 find("Pen")
 ink_on_paper()
 adb("shell", "input", "keyevent", "BACK")
-find("Lab sketch", tap=True)
+find("Lab sketch", tap=True, scroll_gallery=True)
 find("Pen", tap=True)
 # Android 15 reserves KEYCODE_STYLUS_BUTTON_* in system policy. A delivered
 # stylus-source Page Up exercises the same Activity and the shared primary action.
@@ -195,7 +204,7 @@ draw()
 find("Undo")
 adb("shell", "am", "force-stop", PACKAGE)
 launch()
-find("Lab sketch", tap=True)
+find("Lab sketch", tap=True, scroll_gallery=True)
 find("Pen")
 Path("flutter-drawing-lab.png").write_bytes(ink_on_paper())
 # The emulator is a portrait-natural phone. Exercise both landscape sides,
