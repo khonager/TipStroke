@@ -1159,16 +1159,24 @@ class Sketch {
     }
   }
 
+  Uint32List? _framePreviewTile(_Layer layer, String frame, int key) {
+    final tiles = layer.backgroundTiles ?? layer.cels[frame];
+    return tiles is CelTiles ? tiles.previewTile(key) : tiles?[key];
+  }
+
   // Raster masks form acyclic chains; source coverage ignores visibility, opacity
   // and blend as in the native document's clipping semantics.
-  List<Uint32List>? _maskTiles(_Layer layer, int key, {bool preview = false}) {
+  List<Uint32List>? _maskTiles(_Layer layer, int key, {bool preview = false, String? frame}) {
     var sourceId = layer.clipSourceId;
     final masks = <Uint32List>[];
     while (sourceId != null) {
       final index = _layers.indexWhere((l) => l.id == sourceId);
       if (index < 0) return null;
-      final source = _layers[index], tile = _displayTile(source, key, preview);
-      if (!mediaDrawingActive && source.backgroundTiles == null) return null;
+      final source = _layers[index];
+      if (frame == null && !mediaDrawingActive && source.backgroundTiles == null) return null;
+      final tile = frame == null
+          ? _displayTile(source, key, preview)
+          : _framePreviewTile(source, frame, key);
       if (tile == null) return null;
       masks.add(tile);
       sourceId = source.clipSourceId;
@@ -1410,9 +1418,11 @@ class Sketch {
           _hasOnionNeighbors &&
           layer.backgroundTiles == null) {
         void ghost(int frame, int distance, int tint) {
-          final cel = layer.cels[frameId(frame)];
-          final src = cel is CelTiles ? cel.previewTile(key) : cel?[key];
+          final id = frameId(frame);
+          final src = _framePreviewTile(layer, id, key);
           if (src == null) return;
+          final masks = layer.clipSourceId == null ? null : _maskTiles(layer, key, frame: id);
+          if (layer.clipSourceId != null && masks == null) return;
           if (!owned) {
             result = result == null
                 ? Uint32List(tilePixels)
@@ -1423,7 +1433,9 @@ class Sketch {
           final out = result!, strength = _onionOpacity * opacity / distance;
           for (var i = 0; i < tilePixels; i++) {
             final a = src[i] >>> 24;
-            if (a != 0) out[i] = blend(out[i], (a << 24) | tint, strength);
+            if (a == 0) continue;
+            out[i] = _composite(layer, out[i], (a << 24) | tint, i, masks,
+                opacityOverride: strength, modeOverride: LayerBlendMode.normal);
           }
           hasPainted = true;
         }

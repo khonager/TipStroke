@@ -1,5 +1,6 @@
 import 'dart:io';
 import 'dart:ui';
+import 'dart:typed_data';
 import 'package:image/image.dart' as img;
 import 'package:ink_lab/photo_layer.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -31,6 +32,29 @@ void main() {
     doc.redo();
     expect(doc.frameCount, 1);
     expect(doc.read(8191, 8191), 0);
+  });
+
+  test('onion skins use the neighboring cel’s hidden and nested clipping masks', () {
+    final doc = Sketch(width: 32, height: 32);
+    void paint(int layer, List<int> pixels) {
+      final tile = Uint32List(Sketch.tilePixels)..setAll(0, pixels);
+      doc.addImportedTiles(layer, {0: tile});
+    }
+    paint(0, [0xffffffff, 0x80ffffff, 0]);
+    doc.setLayerVisible(0, false);
+    doc.addLayer();
+    paint(1, [0xffffffff, 0x80ffffff, 0xffffffff]);
+    doc.setLayerClip(1, 0);
+    doc.setLayerVisible(1, false);
+    doc.addLayer();
+    paint(2, List.filled(3, 0xffffffff));
+    doc.setLayerClip(2, 1);
+    doc.addFrame();
+    paint(0, [0, 0, 0xffffffff]);
+    doc.setOnionSettings(1, 0, 1);
+    doc.setOnionPreview(true);
+    final ghost = doc.compositeTile(0, showOnions: true)!;
+    expect([for (var i = 0; i < 3; i++) ghost[i] >>> 24], [255, 64, 0]);
   });
 
   test('playback follows exposure edits, reorder, delete and history', () {
