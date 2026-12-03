@@ -228,7 +228,7 @@ class _GalleryPageState extends State<GalleryPage> {
     await _openNew(project);
   });
 
-  Future<void> _gestureSettings() => _perform(() async {
+  Future<void> _openSettings() => _perform(() async {
     final prefs = await BrushPreferences.load(store.root);
     if (!mounted) return;
     await showGestureSettings(context, prefs.gestures);
@@ -563,7 +563,7 @@ class _GalleryPageState extends State<GalleryPage> {
   Widget build(BuildContext context) {
     final size = MediaQuery.sizeOf(context);
     final compactHeader =
-        size.width < 345 || MediaQuery.textScalerOf(context).scale(14) > 20;
+        size.width < 410 || MediaQuery.textScalerOf(context).scale(14) > 20;
     final byId = {for (final p in projects) p.id: p};
     final ids = !initialized
         ? <String>[]
@@ -670,6 +670,16 @@ class _GalleryPageState extends State<GalleryPage> {
                   ),
                 ],
               ),
+            if (initialized &&
+                !trash &&
+                !selecting &&
+                !reordering &&
+                stack == null)
+              IconButton(
+                tooltip: 'Settings',
+                icon: const Icon(Icons.settings_outlined),
+                onPressed: busy ? null : _openSettings,
+              ),
             if (selecting) ...[
               IconButton(
                 tooltip: allSelected
@@ -732,7 +742,7 @@ class _GalleryPageState extends State<GalleryPage> {
                   } else if (s == 'native') {
                     _back();
                   } else if (s == 'settings') {
-                    _gestureSettings();
+                    _openSettings();
                   }
                 },
                 itemBuilder: (_) => [

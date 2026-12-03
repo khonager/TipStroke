@@ -80,6 +80,12 @@ void main() {
       }
 
       await launch();
+      expect(find.byTooltip('Settings'), findsOneWidget);
+      expect(find.byTooltip('New drawing'), findsOneWidget);
+      expect(
+        t.getRect(find.byTooltip('Settings')).right,
+        lessThanOrEqualTo(380),
+      );
       expect(
         t.getTopLeft(find.text('Page 0')).dy,
         t.getTopLeft(find.text('Page 1')).dy,
