@@ -729,10 +729,17 @@ class Sketch {
   List<int> opacityWarmTiles(int layerIndex, Rect visible) {
     final layer = _opacityWarmTarget(layerIndex);
     if (layer == null || visible.isEmpty) return const [];
-    final firstX = (visible.left / tileSize).floor();
-    final firstY = (visible.top / tileSize).floor();
-    final lastX = (visible.right / tileSize).ceil();
-    final lastY = (visible.bottom / tileSize).ceil();
+    final available = identical(layer, _opacityPrefixLayer)
+        ? _opacityCacheTileLimit - _opacityPrefix.length
+        : _opacityCacheTileLimit;
+    final viewport = visible.intersect(
+      Rect.fromLTWH(0, 0, width.toDouble(), height.toDouble()),
+    );
+    if (available <= 0 || viewport.isEmpty) return const [];
+    final firstX = (viewport.left / tileSize).floor();
+    final firstY = (viewport.top / tileSize).floor();
+    final lastX = (viewport.right / tileSize).ceil();
+    final lastY = (viewport.bottom / tileSize).ceil();
     final target = layer.tiles;
     final lower = [
       for (final other in _layers.take(layerIndex))
@@ -741,11 +748,27 @@ class Sketch {
             other.activePhoto?.coverageOnly != true)
           other.tiles,
     ];
-    // Empty backdrop tiles need no compositing. Walk whichever side of the
-    // overlap has fewer entries so sparse lower layers get the cache budget.
+    // At high zoom the viewport can be much smaller than either paint map.
     final lowerCount = lower.fold<int>(0, (sum, map) => sum + map.length);
+    final visibleCount = (lastX - firstX) * (lastY - firstY);
+    final scanViewport = visibleCount < math.min(target.length, lowerCount);
     final scanTarget = target.length <= lowerCount;
-    final keys = scanTarget ? target.keys : lower.expand((map) => map.keys);
+    Iterable<int> visibleKeys() sync* {
+      for (var y = firstY; y < lastY; y++) {
+        for (var x = firstX; x < lastX; x++) {
+          yield y * _stride + x;
+        }
+      }
+    }
+
+    final Iterable<int> keys;
+    if (scanViewport) {
+      keys = visibleKeys();
+    } else if (scanTarget) {
+      keys = target.keys;
+    } else {
+      keys = lower.expand((map) => map.keys);
+    }
     final tiles = <int>{};
     for (final key in keys) {
       final x = key % _stride, y = key ~/ _stride;
@@ -753,12 +776,11 @@ class Sketch {
       if (identical(layer, _opacityPrefixLayer) &&
           _opacityPrefix.containsKey(key))
         continue;
-      if (scanTarget
-          ? !lower.any((map) => map.containsKey(key))
-          : !target.containsKey(key))
-        continue;
+      if ((scanViewport || !scanTarget) && !target.containsKey(key)) continue;
+      if ((scanViewport || scanTarget) &&
+          !lower.any((map) => map.containsKey(key))) continue;
       tiles.add(y * columns + x);
-      if (tiles.length >= _opacityCacheTileLimit) break;
+      if (tiles.length >= available) break;
     }
     return tiles.toList();
   }

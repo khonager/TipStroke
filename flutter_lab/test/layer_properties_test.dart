@@ -137,6 +137,19 @@ void main() {
       expect(doc.opacityWarmTiles(1, visible), isEmpty);
     },
   );
+  test('zoomed opacity warmup clips the viewport and skips empty layers', () {
+    final doc = Sketch(width: 512, height: 512);
+    final ink = Uint32List(Sketch.tilePixels)..[0] = 0xff123456;
+    doc.addImportedTiles(0, {for (var i = 0; i < 16; i++) if (i != 12) i: ink});
+    doc.addLayer();
+    doc.addImportedTiles(1, {for (var i = 0; i < 16; i++) if (i != 13) i: ink});
+    const corner = ui.Rect.fromLTRB(-100, 390, 270, 900);
+    expect(doc.opacityWarmTiles(1, corner), [14]);
+    expect(doc.warmOpacityTile(1, 14), isTrue);
+    expect(doc.opacityWarmTiles(1, corner), isEmpty);
+    expect(doc.opacityWarmTiles(1, const ui.Rect.fromLTRB(-100, -100, -1, -1)), isEmpty);
+  });
+
   test(
     'live opacity reuses lower layers and tracks edits to underneath ink',
     () {
