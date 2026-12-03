@@ -307,17 +307,20 @@ class _ClipDialogState extends State<_ClipDialog> {
   bool busy = false;
   String? error;
   int complete = 0;
+  ExportDestination? savingTo;
   Future<void> save({bool share = false}) async {
     setState(() {
       busy = true;
       error = null;
       complete = 0;
+      savingTo = null;
     });
     try {
       final destination = share
           ? ExportDestination.share
           : await chooseExportDestination(context, format.mime);
       if (destination == null || !mounted) return;
+      setState(() => savingTo = destination);
       final bytes = await encodeClip(
         widget.source,
         format,
@@ -377,12 +380,16 @@ class _ClipDialogState extends State<_ClipDialog> {
             ],
             onChanged: busy ? null : (v) => setState(() => edge = v!),
           ),
-          if (busy)
+          if (busy && savingTo != null) ...[
+            Text(
+              '${exportDestinationLabel(savingTo!)} · $complete of ${widget.source.count} frames',
+            ),
             LinearProgressIndicator(
               value: complete == widget.source.count
                   ? null
                   : complete / widget.source.count,
             ),
+          ],
           if (error != null) Text(error!),
         ],
       ),

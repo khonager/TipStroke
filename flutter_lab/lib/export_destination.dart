@@ -18,7 +18,7 @@ const _saveChoices = [
 
 String get _library =>
     defaultTargetPlatform == TargetPlatform.iOS ? 'Photos' : 'Gallery';
-String _label(ExportDestination value) => switch (value) {
+String exportDestinationLabel(ExportDestination value) => switch (value) {
   ExportDestination.ask => 'Ask every time',
   ExportDestination.library => _library,
   ExportDestination.files => 'Files',
@@ -34,7 +34,7 @@ Future<void> showExportSettings(BuildContext context) =>
       context,
       title: 'Export destination',
       values: _saveChoices,
-      label: _label,
+      label: exportDestinationLabel,
     );
 
 Future<ExportDestination?> chooseExportDestination(
@@ -66,7 +66,7 @@ Future<ExportDestination?> chooseExportDestination(
                   ? Icons.photo_library_outlined
                   : Icons.folder_outlined,
             ),
-            title: Text(_label(value)),
+            title: Text(exportDestinationLabel(value)),
             onTap: () => Navigator.pop(ctx, value),
           ),
         SimpleDialogOption(

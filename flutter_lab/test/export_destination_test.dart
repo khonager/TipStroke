@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'package:archive/archive.dart';
 import 'package:ink_lab/gallery_export.dart';
@@ -97,6 +98,63 @@ void main() {
     await t.pumpAndSettle();
   });
   for (final platform in [TargetPlatform.android, TargetPlatform.iOS]) {
+    testWidgets('GIF progress names the chosen library on $platform', (
+      t,
+    ) async {
+      final releaseFrame = Completer<void>();
+      final source = (
+        count: 2,
+        fps: 8,
+        width: 8,
+        height: 8,
+        frame: (int _) async {
+          await releaseFrame.future;
+          throw const FormatException('Unreadable frame');
+        },
+        ticks: (int _) => 1,
+        renderVideo: null,
+      );
+      final root = Directory.systemTemp.createTempSync('gif-progress');
+      final original = PathProviderPlatform.instance;
+      PathProviderPlatform.instance = _Paths(root);
+      addTearDown(() {
+        PathProviderPlatform.instance = original;
+        root.deleteSync(recursive: true);
+      });
+      await t.pumpWidget(
+        MaterialApp(
+          home: Builder(
+            builder: (ctx) => Scaffold(
+              body: TextButton(
+                onPressed: () => showClipExport(ctx, source, 'motion'),
+                child: const Text('Export'),
+              ),
+            ),
+          ),
+        ),
+      );
+      Future<void> waitFor(String label) async {
+        for (var i = 0; i < 50 && find.text(label).evaluate().isEmpty; i++) {
+          await t.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 10)),
+          );
+          await t.pump(const Duration(milliseconds: 350));
+        }
+        expect(find.text(label), findsOneWidget);
+      }
+
+      await t.tap(find.text('Export'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Save'));
+      final library = platform == TargetPlatform.iOS ? 'Photos' : 'Gallery';
+      await waitFor(library);
+      await t.pumpAndSettle();
+      await t.tap(find.text(library));
+      await waitFor('$library · 0 of 2 frames');
+      releaseFrame.complete();
+      await waitFor('Export failed. FormatException: Unreadable frame');
+      expect(find.text('$library · 0 of 2 frames'), findsNothing);
+    }, variant: TargetPlatformVariant.only(platform));
     testWidgets(
       'media export defaults, preferences and original bytes on $platform',
       (t) async {
