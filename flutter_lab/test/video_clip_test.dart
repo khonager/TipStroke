@@ -139,6 +139,20 @@ void main() {
         clip.poseAt(duration ~/ 4).x,
         closeTo((clip.keys.first.pose.x + clip.keys.last.pose.x) / 2, .00001),
       );
+      final durationButton = find.text('Image duration');
+      await t.ensureVisible(durationButton);
+      await t.tap(durationButton);
+      await t.pumpAndSettle();
+      final field = find.widgetWithText(TextField, 'Visible for (seconds)');
+      await t.enterText(field, '0');
+      await t.tap(find.text('Apply'));
+      await t.pump();
+      expect(doc.videoEdit!.durationUs, duration);
+      await t.enterText(field, '601.5');
+      await t.tap(find.text('Apply'));
+      await t.pumpAndSettle();
+      expect(doc.videoEdit!.durationUs, 601500000);
+      expect(doc.videoEdit!.clips.single.keys.map((k) => k.timeUs), [0, duration ~/ 2]);
       expect(doc.frameCount, 1);
       expect(doc.videoEdit!.assets, hasLength(1));
       await t.pumpWidget(const SizedBox());

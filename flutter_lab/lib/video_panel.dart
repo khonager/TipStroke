@@ -224,13 +224,14 @@ class _VideoPanelState extends State<_VideoPanel> {
     }
   }
 
-  Future<void> _trim(VideoEdit edit, VideoClip clip) async {
-    final result = await showDialog<(int, int)>(
+  Future<void> _trim(VideoEdit edit) async {
+    _stop();
+    final index = selected;
+    final result = await showDialog<VideoEdit>(
       context: context,
-      builder: (_) => _TrimDialog(clip, edit.assets[clip.assetId]!),
+      builder: (_) => _TrimDialog(edit, index),
     );
-    if (result != null && mounted)
-      _commit(edit.replace(selected, clip.trim(result.$1, result.$2)));
+    if (result != null && mounted) _commit(result);
   }
 
   Future<void> _key(VideoEdit edit, VideoClip clip, int local) async {
@@ -354,8 +355,12 @@ class _VideoPanelState extends State<_VideoPanel> {
             spacing: 8,
             children: [
               TextButton(
-                onPressed: () => _trim(edit, clip),
-                child: const Text('Trim'),
+                onPressed: () => _trim(edit),
+                child: Text(
+                  edit.assets[clip.assetId]!.kind == 'image'
+                      ? 'Image duration'
+                      : 'Trim',
+                ),
               ),
               TextButton(
                 onPressed: local > 0 && local < clip.durationUs
@@ -481,20 +486,25 @@ class _FadeState extends State<_FadeSlider> {
 }
 
 class _TrimDialog extends StatefulWidget {
-  const _TrimDialog(this.clip, this.asset);
-  final VideoClip clip;
-  final VideoAsset asset;
+  const _TrimDialog(this.edit, this.index);
+  final VideoEdit edit;
+  final int index;
+  VideoClip get clip => edit.clips[index];
+  VideoAsset get asset => edit.assets[clip.assetId]!;
   @override
   State<_TrimDialog> createState() => _TrimState();
 }
 
 class _TrimState extends State<_TrimDialog> {
+  bool get still => widget.asset.kind == 'image';
   late final a = TextEditingController(
         text: (widget.clip.sourceInUs / 1e6).toString(),
       ),
       b = TextEditingController(
-        text: ((widget.clip.sourceInUs + widget.clip.durationUs) / 1e6)
-            .toString(),
+        text:
+            ((widget.clip.durationUs + (still ? 0 : widget.clip.sourceInUs)) /
+                    1e6)
+                .toString(),
       );
   String? error;
   @override
@@ -506,19 +516,22 @@ class _TrimState extends State<_TrimDialog> {
 
   @override
   Widget build(BuildContext c) => AlertDialog(
-    title: const Text('Trim source'),
+    title: Text(still ? 'Image duration' : 'Trim source'),
     content: Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        TextField(
-          controller: a,
-          keyboardType: const TextInputType.numberWithOptions(decimal: true),
-          decoration: const InputDecoration(labelText: 'Start (seconds)'),
-        ),
+        if (!still)
+          TextField(
+            controller: a,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            decoration: const InputDecoration(labelText: 'Start (seconds)'),
+          ),
         TextField(
           controller: b,
           keyboardType: const TextInputType.numberWithOptions(decimal: true),
-          decoration: const InputDecoration(labelText: 'End (seconds)'),
+          decoration: InputDecoration(
+            labelText: still ? 'Visible for (seconds)' : 'End (seconds)',
+          ),
         ),
         if (error != null) Text(error!),
       ],
@@ -530,24 +543,37 @@ class _TrimState extends State<_TrimDialog> {
       ),
       FilledButton(
         onPressed: () {
-          final x = double.tryParse(a.text), y = double.tryParse(b.text);
-          final max = widget.asset.kind == 'image'
-              ? maxVideoUs
-              : widget.asset.durationUs;
-          if (x == null ||
-              y == null ||
-              !x.isFinite ||
-              !y.isFinite ||
-              x < 0 ||
-              y <= x ||
-              y * 1e6 > max ||
-              (y * 1e6).round() <= (x * 1e6).round()) {
-            setState(() => error = 'Enter a valid interval within the source.');
+          final start = double.tryParse(a.text),
+              value = double.tryParse(b.text);
+          final limit = still ? maxVideoUs : widget.asset.durationUs;
+          if (start == null ||
+              value == null ||
+              !start.isFinite ||
+              !value.isFinite ||
+              start < 0 ||
+              value <= 0 ||
+              start > limit / 1e6 ||
+              value > limit / 1e6) {
+            setState(() => error = 'Enter a time within the allowed range.');
             return;
           }
-          Navigator.pop(c, ((x * 1e6).round(), (y * 1e6).round()));
+          final from = (start * 1e6).round();
+          final end = (value * 1e6).round() + (still ? from : 0);
+          if (end <= from || end > limit) {
+            setState(() => error = 'Enter a valid visible interval.');
+            return;
+          }
+          try {
+            final updated = widget.edit.replace(
+              widget.index,
+              widget.clip.trim(from, end),
+            );
+            Navigator.pop(c, updated);
+          } on FormatException catch (e) {
+            setState(() => error = e.message);
+          }
         },
-        child: const Text('Trim'),
+        child: Text(still ? 'Apply' : 'Trim'),
       ),
     ],
   );
