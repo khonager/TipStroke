@@ -892,3 +892,13 @@ new camera path and single-layer opacity handling. It predates the scheduling
 change that pauses hidden layer thumbnails during gestures. S25 input latency
 and 120 Hz frame delivery remain unmeasured.
 [Signed Android comparison](https://github.com/khonager/TipStroke/actions/runs/47018032502)
+
+The signed release APK repeated the same comparison on another runner. The .20
+baseline now had zero of 14 pinch frames over budget (p95 build/raster 3.7/12.6 ms).
+The final .25 APK had six of 14 over (3.3/19.1 ms). Both ended at exactly the fitted
+image. Across these runs, the pinch result reverses, so they do not establish a
+consistent frame-pacing improvement. Opacity had 11 of 25 frames over on .20
+(3.2/22.4 ms) and eight of 26 on .25 (3.0/18.8 ms). CPU during the 450 ms drag
+was 0.38 and 0.32 seconds. The large-brush trial used 1.69 and 1.72 CPU seconds.
+The emulator supplied no presentation timestamps for these gestures.
+[Signed release upgrade and gesture checks](https://github.com/khonager/TipStroke/actions/runs/47020109076/job/143959379526)
