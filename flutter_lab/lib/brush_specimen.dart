@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 import 'brush_catalog.dart';
 import 'gallery_resample.dart';
 import 'sketch.dart';
+import 'stroke_filter.dart';
 
 const defaultSpecimenColor = 0xfff0eeea;
 const _sampleWidth = 216, _sampleHeight = 60;
@@ -163,6 +164,7 @@ typedef _PadPoint = ({
   double pressure,
   double tilt,
   double angle,
+  Duration time,
 });
 
 /// The Studio pad keeps its own strokes so adjusting a tip can replay them
@@ -185,6 +187,7 @@ class BrushTestPad extends StatefulWidget {
 class _BrushTestPadState extends State<BrushTestPad> {
   final strokes = <List<_PadPoint>>[];
   late Sketch doc;
+  final filter = StrokeFilter();
   int? pointer;
   bool sample = true;
   int version = 0;
@@ -206,10 +209,25 @@ class _BrushTestPadState extends State<BrushTestPad> {
 
   void _paintPoint(_PadPoint point, {required bool first}) {
     if (first) {
+      filter.start(point.position, point.time);
+      doc.strokeSpeed = 0;
       doc.start(point.position, point.pressure, point.tilt, point.angle);
     } else {
-      doc.extend(point.position, point.pressure, point.tilt, point.angle);
+      final position = filter.sample(
+        point.position,
+        point.time,
+        milliseconds: widget.brush.stabilizationMs,
+      );
+      doc.strokeSpeed = filter.speed;
+      doc.extend(position, point.pressure, point.tilt, point.angle);
     }
+  }
+
+  void _finish(_PadPoint last) {
+    if (widget.brush.stabilizationMs > 0) {
+      doc.extend(last.position, last.pressure, last.tilt, last.angle);
+    }
+    doc.finish();
   }
 
   void _replay() {
@@ -222,7 +240,8 @@ class _BrushTestPadState extends State<BrushTestPad> {
       for (int i = 0; i < stroke.length; i++) {
         _paintPoint(stroke[i], first: i == 0);
       }
-      if (pointer == null || !identical(stroke, strokes.last)) doc.finish();
+      if (pointer == null || !identical(stroke, strokes.last))
+        _finish(stroke.last);
     }
     version++;
   }
@@ -254,6 +273,7 @@ class _BrushTestPadState extends State<BrushTestPad> {
       pressure: pressure,
       tilt: pen ? e.tilt : 0.0,
       angle: pen ? e.orientation : 0.0,
+      time: e.timeStamp,
     );
     strokes.last.add(point);
     _paintPoint(point, first: start);
@@ -286,7 +306,7 @@ class _BrushTestPadState extends State<BrushTestPad> {
                   onPointerUp: (e) {
                     if (e.pointer != pointer) return;
                     pointer = null;
-                    doc.finish();
+                    _finish(strokes.last.last);
                     setState(() => version++);
                   },
                   onPointerCancel: (e) {

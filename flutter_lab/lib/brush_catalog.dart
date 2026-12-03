@@ -288,6 +288,8 @@ class LibraryBrush {
     }
   }
 
+  double get stabilizationMs => 30 * stabilization;
+
   double number(String name) => (source[name] as num).toDouble();
   void reset() {
     _setTip(source);

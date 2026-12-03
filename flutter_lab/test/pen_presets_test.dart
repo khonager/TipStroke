@@ -28,6 +28,26 @@ void main() {
     },
   );
 
+  test('speed taper uses raw pen motion with either smoothing setting', () {
+    for (final ms in [0.0, 30.0]) {
+      final filter = StrokeFilter()..start(Offset.zero, Duration.zero);
+      filter.sample(
+        const Offset(20, 0),
+        const Duration(milliseconds: 10),
+        milliseconds: ms,
+      );
+      expect(filter.speed, 2000);
+      filter.sample(
+        const Offset(25, 0),
+        const Duration(milliseconds: 20),
+        milliseconds: ms,
+      );
+      expect(filter.speed, 500);
+      filter.start(const Offset(5, 5), const Duration(seconds: 1));
+      expect(filter.speed, 0);
+    }
+  });
+
   testWidgets(
     'pen presets expose the tilt reported during contact and retain it after lift',
     (tester) async {
