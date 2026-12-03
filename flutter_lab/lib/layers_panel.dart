@@ -174,6 +174,7 @@ class _LayerControlsState extends State<_LayerControls>
   final _rowKeys = <String, GlobalKey>{},
       _thumbnailKeys = <String, GlobalKey>{};
   ScrollableState? _dragScroll;
+  EdgeDraggingAutoScroller? _mediaScroll;
   late final Ticker _dragTicker = createTicker(_scrollDrag);
   Duration _lastDragTick = Duration.zero;
   OverlayEntry? _dragOverlay;
@@ -211,6 +212,7 @@ class _LayerControlsState extends State<_LayerControls>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _clearDrag();
+    _stopMediaScroll();
     _dragTicker.dispose();
     clearOpacity();
     doc.releaseOpacityPreviewCache();
@@ -223,6 +225,11 @@ class _LayerControlsState extends State<_LayerControls>
     final group = doc.layerGroup(i);
     return group != null &&
         (i + 1 == doc.layerCount || doc.layerGroup(i + 1) != group);
+  }
+
+  void _stopMediaScroll() {
+    _mediaScroll?.stopAutoScroll();
+    _mediaScroll = null;
   }
 
   double _layerTop(int index) {
@@ -1434,8 +1441,34 @@ class _LayerControlsState extends State<_LayerControls>
     Widget mediaRow(int index) {
       final clip = edit?.clips[index];
       final overlay = edit?.isOverlay(index) ?? false;
-      return ListTile(
-        leading: Icon(overlay ? Icons.layers_outlined : Icons.movie_outlined),
+      final reorderable = overlay && edit != null &&
+          edit.clips.length - edit.sequenceLength > 1;
+      final tile = ListTile(
+        leading: reorderable && clip != null
+            ? Builder(builder: (handleContext) => Tooltip(
+                message: 'Drag to reorder ${clip.name}',
+                child: Draggable<VideoClip>(
+                  data: clip,
+                  maxSimultaneousDrags: 1,
+                  onDragStarted: () {
+                    _mediaScroll?.stopAutoScroll();
+                    _mediaScroll = EdgeDraggingAutoScroller(
+                      Scrollable.of(handleContext), velocityScalar: 8,
+                    );
+                  },
+                  onDragUpdate: (event) => _mediaScroll?.startAutoScrollIfNecessary(
+                    Rect.fromCenter(center: event.globalPosition, width: 1, height: 50),
+                  ),
+                  onDragCompleted: _stopMediaScroll,
+                  onDraggableCanceled: (_, _) => _stopMediaScroll(),
+                  feedback: Material(
+                    elevation: 4,
+                    child: Padding(padding: const EdgeInsets.all(8), child: Text(clip.name)),
+                  ),
+                  child: const SizedBox.square(dimension: 40, child: Icon(Icons.drag_handle)),
+                ),
+              ))
+            : Icon(overlay ? Icons.layers_outlined : Icons.movie_outlined),
         title: Text(clip?.name ?? 'Add timed media', maxLines: 1, overflow: TextOverflow.ellipsis),
         subtitle: Text(clip == null ? 'Video, GIF or still image' : overlay ? 'Timed overlay' : 'Media track'),
         trailing: overlay && edit != null && clip != null
@@ -1456,6 +1489,23 @@ class _LayerControlsState extends State<_LayerControls>
             widget.onMediaTrack?.call();
           }
         },
+      );
+      if (!reorderable || clip == null) return tile;
+      return DragTarget<VideoClip>(
+        onWillAcceptWithDetails: (details) => details.data.id != clip.id,
+        onAcceptWithDetails: (details) {
+          final current = doc.videoEdit;
+          if (current == null) return;
+          final from = current.clips.indexWhere((c) => c.id == details.data.id);
+          final to = current.clips.indexWhere((c) => c.id == clip.id);
+          if (from < current.sequenceLength || to < current.sequenceLength || from == to) return;
+          setState(() => doc.setVideoEdit(current.move(from, to)));
+          widget.onChanged();
+        },
+        builder: (_, candidates, _) => ColoredBox(
+          color: candidates.isEmpty ? Colors.transparent : dropColor.withValues(alpha: .2),
+          child: tile,
+        ),
       );
     }
     final mediaIndices = [

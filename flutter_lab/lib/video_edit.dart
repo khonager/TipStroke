@@ -208,16 +208,18 @@ class VideoClip {
     transitionUs: transitionUs,
     keys: keys.where((k) => k.timeUs != time).toList(),
   );
-  VideoClip transition(int us) => VideoClip(
-    id,
-    assetId,
-    name,
-    sourceInUs,
-    durationUs,
-    overlayHidden: overlayHidden,
-    transitionUs: us,
-    keys: keys,
-  );
+  VideoClip transition(int us) => us == transitionUs
+      ? this
+      : VideoClip(
+          id,
+          assetId,
+          name,
+          sourceInUs,
+          durationUs,
+          overlayHidden: overlayHidden,
+          transitionUs: us,
+          keys: keys,
+        );
   VideoClip trim(int start, int end, {String? newId}) {
     final shift = start - sourceInUs;
     return VideoClip(
@@ -367,9 +369,9 @@ class VideoEdit {
   VideoEdit normalized(List<VideoClip> next, {Map<String, int>? starts}) =>
       VideoEdit(
         assets,
-        {
+        [
           for (int i = 0; i < next.length; i++)
-            i: next[i].transition(
+            next[i].transition(
               i == 0 || (starts ?? overlayStarts).containsKey(next[i].id)
                   ? 0
                   : math.min(
@@ -377,7 +379,7 @@ class VideoEdit {
                       math.min(next[i].durationUs, next[i - 1].durationUs) ~/ 2,
                     ),
             ),
-        }.values.toList(),
+        ],
         overlayStarts: {
           for (final clip in next)
             if ((starts ?? overlayStarts)[clip.id] case final int t) clip.id: t,
