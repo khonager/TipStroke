@@ -753,9 +753,7 @@ class TimelinePanelState extends State<TimelinePanel>
                           value: 'cancel',
                           child: Text('Cancel stroke recording'),
                         )
-                      else if (!doc.isTimelineBackground(doc.activeLayer) &&
-                          doc.activeLayerVisible &&
-                          doc.layerPhoto(doc.activeLayer) == null)
+                      else if (doc.canRecordStrokeReveal)
                         const PopupMenuItem(
                           value: 'reveal',
                           child: Text('Record stroke reveal'),
@@ -1090,6 +1088,7 @@ class _RecordRangeState extends State<_RecordRange> {
 
   @override
   Widget build(BuildContext context) => AlertDialog(
+    scrollable: true,
     title: const Text('Recording range'),
     content: Column(
       mainAxisSize: MainAxisSize.min,

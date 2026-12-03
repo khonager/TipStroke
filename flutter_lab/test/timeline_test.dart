@@ -57,6 +57,35 @@ void main() {
     expect([for (var i = 0; i < 3; i++) ghost[i] >>> 24], [255, 64, 0]);
   });
 
+  test('a recorded reveal keeps the alpha of each protected cel', () {
+    final doc = Sketch(width: 48, height: 48)
+      ..tool = DrawingTool.pen
+      ..color = 0xffff0000
+      ..nib = InkNib.direct
+      ..size = 8;
+    void pixel(int x, int paint) => doc.addImportedTiles(0, {
+      0: Uint32List(Sketch.tilePixels)..[20 * Sketch.tileSize + x] = paint,
+    });
+    pixel(10, 0x800000ff);
+    doc.addFrame();
+    pixel(25, 0xff0000ff);
+    doc.selectFrame(0);
+    doc.setAlphaLocked(0, true);
+    final points = [
+      for (final x in [10, 35])
+        (point: Offset(x.toDouble(), 20), pressure: 1.0, tilt: 0.0, direction: 0.0,
+         micros: x * 1000, speed: 0.0),
+    ];
+    expect(doc.recordStrokeReveal(points, 0, 1, RecordingTiming.fitRange), isTrue);
+    expect(doc.read(10, 20), 0x80ff0000);
+    expect(doc.read(15, 20), 0);
+    doc.selectFrame(1);
+    expect(doc.read(25, 20), 0xffff0000);
+    expect(doc.read(10, 20), 0);
+    doc.undo();
+    expect(doc.read(10, 20), 0x800000ff);
+  });
+
   test('playback follows exposure edits, reorder, delete and history', () {
     final doc = Sketch();
     void check(List<int> holds) {
@@ -326,6 +355,13 @@ void main() {
             speed: 0.0,
           ),
       ];
+      s.setLayerLocked(0, true);
+      expect(s.canRecordStrokeReveal, isFalse);
+      expect(s.recordStrokeReveal(points, 0, 2, RecordingTiming.fitRange), isFalse);
+      expect(() => s.armStrokeReveal(2, RecordingTiming.fitRange), throwsStateError);
+      expect(s.read(48, 20), 0);
+      s.setLayerLocked(0, false);
+      s.resetHistory();
       expect(
         s.recordStrokeReveal(points, 0, 2, RecordingTiming.fitRange),
         true,

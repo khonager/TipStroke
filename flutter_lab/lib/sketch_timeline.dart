@@ -618,12 +618,14 @@ extension StrokeReveal on Sketch {
       ..addAll(samples);
   }
 
+  bool get canRecordStrokeReveal => activeLayerVisible &&
+      !isLayerLocked(_active) && mediaDrawingActive &&
+      !isTimelineBackground(_active) && layerPhoto(_active) == null;
+
   void armStrokeReveal(int end, RecordingTiming timing) {
     if (end < _selectedFrame ||
         end >= frameCount ||
-        !activeLayerVisible ||
-        isTimelineBackground(_active) ||
-        layerPhoto(_active) != null)
+        !canRecordStrokeReveal)
       throw StateError('Select a visible drawing layer and frame range.');
     cancel();
     _capture = _RevealCapture(_selectedFrame, end, timing);
@@ -669,9 +671,11 @@ extension StrokeReveal on Sketch {
         start < 0 ||
         end >= frameCount ||
         start > end ||
-        isTimelineBackground(_active) ||
-        layerPhoto(_active) != null)
+        !canRecordStrokeReveal)
       return false;
+    final layer = _layers[_active];
+    final keepAlpha = layer.alphaLocked || layer.reference;
+    if (keepAlpha && tool == DrawingTool.eraser) return false;
     final scratch = Sketch(width: width, height: height)
       ..size = diameter ?? size
       ..tool = tool
@@ -686,9 +690,9 @@ extension StrokeReveal on Sketch {
       ..color = color;
     scratch.aids.mirrorCopies = aids.mirrorCopies;
     scratch.aids.mirrorCenter = aids.mirrorCenter;
-    scratch.aids.paintInside = aids.paintInside;
+    scratch.aids.paintInside = aids.paintInside && !keepAlpha;
     scratch.region = region;
-    if (aids.paintInside)
+    if (scratch.aids.paintInside)
       scratch._layers.first.tiles.addAll(_layers[_active].tiles);
     final first = samples.first;
     scratch.start(first.point, first.pressure, first.tilt, first.direction);
@@ -731,7 +735,31 @@ extension StrokeReveal on Sketch {
       scratch._pressure = lastPressure;
       scratch._tilt = lastTilt;
     }
-    final layer = _layers[_active];
+    if (keepAlpha) {
+      var changed = false;
+      for (final entry in generated.entries.toList()) {
+        final prior = layer.cels[entry.key] ?? const <int, Uint32List>{};
+        final masked = CelTiles.snapshotOf(prior);
+        for (final tile in entry.value.entries) {
+          final base = prior[tile.key];
+          if (base == null) continue;
+          Uint32List? edited;
+          for (var i = 0; i < Sketch.tilePixels; i++) {
+            final coverage = tile.value[i] >>> 24;
+            if (coverage == 0 || base[i] >>> 24 == 0) continue;
+            final value = Sketch._preserveAlpha(base[i], Sketch.blend(base[i], tile.value[i], 1));
+            if (base[i] == value) continue;
+            (edited ??= Uint32List.fromList(base))[i] = value;
+          }
+          if (edited != null) {
+            masked[tile.key] = edited;
+            changed = true;
+          }
+        }
+        generated[entry.key] = masked;
+      }
+      if (!changed) return false;
+    }
     void swap() {
       selectFrame(start);
       layer.tiles.keys.forEach(_touch);
