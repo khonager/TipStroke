@@ -45,7 +45,7 @@ jobs:
           export TIPSTROKE_KEYSTORE_FILE="$RUNNER_TEMP/lab.jks"
           printf '%s' "${SIGNING_KEY:?Missing signing key}" | base64 -d > "$TIPSTROKE_KEYSTORE_FILE"
           export TIPSTROKE_VERSION_CODE=$(( $(date -u +%s) - 1577836800 ))
-          export TIPSTROKE_VERSION_NAME=0.1.0-flutter.30
+          export TIPSTROKE_VERSION_NAME=0.1.0-flutter.31
           ./gradlew -Ptipstroke.flutterLab=true :app:assembleRelease
           cp app/build/outputs/apk/release/app-release.apk TipStroke-Flutter-Lab.apk
           signer=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
@@ -65,7 +65,7 @@ jobs:
         run: |
           gh release download flutter-lab-3 --pattern 'TipStroke-Flutter-Lab.apk*' --dir original-lab
           (cd original-lab && sha256sum -c TipStroke-Flutter-Lab.apk.sha256)
-          gh release download flutter-lab-29 --pattern 'TipStroke-Flutter-Lab.apk*' --dir previous-lab
+          gh release download flutter-lab-30 --pattern 'TipStroke-Flutter-Lab.apk*' --dir previous-lab
           (cd previous-lab && sha256sum -c TipStroke-Flutter-Lab.apk.sha256)
       - run: python3 -m pip install Pillow uiautomator2==3.7.1 perfetto
       - run: sudo chmod a+rw /dev/kvm
@@ -108,15 +108,15 @@ jobs:
         run: |
           sha256sum -c TipStroke-Flutter-Lab.apk.sha256
           cat > release-notes.md <<'NOTES'
-          Version: 0.1.0-flutter.30
+          Version: 0.1.0-flutter.31
 
-          In Core, open TipStroke, choose Development → Other versions, select 0.1.0-flutter.30, and tap Install. The update opens the shared Flutter gallery and keeps drawings saved in earlier versions.
+          In Core, open TipStroke, choose Development → Other versions, select 0.1.0-flutter.31, and tap Install. The update opens the shared Flutter gallery and keeps drawings saved in earlier versions.
 
-          Create a stamp or Ink tip from the plus button in the brush library. Draw in the Studio pad and change its settings to see the same stroke with the new tip. The library and pad use the selected canvas color.
+          Holding and dragging a gallery card now carries its artwork under your finger. Drop near a card edge to reorder, or in its center to stack.
 
-          Studio sizes reach 65,536 px. Stamp tilt survives reopening and scales the whole mark. Oval, bristle and rotated square tips preserve their shapes. Ink tips support roundness, texture, separate stamps and overlapping flow.
+          The live layer opacity controls repaint independently of the surrounding palette. On a single normal layer, scrubbing reuses the paint textures even with the timeline open on a lone frame.
 
-          The live layer opacity slider stays in place as its percentage changes.
+          Brush Studio previews use the canvas stabilization and speed taper. Soft, Balanced and Firm pressure choices are available. Custom stamp and Ink tips each use their original speed response.
 
           For GIF export, Settings → Export destination offers Ask every time, Gallery or Files.
           NOTES
@@ -124,4 +124,4 @@ jobs:
             echo "A newer candidate is being tested."
             exit 0
           fi
-          gh release create flutter-lab-30 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false --title 'TipStroke Flutter migration 0.1.0-flutter.30' --notes-file release-notes.md TipStroke-Flutter-Lab.apk TipStroke-Flutter-Lab.apk.sha256
+          gh release create flutter-lab-31 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false --title 'TipStroke Flutter migration 0.1.0-flutter.31' --notes-file release-notes.md TipStroke-Flutter-Lab.apk TipStroke-Flutter-Lab.apk.sha256
