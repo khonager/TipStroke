@@ -86,14 +86,15 @@ Future<void> checkLongTimeline(Directory project, File movie) async {
       .withKey(const ClipKey(1000000, ClipPose(x: .25, scale: .25)));
   final doc = Sketch(width: 32, height: 32)..setFps(24);
   void mark(double x, int color) {
-    doc..tool = DrawingTool.pen..size = 2..color = color
-      ..start(Offset(x, 16), 1, 0, 0)..finish();
+    doc..tool = DrawingTool.pen..nib = InkNib.direct..size = 3..color = color
+      ..start(Offset(x + .5, 16.5), 1, 0, 0)..finish();
+    if (doc.read(x.toInt(), 16) != color) throw StateError('Reference mark must have an opaque center.');
   }
   mark(8, 0xff00ffff);
   doc.setTimelineBackground(0, true);
   final anchor = doc.layerId(0);
   doc.addLayer();
-  mark(26, 0xffffff00);
+  mark(27, 0xffffff00);
   doc.setTimelineBackground(1, true);
   doc.setVideoEdit(edit.replace(1, moving.placedAbove(anchor)));
   doc.seekVideo(600000000);
@@ -115,10 +116,10 @@ Future<void> checkLongTimeline(Directory project, File movie) async {
           throw StateError('The moving actor has the wrong visibility or pose at frame $index.');
         }
       }
-      const lower = 4 * (16 * 32 + 8), upper = 4 * (16 * 32 + 26);
+      const lower = 4 * (16 * 32 + 8), upper = 4 * (16 * 32 + 27);
       if (rgba[upper] != 255 || rgba[upper+1] != 255 || rgba[upper+2] != 0 ||
           (index != 14376 && (rgba[lower] != 0 || rgba[lower+1] != 255 || rgba[lower+2] != 255))) {
-        throw StateError('Media and paint lost their layer order at frame $index.');
+        throw StateError('Incorrect layer samples at frame $index: lower ${rgba.sublist(lower, lower+4)}, upper ${rgba.sublist(upper, upper+4)}.');
       }
       const center = 4 * (16 * 32 + 16);
       if (rgba[center + channel] < 160 || rgba[center + (channel + 1) % 3] > 80 ||
