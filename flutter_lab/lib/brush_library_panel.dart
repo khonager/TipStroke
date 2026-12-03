@@ -397,6 +397,51 @@ Future<bool> tuneLibraryBrush(
                               update(() => brush.grainOnCanvas = v),
                         ),
                       ],
+                      if (brush.usesInkMesh) ...[
+                        DropdownButtonFormField<String>(
+                          initialValue: brush.inkTexture,
+                          decoration: const InputDecoration(
+                            labelText: 'Ink texture',
+                          ),
+                          items: [
+                            for (final texture in ['SOLID', 'GRAPHITE', 'SOFT'])
+                              DropdownMenuItem(
+                                value: texture,
+                                child: Text(texture.toLowerCase()),
+                              ),
+                          ],
+                          onChanged: (texture) => update(() {
+                            brush.inkTexture = texture!;
+                            if (texture == 'SOFT') {
+                              brush.inkParticles = true;
+                              brush.inkBuildup = true;
+                            }
+                          }),
+                        ),
+                        SwitchListTile(
+                          contentPadding: EdgeInsets.zero,
+                          title: const Text('Separate stamps'),
+                          value: brush.usesInkParticles,
+                          onChanged: brush.buildsUpInk
+                              ? null
+                              : (v) => update(() => brush.inkParticles = v),
+                        ),
+                        SwitchListTile(
+                          contentPadding: EdgeInsets.zero,
+                          title: const Text('Build up overlapping marks'),
+                          value: brush.buildsUpInk,
+                          onChanged: brush.requiresInkBuildup
+                              ? null
+                              : (v) => update(() => brush.inkBuildup = v),
+                        ),
+                        slider(
+                          'Roundness',
+                          brush.inkRounding,
+                          0,
+                          1,
+                          (v) => brush.inkRounding = v,
+                        ),
+                      ],
                       if (brush.source['stamp'] != null ||
                           brush.usesInkMesh) ...[
                         slider(

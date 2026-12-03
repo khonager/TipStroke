@@ -71,6 +71,49 @@ void main() {
     }
   });
   test(
+    'Ink roundness, texture, distinct stamps and overlap affect the actual pixels',
+    () {
+      final brush = brushes.firstWhere((b) => b.id == 'jetpack-round-v1')
+        ..aspect = 1
+        ..minOpacity = 1
+        ..opacity = .5
+        ..flow = 1
+        ..minWidth = 1;
+      Sketch render({bool move = false, double tilt = 0}) {
+        final doc = Sketch(width: 128, height: 100)
+          ..tool = DrawingTool.pen
+          ..libraryBrush = LibraryBrush.fromPackage(brush.package())
+          ..size = 20;
+        doc.start(const Offset(30, 50), 1, tilt, 0);
+        if (move) {
+          for (int x = 31; x <= 100; x++) {
+            doc.extend(Offset(x.toDouble(), 50), 1, tilt, 0);
+          }
+        }
+        doc.finish();
+        return doc;
+      }
+
+      brush.inkRounding = 0;
+      expect(render().read(38, 58), isNot(0));
+      brush.inkRounding = 1;
+      expect(render().read(38, 58), 0);
+      brush.tiltSize = 1;
+      expect(render(tilt: 1.2).read(30, 66), isNot(0));
+      brush.spacing = 2;
+      expect(render(move: true).read(48, 50) >>> 24, closeTo(128, 1));
+      brush.inkParticles = true;
+      expect(render(move: true).read(48, 50), 0);
+      brush.spacing = .1;
+      brush.inkBuildup = true;
+      expect(render(move: true).read(48, 50) >>> 24, greaterThan(200));
+      brush.inkTexture = 'SOFT';
+      final soft = render();
+      expect(soft.read(35, 50) >>> 24, lessThan(soft.read(30, 50) >>> 24));
+      expect(soft.read(39, 59), 0);
+    },
+  );
+  test(
     'oval, bristle and rotated square stamps retain their native footprints',
     () {
       final brush = brushes.firstWhere((b) => b.source['stamp'] != null)

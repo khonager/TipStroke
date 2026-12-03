@@ -894,6 +894,7 @@ class Sketch {
   int _artworkRevision = 0;
   int get artworkRevision => _artworkRevision;
   _TileState? _before;
+  Map<int, Uint8List>? _inkCoverage;
   Uint32List? _smudgePickup;
   (int, int, double, double, double, double, double)? _smudgeFootprint;
   Float64List? _smudgeWeights;
@@ -1584,7 +1585,10 @@ class Sketch {
     }
     _captureInput(point, pressure, tilt, direction, first: true);
     _before = {};
-    _strokeBase = tipOpacity < 1 ? _before : null;
+    final singleCoverage = tool == DrawingTool.pen &&
+        activeBrush?.usesInkMesh == true && !activeBrush!.buildsUpInk;
+    _inkCoverage = singleCoverage ? {} : null;
+    _strokeBase = tipOpacity < 1 || singleCoverage ? _before : null;
     if (tool != DrawingTool.smudge && _imageErase == null) {
       beginPaintInside();
       if (aids.hasRuler) {
@@ -1605,7 +1609,7 @@ class Sketch {
       _pixelSegment(point, point);
       return;
     }
-    if (activeBrush?.dynamics != null) {
+    if (activeBrush?.dynamics != null || activeBrush?.usesInkParticles == true) {
       _stampTravel = 0;
       _stampIndex = 0;
       _untilStamp = _stampSpacing;
@@ -1639,7 +1643,7 @@ class Sketch {
         ? math.max(delta.dx.abs(), delta.dy.abs()).floor().clamp(0, 2048)
         : 2048;
     if (maxSteps == 0) return;
-    if (activeBrush?.dynamics != null) {
+    if (activeBrush?.dynamics != null || activeBrush?.usesInkParticles == true) {
       final increment = math.max(_stampSpacing, distance / 8192);
       var travelled = _untilStamp;
       while (travelled <= distance) {
@@ -1662,6 +1666,9 @@ class Sketch {
     }
     final brush = activeBrush;
     var spacing = _strokeDiameter * (brush?.spacing ?? (tool == DrawingTool.smudge ? .16 : .11));
+    if (brush?.usesInkMesh == true) {
+      spacing = _strokeDiameter * math.min(.2, brush!.aspect * .3) * brush.widthAt(math.min(pressure, _pressure));
+    }
     if (brush?.pencil == true) {
       final pointWidth = _strokeDiameter * .18 * brush!.pointSize *
           brush.widthAt(math.min(pressure, _pressure));
@@ -1695,7 +1702,11 @@ class Sketch {
     double travel,
   ) {
     final brush = activeBrush!;
-    final motion = brush.dynamics!;
+    final motion = brush.dynamics;
+    if (motion == null) {
+      _dab(point, point, pressure, tilt, bearing);
+      return;
+    }
     final tiltScale = 1 + brush.tiltSize * (tilt / 1.2).clamp(0, 1);
     for (int i = 0; i < motion.value('count').round(); i++) {
       final dab = motion.dab(
@@ -1771,6 +1782,12 @@ class Sketch {
   double _graphitePressure = -1;
   int _graphiteSourceAlpha = -1;
 
+  static double _roundedTipDistance(double u, double v, double rounding) {
+    final x = u.abs() - (1 - rounding), y = v.abs() - (1 - rounding);
+    final dx = math.max(0.0, x), dy = math.max(0.0, y);
+    return 1 - rounding + math.min(math.max(x, y), 0.0) + math.sqrt(dx * dx + dy * dy);
+  }
+
   static double _pencilGrainCoverage(int grain, double pressure) =>
       grain < 40 ? .025 : (.08 + grain / 255 * .28) * (.3 + .7 * pressure);
 
@@ -1813,7 +1830,9 @@ class Sketch {
       radius = math.max(.5, _strokeDiameter * sizeScale * .18 * brush.pointSize)
           * pressureSize * taper * variation / 2;
     } else {
-      radius = math.max(.75, _strokeDiameter * sizeScale * widthFactor * taper / 2);
+      final tiltScale = brush?.usesInkMesh == true
+          ? 1 + brush!.tiltSize * (tilt / 1.2).clamp(0, 1) : 1.0;
+      radius = math.max(.75, _strokeDiameter * sizeScale * tiltScale * widthFactor * taper / 2);
     }
     final rawMinor = radius * (libraryPencil ? 1 + 5.5 * brush!.shadeSize * shade
         : brush?.aspect ?? (chisel ? .32 : 1));
@@ -1824,7 +1843,7 @@ class Sketch {
         (brush != null
             ? (pencil
                   ? 1 + 9 * brush.shadeSize * shade
-                  : brush.usesInkMesh ? 1 + brush.tiltSize * tilt : 1)
+                  : 1)
             : shading
             ? 1 + 3 * (1.5 * tilt).clamp(0, 1)
             : pencil
@@ -1843,7 +1862,9 @@ class Sketch {
     direction = aids.copyAngle(direction, copy);
     final reflected = aids.mirrorCopies == 2 && copy == 1;
     final sn = math.sin(direction), cs = math.cos(direction);
-    final square = brush?.shape == 'SQUARE' || brush?.shape == 'IMAGE';
+    final inkRounding = brush?.inkRounding ?? 1.0;
+    final square = brush?.shape == 'SQUARE' || brush?.shape == 'IMAGE' || inkRounding < 1;
+    final softInk = brush?.inkTexture == 'SOFT';
     final oval = brush?.shape == 'OVAL';
     final extentX = square ? wide * cs.abs() + minor * sn.abs() : wide;
     final extentY = square ? wide * sn.abs() + minor * cs.abs() : wide;
@@ -2007,7 +2028,9 @@ class Sketch {
           final lengthSquared = u * u + (oval ? 4 * v * v : v * v);
           // Untextured dabs have full coverage inside this ellipse. Keep the
           // original distance calculation at the rim.
-          final d = square
+          final d = inkRounding > 0 && inkRounding < 1
+              ? _roundedTipDistance(u, v, inkRounding)
+              : square
               ? math.max(u.abs(), v.abs())
               : lengthSquared < fullEdgeSquared
               ? 0.0
@@ -2038,7 +2061,10 @@ class Sketch {
           } else {
             var amount = edge * baseOpacity * stampOpacity;
             if (brush != null) {
-              if (d > hardness && hardness < 1) {
+              if (softInk) {
+                const tail = .006737946999085467; // exp(-5), the native soft texture boundary
+                amount *= lengthSquared < 1 ? (math.exp(-5 * lengthSquared) - tail) / (1 - tail) : 0;
+              } else if (d > hardness && hardness < 1) {
                 final feather = ((1 - d) / (1 - hardness)).clamp(0.0, 1.0);
                 amount *= feather * feather;
               }
@@ -2053,6 +2079,15 @@ class Sketch {
             if (tool == DrawingTool.eraser) {
               _eraseAt(x, y, amount, accumulate: true);
               continue;
+            } else if (skipPainted && amount >= 1) {
+              value = pigment;
+            } else if (_inkCoverage case final mask?) {
+              final coverage = (amount.clamp(0, 1) * 255).round();
+              if (coverage == 0) continue;
+              final painted = mask[key] ??= Uint8List(tilePixels);
+              if (coverage <= painted[offset]) continue;
+              painted[offset] = coverage;
+              value = _inkOver(_beforePixel(x, y, old), pigment, coverage / 255);
             } else if (brush == null && opacity < 1) {
               final target = _inkOver(_beforePixel(x, y, old), color, opacity);
               value = _mixPixels(
@@ -2434,6 +2469,7 @@ class Sketch {
     _smudgeWeights = null;
     _smudgeFootprint = null;
     _smudgeWeightsReady = false;
+    _inkCoverage = null;
     _graphiteAlphas = null;
     if (erasingPhoto) {
       cancel();
@@ -2499,6 +2535,7 @@ class Sketch {
     _smudgeWeights = null;
     _smudgeFootprint = null;
     _smudgeWeightsReady = false;
+    _inkCoverage = null;
     _graphiteAlphas = null;
     _cancelSelectionPreview();
     _cancelMultiErase();
