@@ -385,9 +385,10 @@ class LandscapeCanvasWorkspace extends StatelessWidget {
     this.deselect,
     this.rotation,
     this.hideRails = false,
+    this.showTools = true,
   });
   final Stream<bool>? rotation;
-  final bool hideRails;
+  final bool hideRails, showTools;
   final Widget canvas, tools, colors;
   final Widget? brush, tip, selection, deselect;
 
@@ -407,7 +408,7 @@ class LandscapeCanvasWorkspace extends StatelessWidget {
           return Row(
             textDirection: reverse ? TextDirection.rtl : TextDirection.ltr,
             children: [
-              Offstage(
+              Opacity(opacity: showTools ? 1 : 0, child: Offstage(
                 offstage: hideRails,
                 child: SizedBox(
                   width: gutter,
@@ -437,9 +438,9 @@ class LandscapeCanvasWorkspace extends StatelessWidget {
                     ),
                   ),
                 ),
-              ),
+              )),
               Expanded(child: canvas),
-              Offstage(
+              Opacity(opacity: showTools ? 1 : 0, child: Offstage(
                 offstage: hideRails,
                 child: SizedBox(
                   width: gutter,
@@ -474,7 +475,7 @@ class LandscapeCanvasWorkspace extends StatelessWidget {
                     ),
                   ),
                 ),
-              ),
+              )),
             ],
           );
         },

@@ -182,10 +182,80 @@ class PhotoLayer {
     );
   }
 
+  Offset imageCoordinates(Offset documentPoint) {
+    final radians = angle * math.pi / 180;
+    final dx = documentPoint.dx - x, dy = documentPoint.dy - y;
+    final c = math.cos(radians), s = math.sin(radians);
+    return Offset(
+      (dx * c + dy * s) / (width * scale * stretchX) + .5,
+      (dy * c - dx * s) / (height * scale * stretchY) + .5,
+    );
+  }
+
+  Offset documentCoordinates(Offset uv) {
+    final radians = angle * math.pi / 180;
+    final dx = (uv.dx - .5) * width * scale * stretchX;
+    final dy = (uv.dy - .5) * height * scale * stretchY;
+    return Offset(
+      x + dx * math.cos(radians) - dy * math.sin(radians),
+      y + dx * math.sin(radians) + dy * math.cos(radians),
+    );
+  }
+
+  PhotoLayer resetShape() {
+    if (stretchX == 1 && stretchY == 1 && warp == null) return this;
+    return PhotoLayer._(
+      original,
+      width,
+      height,
+      encodedLength,
+      masks,
+      x,
+      y,
+      scale,
+      angle,
+      1,
+      1,
+      filtered,
+      crop,
+      null,
+      coverageOnly,
+    );
+  }
+
+  PhotoLayer withMesh(WarpMesh mesh) => PhotoLayer._(
+    original,
+    width,
+    height,
+    encodedLength,
+    masks,
+    x,
+    y,
+    scale,
+    angle,
+    stretchX,
+    stretchY,
+    filtered,
+    crop,
+    [
+      for (final point in mesh.points) ...[point.dx, point.dy],
+    ],
+    coverageOnly,
+  );
+
+  PhotoLayer stretchFrom(Offset anchor, Offset previous, Offset current) {
+    final delta = imageCoordinates(current) - imageCoordinates(previous);
+    double stretch(double value, double drag, double start) =>
+        value.sign *
+        (value.abs() * math.exp(drag * (start < .5 ? -2 : 2))).clamp(.02, 50.0);
+    return withTransformOptions(
+      stretchX: stretch(stretchX, delta.dx, anchor.dx),
+      stretchY: stretch(stretchY, delta.dy, anchor.dy),
+    );
+  }
+
   /// Crop is applied after the mesh in image space, before affine placement.
   PhotoLayer croppedToCanvasRect(Rect bounds) {
-    final radians = angle * math.pi / 180;
-    final c = math.cos(radians), s = math.sin(radians);
     final points = <double>[];
     for (final point in [
       bounds.topLeft,
@@ -193,9 +263,8 @@ class PhotoLayer {
       bounds.bottomRight,
       bounds.bottomLeft,
     ]) {
-      final dx = point.dx - x, dy = point.dy - y;
-      points.add((dx * c + dy * s) / (width * scale * stretchX) + .5);
-      points.add((dy * c - dx * s) / (height * scale * stretchY) + .5);
+      final uv = imageCoordinates(point);
+      points.addAll([uv.dx, uv.dy]);
     }
     return PhotoLayer._fromPose(original, width, height, encodedLength, masks, {
       ...poseMetadata,
@@ -206,6 +275,8 @@ class PhotoLayer {
   PhotoLayer withTransformOptions({
     bool flipX = false,
     bool flipY = false,
+    double? stretchX,
+    double? stretchY,
     bool? filtered,
   }) => PhotoLayer._(
     original,
@@ -217,8 +288,8 @@ class PhotoLayer {
     y,
     scale,
     angle,
-    flipX ? -stretchX : stretchX,
-    flipY ? -stretchY : stretchY,
+    (stretchX ?? this.stretchX) * (flipX ? -1 : 1),
+    (stretchY ?? this.stretchY) * (flipY ? -1 : 1),
     filtered ?? this.filtered,
     crop,
     warp,
@@ -262,123 +333,115 @@ class PhotoLayer {
 
   /// Draws the cropped, warped and masked source in its own coordinate system.
   /// Motion previews can reuse this picture for every pose without decoding again.
-  Future<Picture> recordArtwork() async {
+  Future<Picture> recordArtwork({Image? warpSource}) async {
+    if (warp == null) return _recordFlatArtwork(clipCrop: true);
+    final source = warpSource ?? await prepareWarpSource();
+    try {
+      return _recordMesh(source);
+    } finally {
+      if (warpSource == null) source.dispose();
+    }
+  }
+
+  /// Masks belong to the original pixels. Retain these pixels through a mesh
+  /// gesture and apply the crop to the deformed result on each preview.
+  Future<Image> prepareWarpSource() async {
+    if (masks.isEmpty) {
+      return _decode(
+        Uint8List.sublistView(original, 0, encodedLength),
+        width,
+        height,
+      );
+    }
+    final picture = await _recordFlatArtwork(clipCrop: false);
+    try {
+      return await picture.toImage(width, height);
+    } finally {
+      picture.dispose();
+    }
+  }
+
+  void _clipCrop(Canvas canvas) {
+    final points = crop;
+    if (points == null) return;
+    final path = Path()..moveTo(points[0] * width, points[1] * height);
+    for (var i = 2; i < points.length; i += 2) {
+      path.lineTo(points[i] * width, points[i + 1] * height);
+    }
+    canvas.clipPath(path..close());
+  }
+
+  Future<Picture> _recordFlatArtwork({required bool clipCrop}) async {
     final source = await _decode(
       Uint8List.sublistView(original, 0, encodedLength),
       width,
       height,
     );
-    final decoded = <Image>[];
-    Image? masked;
-    Vertices? mesh;
-    ImageShader? shader;
+    final recorder = PictureRecorder();
+    final canvas = Canvas(recorder);
+    final paint = Paint()
+      ..filterQuality = clipCrop && filtered
+          ? FilterQuality.low
+          : FilterQuality.none;
     try {
+      if (clipCrop) _clipCrop(canvas);
+      canvas.drawImage(source, Offset.zero, paint);
+      paint.blendMode = BlendMode.dstOut;
       var pos = encodedLength;
-      for (final m in masks) {
-        decoded.add(
-          await _decode(
-            Uint8List.sublistView(original, pos, pos + m.bytes),
-            256,
-            256,
-          ),
+      for (final mask in masks) {
+        final image = await _decode(
+          Uint8List.sublistView(original, pos, pos + mask.bytes),
+          256,
+          256,
         );
-        pos += m.bytes;
-      }
-      if (warp != null) {
-        final input = warp!;
-        if (decoded.isNotEmpty) {
-          final recorder = PictureRecorder();
-          final c = Canvas(recorder);
-          c.drawImage(source, Offset.zero, Paint());
-          final erase = Paint()..blendMode = BlendMode.dstOut;
-          for (var i = 0; i < decoded.length; i++)
-            c.drawImage(
-              decoded[i],
-              Offset(masks[i].x * 256.0, masks[i].y * 256.0),
-              erase,
-            );
-          final p = recorder.endRecording();
-          try {
-            masked = await p.toImage(width, height);
-          } finally {
-            p.dispose();
-          }
-        }
-        final coords = [
-          for (var i = 0; i < input.length; i += 2)
-            Offset(input[i] * width, input[i + 1] * height),
-        ];
-        final uv = [
-          for (final p in WarpMesh.identity().points)
-            Offset(p.dx * width, p.dy * height),
-        ];
-        mesh = Vertices(
-          VertexMode.triangles,
-          coords,
-          textureCoordinates: uv,
-          indices: WarpMesh.indices,
-        );
-        shader = ImageShader(
-          masked ?? source,
-          TileMode.clamp,
-          TileMode.clamp,
-          Float64List.fromList([
-            1,
-            0,
-            0,
-            0,
-            0,
-            1,
-            0,
-            0,
-            0,
-            0,
-            1,
-            0,
-            0,
-            0,
-            0,
-            1,
-          ]),
-          filterQuality: filtered ? FilterQuality.low : FilterQuality.none,
-        );
-      }
-      final imagePaint = Paint()
-        ..filterQuality = filtered ? FilterQuality.low : FilterQuality.none;
-      final maskPaint = Paint()
-        ..filterQuality = imagePaint.filterQuality
-        ..blendMode = BlendMode.dstOut;
-      final recorder = PictureRecorder();
-      final c = Canvas(recorder);
-      if (crop != null) {
-        final points = crop!;
-        final path = Path()..moveTo(points[0] * width, points[1] * height);
-        for (var i = 2; i < points.length; i += 2) {
-          path.lineTo(points[i] * width, points[i + 1] * height);
-        }
-        c.clipPath(path..close());
-      }
-      if (mesh != null) {
-        c.drawVertices(mesh, BlendMode.src, Paint()..shader = shader);
-      } else {
-        c.drawImage(source, Offset.zero, imagePaint);
-        for (var i = 0; i < decoded.length; i++) {
-          c.drawImage(
-            decoded[i],
-            Offset(masks[i].x * 256.0, masks[i].y * 256.0),
-            maskPaint,
+        try {
+          canvas.drawImage(
+            image,
+            Offset(mask.x * 256.0, mask.y * 256.0),
+            paint,
           );
+        } finally {
+          image.dispose();
         }
+        pos += mask.bytes;
       }
       return recorder.endRecording();
     } finally {
-      mesh?.dispose();
-      shader?.dispose();
-      masked?.dispose();
-      for (final mask in decoded) {
-        mask.dispose();
-      }
+      if (recorder.isRecording) recorder.endRecording().dispose();
       source.dispose();
+    }
+  }
+
+  Picture _recordMesh(Image source) {
+    final input = warp!;
+    final mesh = Vertices(
+      VertexMode.triangles,
+      [
+        for (var i = 0; i < input.length; i += 2)
+          Offset(input[i] * width, input[i + 1] * height),
+      ],
+      textureCoordinates: [
+        for (final uv in WarpMesh.identity().points)
+          Offset(uv.dx * width, uv.dy * height),
+      ],
+      indices: WarpMesh.indices,
+    );
+    final shader = ImageShader(
+      source,
+      TileMode.clamp,
+      TileMode.clamp,
+      Float64List.fromList([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]),
+      filterQuality: filtered ? FilterQuality.low : FilterQuality.none,
+    );
+    try {
+      final recorder = PictureRecorder();
+      final canvas = Canvas(recorder);
+      _clipCrop(canvas);
+      canvas.drawVertices(mesh, BlendMode.src, Paint()..shader = shader);
+      return recorder.endRecording();
+    } finally {
+      shader.dispose();
+      mesh.dispose();
     }
   }
 

@@ -147,7 +147,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     }
   }
   final _previewRevision = ValueNotifier(0);
-  bool _previewOpen = false, _controlsHidden = false;
+  bool _previewOpen = false, _controlsHidden = false, _transformingPhoto = false;
   final _deskKey = GlobalKey();
   Rect? _strokeViewport;
   CanvasMeasurements? _measurements;
@@ -817,6 +817,22 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       }, clipPlayback);
   }
 
+  Future<bool> _withPhotoControls(Future<bool>? Function() open) async {
+    if (_transformingPhoto) return false;
+    setState(() => _transformingPhoto = true);
+    try {
+      return await open() ?? false;
+    } finally {
+      if (mounted) setState(() => _transformingPhoto = false);
+    }
+  }
+
+  Widget _drawingChrome(Widget child) =>
+      IgnorePointer(
+        ignoring: _transformingPhoto,
+        child: Opacity(opacity: _transformingPhoto ? 0 : 1, child: child),
+      );
+
   Future<void> _transformPhotoLayer(String id) async {
     if (!mounted) return;
     final layer = Iterable<int>.generate(
@@ -824,7 +840,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     ).where((index) => doc.layerId(index) == id).firstOrNull;
     if (layer == null || doc.isLayerLocked(layer)) return;
     if (doc.selectLayer(layer)) _changed();
-    if (await surface.currentState?.transformPhoto() == true && mounted) {
+    if (await _withPhotoControls(() => surface.currentState?.transformPhoto()) && mounted) {
       _changed();
     }
   }
@@ -1569,7 +1585,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       thumbnails: frameThumbnails,
       editClips: _openVideoPanel,
       recordMotion: (end, timing) async {
-        return await surface.currentState?.recordMotion(end, timing) ?? false;
+        return _withPhotoControls(() => surface.currentState?.recordMotion(end, timing));
       },
       close: _toggleTimeline,
       change: _changed,
@@ -1592,7 +1608,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
           ignoring: animationPlaying && !doc.liveRecording,
           child: paper,
         ),
-        if (_previewOpen)
+        if (_previewOpen && !_transformingPhoto)
           CanvasPreview(
             doc: doc,
             changes: _previewRevision,
@@ -1666,7 +1682,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
               key: _deskKey,
               children: [
                 if (!_controlsHidden && _strokeViewport == null)
-                  CanvasHeader(
+                  _drawingChrome(CanvasHeader(
                     title: widget.title,
                     exit: Navigator.canPop(context) ? _exitEditor : null,
                     layerName: doc.layerName(doc.activeLayer),
@@ -1810,7 +1826,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
                           const PopupMenuItem(value: 'copy-diagnostics', child: Text('Copy diagnostics')),
                       ],
                     ),
-                  ),
+                  )),
                 if (committingPhoto) const LinearProgressIndicator(),
                 if (colorAction != null)
                   Row(
@@ -1871,19 +1887,20 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
                 if (timelineVisible)
                   Offstage(
                     offstage: _controlsHidden || _strokeViewport != null,
-                    child: landscapeRails
+                    child: _drawingChrome(landscapeRails
                         ? ConstrainedBox(
                             constraints: BoxConstraints(
                               maxHeight: screen.height * .36,
                             ),
                             child: SingleChildScrollView(child: timeline),
                           )
-                        : timeline,
+                        : timeline),
                   ),
                 if (landscapeRails && !_controlsHidden)
                   Expanded(
                     child: LandscapeCanvasWorkspace(
                       hideRails: _strokeViewport != null,
+                      showTools: !_transformingPhoto,
                       canvas: paintArea,
                       tools: tools,
                       colors: inkControls,
@@ -1899,7 +1916,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
                       fit: StackFit.expand,
                       children: [
                         paintArea,
-                        if (!_controlsHidden && tablet && selection == null)
+                        if (!_controlsHidden && !_transformingPhoto && tablet && selection == null)
                           Align(
                             alignment: Alignment.centerRight,
                             child: Padding(
@@ -1917,7 +1934,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
                     ),
                   ),
                   if (!_controlsHidden && _strokeViewport == null)
-                    CanvasFooter(
+                    _drawingChrome(CanvasFooter(
                       tools: tools,
                       colors: inkControls,
                       brush: preset,
@@ -1925,7 +1942,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
                       tip: phoneTip,
                       deselect: deselect,
                       touchMode: screen.width < 360 ? touchMode : null,
-                    ),
+                    )),
                 ],
               ],
             ),
@@ -2833,6 +2850,9 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
     if (original == null) return false;
     abort();
     final artworkByFilter = <bool, ui.Picture>{};
+    ui.Image? warpSource;
+    ui.Picture? meshPicture;
+    PhotoLayer? meshPose;
     var open = true;
     Future<void>? lastRender;
     final onTop =
@@ -2845,7 +2865,18 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
         !original.coverageOnly;
     Future<void> preview(PhotoLayer pose) async {
       if (!open || !mounted) return;
-      final source = artworkByFilter[pose.filtered] ??= await pose.recordArtwork();
+      final ui.Picture source;
+      if (identical(pose.warp, original.warp)) {
+        source = artworkByFilter[pose.filtered] ??= await pose.recordArtwork();
+      } else if (meshPose?.hasSameArtwork(pose) == true) {
+        source = meshPicture!;
+      } else {
+        if (pose.warp != null) warpSource ??= await original.prepareWarpSource();
+        source = await pose.recordArtwork(warpSource: warpSource);
+        meshPicture?.dispose();
+        meshPicture = source;
+        meshPose = pose;
+      }
       if (!open || !mounted) return;
       if (onTop) {
         // A single retained source picture tracks the pointer immediately. Its
@@ -2881,6 +2912,10 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
         gestures: widget.gestures,
         saveGestures: widget.saveGestures,
         viewScale: () => base * zoom,
+        toGlobal: (document) {
+          final box = context.findRenderObject() as RenderBox;
+          return box.localToGlobal(origin + rotate(document * (base * zoom), rotation));
+        },
         toDocument: (global, {required starting}) {
           final box = context.findRenderObject() as RenderBox;
           final local = box.globalToLocal(global);
@@ -2899,6 +2934,8 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
         (_) {},
         onError: (Object _, StackTrace _) {},
       );
+      warpSource?.dispose();
+      meshPicture?.dispose();
       for (final picture in artworkByFilter.values) {
         picture.dispose();
       }

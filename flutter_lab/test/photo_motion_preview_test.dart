@@ -175,6 +175,70 @@ void main() {
     },
   );
 
+  testWidgets(
+    'photo mesh tools preview without changing the source and commit one editable pose',
+    (t) async {
+      final seed = (await t.runAsync(() => scene(foreground: false)))!;
+      final view = CanvasSnapshot(t);
+      await view.open(seed);
+      final live = view.paper.widget.doc as Sketch;
+      final original = live.layerPhoto(1)!;
+      await t.tap(find.text('Select'));
+      await t.pumpAndSettle();
+      Future<void> open() async {
+        await t.tap(find.byTooltip('Transform image'));
+        await t.pumpAndSettle();
+      }
+
+      Future<void> deform(String mode, double x, double y) async {
+        final button = find.byTooltip('$mode image');
+        await t.ensureVisible(button);
+        await t.tap(button);
+        await t.pump();
+        final gesture = await t.startGesture(view.screen(x, y));
+        await gesture.moveTo(view.screen(x + 3, y));
+        await t.pump();
+        await gesture.moveTo(view.screen(x + 4, y + 1));
+        await t.pump();
+        await gesture.up();
+        for (var i = 0; i < 20; i++) await view.cycle();
+        expect(live.layerPhoto(1), same(original));
+        expect(
+          view.paper.motionOverlay.pose.warp,
+          isNot(orderedEquals(original.warp!)),
+          reason: mode,
+        );
+      }
+
+      final before = live.undoCount;
+      for (final mode in ['Warp', 'Distort', 'Push', 'Bulge', 'Pinch']) {
+        await open();
+        final corner = mode == 'Distort';
+        await deform(mode, corner ? 16 : 32, corner ? 44 : 56);
+        await t.tap(find.text(mode == 'Pinch' ? 'Apply transform' : 'Cancel'));
+        for (
+          var i = 0;
+          i < 80 && find.text('Apply transform').evaluate().isNotEmpty;
+          i++
+        ) {
+          await view.cycle();
+        }
+        expect(live.undoCount, before + (mode == 'Pinch' ? 1 : 0));
+      }
+      final reopened = Sketch()..restoreFromDisk(live.snapshotForDisk());
+      expect(
+        reopened.layerPhoto(1)!.warp,
+        orderedEquals(live.layerPhoto(1)!.warp!),
+      );
+      expect(
+        reopened.layerPhoto(1)!.original,
+        orderedEquals(original.original),
+      );
+      live.undo();
+      expect(live.layerPhoto(1)!.warp, orderedEquals(original.warp!));
+    },
+  );
+
   testWidgets('a layer can be transformed on the canvas as a single edit', (
     tester,
   ) async {
@@ -225,6 +289,13 @@ void main() {
     expect(live.undoCount, before + 1);
     live.undo();
     expect(live.layerPhoto(1)!.x, original.x);
+    for (
+      var i = 0;
+      i < 80 && find.text('Select').hitTestable().evaluate().isEmpty;
+      i++
+    ) {
+      await view.cycle();
+    }
     await tester.tap(find.text('Select'));
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Transform image'));
@@ -234,6 +305,7 @@ void main() {
       'Rotate image 45°',
       'Reset image transform',
     ]) {
+      expect(find.byTooltip(action), findsOneWidget, reason: action);
       await tester.tap(find.byTooltip(action));
       await view.cycle();
     }
@@ -245,6 +317,16 @@ void main() {
           .onPressed,
       isNull,
     );
+    await tester.tap(find.byTooltip('Stretch image'));
+    await tester.pump();
+    final stretch = await tester.startGesture(view.screen(32, 56));
+    await stretch.moveTo(view.screen(39, 56));
+    await tester.pump();
+    await stretch.moveTo(view.screen(47, 56));
+    await tester.pump();
+    await stretch.up();
+    await view.cycle();
+    expect(live.layerPhoto(1), same(original));
     await tester.tap(find.byTooltip('Nearest pixel sampling'));
     await view.cycle();
     expect(find.byTooltip('Bilinear sampling'), findsOneWidget);
@@ -263,7 +345,8 @@ void main() {
     }
     final fitted = live.layerPhoto(1)!;
     expect(fitted.filtered, isTrue);
-    expect(fitted.stretchX, -original.stretchX);
+    expect(fitted.stretchX, lessThan(-original.stretchX));
+    expect(fitted.stretchY, original.stretchY);
     expect(fitted.angle, original.angle + 45);
     final bounds = PhotoSnapping.documentBounds(fitted);
     expect(bounds.center.dx, closeTo(live.width / 2, .001));
