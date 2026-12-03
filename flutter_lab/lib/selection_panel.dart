@@ -31,133 +31,200 @@ class SelectionControls extends StatelessWidget {
       redraw();
     }
 
-    return Wrap(
-      alignment: WrapAlignment.center,
+    void restore() => change(doc.restoreSelection);
+    final layers = List.generate(doc.layerCount, (i) => i);
+    final reference = layers.where(doc.isReferenceLayer).firstOrNull;
+    final canTransform = doc.canTransformSelection();
+
+    Widget button(
+      String label,
+      IconData icon,
+      VoidCallback? action, {
+      bool? selected,
+      VoidCallback? onHold,
+    }) => IconButton(
+      tooltip: label,
+      icon: Icon(icon),
+      isSelected: selected,
+      style: selected == true
+          ? IconButton.styleFrom(
+              backgroundColor: Theme.of(context).colorScheme.secondaryContainer,
+              foregroundColor: Theme.of(
+                context,
+              ).colorScheme.onSecondaryContainer,
+            )
+          : null,
+      onPressed: action == null
+          ? null
+          : () {
+              closeDraft();
+              action();
+            },
+      onLongPress: onHold,
+    );
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
       children: [
-        PopupMenuButton<SelectionShape>(
-          tooltip: 'Selection shape',
-          initialValue: selectionShape,
-          onSelected: (value) {
-            closeDraft();
-            onShape(value);
-          },
-          itemBuilder: (_) => [
-            for (final shape in SelectionShape.values)
-              CheckedPopupMenuItem(
-                value: shape,
-                checked: shape == selectionShape,
-                child: Text(shape.label),
+        Wrap(
+          alignment: WrapAlignment.center,
+          children: [
+            for (final (shape, icon, name) in const [
+              (
+                SelectionShape.polygon,
+                Icons.polyline_outlined,
+                'Polygon selection',
+              ),
+              (SelectionShape.freehand, Icons.gesture, 'Lasso selection'),
+              (
+                SelectionShape.rectangle,
+                Icons.crop_square,
+                'Rectangle selection',
+              ),
+              (
+                SelectionShape.ellipse,
+                Icons.panorama_fish_eye,
+                'Ellipse selection',
+              ),
+            ])
+              button(
+                name,
+                icon,
+                () => onShape(shape),
+                selected: selectionShape == shape,
+                onHold:
+                    shape != SelectionShape.polygon && doc.canRestoreSelection
+                    ? restore
+                    : null,
+              ),
+            for (final (operation, icon, name) in const [
+              (SelectionOperation.replace, Icons.select_all, 'New selection'),
+              (SelectionOperation.add, Icons.add, 'Add to selection'),
+              (
+                SelectionOperation.subtract,
+                Icons.remove,
+                'Subtract from selection',
+              ),
+              (
+                SelectionOperation.intersect,
+                Icons.join_inner,
+                'Intersect selection',
+              ),
+            ])
+              button(
+                name,
+                icon,
+                () => onOperation(operation),
+                selected: selectionOperation == operation,
               ),
           ],
-          child: GestureDetector(
-            onLongPress: doc.canRestoreSelection
-                ? () => change(doc.restoreSelection)
-                : null,
-            child: Padding(
-              padding: const EdgeInsets.all(8),
-              child: Text('${selectionShape.label} ▾'),
-            ),
-          ),
         ),
-        PopupMenuButton<SelectionOperation>(
-          tooltip: 'Selection operation',
-          initialValue: selectionOperation,
-          onSelected: (value) {
-            closeDraft();
-            onOperation(value);
-          },
-          itemBuilder: (_) => [
-            for (final op in SelectionOperation.values)
-              CheckedPopupMenuItem(
-                value: op,
-                checked: op == selectionOperation,
-                child: Text(op.label),
+        if (selectionShape == SelectionShape.polygon)
+          const Text('Tap corners, then tap the first dot to close.'),
+        Wrap(
+          alignment: WrapAlignment.center,
+          children: [
+            button(
+              'Select all',
+              Icons.select_all,
+              () => change(doc.selectAllPixels),
+              onHold: doc.canRestoreSelection ? restore : null,
+            ),
+            button(
+              'Reselect previous area',
+              Icons.history,
+              doc.canRestoreSelection ? restore : null,
+            ),
+            button(
+              'Invert selection',
+              Icons.flip_to_back,
+              () => change(doc.invertSelection),
+            ),
+            button(
+              'Deselect',
+              Icons.deselect,
+              doc.region == null
+                  ? null
+                  : () => change(() => doc.selection = null),
+            ),
+            button(
+              'Move selection',
+              Icons.open_with,
+              doc.canMoveSelection ? onMove : null,
+            ),
+            button(
+              'Transform selection',
+              Icons.transform,
+              canTransform
+                  ? () async {
+                      if (await editSelectionTransform(context, doc, () {
+                            if (context.mounted) redraw();
+                          }) &&
+                          context.mounted)
+                        edited();
+                    }
+                  : null,
+            ),
+            button(
+              'Shadow pull',
+              Icons.blur_linear,
+              canTransform ? onShadow : null,
+            ),
+            button(
+              'Erase selected pixels',
+              Icons.delete_outline,
+              canTransform
+                  ? () {
+                      if (doc.eraseSelectedPixels()) edited();
+                    }
+                  : null,
+            ),
+            button(
+              'Copy to layer',
+              Icons.content_copy,
+              doc.canCopySelection
+                  ? () {
+                      if (doc.copySelectionToLayer()) edited();
+                    }
+                  : null,
+            ),
+            button(
+              'Cut to layer',
+              Icons.content_cut,
+              doc.canCopySelection && canTransform
+                  ? () {
+                      if (doc.copySelectionToLayer(cut: true)) edited();
+                    }
+                  : null,
+            ),
+            PopupMenuButton<int>(
+              tooltip: 'Reference strokes',
+              icon: Icon(
+                reference == null ? Icons.layers_outlined : Icons.layers,
               ),
-          ],
-          child: Padding(
-            padding: const EdgeInsets.all(8),
-            child: Text('${selectionOperation.label} ▾'),
-          ),
-        ),
-        PopupMenuButton<String>(
-          tooltip: 'Selection actions',
-          icon: const Icon(Icons.more_horiz),
-          onSelected: (action) {
-            closeDraft();
-            switch (action) {
-              case 'move':
-                onMove();
-              case 'all':
-                change(doc.selectAllPixels);
-              case 'invert':
-                change(doc.invertSelection);
-              case 'restore':
-                change(doc.restoreSelection);
-              case 'erase':
-                if (doc.eraseSelectedPixels()) edited();
-              case 'copy':
-                if (doc.copySelectionToLayer()) edited();
-              case 'cut':
-                if (doc.copySelectionToLayer(cut: true)) edited();
-            }
-          },
-          itemBuilder: (_) => [
-            PopupMenuItem(
-              value: 'move',
-              enabled: doc.canMoveSelection,
-              child: const Text('Move selection'),
-            ),
-            const PopupMenuItem(value: 'all', child: Text('Select all')),
-            const PopupMenuItem(
-              value: 'invert',
-              child: Text('Invert selection'),
-            ),
-            PopupMenuItem(
-              value: 'restore',
-              enabled: doc.canRestoreSelection,
-              child: const Text('Reselect previous area'),
-            ),
-            PopupMenuItem(
-              value: 'copy',
-              enabled: doc.canCopySelection,
-              child: const Text('Copy to layer'),
-            ),
-            PopupMenuItem(
-              value: 'cut',
-              enabled: doc.canCopySelection && doc.canTransformSelection(),
-              child: const Text('Cut to layer'),
-            ),
-            PopupMenuItem(
-              value: 'erase',
-              enabled: doc.canTransformSelection(),
-              child: const Text('Erase selected pixels'),
+              initialValue: reference ?? -1,
+              onSelected: (value) {
+                closeDraft();
+                final index = value < 0 ? reference : value;
+                if (index != null && doc.setReferenceLayer(index, value >= 0))
+                  edited();
+              },
+              itemBuilder: (_) => [
+                CheckedPopupMenuItem(
+                  value: -1,
+                  checked: reference == null,
+                  child: const Text('Off'),
+                ),
+                for (final i in layers)
+                  if (doc.layerPhoto(i) == null)
+                    CheckedPopupMenuItem(
+                      value: i,
+                      checked: reference == i,
+                      child: Text(doc.layerName(i)),
+                    ),
+              ],
             ),
           ],
-        ),
-        IconButton(
-          tooltip: 'Shadow pull',
-          onPressed: doc.canTransformSelection() ? onShadow : null,
-          icon: const Icon(Icons.blur_linear),
-        ),
-        IconButton(
-          tooltip: 'Transform selection',
-          onPressed: doc.canTransformSelection()
-              ? () async {
-                  if (await editSelectionTransform(context, doc, () {
-                        if (context.mounted) redraw();
-                      }) &&
-                      context.mounted)
-                    edited();
-                }
-              : null,
-          icon: const Icon(Icons.transform),
-        ),
-        IconButton(
-          tooltip: 'Deselect',
-          onPressed: doc.region == null
-              ? null
-              : () => change(() => doc.selection = null),
-          icon: const Icon(Icons.deselect),
         ),
       ],
     );
