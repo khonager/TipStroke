@@ -1155,7 +1155,6 @@ class _LayerControlsState extends State<_LayerControls>
       key: ValueKey('opacity-track-$label'),
       child: controls,
     );
-    ;
   }
 
   @override
