@@ -58,6 +58,18 @@ void main() {
       expect(tester.widget<BrushSpecimen>(specimen).sample, isNull);
     },
   );
+  test('sample strokes use the selected canvas color', () async {
+    final brush = brushes.firstWhere((b) => b.id == 'ink-v1');
+    final rgba = await renderBrushSample(brush, color: 0xffc04020);
+    final painted = [
+      for (int i = 0; i < rgba.length; i += 4)
+        if (rgba[i + 3] > 128) i,
+    ];
+    expect(painted, isNotEmpty);
+    for (final offset in painted) {
+      expect(rgba.sublist(offset, offset + 3), [192, 64, 32]);
+    }
+  });
   test(
     'native favorites and gallery order keep their order and respect shared choices',
     () async {

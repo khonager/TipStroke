@@ -9,18 +9,21 @@ import 'brush_catalog.dart';
 import 'gallery_resample.dart';
 import 'sketch.dart';
 
+const defaultSpecimenColor = 0xfff0eeea;
 const _sampleWidth = 216, _sampleHeight = 60;
 
-Future<Uint8List> renderBrushSample(LibraryBrush brush) =>
-    compute(_sampleBrushPixels, brush.package());
+Future<Uint8List> renderBrushSample(
+  LibraryBrush brush, {
+  int color = defaultSpecimenColor,
+}) => compute(_sampleBrushPixels, (brush.package(), color));
 
-Uint8List _sampleBrushPixels(Map<String, dynamic> preset) {
-  final brush = LibraryBrush.fromPackage(preset);
+Uint8List _sampleBrushPixels((Map<String, dynamic>, int) input) {
+  final brush = LibraryBrush.fromPackage(input.$1);
   const width = _sampleWidth, height = _sampleHeight;
   final doc = Sketch(width: width, height: height)
     ..tool = DrawingTool.pen
     ..libraryBrush = brush
-    ..color = 0xfff0eeea
+    ..color = input.$2
     ..size = (brush.size * .72).clamp(2, 34);
   Offset sample(double t) =>
       Offset(17 + 182 * t, 30 + 7 * math.sin(t * math.pi * 2));
@@ -57,9 +60,11 @@ class BrushSpecimen extends StatefulWidget {
     required this.revision,
     this.sample,
     this.height = 68,
+    this.color = defaultSpecimenColor,
   });
   final LibraryBrush brush;
   final int revision;
+  final int color;
   final double height;
   final Future<Uint8List> Function(LibraryBrush)? sample;
 
@@ -81,7 +86,8 @@ class _BrushSpecimenState extends State<BrushSpecimen> {
   void didUpdateWidget(BrushSpecimen oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.brush != widget.brush ||
-        oldWidget.revision != widget.revision) {
+        oldWidget.revision != widget.revision ||
+        oldWidget.color != widget.color) {
       _schedule();
     }
   }
@@ -99,7 +105,9 @@ class _BrushSpecimenState extends State<BrushSpecimen> {
     try {
       pending = false;
       final brush = widget.brush;
-      final bytes = await (widget.sample ?? renderBrushSample)(brush);
+      final bytes =
+          await (widget.sample?.call(brush) ??
+              renderBrushSample(brush, color: widget.color));
       if (!mounted || bytes.isEmpty || (pending && widget.sample == null))
         return;
       final preview = await decodePreviewPixels(
@@ -137,7 +145,9 @@ class _BrushSpecimenState extends State<BrushSpecimen> {
       width: double.infinity,
       child: DecoratedBox(
         decoration: BoxDecoration(
-          color: const Color(0xff29282e),
+          color: Color(widget.color).computeLuminance() < .18
+              ? const Color(0xffe6e5e3)
+              : const Color(0xff29282e),
           borderRadius: BorderRadius.circular(9),
         ),
         child: Center(
@@ -158,9 +168,15 @@ typedef _PadPoint = ({
 /// The Studio pad keeps its own strokes so adjusting a tip can replay them
 /// without adding anything to the user's drawing or its undo history.
 class BrushTestPad extends StatefulWidget {
-  const BrushTestPad({super.key, required this.brush, required this.revision});
+  const BrushTestPad({
+    super.key,
+    required this.brush,
+    required this.revision,
+    this.color = defaultSpecimenColor,
+  });
   final LibraryBrush brush;
   final int revision;
+  final int color;
 
   @override
   State<BrushTestPad> createState() => _BrushTestPadState();
@@ -182,7 +198,10 @@ class _BrushTestPadState extends State<BrushTestPad> {
   @override
   void didUpdateWidget(BrushTestPad old) {
     super.didUpdateWidget(old);
-    if (widget.revision != old.revision || widget.brush != old.brush) _replay();
+    if (widget.revision != old.revision ||
+        widget.brush != old.brush ||
+        widget.color != old.color)
+      _replay();
   }
 
   void _paintPoint(_PadPoint point, {required bool first}) {
@@ -198,7 +217,7 @@ class _BrushTestPadState extends State<BrushTestPad> {
       ..tool = DrawingTool.pen
       ..libraryBrush = widget.brush
       ..size = widget.brush.size
-      ..color = 0xfff0eeea;
+      ..color = widget.color;
     for (final stroke in strokes) {
       for (int i = 0; i < stroke.length; i++) {
         _paintPoint(stroke[i], first: i == 0);
@@ -280,6 +299,7 @@ class _BrushTestPadState extends State<BrushTestPad> {
                   child: BrushSpecimen(
                     brush: widget.brush,
                     revision: version,
+                    color: widget.color,
                     sample: sample ? null : (_) async => _pixels(doc),
                   ),
                 ),

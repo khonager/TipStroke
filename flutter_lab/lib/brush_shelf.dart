@@ -15,8 +15,10 @@ class BrushShelf extends StatefulWidget {
     required this.active,
     this.erasing = false,
     this.forPin = false,
+    this.color = defaultSpecimenColor,
     this.initialCategory,
   });
+  final int color;
   final bool erasing;
   final bool forPin;
   final String? initialCategory;
@@ -37,13 +39,19 @@ class _BrushShelfState extends State<BrushShelf> {
   final _samples = <LibraryBrush, Future<Uint8List>>{};
   Future<void> _sampleQueue = Future.value();
 
+  @override
+  void didUpdateWidget(BrushShelf oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.color != oldWidget.color) _samples.clear();
+  }
+
   Future<Uint8List> _shelfSample(LibraryBrush brush) {
     final cached = _samples.remove(brush);
     if (cached != null) return _samples[brush] = cached;
     if (_samples.length >= 32) _samples.remove(_samples.keys.first);
     final result = _sampleQueue.then((_) async {
       if (!mounted || !_samples.containsKey(brush)) return Uint8List(0);
-      return renderBrushSample(brush);
+      return renderBrushSample(brush, color: widget.color);
     });
     _samples[brush] = result;
     _sampleQueue = result.then<void>(
@@ -127,6 +135,7 @@ class _BrushShelfState extends State<BrushShelf> {
       (value) => shelf.finger = value,
       () {},
       editMetadata: true,
+      color: widget.color,
       canReplaceDefault: !duplicate && shelf.ownsDefault(brush),
     );
     if (!accepted || !mounted) return;
@@ -478,6 +487,7 @@ class _BrushShelfState extends State<BrushShelf> {
                         BrushSpecimen(
                           brush: b,
                           revision: _sampleRevisions[b] ?? 0,
+                          color: widget.color,
                           height: 28,
                           sample: _shelfSample,
                         ),

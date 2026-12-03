@@ -13,6 +13,7 @@ Future<bool> tuneLibraryBrush(
   bool finger,
   void Function(bool) setFinger,
   VoidCallback changed, {
+  int color = defaultSpecimenColor,
   bool editMetadata = false,
   bool canReplaceDefault = false,
 }) async {
@@ -95,7 +96,11 @@ Future<bool> tuneLibraryBrush(
                         child: const Text('Cancel'),
                       ),
                       Expanded(
-                        child: BrushTestPad(brush: brush, revision: revision),
+                        child: BrushTestPad(
+                          brush: brush,
+                          revision: revision,
+                          color: color,
+                        ),
                       ),
                       FilledButton(
                         onPressed: editMetadata && title.trim().isEmpty
