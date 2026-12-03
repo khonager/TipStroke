@@ -66,9 +66,12 @@ Future<ui.Image> clipSourceFrame(
   return _assetFrame(file, asset, time, edge);
 }
 
-/// Retains source frames for a single placement session at a fixed playhead.
+/// Bounded source cache for a placement session or a scrubbable clip preview.
 class ClipPlacementFrames {
-  final _images = <(String, int, int), ui.Image>{};
+  ClipPlacementFrames({this.onlyStills = false, this.maxEntries = 8}) : assert(maxEntries > 0);
+  final bool onlyStills;
+  final int maxEntries;
+  final _images = <(VideoAsset, int, int), ui.Image>{};
   bool _closed = false;
 
   Future<ui.Image> load(
@@ -79,8 +82,11 @@ class ClipPlacementFrames {
     int localUs,
     int edge,
   ) async {
+    if (onlyStills && asset.kind != 'image') {
+      return clipSourceFrame(doc, project, clip, asset, localUs, edge);
+    }
     final key = (
-      asset.id,
+      asset,
       asset.kind == 'image' ? 0 : clip.sourceInUs + localUs,
       edge,
     );
@@ -99,7 +105,7 @@ class ClipPlacementFrames {
     );
     if (!_closed) {
       _images.remove(key)?.dispose();
-      if (_images.length >= 8) _images.remove(_images.keys.first)?.dispose();
+      if (_images.length >= maxEntries) _images.remove(_images.keys.first)?.dispose();
       _images[key] = image.clone();
     }
     return image;
@@ -232,8 +238,9 @@ layeredMediaPreview(
   VideoEdit edit,
   int time,
   int width,
-  int height,
-) async {
+  int height, {
+  ClipPlacementFrames? placementFrames,
+}) async {
   final ids = [for (var i = 0; i < doc.layerCount; i++) doc.layerId(i)];
   final groups = edit.mediaByPaintDepth(time, ids);
   final ratio = math.min(
@@ -258,6 +265,7 @@ layeredMediaPreview(
         h,
         editOverride: edit,
         includedClips: groups[depth],
+        placementFrames: placementFrames,
       );
       if (image == null) continue;
       try {

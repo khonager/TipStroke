@@ -2648,6 +2648,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
   void didHaveMemoryPressure() {
     widget.doc.reportMemoryPressure();
     texturePressureEpoch++;
+    _releaseMediaSources();
     _clearOpacityTextures();
     cancelOpacityWarmup();
     widget.doc.releaseOpacityPreviewCache();
@@ -2863,6 +2864,15 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
     saveOrientation();
   }
 
+  // The preview decodes at most 1024 px per edge. Two source images retain
+  // at most 8 MiB of RGBA, independent of the length of the animation.
+  var _mediaSources = ClipPlacementFrames(onlyStills: true, maxEntries: 2);
+
+  void _releaseMediaSources() {
+    _mediaSources.dispose();
+    _mediaSources = ClipPlacementFrames(onlyStills: true, maxEntries: 2);
+  }
+
   ui.Image? mediaImage;
   VideoEdit? lastEdit;
   int lastPosition = -1, mediaRevision = 0;
@@ -2905,6 +2915,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
     lastMediaSize = dims;
     mediaRevision++;
     if (edit == null) {
+      _releaseMediaSources();
       mediaImage?.dispose();
       mediaImage = null;
       doc.previewBase = null;
@@ -2931,7 +2942,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
         ui.Image? next;
         try {
           if (edit?.hasPaintLayerPlacement == true) {
-            final layered = await layeredMediaPreview(doc, dir, edit!, doc.videoPositionUs, w, h);
+            final layered = await layeredMediaPreview(doc, dir, edit!, doc.videoPositionUs, w, h, placementFrames: _mediaSources);
             if (!canPresent()) {
               layered.image.dispose();
               continue;
@@ -2947,7 +2958,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
             if (revision == mediaRevision) break;
             continue;
           }
-          next = await videoFrameImage(doc, dir, doc.videoPositionUs, w, h);
+          next = await videoFrameImage(doc, dir, doc.videoPositionUs, w, h, placementFrames: _mediaSources);
           if (!canPresent()) {
             next?.dispose();
             continue;
@@ -3372,6 +3383,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
     widget.doc.previewMediaAbove = const {};
     _clearOpacityTextures();
     filterOverlay?.image.dispose();
+    _mediaSources.dispose();
     mediaImage?.dispose();
     holdTimer?.cancel();
     clearShape();

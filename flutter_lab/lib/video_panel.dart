@@ -247,6 +247,7 @@ class _VideoPanelState extends State<_VideoPanel> with SingleTickerProviderState
   bool busy = false, seekDirty = false;
   int selected = 0;
   ui.Image? image;
+  final _sourceFrames = ClipPlacementFrames(onlyStills: true);
   VideoEdit? presentedEdit;
   int presentedTimeUs = 0;
   bool decoding = false;
@@ -312,6 +313,7 @@ class _VideoPanelState extends State<_VideoPanel> with SingleTickerProviderState
                   doc.snapshotForMediaPreview(timeUs),
                   w,
                   h,
+                  placementFrames: _sourceFrames,
                 ),
                 w,
                 h,
@@ -322,6 +324,7 @@ class _VideoPanelState extends State<_VideoPanel> with SingleTickerProviderState
                 timeUs,
                 w,
                 h,
+                placementFrames: _sourceFrames,
               );
         if (!mounted || widget.playback.active != null) {
           next?.dispose();
@@ -412,6 +415,7 @@ class _VideoPanelState extends State<_VideoPanel> with SingleTickerProviderState
       final update = widget.preview;
       WidgetsBinding.instance.addPostFrameCallback((_) => update(false));
     }
+    _sourceFrames.dispose();
     _ticker.dispose();
     image?.dispose();
     if (seekDirty) widget.changed();

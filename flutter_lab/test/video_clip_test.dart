@@ -225,7 +225,10 @@ void main() {
         File('${media.path}/photo.png').writeAsBytes(await solid(0xff22aa66)));
     final photo = VideoAsset('p', 'Photo', 'image', 'photo.png', 3000000);
     final doc = Sketch(width: 16, height: 16)..setVideoEdit(
-      VideoEdit({'p': photo}, [VideoClip('c', 'p', 'Clip', 0, 3000000)]),
+      VideoEdit({'p': photo}, [VideoClip('c', 'p', 'Clip', 0, 3000000, keys: const [
+        ClipKey(0, ClipPose(), ClipEasing.hold),
+        ClipKey(2000000, ClipPose(x: .75)),
+      ])]),
     );
     final photoFile = _CountedPhoto(File('${media.path}/photo.png'));
     doc.pendingVideoSources['photo.png'] = photoFile;
@@ -259,6 +262,20 @@ void main() {
     await t.pump(const Duration(milliseconds: 200));
     expect(doc.videoPositionUs, chosen);
     expect(photoFile.reads, reads, reason: 'The still photo has the same pose at both times.');
+    final preview = find.byType(RawImage).first;
+    final beforeMove = t.widget<RawImage>(preview).image!;
+    final scrub = t.widget<Slider>(slider);
+    scrub.onChanged!(2500000);
+    scrub.onChangeEnd!(2500000);
+    for (var i = 0; i < 80 && identical(t.widget<RawImage>(preview).image, beforeMove); i++) {
+      await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
+      await t.pump();
+    }
+    final afterMove = t.widget<RawImage>(preview).image!;
+    expect(afterMove, isNot(same(beforeMove)));
+    final pixels = await t.runAsync(() => afterMove.toByteData(format: ui.ImageByteFormat.rawRgba));
+    expect(pixels!.getUint8(3), 0, reason: 'The translated photo has left the top-left corner.');
+    expect(photoFile.reads, reads, reason: 'A new pose uses the same decoded source photo.');
     await t.tap(find.byTooltip('Play video'));
     await t.pump();
     await t.tap(find.byType(RawImage).first);
@@ -1022,7 +1039,10 @@ void main() {
         ..setVideoEdit(
           VideoEdit(
             {'p': asset},
-            [VideoClip('c', 'p', 'Held pose', 0, 1200000000)],
+            [VideoClip('c', 'p', 'Held pose', 0, 1200000000, keys: const [
+              ClipKey(0, ClipPose(), ClipEasing.hold),
+              ClipKey(1199500000, ClipPose(x: .75)),
+            ])],
           ),
         );
       seed.pendingVideoSources['actor.png'] = photo;
@@ -1043,6 +1063,24 @@ void main() {
         expect(paper.mediaImage, same(first));
         expect(live.previewBase!(16, 16), 0xff1368af);
       }
+      final counted = _CountedPhoto(photo);
+      live.pendingVideoSources['actor.png'] = counted;
+      Future<void> seekPose(int time) async {
+        live.seekVideo(time);
+        paper.requestMedia();
+        for (var i = 0; i < 80 && paper.decodingMedia == true; i++) {
+          await view.cycle();
+        }
+        expect(paper.decodingMedia, false);
+      }
+
+      await seekPose(1199500000);
+      expect(live.previewBase!(0, 0), live.effectiveBackground);
+      expect(counted.reads, 0);
+      paper.didHaveMemoryPressure();
+      await seekPose(0);
+      expect(live.previewBase!(16, 16), 0xff1368af);
+      expect(counted.reads, greaterThan(0));
     },
   );
 
