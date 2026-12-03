@@ -85,16 +85,38 @@ final class FlutterGalleryTests: XCTestCase {
             item("ActivityListView").exists || item("ShareSheet.RemoteContainerView").exists || saveToFiles.exists || copyAction.exists
         }, object: nil)
         XCTAssertEqual(XCTWaiter.wait(for: [shareSheet], timeout: 20), .completed, app.debugDescription)
+        let sheet = item("ActivityListView")
         let close = app.buttons["Close"].firstMatch
-        if close.isHittable {
+        if close.exists && close.isHittable {
             close.tap()
-        } else if item("PopoverDismissRegion").exists || UIDevice.current.userInterfaceIdiom == .pad {
-            app.coordinate(withNormalizedOffset: CGVector(dx: 0.03, dy: 0.05)).tap()
+        } else if sheet.exists && sheet.frame.minY > app.frame.minY + 110 {
+            // Tap ordinary app content above the sheet, below the status bar.
+            let y = (sheet.frame.minY - app.frame.minY + 50) / 2
+            app.coordinate(withNormalizedOffset: .zero)
+                .withOffset(CGVector(dx: app.frame.width / 2, dy: y)).tap()
+        } else if UIDevice.current.userInterfaceIdiom == .pad {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.03, dy: 0.12)).tap()
         } else {
             app.swipeDown()
         }
-        XCTAssertTrue(item("Save").waitForExistence(timeout: 8), app.debugDescription)
-        item("Save").tap()
+        func shareDismissed() -> Bool {
+            !item("ActivityListView").exists && !item("ShareSheet.RemoteContainerView").exists
+        }
+        if !shareDismissed() && sheet.exists {
+            let grabber = sheet.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.03))
+            grabber.press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.98)))
+        }
+        let dismissed = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in shareDismissed() }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [dismissed], timeout: 12), .completed, app.debugDescription)
+        // Some activities complete the export while dismissing their sheet.
+        if !item("Export motion").exists && export.isHittable {
+            export.tap()
+            item("Export animation").tap()
+        }
+        let save = item("Save")
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in save.exists && save.isEnabled && save.isHittable }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 10), .completed, app.debugDescription)
+        save.tap()
         let photos = item("Photos")
         XCTAssertTrue(photos.waitForExistence(timeout: 6))
         photos.tap()
