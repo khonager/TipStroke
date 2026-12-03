@@ -1335,6 +1335,11 @@ class Sketch {
       }
       final output = result!;
       if (masks == null && mode == LayerBlendMode.normal) {
+        // Flat brush and fill spans often repeat the same source and backdrop.
+        bool repeatsAt(int i) =>
+            tile[i] != 0 && tile[i] == tile[i + 1] && output[i] == output[i + 1];
+        final hasSpans = repeatsAt(0) || repeatsAt(tilePixels ~/ 3) ||
+            repeatsAt(2 * tilePixels ~/ 3);
         for (var i = 0; i < tilePixels; i++) {
           final src = tile[i];
           if (src == 0) continue;
@@ -1355,6 +1360,12 @@ class Sketch {
             output[i] = 0xff000000 | red << 16 | green << 8 | blue;
           } else {
             output[i] = blend(dst, src, opacity);
+          }
+          if (hasSpans) {
+            final value = output[i];
+            while (i + 1 < tilePixels && tile[i + 1] == src && output[i + 1] == dst) {
+              output[++i] = value;
+            }
           }
         }
         continue;

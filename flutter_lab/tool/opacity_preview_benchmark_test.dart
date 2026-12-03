@@ -27,7 +27,9 @@ void main() {
       if (pass >= 2) samples.add(elapsed);
     }
     samples.sort();
-    print('8K visible tile lookup: ${samples[samples.length ~/ 2]} µs per 1000');
+    print(
+      '8K visible tile lookup: ${samples[samples.length ~/ 2]} µs per 1000',
+    );
   });
 
   test('cost of rebuilding 16 visible tiles during an opacity preview', () {
@@ -36,6 +38,11 @@ void main() {
       defaultValue: 'sweep',
     );
     expect(['sweep', 'cold', 'prepare'], contains(cache));
+    const runLength = int.fromEnvironment(
+      'TIPSTROKE_OPACITY_RUN_LENGTH',
+      defaultValue: 1,
+    );
+    expect(runLength, greaterThan(0));
     for (final layers in [1, 4]) {
       final doc = Sketch(width: 4096, height: 4096);
       final indices = [
@@ -50,7 +57,9 @@ void main() {
           final pixels = Uint32List(Sketch.tilePixels);
           for (var i = 0; i < pixels.length; i++) {
             final pattern =
-                i * 0x7f4a7c15 + index * 0x342ab29f + 0x71bc * layer;
+                (i ~/ runLength) * 0x7f4a7c15 +
+                index * 0x342ab29f +
+                0x71bc * layer;
             pixels[i] = alpha | (pattern & 0xffffff);
           }
           tiles[index] = pixels;

@@ -96,11 +96,18 @@ void main() {
     final lower = Uint32List(Sketch.tilePixels);
     final upper = Uint32List(Sketch.tilePixels);
     for (var i = 0; i < upper.length; i++) {
-      final alpha = i & 255;
+      // Vary each input separately as well as repeating complete pixel pairs.
+      final lowerSample = i ~/ 3, upperSample = i ~/ 2;
       lower[i] =
-          ((i.isEven ? 255 : (i ~/ 256) * 4) << 24) |
-          ((i * 0x7f4a7c15) & 0xffffff);
-      upper[i] = (alpha << 24) | ((i * 0x342ab29f) & 0xffffff);
+          ((lowerSample.isEven ? 255 : (i ~/ 256) * 4) << 24) |
+          ((lowerSample * 0x7f4a7c15) & 0xffffff);
+      upper[i] = ((upperSample & 255) << 24) |
+          ((upperSample * 0x342ab29f) & 0xffffff);
+    }
+    // Start and end with a flat span so the last tile boundary is exercised.
+    for (final i in [0, 1, upper.length - 2, upper.length - 1]) {
+      lower[i] = 0x91234567;
+      upper[i] = 0x80432109;
     }
     doc.addImportedTiles(0, {0: lower});
     doc.addLayer();
