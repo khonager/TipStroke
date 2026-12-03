@@ -14,10 +14,10 @@ extension SketchTimeline on Sketch {
   int get onionBefore => _onionBefore;
   int get onionAfter => _onionAfter;
   double get onionOpacity => _onionOpacity;
-  void _invalidateNeighbors() {
+  void _invalidateNeighbors({int? before, int? after}) {
     for (
-      var i = math.max(0, _selectedFrame - _onionBefore);
-      i <= math.min(frameCount - 1, _selectedFrame + _onionAfter);
+      var i = math.max(0, _selectedFrame - (before ?? _onionBefore));
+      i <= math.min(frameCount - 1, _selectedFrame + (after ?? _onionAfter));
       i++
     ) {
       for (final l in _layers) {
@@ -44,11 +44,16 @@ extension SketchTimeline on Sketch {
         opacity < 0 ||
         opacity > 1)
       throw RangeError('Invalid onion settings');
-    _invalidateNeighbors();
+    if (before == _onionBefore && after == _onionAfter && opacity == _onionOpacity) return;
+    if (_onionPreview && (opacity > 0 || _onionOpacity > 0)) {
+      _invalidateNeighbors(
+        before: math.max(before, _onionBefore),
+        after: math.max(after, _onionAfter),
+      );
+    }
     _onionBefore = before;
     _onionAfter = after;
     _onionOpacity = opacity;
-    _invalidateNeighbors();
   }
 
   /// Imports native ids as a single validated timeline prior to filling its cels.

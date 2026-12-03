@@ -159,6 +159,33 @@ void main() {
       expect(d.revisions[0], before[0]);
     },
   );
+  test('onion adjustments redraw the changed preview once and clear old ghosts', () {
+    final s = Sketch(width: 384, height: 128);
+    dot(s, 20, 0xff224466);
+    s.addFrame();
+    s.addFrame();
+    dot(s, 300, 0xff224466);
+    s.selectFrame(1);
+    final hidden = List.of(s.revisions);
+    s.setOnionSettings(1, 0, .4);
+    expect(s.revisions, hidden);
+    s.setOnionPreview(true);
+    int alpha(int tile, int localX) =>
+        (s.compositeTile(tile, showOnions: true)?[20 * 128 + localX] ?? 0) >>> 24;
+    expect(alpha(0, 20), 102);
+    final before = List.of(s.revisions);
+    s.setOnionSettings(0, 1, .6);
+    expect(alpha(0, 20), 0);
+    expect(alpha(2, 44), 153);
+    expect(s.revisions, [before[0] + 1, before[1], before[2] + 1]);
+    final changed = List.of(s.revisions);
+    s.setOnionSettings(0, 1, .7);
+    expect(s.revisions, [changed[0], changed[1], changed[2] + 1]);
+    final same = List.of(s.revisions);
+    s.setOnionSettings(0, 1, .7);
+    expect(s.revisions, same);
+  });
+
   test('a video hold ending invalidates onion-only tiles across the stroke', () {
     final s = Sketch(width: 512, height: 128);
     dot(s, 110, 0xffff00ff);

@@ -12,6 +12,8 @@ Older timelines can omit onion-skin settings. Editable package export and import
 
 A rendered-canvas regression reopens a split PNG or video between two paint layers. It checks that the lower onion skin stays covered, the upper skin has its expected tint and neither ghost enters the exported frame. The video case supplies frames through the mobile decoder interface and checks the requested timestamp.
 
+Changing onion-skin opacity or range visits the combined old and new frame range once. Settings edited while the preview is hidden leave canvas tiles cached. A regression checks the displayed alpha and verifies that shrinking the range clears the old ghost.
+
 During ordinary timeline playback, one finger pans and two fingers can zoom and rotate. Drawing resumes after pause; live recording keeps its existing input behavior.
 
 The shared clip track accepts movies, animated GIFs and still images. A clip references its source file, trims its visible time range, and stores position, scale, rotation and opacity at transform keys. Splitting a clip preserves its movement curve on both sides. In a new animation, Add timed media in Layers opens the source picker. Once populated, that row opens the clip at the playhead beneath the paint stack. The transform key editor shows the source frame for drag, pinch and rotation. On the development branch, expand placement for a full-screen editor and use the eye to preview the current paint, paper and clip transition at the proposed pose. Cancel discards the pose. Set key saves one change.
