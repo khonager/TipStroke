@@ -103,7 +103,7 @@ Future<({Uint8List bytes, String name, String mime})> encodeGallerySelection(
           if (!await dir.exists())
             throw StateError('“${p.name}” has no drawing progress recording.');
           final recording = ProgressRecording(dir);
-          await recording.open(doc, createBaseline: false);
+          await recording.openForReplay();
           data = await encodeClip(
             progressSource(recording, recording.width, recording.height),
             f,

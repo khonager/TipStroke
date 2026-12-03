@@ -83,6 +83,8 @@ void main() {
       archive.capture(doc);
       await archive.drained;
       // Timeline cels are independent of the already recorded images.
+      final writer = File('${archive.directory.path}/current');
+      await writer.writeAsString('damaged capture state');
       await project.sketchFile.writeAsString('unavailable working drawing');
       final result = await encodeGallerySelection(
         [project],
@@ -94,6 +96,7 @@ void main() {
       expect([gif.width, gif.height, gif.numFrames], [16, 16, 2]);
       expect(gif.frames.first.getPixel(8, 8).r, greaterThan(200));
       expect(gif.frames.last.getPixel(8, 8).r, lessThan(50));
+      expect(await writer.readAsString(), 'damaged capture state');
       expect(
         await project.sketchFile.readAsString(),
         'unavailable working drawing',

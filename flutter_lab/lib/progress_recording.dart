@@ -101,23 +101,32 @@ class ProgressRecording {
   File _frame(int i) =>
       File('${directory.path}/frame-${i.toString().padLeft(6, '0')}.json');
 
-  Future<void> open(Sketch doc, {bool createBaseline = true}) async {
+  Future<void> open(Sketch doc) async {
     await directory.create(recursive: true);
     await store.resumeArchive();
+    _width = doc.width;
+    _height = doc.height;
+    final newIssue = await _readInventory();
+    if (newIssue) await _persistReason();
+    if (count == 0 && stopped == null) capture(doc);
+  }
+
+  /// Completed recording steps are independent of the writer’s current manifest.
+  Future<void> openForReplay() async {
+    await _readInventory();
+  }
+
+  Future<bool> _readInventory() async {
     final reason = File('${directory.path}/stopped.txt');
     if (await reason.exists()) stopped = await reason.readAsString();
     final inventory = await compute(_recordingInventory, directory.path);
     count = inventory.frames;
     bytes = inventory.bytes;
-    _width = inventory.width ?? doc.width;
-    _height = inventory.height ?? doc.height;
-    if (inventory.issue != null && stopped == null) {
-      stopped = inventory.issue;
-      await _persistReason();
-    }
-    if (count == 0 && stopped == null && createBaseline) {
-      capture(doc);
-    }
+    _width = inventory.width ?? _width;
+    _height = inventory.height ?? _height;
+    if (inventory.issue == null || stopped != null) return false;
+    stopped = inventory.issue;
+    return true;
   }
 
   Future<void> _persistReason() async {
