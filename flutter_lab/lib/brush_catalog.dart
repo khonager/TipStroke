@@ -357,7 +357,11 @@ class LibraryBrush {
 
   double shapeAt(double u, double v) {
     if (u.abs() > 1 || v.abs() > 1) return 0;
-    if (shape == 'BRISTLES') return ((v + 1) * 12).floor().isEven ? 1 : .18;
+    if (shape == 'BRISTLES') {
+      final x = ((u + 1) * 64).floor().clamp(0, 127);
+      final y = ((v + 1) * 64).floor().clamp(0, 127);
+      return (x * 17 + y ~/ 12) % 13 < 6 ? 1 : 20 / 255;
+    }
     final texture = shapePixels;
     if (shape != 'IMAGE' || texture == null) return 1;
     final x = ((u + 1) * .5 * shapeWidth).floor().clamp(0, shapeWidth - 1),

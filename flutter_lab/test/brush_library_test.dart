@@ -71,6 +71,38 @@ void main() {
     }
   });
   test(
+    'oval, bristle and rotated square stamps retain their native footprints',
+    () {
+      final brush = brushes.firstWhere((b) => b.source['stamp'] != null)
+        ..aspect = 1
+        ..angle = 0
+        ..hardness = 1
+        ..shape = 'OVAL';
+      Sketch mark() {
+        final doc = Sketch(width: 100, height: 100)
+          ..tool = DrawingTool.pen
+          ..libraryBrush = brush
+          ..size = 40;
+        doc.start(const Offset(50, 50), 1, 0, 0);
+        doc.finish();
+        return doc;
+      }
+
+      final oval = mark();
+      expect(oval.read(66, 50), isNot(0));
+      expect(oval.read(50, 66), 0);
+      brush
+        ..shape = 'SQUARE'
+        ..angle = math.pi / 4;
+      final square = mark();
+      expect(square.read(75, 50), isNot(0));
+      expect(square.read(50, 75), isNot(0));
+      brush.shape = 'BRISTLES';
+      expect(brush.shapeAt(-1, -1), 1);
+      expect(brush.shapeAt(-1 + 4 / 128, -1), closeTo(.08, .003));
+    },
+  );
+  test(
     'stamp tilt survives exchange and expands both axes up to the native full tilt angle',
     () {
       final brush = brushes.firstWhere((b) => b.source['stamp'] != null)

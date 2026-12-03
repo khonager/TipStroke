@@ -1843,15 +1843,19 @@ class Sketch {
     direction = aids.copyAngle(direction, copy);
     final reflected = aids.mirrorCopies == 2 && copy == 1;
     final sn = math.sin(direction), cs = math.cos(direction);
-    final left = math.max(0, (center.dx - wide - 1).floor());
-    final top = math.max(0, (center.dy - wide - 1).floor());
+    final square = brush?.shape == 'SQUARE' || brush?.shape == 'IMAGE';
+    final oval = brush?.shape == 'OVAL';
+    final extentX = square ? wide * cs.abs() + minor * sn.abs() : wide;
+    final extentY = square ? wide * sn.abs() + minor * cs.abs() : wide;
+    final left = math.max(0, (center.dx - extentX - 1).floor());
+    final top = math.max(0, (center.dy - extentY - 1).floor());
     final right = math.min(
       _photoMask?.width ?? width,
-      (center.dx + wide + 1).ceil(),
+      (center.dx + extentX + 1).ceil(),
     );
     final bottom = math.min(
       _photoMask?.height ?? height,
-      (center.dy + wide + 1).ceil(),
+      (center.dy + extentY + 1).ceil(),
     );
     if (right <= left || bottom <= top) return;
     final layer = _paintingLayer;
@@ -1931,7 +1935,6 @@ class Sketch {
       _smudgeWeightsReady = false;
     }
     final selection = region;
-    final square = brush?.shape == 'SQUARE' || brush?.shape == 'IMAGE';
     final feathered = brush != null && (brush.soft || brush.source['stamp'] != null);
     final hardness = !feathered ? 1.0 : brush.soft && brush.usesInkMesh ? .04 : brush.hardness;
     final customShape = brush?.shape == 'BRISTLES' || brush?.shape == 'IMAGE';
@@ -2001,7 +2004,7 @@ class Sketch {
           final X = x + .5 - center.dx;
           final u = (reflected ? -1 : 1) * (X * cs + Y * sn) / wide,
               v = (Y * cs - X * sn) / minor;
-          final lengthSquared = u * u + v * v;
+          final lengthSquared = u * u + (oval ? 4 * v * v : v * v);
           // Untextured dabs have full coverage inside this ellipse. Keep the
           // original distance calculation at the rim.
           final d = square
