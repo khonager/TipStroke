@@ -816,6 +816,18 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       }, clipPlayback);
   }
 
+  Future<void> _transformPhotoLayer(String id) async {
+    if (!mounted) return;
+    final layer = Iterable<int>.generate(
+      doc.layerCount,
+    ).where((index) => doc.layerId(index) == id).firstOrNull;
+    if (layer == null || doc.isLayerLocked(layer)) return;
+    if (doc.selectLayer(layer)) _changed();
+    if (await surface.currentState?.transformPhoto() == true && mounted) {
+      _changed();
+    }
+  }
+
   void _changed() {
     doc.setOnionPreview(timelineVisible && !animationPlaying);
     _queueDrawingPalette();
@@ -1186,18 +1198,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
             canvas?.cancelOpacityWarmup();
             _redrawAppearance();
           },
-          onCanvasTransform: (id) async {
-            if (!mounted) return;
-            final layer = Iterable<int>.generate(
-              doc.layerCount,
-            ).where((index) => doc.layerId(index) == id).firstOrNull;
-            if (layer == null || doc.isLayerLocked(layer)) return;
-            if (doc.selectLayer(layer)) _changed();
-            if (await surface.currentState?.transformPhoto() == true &&
-                mounted) {
-              _changed();
-            }
-          },
+          onCanvasTransform: _transformPhotoLayer,
         );
       } finally {
         canvas?.cancelOpacityWarmup();
@@ -1483,6 +1484,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
             selectionOperation: selectionOperation,
             closeDraft: () => surface.currentState?.abort(),
             onShadow: () => surface.currentState?.armShadowPull(),
+            onTransformPhoto: () => _transformPhotoLayer(doc.layerId(doc.activeLayer)),
             onMove: () => surface.currentState?.armSelectionMove(),
             onShape: (value) => setState(() => selectionShape = value),
             onOperation: (value) => setState(() => selectionOperation = value),

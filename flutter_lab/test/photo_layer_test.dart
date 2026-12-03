@@ -85,6 +85,49 @@ void main() {
     },
   );
   test(
+    'canvas selection crops a rotated flipped photo and remains editable after reopen',
+    () async {
+      final bytes = img.encodePng(
+        img.Image(width: 6, height: 4, numChannels: 4)
+          ..clear(img.ColorRgba8(12, 92, 180, 255)),
+      );
+      final photo = PhotoLayer.fromMetadata({
+        'imageBytes': bytes.length,
+        'width': 6,
+        'height': 4,
+        'x': 12,
+        'y': 12,
+        'scale': 2,
+        'angle': 90,
+        'stretchX': -1,
+        'stretchY': 1,
+        'filtered': false,
+        'masks': [],
+      }, bytes);
+      final doc = Sketch(width: 24, height: 24);
+      await doc.placePhoto(0, photo, importing: true);
+      final ink = doc.read(10, 10);
+      expect(ink >>> 24, 255);
+      expect(doc.read(13, 10), ink);
+      doc.selection = const Rect.fromLTRB(9, 8, 12, 13);
+      expect(await doc.cropPhotoToSelection(), isTrue);
+      expect(doc.region, isNull);
+      expect(doc.undoCount, 1);
+      expect(doc.layerPhoto(0)!.original, same(photo.original));
+      expect(doc.read(10, 10), ink);
+      expect(doc.read(13, 10), 0);
+      final copy = Sketch()..restoreFromDisk(doc.snapshotForDisk());
+      expect(copy.layerPhoto(0)!.crop, doc.layerPhoto(0)!.crop);
+      expect(copy.read(10, 10), ink);
+      expect(copy.read(13, 10), 0);
+      doc.undo();
+      expect(doc.read(13, 10), ink);
+      expect(doc.layerPhoto(0)!.crop, isNull);
+      doc.redo();
+      expect(doc.read(13, 10), 0);
+    },
+  );
+  test(
     'editable source and mask survive transform, undo, save, reopen and source deletion',
     () async {
       final dir = await Directory.systemTemp.createTemp('photo-fixture');

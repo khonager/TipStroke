@@ -32,6 +32,22 @@ extension SelectionEdits on Sketch {
                 ? photoAtFrame(_layers.indexOf(l), selectedFrame) != null
                 : !l.alphaLocked),
       );
+  Future<bool> cropPhotoToSelection() async {
+    final area = region, index = activeLayer, photo = layerPhoto(activeLayer);
+    if (area == null || photo == null || isLayerLocked(index)) return false;
+    final applied = await placePhoto(
+      index,
+      photo.croppedToCanvasRect(area.bounds),
+      prepareCommit: () =>
+          activeLayer == index &&
+          identical(region, area) &&
+          identical(layerPhoto(index), photo) &&
+          !isLayerLocked(index),
+    );
+    if (applied) region = null;
+    return applied;
+  }
+
   bool canTransformSelection() =>
       canMoveSelection && _selectedLayers.every((l) => l.photo == null);
 

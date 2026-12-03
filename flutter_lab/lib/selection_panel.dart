@@ -12,12 +12,14 @@ class SelectionControls extends StatelessWidget {
     required this.selectionOperation,
     required this.closeDraft,
     required this.onShadow,
+    required this.onTransformPhoto,
     required this.onMove,
     required this.onShape,
     required this.onOperation,
     required this.redraw,
     required this.edited,
   });
+  final Future<void> Function() onTransformPhoto;
   final Sketch doc;
   final SelectionShape selectionShape;
   final SelectionOperation selectionOperation;
@@ -124,6 +126,26 @@ class SelectionControls extends StatelessWidget {
         Wrap(
           alignment: WrapAlignment.center,
           children: [
+            if (doc.layerPhoto(doc.activeLayer) != null) ...[
+              button(
+                'Crop image',
+                Icons.crop,
+                doc.region == null || doc.isLayerLocked(doc.activeLayer)
+                    ? null
+                    : () async {
+                        if (await doc.cropPhotoToSelection() &&
+                            context.mounted) {
+                          edited();
+                          await onTransformPhoto();
+                        }
+                      },
+              ),
+              button(
+                'Transform image',
+                Icons.photo_size_select_large,
+                doc.isLayerLocked(doc.activeLayer) ? null : onTransformPhoto,
+              ),
+            ],
             button(
               'Select all',
               Icons.select_all,

@@ -182,6 +182,27 @@ class PhotoLayer {
     );
   }
 
+  /// Crop is applied after the mesh in image space, before affine placement.
+  PhotoLayer croppedToCanvasRect(Rect bounds) {
+    final radians = angle * math.pi / 180;
+    final c = math.cos(radians), s = math.sin(radians);
+    final points = <double>[];
+    for (final point in [
+      bounds.topLeft,
+      bounds.topRight,
+      bounds.bottomRight,
+      bounds.bottomLeft,
+    ]) {
+      final dx = point.dx - x, dy = point.dy - y;
+      points.add((dx * c + dy * s) / (width * scale * stretchX) + .5);
+      points.add((dy * c - dx * s) / (height * scale * stretchY) + .5);
+    }
+    return PhotoLayer._fromPose(original, width, height, encodedLength, masks, {
+      ...poseMetadata,
+      'crop': points,
+    });
+  }
+
   bool hasSameArtwork(PhotoLayer other) =>
       identical(original, other.original) &&
       identical(masks, other.masks) &&
