@@ -45,7 +45,7 @@ jobs:
           export TIPSTROKE_KEYSTORE_FILE="$RUNNER_TEMP/lab.jks"
           printf '%s' "${SIGNING_KEY:?Missing signing key}" | base64 -d > "$TIPSTROKE_KEYSTORE_FILE"
           export TIPSTROKE_VERSION_CODE=$(( $(date -u +%s) - 1577836800 ))
-          export TIPSTROKE_VERSION_NAME=0.1.0-flutter.26
+          export TIPSTROKE_VERSION_NAME=0.1.0-flutter.27
           ./gradlew -Ptipstroke.flutterLab=true :app:assembleRelease
           cp app/build/outputs/apk/release/app-release.apk TipStroke-Flutter-Lab.apk
           signer=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
@@ -65,18 +65,18 @@ jobs:
         run: |
           gh release download flutter-lab-3 --pattern 'TipStroke-Flutter-Lab.apk*' --dir original-lab
           (cd original-lab && sha256sum -c TipStroke-Flutter-Lab.apk.sha256)
-          gh release download flutter-lab-25 --pattern 'TipStroke-Flutter-Lab.apk*' --dir previous-lab
+          gh release download flutter-lab-26 --pattern 'TipStroke-Flutter-Lab.apk*' --dir previous-lab
           (cd previous-lab && sha256sum -c TipStroke-Flutter-Lab.apk.sha256)
       - run: python3 -m pip install Pillow uiautomator2==3.7.1 perfetto
       - run: sudo chmod a+rw /dev/kvm
       - uses: reactivecircus/android-emulator-runner@v2
-        timeout-minutes: 24
+        timeout-minutes: 32
         with:
           api-level: 35
           arch: x86_64
           target: google_apis
           disable-animations: true
-          script: python3 tools/test-flutter-lab.py
+          script: TIPSTROKE_MULTILAYER_GESTURES=1 TIPSTROKE_REPEAT_GESTURES=1 python3 tools/test-flutter-lab.py
       - uses: actions/upload-artifact@v4
         with:
           name: flutter-drawing-preview
@@ -108,15 +108,15 @@ jobs:
         run: |
           sha256sum -c TipStroke-Flutter-Lab.apk.sha256
           cat > release-notes.md <<'NOTES'
-          Version: 0.1.0-flutter.26
+          Version: 0.1.0-flutter.27
 
-          In Core, open TipStroke, choose Development → Other versions, select 0.1.0-flutter.26, and tap Install. The update opens the shared Flutter gallery and keeps drawings saved in earlier versions.
+          In Core, open TipStroke, choose Development → Other versions, select 0.1.0-flutter.27, and tap Install. The update opens the shared Flutter gallery and keeps drawings saved in earlier versions.
 
-          Slow smudge strokes now move pigment even when a pen sends several samples per canvas pixel. Trackpad zoom keeps the canvas point under your cursor in place.
+          Select now shows shape, operation, move, reference, copy, cut and erase controls directly. Hold Lasso, Rectangle, Ellipse or Select all to restore the previous selection.
 
-          Layer opacity updates both the canvas and the selected row percentage as you drag. Paint tiles with no overlapping artwork can reuse the same texture through the drag, release and undo. Dragging a layer shows whether it will join a group or move past it.
+          Transform offers Fit to canvas, exact size and rotation, and four directly accessible transform modes. Dragging a corner scales about the selection pivot. A second finger cancels the current drag.
 
-          Gallery export keeps drawings from offscreen animation frames available for backup recovery after the next save. Video exports load paint by frame and preserve shared backgrounds through gaps. Exporting a drawing-progress recording can recover the completed steps independently of the editable drawing.
+          Live opacity reuses blended colors across flat brush and fill spans. Moving a selection without a warp skips mesh inversion.
 
           For GIF export, Settings → Export destination offers Ask every time, Gallery or Files.
           NOTES
@@ -124,4 +124,4 @@ jobs:
             echo "A newer candidate is being tested."
             exit 0
           fi
-          gh release create flutter-lab-26 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false --title 'TipStroke Flutter migration 0.1.0-flutter.26' --notes-file release-notes.md TipStroke-Flutter-Lab.apk TipStroke-Flutter-Lab.apk.sha256
+          gh release create flutter-lab-27 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false --title 'TipStroke Flutter migration 0.1.0-flutter.27' --notes-file release-notes.md TipStroke-Flutter-Lab.apk TipStroke-Flutter-Lab.apk.sha256
