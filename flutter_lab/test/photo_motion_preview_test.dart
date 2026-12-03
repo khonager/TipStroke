@@ -245,6 +245,9 @@ void main() {
           .onPressed,
       isNull,
     );
+    await tester.tap(find.byTooltip('Nearest pixel sampling'));
+    await view.cycle();
+    expect(find.byTooltip('Bilinear sampling'), findsOneWidget);
     await tester.tap(find.byTooltip('Flip image horizontally'));
     await tester.tap(find.byTooltip('Rotate image 45°'));
     await tester.tap(find.byTooltip('Fit image to canvas'));
@@ -259,6 +262,7 @@ void main() {
       await view.cycle();
     }
     final fitted = live.layerPhoto(1)!;
+    expect(fitted.filtered, isTrue);
     expect(fitted.stretchX, -original.stretchX);
     expect(fitted.angle, original.angle + 45);
     final bounds = PhotoSnapping.documentBounds(fitted);

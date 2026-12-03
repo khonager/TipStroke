@@ -2829,7 +2829,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
     final original = doc.layerPhoto(layer);
     if (original == null) return false;
     abort();
-    ui.Picture? artwork;
+    final artworkByFilter = <bool, ui.Picture>{};
     var open = true;
     Future<void>? lastRender;
     final onTop =
@@ -2842,7 +2842,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
         !original.coverageOnly;
     Future<void> preview(PhotoLayer pose) async {
       if (!open || !mounted) return;
-      final source = artwork ??= await original.recordArtwork();
+      final source = artworkByFilter[pose.filtered] ??= await pose.recordArtwork();
       if (!open || !mounted) return;
       if (onTop) {
         // A single retained source picture tracks the pointer immediately. Its
@@ -2896,7 +2896,9 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
         (_) {},
         onError: (Object _, StackTrace _) {},
       );
-      artwork?.dispose();
+      for (final picture in artworkByFilter.values) {
+        picture.dispose();
+      }
     }
   }
 

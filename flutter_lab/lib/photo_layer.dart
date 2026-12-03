@@ -203,7 +203,11 @@ class PhotoLayer {
     });
   }
 
-  PhotoLayer flipped({required bool horizontal}) => PhotoLayer._(
+  PhotoLayer withTransformOptions({
+    bool flipX = false,
+    bool flipY = false,
+    bool? filtered,
+  }) => PhotoLayer._(
     original,
     width,
     height,
@@ -213,9 +217,9 @@ class PhotoLayer {
     y,
     scale,
     angle,
-    horizontal ? -stretchX : stretchX,
-    horizontal ? stretchY : -stretchY,
-    filtered,
+    flipX ? -stretchX : stretchX,
+    flipY ? -stretchY : stretchY,
+    filtered ?? this.filtered,
     crop,
     warp,
     coverageOnly,

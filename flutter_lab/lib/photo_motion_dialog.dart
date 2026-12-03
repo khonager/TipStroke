@@ -342,20 +342,34 @@ class _PhotoMotionState extends State<_PhotoMotion>
                       Wrap(
                         alignment: WrapAlignment.center,
                         children: [
+                          IconButton(
+                            tooltip: pose.filtered
+                                ? 'Bilinear sampling'
+                                : 'Nearest pixel sampling',
+                            isSelected: pose.filtered,
+                            icon: const Icon(Icons.texture),
+                            onPressed: applying
+                                ? null
+                                : () => previewAction(
+                                    pose.withTransformOptions(
+                                      filtered: !pose.filtered,
+                                    ),
+                                  ),
+                          ),
                           for (final (icon, label, action)
                               in <(IconData, String, VoidCallback)>[
                                 (
                                   Icons.flip,
                                   'Flip image horizontally',
                                   () => previewAction(
-                                    pose.flipped(horizontal: true),
+                                    pose.withTransformOptions(flipX: true),
                                   ),
                                 ),
                                 (
                                   Icons.swap_vert,
                                   'Flip image vertically',
                                   () => previewAction(
-                                    pose.flipped(horizontal: false),
+                                    pose.withTransformOptions(flipY: true),
                                   ),
                                 ),
                                 (
