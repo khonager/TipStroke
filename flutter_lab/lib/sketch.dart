@@ -318,15 +318,15 @@ class Sketch {
     String? previewFrameId,
   }) {
     final layers = <SketchDiskLayer>[];
+    final displayOnly = previewFrameId != null || showAppearancePreview;
+    final clipSources = displayOnly
+        ? _layers.map((layer) => layer.clipSourceId).whereType<String>().toSet()
+        : const <String>{};
     for (final layer in _layers) {
       final otherFrame =
           previewFrameId != null &&
           layer.backgroundTiles == null &&
           layer.frameId != previewFrameId;
-      final otherTiles = layer.cels[previewFrameId];
-      final tiles = otherFrame
-          ? otherTiles is CelTiles ? otherTiles.snapshot() : Map<int, Uint32List>.of(otherTiles ?? const {})
-          : _committedLayerTiles(layer);
       final maskBytes = <String, Uint8List>{};
       final metadata = layer.metadata(
         maskBytes: maskBytes,
@@ -341,15 +341,26 @@ class Sketch {
         final photo = layer.photoPoses[previewFrameId] ?? layer.photo;
         metadata['visible'] = layer.visible && photo?.coverageOnly != true;
       }
+      // Retain hidden clipping sources. Other invisible paint cannot contribute
+      // to a display preview, including an inactive cel still on compressed tiles.
+      final skipPaint = displayOnly &&
+          (metadata['visible'] == false || metadata['opacity'] == 0) &&
+          !clipSources.contains(layer.id);
+      final Map<int, Uint32List> tiles;
+      if (skipPaint ||
+          (currentFrameOnly && layer.backgroundTiles == null &&
+              (backgroundOnly || (previewFrameId == null && !mediaDrawingActive)))) {
+        tiles = {};
+      } else if (otherFrame) {
+        final otherTiles = layer.cels[previewFrameId];
+        tiles = otherTiles is CelTiles ? otherTiles.snapshot() : Map.of(otherTiles ?? const {});
+      } else {
+        tiles = _committedLayerTiles(layer);
+      }
       layers.add(
         SketchDiskLayer(
           metadata,
-          currentFrameOnly &&
-                  layer.backgroundTiles == null &&
-                  (backgroundOnly ||
-                      (previewFrameId == null && !mediaDrawingActive))
-              ? {}
-              : tiles,
+          tiles,
           photoBytes: currentFrameOnly ? null : layer.photo?.original,
           maskBytes: maskBytes,
         ),
