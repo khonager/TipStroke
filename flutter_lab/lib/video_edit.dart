@@ -366,25 +366,28 @@ class VideoEdit {
       throw FormatException('Invalid video edit: $e');
     }
   }
-  VideoEdit normalized(List<VideoClip> next, {Map<String, int>? starts}) =>
-      VideoEdit(
-        assets,
-        [
-          for (int i = 0; i < next.length; i++)
-            next[i].transition(
-              i == 0 || (starts ?? overlayStarts).containsKey(next[i].id)
-                  ? 0
-                  : math.min(
-                      next[i].transitionUs,
-                      math.min(next[i].durationUs, next[i - 1].durationUs) ~/ 2,
-                    ),
-            ),
-        ],
-        overlayStarts: {
-          for (final clip in next)
-            if ((starts ?? overlayStarts)[clip.id] case final int t) clip.id: t,
-        },
-      );
+  VideoEdit normalized(
+    List<VideoClip> next, {
+    Map<String, int>? starts,
+    Map<String, VideoAsset>? remainingAssets,
+  }) => VideoEdit(
+    remainingAssets ?? assets,
+    [
+      for (int i = 0; i < next.length; i++)
+        next[i].transition(
+          i == 0 || (starts ?? overlayStarts).containsKey(next[i].id)
+              ? 0
+              : math.min(
+                  next[i].transitionUs,
+                  math.min(next[i].durationUs, next[i - 1].durationUs) ~/ 2,
+                ),
+        ),
+    ],
+    overlayStarts: {
+      for (final clip in next)
+        if ((starts ?? overlayStarts)[clip.id] case final int t) clip.id: t,
+    },
+  );
   VideoEdit replace(int index, VideoClip clip, {int? overlayStartUs}) =>
       normalized(
         List.of(clips)..[index] = clip,
@@ -425,8 +428,19 @@ class VideoEdit {
     return normalized(copy);
   }
 
-  VideoEdit? remove(int index) =>
-      clips.length == 1 ? null : normalized(List.of(clips)..removeAt(index));
+  VideoEdit? remove(int index) {
+    final remaining = List.of(clips);
+    final removed = remaining.removeAt(index);
+    if (remaining.isEmpty) return null;
+    final stillUsed = remaining.any((clip) => clip.assetId == removed.assetId);
+    return normalized(
+      remaining,
+      remainingAssets: stillUsed
+          ? assets
+          : (Map.of(assets)..remove(removed.assetId)),
+    );
+  }
+
   List<({VideoClip clip, int localUs, double opacity})> samples(int timeUs) {
     final time = timeUs.clamp(0, durationUs - 1), index = indexAt(time);
     final local = time - startUs(index);

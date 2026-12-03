@@ -50,6 +50,28 @@ void main() {
           ),
         ),
       );
+      final actorFile = File('${dir.path}/actor.png');
+      await actorFile.writeAsBytes(
+        img.encodePng(img.Image(width: 8, height: 8)),
+      );
+      final actor = await ImportedClip.read(actorFile, 'Actor.png');
+      doc.pendingVideoSources[actor.asset.fileName] = actorFile;
+      final split = actor
+          .appendTo(doc.videoEdit, overlayAt: 0)
+          .split(0, 1000000, 'later');
+      doc.setVideoEdit(split.remove(0));
+      expect(doc.videoEdit!.assets, contains(source.asset.id));
+      doc.setVideoEdit(doc.videoEdit!.remove(0));
+      final drawing = doc.snapshotForDisk();
+      expect(drawing.videoSources.keys, [actor.asset.fileName]);
+      final package = File('${dir.path}/actor.tipstroke');
+      writeNativePackages(package, [(name: 'Actor', drawing: drawing)]);
+      expect(await package.length(), lessThan(1024 * 1024));
+      doc.undo();
+      expect(
+        doc.snapshotForDisk().videoSources[source.asset.fileName]?.path,
+        movie.path,
+      );
       expect(await movie.length(), nativePackageByteLimit + 1);
     },
   );
