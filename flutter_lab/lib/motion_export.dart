@@ -71,9 +71,11 @@ ClipSource timelineSource(
 }) {
   // Work on a copy so export never changes the visible cel or edit history.
   final copy = readFrame == null
-      ? (Sketch()..restoreFromDisk(document.snapshotForDisk()))
+      ? (Sketch()
+          ..restoreFromDisk(document.snapshotForDisk())
+          ..pendingVideoSources.addAll(document.pendingVideoSources))
       : document;
-  final media = document.videoEdit;
+  final media = copy.videoEdit;
   if (media != null) {
     if (project == null)
       throw StateError('The media files for this project are unavailable.');
@@ -144,7 +146,7 @@ ClipSource timelineSource(
       },
       renderVideo: (i, w, h) async {
         final painting = await frame(i);
-        final video = await videoFrameRgba(document, project, time(i), w, h);
+        final video = await videoFrameRgba(copy, project, time(i), w, h);
         return renderClipFrame(
           painting,
           w,

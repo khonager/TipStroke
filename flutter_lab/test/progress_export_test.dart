@@ -308,10 +308,10 @@ void main() {
     () async {
       final asset = VideoAsset('blue', 'Blue', 'image', 'blue.png', 1000000);
       final clip = VideoClip('clip', 'blue', 'Blue', 0, 200000);
-      final media = await Directory('${dir.path}/media').create();
+      final incoming = File('${dir.path}/unsaved-import.png');
       final image = img.Image(width: 16, height: 8);
       img.fill(image, color: img.ColorRgb8(16, 32, 237));
-      await File('${media.path}/blue.png').writeAsBytes(img.encodePng(image));
+      await incoming.writeAsBytes(img.encodePng(image));
       final doc = Sketch(width: 16, height: 8)
         ..setVideoEdit(VideoEdit({'blue': asset}, [clip]))
         ..setFps(10);
@@ -322,7 +322,10 @@ void main() {
         ..color = 0xffe21c33;
       doc.start(const Offset(4, 4), 1, 0, 0);
       doc.finish();
+      doc.pendingVideoSources['blue.png'] = incoming;
       final source = timelineSource(doc, project: dir);
+      doc.setVideoEdit(null);
+      doc.pendingVideoSources.clear();
       final encoded = await encodeClip(source, ClipFormat.sequence, 0);
       final zip = ZipDecoder().decodeBytes(encoded);
       final first = img.decodePng(zip.findFile('frame-000001.png')!.content)!;
