@@ -84,6 +84,8 @@ introduced.
 
 ## Favorites and pinned shortcuts
 
+The Flutter editor reads the original editor’s saved custom tips on Android and iOS. Current brush settings and artist-defined reset values carry over independently. A shared brush with the same ID keeps its settings. After migration, deleting a custom tip in Flutter persists across reopening. The library has room for 200 custom tips in addition to the bundled brushes. Native favorites and library order carry over when the corresponding Flutter preference is missing.
+
 Each brush row shows a stroke rendered with its own settings, pressure variation and pencil tilt. Visible rows request samples from a background worker and reuse them when scrolling back. Hold and drag a brush row to reorder it. All, Favorites, Pinned and each category remember their own order after reopening. A filtered search moves the brush relative to the target in its section. Select a category and use its folder button to rename, move or remove it, or to choose its members from a searchable checklist.
 
 Use **Duplicate and edit** to customize a copy, or **Edit tip** to change a custom brush. Brush Studio saves its name, author, description and tip settings together. Size and opacity response exponents independently control how quickly pressure reaches the tip’s full strength. Done and Cancel stay beside the stroke preview while scrolling. Cancel discards the edits. For a newly created or duplicated personal tip, select **Use these settings as my default** before Done to change what Reset brush restores. The eraser keeps its own adjustments.

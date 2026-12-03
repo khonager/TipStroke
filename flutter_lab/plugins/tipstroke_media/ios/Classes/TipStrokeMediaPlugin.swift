@@ -67,10 +67,12 @@ public final class TipStrokeMediaPlugin: NSObject, FlutterPlugin {
             result("\(model) · iOS \(UIDevice.current.systemVersion) · \(version) (\(build))")
             return
         }
-        if call.method == "legacyBrushOrder" {
+        if call.method == "legacyBrushLibrary" {
             let defaults = UserDefaults.standard
             var saved = [String: Any]()
             saved["favorites"] = defaults.stringArray(forKey: "tip.pins")
+            saved["path"] = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?
+                .appendingPathComponent("TipStroke/brush-library.json").path
             saved["libraryOrder"] = defaults.stringArray(forKey: "tip.libraryOrder")
             result(saved)
             return

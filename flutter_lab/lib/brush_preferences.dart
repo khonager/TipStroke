@@ -1,6 +1,7 @@
 import 'stylus_input.dart';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:math';
 import 'dart:typed_data';
 import 'brush_exchange.dart';
@@ -14,6 +15,7 @@ class BrushPreferences {
   final File file;
   final List<LibraryBrush> brushes;
   final favorites = <String>{}, custom = <String>{};
+  bool _importedNativeLibrary = false;
   final _ownedDefaults = <String>{};
   bool ownsDefault(LibraryBrush brush) => _ownedDefaults.contains(brush.id);
 
@@ -286,6 +288,58 @@ class BrushPreferences {
 
   Future<void> _lastWrite = Future.value();
 
+  // Decode textures on a worker. A damaged legacy file must not prevent the
+  // editor from opening its existing shared brushes.
+  static List<({LibraryBrush brush, bool owned})>? _readNativeLibrary(
+    String path,
+  ) {
+    final file = File(path);
+    if (file.lengthSync() > 32 * 1024 * 1024) return null;
+    final entries = jsonDecode(file.readAsStringSync());
+    if (entries is! List || entries.length > 200) return null;
+    final tips = <({LibraryBrush brush, bool owned})>[];
+    for (final entry in entries) {
+      final data = Map<String, dynamic>.from(entry as Map);
+      final owned = data.remove('ownsDefault') == true;
+      final reset = data.remove('resetPreset');
+      final current = LibraryBrush.fromPackage(data);
+      if (reset is Map<String, dynamic>) {
+        if (reset['id'] != current.id) return null;
+        final baseline = LibraryBrush.fromPackage({
+          ...reset,
+          for (final key in ['name', 'author', 'description']) key: data[key],
+        })..restore(current.preferences());
+        tips.add((brush: baseline, owned: owned));
+      } else {
+        tips.add((brush: current, owned: owned));
+      }
+    }
+    return tips;
+  }
+
+  Future<void> _importNativeFile(String path) async {
+    try {
+      if (!await File(path).exists()) return;
+      final entries = await Isolate.run(() => _readNativeLibrary(path));
+      if (entries == null) return;
+      final known = brushes.map((b) => b.id).toSet();
+      final incoming = entries.where((e) => known.add(e.brush.id)).toList();
+      if (custom.length + incoming.length > 200) return;
+      for (final entry in incoming) {
+        brushes.add(entry.brush);
+        custom.add(entry.brush.id);
+        if (entry.owned) _ownedDefaults.add(entry.brush.id);
+      }
+      _importedNativeLibrary = true;
+    } on FormatException {
+      return;
+    } on FileSystemException {
+      return;
+    } on TypeError {
+      return;
+    }
+  }
+
   static Future<BrushPreferences> load(Directory directory) async {
     final source = await rootBundle.loadString(
       'assets/brushes/android_presets.json',
@@ -354,16 +408,22 @@ class BrushPreferences {
         }
       }
     }
-    if (!prefs.containsKey('favorites') || !prefs.containsKey('libraryOrder')) {
+    result._importedNativeLibrary = prefs['importedNativeLibrary'] == true;
+    if (!result._importedNativeLibrary ||
+        !prefs.containsKey('favorites') ||
+        !prefs.containsKey('libraryOrder')) {
       Map<dynamic, dynamic>? legacy;
       try {
         legacy = await const MethodChannel(
           'dev.tipstroke/media',
-        ).invokeMapMethod('legacyBrushOrder');
+        ).invokeMapMethod('legacyBrushLibrary');
       } on MissingPluginException {
         // The standalone editor has no native library.
       } on PlatformException {
         // A host preference read can be retried on the next open.
+      }
+      if (!result._importedNativeLibrary && legacy?['path'] is String) {
+        await result._importNativeFile(legacy!['path'] as String);
       }
       Iterable<String> ids(String key) {
         var value = legacy?[key];
@@ -434,6 +494,7 @@ class BrushPreferences {
       'eraserTips': {
         for (final e in _eraserTips.entries) e.key: e.value.preferences(),
       },
+      if (_importedNativeLibrary) 'importedNativeLibrary': true,
       'ownedDefaults': _ownedDefaults.toList(),
       'custom': [
         for (final b in brushes)

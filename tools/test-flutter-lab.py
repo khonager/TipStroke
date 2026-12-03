@@ -148,6 +148,16 @@ with TemporaryDirectory() as directory:
     adb("shell", "chown", owner, prefs_path, paper_path)
     adb("shell", "restorecon", "-RF", prefs_path)
 
+    # Use the original editor's on-disk brush format on the upgrade fixture.
+    packages = Path(__file__).resolve().parents[1] / "flutter_lab/assets/brushes/android_presets.json"
+    tip = dict(json.loads(packages.read_text())[0], id="custom-upgrade-test", name="Postcard nib")
+    library = Path(directory) / "brush-library.json"
+    library.write_text(json.dumps([dict(tip, ownsDefault=True)]))
+    native_library = app_path + "/files/brush-library.json"
+    adb("push", str(library), native_library)
+    adb("shell", "chown", owner, native_library)
+    adb("shell", "restorecon", native_library)
+
 # Verify the new release opens both generations of user data.
 adb("install", "-r", "TipStroke-Flutter-Lab.apk")
 launch()
@@ -166,6 +176,10 @@ find("Brush library")
 adb("shell", "input", "stylus", "keyevent", "KEYCODE_PAGE_UP")
 find("Eraser tips")
 adb("shell", "input", "stylus", "keyevent", "KEYCODE_PAGE_UP")
+find("Brush library", tap=True)
+find("Custom", tap=True)
+find("Postcard nib")
+adb("shell", "input", "keyevent", "KEYCODE_BACK")
 find("Brush library")
 ink_on_paper()
 draw()

@@ -33,7 +33,7 @@ void main() {
         'libraryOrder': ids,
       };
       messenger.setMockMethodCallHandler(channel, (call) async {
-        expect(call.method, 'legacyBrushOrder');
+        expect(call.method, 'legacyBrushLibrary');
         return values;
       });
       addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
@@ -46,6 +46,57 @@ void main() {
       final reopened = await BrushPreferences.load(dir);
       expect(reopened.favorites, isEmpty);
       expect(reopened.brushesIn(null).take(3).map((b) => b.id), ids);
+    },
+  );
+
+  test(
+    'native custom brushes retain metadata, reset and deletion across reopen',
+    () async {
+      final dir = Directory.systemTemp.createTempSync(
+        'tipstroke-native-library',
+      );
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final native = File('${dir.path}/native.json');
+      final baseline = {
+        ...brushes.first.package(),
+        'id': 'custom-native',
+        'size': 11.0,
+      };
+      final current = {
+        ...baseline,
+        'size': 38.0,
+        'name': 'My nib',
+        'author': 'Artist',
+      };
+      final nativeJson = jsonEncode([
+        {...current, 'ownsDefault': true, 'resetPreset': baseline},
+      ]);
+      native.writeAsStringSync(nativeJson);
+      const channel = MethodChannel('dev.tipstroke/media');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(
+        channel,
+        (call) async => {'path': native.path},
+      );
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+      final imported = await BrushPreferences.load(dir);
+      final tip = imported.brushesIn('/custom').single;
+      expect(tip.size, 38);
+      expect(tip.name, 'My nib');
+      expect(tip.source['author'], 'Artist');
+      expect(imported.ownsDefault(tip), isTrue);
+      await imported.save();
+      final reopened = await BrushPreferences.load(dir);
+      final restored = reopened.brushesIn('/custom').single;
+      expect(restored.size, 38);
+      restored.reset();
+      expect(restored.size, 11);
+      expect(reopened.deleteCustom(restored.id), isTrue);
+      await reopened.save();
+      expect((await BrushPreferences.load(dir)).custom, isEmpty);
+      expect(native.readAsStringSync(), nativeJson);
     },
   );
 
