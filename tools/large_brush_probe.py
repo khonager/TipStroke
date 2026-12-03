@@ -2,6 +2,7 @@
 from io import BytesIO
 import json
 import math
+import os
 import re
 import shlex
 from pathlib import Path
@@ -139,7 +140,7 @@ def _interaction_timings(device, activity):
         time.sleep(.25)
 
 
-def _opacity_stage_timings(device, point):
+def _opacity_stage_timings(device, point, *, increase=True):
     # Replay a drag after enabling diagnostics, separately from the CPU trial.
     before = _screen().getpixel(point)
     layers = device(resourceIdMatches=".*editor-layers$")
@@ -155,13 +156,16 @@ def _opacity_stage_timings(device, point):
         bounds = slider.info["bounds"]
         width = bounds["right"] - bounds["left"]
         y = (bounds["top"] + bounds["bottom"]) // 2
-        device.swipe(bounds["left"] + width // 4, y, bounds["left"] + width * 9 // 10, y, duration=.45)
+        low, high = bounds["left"] + width // 4, bounds["left"] + width * 9 // 10
+        start, end = (low, high) if increase else (high, low)
+        device.swipe(start, y, end, y, duration=.45)
     finally:
         device(description="Close layers").click(timeout=6)
     time.sleep(.35)
     after = _screen().getpixel(point)
-    if max(after) + 35 >= min(before):
-        return {"unavailable": "Increasing layer opacity did not darken the test stroke",
+    lighter, darker = (before, after) if increase else (after, before)
+    if max(darker) + 35 >= min(lighter):
+        return {"unavailable": "Layer opacity did not visibly change the stroke in the expected direction",
                 "before_rgb": before, "after_rgb": after}
     _, timing = _interaction_timings(device, "Layer opacity")
     return {"before_rgb": before, "after_rgb": after, "flutter_stage_timing": timing}
@@ -227,13 +231,34 @@ def _measure_quick_fit(package, adb, find, draw, left, top, side):
         # Flutter can deliver timings a few seconds after the interaction. Its
         # overlay refreshes independently, so a stroke row can appear first.
         timings, fit_timing = _interaction_timings(device, "Pinch to fit")
+        repeated = os.environ.get("TIPSTROKE_REPEAT_GESTURES") == "1"
+        fit_trials = []
+        if repeated:
+            for _ in range(4):
+                pinch(small, large, 48)
+                time.sleep(.35)
+                enlarged = changed()
+                quick_pinch()
+                time.sleep(.75)
+                end = changed()
+                if enlarged < .05 or end > .02:
+                    raise RuntimeError(f"Repeated fit failed its pixel check: {enlarged=} {end=}")
+                _, timing = _interaction_timings(device, "Pinch to fit")
+                fit_trials.append({"zoom_changed_fraction": round(enlarged, 3),
+                                   "end_changed_fraction": round(end, 3), "rolling_stage_timings": timing})
+        opacity_trials = []
         try:
-            opacity = _opacity_stage_timings(device, (center, top + round(side * .70)))
+            point = (center, top + round(side * .70))
+            opacity = _opacity_stage_timings(device, point)
+            if repeated and "unavailable" not in opacity:
+                for increase in (False, True, False, True):
+                    opacity_trials.append(_opacity_stage_timings(device, point, increase=increase))
         except Exception as error:
             opacity = {"unavailable": str(error)}
         return {"zoom_changed_fraction": round(zoomed, 3), "end_changed_fraction": round(restored, 3),
                 "flutter_stage_timings": timings, "pinch_stage_timing": fit_timing,
-                "presentation": presentation, "instrumented_opacity": opacity}
+                "presentation": presentation, "instrumented_opacity": opacity,
+                "repeated_fits": fit_trials, "repeated_opacity": opacity_trials}
     finally:
         device.stop_uiautomator()
 
