@@ -590,9 +590,9 @@ class Sketch {
   Directory? videoDirectory;
   int Function(int, int)? previewBase;
 
-  bool setVideoEdit(VideoEdit? edit) {
+  bool setVideoEdit(VideoEdit? edit, {int? positionUs}) {
     if (identical(_videoEdit, edit)) return false;
-    var pos = edit == null ? 0 : _videoPositionUs.clamp(0, edit.durationUs - 1);
+    var pos = edit == null ? 0 : (positionUs ?? _videoPositionUs).clamp(0, edit.durationUs - 1);
     void swap() {
       final old = _videoEdit, oldPos = _videoPositionUs;
       _videoEdit = edit;

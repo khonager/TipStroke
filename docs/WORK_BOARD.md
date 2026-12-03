@@ -15,7 +15,7 @@
 
 ## Next milestones
 
-1. **Finish animation layering.** The development branch supports dragging timed overlays in Layers, undoing the reorder, and displaying each overlay’s visible interval. Split and transform keys act inside that interval. Comparing overlay order preserves the playhead. Next, allow media to sit between paint layers.
+1. **Finish animation layering.** The development branch supports dragging timed overlays in Layers, undoing the reorder, and displaying each overlay’s visible interval. Split and transform keys act inside that interval. Comparing overlay order preserves the playhead. Moving an overlay’s visible interval follows the same source frame, with its timing and playhead restored together by Undo. Next, allow media to sit between paint layers.
 2. **Close native feature gaps.** Verify brush, fill, selection, layer, gesture and gallery behavior against the originals. [Detailed parity checklist](FLUTTER_PARITY.md)
 3. **Retire the original editor.** Confirm existing drawings and media survive migration and round trips. Verify installs and upgrades through Core and the existing TestFlight groups before switching away from the original.
 

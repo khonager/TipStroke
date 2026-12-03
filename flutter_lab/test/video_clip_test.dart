@@ -252,6 +252,29 @@ void main() {
       expect(doc.videoPositionUs, 400000);
       expect(doc.videoEdit!.startUs(index), 350000);
     }
+
+    Future<void> durationDialog() async {
+      await t.ensureVisible(find.text('Image duration'));
+      await t.tap(find.text('Image duration'));
+      await t.pumpAndSettle();
+    }
+
+    final beforeTrim = doc.videoEdit;
+    await durationDialog();
+    await t.tap(find.text('Apply'));
+    await t.pumpAndSettle();
+    expect(doc.videoEdit, same(beforeTrim));
+    await durationDialog();
+    await t.enterText(find.byType(TextField).first, '0.6');
+    await t.tap(find.text('Apply'));
+    await t.pumpAndSettle();
+    expect(doc.videoPositionUs, 650000);
+    expect(doc.videoEdit!.startUs(2), 600000);
+    doc.undo();
+    expect(doc.videoEdit, same(beforeTrim));
+    expect(doc.videoPositionUs, 400000);
+    doc.redo();
+    expect(doc.videoPositionUs, 650000);
   });
   testWidgets(
     'a PNG clip moves under the finger at the playhead and Cancel preserves its previous pose',

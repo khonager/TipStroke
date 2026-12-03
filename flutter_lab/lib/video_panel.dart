@@ -211,15 +211,20 @@ class _VideoPanelState extends State<_VideoPanel> {
     super.dispose();
   }
 
-  void _commit(VideoEdit? edit, {int? select, bool seekToSelection = true}) {
+  void _commit(
+    VideoEdit? edit, {
+    int? select,
+    bool seekToSelection = true,
+    int? positionUs,
+  }) {
     _stop();
-    doc.setVideoEdit(edit);
     selected = edit == null
         ? 0
         : (select ?? selected).clamp(0, edit.clips.length - 1);
     if (edit != null && select != null && seekToSelection) {
-      doc.seekVideo(edit.startUs(selected));
+      positionUs = edit.startUs(selected);
     }
+    doc.setVideoEdit(edit, positionUs: positionUs);
     widget.changed();
     setState(() {});
     _preview();
@@ -276,7 +281,17 @@ class _VideoPanelState extends State<_VideoPanel> {
       context: context,
       builder: (_) => _TrimDialog(edit, index),
     );
-    if (result != null && mounted) _commit(result);
+    if (result == null || !mounted) return;
+    final original = edit.clips[index];
+    final local = doc.videoPositionUs - edit.startUs(index);
+    int? position;
+    if (edit.isOverlay(index) && local >= 0 && local < original.durationUs) {
+      final trimmed = result.clips[index];
+      final sourceTime = original.sourceInUs + local;
+      position = result.startUs(index) +
+          (sourceTime - trimmed.sourceInUs).clamp(0, trimmed.durationUs - 1);
+    }
+    _commit(result, positionUs: position);
   }
 
   Future<void> _key(VideoEdit edit, VideoClip clip, int local) async {
@@ -681,6 +696,13 @@ class _TrimState extends State<_TrimDialog> {
                 );
               }
               overlayStart = (seconds * 1e6).round();
+            }
+            if (from == widget.clip.sourceInUs &&
+                end - from == widget.clip.durationUs &&
+                (overlayStart == null ||
+                    overlayStart == widget.edit.startUs(widget.index))) {
+              Navigator.pop(c);
+              return;
             }
             Navigator.pop(
               c,
