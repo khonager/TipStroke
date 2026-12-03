@@ -14,6 +14,7 @@ Future<void> showLayersPanel(
   Future<void> Function(String layerId)? onCanvasFilter,
   VoidCallback? onMediaTrack,
   ValueChanged<String>? onMediaClip,
+  ValueChanged<String>? onMediaTransform,
 }) {
   final overlay = Navigator.of(
     context,
@@ -97,6 +98,7 @@ Future<void> showLayersPanel(
                     onCanvasFilter: onCanvasFilter,
                     onMediaTrack: onMediaTrack,
                     onMediaClip: onMediaClip,
+                    onMediaTransform: onMediaTransform,
                     onChanged: onChanged,
                     visibleDocumentRect: visibleDocumentRect,
                     floating: true,
@@ -141,6 +143,7 @@ class _LayerControls extends StatefulWidget {
     this.onCanvasFilter,
     this.onMediaTrack,
     this.onMediaClip,
+    this.onMediaTransform,
     this.visibleDocumentRect,
     this.floating = false,
     this.height = double.infinity,
@@ -152,7 +155,7 @@ class _LayerControls extends StatefulWidget {
   final ValueChanged<bool>? onImporting;
   final Future<void> Function(String layerId)? onCanvasTransform, onCanvasFilter;
   final VoidCallback? onMediaTrack;
-  final ValueChanged<String>? onMediaClip;
+  final ValueChanged<String>? onMediaClip, onMediaTransform;
   final Rect Function()? visibleDocumentRect;
   final bool floating;
   final double height;
@@ -1479,14 +1482,25 @@ class _LayerControlsState extends State<_LayerControls>
           overflow: TextOverflow.ellipsis,
         ),
         trailing: overlay && edit != null && clip != null
-            ? IconButton(
-                tooltip: '${clip.overlayHidden ? 'Show' : 'Hide'} ${clip.name}',
-                icon: Icon(clip.overlayHidden ? Icons.visibility_off_outlined : Icons.visibility_outlined),
-                onPressed: () {
-                  setState(() => doc.setVideoEdit(edit.replace(index, clip.toggleOverlayVisibility())));
-                  widget.onChanged();
-                },
-              )
+            ? Row(mainAxisSize: MainAxisSize.min, children: [
+                if (widget.onMediaTransform != null)
+                  IconButton(
+                    tooltip: 'Transform ${clip.name}',
+                    icon: const Icon(Icons.open_with),
+                    onPressed: () {
+                      Navigator.pop(context);
+                      widget.onMediaTransform!(clip.id);
+                    },
+                  ),
+                IconButton(
+                  tooltip: '${clip.overlayHidden ? 'Show' : 'Hide'} ${clip.name}',
+                  icon: Icon(clip.overlayHidden ? Icons.visibility_off_outlined : Icons.visibility_outlined),
+                  onPressed: () {
+                    setState(() => doc.setVideoEdit(edit.replace(index, clip.toggleOverlayVisibility())));
+                    widget.onChanged();
+                  },
+                ),
+              ])
             : const Icon(Icons.chevron_right),
         onTap: () {
           Navigator.pop(context);

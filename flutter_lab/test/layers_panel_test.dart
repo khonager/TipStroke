@@ -19,6 +19,7 @@ Future<void> openLayers(
   VoidCallback? preview,
   VoidCallback? onMediaTrack,
   ValueChanged<String>? onMediaClip,
+  ValueChanged<String>? onMediaTransform,
   LayerThumbnailCache? thumbnails,
 }) async {
   tester.view.physicalSize = size;
@@ -52,6 +53,7 @@ Future<void> openLayers(
                   onPreview: preview,
                   onMediaTrack: onMediaTrack,
                   onMediaClip: onMediaClip,
+                  onMediaTransform: onMediaTransform,
                 );
               },
             ),
@@ -71,8 +73,8 @@ void main() {
       VideoClip('scene', 'a', 'Scene', 0, 1000000),
       VideoClip('actor', 'a', 'Actor', 0, 500000),
     ], overlayStarts: {'actor': 200000}));
-    String? opened;
-    await openLayers(t, doc, const Size(400, 900), onMediaTrack: () {}, onMediaClip: (id) => opened = id);
+    String? opened, transformed;
+    await openLayers(t, doc, const Size(400, 900), onMediaTrack: () {}, onMediaClip: (id) => opened = id, onMediaTransform: (id) => transformed = id);
     expect(find.text('0.20–0.70 s'), findsOneWidget);
     expect(t.getTopLeft(find.text('Actor')).dy, lessThan(t.getTopLeft(find.text('Scene')).dy));
     await t.ensureVisible(find.byTooltip('Hide Actor'));
@@ -89,6 +91,12 @@ void main() {
     await t.tap(find.text('Actor'));
     await t.pumpAndSettle();
     expect(opened, 'actor');
+    await t.tap(find.byTooltip('Layers'));
+    await t.pumpAndSettle();
+    await t.tap(find.byTooltip('Transform Actor'));
+    await t.pumpAndSettle();
+    expect(transformed, 'actor');
+    expect(find.byKey(const ValueKey('layers-palette')), findsNothing);
   });
   testWidgets('dragging a timed media layer changes stacking without changing timing', (t) async {
     final asset = VideoAsset('p', 'Photo', 'image', 'photo.png', 1000000);

@@ -42,6 +42,133 @@ Future<void> showVideoPanel(
   ),
 );
 
+Future<ClipKey?> showClipPlacement(
+  BuildContext context,
+  Sketch doc,
+  Directory project,
+  VideoEdit edit,
+  int index,
+  int local, {
+  bool expanded = false,
+}) {
+  final clip = edit.clips[index];
+  final position = edit.startUs(index) + local;
+  final paint = doc.snapshotForMediaPreview(position);
+  Future<Uint8List> previewFrame(ClipKey key) async {
+    final ratio = math.min(1.0, 640 / math.max(doc.width, doc.height));
+    final w = math.max(1, (doc.width * ratio).round());
+    final h = math.max(1, (doc.height * ratio).round());
+    if (edit.hasPaintLayerPlacement) {
+      final pixels = await renderLayeredClipSnapshot(
+        doc,
+        project,
+        position,
+        paint,
+        w,
+        h,
+        editOverride: edit.replace(index, clip.withKey(key)),
+      );
+      return compute(encodeFramePng, (w: w, h: h, rgba: pixels));
+    }
+    final video = await videoFrameRgba(
+      doc,
+      project,
+      position,
+      w,
+      h,
+      editOverride: edit.replace(index, clip.withKey(key)),
+    );
+    final rgba = await renderClipSnapshot(paint, w, h, video: video);
+    return compute(encodeFramePng, (w: w, h: h, rgba: rgba));
+  }
+
+  Future<ui.Image?> contextFrame(bool foreground) async {
+    final clips = foreground
+        ? edit.clips.skip(index + 1)
+        : edit.clips.take(index);
+    final ids = clips.map((c) => c.id).toSet();
+    final active = edit.samples(position).where((s) => ids.contains(s.clip.id));
+    final scale = math.min(1.0, 640 / math.max(doc.width, doc.height));
+    final w = math.max(1, (doc.width * scale).round());
+    final h = math.max(1, (doc.height * scale).round());
+    // Normal paint can be flattened once above the moving actor. Other
+    // blend modes depend on its position and use the exact composed preview.
+    if (edit.hasPaintLayerPlacement) {
+      final depth =
+          paint.layers.indexWhere(
+            (layer) => layer.metadata['id'] == clip.abovePaintLayer,
+          ) +
+          1;
+      final pixels = await renderLayeredClipSnapshot(
+        doc,
+        project,
+        position,
+        paint,
+        w,
+        h,
+        firstDepth: foreground ? depth : 0,
+        lastDepth: foreground ? null : depth,
+        boundaryDepth: depth,
+        clipsAtBoundary: ids,
+        includePaper: !foreground,
+      );
+      return decodePreviewPixels(pixels, w, h);
+    }
+    final media = await videoFrameImage(
+      doc,
+      project,
+      position,
+      w,
+      h,
+      editOverride: edit,
+      includedClips: active.map((s) => s.clip.id).toSet(),
+    );
+    if (!foreground ||
+        doc.needsBackgroundInTiles ||
+        !paint.layers.any((layer) => layer.tiles.isNotEmpty))
+      return media;
+    try {
+      final bytes = await media?.toByteData(
+        format: ui.ImageByteFormat.rawStraightRgba,
+      );
+      final pixels = await renderClipSnapshot(
+        paint,
+        w,
+        h,
+        video: bytes?.buffer.asUint8List(
+          bytes.offsetInBytes,
+          bytes.lengthInBytes,
+        ),
+        includePaper: false,
+      );
+      return await decodePreviewPixels(pixels, w, h);
+    } finally {
+      media?.dispose();
+    }
+  }
+
+  return showDialog<ClipKey>(
+    context: context,
+    builder: (_) => _PoseDialog(
+      local,
+      clip,
+      doc.width / doc.height,
+      () => clipSourceFrame(
+        doc,
+        project,
+        clip,
+        edit.assets[clip.assetId]!,
+        local,
+        640,
+      ),
+      previewFrame,
+      edit.isOverlay(index) ? contextFrame : null,
+      Color(doc.effectiveBackground),
+      expanded,
+    ),
+  );
+}
+
 String _seconds(int us) => (us / 1000000).toStringAsFixed(2);
 
 class _VideoPanel extends StatefulWidget {
@@ -361,121 +488,13 @@ class _VideoPanelState extends State<_VideoPanel> {
   Future<void> _key(VideoEdit edit, VideoClip clip, int local) async {
     _stop();
     final index = selected;
-    final position = edit.startUs(index) + local;
-    final paint = doc.snapshotForMediaPreview(position);
-    Future<Uint8List> previewFrame(ClipKey key) async {
-      final ratio = math.min(1.0, 640 / math.max(doc.width, doc.height));
-      final w = math.max(1, (doc.width * ratio).round());
-      final h = math.max(1, (doc.height * ratio).round());
-      if (edit.hasPaintLayerPlacement) {
-        final pixels = await renderLayeredClipSnapshot(
-          doc,
-          widget.project,
-          position,
-          paint,
-          w,
-          h,
-          editOverride: edit.replace(index, clip.withKey(key)),
-        );
-        return compute(encodeFramePng, (w: w, h: h, rgba: pixels));
-      }
-      final video = await videoFrameRgba(
-        doc,
-        widget.project,
-        position,
-        w,
-        h,
-        editOverride: edit.replace(index, clip.withKey(key)),
-      );
-      final rgba = await renderClipSnapshot(paint, w, h, video: video);
-      return compute(encodeFramePng, (w: w, h: h, rgba: rgba));
-    }
-
-    Future<ui.Image?> contextFrame(bool foreground) async {
-      final clips = foreground
-          ? edit.clips.skip(index + 1)
-          : edit.clips.take(index);
-      final ids = clips.map((c) => c.id).toSet();
-      final active = edit
-          .samples(position)
-          .where((s) => ids.contains(s.clip.id));
-      final scale = math.min(1.0, 640 / math.max(doc.width, doc.height));
-      final w = math.max(1, (doc.width * scale).round());
-      final h = math.max(1, (doc.height * scale).round());
-      // Normal paint can be flattened once above the moving actor. Other
-      // blend modes depend on its position and use the exact composed preview.
-      if (edit.hasPaintLayerPlacement) {
-        final depth =
-            paint.layers.indexWhere(
-              (layer) => layer.metadata['id'] == clip.abovePaintLayer,
-            ) +
-            1;
-        final pixels = await renderLayeredClipSnapshot(
-          doc,
-          widget.project,
-          position,
-          paint,
-          w,
-          h,
-          firstDepth: foreground ? depth : 0,
-          lastDepth: foreground ? null : depth,
-          boundaryDepth: depth,
-          clipsAtBoundary: ids,
-          includePaper: !foreground,
-        );
-        return decodePreviewPixels(pixels, w, h);
-      }
-      final media = await videoFrameImage(
-        doc,
-        widget.project,
-        position,
-        w,
-        h,
-        editOverride: edit,
-        includedClips: active.map((s) => s.clip.id).toSet(),
-      );
-      if (!foreground ||
-          doc.needsBackgroundInTiles ||
-          !paint.layers.any((layer) => layer.tiles.isNotEmpty))
-        return media;
-      try {
-        final bytes = await media?.toByteData(
-          format: ui.ImageByteFormat.rawStraightRgba,
-        );
-        final pixels = await renderClipSnapshot(
-          paint,
-          w,
-          h,
-          video: bytes?.buffer.asUint8List(
-            bytes.offsetInBytes,
-            bytes.lengthInBytes,
-          ),
-          includePaper: false,
-        );
-        return await decodePreviewPixels(pixels, w, h);
-      } finally {
-        media?.dispose();
-      }
-    }
-
-    final result = await showDialog<ClipKey>(
-      context: context,
-      builder: (_) => _PoseDialog(
-        local,
-        clip,
-        doc.width / doc.height,
-        () => clipSourceFrame(
-          doc,
-          widget.project,
-          clip,
-          edit.assets[clip.assetId]!,
-          local,
-          640,
-        ),
-        previewFrame,
-        edit.isOverlay(index) ? contextFrame : null,
-        Color(doc.effectiveBackground),
-      ),
+    final result = await showClipPlacement(
+      context,
+      doc,
+      widget.project,
+      edit,
+      index,
+      local,
     );
     if (result == null || !mounted) return;
     try {
@@ -1005,9 +1024,11 @@ class _PoseDialog extends StatefulWidget {
     this.previewFrame,
     this.contextFrame,
     this.paper,
+    this.expanded,
   );
   final Future<ui.Image?> Function(bool foreground)? contextFrame;
   final Color paper;
+  final bool expanded;
   final Future<Uint8List> Function(ClipKey) previewFrame;
   final double aspect;
   final Future<ui.Image> Function() load;
@@ -1031,7 +1052,8 @@ class _PoseState extends State<_PoseDialog> {
           ?.easing ??
       ClipEasing.linear;
   ui.Image? image, behind, inFront;
-  bool failed = false, expanded = false;
+  bool failed = false;
+  late bool expanded = widget.expanded;
   ClipKey get draft => ClipKey(
     widget.local,
     ClipPose(x: x, y: y, scale: s, rotation: r, opacity: o),

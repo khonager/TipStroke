@@ -834,6 +834,29 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       }, clipPlayback, importOnOpen: importOnOpen, clipId: clipId);
   }
 
+  Future<void> _transformMediaClip(String id) async {
+    final edit = doc.videoEdit;
+    final project = doc.videoDirectory;
+    if (edit == null || project == null) return;
+    final index = edit.clips.indexWhere((clip) => clip.id == id);
+    if (index < 0) return;
+    final clip = edit.clips[index];
+    final start = edit.startUs(index);
+    final offset = doc.videoPositionUs - start;
+    final local = offset >= 0 && offset < clip.durationUs ? offset : 0;
+    final key = await showClipPlacement(
+      context, doc, project, edit, index, local, expanded: true,
+    );
+    if (!mounted || key == null || !identical(doc.videoEdit, edit)) return;
+    try {
+      if (doc.setVideoEdit(edit.replace(index, clip.withKey(key)), positionUs: start + local)) {
+        _changed();
+      }
+    } on FormatException catch (error) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error.message)));
+    }
+  }
+
   Future<bool> _withPhotoControls(Future<bool>? Function() open) async {
     if (_transformingPhoto) return false;
     setState(() => _transformingPhoto = true);
@@ -1246,6 +1269,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
           },
           onCanvasTransform: _transformPhotoLayer,
           onCanvasFilter: _editCanvasFilter,
+          onMediaTransform: _transformMediaClip,
           onMediaClip: (id) => _openVideoPanel(clipId: id),
           onMediaTrack: doc.videoEdit != null || timelineVisible
               ? () => _openVideoPanel(importOnOpen: doc.videoEdit == null)
