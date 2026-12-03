@@ -601,7 +601,7 @@ class Sketch {
 
   static const _opacityCacheTileLimit = 128;
   _Layer? _opacityPrefixLayer;
-  final _opacityPrefix = <int, Uint32List?>{};
+  final _opacityPrefix = <int, Uint32List>{};
   (int, double)? _paperPreview;
 
   int get displayBackground => switch (_paperPreview) {
@@ -703,17 +703,34 @@ class Sketch {
     final firstY = (visible.top / tileSize).floor();
     final lastX = (visible.right / tileSize).ceil();
     final lastY = (visible.bottom / tileSize).ceil();
-    final tiles = <int>[];
-    for (final key in layer.tiles.keys) {
+    final target = layer.tiles;
+    final lower = [
+      for (final other in _layers.take(layerIndex))
+        if (other.visible &&
+            other.opacity > 0 &&
+            other.activePhoto?.coverageOnly != true)
+          other.tiles,
+    ];
+    // Empty backdrop tiles need no compositing. Walk whichever side of the
+    // overlap has fewer entries so sparse lower layers get the cache budget.
+    final lowerCount = lower.fold<int>(0, (sum, map) => sum + map.length);
+    final scanTarget = target.length <= lowerCount;
+    final keys = scanTarget ? target.keys : lower.expand((map) => map.keys);
+    final tiles = <int>{};
+    for (final key in keys) {
       final x = key % _stride, y = key ~/ _stride;
       if (x < firstX || x >= lastX || y < firstY || y >= lastY) continue;
       if (identical(layer, _opacityPrefixLayer) &&
           _opacityPrefix.containsKey(key))
         continue;
+      if (scanTarget
+          ? !lower.any((map) => map.containsKey(key))
+          : !target.containsKey(key))
+        continue;
       tiles.add(y * columns + x);
       if (tiles.length >= _opacityCacheTileLimit) break;
     }
-    return tiles;
+    return tiles.toList();
   }
 
   /// Precompute a visible prefix before a drag without changing its preview.
@@ -727,7 +744,8 @@ class Sketch {
     if (_opacityPrefix.length >= _opacityCacheTileLimit) return false;
     final key = (index ~/ columns) * _stride + index % columns;
     if (layer.tiles.containsKey(key) && !_opacityPrefix.containsKey(key)) {
-      _opacityPrefix[key] = _compositeTile(index, beforeLayer: layerIndex);
+      final backdrop = _compositeTile(index, beforeLayer: layerIndex);
+      if (backdrop != null) _opacityPrefix[key] = backdrop;
     }
     return true;
   }
@@ -1165,11 +1183,12 @@ class Sketch {
       if (start == 0 &&
           index == opacityLayer &&
           index > 0 &&
+          result != null &&
           _displayTile(_layers[index], key, showPhotoPreview) != null &&
           _opacityPrefix.length < _opacityCacheTileLimit) {
         // The lower layers have the same colors throughout this drag. Retain
         // their exact pixels, then copy before compositing the remaining layers.
-        _opacityPrefix[key] = result;
+        _opacityPrefix[key] = result!;
         owned = false;
       }
       final layer = _layers[index];

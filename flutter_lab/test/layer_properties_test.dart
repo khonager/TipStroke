@@ -86,6 +86,27 @@ void main() {
   });
 
   test(
+    'opacity warmup reserves its budget for visible overlaps on dense drawings',
+    () {
+      final doc = Sketch(width: 2048, height: 2048);
+      final ink = Uint32List(Sketch.tilePixels)..[0] = 0xff123456;
+      doc.addImportedTiles(0, {210: ink});
+      doc.addLayer();
+      doc.addImportedTiles(1, {for (int i = 0; i < 256; i++) i: ink});
+      const visible = ui.Rect.fromLTWH(0, 0, 2048, 2048);
+      expect(doc.opacityWarmTiles(1, visible), [210]);
+      expect(
+        doc.opacityWarmTiles(1, const ui.Rect.fromLTWH(0, 0, 128, 128)),
+        isEmpty,
+      );
+      expect(doc.warmOpacityTile(1, 210), isTrue);
+      expect(doc.opacityWarmTiles(1, visible), isEmpty);
+      doc.releaseOpacityPreviewCache();
+      doc.setLayerOpacity(0, 0);
+      expect(doc.opacityWarmTiles(1, visible), isEmpty);
+    },
+  );
+  test(
     'live opacity reuses lower layers and tracks edits to underneath ink',
     () {
       final doc = Sketch(width: 128, height: 128);

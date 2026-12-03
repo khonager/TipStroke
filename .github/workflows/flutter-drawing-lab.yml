@@ -116,6 +116,8 @@ jobs:
 
           In Settings, one-finger drag can pick a color or undo or redo a stroke. The sample follows your finger and applies when you lift. A second finger cancels the sample and starts canvas navigation.
 
+          On large canvases, the layer opacity preview prepares overlapping artwork first.
+
           Focused drawing mode hides the system navigation controls while the canvas is open. Existing finger shortcuts, smudge strength, timing, hover, rotation and snapping preferences carry over when you open the shared editor.
           NOTES
           if [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/experiment/flutter-drawing" --jq .object.sha)" != "$GITHUB_SHA" ]]; then

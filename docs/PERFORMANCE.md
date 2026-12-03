@@ -16,7 +16,7 @@ texture wherever the tile contains only that layer’s ink. Flutter applies the
 slider value when drawing the image. Tiles with overlapping artwork continue to
 use the pixel compositor. The renderer checks both cases on the same canvas and
 checks the visible color after cancel, commit and undo. The gallery, export and
-undo paths use the stored layer pixels.
+undo paths use the stored layer pixels. When the Layers panel opens, preparation of the opacity preview reserves its 128-tile cache for visible tiles where the selected layer overlaps visible artwork beneath it. A dense selected layer over a sparse drawing can find these intersections by scanning the smaller set of tiles.
 
 The shared Pencil contact benchmark draws twenty updates on a 1024 × 1024
 canvas with a nominal 256 px tip at 85% pressure. On the same Linux Flutter
