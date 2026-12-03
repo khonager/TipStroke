@@ -289,6 +289,9 @@ class _LayerSampler {
   late final void Function(ui.Image) onImage;
   bool cancelled = false;
   int row = Sketch.tileSize;
+  Uint32List? previousTile;
+  int? uniformColor;
+  bool checkedUniform = false;
   static final _queue = Queue<_LayerSampler>();
   static bool _scheduled = false;
 
@@ -347,6 +350,22 @@ class _LayerSampler {
         colsHere = math.min(tile, width - left);
     final end = math.min(row + 8, rows);
     final pixels = entry.value;
+    if (row == 0) {
+      if (!identical(pixels, previousTile)) {
+        previousTile = pixels;
+        checkedUniform = false;
+        uniformColor = null;
+      } else if (!checkedUniform) {
+        checkedUniform = true;
+        final first = pixels.first;
+        if (pixels.every((p) => p == first)) uniformColor = first;
+      }
+      if (uniformColor case final color?) {
+        _accumulateFlat(color, left, top, colsHere, rows);
+        row = tile;
+        return true;
+      }
+    }
     for (; row < end; row++) {
       final outRow = ybins.indices[top + row] * w;
       for (var x = 0; x < colsHere; x++) {
@@ -362,6 +381,31 @@ class _LayerSampler {
     }
     if (row >= rows) row = tile;
     return true;
+  }
+
+  // A reused solid tile may straddle thumbnail bins. Credit its exact covered
+  // area in each bin, including the partial tile at a document edge.
+  void _accumulateFlat(int color, int left, int top, int columns, int rows) {
+    final alpha = color >>> 24;
+    if (alpha == 0) return;
+    final right = left + columns, bottom = top + rows;
+    for (var y = top; y < bottom;) {
+      final by = ybins.indices[y];
+      final nextY = math.min(bottom, ((by + 1) * height + h - 1) ~/ h);
+      for (var x = left; x < right;) {
+        final bx = xbins.indices[x];
+        final nextX = math.min(right, ((bx + 1) * width + w - 1) ~/ w);
+        final weight = (nextX - x) * (nextY - y) * alpha;
+        final bin = by * w + bx, i = bin * 4;
+        sums[i] += ((color >>> 16) & 255) * weight;
+        sums[i + 1] += ((color >>> 8) & 255) * weight;
+        sums[i + 2] += (color & 255) * weight;
+        sums[i + 3] += weight;
+        if (alpha > peaks[bin]) peaks[bin] = alpha;
+        x = nextX;
+      }
+      y = nextY;
+    }
   }
 
   void _finish() {
