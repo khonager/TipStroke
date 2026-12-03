@@ -140,6 +140,16 @@ def _interaction_timings(device, activity):
         time.sleep(.25)
 
 
+def _layer_opacity_percent(hierarchy):
+    root = ET.fromstring(hierarchy)
+    for node in root.iter("node"):
+        for key in ("text", "content-desc"):
+            match = re.search(r"\bOpacity\s+(\d{1,3})%", node.get(key, ""))
+            if match and int(match[1]) <= 100:
+                return int(match[1])
+    return None
+
+
 def _opacity_stage_timings(device, point, *, increase=True):
     # Replay a drag after enabling diagnostics, separately from the CPU trial.
     before = _screen().getpixel(point)
@@ -158,17 +168,21 @@ def _opacity_stage_timings(device, point, *, increase=True):
         y = (bounds["top"] + bounds["bottom"]) // 2
         low, high = bounds["left"] + width // 4, bounds["left"] + width * 9 // 10
         start, end = (low, high) if increase else (high, low)
+        before_percent = _layer_opacity_percent(device.dump_hierarchy())
         device.swipe(start, y, end, y, duration=.45)
+        after_percent = _layer_opacity_percent(device.dump_hierarchy())
     finally:
         device(description="Close layers").click(timeout=6)
     time.sleep(.35)
     after = _screen().getpixel(point)
+    observed = {"before_rgb": before, "after_rgb": after,
+                "before_percent": before_percent, "after_percent": after_percent}
     lighter, darker = (before, after) if increase else (after, before)
     if max(darker) + 35 >= min(lighter):
         return {"unavailable": "Layer opacity did not visibly change the stroke in the expected direction",
-                "before_rgb": before, "after_rgb": after}
+                **observed}
     _, timing = _interaction_timings(device, "Layer opacity")
-    return {"before_rgb": before, "after_rgb": after, "flutter_stage_timing": timing}
+    return {**observed, "flutter_stage_timing": timing}
 
 
 def _measure_quick_fit(package, adb, find, draw, left, top, side):
