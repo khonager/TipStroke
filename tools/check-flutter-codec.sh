@@ -87,7 +87,15 @@ for node in ET.parse(sys.stdin).iter("node"):
     if grep -q '^passed ' "$out/report.txt"; then
         if [[ "$1" == android ]]; then
             adb exec-out run-as "$pkg" cat files/codec-smoke.mp4 > "$out/source.mp4"
-            adb exec-out cat /sdcard/Download/tipstroke-codec-export.mp4 > "$out/exported.mp4"
+            # DocumentsUI chooses the initial directory for the emulator image.
+            # Locate the actual public document independently of the app.
+            movie_path=$(adb shell "find /storage/emulated/0 -name tipstroke-codec-export.mp4 2>/dev/null || true" | tr -d '\r' | head -n 1)
+            if [[ -z "$movie_path" ]]; then
+                echo "Files reported success, but its public movie was not found."
+                cat "$out/report.txt"
+                exit 1
+            fi
+            adb exec-out cat "$movie_path" > "$out/exported.mp4"
             cmp "$out/source.mp4" "$out/exported.mp4"
         fi
         read_scene > "$out/brush-scene.argb"
