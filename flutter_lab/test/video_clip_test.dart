@@ -157,6 +157,20 @@ void main() {
       expect(only.samples(500000).single.clip.id, 'a');
     },
   );
+  test(
+    'duplicating a sequence clip retains its source and keys and starts with a cut',
+    () {
+      final edit = fixture();
+      final duplicate = edit.duplicate(1, 'copy');
+      expect(duplicate.startUs(2), edit.durationUs);
+      expect(duplicate.clips.last.transitionUs, 0);
+      expect(duplicate.assets.keys, edit.assets.keys);
+      final keyed = edit.duplicate(0, 'keyed');
+      expect(keyed.clips[1].sourceInUs, edit.clips.first.sourceInUs);
+      expect(keyed.clips[1].keys, edit.clips.first.keys);
+    },
+  );
+
   testWidgets('a split requires the playhead inside the selected overlay', (
     t,
   ) async {
@@ -275,6 +289,31 @@ void main() {
     expect(doc.videoPositionUs, 400000);
     doc.redo();
     expect(doc.videoPositionUs, 650000);
+    await t.ensureVisible(find.byTooltip('Duplicate clip'));
+    await t.tap(find.byTooltip('Duplicate clip'));
+    await t.pump();
+    expect(doc.videoEdit!.assets.length, 1);
+    expect(doc.videoEdit!.startUs(3), 600000);
+    expect(doc.videoEdit!.clips[3].id, isNot(doc.videoEdit!.clips[2].id));
+    expect(doc.videoPositionUs, 650000);
+    await t.ensureVisible(find.byTooltip('Go to clip time'));
+    await t.tap(find.byTooltip('Go to clip time'));
+    await t.pumpAndSettle();
+    await t.enterText(find.byType(TextFormField), '0.15');
+    await t.pump();
+    expect(
+      t
+          .widget<IconButton>(find.widgetWithIcon(IconButton, Icons.check))
+          .onPressed,
+      isNull,
+    );
+    await t.enterText(find.byType(TextFormField), '0.012345');
+    await t.pump();
+    await t.tap(find.byTooltip('Seek'));
+    await t.pumpAndSettle();
+    expect(doc.videoPositionUs, 612345);
+    doc.undo();
+    expect(doc.videoEdit!.clips.length, 3);
   });
   testWidgets(
     'a PNG clip moves under the finger at the playhead and Cancel preserves its previous pose',

@@ -238,6 +238,50 @@ class _VideoPanelState extends State<_VideoPanel> {
     }
   }
 
+  void _duplicate(VideoEdit edit) {
+    try {
+      final next = edit.duplicate(selected, mediaId());
+      _commit(next, select: selected + 1, seekToSelection: !edit.isOverlay(selected));
+    } on FormatException catch (e) {
+      setState(() => error = e.message);
+    }
+  }
+
+  Future<void> _goToTime(VideoEdit edit, int local) async {
+    _stop();
+    final index = selected;
+    final duration = edit.clips[index].durationUs;
+    var value = (local.clamp(0, duration - 1) / 1e6).toString();
+    final time = await showDialog<int>(
+      context: context,
+      builder: (context) => StatefulBuilder(builder: (context, update) {
+        final seconds = double.tryParse(value);
+        final us = seconds != null && seconds.isFinite && seconds >= 0 &&
+                seconds <= duration / 1e6
+            ? (seconds * 1e6).round()
+            : null;
+        final valid = us != null && us < duration;
+        return AlertDialog(
+          title: const Text('Go to clip time'),
+          content: TextFormField(
+            initialValue: value,
+            autofocus: true,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            decoration: const InputDecoration(labelText: 'Seconds within selected clip'),
+            onChanged: (v) => update(() => value = v),
+            onFieldSubmitted: (_) { if (valid) Navigator.pop(context, us); },
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+            IconButton(tooltip: 'Seek', icon: const Icon(Icons.check),
+              onPressed: valid ? () => Navigator.pop(context, us) : null),
+          ],
+        );
+      }),
+    );
+    if (time != null && mounted) _seek(edit.startUs(index) + time);
+  }
+
   Future<void> _add({bool overlay = false}) async {
     _stop();
     setState(() {
@@ -497,6 +541,16 @@ class _VideoPanelState extends State<_VideoPanel> {
                       )
                     : null,
                 icon: const Icon(Icons.arrow_forward),
+              ),
+              IconButton(
+                tooltip: 'Duplicate clip',
+                icon: const Icon(Icons.copy_outlined),
+                onPressed: edit.clips.length < 1000 ? () => _duplicate(edit) : null,
+              ),
+              IconButton(
+                tooltip: 'Go to clip time',
+                icon: const Icon(Icons.schedule),
+                onPressed: () => _goToTime(edit, local),
               ),
               TextButton(
                 onPressed: () => _commit(edit.remove(selected)),

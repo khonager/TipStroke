@@ -412,6 +412,23 @@ class VideoEdit {
     );
   }
 
+  VideoEdit duplicate(int index, String newId) {
+    final original = clips[index];
+    final copy = VideoClip(
+      newId,
+      original.assetId,
+      original.name,
+      original.sourceInUs,
+      original.durationUs,
+      keys: original.keys,
+      overlayHidden: original.overlayHidden,
+    );
+    return normalized(
+      List.of(clips)..insert(index + 1, copy),
+      starts: {...overlayStarts, if (isOverlay(index)) newId: startUs(index)},
+    );
+  }
+
   VideoEdit moveOverlayTo(int index, int timeUs) {
     _check(isOverlay(index), 'Select an overlay');
     return VideoEdit(
