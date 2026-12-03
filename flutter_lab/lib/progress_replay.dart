@@ -50,12 +50,12 @@ class _ReplayState extends State<_Replay> {
     if (loading || widget.recording.count == 0) return;
     loading = true;
     final elapsed = Stopwatch();
-    try {
-      while (mounted && desired != displayed) {
+    while (mounted && desired != displayed) {
+      final requested = desired;
+      try {
         elapsed
           ..reset()
           ..start();
-        final requested = desired;
         final doc = await widget.recording.frame(requested);
         final scale = math.min(1.0, 512 / math.max(doc.width, doc.height));
         final w = math.max(1, (doc.width * scale).round()),
@@ -75,22 +75,26 @@ class _ReplayState extends State<_Replay> {
           error = null;
         });
         old?.dispose();
-      }
-    } catch (e) {
-      if (mounted)
+      } catch (e) {
+        if (!mounted) break;
+        if (desired != requested) continue;
         setState(() {
           error = 'This recording could not be replayed. $e';
           playing = false;
         });
-    } finally {
-      loading = false;
+        break;
+      }
     }
+    loading = false;
     if (mounted && playing) schedule(elapsed.elapsed);
   }
 
   void seek(int index) {
     timer?.cancel();
-    setState(() => desired = index);
+    setState(() {
+      desired = index;
+      error = null;
+    });
     load();
   }
 

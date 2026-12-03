@@ -51,13 +51,19 @@ void main() {
       recording.frames.first.complete(Sketch(width: 8, height: 8));
       await waitFor('1 / 3 steps · 1.0 KiB');
       expect(t.getCenter(slider), position);
+      t.widget<Slider>(slider).onChanged!(1);
+      await t.pump();
       t.widget<Slider>(slider).onChanged!(2);
+      recording.frames[1].completeError(
+        const FormatException('Damaged skipped step'),
+      );
       await t.pump();
       expect(find.text('1 / 3 steps · 1.0 KiB'), findsOneWidget);
       expect(find.byType(LinearProgressIndicator), findsOneWidget);
       recording.frames.last.complete(Sketch(width: 8, height: 8));
       await waitFor('3 / 3 steps · 1.0 KiB');
       expect(t.getCenter(slider), position);
+      expect(find.textContaining('could not be replayed'), findsNothing);
       await t.tap(find.byTooltip('Play'));
       await t.pump();
       await t.tap(find.byTooltip('Restart'));
