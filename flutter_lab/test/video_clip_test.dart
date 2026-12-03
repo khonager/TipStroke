@@ -921,6 +921,78 @@ void main() {
     },
   );
 
+  for (final kind in ['image', 'video']) {
+    testWidgets('a split $kind actor covers lower onion skins and exports without ghosts', (t) async {
+      final dir = Directory.systemTemp.createTempSync('split-actor-onions');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final filename = kind == 'image' ? 'actor.png' : 'actor.mp4';
+      final file = File('${dir.path}/$filename');
+      final bytes = (await t.runAsync(() => solid(0xff1368af)))!;
+      await t.runAsync(() => file.writeAsBytes(bytes));
+      final decoded = <int>[];
+      if (kind == 'video') {
+        const channel = MethodChannel('dev.tipstroke/media');
+        final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+        messenger.setMockMethodCallHandler(channel, (call) async {
+          if (call.method != 'frame') return null;
+          decoded.add(call.arguments['ms'] as int);
+          return bytes;
+        });
+        addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      }
+      final doc = Sketch(width: 32, height: 32)..setFps(2);
+      void dot(double x) {
+        doc
+          ..tool = DrawingTool.pen
+          ..size = 5
+          ..color = 0xff111111
+          ..start(Offset(x, 16), 1, 0, 0)
+          ..finish();
+      }
+      dot(8);
+      final lowerId = doc.layerId(0);
+      doc.addLayer();
+      dot(24);
+      doc.addFrame();
+      final asset = VideoAsset('p', 'Actor', kind, filename, 1000000);
+      final actor = VideoClip('c', 'p', 'Actor', 0, 1000000, abovePaintLayer: lowerId);
+      final edit = VideoEdit({'p': asset}, [actor], overlayStarts: {'c': 0});
+      doc.setVideoEdit(edit.split(0, 500000, 'second'));
+      doc.pendingVideoSources[filename] = file;
+      doc.seekVideo(750000);
+      final view = CanvasSnapshot(t);
+      await view.open(doc);
+      final paper = view.paper;
+      final live = paper.widget.doc as Sketch;
+      expect(live.selectedFrame, 1);
+      expect(live.videoEdit!.samples(live.videoPositionUs).single.clip.id, 'second');
+      for (var i = 0; i < 80 && live.previewMediaAbove.isEmpty; i++) {
+        await view.cycle();
+      }
+      expect(live.previewMediaAbove.keys, [lowerId]);
+      if (kind == 'video') expect(decoded, contains(750));
+      live.setOnionPreview(true);
+      final pixels = await view.pixels();
+      int displayed(int x) {
+        final point = view.screen(x + .5, 16.5);
+        return pixels(point.dx.round(), point.dy.round());
+      }
+      expect(displayed(8), 0x1368afff);
+      final tint = displayed(24);
+      final ghost = Sketch.blend(0xff1368af, 0xffef626c, .3);
+      for (final shift in [0, 8, 16]) {
+        expect((tint >> (shift + 8)) & 255, closeTo((ghost >> shift) & 255, 1));
+      }
+      expect(tint & 255, 255);
+      final source = timelineSource(live, project: live.videoDirectory!);
+      final frame = await t.runAsync(() => source.renderVideo!(source.count - 1, 32, 32));
+      final output = ByteData.sublistView(frame!);
+      for (final x in [8, 24]) {
+        expect(output.getUint32((16 * 32 + x) * 4), 0x1368afff);
+      }
+    });
+  }
+
   testWidgets(
     'canvas and eyedropper agree when an actor sits between two paint layers',
     (t) async {
