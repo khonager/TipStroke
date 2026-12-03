@@ -160,10 +160,11 @@ class _ReplayState extends State<_Replay> {
                 ),
               ),
             if (error != null) Text(error!),
+            if (r.originalIssue != null) Text(r.originalIssue!),
             if (r.stopped != null) Text(r.stopped!),
             Text(
               '${displayed + 1} / $n steps · '
-              '${r.bytes < 1048576 ? "${(r.bytes / 1024).toStringAsFixed(1)} KiB" : "${(r.bytes / 1048576).toStringAsFixed(2)} MiB"}',
+              '${r.replayBytes < 1048576 ? "${(r.replayBytes / 1024).toStringAsFixed(1)} KiB" : "${(r.replayBytes / 1048576).toStringAsFixed(2)} MiB"}',
             ),
             if (n > 1)
               Slider(

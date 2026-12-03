@@ -376,7 +376,12 @@ Future<void> _readTile(
 ) async {
   if (await file.length() > 2 * 1024 * 1024)
     throw const FormatException('Oversized native tile.');
-  final bytes = await file.readAsBytes();
+  await addNativePngTile(await file.readAsBytes(), x, y, sketch, layer, backgroundCel);
+}
+
+Future<void> addNativePngTile(
+  Uint8List bytes, int x, int y, Sketch sketch, int layer, bool backgroundCel,
+) async {
   if (bytes.length < 24)
     throw const FormatException('Truncated native PNG tile.');
   final header = ByteData.sublistView(bytes);

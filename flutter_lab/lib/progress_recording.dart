@@ -3,6 +3,8 @@ import 'dart:io';
 import 'dart:typed_data';
 import 'package:flutter/foundation.dart' show compute;
 import 'sketch.dart';
+import 'apple_progress.dart';
+import 'native_replay_files.dart';
 import 'sketch_store.dart';
 
 // Run the directory traversal and file size queries together off the UI isolate.
@@ -91,10 +93,14 @@ class ProgressRecording {
   final int budget, queueBudget, actionLimit;
   int _width = 0,
       _height = 0,
-      count = 0,
+      _localCount = 0,
       bytes = 0,
       _queued = 0,
       _pendingBytes = 0;
+  AppleProgress? _original;
+  String? originalIssue;
+  int get replayBytes => bytes + (_original?.bytes ?? 0);
+  int get count => _localCount + (_original?.count ?? 0);
   String? stopped;
   Future<void> _tail = Future.value();
   Future<void> get drained => _tail;
@@ -106,21 +112,38 @@ class ProgressRecording {
     await store.resumeArchive();
     _width = doc.width;
     _height = doc.height;
+    await _openOriginal();
     final newIssue = await _readInventory();
     if (newIssue) await _persistReason();
-    if (count == 0 && stopped == null) capture(doc);
+    if (_localCount == 0 && stopped == null) capture(doc);
   }
 
   /// Completed recording steps are independent of the writer’s current manifest.
   Future<void> openForReplay() async {
-    await _readInventory();
+    await _openOriginal();
+    if (await directory.exists()) await _readInventory();
+  }
+
+  Future<void> _openOriginal() async {
+    try {
+      final original = await AppleProgress.open(Directory(
+        '${directory.parent.path}/$nativeReplayFolder/ios-progress',
+      ));
+      _original = original;
+      if (_width == 0 && original != null) {
+        _width = original.width;
+        _height = original.height;
+      }
+    } on Exception {
+      originalIssue = 'Earlier drawing progress could not be opened.';
+    }
   }
 
   Future<bool> _readInventory() async {
     final reason = File('${directory.path}/stopped.txt');
     if (await reason.exists()) stopped = await reason.readAsString();
     final inventory = await compute(_recordingInventory, directory.path);
-    count = inventory.frames;
+    _localCount = inventory.frames;
     bytes = inventory.bytes;
     _width = inventory.width ?? _width;
     _height = inventory.height ?? _height;
@@ -145,7 +168,7 @@ class ProgressRecording {
       _stop('Recording stopped when the canvas was resized.');
       return;
     }
-    if (count + _queued >= actionLimit) {
+    if (_localCount + _queued >= actionLimit) {
       _stop('Recording reached its action limit.');
       return;
     }
@@ -179,10 +202,10 @@ class ProgressRecording {
           if (_encodeFailed) return;
           try {
             final added = await store.saveCaptured(image, budget - bytes);
-            final frame = _frame(count);
+            final frame = _frame(_localCount);
             final temp = await store.file.copy('${frame.path}.tmp');
             await temp.rename(frame.path);
-            count++;
+            _localCount++;
             bytes += added;
           } catch (e) {
             _encodeFailed = true;
@@ -219,12 +242,14 @@ class ProgressRecording {
   Future<Sketch> frame(int index) async {
     if (index < 0 || index >= count)
       throw RangeError.index(index, this, 'frame', null, count);
+    final prefix = _original?.count ?? 0;
+    if (index < prefix) return _original!.frame(index);
     final doc = Sketch();
     // Use a separate reader to keep the writer's known revision and identity cache intact.
     await SketchStore(
       store.file,
       retainVersions: true,
-    ).readVersion(doc, _frame(index));
+    ).readVersion(doc, _frame(index - prefix));
     return doc;
   }
 }

@@ -416,6 +416,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "3.2.0"
+  plist_parser:
+    dependency: "direct main"
+    description:
+      name: plist_parser
+      sha256: a4cf27b73c15e3cbb5dbc4ff62684ff1b2a003ba231884c6d3bbe8947d88424a
+      url: "https://pub.dev"
+    source: hosted
+    version: "0.3.0"
   plugin_platform_interface:
     dependency: transitive
     description:
