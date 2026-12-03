@@ -37,6 +37,7 @@ class _TimelineState extends State<TimelinePanel>
   late final Ticker ticker = createTicker(onTick);
   int startTick = 0, videoStart = 0;
   bool expanded = false, scrubber = false;
+  double? scrubTick;
   String? draggedFrame, dropFrame;
   Offset? dragPoint;
   EdgeDraggingAutoScroller? dragScroll;
@@ -514,25 +515,6 @@ class _TimelineState extends State<TimelinePanel>
                 menu,
               ],
             ),
-          if (!expanded && coverage == null && scrubber)
-            Slider(
-              value: doc.selectedFrame.toDouble(),
-              min: 0,
-              max: (doc.frameCount > 1 ? doc.frameCount - 1 : 1).toDouble(),
-              divisions: doc.frameCount > 1 ? doc.frameCount - 1 : 1,
-              onChanged: running || doc.frameCount == 1
-                  ? null
-                  : (v) {
-                      showFrame(v.round(), widget.preview);
-                    },
-              onChangeEnd: (value) {
-                if (_loadingFrame == doc.frameId(value.round())) {
-                  _afterFrame = widget.change;
-                } else {
-                  widget.change();
-                }
-              },
-            ),
           if (expanded)
             SingleChildScrollView(
               scrollDirection: Axis.horizontal,
@@ -830,6 +812,27 @@ class _TimelineState extends State<TimelinePanel>
               ],
             ),
           if (expanded) frames,
+          if (coverage == null && (expanded || scrubber) && doc.totalTicks > 1)
+            Slider(
+              key: const ValueKey('animation-time-scrubber'),
+              value: (scrubTick ?? doc.tickAtFrame(doc.selectedFrame).toDouble())
+                  .clamp(0, doc.totalTicks - 1).toDouble(),
+              max: (doc.totalTicks - 1).toDouble(),
+              semanticFormatterCallback: (v) =>
+                  'Frame ${doc.frameAtPlaybackTick(v.floor()) + 1} of ${doc.frameCount}',
+              onChanged: running ? null : (v) {
+                setState(() => scrubTick = v);
+                showFrame(doc.frameAtPlaybackTick(v.floor()), widget.preview);
+              },
+              onChangeEnd: (v) {
+                setState(() => scrubTick = null);
+                if (_loadingFrame == doc.frameId(doc.frameAtPlaybackTick(v.floor()))) {
+                  _afterFrame = widget.change;
+                } else {
+                  widget.change();
+                }
+              },
+            ),
         ],
       ),
     );

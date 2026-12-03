@@ -10,6 +10,31 @@ import 'package:ink_lab/sketch_store.dart';
 import 'package:ink_lab/timeline_panel.dart';
 
 void main() {
+  testWidgets('scrubbing follows exposure time through a held drawing', (t) async {
+    final doc = Sketch();
+    doc.setExposure(8);
+    doc.addFrame();
+    doc.setExposure(1);
+    doc.selectFrame(0);
+    await t.pumpWidget(MaterialApp(home: Scaffold(body: TimelinePanel(
+      doc: doc, change: () {}, preview: () {}, playing: (_) {},
+    ))));
+    await t.tap(find.byTooltip('Expand timeline'));
+    await t.pumpAndSettle();
+    final finder = find.byKey(const ValueKey('animation-time-scrubber'));
+    final slider = t.widget<Slider>(finder);
+    expect(slider.max, 8);
+    slider.onChanged!(6.5);
+    await t.pump();
+    expect(doc.selectedFrame, 0);
+    expect(t.widget<Slider>(finder).value, 6.5);
+    slider.onChanged!(8);
+    slider.onChangeEnd!(8);
+    await t.pump();
+    expect(doc.selectedFrame, 1);
+    expect(t.widget<Slider>(finder).value, 8);
+  });
+
   testWidgets('onion controls preview each change and save on close', (
     t,
   ) async {
@@ -370,22 +395,16 @@ void main() {
       expect(find.byTooltip('Play animation'), findsOneWidget);
       expect(find.byTooltip('Delete frame'), findsNothing);
       expect(
-        find
-            .byType(Slider)
-            .evaluate()
-            .where((e) => (e.widget as Slider).divisions == 1),
-        isEmpty,
+        find.byKey(const ValueKey('animation-time-scrubber')),
+        findsNothing,
       );
       await tester.tap(find.byTooltip('Timeline options'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Show scrubber'));
       await tester.pumpAndSettle();
       expect(
-        find
-            .byType(Slider)
-            .evaluate()
-            .where((e) => (e.widget as Slider).divisions == 1),
-        isNotEmpty,
+        find.byKey(const ValueKey('animation-time-scrubber')),
+        findsOneWidget,
       );
       await toggle(animation);
       expect(find.byTooltip('Play animation'), findsNothing);
