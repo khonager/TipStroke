@@ -154,6 +154,28 @@ void main() {
     await reopened.open(doc);
     expect(reopened.stopped, contains('storage limit'));
   });
+  test('a 20-minute GIF hold renders once and splits long delays without losing time', () async {
+    final rendered = <int>[];
+    final ClipSource source = (
+      width: 4, height: 4, fps: 24, count: 28800,
+      ticks: (_) => 1,
+      frame: (_) => throw StateError('Expected the timed media renderer'),
+      sameRenderedFrame: (_, b) => b != 28776,
+      renderVideo: (i, w, h) async {
+        rendered.add(i);
+        final pixels = Uint8List(w * h * 4);
+        for (var n = 0; n < pixels.length; n += 4) {
+          pixels[n + (i == 0 ? 0 : 2)] = pixels[n + 3] = 255;
+        }
+        return pixels;
+      },
+    );
+    final gif = img.decodeGif(await encodeClip(source, ClipFormat.gif, 0))!;
+    expect(rendered, [0, 28776]);
+    expect(gif.frames.map((f) => f.frameDuration), [655350, 543650, 1000]);
+    expect(gif.frames.first.getPixel(0, 0).r, 255);
+    expect(gif.frames.last.getPixel(0, 0).b, 255);
+  });
   test(
     'GIF and numbered PNG ZIP preserve timeline colors, timing and current cel',
     () async {

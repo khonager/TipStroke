@@ -406,14 +406,17 @@ Future<Uint8List> _combineGif(_CombineInput input) async {
   for (int i = 0; i < input.ticks.length; i++) {
     elapsed += input.ticks[i];
     final cs = (elapsed * 100 / input.fps).round();
-    encoder.addFrame(
-      img.decodePng(await File(path(i)).readAsBytes())!,
-      duration: math.max(1, cs - lastCs),
-    );
-    if ((encoder.output?.length ?? 0) > 128 * 1024 * 1024)
-      throw StateError(
-        'The GIF exceeds the 128 MiB export budget. Choose a smaller size.',
-      );
+    final pixels = img.decodePng(await File(path(i)).readAsBytes())!;
+    // GIF stores each delay in an unsigned 16-bit count of centiseconds.
+    var remaining = math.max(1, cs - lastCs);
+    while (remaining > 0) {
+      final duration = math.min(remaining, 65535);
+      encoder.addFrame(pixels, duration: duration);
+      if ((encoder.output?.length ?? 0) > 128 * 1024 * 1024) {
+        throw StateError('The GIF exceeds the 128 MiB export budget. Choose a smaller size.');
+      }
+      remaining -= duration;
+    }
     lastCs = cs;
   }
   return encoder.finish()!;
@@ -556,25 +559,31 @@ Future<Uint8List> encodeClip(
       return await file.readAsBytes();
     }
     int temporaryBytes = 0;
+    final ticks = <int>[];
     for (int i = 0; i < source.count; i++) {
-      final bytes = await compute(encodeFramePng, (
-        w: w,
-        h: h,
-        rgba: await render(i),
-      ));
-      temporaryBytes += bytes.length;
-      if (temporaryBytes > 256 * 1024 * 1024)
-        throw StateError(
-          'The sequence exceeds the 256 MiB export budget. Choose a smaller size.',
-        );
-      await File(
-        '${dir.path}/frame-${(i + 1).toString().padLeft(6, '0')}.png',
-      ).writeAsBytes(bytes);
+      if (i > 0 && source.sameRenderedFrame?.call(i - 1, i) == true) {
+        ticks[ticks.length - 1] += source.ticks(i);
+        if (i % 64 == 0) await Future<void>.delayed(Duration.zero);
+      } else {
+        final bytes = await compute(encodeFramePng, (
+          w: w,
+          h: h,
+          rgba: await render(i),
+        ));
+        temporaryBytes += bytes.length;
+        if (temporaryBytes > 256 * 1024 * 1024) {
+          throw StateError('The sequence exceeds the 256 MiB export budget. Choose a smaller size.');
+        }
+        ticks.add(source.ticks(i));
+        await File(
+          '${dir.path}/frame-${ticks.length.toString().padLeft(6, '0')}.png',
+        ).writeAsBytes(bytes);
+      }
       progress?.call(i + 1, source.count);
     }
     return await compute(_combineGif, (
       directory: dir.path,
-      ticks: List.generate(source.count, source.ticks),
+      ticks: ticks,
       fps: source.fps,
     ));
   } finally {
