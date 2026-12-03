@@ -1427,10 +1427,14 @@ class _LayerControlsState extends State<_LayerControls>
         widget.height <
         compactHeight * MediaQuery.textScalerOf(context).scale(1);
     final edit = doc.videoEdit;
-    final mediaRow = edit == null || widget.onMediaTrack == null ? null : ListTile(
+    final mediaRow = widget.onMediaTrack == null ? null : ListTile(
       leading: const Icon(Icons.movie_outlined),
-      title: Text(edit.clips[edit.indexAt(doc.videoPositionUs)].name, maxLines: 1, overflow: TextOverflow.ellipsis),
-      subtitle: const Text('Media track'),
+      title: Text(
+        edit == null ? 'Add timed media' : edit.clips[edit.indexAt(doc.videoPositionUs)].name,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+      ),
+      subtitle: Text(edit == null ? 'Video, GIF or still image' : 'Media track'),
       trailing: const Icon(Icons.chevron_right),
       onTap: () {
         Navigator.pop(context);

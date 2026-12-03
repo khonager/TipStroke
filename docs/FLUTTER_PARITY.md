@@ -8,7 +8,7 @@ Core verified an installed .32 → .33 upgrade through its version picker. The [
 
 ### Animation and the native editor cutover
 
-The shared clip track accepts movies, animated GIFs and still images. A clip references its source file, trims its visible time range, and stores position, scale, rotation and opacity at transform keys. Splitting a clip preserves its movement curve on both sides. Layers now links to the clip at the playhead beneath the paint stack. The transform key editor shows that source frame for drag, pinch and rotate. Cancel discards the pose. Set key saves one change.
+The shared clip track accepts movies, animated GIFs and still images. A clip references its source file, trims its visible time range, and stores position, scale, rotation and opacity at transform keys. Splitting a clip preserves its movement curve on both sides. In a new animation, Add timed media in Layers opens the source picker. Once populated, that row opens the clip at the playhead beneath the paint stack. The transform key editor shows that source frame for drag, pinch and rotate. Cancel discards the pose. Set key saves one change.
 
 Before retiring the native editor, compare editable imports, timeline playback, scrubbing, layer order, transparent PNGs, split and interpolated poses, undo, reopen and exported pixels on both hosts. A single clip track currently sits beneath the painting layers. Independently overlapping media layers interleaved with paint and direct placement on the full drawing canvas are still open. Keep one source per asset, store clip ranges and transform keys per instance, and decode only the active time window. Existing photo layers and clip projects must retain their appearance and editability across that change.
 

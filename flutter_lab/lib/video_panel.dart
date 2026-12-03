@@ -15,15 +15,16 @@ Future<void> showVideoPanel(
   Directory project,
   VoidCallback changed,
   ValueChanged<bool> preview,
-  ClipPlayback playback,
-) => showModalBottomSheet<void>(
+  ClipPlayback playback, {
+  bool importOnOpen = false,
+}) => showModalBottomSheet<void>(
   context: context,
   isScrollControlled: true,
   useSafeArea: true,
   showDragHandle: true,
   builder: (_) => FractionallySizedBox(
     heightFactor: .88,
-    child: _VideoPanel(doc, project, changed, preview, playback),
+    child: _VideoPanel(doc, project, changed, preview, playback, importOnOpen),
   ),
 );
 
@@ -36,12 +37,14 @@ class _VideoPanel extends StatefulWidget {
     this.changed,
     this.preview,
     this.playback,
+    this.importOnOpen,
   );
   final Sketch doc;
   final Directory project;
   final VoidCallback changed;
   final ValueChanged<bool> preview;
   final ClipPlayback playback;
+  final bool importOnOpen;
   @override
   State<_VideoPanel> createState() => _VideoPanelState();
 }
@@ -61,6 +64,11 @@ class _VideoPanelState extends State<_VideoPanel> {
     selected = doc.videoEdit?.indexAt(doc.videoPositionUs) ?? 0;
     widget.playback.addListener(_playbackChanged);
     _preview();
+    if (widget.importOnOpen) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) unawaited(_add());
+      });
+    }
   }
 
   void _playbackChanged() {

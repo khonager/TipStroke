@@ -17,6 +17,7 @@ Future<void> openLayers(
   double textScale = 1,
   VoidCallback? change,
   VoidCallback? preview,
+  VoidCallback? onMediaTrack,
   LayerThumbnailCache? thumbnails,
 }) async {
   tester.view.physicalSize = size;
@@ -48,6 +49,7 @@ Future<void> openLayers(
                   anchor: box.localToGlobal(Offset.zero) & box.size,
                   thumbnails: thumbnails,
                   onPreview: preview,
+                  onMediaTrack: onMediaTrack,
                 );
               },
             ),
@@ -61,6 +63,15 @@ Future<void> openLayers(
 }
 
 void main() {
+  testWidgets('empty animation accepts timed media from the layer stack', (t) async {
+    var opened = 0;
+    await openLayers(t, Sketch(), const Size(400, 800), onMediaTrack: () => opened++);
+    await t.ensureVisible(find.text('Add timed media'));
+    await t.tap(find.text('Add timed media'));
+    await t.pumpAndSettle();
+    expect(opened, 1);
+    expect(find.text('Add timed media'), findsNothing);
+  });
   testWidgets('memory warnings reach the open palette and can be dismissed', (
     t,
   ) async {
