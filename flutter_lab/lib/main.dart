@@ -170,10 +170,11 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     if (_toolChoice != before) previousTool = before;
   }
 
-  void _usePreviousTool() {
+  Future<void> _usePreviousTool() async {
     final previous = previousTool;
     if (previous == null) return;
-    surface.currentState?.placeMove();
+    if (doc.hasFloatingMove && await surface.currentState?.placeMove() != true) return;
+    if (!mounted) return;
     surface.currentState?.abort();
     _changeTool(() {
       doc.tool = previous.tool;
@@ -370,10 +371,8 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     surface.currentState?.abort();
     final erasing = pin == null && doc.tool == DrawingTool.eraser;
     final previousTipSize = doc.activeBrush?.size;
-    void equip(LibraryBrush brush) {
-      if (pin != null) prefs.assignPin(pin, brush.id);
-      _equipBrush(brush, erasing: erasing);
-    }
+    Future<void> equip(LibraryBrush brush) =>
+        _equipBrush(brush, erasing: erasing, pin: pin);
     final chosen = await showModalBottomSheet<LibraryBrush>(
       context: context,
       showDragHandle: true,
@@ -404,12 +403,15 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       setState(() {});
       return;
     }
-    equip(chosen);
+    await equip(chosen);
   }
 
-  void _equipBrush(LibraryBrush brush, {required bool erasing}) {
+  Future<void> _equipBrush(LibraryBrush brush, {required bool erasing, int? pin}) async {
+    if (doc.hasFloatingMove && await surface.currentState?.placeMove() != true) return;
+    if (!mounted) return;
     final prefs = brushPrefs;
     if (prefs == null) return;
+    if (pin != null) prefs.assignPin(pin, brush.id);
     surface.currentState?.abort();
     _changeTool(() {
       drawingAction = null;
