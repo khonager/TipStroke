@@ -1623,6 +1623,13 @@ class Sketch {
     }
   }
 
+  Uint16List? _graphiteAlphas;
+  double _graphitePressure = -1;
+  int _graphiteSourceAlpha = -1;
+
+  static double _pencilGrainCoverage(int grain, double pressure) =>
+      grain < 40 ? .025 : (.08 + grain / 255 * .28) * (.3 + .7 * pressure);
+
   void _drawDab(
     Offset center,
     Offset previous,
@@ -1749,6 +1756,19 @@ class Sketch {
     final pigment = strokeColor ?? color;
     final skipPainted = brush != null && tool == DrawingTool.pen &&
         unrestricted && pigment >>> 24 == 255;
+    // Graphite grain is anchored to the document. On the interior of an
+    // unrestricted dab, equal-colored pigment differs only in alpha. Cache
+    // the exact blend for that grain and destination alpha during the stroke.
+    Uint16List? graphiteAlphas;
+    if (graphite && brush == null && unrestricted && opacity == 1 && (pigment >>> 24) != 0 && radius >= 64) {
+      final alpha = pigment >>> 24;
+      if (_graphitePressure != pressure || _graphiteSourceAlpha != alpha) {
+        _graphiteAlphas?.fillRange(0, 65536, 0);
+        _graphitePressure = pressure;
+        _graphiteSourceAlpha = alpha;
+      }
+      graphiteAlphas = _graphiteAlphas ??= Uint16List(65536);
+    }
     final fullEdge = 1 - .5 / radius;
     final fullEdgeSquared = fullEdge > 0 && hardness >= 1 && !smudge
         ? fullEdge * fullEdge - 1e-12
@@ -1793,6 +1813,17 @@ class Sketch {
           if (tool == DrawingTool.eraser && brush == null) {
             _eraseAt(x, y, edge * opacity, accumulate: opacity == 1);
             continue;
+          } else if (graphiteAlphas != null && edge == 1 &&
+              ((old >>> 24) == 0 || ((old ^ pigment) & 0xffffff) == 0)) {
+            final grain = ((x * 73856093) ^ grainRow) & 255;
+            final index = (grain << 8) | (old >>> 24);
+            var cached = graphiteAlphas[index];
+            if (cached == 0) {
+              final coverage = _pencilGrainCoverage(grain, pressure);
+              cached = (blend(old, pigment, coverage) >>> 24) + 1;
+              graphiteAlphas[index] = cached;
+            }
+            value = ((cached - 1) << 24) | (pigment & 0xffffff);
           } else if (picked != null) {
             // Mix premultiplied colors so wet pigment can also be lifted off paper.
             final t = smudgeMix * edge * (1 - math.min(1.0, d * d));
@@ -1810,9 +1841,7 @@ class Sketch {
             }
             if (graphite) {
               final grain = ((x * 73856093) ^ grainRow) & 255;
-              amount *= libraryPencil ? graphiteValley + (1 - graphiteValley) * grain / 255 : grain < 40
-                  ? .025
-                  : (.08 + grain / 255 * .28) * (.3 + .7 * pressure);
+              amount *= libraryPencil ? graphiteValley + (1 - graphiteValley) * grain / 255 : _pencilGrainCoverage(grain, pressure);
             }
             if (tool == DrawingTool.eraser) {
               _eraseAt(x, y, amount, accumulate: true);
@@ -2122,6 +2151,7 @@ class Sketch {
 
   bool finish({PixelSelection? selectedBefore, PixelSelection? selectedAfter}) {
     _smudgePickup = null;
+    _graphiteAlphas = null;
     if (erasingPhoto) {
       cancel();
       return false;
@@ -2172,6 +2202,7 @@ class Sketch {
 
   void cancel() {
     _smudgePickup = null;
+    _graphiteAlphas = null;
     _cancelSelectionPreview();
     _cancelMultiErase();
     if (_imageErase != null) {

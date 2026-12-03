@@ -740,3 +740,11 @@ On the Linux Flutter test runner, a 4096-square drawing with twenty pointer upda
 12.42 ms before and 7.19 ms after. A 512 px eraser over existing ink took 13.34 ms before
 and 7.23 ms after. These medians cover stroke processing and exclude display and input delivery.
 Reproduce with `flutter test tool/large_brush_benchmark_test.dart --reporter expanded`.
+
+For the built-in Pencil, wide dabs reuse the exact blend result for the same grain
+and destination alpha when painting over the same hue. A 128 KiB lookup table exists
+only during a qualifying stroke. Changing pressure or pigment alpha invalidates its
+entries. On the 4K trial above, 20 updates with a 256 px Pencil went from 76.1 ms
+to 45.4 ms, and a 512 px Pencil went from 312.7 ms to 172.3 ms. The latter still
+averages 8.6 ms per update before rendering. A separate regression compares every
+pixel against the uncached path across changes of pressure, angle and pigment alpha.

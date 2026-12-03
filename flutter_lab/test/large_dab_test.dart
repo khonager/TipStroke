@@ -1,5 +1,6 @@
 import 'dart:io';
 import 'dart:math' as math;
+import 'dart:typed_data';
 import 'dart:ui';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -139,6 +140,41 @@ void main() {
     },
   );
 
+  test(
+    'wide graphite matches the per-pixel path through pressure and pigment changes',
+    () {
+      final fast = Sketch(width: 256, height: 256);
+      final reference = Sketch(width: 256, height: 256);
+      final mask = Uint32List(Sketch.tilePixels)
+        ..fillRange(0, Sketch.tilePixels, 0xffffffff);
+      reference.addImportedTiles(0, {for (int i = 0; i < 4; i++) i: mask});
+      reference.setReferenceLayer(0, true);
+      reference.addLayer();
+      for (final doc in [fast, reference]) {
+        final mixed = Uint32List(Sketch.tilePixels);
+        for (int i = 0; i < mixed.length; i++) {
+          mixed[i] = (i % 256) << 24 | (i.isEven ? 0x133755 : 0xff00aa);
+        }
+        doc.addImportedTiles(doc.activeLayer, {0: mixed});
+        doc.tool = DrawingTool.pencil;
+        doc.size = 450;
+        doc.color = 0xa9133755;
+        doc.start(const Offset(65, 53), .8, .25, .7);
+        doc.extend(const Offset(90, 82), .94, .55, -.4);
+        doc.extend(const Offset(126, 90), .94, .55, -.4);
+        doc.color = 0x7f133755;
+        doc.extend(const Offset(150, 98), .94, .55, -.4);
+        doc.finish();
+      }
+      for (int y = 0; y < 256; y++) {
+        expect(
+          [for (int x = 0; x < 256; x++) fast.read(x, y)],
+          [for (int x = 0; x < 256; x++) reference.read(x, y)],
+          reason: 'row $y',
+        );
+      }
+    },
+  );
   test(
     'fully covered opaque ink and empty erasing create no extra undo step',
     () {
