@@ -70,9 +70,16 @@ class _BrushShelfState extends State<BrushShelf> {
   bool busy = false;
   LibraryBrush? _editedTip;
   BrushPreferences get shelf => widget.library;
+  String authorOf(LibraryBrush brush) {
+    final author = brush.source['author'] as String? ?? '';
+    return author.isEmpty && !shelf.custom.contains(brush.id)
+        ? 'TipStroke'
+        : author;
+  }
+
   bool matches(LibraryBrush brush, String query) =>
       brush.name.toLowerCase().contains(query) ||
-      (brush.source['author'] as String? ?? '').toLowerCase().contains(query);
+      authorOf(brush).toLowerCase().contains(query);
 
   bool favoritesFull(LibraryBrush brush) =>
       shelf.favorites.length >= 200 && !shelf.favorites.contains(brush.id);
@@ -538,6 +545,7 @@ class _BrushShelfState extends State<BrushShelf> {
                 itemCount: visible.length,
                 itemBuilder: (context, index) {
                   final b = visible[index];
+                  final author = authorOf(b);
                   return ListTile(
                     key: ValueKey(b.id),
                     title: Text(b.name),
@@ -545,8 +553,7 @@ class _BrushShelfState extends State<BrushShelf> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        if (b.source['author'] case final String author
-                            when author.isNotEmpty)
+                        if (author.isNotEmpty)
                           Text(
                             author,
                             maxLines: 1,

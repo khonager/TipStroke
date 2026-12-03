@@ -420,6 +420,11 @@ void main() {
     expect(find.byKey(ValueKey(brush.id)), findsOneWidget);
     expect(find.text('Studio Finch'), findsOneWidget);
     expect(find.byKey(ValueKey(stock.last.id)), findsNothing);
+    await tester.enterText(find.byType(TextField), ' tipSTROKE ');
+    await tester.pump();
+    expect(find.byKey(ValueKey(stock.last.id)), findsOneWidget);
+    expect(find.byKey(ValueKey(brush.id)), findsNothing);
+    expect(find.text('TipStroke'), findsOneWidget);
     await tester.enterText(find.byType(TextField), 'no such author');
     await tester.pump();
     expect(find.text('No matching brushes.'), findsOneWidget);
