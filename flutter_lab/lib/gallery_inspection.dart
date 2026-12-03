@@ -40,9 +40,9 @@ class _GridImage extends ImageProvider<_GridImage> {
   int get hashCode => Object.hash(project.directory.path, project.modified);
 }
 
-Widget artworkImage(ImageProvider image) => Image(
+Widget artworkImage(ImageProvider image, {BoxFit fit = BoxFit.contain}) => Image(
   image: image,
-  fit: BoxFit.contain,
+  fit: fit,
   errorBuilder: (_, __, ___) => const Center(child: Icon(Icons.draw_outlined)),
 );
 
@@ -269,7 +269,7 @@ class _PinchArtworkState extends State<PinchArtwork> {
               if (!pinched) widget.open();
             }
           : null,
-      child: artworkImage(galleryThumbnail(widget.project)),
+      child: artworkImage(galleryThumbnail(widget.project), fit: BoxFit.cover),
     ),
   );
 }

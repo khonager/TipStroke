@@ -13,6 +13,9 @@ case "$1" in
         pkg=$(sed -n "s/^package: name='\([^']*\)'.*/\1/p" "$out/android-package.txt")
         activity=$(sed -n "s/^launchable-activity: name='\([^']*\)'.*/\1/p" "$out/android-package.txt")
         adb shell run-as "$pkg" rm -f files/codec-smoke.txt files/texture-preview-ready files/texture-preview.png
+        adb shell run-as "$pkg" mkdir -p files
+        adb shell -T "run-as '$pkg' sh -c 'cat >files/video-with-longer-audio.mp4'" < tools/fixtures/video-with-longer-audio.mp4
+        adb shell -T "run-as '$pkg' sh -c 'cat >files/three-colors-20min.mp4'" < tools/fixtures/three-colors-20min.mp4
         adb shell am start -W -n "$pkg/$activity"
         texture_ready() { adb shell run-as "$pkg" test -f files/texture-preview-ready; }
         capture_texture() {
@@ -33,6 +36,8 @@ case "$1" in
         xcrun simctl install "$device" "$app"
         sandbox=$(xcrun simctl get_app_container "$device" "$pkg" data)
         support="$sandbox/Library/Application Support"
+        mkdir -p "$support"
+        cp tools/fixtures/three-colors-20min.mp4 "$support/"
         rm -f "$support/codec-smoke.txt" "$support/texture-preview-ready" "$support/texture-preview.png"
         texture_ready() { test -f "$support/texture-preview-ready"; }
         capture_texture() {
@@ -56,6 +61,7 @@ case "$1" in
     *) exit 2 ;;
 esac
 captured=
+saved_movie=
 report_polls=90
 # Allow the iOS app to finish its screenshot wait and write the pixel report.
 if [[ "$1" == ios ]]; then report_polls=330; fi
@@ -64,8 +70,37 @@ for ((i=0; i<report_polls; i++)); do
         capture_texture
         captured=yes
     fi
+    if [[ "$1" == android && -n "$captured" && -z "$saved_movie" ]] &&
+        adb shell dumpsys window | grep -Ei 'mCurrentFocus.*documentsui' > /dev/null; then
+        adb shell uiautomator dump /sdcard/codec-files.xml > /dev/null
+        button=$(adb exec-out cat /sdcard/codec-files.xml | python3 -c '
+import re, sys, xml.etree.ElementTree as ET
+for node in ET.parse(sys.stdin).iter("node"):
+    if node.get("text", "").lower() == "save" and node.get("enabled") == "true":
+        x, y, right, bottom = map(int, re.findall(r"-?\d+", node.get("bounds")))
+        print((x + right) // 2, (y + bottom) // 2)
+        break')
+        if [[ -n "$button" ]]; then
+            read -r x y <<< "$button"
+            adb shell input tap "$x" "$y"
+            saved_movie=yes
+        fi
+    fi
     read_report > "$out/report.txt" || true
     if grep -q '^passed ' "$out/report.txt"; then
+        if [[ "$1" == android ]]; then
+            adb exec-out run-as "$pkg" cat files/codec-smoke.mp4 > "$out/source.mp4"
+            # DocumentsUI chooses the initial directory for the emulator image.
+            # Locate the actual public document independently of the app.
+            movie_path=$(adb shell "find /storage/emulated/0 -name tipstroke-codec-export.mp4 2>/dev/null || true" | tr -d '\r' | head -n 1)
+            if [[ -z "$movie_path" ]]; then
+                echo "Files reported success, but its public movie was not found."
+                cat "$out/report.txt"
+                exit 1
+            fi
+            adb exec-out cat "$movie_path" > "$out/exported.mp4"
+            cmp "$out/source.mp4" "$out/exported.mp4"
+        fi
         read_scene > "$out/brush-scene.argb"
         test "$(wc -c < "$out/brush-scene.argb")" -eq $((256 * 416 * 4))
         cat "$out/report.txt"

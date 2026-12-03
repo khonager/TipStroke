@@ -240,6 +240,48 @@ void main() {
     expect(doc.selectedFrame, 1);
   });
   for (final platform in [TargetPlatform.android, TargetPlatform.iOS]) {
+    testWidgets(
+      'mobile movie export hands a completed file to Files and the media library on $platform',
+      (t) async {
+        final dir = Directory.systemTemp.createTempSync('movie-path');
+        addTearDown(() => dir.deleteSync(recursive: true));
+        final file = File('${dir.path}/film.mp4');
+        const length = 600 * 1024 * 1024;
+        final handle = file.openSync(mode: FileMode.write);
+        handle.truncateSync(length);
+        handle.closeSync();
+        await t.pumpWidget(const MaterialApp(home: Scaffold()));
+        final ctx = t.element(find.byType(Scaffold));
+        final messenger =
+            TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+        const media = MethodChannel('dev.tipstroke/media');
+        final calls = <String>[];
+        bool accept = false;
+        messenger.setMockMethodCallHandler(media, (call) async {
+          calls.add(call.method);
+          expect(call.arguments, {
+            'path': file.path,
+            'name': 'film.mp4',
+            'mime': 'video/mp4',
+          });
+          expect(file.lengthSync(), length);
+          return call.method == 'saveFileFromPath' ? accept : null;
+        });
+        addTearDown(() => messenger.setMockMethodCallHandler(media, null));
+        Future<bool> save(ExportDestination dest) =>
+            deliverExportFile(ctx, dest, file, 'film.mp4', 'video/mp4');
+        expect(await save(ExportDestination.files), isFalse);
+        accept = true;
+        expect(await save(ExportDestination.files), isTrue);
+        expect(await save(ExportDestination.library), isTrue);
+        expect(calls, [
+          'saveFileFromPath',
+          'saveFileFromPath',
+          'saveToLibrary',
+        ]);
+      },
+      variant: TargetPlatformVariant.only(platform),
+    );
     testWidgets('GIF progress names the chosen library on $platform', (
       t,
     ) async {
@@ -515,6 +557,12 @@ void main() {
         expect(shared.every((f) => !f.existsSync()), isTrue);
         final staged = <String, Uint8List>{};
         messenger.setMockMethodCallHandler(channel, (call) async {
+          if (call.method == 'saveFileFromPath') {
+            files.saved = File(
+              call.arguments['path'] as String,
+            ).readAsBytesSync();
+            return true;
+          }
           expect(call.method, 'saveBatchToLibrary');
           for (final file in call.arguments['files'] as List) {
             expect(file['name'], 'Same name.gif');

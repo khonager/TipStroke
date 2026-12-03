@@ -123,6 +123,41 @@ Future<bool> deliverExport(
       null;
 }
 
+/// The encoder has already written the movie. Mobile pickers and media libraries
+/// receive the source path and copy from disk while the caller keeps it alive.
+Future<bool> deliverExportFile(
+  BuildContext context,
+  ExportDestination destination,
+  File file,
+  String name,
+  String mime,
+) async {
+  const media = MethodChannel('dev.tipstroke/media');
+  final args = {'path': file.path, 'name': name, 'mime': mime};
+  if (destination == ExportDestination.share) {
+    return shareExportFiles(context, [XFile(file.path, mimeType: mime)]);
+  }
+  if (destination == ExportDestination.library) {
+    try {
+      await media.invokeMethod<void>('saveToLibrary', args);
+      _reportLibrarySave(context);
+      return true;
+    } on PlatformException catch (error) {
+      if (!await _offerFiles(context, error)) return false;
+    }
+  }
+  if (defaultTargetPlatform == TargetPlatform.android ||
+      defaultTargetPlatform == TargetPlatform.iOS) {
+    return await media.invokeMethod<bool>('saveFileFromPath', args) ?? false;
+  }
+  return await FilePicker.saveFile(
+        fileName: name,
+        bytes: await file.readAsBytes(),
+        mimeType: mime,
+      ) !=
+      null;
+}
+
 Future<bool> shareExportFiles(BuildContext context, List<XFile> files) async {
   final box = context.findRenderObject() as RenderBox;
   final center = box.localToGlobal(box.size.center(Offset.zero));
@@ -167,7 +202,7 @@ Future<bool> _offerFiles(BuildContext context, PlatformException error) async {
 Future<bool> deliverLibraryBatch(
   BuildContext context,
   List<Map<String, String>> files,
-  Future<Uint8List> Function() makeArchive,
+  Future<File> Function() makeArchive,
 ) async {
   try {
     await const MethodChannel(
@@ -180,11 +215,11 @@ Future<bool> deliverLibraryBatch(
   }
   final data = await makeArchive();
   if (!context.mounted) return false;
-  return deliverExport(
+  return deliverExportFile(
     context,
     ExportDestination.files,
-    'Drawings.zip',
     data,
+    'Drawings.zip',
     'application/zip',
   );
 }

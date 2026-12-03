@@ -1,5 +1,6 @@
 package dev.tipstroke.media;
 
+import android.app.Activity;
 import android.app.ActivityManager;
 import android.content.ContentResolver;
 import android.content.BroadcastReceiver;
@@ -35,15 +36,68 @@ import java.util.concurrent.Executors;
 import io.flutter.embedding.engine.plugins.FlutterPlugin;
 import io.flutter.plugin.common.MethodCall;
 import io.flutter.plugin.common.MethodChannel;
+import io.flutter.plugin.common.PluginRegistry.ActivityResultListener;
+import io.flutter.embedding.engine.plugins.activity.ActivityAware;
+import io.flutter.embedding.engine.plugins.activity.ActivityPluginBinding;
 
 /** The platform decodes one requested video frame at a time, off the UI thread. */
-public final class TipStrokeMediaPlugin implements FlutterPlugin, MethodChannel.MethodCallHandler {
+public final class TipStrokeMediaPlugin implements FlutterPlugin, MethodChannel.MethodCallHandler, ActivityAware, ActivityResultListener {
     private MethodChannel channel;
     private long canvasLayerBytes;
     private ContentResolver resolver;
     private Context context;
     private ExecutorService worker;
     private final Handler ui = new Handler(Looper.getMainLooper());
+
+    private static final int EXPORT_DOCUMENT = 0x5453;
+    private ActivityPluginBinding activity;
+    private MethodChannel.Result pendingExport;
+    private File exportSource;
+
+    @Override public void onAttachedToActivity(ActivityPluginBinding binding) {
+        activity = binding;
+        binding.addActivityResultListener(this);
+    }
+
+    @Override public void onDetachedFromActivityForConfigChanges() {
+        if (activity != null) activity.removeActivityResultListener(this);
+        activity = null;
+    }
+
+    @Override public void onReattachedToActivityForConfigChanges(ActivityPluginBinding binding) {
+        onAttachedToActivity(binding);
+    }
+
+    @Override public void onDetachedFromActivity() {
+        onDetachedFromActivityForConfigChanges();
+        if (pendingExport != null) pendingExport.success(false);
+        pendingExport = null;
+        exportSource = null;
+    }
+
+    @Override public boolean onActivityResult(int requestCode, int resultCode, Intent data) {
+        if (requestCode != EXPORT_DOCUMENT || pendingExport == null) return false;
+        MethodChannel.Result result = pendingExport;
+        File source = exportSource;
+        pendingExport = null;
+        exportSource = null;
+        Uri uri = data == null ? null : data.getData();
+        if (resultCode != Activity.RESULT_OK || uri == null) {
+            result.success(false);
+            return true;
+        }
+        worker.execute(() -> {
+            try (OutputStream out = resolver.openOutputStream(uri, "wt")) {
+                if (out == null) throw new IOException("Could not open selected file.");
+                Files.copy(source.toPath(), out);
+            } catch (Exception e) {
+                ui.post(() -> result.error("export_file", e.getMessage(), null));
+                return;
+            }
+            ui.post(() -> result.success(true));
+        });
+        return true;
+    }
 
     @Override public void onAttachedToEngine(FlutterPluginBinding binding) {
         channel = new MethodChannel(binding.getBinaryMessenger(), "dev.tipstroke/media");
@@ -61,6 +115,25 @@ public final class TipStrokeMediaPlugin implements FlutterPlugin, MethodChannel.
     }
 
     @Override public void onMethodCall(MethodCall call, MethodChannel.Result result) {
+        if (call.method.equals("saveFileFromPath")) {
+            if (activity == null || pendingExport != null) {
+                result.error("export_file", "The document picker is unavailable.", null);
+                return;
+            }
+            try {
+                String path = call.argument("path"), name = call.argument("name"), mime = call.argument("mime");
+                exportSource = new File(path);
+                pendingExport = result;
+                Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                    .setType(mime).putExtra(Intent.EXTRA_TITLE, name);
+                activity.getActivity().startActivityForResult(intent, EXPORT_DOCUMENT);
+            } catch (Exception e) {
+                pendingExport = null;
+                exportSource = null;
+                result.error("export_file", e.getMessage(), null);
+            }
+            return;
+        }
         if (call.method.equals("saveToLibrary") || call.method.equals("saveBatchToLibrary")) {
             worker.execute(() -> {
                 try {
@@ -223,10 +296,16 @@ public final class TipStrokeMediaPlugin implements FlutterPlugin, MethodChannel.
         try {
             extractor.setDataSource(path);
             for (int track = 0; track < extractor.getTrackCount(); track++) {
-                String mime = extractor.getTrackFormat(track).getString(MediaFormat.KEY_MIME);
+                MediaFormat format = extractor.getTrackFormat(track);
+                String mime = format.getString(MediaFormat.KEY_MIME);
                 if (mime == null || !mime.startsWith("video/")) continue;
                 extractor.selectTrack(track);
-                extractor.seekTo(requestedUs, MediaExtractor.SEEK_TO_PREVIOUS_SYNC);
+                long seekUs = requestedUs;
+                if (format.containsKey(MediaFormat.KEY_DURATION)) {
+                    long durationUs = format.getLong(MediaFormat.KEY_DURATION);
+                    if (durationUs > 0) seekUs = Math.min(requestedUs, durationUs - 1);
+                }
+                extractor.seekTo(seekUs, MediaExtractor.SEEK_TO_PREVIOUS_SYNC);
                 long nearest = -1;
                 for (long time = extractor.getSampleTime(); time >= 0; time = extractor.getSampleTime()) {
                     if (nearest < 0 || Math.abs(time - requestedUs) < Math.abs(nearest - requestedUs)) nearest = time;

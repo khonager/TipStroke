@@ -8,6 +8,7 @@ import 'package:path_provider/path_provider.dart';
 
 import 'package:flutter/services.dart' show SystemNavigator;
 import 'gallery_store.dart';
+import 'gallery_masonry.dart';
 import 'gallery_thumbnail.dart';
 import 'gallery_export.dart';
 import 'gallery_layout.dart';

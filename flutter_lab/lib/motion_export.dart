@@ -292,13 +292,7 @@ Future<Uint8List> _combine(_CombineInput input) async {
   return File('$dir/frames.zip').readAsBytes();
 }
 
-Future<Uint8List> encodeClip(
-  ClipSource source,
-  ClipFormat format,
-  int longEdge, {
-  void Function(int, int)? progress,
-  double? scaleFraction,
-}) async {
+(int, int) _clipSize(ClipSource source, int longEdge, double? scaleFraction) {
   if (source.count < 1) throw StateError('There are no frames to export.');
   final scale = math.min(
     1.0,
@@ -307,23 +301,68 @@ Future<Uint8List> encodeClip(
             ? 1.0
             : longEdge / math.max(source.width, source.height)),
   );
-  final w = math.max(1, (source.width * scale).round()),
-      h = math.max(1, (source.height * scale).round());
-  Future<Uint8List> render(int index) async {
-    if (source.renderVideo != null) return source.renderVideo!(index, w, h);
-    return renderClipFrame(await source.frame(index), w, h);
+  return (
+    math.max(1, (source.width * scale).round()),
+    math.max(1, (source.height * scale).round()),
+  );
+}
+
+Future<Uint8List> _renderSourceFrame(
+  ClipSource source,
+  int index,
+  int w,
+  int h,
+) async => source.renderVideo != null
+    ? source.renderVideo!(index, w, h)
+    : renderClipFrame(await source.frame(index), w, h);
+
+Stream<Uint8List> _samples(
+  ClipSource source,
+  int w,
+  int h,
+  void Function(int, int)? progress,
+) async* {
+  for (int i = 0; i < source.count; i++) {
+    final rgba = await _renderSourceFrame(source, i, w, h);
+    for (int n = 0; n < source.ticks(i); n++) yield rgba;
+    progress?.call(i + 1, source.count);
   }
+}
 
+Future<void> writeClipMp4(
+  File file,
+  ClipSource source, {
+  int longEdge = 0,
+  double? scaleFraction,
+  void Function(int, int)? progress,
+}) {
+  final (w, h) = _clipSize(source, longEdge, scaleFraction);
+  return writeMp4(
+    file,
+    width: w,
+    height: h,
+    fps: source.fps,
+    frames: _samples(source, w, h, progress),
+  );
+}
+
+Future<Uint8List> encodeClip(
+  ClipSource source,
+  ClipFormat format,
+  int longEdge, {
+  void Function(int, int)? progress,
+  double? scaleFraction,
+}) async {
+  final (w, h) = _clipSize(source, longEdge, scaleFraction);
+  Future<Uint8List> render(int index) =>
+      _renderSourceFrame(source, index, w, h);
   if (format == ClipFormat.mp4) {
-    Stream<Uint8List> samples() async* {
-      for (int i = 0; i < source.count; i++) {
-        final rgba = await render(i);
-        for (int n = 0; n < source.ticks(i); n++) yield rgba;
-        progress?.call(i + 1, source.count);
-      }
-    }
-
-    return encodeMp4(width: w, height: h, fps: source.fps, frames: samples());
+    return encodeMp4(
+      width: w,
+      height: h,
+      fps: source.fps,
+      frames: _samples(source, w, h, progress),
+    );
   }
   final dir = await Directory.systemTemp.createTemp('tipstroke-frames-');
   try {
@@ -429,23 +468,52 @@ class _ClipDialogState extends State<_ClipDialog> {
         savingTo = destination;
         total = source.count;
       });
-      final bytes = await encodeClip(
-        source,
-        format,
-        0,
-        scaleFraction: scale,
-        progress: (i, _) {
-          if (mounted) setState(() => complete = i);
-        },
-      );
-      if (!mounted) return;
-      final saved = await deliverExport(
-        context,
-        destination,
-        '${exportBaseName(fileName)}.${format.extension}',
-        bytes,
-        format.mime,
-      );
+      final name = '${exportBaseName(fileName)}.${format.extension}';
+      void progress(int i, int _) {
+        if (mounted) setState(() => complete = i);
+      }
+
+      final bool saved;
+      if (format == ClipFormat.mp4) {
+        final scratch = await Directory.systemTemp.createTemp(
+          'tipstroke-movie-',
+        );
+        try {
+          final file = File('${scratch.path}/$name');
+          await writeClipMp4(
+            file,
+            source,
+            scaleFraction: scale,
+            progress: progress,
+          );
+          if (!mounted) return;
+          saved = await deliverExportFile(
+            context,
+            destination,
+            file,
+            name,
+            format.mime,
+          );
+        } finally {
+          await scratch.delete(recursive: true);
+        }
+      } else {
+        final bytes = await encodeClip(
+          source,
+          format,
+          0,
+          scaleFraction: scale,
+          progress: progress,
+        );
+        if (!mounted) return;
+        saved = await deliverExport(
+          context,
+          destination,
+          name,
+          bytes,
+          format.mime,
+        );
+      }
       if (saved && mounted) Navigator.pop(context);
     } catch (e) {
       if (mounted) setState(() => error = 'Export failed. $e');

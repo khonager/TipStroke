@@ -78,6 +78,25 @@ final class FlutterGalleryTests: XCTestCase {
         XCTAssertLessThanOrEqual(abs(try countDarkCenterPixels(reopened) - ink), max(20, (ink - clean) / 20))
         keep(reopened, "Reopened Flutter drawing")
 
+        export.tap()
+        item("Export editable project").tap()
+        let filesSave = app.buttons["Save"].firstMatch
+        XCTAssertTrue(filesSave.waitForExistence(timeout: 30), app.debugDescription)
+        if !filesSave.isEnabled {
+            let location = item(app.frame.width < 600 ? "On My iPhone" : "On My iPad")
+            if location.exists && location.isHittable { location.tap() }
+        }
+        let canSave = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            filesSave.exists && filesSave.isEnabled && filesSave.isHittable
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [canSave], timeout: 10), .completed, app.debugDescription)
+        keep(app.screenshot(), "Editable project in Files")
+        filesSave.tap()
+        let backInEditor = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            !filesSave.exists && export.isHittable
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [backInEditor], timeout: 20), .completed, app.debugDescription)
+
         item("Canvas actions").tap()
         item("Animation timeline").tap()
         item("Add blank frame").tap()
@@ -132,13 +151,17 @@ final class FlutterGalleryTests: XCTestCase {
         XCTAssertTrue(photos.waitForExistence(timeout: 6))
         photos.tap()
         let permissions = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.firstMatch
-        if permissions.waitForExistence(timeout: 8) {
-            let allow = permissions.buttons.matching(NSPredicate(format: "label BEGINSWITH[c] 'Allow' OR label BEGINSWITH[c] 'Add'")).firstMatch
-            XCTAssertTrue(allow.exists, permissions.debugDescription)
-            allow.tap()
+        // A busy simulator can surface Photos permission after encoding finishes.
+        // Keep watching for the decision until the export dialog actually closes.
+        let deadline = Date().addingTimeInterval(100)
+        while item("Export motion").exists && Date() < deadline {
+            if permissions.exists {
+                let allow = permissions.buttons.matching(NSPredicate(format: "label BEGINSWITH[c] 'Allow' OR label BEGINSWITH[c] 'Add'")).firstMatch
+                if allow.exists && allow.isHittable { allow.tap() }
+            }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.5))
         }
-        let finished = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in !item("Export motion").exists }, object: nil)
-        XCTAssertEqual(XCTWaiter.wait(for: [finished], timeout: 30), .completed, app.debugDescription)
+        XCTAssertFalse(item("Export motion").exists, app.debugDescription)
         item("Undo").tap()
         item("Canvas actions").tap()
         item("Animation timeline").tap()

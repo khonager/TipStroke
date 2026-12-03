@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter/services.dart';
+import 'package:ink_lab/media_import.dart';
 import 'package:image/image.dart' as img;
 import 'package:ink_lab/native_import.dart';
 import 'package:ink_lab/native_package.dart';
@@ -9,6 +11,48 @@ import 'package:ink_lab/sketch.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  test(
+    'long source videos use the device metadata reader and enforce the portable limit only on packaging',
+    () async {
+      final dir = await Directory.systemTemp.createTemp('disk-video-import');
+      addTearDown(() => dir.delete(recursive: true));
+      final movie = File('${dir.path}/episode.mp4');
+      final handle = await movie.open(mode: FileMode.write);
+      await handle.truncate(nativePackageByteLimit + 1);
+      await handle.close();
+      const channel = MethodChannel('dev.tipstroke/media');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        expect(call.method, 'videoInfo');
+        expect(call.arguments['path'], movie.path);
+        return {
+          'width': 1920,
+          'height': 1080,
+          'durationMs': 1200000,
+          'frameRate': 24.0,
+        };
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      final source = await ImportedClip.read(movie, 'episode.mp4');
+      final doc = Sketch()..setVideoEdit(source.appendTo(null));
+      doc.pendingVideoSources[source.asset.fileName] = movie;
+      expect(doc.videoEdit!.durationUs, 1200000000);
+      expect(
+        () => writeNativePackages(File('${dir.path}/episode.tipstroke'), [
+          (name: 'Episode', drawing: doc.snapshotForDisk()),
+        ]),
+        throwsA(
+          isA<FormatException>().having(
+            (e) => e.message,
+            'limit',
+            contains('2 GiB'),
+          ),
+        ),
+      );
+      expect(await movie.length(), nativePackageByteLimit + 1);
+    },
+  );
   test(
     'a native selected cel loads from its frame directory, with legacy base fallback',
     () async {
@@ -113,18 +157,27 @@ void main() {
       art.setVideoEdit(
         VideoEdit(
           {asset.id: asset},
-          [VideoClip('clip', asset.id, 'Page', 0, 1000000)],
+          [
+            VideoClip('clip', asset.id, 'Page', 0, 1000000),
+            VideoClip(
+              'actor',
+              asset.id,
+              'Actor',
+              0,
+              500000,
+              keys: [const ClipKey(0, ClipPose(x: .2))],
+            ),
+          ],
+          overlayStarts: {'actor': 200000},
         ),
       );
       art.pendingVideoSources[asset.fileName] = file;
       art.seekVideo(123456);
       final archive = File('${temp.path}/both.tipstroke');
-      await archive.writeAsBytes(
-        encodeNativePackages([
-          (drawing: art.snapshotForDisk(), name: 'Media'),
-          (drawing: Sketch().snapshotForDisk(), name: 'Other'),
-        ]),
-      );
+      writeNativePackages(archive, [
+        (drawing: art.snapshotForDisk(), name: 'Media'),
+        (drawing: Sketch().snapshotForDisk(), name: 'Other'),
+      ]);
       final out = Directory('${temp.path}/saved')..createSync();
       await openNativePackage(
         archive,
@@ -142,6 +195,8 @@ void main() {
           doc.selectFrame(0);
           expect(doc.read(12, 12), isNot(0));
           expect(doc.videoEdit!.assets['still']!.nativeMetadata!['width'], 3);
+          expect(doc.videoEdit!.overlayStarts, {'actor': 200000});
+          expect(doc.videoEdit!.samples(220000).last.clip.poseAt(20000).x, .2);
           expect(doc.videoPositionUs, 123456);
         },
       );

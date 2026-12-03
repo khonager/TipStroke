@@ -50,7 +50,8 @@ class ImportedClip {
     }
 
     final size = await file.length();
-    if (size <= 0 || size > (kind == 'gif' ? 32 : 512) * 1024 * 1024) {
+    if (size <= 0 ||
+        (kind != 'video' && size > (kind == 'gif' ? 32 : 512) * 1024 * 1024)) {
       throw const FormatException('The media file is empty or too large.');
     }
     late final int duration, width, height;
@@ -131,8 +132,17 @@ class ImportedClip {
     }
   }
 
-  VideoEdit appendTo(VideoEdit? current) => VideoEdit(
+  VideoEdit appendTo(VideoEdit? current, {int? overlayAt}) => VideoEdit(
     {...?current?.assets, asset.id: asset},
-    [...?current?.clips, clip],
+    [
+      ...?current?.clips.take(current.sequenceLength),
+      if (overlayAt == null) clip,
+      ...?current?.clips.skip(current.sequenceLength),
+      if (overlayAt != null) clip,
+    ],
+    overlayStarts: {
+      ...?current?.overlayStarts,
+      if (overlayAt != null) clip.id: overlayAt,
+    },
   );
 }

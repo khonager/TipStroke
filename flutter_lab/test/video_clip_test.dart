@@ -47,6 +47,68 @@ Future<Uint8List> solid(int color) async {
 }
 
 void main() {
+  test(
+    'timed overlays composite in layer order, split independently and survive gaps and undo',
+    () async {
+      final dir = Directory.systemTemp.createTempSync('layered-clip');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final media = await Directory('${dir.path}/media').create();
+      for (final (name, color) in [('red', 0xffff0000), ('blue', 0xff0000ff)]) {
+        await File('${media.path}/$name.png').writeAsBytes(await solid(color));
+      }
+      final red = VideoAsset('red', 'Scene', 'image', 'red.png', 3000000);
+      final blue = VideoAsset('blue', 'Actor', 'image', 'blue.png', 3000000);
+      final base = VideoClip('b', 'red', 'Scene', 0, 1000000);
+      final actor = VideoClip(
+        'a',
+        'blue',
+        'Actor',
+        0,
+        2000000,
+        keys: [
+          const ClipKey(0, ClipPose(opacity: .5)),
+          const ClipKey(1500000, ClipPose(opacity: .5)),
+        ],
+      );
+      final edit = VideoEdit(
+        {'red': red, 'blue': blue},
+        [base, actor],
+        overlayStarts: {'a': 500000},
+      );
+      final doc = Sketch(width: 8, height: 8)..setVideoEdit(edit);
+      Future<List<int>> pixel(int time) async {
+        final rgba = (await videoFrameRgba(doc, dir, time, 8, 8))!;
+        return rgba.sublist(4 * 36, 4 * 37);
+      }
+
+      expect(await pixel(0), [255, 0, 0, 255]);
+      final over = await pixel(600000);
+      expect(over[0], closeTo(128, 2));
+      expect(over[2], closeTo(127, 2));
+      expect(over[3], 255);
+      final solo = await pixel(1800000);
+      expect(solo[0], 0);
+      expect(solo[2], 255);
+      expect(solo[3], closeTo(127, 2));
+      final split = edit.split(1, 1000000, 'later');
+      expect(split.startUs(2), 1500000);
+      expect(
+        split.clips[2].poseAt(20000).opacity,
+        actor.poseAt(1020000).opacity,
+      );
+      final moved = split.moveOverlayTo(2, 3000000);
+      doc.setVideoEdit(moved);
+      expect(await pixel(2000000), [0, 0, 0, 0]);
+      final restored = VideoEdit.fromJson(moved.json);
+      expect(restored.durationUs, 4000000);
+      expect(restored.samples(3500000).single.clip.id, 'later');
+      doc.undo();
+      expect(doc.videoEdit!.durationUs, 2500000);
+      final only = edit.remove(0)!;
+      expect(only.samples(0), isEmpty);
+      expect(only.samples(500000).single.clip.id, 'a');
+    },
+  );
   testWidgets(
     'a PNG clip moves under the finger at the playhead and Cancel preserves its previous pose',
     (t) async {
@@ -126,6 +188,23 @@ void main() {
       }
 
       await move();
+      final pad = find.byKey(const ValueKey('clip-placement-pad'));
+      final compactWidth = t.getSize(pad).width;
+      await t.tap(find.byTooltip('Expand placement canvas'));
+      await t.pumpAndSettle();
+      expect(t.getSize(pad).width, greaterThan(compactWidth));
+      await t.tap(find.byTooltip('Preview composed frame'));
+      await t.pump();
+      for (var i = 0; i < 160 && find.byType(Image).evaluate().isEmpty; i++) {
+        await t.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 15)),
+        );
+        await t.pump();
+      }
+      expect(find.byType(Image), findsOneWidget);
+      expect(doc.videoEdit!.clips.single.keys, hasLength(1));
+      await t.tap(find.byTooltip('Back to placement'));
+      await t.pumpAndSettle();
       await t.tap(find.text('Cancel'));
       await t.pumpAndSettle();
       expect(doc.videoEdit!.clips.single.keys, hasLength(1));
@@ -139,6 +218,23 @@ void main() {
         clip.poseAt(duration ~/ 4).x,
         closeTo((clip.keys.first.pose.x + clip.keys.last.pose.x) / 2, .00001),
       );
+      final durationButton = find.text('Image duration');
+      await t.ensureVisible(durationButton);
+      await t.tap(durationButton);
+      await t.pumpAndSettle();
+      final field = find.widgetWithText(TextField, 'Visible for (seconds)');
+      await t.enterText(field, '0');
+      await t.tap(find.text('Apply'));
+      await t.pump();
+      expect(doc.videoEdit!.durationUs, duration);
+      await t.enterText(field, '601.5');
+      await t.tap(find.text('Apply'));
+      await t.pumpAndSettle();
+      expect(doc.videoEdit!.durationUs, 601500000);
+      expect(doc.videoEdit!.clips.single.keys.map((k) => k.timeUs), [
+        0,
+        duration ~/ 2,
+      ]);
       expect(doc.frameCount, 1);
       expect(doc.videoEdit!.assets, hasLength(1));
       await t.pumpWidget(const SizedBox());

@@ -1,12 +1,13 @@
 // Flutter application entry point for the device codec smoke test.
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:flutter/widgets.dart';
+import 'package:flutter/services.dart';
 import 'package:image/image.dart' as img;
 import 'package:path_provider/path_provider.dart';
 import 'package:tipstroke_media/tipstroke_media.dart';
 import 'package:ink_lab/mp4_export.dart';
+import 'package:ink_lab/media_import.dart';
 import 'package:ink_lab/motion_export.dart';
 import 'package:ink_lab/sketch.dart';
 import 'package:ink_lab/sketch_store.dart';
@@ -47,7 +48,8 @@ Future<void> checkSavedVideoExport(
     ..seekVideo(1400000);
   final store = SketchStore(File('${project.path}/sketch.bin'));
   await store.save(doc);
-  final bytes = await store.withAnimationFrames((drawing, read) {
+  final result = File('${project.path}/gallery.mp4');
+  await store.withAnimationFrames((drawing, read) {
     if (read == null) throw StateError('Expected paged source-video export');
     final source = timelineSource(
       drawing,
@@ -55,11 +57,8 @@ Future<void> checkSavedVideoExport(
       readFrame: read,
       format: ClipFormat.mp4,
     );
-    return encodeClip(source, ClipFormat.mp4, 0);
+    return writeClipMp4(result, source);
   });
-  final result = await File(
-    '${project.path}/gallery.mp4',
-  ).writeAsBytes(bytes, flush: true);
   for (final (ms, expected) in [(200, 1), (750, 0), (1400, 2)]) {
     final frame = img.decodePng(await MediaDecoder.frame(result.path, ms, 66));
     if (frame == null)
@@ -72,6 +71,48 @@ Future<void> checkSavedVideoExport(
       throw StateError('Unexpected gallery export color at $ms ms: $pixel');
     }
   }
+}
+
+Future<void> checkLongTimeline(Directory project, File movie) async {
+  final incoming = await ImportedClip.read(movie, 'Episode.mp4');
+  await incoming.copyInto(project);
+  final actorFile = File('${project.path}/actor.png');
+  final pixels = img.Image(width: 8, height: 8, numChannels: 4)..clear(img.ColorRgba8(255, 0, 255, 255));
+  await actorFile.writeAsBytes(img.encodePng(pixels));
+  final actor = await ImportedClip.read(actorFile, 'Actor.png');
+  await actor.copyInto(project);
+  final edit = actor.appendTo(incoming.appendTo(null), overlayAt: 599000000);
+  final moving = actor.clip.withKey(const ClipKey(0, ClipPose(x: -.25, scale: .25)))
+      .withKey(const ClipKey(1000000, ClipPose(x: .25, scale: .25)));
+  final doc = Sketch(width: 32, height: 32)
+    ..setFps(24)
+    ..setVideoEdit(edit.replace(1, moving))
+    ..seekVideo(600000000);
+  final store = SketchStore(File('${project.path}/sketch.bin'));
+  await store.save(doc);
+  await store.withAnimationFrames((reopened, read) async {
+    if (reopened.frameCount != 1 || reopened.videoPositionUs != 600000000) {
+      throw StateError('The sparse 20-minute scene did not reopen at its saved time.');
+    }
+    final source = timelineSource(reopened, project: project, readFrame: read, format: ClipFormat.mp4);
+    if (source.count != 28800) throw StateError('Unexpected frame count: ${source.count}');
+    for (final (index, channel) in [(28776, 2), (24, 0), (14376, 1), (14400, 1), (14472, 1), (28776, 2)]) {
+      final rgba = await source.renderVideo!(index, 32, 32);
+      if (index == 14376 || index == 14400 || index == 14472) {
+        final x = index == 14376 ? 8 : 24;
+        final at = 4 * (16 * 32 + x);
+        final magenta = rgba[at] > 230 && rgba[at + 1] < 30 && rgba[at + 2] > 230;
+        if (magenta != (index != 14472)) {
+          throw StateError('The moving actor has the wrong visibility or pose at frame $index.');
+        }
+      }
+      const center = 4 * (16 * 32 + 16);
+      if (rgba[center + channel] < 160 || rgba[center + (channel + 1) % 3] > 80 ||
+          rgba[center + (channel + 2) % 3] > 80) {
+        throw StateError('Incorrect composited episode color at frame $index.');
+      }
+    }
+  });
 }
 
 Future<void> main() async {
@@ -131,15 +172,36 @@ Future<void> main() async {
       if (entry.$2 ? pixel.r <= pixel.b + 32 : pixel.b <= pixel.r + 32)
         throw StateError('Incorrect video color at ${entry.$1}: $pixel');
     }
+    if (Platform.isAndroid) {
+      // The final picture is blue at 0.6 s; silent audio continues to 20 s.
+      final path = '${root.path}/video-with-longer-audio.mp4';
+      final late = img.decodePng(await MediaDecoder.frame(path, 19170, 32));
+      if (late == null || late.width != 32 ||
+          late.getPixel(16, 16).b <= late.getPixel(16, 16).r + 32) {
+        throw StateError('The 19.17 s seek did not hold the final blue picture');
+      }
+    }
     final project = await root.createTemp('saved-video-export-');
     try {
       await checkSavedVideoExport(project, movie, ms);
     } finally {
       await project.delete(recursive: true);
     }
+    final episode = await root.createTemp('long-timeline-');
+    try {
+      await checkLongTimeline(episode, File('${root.path}/three-colors-20min.mp4'));
+    } finally {
+      await episode.delete(recursive: true);
+    }
     final texture = await checkTexturePlayback(movie, ms);
+    if (Platform.isAndroid) {
+      final saved = await const MethodChannel('dev.tipstroke/media').invokeMethod<bool>(
+        'saveFileFromPath', {'path': movie.path, 'name': 'tipstroke-codec-export.mp4', 'mime': 'video/mp4'},
+      );
+      if (saved != true) throw StateError('The Files export did not finish.');
+    }
     await report.writeAsString(
-      'passed $ms ms ${mp4.length} bytes, native photo copy and outside pen stroke reopened, paged gallery MP4 preserved paint and video gaps, $texture',
+      'passed $ms ms ${mp4.length} bytes, native photo copy and outside pen stroke reopened, paged gallery MP4 preserved paint and video gaps, 20-minute scene reopened and sought across 28,800 frames, $texture',
       flush: true,
     );
   } catch (e, stack) {

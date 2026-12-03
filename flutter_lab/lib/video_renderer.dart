@@ -12,10 +12,11 @@ Future<ui.Image> _assetFrame(
   int sourceUs,
   int edge,
 ) async {
-  final bytes = asset.kind == 'video'
-      ? await MediaDecoder.frame(file.path, sourceUs ~/ 1000, edge)
-      : await file.readAsBytes();
-  final buffer = await ui.ImmutableBuffer.fromUint8List(bytes);
+  final buffer = asset.kind == 'video'
+      ? await ui.ImmutableBuffer.fromUint8List(
+          await MediaDecoder.frame(file.path, sourceUs ~/ 1000, edge),
+        )
+      : await ui.ImmutableBuffer.fromFilePath(file.path);
   try {
     final descriptor = await ui.ImageDescriptor.encoded(buffer);
     try {
@@ -105,9 +106,10 @@ Future<ui.Image?> videoFrameImage(
   Directory project,
   int timeUs,
   int width,
-  int height,
-) async {
-  final edit = doc.videoEdit;
+  int height, {
+  VideoEdit? editOverride,
+}) async {
+  final edit = editOverride ?? doc.videoEdit;
   if (edit == null) return null;
   if (width < 1 || height < 1) throw ArgumentError('Invalid output dimensions');
   final recorder = ui.PictureRecorder(), canvas = ui.Canvas(recorder);
@@ -116,6 +118,8 @@ Future<ui.Image?> videoFrameImage(
   try {
     for (int i = 0; i < active.length; i++) {
       final sample = active[i], c = sample.clip, a = edit.assets[c.assetId]!;
+      final pose = c.poseAt(sample.localUs);
+      if (sample.opacity * pose.opacity * 255 < 1) continue;
       final frame = await clipSourceFrame(
         doc,
         project,
@@ -126,7 +130,7 @@ Future<ui.Image?> videoFrameImage(
       );
       images.add(frame);
       final placement = clipPlacement(
-        c.poseAt(sample.localUs),
+        pose,
         sample.opacity,
         ui.Size(width.toDouble(), height.toDouble()),
         ui.Size(frame.width.toDouble(), frame.height.toDouble()),
@@ -134,7 +138,8 @@ Future<ui.Image?> videoFrameImage(
       final paint = ui.Paint()
         ..filterQuality = ui.FilterQuality.low
         ..color = ui.Color.fromARGB(placement.alpha, 255, 255, 255);
-      if (i == 1) paint.blendMode = ui.BlendMode.plus;
+      if (i == 1 && !edit.overlayStarts.containsKey(c.id))
+        paint.blendMode = ui.BlendMode.plus;
       canvas.save();
       canvas.translate(placement.center.dx, placement.center.dy);
       canvas.rotate(placement.radians);
@@ -163,9 +168,17 @@ Future<Uint8List?> videoFrameRgba(
   Directory project,
   int timeUs,
   int width,
-  int height,
-) async {
-  final image = await videoFrameImage(doc, project, timeUs, width, height);
+  int height, {
+  VideoEdit? editOverride,
+}) async {
+  final image = await videoFrameImage(
+    doc,
+    project,
+    timeUs,
+    width,
+    height,
+    editOverride: editOverride,
+  );
   if (image == null) return null;
   try {
     final bytes = await image.toByteData(

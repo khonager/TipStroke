@@ -1,13 +1,20 @@
 import 'dart:io';
 import 'dart:math';
+import 'dart:typed_data';
 
 import 'native_import.dart' show isNativeDrawingId;
 
 class GalleryProject {
-  GalleryProject(this.directory, this.name, this.modified);
+  GalleryProject(
+    this.directory,
+    this.name,
+    this.modified, {
+    this.aspectRatio = 1,
+  });
   final Directory directory;
   final String name;
   final DateTime modified;
+  final double aspectRatio;
   File get sketchFile => File('${directory.path}/sketch.bin');
   String get id => directory.uri.pathSegments.where((s) => s.isNotEmpty).last;
 }
@@ -17,15 +24,18 @@ class GalleryStore {
   final Directory root;
   Directory get _projects => Directory('${root.path}/projects');
   Directory get _trash => Directory('${root.path}/trash');
+  Directory get _vault => Directory('${root.path}/vault');
   final _random = Random.secure();
 
   Future<void> initialize() async {
     await _projects.create(recursive: true);
     await _trash.create(recursive: true);
+    await _vault.create(recursive: true);
     final old = File('${root.path}/sketch.bin');
     const id = 'original-lab-sketch';
     if (await Directory('${_projects.path}/$id').exists() ||
         await Directory('${_trash.path}/$id').exists() ||
+        await Directory('${_vault.path}/$id').exists() ||
         !await old.exists())
       return;
     await _stage('Lab sketch', id, (dir) async {
@@ -54,10 +64,54 @@ class GalleryStore {
     final timestamp = await manifest.exists()
         ? await manifest.lastModified()
         : await name.lastModified();
-    return GalleryProject(dir, title, timestamp);
+    return GalleryProject(
+      dir,
+      title,
+      timestamp,
+      aspectRatio: await _aspect(dir, manifest),
+    );
   }
 
-  Future<List<GalleryProject>> list({bool trash = false}) async {
+  Future<double> _aspect(Directory dir, File manifest) async {
+    // The preview already incorporates the orientation chosen in the editor.
+    final png = File('${dir.path}/thumbnail.png');
+    if (await png.exists()) {
+      final input = await png.open();
+      try {
+        final bytes = await input.read(24);
+        if (bytes.length == 24) {
+          final header = ByteData.sublistView(bytes);
+          if (header.getUint32(0) == 0x89504e47 &&
+              header.getUint32(12) == 0x49484452) {
+            final width = header.getUint32(16), height = header.getUint32(20);
+            if (width > 0 && height > 0) return width / height;
+          }
+        }
+      } finally {
+        await input.close();
+      }
+    }
+    if (!await manifest.exists()) return 1;
+    final input = await manifest.open();
+    try {
+      final prefix = String.fromCharCodes(await input.read(512));
+      final size = RegExp(r'"width":(\d+),"height":(\d+)').firstMatch(prefix);
+      if (size != null) {
+        final w = int.tryParse(size[1]!), h = int.tryParse(size[2]!);
+        if (w != null && h != null && w > 0 && h > 0) return w / h;
+      }
+    } finally {
+      await input.close();
+    }
+    return 1;
+  }
+
+  Future<List<GalleryProject>> list({bool trash = false}) =>
+      _listDirectory(trash ? _trash : _projects);
+
+  Future<List<GalleryProject>> listVault() => _listDirectory(_vault);
+
+  Future<List<GalleryProject>> _listDirectory(Directory directory) async {
     final results = <GalleryProject>[];
     final batch = <Directory>[];
     Future<GalleryProject?> summary(Directory dir) async =>
@@ -69,9 +123,7 @@ class GalleryStore {
       batch.clear();
     }
 
-    await for (final entry in (trash ? _trash : _projects).list(
-      followLinks: false,
-    )) {
+    await for (final entry in directory.list(followLinks: false)) {
       if (entry is! Directory || entry.path.split('/').last.startsWith('.'))
         continue;
       batch.add(entry);
@@ -114,6 +166,9 @@ class GalleryStore {
     Future<void> Function(File) initializeDrawing,
   ) async {
     final id = nativeCopyId(sourceId);
+    if (await Directory('${_vault.path}/$id').exists()) {
+      throw const FormatException('An editable copy already exists.');
+    }
     final existing = await nativeCopy(sourceId);
     if (existing != null) return existing;
     if (await nativeCopy(sourceId, trash: true) != null) {
@@ -180,6 +235,22 @@ class GalleryStore {
     } finally {
       if (await staging.exists()) await staging.delete();
     }
+  }
+
+  Future<GalleryProject> moveVault(
+    GalleryProject p, {
+    required bool intoVault,
+  }) async {
+    final source = intoVault ? _projects : _vault;
+    final destination = intoVault ? _vault : _projects;
+    if (p.directory.parent.path != source.path) {
+      throw const FormatException('This drawing has moved.');
+    }
+    final path = '${destination.path}/${p.id}';
+    if (await Directory(path).exists()) {
+      throw const FormatException('A drawing with this ID already exists.');
+    }
+    return _read(await p.directory.rename(path));
   }
 
   Future<GalleryProject> move(GalleryProject p, {required bool toTrash}) async {

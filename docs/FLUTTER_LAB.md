@@ -12,7 +12,7 @@ Choose **Import → Copy existing drawings** in the shared gallery to copy one d
 
 The **Share** button in the artwork, motion and gallery export dialogs opens the system share sheet for the chosen format. **Save** continues to use the export destination preference. Sharing several selected images or movies provides separate attachments. Sharing an editable selection preserves its project package.
 
-Editable gallery exports include the names and order of selected stacks. Importing a `.tipstroke` album reads one drawing at a time and recreates its stacks in the shared gallery.
+The editor and gallery write editable packages directly to disk. Movie assets stream from their project files. Video import accepts source files larger than 512 MiB when device storage and its decoder support them. Native interchange has a 2 GiB uncompressed package limit. Editable gallery exports include the names and order of selected stacks. Importing a `.tipstroke` album reads one drawing at a time and recreates its stacks in the shared gallery.
 
 Choose **+ New drawing** to browse the original stack of paper sizes. Scroll the size wheel or tap a preset to bring its sheet forward. A single scale shows the relative sizes of the sheets. Typing a custom width and height previews that paper too. Use **✓ Create** to confirm. The .29 picker estimates how many fully painted layers fit at the selected size. Its **From image** button uses the same importer as **Import → Photo**.
 

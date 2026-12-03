@@ -4,13 +4,55 @@ import Photos
 import Flutter
 import UIKit
 
-public final class TipStrokeMediaPlugin: NSObject, FlutterPlugin {
+public final class TipStrokeMediaPlugin: NSObject, FlutterPlugin, UIDocumentPickerDelegate, UIAdaptivePresentationControllerDelegate {
     private let queue = DispatchQueue(label: "dev.tipstroke.media.decode")
+    private var fileExport: FlutterResult?
+
+    private func finishFileExport(_ saved: Bool) {
+        let reply = fileExport
+        fileExport = nil
+        reply?(saved)
+    }
+
+    public func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+        finishFileExport(!urls.isEmpty)
+    }
+
+    public func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
+        finishFileExport(false)
+    }
+
+    public func presentationControllerDidDismiss(_ presentationController: UIPresentationController) {
+        finishFileExport(false)
+    }
+
     public static func register(with registrar: FlutterPluginRegistrar) {
         let channel = FlutterMethodChannel(name: "dev.tipstroke/media", binaryMessenger: registrar.messenger())
         registrar.addMethodCallDelegate(TipStrokeMediaPlugin(), channel: channel)
     }
     public func handle(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
+        if call.method == "saveFileFromPath" {
+            guard fileExport == nil, let args = call.arguments as? [String: String], let path = args["path"],
+                  var presenter = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene })
+                    .filter({ $0.activationState == .foregroundActive })
+                    .flatMap({ $0.windows }).first(where: { $0.isKeyWindow })?.rootViewController else {
+                result(FlutterError(code: "export_file", message: "The document picker is unavailable.", details: nil))
+                return
+            }
+            while let next = presenter.presentedViewController { presenter = next }
+            let url = URL(fileURLWithPath: path)
+            let picker: UIDocumentPickerViewController
+            if #available(iOS 14.0, *) {
+                picker = UIDocumentPickerViewController(forExporting: [url], asCopy: true)
+            } else {
+                picker = UIDocumentPickerViewController(url: url, in: .exportToService)
+            }
+            picker.delegate = self
+            fileExport = result
+            presenter.present(picker, animated: true)
+            picker.presentationController?.delegate = self
+            return
+        }
         if call.method == "saveToLibrary" || call.method == "saveBatchToLibrary" {
             let args = call.arguments as? [String: Any]
             let files: [[String: String]]

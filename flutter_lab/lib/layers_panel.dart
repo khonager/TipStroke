@@ -13,6 +13,7 @@ Future<void> showLayersPanel(
   Future<void> Function(String layerId)? onCanvasTransform,
   Future<void> Function(String layerId)? onCanvasFilter,
   VoidCallback? onMediaTrack,
+  ValueChanged<String>? onMediaClip,
 }) {
   final overlay = Navigator.of(
     context,
@@ -95,6 +96,7 @@ Future<void> showLayersPanel(
                     onCanvasTransform: onCanvasTransform,
                     onCanvasFilter: onCanvasFilter,
                     onMediaTrack: onMediaTrack,
+                    onMediaClip: onMediaClip,
                     onChanged: onChanged,
                     visibleDocumentRect: visibleDocumentRect,
                     floating: true,
@@ -138,6 +140,7 @@ class _LayerControls extends StatefulWidget {
     this.onCanvasTransform,
     this.onCanvasFilter,
     this.onMediaTrack,
+    this.onMediaClip,
     this.visibleDocumentRect,
     this.floating = false,
     this.height = double.infinity,
@@ -149,6 +152,7 @@ class _LayerControls extends StatefulWidget {
   final ValueChanged<bool>? onImporting;
   final Future<void> Function(String layerId)? onCanvasTransform, onCanvasFilter;
   final VoidCallback? onMediaTrack;
+  final ValueChanged<String>? onMediaClip;
   final Rect Function()? visibleDocumentRect;
   final bool floating;
   final double height;
@@ -1427,16 +1431,39 @@ class _LayerControlsState extends State<_LayerControls>
         widget.height <
         compactHeight * MediaQuery.textScalerOf(context).scale(1);
     final edit = doc.videoEdit;
-    final mediaRow = edit == null || widget.onMediaTrack == null ? null : ListTile(
-      leading: const Icon(Icons.movie_outlined),
-      title: Text(edit.clips[edit.indexAt(doc.videoPositionUs)].name, maxLines: 1, overflow: TextOverflow.ellipsis),
-      subtitle: const Text('Media track'),
-      trailing: const Icon(Icons.chevron_right),
-      onTap: () {
-        Navigator.pop(context);
-        widget.onMediaTrack!();
-      },
-    );
+    Widget mediaRow(int index) {
+      final clip = edit?.clips[index];
+      final overlay = edit?.isOverlay(index) ?? false;
+      return ListTile(
+        leading: Icon(overlay ? Icons.layers_outlined : Icons.movie_outlined),
+        title: Text(clip?.name ?? 'Add timed media', maxLines: 1, overflow: TextOverflow.ellipsis),
+        subtitle: Text(clip == null ? 'Video, GIF or still image' : overlay ? 'Timed overlay' : 'Media track'),
+        trailing: overlay && edit != null && clip != null
+            ? IconButton(
+                tooltip: '${clip.overlayHidden ? 'Show' : 'Hide'} ${clip.name}',
+                icon: Icon(clip.overlayHidden ? Icons.visibility_off_outlined : Icons.visibility_outlined),
+                onPressed: () {
+                  setState(() => doc.setVideoEdit(edit.replace(index, clip.toggleOverlayVisibility())));
+                  widget.onChanged();
+                },
+              )
+            : const Icon(Icons.chevron_right),
+        onTap: () {
+          Navigator.pop(context);
+          if (clip != null && widget.onMediaClip != null) {
+            widget.onMediaClip!(clip.id);
+          } else {
+            widget.onMediaTrack?.call();
+          }
+        },
+      );
+    }
+    final mediaIndices = [
+      if (edit != null && widget.onMediaClip != null)
+        for (int i = edit.clips.length - 1; i >= edit.sequenceLength; i--) i,
+      if (widget.onMediaTrack != null && (edit == null || edit.sequenceLength > 0))
+        edit?.indexAt(doc.videoPositionUs) ?? 0,
+    ];
     final contents = cramped
         ? ListView(
             shrinkWrap: true,
@@ -1446,7 +1473,7 @@ class _LayerControlsState extends State<_LayerControls>
               actions,
               ...feedback,
               for (int i = doc.layerCount - 1; i >= 0; i--) row(i),
-              if (mediaRow != null) mediaRow,
+              for (final i in mediaIndices) mediaRow(i),
               footer,
             ],
           )
@@ -1461,8 +1488,8 @@ class _LayerControlsState extends State<_LayerControls>
                   shrinkWrap: true,
                   controller: scroll,
                   padding: EdgeInsets.zero,
-                  itemCount: doc.layerCount + (mediaRow == null ? 0 : 1),
-                  itemBuilder: (_, index) => index == doc.layerCount ? mediaRow! : row(doc.layerCount - 1 - index),
+                  itemCount: doc.layerCount + mediaIndices.length,
+                  itemBuilder: (_, index) => index >= doc.layerCount ? mediaRow(mediaIndices[index - doc.layerCount]) : row(doc.layerCount - 1 - index),
                 ),
               ),
               footer,
