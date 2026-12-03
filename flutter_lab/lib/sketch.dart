@@ -1694,7 +1694,9 @@ class Sketch {
     double bearing,
     double travel,
   ) {
-    final motion = activeBrush!.dynamics!;
+    final brush = activeBrush!;
+    final motion = brush.dynamics!;
+    final tiltScale = 1 + brush.tiltSize * (tilt / 1.2).clamp(0, 1);
     for (int i = 0; i < motion.value('count').round(); i++) {
       final dab = motion.dab(
         _stampIndex++,
@@ -1711,7 +1713,7 @@ class Sketch {
         pressure,
         tilt,
         0,
-        sizeScale: dab.size,
+        sizeScale: dab.size * tiltScale,
         stampOpacity: dab.opacity,
         stampAngle: dab.angle,
         strokeColor: dab.color,
@@ -1822,7 +1824,7 @@ class Sketch {
         (brush != null
             ? (pencil
                   ? 1 + 9 * brush.shadeSize * shade
-                  : 1 + brush.tiltSize * tilt)
+                  : brush.usesInkMesh ? 1 + brush.tiltSize * tilt : 1)
             : shading
             ? 1 + 3 * (1.5 * tilt).clamp(0, 1)
             : pencil

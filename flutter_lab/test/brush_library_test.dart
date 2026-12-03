@@ -71,6 +71,39 @@ void main() {
     }
   });
   test(
+    'stamp tilt survives exchange and expands both axes up to the native full tilt angle',
+    () {
+      final brush = brushes.firstWhere((b) => b.source['stamp'] != null)
+        ..aspect = 1
+        ..shape = 'ROUND'
+        ..tiltSize = 1;
+      final restored = LibraryBrush.fromPackage(brush.package());
+      expect(restored.tiltSize, 1);
+      Rect mark(double tilt) {
+        final doc = Sketch(width: 100, height: 100)
+          ..tool = DrawingTool.pen
+          ..libraryBrush = restored
+          ..size = 20;
+        doc.start(const Offset(50, 50), 1, tilt, 0);
+        doc.finish();
+        Rect? bounds;
+        for (int y = 0; y < 100; y++) {
+          for (int x = 0; x < 100; x++) {
+            if (doc.read(x, y) >>> 24 < 16) continue;
+            final pixel = Rect.fromLTWH(x.toDouble(), y.toDouble(), 1, 1);
+            bounds = bounds?.expandToInclude(pixel) ?? pixel;
+          }
+        }
+        return bounds!;
+      }
+
+      final upright = mark(0), full = mark(1.2);
+      expect(full.width, closeTo(2 * upright.width, 3));
+      expect(full.height, closeTo(2 * upright.height, 3));
+      expect(mark(1.5), full);
+    },
+  );
+  test(
     'native favorites and gallery order keep their order and respect shared choices',
     () async {
       final dir = Directory.systemTemp.createTempSync(

@@ -41,7 +41,7 @@ class LibraryBrush {
     aspect = ((stamp['aspectRatio'] ?? ink['aspectRatio'] ?? 1) as num)
         .toDouble();
     flow = ((stamp['flow'] ?? ink['flow'] ?? 1) as num).toDouble();
-    tiltSize = ((ink['tiltSize'] ?? 0) as num).toDouble();
+    tiltSize = ((stamp['tiltSize'] ?? ink['tiltSize'] ?? 0) as num).toDouble();
   }
 
   factory LibraryBrush.fromPackage(Map<String, dynamic> source) {
