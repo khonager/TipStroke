@@ -11,10 +11,16 @@ from PIL import Image
 from large_brush_probe import measure_large_brush
 
 PACKAGE = "dev.tipstroke.app"
+IMAGE_COLLECTION = "content://media/external/images/media"
 
 
 def adb(*args):
     return subprocess.check_output(["adb", *args], text=True, timeout=120 if args[0] == "install" else 45)
+
+
+def image_ids(subtype):
+    rows = adb("shell", "content", "query", "--uri", IMAGE_COLLECTION, "--projection", "_id:mime_type")
+    return set(re.findall(r"_id=(\d+), mime_type=image/" + re.escape(subtype) + r"\b", rows))
 
 
 def touch(node):
@@ -180,14 +186,14 @@ for _ in range(30):
 else:
     raise AssertionError("Android did not open its share sheet for the GIF")
 adb("shell", "input", "keyevent", "KEYCODE_BACK")
+before_gifs = image_ids("gif")
 find("Save", tap=True)
 find("Gallery", tap=True)
-collection = "content://media/external/images/media"
 for _ in range(30):
-    media = adb("shell", "content", "query", "--uri", collection, "--projection", "_id:mime_type")
-    match = re.search(r"_id=(\d+), mime_type=image/gif", media)
-    if match:
-        exported = subprocess.check_output(["adb", "exec-out", "content", "read", "--uri", collection + "/" + match[1]], timeout=30)
+    new_gifs = image_ids("gif") - before_gifs
+    if new_gifs:
+        assert len(new_gifs) == 1, "Saving once created multiple GIFs"
+        exported = subprocess.check_output(["adb", "exec-out", "content", "read", "--uri", IMAGE_COLLECTION + "/" + new_gifs.pop()], timeout=30)
         with Image.open(BytesIO(exported)) as gif:
             assert gif.format == "GIF" and gif.n_frames >= 2, "Gallery lost animation frames"
         break
@@ -248,15 +254,13 @@ find("Export selected drawings", tap=True)
 find("Editable TipStroke project", tap=True)
 find("PNG", tap=True)
 find("Save", tap=True)
-before_pngs = set(re.findall(r"_id=(\d+), mime_type=image/png",
-    adb("shell", "content", "query", "--uri", collection, "--projection", "_id:mime_type")))
+before_pngs = image_ids("png")
 find("Gallery", tap=True)
 for _ in range(40):
-    rows = adb("shell", "content", "query", "--uri", collection, "--projection", "_id:mime_type")
-    added = set(re.findall(r"_id=(\d+), mime_type=image/png", rows)) - before_pngs
+    added = image_ids("png") - before_pngs
     if len(added) >= 2:
         for entry in added:
-            encoded = subprocess.check_output(["adb", "exec-out", "content", "read", "--uri", collection + "/" + entry], timeout=30)
+            encoded = subprocess.check_output(["adb", "exec-out", "content", "read", "--uri", IMAGE_COLLECTION + "/" + entry], timeout=30)
             with Image.open(BytesIO(encoded)) as drawing:
                 assert drawing.format == "PNG"
                 drawing.verify()
