@@ -3276,16 +3276,17 @@ class Sketch {
     bool Function()? prepareCommit,
   }) async {
     final layer = _layers[index], prior = layer.photo;
-    if (!importing &&
-        (layer.locked ||
-            (!mediaDrawingActive && layer.backgroundTiles == null)))
-      return false;
+    final sharedBackground = layer.backgroundTiles != null;
+    bool canEdit() => importing ||
+        (!layer.locked && (mediaDrawingActive || sharedBackground));
+    if (!canEdit()) return false;
     final frame = layer.frameId;
     final w = width, h = height;
     final rendered = await next.render(w, h, tileSize);
     if (!_layers.contains(layer) ||
         !identical(layer.photo, prior) ||
-        (!importing && !mediaDrawingActive && layer.backgroundTiles == null) ||
+        (layer.backgroundTiles != null) != sharedBackground ||
+        !canEdit() ||
         layer.frameId != frame ||
         width != w ||
         height != h ||

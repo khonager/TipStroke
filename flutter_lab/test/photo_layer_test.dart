@@ -82,6 +82,19 @@ void main() {
       await doc.placePhoto(0, p);
       expect(doc.read(1, 1), 0xffff0000);
       expect(doc.snapshotForDisk().layers.single.photoBytes, bytes);
+
+      final moving = doc.placePhoto(0, p.positioned(6, 6, 1, 0));
+      doc.setLayerLocked(0, true);
+      final history = doc.undoCount;
+      expect(await moving, isFalse);
+      expect(doc.layerPhoto(0), same(p));
+      expect(doc.undoCount, history);
+      doc.setLayerLocked(0, false);
+      final resizing = doc.placePhoto(0, p.positioned(2, 2, 2, 0));
+      doc.setTimelineBackground(0, true);
+      expect(await resizing, isFalse);
+      expect(doc.layerPhoto(0), same(p));
+      expect(doc.read(1, 1), 0xffff0000);
     },
   );
   test(
