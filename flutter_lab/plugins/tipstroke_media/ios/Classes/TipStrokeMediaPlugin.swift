@@ -67,6 +67,14 @@ public final class TipStrokeMediaPlugin: NSObject, FlutterPlugin {
             result("\(model) · iOS \(UIDevice.current.systemVersion) · \(version) (\(build))")
             return
         }
+        if call.method == "legacyBrushOrder" {
+            let defaults = UserDefaults.standard
+            var saved = [String: Any]()
+            saved["favorites"] = defaults.stringArray(forKey: "tip.pins")
+            saved["libraryOrder"] = defaults.stringArray(forKey: "tip.libraryOrder")
+            result(saved)
+            return
+        }
         if call.method == "legacyArtistColors" {
             let defaults = UserDefaults.standard
             var values = [String: Any]()

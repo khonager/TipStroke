@@ -294,8 +294,9 @@ class BrushPreferences {
       LibraryBrush.parse(source),
     );
     Map<String, dynamic> savedGestures = {};
+    Map<String, dynamic> prefs = {};
     if (await result.file.exists()) {
-      final prefs =
+      prefs =
           jsonDecode(await result.file.readAsString()) as Map<String, dynamic>;
       if (prefs['finger'] case final bool finger) {
         result.finger = finger;
@@ -352,6 +353,39 @@ class BrushPreferences {
         }
       }
     }
+    if (!prefs.containsKey('favorites') || !prefs.containsKey('libraryOrder')) {
+      Map<dynamic, dynamic>? legacy;
+      try {
+        legacy = await const MethodChannel(
+          'dev.tipstroke/media',
+        ).invokeMapMethod('legacyBrushOrder');
+      } on MissingPluginException {
+        // The standalone editor has no native library.
+      } on PlatformException {
+        // A host preference read can be retried on the next open.
+      }
+      Iterable<String> ids(String key) {
+        var value = legacy?[key];
+        if (value is String) {
+          try {
+            value = jsonDecode(value);
+          } on FormatException {
+            return const [];
+          }
+        }
+        if (value is! List) return const [];
+        return value
+            .whereType<String>()
+            .where((id) => id.isNotEmpty)
+            .toSet()
+            .take(200);
+      }
+
+      if (!prefs.containsKey('favorites'))
+        result.favorites.addAll(ids('favorites'));
+      if (!prefs.containsKey('libraryOrder'))
+        result._libraryOrder.addAll(ids('libraryOrder'));
+    }
     if (!savedGestures.containsKey('primary') ||
         !savedGestures.containsKey('secondary')) {
       final legacy = await StylusHost.legacyButtonMappings();
@@ -405,7 +439,7 @@ class BrushPreferences {
           if (custom.contains(b.id)) b.source,
       ],
       'favorites': favorites.toList(),
-      if (_libraryOrder.isNotEmpty) 'libraryOrder': _libraryOrder,
+      'libraryOrder': _libraryOrder,
       'pins': _pins,
       'pinHistory': _pinHistory,
       'categories': {

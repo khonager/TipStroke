@@ -1,4 +1,6 @@
 import 'dart:io';
+import 'dart:convert';
+import 'package:flutter/services.dart';
 import 'dart:math' as math;
 import 'dart:ui';
 import 'package:flutter_test/flutter_test.dart';
@@ -15,6 +17,38 @@ void main() {
       File('assets/brushes/android_presets.json').readAsStringSync(),
     );
   });
+  test(
+    'native favorites and gallery order keep their order and respect shared choices',
+    () async {
+      final dir = Directory.systemTemp.createTempSync(
+        'tipstroke-native-tip-order',
+      );
+      addTearDown(() => dir.deleteSync(recursive: true));
+      const channel = MethodChannel('dev.tipstroke/media');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      final ids = brushes.take(3).map((b) => b.id).toList().reversed.toList();
+      final values = <String, Object>{
+        'favorites': jsonEncode([ids.last, ids.first, ids.last]),
+        'libraryOrder': ids,
+      };
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        expect(call.method, 'legacyBrushOrder');
+        return values;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      final first = await BrushPreferences.load(dir);
+      expect(first.favorites.toList(), [ids.last, ids.first]);
+      expect(first.brushesIn(null).take(3).map((b) => b.id), ids);
+      first.favorites.clear();
+      await first.save();
+      values['libraryOrder'] = ids.reversed.toList();
+      final reopened = await BrushPreferences.load(dir);
+      expect(reopened.favorites, isEmpty);
+      expect(reopened.brushesIn(null).take(3).map((b) => b.id), ids);
+    },
+  );
+
   LibraryBrush brush(String id) => brushes.singleWhere((b) => b.id == id);
   test(
     'Pencil contact follows point size, side contact and graphite grain',
