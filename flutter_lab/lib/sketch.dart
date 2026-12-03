@@ -190,7 +190,8 @@ class _Layer {
 
 // Swapping moves tile ownership between history and the document, on both undo and redo.
 class _Edit {
-  _Edit(this.weight, this.swap, {this.selectedBefore, this.selectedAfter});
+  _Edit(this.weight, this.swap, {this.selectedBefore, this.selectedAfter, this.videoEdit = false});
+  final bool videoEdit;
   final PixelSelection? selectedBefore, selectedAfter;
   final int weight;
   final void Function() swap;
@@ -603,9 +604,12 @@ class Sketch {
     }
 
     swap();
-    _remember(1, swap);
+    _remember(1, swap, videoEdit: true);
     return true;
   }
+
+  bool get canUndoVideoEdit => canUndo && _undo.last.videoEdit;
+  bool get canRedoVideoEdit => canRedo && _redo.last.videoEdit;
 
   bool seekVideo(int us) {
     final edit = _videoEdit;
@@ -2472,6 +2476,7 @@ class Sketch {
   void _remember(
     int weight,
     void Function() swap, {
+    bool videoEdit = false,
     PixelSelection? selectedBefore,
     PixelSelection? selectedAfter,
   }) {
@@ -2480,6 +2485,7 @@ class Sketch {
     final edit = _Edit(
       math.max(1, weight),
       swap,
+      videoEdit: videoEdit,
       selectedBefore: selectedBefore,
       selectedAfter: selectedAfter,
     );

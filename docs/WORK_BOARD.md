@@ -5,7 +5,7 @@
 ## What you can install
 
 - **Android via Core · .35.** In TipStroke, choose Development → Other versions → 0.1.0-flutter.35. The cloud emulator installed it over .34 through Android’s installer. [Core upgrade check](https://github.com/khonager/TipStroke/actions/runs/47100630663) · [Signed APK](https://github.com/khonager/TipStroke/releases/tag/flutter-lab-35)
-- **Apple via TestFlight · 0.1.1 (65)** is the last build confirmed in the internal tester groups. The .34 IPA passed signing and embedded binary checks. Upload waits for the simulator results. [TestFlight delivery](https://github.com/khonager/TipStroke/actions/runs/47100257787)
+- **Apple via TestFlight · 0.1.1 (65)** is the last build confirmed in the internal tester groups. The .34 IPA passed signing and embedded binary checks. The matching .34 iPhone and iPad checks both passed. TestFlight delivery is being verified. [TestFlight delivery](https://github.com/khonager/TipStroke/actions/runs/47100257787)
 
 ## In progress
 
@@ -15,7 +15,7 @@
 
 ## Next milestones
 
-1. **Finish animation layering.** The development branch supports dragging timed overlays in Layers, undoing the reorder, and displaying each overlay’s visible interval. Split and transform keys act inside that interval. Comparing overlay order preserves the playhead. Moving an overlay’s visible interval follows the same source frame, with its timing and playhead restored together by Undo. Next, allow media to sit between paint layers.
+1. **Finish animation layering.** The development branch supports dragging timed overlays in Layers, undoing the reorder, and displaying each overlay’s visible interval. Split and transform keys act inside that interval. Comparing overlay order preserves the playhead. Moving an overlay’s visible interval follows the same source frame, with its timing and playhead restored together by Undo. The clip editor now supports duplication, exact time jumps and crossfades, direct keyframe editing, and clip Undo and Redo. Next, allow media to sit between paint layers.
 2. **Close native feature gaps.** Verify brush, fill, selection, layer, gesture and gallery behavior against the originals. [Detailed parity checklist](FLUTTER_PARITY.md)
 3. **Retire the original editor.** Confirm existing drawings and media survive migration and round trips. Verify installs and upgrades through Core and the existing TestFlight groups before switching away from the original.
 

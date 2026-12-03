@@ -171,6 +171,72 @@ void main() {
     },
   );
 
+  testWidgets(
+    'a long sequence builds visible clips and accepts an exact crossfade',
+    (t) async {
+      final dir = Directory.systemTemp.createTempSync('many-clips');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final media = Directory('${dir.path}/media')..createSync();
+      await t.runAsync(
+        () async => File(
+          '${media.path}/actor.png',
+        ).writeAsBytes(await solid(0xff229944)),
+      );
+      final asset = VideoAsset('p', 'Photo', 'image', 'actor.png', 1000000);
+      final doc = Sketch(width: 16, height: 16)
+        ..setVideoEdit(
+          VideoEdit(
+            {'p': asset},
+            [
+              for (int i = 0; i < 300; i++)
+                VideoClip('c$i', 'p', 'Clip $i', 0, 1000000),
+            ],
+          ),
+        );
+      final playback = ClipPlayback();
+      addTearDown(playback.dispose);
+      await t.pumpWidget(
+        MaterialApp(
+          home: Builder(
+            builder: (ctx) => Scaffold(
+              body: TextButton(
+                onPressed: () =>
+                    showVideoPanel(ctx, doc, dir, () {}, (_) {}, playback),
+                child: const Text('Open'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await t.tap(find.text('Open'));
+      await t.pumpAndSettle();
+      expect(
+        find.byType(ChoiceChip, skipOffstage: false).evaluate().length,
+        lessThan(40),
+      );
+      await t.ensureVisible(find.text('2. Clip 1'));
+      await t.tap(find.text('2. Clip 1'));
+      await t.pump();
+      await t.ensureVisible(find.text('Crossfade 0.00 s'));
+      await t.tap(find.text('Crossfade 0.00 s'));
+      await t.pumpAndSettle();
+      await t.enterText(find.byType(TextFormField), '0.500001');
+      await t.pump();
+      expect(
+        t
+            .widget<IconButton>(find.widgetWithIcon(IconButton, Icons.check))
+            .onPressed,
+        isNull,
+      );
+      await t.enterText(find.byType(TextFormField), '0.123456');
+      await t.pump();
+      await t.tap(find.byTooltip('Apply transition'));
+      await t.pumpAndSettle();
+      expect(doc.videoEdit!.clips[1].transitionUs, 123456);
+      expect(doc.videoEdit!.startUs(1), 876544);
+    },
+  );
+
   testWidgets('a split requires the playhead inside the selected overlay', (
     t,
   ) async {
@@ -312,8 +378,13 @@ void main() {
     await t.tap(find.byTooltip('Seek'));
     await t.pumpAndSettle();
     expect(doc.videoPositionUs, 612345);
-    doc.undo();
+    await t.ensureVisible(find.byTooltip('Undo clip edit'));
+    await t.tap(find.byTooltip('Undo clip edit'));
+    await t.pump();
     expect(doc.videoEdit!.clips.length, 3);
+    await t.tap(find.byTooltip('Redo clip edit'));
+    await t.pump();
+    expect(doc.videoEdit!.clips.length, 4);
   });
   testWidgets(
     'a PNG clip moves under the finger at the playhead and Cancel preserves its previous pose',
@@ -424,6 +495,16 @@ void main() {
         clip.poseAt(duration ~/ 4).x,
         closeTo((clip.keys.first.pose.x + clip.keys.last.pose.x) / 2, .00001),
       );
+      final firstKey = find.text('Key 0.00 s');
+      await t.ensureVisible(firstKey);
+      await t.tap(firstKey);
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 300));
+      expect(doc.videoPositionUs, 0);
+      expect(find.byKey(const ValueKey('clip-placement-pad')), findsOneWidget);
+      await t.tap(find.text('Cancel'));
+      await t.pumpAndSettle();
+      expect(doc.videoEdit!.clips.single, same(clip));
       final durationButton = find.text('Image duration');
       await t.ensureVisible(durationButton);
       await t.tap(durationButton);
