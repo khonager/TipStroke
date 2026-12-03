@@ -425,7 +425,8 @@ void main() {
       expect(t.getRect(find.text('Layer 1')).bottom, lessThan(rect.bottom));
       final steps = doc.undoCount;
       final slider = find.byType(Slider);
-      final start = t.getCenter(slider);
+      final trackBefore = t.getRect(slider);
+      final start = trackBefore.center;
       final gesture = await t.startGesture(start);
       await gesture.moveBy(const Offset(-35, 0));
       await gesture.moveBy(const Offset(5, 0));
@@ -433,6 +434,7 @@ void main() {
       await t.pump();
       expect(previews, 1);
       final percent = (t.widget<Slider>(slider).value * 100).round();
+      expect(t.getRect(slider), trackBefore);
       expect(find.text('Opacity $percent%'), findsOneWidget);
       expect(find.text('$percent%'), findsOneWidget);
       final live = doc.compositeTile(0, showAppearancePreview: true)!;
