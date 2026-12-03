@@ -25,7 +25,7 @@ jobs:
           (cd original-lab && sha256sum -c TipStroke-Flutter-Lab.apk.sha256)
           gh release download flutter-lab-19 --pattern 'TipStroke-Flutter-Lab.apk*' --dir previous-lab
           (cd previous-lab && sha256sum -c TipStroke-Flutter-Lab.apk.sha256)
-          python3 -m pip install Pillow uiautomator2==3.7.1
+          python3 -m pip install Pillow uiautomator2==3.7.1 perfetto
           sudo chmod a+rw /dev/kvm
       - uses: reactivecircus/android-emulator-runner@v2
         with:
