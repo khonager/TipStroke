@@ -329,3 +329,61 @@ find("Settings", tap=True)
 find("Crash and debug log", tap=True)
 find("TIPSTROKE LOCAL DIAGNOSTICS")
 find("Close", tap=True)
+
+# Exercise the real credential prompt only on the disposable CI emulator.
+if adb("shell", "getprop", "ro.kernel.qemu").strip() == "1":
+    import uiautomator2
+
+    pin = "483962"
+    assert "set to" in adb("shell", "locksettings", "set-pin", pin).lower()
+    try:
+        adb("shell", "am", "force-stop", PACKAGE)
+        launch()
+        find("Options for Lab sketch", tap=True)
+        find("Move to vault", tap=True)
+        device = uiautomator2.connect()
+
+        def unlock_with_emulator_pin():
+            # No fingerprint is enrolled. Android opens the system PIN keypad.
+            keypad = device(resourceIdMatches=r".*:id/key1")
+            field = device(className="android.widget.EditText", packageNameMatches=r"com.android.(settings|systemui)")
+            if not keypad.exists(timeout=3) and not field.exists:
+                credential = device(textMatches=r"(?i).*use pin.*")
+                if credential.exists:
+                    credential.click()
+            if keypad.exists(timeout=4):
+                for digit in pin:
+                    device(resourceIdMatches=r".*:id/key" + digit).click()
+            else:
+                assert field.exists(timeout=6), "Android did not show the device PIN field"
+                adb("shell", "input", "text", pin)
+            adb("shell", "input", "keyevent", "ENTER")
+
+        unlock_with_emulator_pin()
+        public_drawing = device(description="Options for Lab sketch")
+        assert public_drawing.wait_gone(timeout=10), "Moved project remained visible"
+        header = device(description="New drawing").info["bounds"]
+        density = float(re.findall(r"(\d+)", adb("shell", "wm", "density"))[-1]) / 160
+        x, y = round(16 * density), header["bottom"] + round(24 * density)
+        device.touch.down(x, y)
+        try:
+            device.touch.move(x, y + round(80 * density))
+            time.sleep(1)
+        finally:
+            device.touch.up(x, y + round(80 * density))
+        unlock_with_emulator_pin()
+        find("Vault")
+        find("Lab sketch", tap=True)
+        find("Pen")
+        adb("shell", "input", "keyevent", "HOME")
+        launch()
+        find("Unlock vault", tap=True)
+        unlock_with_emulator_pin()
+        find("Pen")
+        adb("shell", "input", "keyevent", "BACK")
+        find("Return to gallery", tap=True)
+        find("No drawings in the vault")
+        adb("shell", "input", "keyevent", "BACK")
+        find("Options for Lab sketch")
+    finally:
+        adb("shell", "locksettings", "clear", "--old", pin)
