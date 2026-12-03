@@ -257,6 +257,9 @@ class SketchStore {
       }
       tiles.addAll(decoded);
     }
+    // A long export can visit millions of distinct blobs. Remember the last
+    // frame's names for sharing with the next one, including held backgrounds.
+    frameTiles?.removeWhere((name, _) => !references.contains(name));
     // Duplicated photo layers can refer to the same immutable attachment.
     // Keep ownership shared after reopening, as it was before saving.
     final attachments = <String, Uint8List>{};

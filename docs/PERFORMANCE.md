@@ -1208,3 +1208,5 @@ Both cloud hosts exported 28,800 frames at 24 fps and reopened the MP4 to check 
 | iPhone simulator | 9 min 6 s | 507 MiB | 1.18 GiB | 7.0 MiB |
 
 The fixture measures long holds and a pose change. Sustained drawing changes, multiple moving source videos and physical-device memory pressure remain separate tests. [Mobile export trial](https://github.com/khonager/TipStroke/actions/runs/47130302815)
+
+Gallery animation export keeps a lookup of decoded tile files for the current drawing so consecutive cels can share unchanged paint. Visiting an unrelated cel drops the previous filenames from that lookup. A regression retains the earlier cel, revisits it after another drawing, and checks that its pixels reload correctly. The timeline manifest still scales with project length.

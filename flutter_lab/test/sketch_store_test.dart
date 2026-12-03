@@ -319,6 +319,24 @@ void main() {
     );
   }
 
+  test('paged export releases lookup entries after leaving unrelated cels', () async {
+    final doc = Sketch(width: 128, height: 128);
+    mark(doc, 32, 32, 0xffcc2200);
+    doc.addFrame();
+    mark(doc, 32, 32, 0xff117799);
+    doc.addFrame();
+    final store = SketchStore(file);
+    await store.save(doc);
+    await store.withAnimationFrames((_, read) async {
+      final first = await read!(0);
+      final other = await read(1);
+      expect(other.read(32, 32), 0xff117799);
+      final revisited = await read(0);
+      expect(revisited.tiles.single, isNot(same(first.tiles.single)));
+      expect(revisited.read(32, 32), first.read(32, 32));
+    });
+  });
+
   test('two nonselected export frames share their retained paint', () async {
     final doc = Sketch(width: 128, height: 128);
     mark(doc, 32, 32, 0xffcc2200);
