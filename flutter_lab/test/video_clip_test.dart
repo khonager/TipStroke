@@ -1,3 +1,5 @@
+import 'dart:async';
+import 'support/canvas_snapshot.dart';
 import 'dart:io';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
@@ -42,6 +44,40 @@ Future<Uint8List> solid(int color) async {
 }
 
 void main() {
+  testWidgets('a slow paused video seek never replaces the newer canvas frame', (tester) async {
+    const channel = MethodChannel('dev.tipstroke/media');
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    final requests = <int, Completer<Uint8List>>{};
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method != 'frame') return null;
+      final ms = call.arguments['ms'] as int;
+      return (requests[ms] ??= Completer<Uint8List>()).future;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    final doc = Sketch(width: 128, height: 128)..setVideoEdit(fixture());
+    final view = CanvasSnapshot(tester);
+    await view.open(doc);
+    final paper = view.paper;
+    final live = paper.widget.doc as Sketch;
+    expect(requests, contains(3000));
+    live.seekVideo(200000);
+    paper.requestMedia();
+    final red = (await tester.runAsync(() => solid(0xffff0000)))!;
+    requests[3000]!.complete(red);
+    for (var i = 0; i < 40 && !requests.containsKey(3200); i++) {
+      await view.cycle();
+    }
+    expect(requests, contains(3200));
+    expect(paper.mediaImage, isNull);
+    expect(live.previewBase, isNull);
+    requests[3200]!.complete(red);
+    for (var i = 0; i < 40 && paper.mediaImage == null; i++) {
+      await view.cycle();
+    }
+    expect(paper.mediaImage, isNotNull);
+    expect(live.previewBase, isNotNull);
+  });
+
   test(
     'video export samples the source or drawing rate and preserves its playhead',
     () async {

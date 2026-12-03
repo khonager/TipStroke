@@ -2721,17 +2721,19 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
         final ratio = math.min(1.0, 1024 / math.max(doc.width, doc.height));
         final w = math.max(1, (ratio * doc.width).round()),
             h = math.max(1, (ratio * doc.height).round());
+        bool canPresent() => mounted && !hadTexture && identical(doc, widget.doc) &&
+            identical(edit, doc.videoEdit) && (revision == mediaRevision || widget.clipPlayback.playing);
         ui.Image? next;
         try {
           next = await videoFrameImage(doc, dir, doc.videoPositionUs, w, h);
-          if (hadTexture) {
+          if (!canPresent()) {
             next?.dispose();
-            break;
+            continue;
           }
           final raw = await next?.toByteData(
             format: ui.ImageByteFormat.rawStraightRgba,
           );
-          if (!mounted || hadTexture || !identical(edit, doc.videoEdit)) {
+          if (!canPresent()) {
             next?.dispose();
             continue;
           }
@@ -2759,7 +2761,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
           mediaError = null;
           setState(() {});
         } catch (e) {
-          if (mounted && mediaError != e.toString()) {
+          if (mounted && !hadTexture && revision == mediaRevision && mediaError != e.toString()) {
             mediaError = e.toString();
             ScaffoldMessenger.maybeOf(context)?.showSnackBar(
               SnackBar(content: Text('Could not open video frame: $e')),

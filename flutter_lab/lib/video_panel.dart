@@ -91,12 +91,18 @@ class _VideoPanelState extends State<_VideoPanel> {
           next?.dispose();
           break;
         }
+        if (version != revision && timer == null) {
+          next?.dispose();
+          continue;
+        }
         setState(() {
           image?.dispose();
           image = next;
         });
       } catch (e) {
-        if (mounted) setState(() => error = 'Could not read video frame: $e');
+        if (mounted && version == revision && widget.playback.active == null) {
+          setState(() => error = 'Could not read video frame: $e');
+        }
       }
       if (version == revision) break;
     }
