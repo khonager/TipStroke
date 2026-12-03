@@ -23,6 +23,7 @@ flutter:
   uses-material-design: true
   assets:
     - assets/brushes/android_presets.json
+    - assets/brushes/new_tip_templates.json
   module:
     androidX: true
     androidPackage: dev.tipstroke.ink_lab

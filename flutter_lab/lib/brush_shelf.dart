@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show rootBundle;
 import 'brush_catalog.dart';
 import 'brush_exchange.dart';
 import 'brush_preferences.dart';
@@ -118,14 +119,18 @@ class _BrushShelfState extends State<BrushShelf> {
     }
   }
 
-  Future<void> editTip(LibraryBrush base, {required bool duplicate}) async {
+  Future<void> editTip(
+    LibraryBrush base, {
+    required bool duplicate,
+    bool blank = false,
+  }) async {
     final copyName = base.name.length > 55
         ? base.name.substring(0, 55)
         : base.name;
     final brush = duplicate
         ? LibraryBrush.fromPackage({
             ...base.package(),
-            'name': '$copyName copy',
+            'name': blank ? base.name : '$copyName copy',
           })
         : base;
     final accepted = await tuneLibraryBrush(
@@ -327,6 +332,31 @@ class _BrushShelfState extends State<BrushShelf> {
                   widget.erasing ? 'Eraser tips' : 'Brush library',
                   style: Theme.of(context).textTheme.titleLarge,
                 ),
+              ),
+              PopupMenuButton<String>(
+                tooltip: 'Create tip',
+                icon: const Icon(Icons.add),
+                enabled: !busy,
+                onSelected: (id) => action(() async {
+                  final data = await rootBundle.loadString(
+                    'assets/brushes/new_tip_templates.json',
+                  );
+                  if (!mounted) return;
+                  final template = LibraryBrush.parse(
+                    data,
+                  ).singleWhere((brush) => brush.id == id);
+                  await editTip(template, duplicate: true, blank: true);
+                }),
+                itemBuilder: (_) => const [
+                  PopupMenuItem(
+                    value: 'blank-stamp',
+                    child: Text('Custom stamp tip'),
+                  ),
+                  PopupMenuItem(
+                    value: 'blank-jetpack-ink',
+                    child: Text('Custom Ink tip'),
+                  ),
+                ],
               ),
               if (selectedCategory case final category?)
                 PopupMenuButton<String>(

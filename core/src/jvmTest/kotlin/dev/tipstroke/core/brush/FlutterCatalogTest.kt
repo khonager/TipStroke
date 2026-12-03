@@ -16,6 +16,12 @@ class FlutterCatalogTest {
         }
         if (System.getenv("TIPSTROKE_EXPORT_BRUSHES") == "1") catalog.writeText(expected)
         assertEquals(expected, catalog.readText())
+        val templates = File(catalog.parentFile, "new_tip_templates.json")
+        val blanks = listOf(BrushPreset.Blank, BrushPreset.BlankInk).joinToString(",\n", "[\n", "\n]\n") {
+            BrushPackage.encode(LibraryBrush(it))
+        }
+        if (System.getenv("TIPSTROKE_EXPORT_BRUSHES") == "1") templates.writeText(blanks)
+        assertEquals(blanks, templates.readText())
     }
 
     @Test

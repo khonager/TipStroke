@@ -19,6 +19,54 @@ void main() {
     ),
   );
   testWidgets(
+    'Create tip starts with the native blank templates and saves only on Done',
+    (tester) async {
+      final dir = Directory.systemTemp.createTempSync('tip-templates');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final prefs = BrushPreferences(File('${dir.path}/brushes.json'), stock);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: BrushShelf(library: prefs, active: stock.first),
+          ),
+        ),
+      );
+      for (final (label, accept) in [
+        ('Custom stamp tip', false),
+        ('Custom stamp tip', true),
+        ('Custom Ink tip', true),
+      ]) {
+        await tester.tap(find.byTooltip('Create tip'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(label));
+        await tester.pump(const Duration(milliseconds: 400));
+        await tester.pump(const Duration(milliseconds: 400));
+        await tester.tap(find.text(accept ? 'Done' : 'Cancel'));
+        await tester.pump(const Duration(milliseconds: 400));
+        for (
+          int i = 0;
+          i < 80 && find.byType(LinearProgressIndicator).evaluate().isNotEmpty;
+          i++
+        ) {
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 4)),
+          );
+          await tester.pump(const Duration(milliseconds: 40));
+        }
+        if (!accept) expect(prefs.custom, isEmpty);
+      }
+      final saved = (await tester.runAsync(() => BrushPreferences.load(dir)))!;
+      final tips = saved.brushes
+          .where((b) => saved.custom.contains(b.id))
+          .toList();
+      expect(tips.map((b) => b.name), ['New tip', 'New Ink tip']);
+      expect(tips.first.dynamics, isNotNull);
+      expect(tips.first.flow, .7);
+      expect(tips.last.usesInkMesh, isTrue);
+      expect(tips.every((b) => b.size == 32 && saved.ownsDefault(b)), isTrue);
+    },
+  );
+  testWidgets(
     'studio preserves large imported sizes and reaches the native limits',
     (tester) async {
       final brush = stock.first..size = 2048;
