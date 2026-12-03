@@ -339,13 +339,20 @@ void main() {
     'saved canvas sizes are available in the next New drawing dialog',
     (tester) async {
       NewDrawing? created;
+      var imagesRequested = 0;
       await tester.pumpWidget(
         MaterialApp(
           home: Builder(
             builder: (ctx) => Scaffold(
               body: TextButton(
                 onPressed: () async {
-                  created = await showNewDrawingDialog(ctx, root);
+                  created = await showNewDrawingDialog(
+                    ctx,
+                    root,
+                    fromImage: () async {
+                      imagesRequested++;
+                    },
+                  );
                 },
                 child: const Text('Open'),
               ),
@@ -421,9 +428,28 @@ void main() {
         findsOneWidget,
       );
       expect(find.text('Default size'), findsOneWidget);
+      expect(find.textContaining('64 fully painted layers'), findsOneWidget);
+      await tester.ensureVisible(
+        find.widgetWithText(TextField, 'Drawing name'),
+      );
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Drawing name'),
+        '  ',
+      );
+      await tester.pump();
       await tester.tap(find.text('Create'));
       await advance();
-      expect(created, (name: 'Untitled', width: 333, height: 444));
+      expect(created, (name: 'Untitled drawing', width: 333, height: 444));
+      await tester.tap(find.text('Open'));
+      await advance();
+      await tester.enterText(find.widgetWithText(TextField, 'Width'), '8192');
+      await tester.enterText(find.widgetWithText(TextField, 'Height'), '8192');
+      await tester.pump();
+      expect(find.textContaining('1 fully painted layer ·'), findsOneWidget);
+      await tester.tap(find.byTooltip('From image'));
+      await advance();
+      expect(created, isNull);
+      expect(imagesRequested, 1);
     },
   );
 }

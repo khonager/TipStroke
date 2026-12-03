@@ -164,7 +164,7 @@ class _GalleryPageState extends State<GalleryPage> {
   }
 
   Future<void> _new() => _perform(() async {
-    final choice = await showNewDrawingDialog(context, store.root);
+    final choice = await showNewDrawingDialog(context, store.root, fromImage: _createFromPhoto);
     if (choice == null) return;
     final project = await store.create(
       choice.name,
@@ -190,7 +190,7 @@ class _GalleryPageState extends State<GalleryPage> {
     return title.length <= 120 ? title : title.substring(0, 120);
   }
 
-  Future<void> _fromPhoto() => _perform(() async {
+  Future<void> _createFromPhoto() async {
     final picked = await choosePhoto();
     if (picked == null) return;
     final sketch = await photoDrawing(picked);
@@ -199,7 +199,7 @@ class _GalleryPageState extends State<GalleryPage> {
       initializeDrawing: (file) => _saveNewSketch(file, sketch),
     );
     await _openNew(project);
-  });
+  }
 
   Future<void> _fromClip() => _perform(() async {
     final picked = await chooseClip(includePhotos: false);
@@ -626,7 +626,7 @@ class _GalleryPageState extends State<GalleryPage> {
                 onSelected: (choice) {
                   switch (choice) {
                     case 'photo':
-                      _fromPhoto();
+                      _perform(_createFromPhoto);
                     case 'clip':
                       _fromClip();
                     case 'package':

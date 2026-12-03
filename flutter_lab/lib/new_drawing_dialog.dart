@@ -2,26 +2,49 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'canvas_presets.dart';
 import 'paper_size_browser.dart';
+import 'sketch.dart';
 
 typedef NewDrawing = ({String name, int width, int height});
 
 Future<NewDrawing?> showNewDrawingDialog(
   BuildContext context,
-  Directory root,
-) async {
+  Directory root, {
+  Future<void> Function()? fromImage,
+}) async {
   final display = View.of(context).physicalSize;
   final presets = CanvasPresets(File('${root.path}/canvas-presets.json'));
-  final builtIns = await CanvasPresets.standard(display);
+  final budget = await CanvasPresets.layerMemoryAllowance() ?? 32 * 1024 * 1024;
+  final builtIns = CanvasPresets.standard(display, budget);
   await presets.load();
   if (!context.mounted) return null;
-  return showDialog<NewDrawing>(
+  bool imageRequested = false;
+  final choice = await showDialog<NewDrawing>(
     context: context,
-    builder: (_) => _NewDrawingDialog(presets, builtIns),
+    builder: (dialog) => _NewDrawingDialog(
+      presets,
+      builtIns,
+      budget,
+      fromImage: fromImage == null
+          ? null
+          : () {
+              imageRequested = true;
+              Navigator.pop(dialog);
+            },
+    ),
   );
+  if (imageRequested && context.mounted) await fromImage!();
+  return choice;
 }
 
 class _NewDrawingDialog extends StatefulWidget {
-  const _NewDrawingDialog(this.preferences, this.builtIns);
+  const _NewDrawingDialog(
+    this.preferences,
+    this.builtIns,
+    this.budget, {
+    this.fromImage,
+  });
+  final int budget;
+  final VoidCallback? fromImage;
   final CanvasPresets preferences;
   final List<DrawingPreset> builtIns;
   @override
@@ -63,6 +86,15 @@ class _NewDrawingState extends State<_NewDrawingDialog> {
     if (w == null || h == null || w < 1 || h < 1 || w > 8192 || h > 8192)
       return null;
     return (width: w, height: h);
+  }
+
+  String layerEstimate(CanvasSize size) {
+    const edge = Sketch.tileSize;
+    final columns = (size.width + edge - 1) ~/ edge;
+    final rows = (size.height + edge - 1) ~/ edge;
+    final bytes = columns * rows * Sketch.tilePixels * 4;
+    final count = (widget.budget * 6 ~/ bytes - 2).clamp(1, Sketch.maxLayers);
+    return 'Estimated $count fully painted ${count == 1 ? 'layer' : 'layers'} · empty tiles use less memory';
   }
 
   Future<void> persist(VoidCallback change) async {
@@ -191,7 +223,13 @@ class _NewDrawingState extends State<_NewDrawingDialog> {
                   ),
               ],
             ),
-            if (dims == null) const Text('Choose 1–8192 pixels per side.'),
+            if (dims == null)
+              const Text('Choose 1–8192 pixels per side.')
+            else
+              Text(
+                layerEstimate(dims),
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
             if (item == null && dims != null) ...[
               TextField(
                 controller: presetName,
@@ -280,7 +318,17 @@ class _NewDrawingState extends State<_NewDrawingDialog> {
       },
     );
     return AlertDialog(
-      title: const Text('New drawing'),
+      title: Row(
+        children: [
+          const Expanded(child: Text('New drawing')),
+          if (widget.fromImage != null)
+            IconButton(
+              tooltip: 'From image',
+              icon: const Icon(Icons.add_photo_alternate_outlined),
+              onPressed: saving ? null : widget.fromImage,
+            ),
+        ],
+      ),
       insetPadding: EdgeInsets.symmetric(
         horizontal: 20,
         vertical: shortLandscape ? 6 : 16,
@@ -329,10 +377,12 @@ class _NewDrawingState extends State<_NewDrawingDialog> {
           child: const Text('Cancel'),
         ),
         FilledButton.icon(
-          onPressed: saving || dims == null || name.text.trim().isEmpty
+          onPressed: saving || dims == null
               ? null
               : () => Navigator.pop(context, (
-                  name: name.text.trim(),
+                  name: name.text.trim().isEmpty
+                      ? 'Untitled drawing'
+                      : name.text.trim(),
                   width: dims.width,
                   height: dims.height,
                 )),

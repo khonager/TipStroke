@@ -64,8 +64,7 @@ class CanvasPresets {
     return 'Saved';
   }
 
-  static Future<List<DrawingPreset>> standard(Size screen) async {
-    final budget = await layerMemoryAllowance() ?? 32 * 1024 * 1024;
+  static List<DrawingPreset> standard(Size screen, int budget) {
     final w = screen.width.round().clamp(16, 8192);
     final h = screen.height.round().clamp(16, 8192);
     const tile = 256;
