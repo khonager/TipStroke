@@ -1141,3 +1141,28 @@ Three alternating runs compared .31 with this change on the same Linux Flutter r
 | 512 px changing pressure and position | 226.6 ms | 178.8 ms |
 
 All three stroke outputs retained their reference pixel digests. These measurements cover CPU processing, including stroke start and commit. S25 and Apple Pencil input-to-display latency are still unmeasured. To repeat, run `flutter test tool/large_brush_benchmark_test.dart --plain-name 'large smudge over fully painted'` in `flutter_lab`.
+
+### Signed Android two-layer gestures, .30 and .31
+
+Both builds ran the same gestures on a 60 Hz Android virtual device. Times are the final rolling 95th percentiles. The late-frame count uses a 16.7 ms budget.
+
+| Gesture | Build | Build p95 | Raster p95 | Late frames |
+| --- | --- | ---: | ---: | ---: |
+| Pinch to fit | .30 | 2.4 ms | 17.2 ms | 12 / 56 |
+| Pinch to fit | .31 | 3.1 ms | 18.0 ms | 11 / 56 |
+| Two-layer opacity | .30 | 10.0 ms | 17.7 ms | 11 / 120 |
+| Two-layer opacity | .31 | 14.2 ms | 19.6 ms | 18 / 120 |
+
+Both builds restored the original framing and rendered the expected final opacity. The single-layer optimization did not improve this two-layer comparison. Neither build consistently met the frame budget. Physical S25 input-to-display latency remains unmeasured. [Signed Android comparison](https://github.com/khonager/TipStroke/actions/runs/47062928942)
+
+The next development change reuses the 256 source-alpha values when paint falls on transparent pixels within overlapping tiles. Normal compositing uses the shared source-over calculation with the layer's already validated opacity. Two alternating Linux runs measured the CPU cost of one slider update across 16 overlapping tiles in a 512 × 512 drawing. The median fell from 7.3–7.5 ms to 2.5 ms when seven eighths of the lower layer was clear, and from 13.9–14.4 ms to 11.0–11.9 ms when both layers were densely painted. Both runs retained the earlier checksums. These timings exclude texture uploads, GPU rendering and input delivery. Repeat with `flutter test tool/opacity_preview_benchmark_test.dart --plain-name 'two-layer opacity over clear and painted pixels'`.
+
+The signed .31/.32 repeat used the same two overlapping paint layers. Quick-fit restored the original framing and the last rolling window had 9/56 late Flutter frames on .31 versus 0/56 on .32 (raster p95 18.0 versus 12.1 ms). The opacity drag still exceeded the 16.7 ms budget on 31/120 versus 33/120 frames (raster p95 23.3 versus 19.6 ms). Both rendered the same 16% endpoint. Android FrameTimeline did not return presentation data. The newer overlapping-layer CPU optimization is on the development branch and was not in .32. [Signed trials](https://github.com/khonager/TipStroke/actions/runs/47070658517)
+
+### Reusing overlapping paint during an opacity drag
+
+On an opaque background with two normal paint layers, the shared display renderer can prepare each overlapping tile with the top layer at 0% and 100%. Moving the top layer's slider then draws those textures at the requested mix. Filtering both endpoints before drawing also preserves subpixel coverage in a fitted view. This transient cache prepares at most two pairs per paint and retains at most 64 pairs (8 MiB at full resolution). Finishing or cancelling the drag releases it. Other blends, translucent paper, masks and media keep the ordinary compositor. Saved artwork and undo use the document compositor.
+
+Two alternating Linux widget-test runs per revision sent 128 pointer moves through the actual Layers slider over a 512 × 512 drawing with 16 overlapping, partially transparent tiles. After 20 warm-up moves, the prior renderer uploaded 2,000 textures per run and the revised renderer uploaded zero. The median wall time per move, calculated from eight 32-move batches, fell from 24.1 to 7.2 ms. The harness waited for pending image decodes. These times measure a cloud widget interaction, not display presentation or S25 input latency. At three intermediate opacities, sampled overview pixels differed from the committed render by at most two levels per 8-bit channel, including intermediate alpha rounding. Run `flutter test tool/opacity_drag_benchmark_test.dart -r expanded` from `flutter_lab`.
+
+The same preview now covers the bottom, middle and top of a stack of normal paint layers, including hidden rows. Changing which layer is adjusted invalidates the endpoints. With six densely painted layers, two runs dragging the middle slider over the same 16 tiles recorded 2,000 uploads per run before reuse and zero after warm-up with reuse. Eight batches of 32 pointer moves had median times of 38.8 and 7.7 ms per move, respectively. A four-layer display regression compares reduced-resolution previews to committed artwork when adjusting each visible layer. To run the six-layer case, add `--dart-define=TIPSTROKE_BENCHMARK_LAYERS=6` to the slider benchmark.

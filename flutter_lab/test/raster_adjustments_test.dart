@@ -5,10 +5,266 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ink_lab/tip_controls.dart';
 import 'support/canvas_snapshot.dart';
+import 'package:ink_lab/filter_dialogs.dart';
 import 'package:ink_lab/layer_filters.dart';
 import 'package:ink_lab/sketch.dart';
 
 void main() {
+  testWidgets(
+    'canvas adjustment controls remain reachable in short landscape with large text',
+    (t) async {
+      await t.binding.setSurfaceSize(const Size(640, 320));
+      addTearDown(() => t.binding.setSurfaceSize(null));
+      final doc = Sketch(width: 32, height: 32)
+        ..addImportedTiles(0, {
+          0: Uint32List(Sketch.tilePixels)..[0] = 0xff225588,
+        });
+      await t.pumpWidget(
+        MaterialApp(
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(
+              context,
+            ).copyWith(textScaler: TextScaler.linear(2)),
+            child: child!,
+          ),
+          home: Builder(
+            builder: (context) => TextButton(
+              onPressed: () =>
+                  editFilter(context, doc, 0, repaintCanvas: () {}),
+              child: const Text('Open'),
+            ),
+          ),
+        ),
+      );
+      await t.tap(find.text('Open'));
+      await t.pumpAndSettle();
+      expect(t.takeException(), isNull);
+      await t.ensureVisible(find.byType(Slider).first);
+      await t.pumpAndSettle();
+      expect(find.byType(Slider).first.hitTestable(), findsOneWidget);
+      await t.ensureVisible(find.text('Cancel'));
+      await t.tap(find.text('Cancel'));
+      await t.pumpAndSettle();
+      expect(find.text('Raster adjustment'), findsNothing);
+    },
+  );
+  testWidgets(
+    'Layers previews a large translucent top layer on the canvas and applies once',
+    (t) async {
+      final blue = Uint32List(Sketch.tilePixels)
+        ..fillRange(0, Sketch.tilePixels, 0xff0000ff);
+      final seed = Sketch(width: 1024, height: 1024)
+        ..setBackground(0xffff0000, 1)
+        ..addImportedTiles(0, {18: blue, 19: blue})
+        ..setLayerOpacity(0, .5);
+      expect(seed.canPreviewFilterOnCanvas(0), isFalse);
+      expect(seed.canOverlayFilterPreview(0), isTrue);
+      final canvas = CanvasSnapshot(t);
+      await canvas.open(seed);
+      final doc = t.widget<TipControls>(find.byType(TipControls)).doc;
+      final history = doc.undoCount;
+      final edge = canvas.screen(252, 320), middle = canvas.screen(320, 320);
+      int read(int Function(int, int) pixels, Offset at) =>
+          pixels(at.dx.floor(), at.dy.floor());
+      final original = await canvas.pixels();
+      expect(read(original, edge), 0xff0000ff);
+      final purple = read(original, middle);
+      await t.tap(find.byTooltip('Layers'));
+      await t.pumpAndSettle();
+      await t.tap(find.byTooltip('Expand settings for Layer 1'));
+      await t.pumpAndSettle();
+      await t.ensureVisible(find.byTooltip('Options for Layer 1'));
+      await t.tap(find.byTooltip('Options for Layer 1'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Raster adjustment'));
+      await t.pumpAndSettle();
+      expect(find.byKey(const ValueKey('layers-palette')), findsNothing);
+      for (var i = 0; i < 100 && canvas.paper.filterOverlay == null; i++) {
+        await canvas.cycle();
+      }
+      expect(canvas.paper.filterOverlay.image.width, 448);
+      final preview = await canvas.pixels();
+      expect(read(preview, edge), isNot(0xff0000ff));
+      expect(
+        (read(preview, middle) >>> 8) & 255,
+        closeTo((purple >>> 8) & 255, 1),
+      );
+      expect(doc.read(252, 320), 0);
+      expect(doc.undoCount, history);
+      await t.tap(find.text('Apply'));
+      for (
+        var i = 0;
+        i < 200 && find.text('Apply').evaluate().isNotEmpty;
+        i++
+      ) {
+        await canvas.cycle();
+        await t.pump(const Duration(milliseconds: 16));
+      }
+      expect(doc.layerCount, 2);
+      expect(doc.undoCount, history + 1);
+      expect(canvas.paper.filterOverlay, isNull);
+      expect(doc.read(252, 320) >>> 24, greaterThan(0));
+      doc.undo();
+      expect(doc.layerCount, 1);
+      expect(doc.read(252, 320), 0);
+      await t.pumpWidget(const SizedBox());
+      await canvas.cycle();
+    },
+  );
+
+  testWidgets(
+    'canvas adjustment previews between real layers and Cancel restores the drawing',
+    (t) async {
+      Uint32List stripe(int from, int to, int color) {
+        final tile = Uint32List(Sketch.tilePixels);
+        for (var y = 0; y < 64; y++) {
+          tile.fillRange(
+            y * Sketch.tileSize + from,
+            y * Sketch.tileSize + to,
+            color,
+          );
+        }
+        return tile;
+      }
+
+      final seed = Sketch(width: 64, height: 64)
+        ..addImportedTiles(0, {0: stripe(0, 64, 0xffff0000)})
+        ..addLayer()
+        ..addImportedTiles(1, {0: stripe(30, 34, 0xff0000ff)})
+        ..addLayer()
+        ..addImportedTiles(2, {0: stripe(33, 38, 0xff00ff00)})
+        ..selectLayer(1);
+      final canvas = CanvasSnapshot(t);
+      await canvas.open(seed);
+      final doc = t.widget<TipControls>(find.byType(TipControls)).doc;
+      final left = canvas.screen(29.5, 15.5), cover = canvas.screen(34.5, 15.5);
+      int read(int Function(int, int) pixels, Offset at) =>
+          pixels(at.dx.floor(), at.dy.floor());
+      final original = await canvas.pixels();
+      expect(read(original, left), 0xff0000ff);
+      expect(read(original, cover), 0x00ff00ff);
+      final history = doc.undoCount;
+      await t.longPress(find.text('Eraser'));
+      await t.pumpAndSettle();
+      await t.ensureVisible(find.text('Blur & bloom'));
+      await t.tap(find.text('Blur & bloom'));
+      await t.pumpAndSettle();
+      expect(find.text('Raster adjustment'), findsOneWidget);
+      int mixed = 0xff0000ff;
+      for (var tries = 0; tries < 12 && mixed == 0xff0000ff; tries++) {
+        final pixels = await canvas.pixels();
+        expect(read(pixels, cover), 0x00ff00ff);
+        mixed = read(pixels, left);
+      }
+      expect((mixed >>> 8) & 255, greaterThan(0));
+      expect(mixed >>> 24, greaterThan(0));
+      expect(doc.read(29, 15), 0);
+      expect(doc.undoCount, history);
+      await t.tap(find.text('Cancel'));
+      await t.pumpAndSettle();
+      expect(read(await canvas.pixels(), left), 0xff0000ff);
+      expect(doc.undoCount, history);
+      await t.pumpWidget(const SizedBox());
+      await canvas.cycle();
+    },
+  );
+
+  testWidgets('adjustment preview protects pixels outside the selection', (
+    t,
+  ) async {
+    final tile = Uint32List(Sketch.tilePixels);
+    for (var y = 0; y < 32; y++) {
+      tile[y * Sketch.tileSize + 16] = 0xff225588;
+    }
+    final doc = Sketch(width: 32, height: 32)
+      ..addImportedTiles(0, {0: tile})
+      ..selection = const Rect.fromLTWH(0, 0, 16, 32);
+    await t.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) => TextButton(
+            onPressed: () => editFilter(context, doc, 0),
+            child: const Text('Open'),
+          ),
+        ),
+      ),
+    );
+    await t.tap(find.text('Open'));
+    await t.pumpAndSettle();
+    final preview = find.descendant(
+      of: find.byType(AlertDialog),
+      matching: find.byType(RawImage),
+    );
+    ui.Image? image;
+    for (var i = 0; i < 80 && image == null; i++) {
+      await t.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 8)),
+      );
+      await t.pump();
+      image = t.widget<RawImage>(preview).image;
+    }
+    expect(image, isNotNull);
+    final bytes = await t.runAsync(
+      () => image!.toByteData(format: ui.ImageByteFormat.rawStraightRgba),
+    );
+    int pixel(int x) => bytes!.getUint32((16 * 32 + x) * 4);
+    expect(pixel(15) & 255, greaterThan(0));
+    expect(pixel(16), 0x225588ff);
+    expect(pixel(17), 0);
+    await t.tap(find.text('Cancel'));
+    await t.pumpAndSettle();
+    expect(doc.read(15, 16), 0);
+  });
+
+  testWidgets('motion blur shows its axis and refreshes during a slider drag', (
+    t,
+  ) async {
+    final doc = Sketch(width: 32, height: 32)
+      ..addImportedTiles(0, {
+        0: Uint32List(Sketch.tilePixels)..[16] = 0xff334466,
+      });
+    await t.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) => TextButton(
+            onPressed: () => editFilter(context, doc, 0),
+            child: const Text('Open'),
+          ),
+        ),
+      ),
+    );
+    await t.tap(find.text('Open'));
+    await t.pumpAndSettle();
+    await t.tap(find.byType(DropdownButton<RasterFilter>));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Motion blur').last);
+    await t.pumpAndSettle();
+    expect(find.text('Radius  32 px'), findsOneWidget);
+    expect(find.byIcon(Icons.horizontal_rule), findsOneWidget);
+    final direction = find.byType(Slider).last;
+    expect(t.widget<Slider>(direction).min, 0);
+    expect(t.widget<Slider>(direction).max, 180);
+    final picture = find.descendant(
+      of: find.byType(AlertDialog),
+      matching: find.byType(RawImage),
+    );
+    final snapshots = <ui.Image>{};
+    for (var i = 0; i < 50; i++) {
+      t.widget<Slider>(direction).onChanged!(i.toDouble());
+      await t.pump(const Duration(milliseconds: 12));
+      await t.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 8)),
+      );
+      final image = t.widget<RawImage>(picture).image;
+      if (image != null) snapshots.add(image);
+      if (snapshots.length >= 3) break;
+    }
+    expect(snapshots.length, greaterThanOrEqualTo(3));
+    await t.tap(find.text('Cancel'));
+    await t.pumpAndSettle();
+    expect(doc.layerFilter(0), isNull);
+  });
+
   testWidgets(
     'Drawing tools creates hints and previews colors without changing the saved layers',
     (t) async {

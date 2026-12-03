@@ -1,6 +1,10 @@
 import 'dart:async';
 import 'dart:io';
 import 'package:archive/archive.dart';
+import 'package:ink_lab/brush_catalog.dart';
+import 'package:ink_lab/brush_exchange.dart';
+import 'package:ink_lab/brush_preferences.dart';
+import 'package:ink_lab/brush_shelf.dart';
 import 'package:ink_lab/gallery_export.dart';
 import 'package:ink_lab/gallery_store.dart';
 import 'package:ink_lab/sketch_store.dart';
@@ -63,6 +67,53 @@ class _Files extends FilePickerPlatform {
 }
 
 void main() {
+  testWidgets(
+    'category pack exports every member in shelf order during search',
+    (tester) async {
+      final dir = Directory.systemTemp.createTempSync('category-pack');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final brushes = LibraryBrush.parse(
+        File('assets/brushes/android_presets.json').readAsStringSync(),
+      );
+      final prefs = BrushPreferences(File('${dir.path}/brushes.json'), brushes);
+      final ids = [brushes.last.id, brushes.first.id];
+      prefs.category('Studio');
+      prefs.categories['Studio']!.addAll(ids);
+      final files = _Files();
+      final previous = FilePickerPlatform.instance;
+      FilePickerPlatform.instance = files;
+      addTearDown(() => FilePickerPlatform.instance = previous);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: BrushShelf(
+              library: prefs,
+              active: brushes.first,
+              initialCategory: 'Studio',
+            ),
+          ),
+        ),
+      );
+      await tester.enterText(find.byType(TextField), 'no matching tip');
+      await tester.pump();
+      expect(find.text('No matching brushes.'), findsOneWidget);
+      await tester.tap(find.byTooltip('Export Studio pack'));
+      await tester.pump();
+      final pack = decodeBrushFile(files.saved!);
+      expect(pack.group, 'Studio');
+      expect(pack.brushes.map((brush) => brush.id), ids);
+      for (
+        var i = 0;
+        i < 50 && find.byType(LinearProgressIndicator).evaluate().isNotEmpty;
+        i++
+      ) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 5)),
+        );
+        await tester.pump();
+      }
+    },
+  );
   testWidgets('landscape GIF export keeps Save reachable at large text sizes', (
     t,
   ) async {

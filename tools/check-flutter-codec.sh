@@ -56,7 +56,10 @@ case "$1" in
     *) exit 2 ;;
 esac
 captured=
-for ((i=0; i<90; i++)); do
+report_polls=90
+# Allow the iOS app to finish its screenshot wait and write the pixel report.
+if [[ "$1" == ios ]]; then report_polls=330; fi
+for ((i=0; i<report_polls; i++)); do
     if [[ "$1" == android && -z "$captured" ]] && texture_ready; then
         capture_texture
         captured=yes

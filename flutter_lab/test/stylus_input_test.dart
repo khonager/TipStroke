@@ -18,7 +18,7 @@ void main() {
   final messenger =
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
   final activations = <bool>[];
-  final focusChanges = <bool>[];
+  final focusChanges = <bool?>[];
   setUp(() {
     dir = Directory.systemTemp.createTempSync('tipstroke-stylus-');
     activations.clear();
@@ -27,7 +27,7 @@ void main() {
       if (call.method == 'setEditorActive')
         activations.add(call.arguments as bool);
       if (call.method == 'setDrawingFocus')
-        focusChanges.add(call.arguments as bool);
+        focusChanges.add(call.arguments as bool?);
       if (call.method == 'legacyDrawingPreferences') {
         return {
           'focusedDrawing': false,
@@ -157,11 +157,11 @@ void main() {
       final previous = StylusHost((_, _) {});
       final current = StylusHost((_, _) {});
       await previous.setDrawingFocus(true);
-      await current.setDrawingFocus(true);
+      await current.setDrawingFocus(false);
       await previous.setDrawingFocus(null);
-      expect(focusChanges, [true, true]);
+      expect(focusChanges, [true, false]);
       await current.setDrawingFocus(null);
-      expect(focusChanges, [true, true, false]);
+      expect(focusChanges, [true, false, null]);
     },
   );
 
@@ -190,7 +190,7 @@ void main() {
     await t.binding.handlePopRoute();
     await t.pumpAndSettle();
     await close(t);
-    expect(focusChanges, [true, false]);
+    expect(focusChanges, [true, null]);
   });
 
   testWidgets(
