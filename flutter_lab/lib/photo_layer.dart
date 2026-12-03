@@ -445,6 +445,24 @@ class PhotoLayer {
     }
   }
 
+  Rect get documentBounds {
+    final rad = angle * math.pi / 180;
+    final c = math.cos(rad), s = math.sin(rad);
+    final mesh = warp ?? const [0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 1.0, 1.0];
+    double left = double.infinity, top = double.infinity;
+    double right = -double.infinity, bottom = -double.infinity;
+    for (var i = 0; i < mesh.length; i += 2) {
+      final dx = (mesh[i] - .5) * width * scale * stretchX;
+      final dy = (mesh[i + 1] - .5) * height * scale * stretchY;
+      final px = x + c * dx - s * dy, py = y + s * dx + c * dy;
+      left = math.min(left, px);
+      right = math.max(right, px);
+      top = math.min(top, py);
+      bottom = math.max(bottom, py);
+    }
+    return Rect.fromLTRB(left, top, right, bottom);
+  }
+
   void drawArtwork(Canvas canvas, Picture artwork) {
     canvas.save();
     canvas.translate(x, y);
@@ -466,33 +484,13 @@ class PhotoLayer {
     final picture = artwork ?? await recordArtwork();
     try {
       final result = <int, Uint32List>{};
-      final rad = angle * math.pi / 180,
-          sx = scale * stretchX,
-          sy = scale * stretchY;
-      var factorX = .5, factorY = .5;
-      final meshPoints = warp;
-      if (meshPoints != null) {
-        for (var i = 0; i < meshPoints.length; i += 2) {
-          factorX = math.max(factorX, (meshPoints[i] - .5).abs());
-          factorY = math.max(factorY, (meshPoints[i + 1] - .5).abs());
-        }
-      }
-      final hw = (width * sx).abs() * factorX,
-          hh = (height * sy).abs() * factorY;
-      final cw = hw * math.cos(rad).abs() + hh * math.sin(rad).abs(),
-          ch = hw * math.sin(rad).abs() + hh * math.cos(rad).abs();
       final area = Rect.fromLTWH(
         0,
         0,
         canvasWidth.toDouble(),
         canvasHeight.toDouble(),
       );
-      final bounds = Rect.fromLTRB(
-        x - cw - 1,
-        y - ch - 1,
-        x + cw + 1,
-        y + ch + 1,
-      ).intersect(clip == null ? area : area.intersect(clip));
+      final bounds = documentBounds.inflate(1).intersect(clip == null ? area : area.intersect(clip));
       if (bounds.isEmpty) return result;
       final left = bounds.left.floor() ~/ tileSize,
           top = bounds.top.floor() ~/ tileSize;

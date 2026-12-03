@@ -345,7 +345,7 @@ class _PhotoMotionState extends State<_PhotoMotion>
   }
 
   void fitToCanvas() {
-    final bounds = PhotoSnapping.documentBounds(pose);
+    final bounds = pose.documentBounds;
     if (bounds.isEmpty) return;
     final factor = math.min(
       widget.doc.width / bounds.width,
