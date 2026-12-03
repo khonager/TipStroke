@@ -2612,7 +2612,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
         _setOpacityContext(layer);
       }
       final tiles = doc
-          .opacityWarmTiles(layer, _visibleDocumentRect())
+          .opacityWarmTiles(layer, _visibleDocumentRect(), includeForeground: prepareTextures)
           .iterator;
 
       void next(Duration _) {

@@ -789,8 +789,7 @@ class Sketch {
       _videoEdit == null;
 
   _Layer? _opacityWarmTarget(int layerIndex) {
-    if (layerIndex <= 0 ||
-        !_validLayer(layerIndex) ||
+    if (!_validLayer(layerIndex) ||
         !_canCacheOpacity ||
         _layerPreview != null) {
       return null;
@@ -801,7 +800,7 @@ class Sketch {
         : null;
   }
 
-  List<int> opacityWarmTiles(int layerIndex, Rect visible) {
+  List<int> opacityWarmTiles(int layerIndex, Rect visible, {bool includeForeground = false}) {
     final layer = _opacityWarmTarget(layerIndex);
     if (layer == null || visible.isEmpty) return const [];
     final available = identical(layer, _opacityPrefixLayer)
@@ -816,18 +815,18 @@ class Sketch {
     final lastX = (viewport.right / tileSize).ceil();
     final lastY = (viewport.bottom / tileSize).ceil();
     final target = layer.existingTiles;
-    final lower = [
-      for (final other in _layers.take(layerIndex))
-        if (other.visible &&
+    final neighbors = [
+      for (final other in (includeForeground ? _layers : _layers.take(layerIndex)))
+        if (!identical(other, layer) && other.visible &&
             other.opacity > 0 &&
             other.activePhoto?.coverageOnly != true)
           other.existingTiles,
     ];
     // At high zoom the viewport can be much smaller than either paint map.
-    final lowerCount = lower.fold<int>(0, (sum, map) => sum + map.length);
+    final neighborCount = neighbors.fold<int>(0, (sum, map) => sum + map.length);
     final visibleCount = (lastX - firstX) * (lastY - firstY);
-    final scanViewport = visibleCount < math.min(target.length, lowerCount);
-    final scanTarget = target.length <= lowerCount;
+    final scanViewport = visibleCount < math.min(target.length, neighborCount);
+    final scanTarget = target.length <= neighborCount;
     Iterable<int> visibleKeys() sync* {
       for (var y = firstY; y < lastY; y++) {
         for (var x = firstX; x < lastX; x++) {
@@ -842,7 +841,7 @@ class Sketch {
     } else if (scanTarget) {
       keys = target.keys;
     } else {
-      keys = lower.expand((map) => map.keys);
+      keys = neighbors.expand((map) => map.keys);
     }
     final tiles = <int>{};
     for (final key in keys) {
@@ -853,7 +852,7 @@ class Sketch {
         continue;
       if ((scanViewport || !scanTarget) && !target.containsKey(key)) continue;
       if ((scanViewport || scanTarget) &&
-          !lower.any((map) => map.containsKey(key))) continue;
+          !neighbors.any((map) => map.containsKey(key))) continue;
       tiles.add(y * columns + x);
       if (tiles.length >= available) break;
     }
@@ -870,7 +869,7 @@ class Sketch {
     }
     if (_opacityPrefix.length >= _opacityCacheTileLimit) return false;
     final key = (index ~/ columns) * _stride + index % columns;
-    if (layer.existingTiles.containsKey(key) && !_opacityPrefix.containsKey(key)) {
+    if (layerIndex > 0 && layer.existingTiles.containsKey(key) && !_opacityPrefix.containsKey(key)) {
       final backdrop = _compositeTile(index, beforeLayer: layerIndex);
       if (backdrop != null) _opacityPrefix[key] = backdrop;
     }
