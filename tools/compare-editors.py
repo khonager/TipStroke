@@ -180,7 +180,7 @@ def changed(image, baseline, roi=(280, 340, 490, 705)):
 
 
 def profile(editor):
-    from perfetto.trace_processor import TraceProcessor
+    from frame_timeline import surface_frame_stats
 
     path = f"/data/misc/perfetto-traces/{editor}.perfetto-trace"
     config = """
@@ -196,19 +196,7 @@ duration_ms: 6000
     time.sleep(max(0, 6.4 - (time.monotonic() - start_time)))
     local = OUTPUT / f"{editor}.perfetto-trace"
     adb("pull", path, str(local))
-    with TraceProcessor(trace=str(local)) as tp:
-        # SurfaceFrames may include an Ink overlay, the host window and Flutter's
-        # SurfaceView. Return all tracks; don't sum by-layer frames or imply pen latency.
-        frames = list(tp.query("""
-          SELECT layer_name, count(*) AS frames,
-            sum(CASE WHEN jank_type != 'None' THEN 1 ELSE 0 END) AS flagged,
-            round(percentile(dur / 1000000.0, 95), 1) AS p95_ms
-          FROM actual_frame_timeline_slice a JOIN process p USING (upid)
-          WHERE (p.name = 'dev.tipstroke.app' OR instr(layer_name, 'dev.tipstroke.app') > 0)
-            AND dur > 0 AND layer_name IS NOT NULL
-          GROUP BY layer_name ORDER BY frames DESC
-        """))
-    return [dict(layer=f.layer_name, frames=f.frames, jank_flagged=f.flagged, p95_surface_frame_ms=f.p95_ms) for f in frames]
+    return surface_frame_stats(local)
 
 
 def saved_geometry(native, side, count):
