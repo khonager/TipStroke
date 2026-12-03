@@ -118,6 +118,8 @@ jobs:
 
           A quick pinch now follows the original editor’s zoom and rotation curve. On single-layer drawings, finishing an opacity drag and undoing it reuse the same paint texture.
 
+          Exporting the current frame includes its underlying media. Hidden layer previews pause while you draw or move the canvas.
+
           Progress replay keeps the intact steps if a recording has a gap. Open Crash and debug log from the gallery settings to view or copy the device log.
           NOTES
           if [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/experiment/flutter-drawing" --jq .object.sha)" != "$GITHUB_SHA" ]]; then
