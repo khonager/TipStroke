@@ -13,6 +13,7 @@ Future<bool> tuneLibraryBrush(
   bool finger,
   void Function(bool) setFinger,
   VoidCallback changed, {
+  int color = defaultSpecimenColor,
   bool editMetadata = false,
   bool canReplaceDefault = false,
 }) async {
@@ -44,6 +45,7 @@ Future<bool> tuneLibraryBrush(
           double high,
           void Function(double) change, {
           bool pixels = false,
+          bool logarithmic = false,
           String? unit,
         }) => Column(
           children: [
@@ -61,10 +63,22 @@ Future<bool> tuneLibraryBrush(
               ],
             ),
             Slider(
-              min: low,
-              max: high,
-              value: value.clamp(low, high),
-              onChanged: (v) => update(() => change(v)),
+              min: logarithmic ? 0 : low,
+              max: logarithmic ? 1 : high,
+              value: logarithmic
+                  ? math.log(value.clamp(low, high) / low) /
+                        math.log(high / low)
+                  : value.clamp(low, high),
+              semanticFormatterCallback: logarithmic
+                  ? (v) => '${(low * math.pow(high / low, v)).round()} pixels'
+                  : null,
+              onChanged: (v) => update(
+                () => change(
+                  logarithmic
+                      ? (low * math.pow(high / low, v)).roundToDouble()
+                      : v,
+                ),
+              ),
             ),
           ],
         );
@@ -82,7 +96,11 @@ Future<bool> tuneLibraryBrush(
                         child: const Text('Cancel'),
                       ),
                       Expanded(
-                        child: BrushSpecimen(brush: brush, revision: revision),
+                        child: BrushTestPad(
+                          brush: brush,
+                          revision: revision,
+                          color: color,
+                        ),
                       ),
                       FilledButton(
                         onPressed: editMetadata && title.trim().isEmpty
@@ -132,9 +150,10 @@ Future<bool> tuneLibraryBrush(
                         'Size',
                         brush.size,
                         2,
-                        512,
+                        65536,
                         (v) => brush.size = v,
                         pixels: true,
+                        logarithmic: true,
                       ),
                       slider(
                         'Opacity',
@@ -376,6 +395,51 @@ Future<bool> tuneLibraryBrush(
                           value: brush.grainOnCanvas,
                           onChanged: (v) =>
                               update(() => brush.grainOnCanvas = v),
+                        ),
+                      ],
+                      if (brush.usesInkMesh) ...[
+                        DropdownButtonFormField<String>(
+                          initialValue: brush.inkTexture,
+                          decoration: const InputDecoration(
+                            labelText: 'Ink texture',
+                          ),
+                          items: [
+                            for (final texture in ['SOLID', 'GRAPHITE', 'SOFT'])
+                              DropdownMenuItem(
+                                value: texture,
+                                child: Text(texture.toLowerCase()),
+                              ),
+                          ],
+                          onChanged: (texture) => update(() {
+                            brush.inkTexture = texture!;
+                            if (texture == 'SOFT') {
+                              brush.inkParticles = true;
+                              brush.inkBuildup = true;
+                            }
+                          }),
+                        ),
+                        SwitchListTile(
+                          contentPadding: EdgeInsets.zero,
+                          title: const Text('Separate stamps'),
+                          value: brush.usesInkParticles,
+                          onChanged: brush.buildsUpInk
+                              ? null
+                              : (v) => update(() => brush.inkParticles = v),
+                        ),
+                        SwitchListTile(
+                          contentPadding: EdgeInsets.zero,
+                          title: const Text('Build up overlapping marks'),
+                          value: brush.buildsUpInk,
+                          onChanged: brush.requiresInkBuildup
+                              ? null
+                              : (v) => update(() => brush.inkBuildup = v),
+                        ),
+                        slider(
+                          'Roundness',
+                          brush.inkRounding,
+                          0,
+                          1,
+                          (v) => brush.inkRounding = v,
                         ),
                       ],
                       if (brush.source['stamp'] != null ||

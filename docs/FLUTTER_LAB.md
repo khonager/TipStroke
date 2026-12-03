@@ -1,6 +1,6 @@
 # Flutter migration build
 
-The migration build opens the shared Flutter gallery on Android and iOS. On Android it uses the usual TipStroke package and signing key. In Core, open **TipStroke → Development → Other versions**, choose **0.1.0-flutter.22** in **App versions**, and tap **Install**. A sketch from the single-canvas prototype appears as **Lab sketch**.
+The migration build opens the shared Flutter gallery on Android and iOS. On Android it uses the usual TipStroke package and signing key. In Core, open **TipStroke → Development → Other versions**, choose the newest **0.1.0-flutter** entry in **App versions**, and tap **Install**. A sketch from the single-canvas prototype appears as **Lab sketch**.
 
 In Gallery, open **Settings → Export destination** for **Ask every time**, **Photos** (iOS) or **Gallery** (Android), and **Files**. Canvas actions also opens this setting. Ask every time is the default for images, GIFs and MP4s. In the development build, the motion export progress shows the destination and completed frame count. When exporting several drawings as images or movies, Photos and Gallery receive separate assets. Choosing Files saves a ZIP. Editable drawings and ZIPs go through the Files picker. If the photo library denies access, Save to Files keeps the encoded export available.
 
@@ -14,7 +14,7 @@ The **Share** button in the artwork, motion and gallery export dialogs opens the
 
 Editable gallery exports include the names and order of selected stacks. Importing a `.tipstroke` album reads one drawing at a time and recreates its stacks in the shared gallery.
 
-Choose **+ New drawing** to browse the original stack of paper sizes. Scroll the size wheel or tap a preset to bring its sheet forward. A single scale shows the relative sizes of the sheets. Typing a custom width and height previews that paper too. Use **✓ Create** to confirm.
+Choose **+ New drawing** to browse the original stack of paper sizes. Scroll the size wheel or tap a preset to bring its sheet forward. A single scale shows the relative sizes of the sheets. Typing a custom width and height previews that paper too. Use **✓ Create** to confirm. The .29 picker estimates how many fully painted layers fit at the selected size. Its **From image** button uses the same importer as **Import → Photo**.
 
 In the editor, **Export** sits beside **Back**, and **Undo** and **Redo** share a separate group across the screen. **Layers** shows the active layer and opens a floating panel for switching layers or importing a photo. Imported photos keep their source pixels and a writable paint layer above them. **Tools** holds the additional drawing tools, and **Eraser** stays in its own spot.
 

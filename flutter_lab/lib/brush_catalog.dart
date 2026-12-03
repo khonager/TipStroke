@@ -6,9 +6,6 @@ import 'stamp_dynamics.dart';
 /// Serialized by the native Kotlin BrushPackage encoder, including stamp texture bytes.
 class LibraryBrush {
   LibraryBrush._(this.source) {
-    final ink = source['ink'] as Map<String, dynamic>? ?? {};
-    graphite = ink['texture'] == 'GRAPHITE';
-    soft = ink['texture'] == 'SOFT' || source['engine'] == 'AIRBRUSH';
     pencil = source['engine'] == 'PENCIL';
     reset();
   }
@@ -17,6 +14,10 @@ class LibraryBrush {
     shapePixels = null;
     final stamp = data['stamp'] as Map<String, dynamic>? ?? {};
     final ink = data['ink'] as Map<String, dynamic>? ?? {};
+    inkTexture = ink['texture'] as String? ?? 'SOLID';
+    inkRounding = (ink['rounding'] as num? ?? 1).toDouble();
+    inkParticles = ink['particles'] == true;
+    inkBuildup = ink['accumulate'] == true;
     if (stamp['shapeTexture'] case final Map<String, dynamic> shape) {
       shapePixels = base64Decode(shape['coverage'] as String);
       shapeWidth = shape['width'] as int;
@@ -41,7 +42,7 @@ class LibraryBrush {
     aspect = ((stamp['aspectRatio'] ?? ink['aspectRatio'] ?? 1) as num)
         .toDouble();
     flow = ((stamp['flow'] ?? ink['flow'] ?? 1) as num).toDouble();
-    tiltSize = ((ink['tiltSize'] ?? 0) as num).toDouble();
+    tiltSize = ((stamp['tiltSize'] ?? ink['tiltSize'] ?? 0) as num).toDouble();
   }
 
   factory LibraryBrush.fromPackage(Map<String, dynamic> source) {
@@ -107,6 +108,15 @@ class LibraryBrush {
         ('tiltSize', 0, 3),
       ]) {
         check(tip, key, min, max);
+      }
+      if (tip == ink) {
+        check(tip, 'rounding', 0, 1);
+        if (!['SOLID', 'GRAPHITE', 'SOFT'].contains(tip['texture']) ||
+            tip['particles'] is! bool ||
+            tip['accumulate'] is! bool ||
+            (tip['texture'] == 'SOFT' && tip['particles'] != true)) {
+          throw const FormatException('Invalid Ink controls.');
+        }
       }
       if (tip == stamp) {
         for (final key in ['shapeTexture', 'grainTexture']) {
@@ -186,7 +196,14 @@ class LibraryBrush {
           },
       },
     if (source['ink'] != null)
-      'ink': {...source['ink'] as Map<String, dynamic>, ..._tipValues},
+      'ink': {
+        ...source['ink'] as Map<String, dynamic>,
+        ..._tipValues,
+        'texture': inkTexture,
+        'rounding': inkRounding,
+        'particles': inkParticles,
+        'accumulate': inkBuildup,
+      },
     'size': size,
     'opacity': opacity,
     'hardness': hardness,
@@ -216,7 +233,15 @@ class LibraryBrush {
   String get id => source['id'] as String;
   String get name => source['name'] as String;
   bool get usesInkMesh => source['ink'] != null;
-  late final bool pencil, graphite, soft;
+  late final bool pencil;
+  late String inkTexture;
+  late double inkRounding;
+  late bool inkParticles, inkBuildup;
+  bool get requiresInkBuildup => inkTexture == 'SOFT' || minOpacity != 1;
+  bool get buildsUpInk => usesInkMesh && (inkBuildup || requiresInkBuildup);
+  bool get usesInkParticles => usesInkMesh && (inkParticles || buildsUpInk);
+  bool get graphite => inkTexture == 'GRAPHITE';
+  bool get soft => inkTexture == 'SOFT' || source['engine'] == 'AIRBRUSH';
   late double angle, aspect, flow, tiltSize;
   Uint8List? mask, shapePixels;
   int shapeWidth = 0, shapeHeight = 0;
@@ -357,7 +382,11 @@ class LibraryBrush {
 
   double shapeAt(double u, double v) {
     if (u.abs() > 1 || v.abs() > 1) return 0;
-    if (shape == 'BRISTLES') return ((v + 1) * 12).floor().isEven ? 1 : .18;
+    if (shape == 'BRISTLES') {
+      final x = ((u + 1) * 64).floor().clamp(0, 127);
+      final y = ((v + 1) * 64).floor().clamp(0, 127);
+      return (x * 17 + y ~/ 12) % 13 < 6 ? 1 : 20 / 255;
+    }
     final texture = shapePixels;
     if (shape != 'IMAGE' || texture == null) return 1;
     final x = ((u + 1) * .5 * shapeWidth).floor().clamp(0, shapeWidth - 1),

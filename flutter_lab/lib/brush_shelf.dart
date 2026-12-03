@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show rootBundle;
 import 'brush_catalog.dart';
 import 'brush_exchange.dart';
 import 'brush_preferences.dart';
@@ -15,8 +16,10 @@ class BrushShelf extends StatefulWidget {
     required this.active,
     this.erasing = false,
     this.forPin = false,
+    this.color = defaultSpecimenColor,
     this.initialCategory,
   });
+  final int color;
   final bool erasing;
   final bool forPin;
   final String? initialCategory;
@@ -37,13 +40,19 @@ class _BrushShelfState extends State<BrushShelf> {
   final _samples = <LibraryBrush, Future<Uint8List>>{};
   Future<void> _sampleQueue = Future.value();
 
+  @override
+  void didUpdateWidget(BrushShelf oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.color != oldWidget.color) _samples.clear();
+  }
+
   Future<Uint8List> _shelfSample(LibraryBrush brush) {
     final cached = _samples.remove(brush);
     if (cached != null) return _samples[brush] = cached;
     if (_samples.length >= 32) _samples.remove(_samples.keys.first);
     final result = _sampleQueue.then((_) async {
       if (!mounted || !_samples.containsKey(brush)) return Uint8List(0);
-      return renderBrushSample(brush);
+      return renderBrushSample(brush, color: widget.color);
     });
     _samples[brush] = result;
     _sampleQueue = result.then<void>(
@@ -110,14 +119,18 @@ class _BrushShelfState extends State<BrushShelf> {
     }
   }
 
-  Future<void> editTip(LibraryBrush base, {required bool duplicate}) async {
+  Future<void> editTip(
+    LibraryBrush base, {
+    required bool duplicate,
+    bool blank = false,
+  }) async {
     final copyName = base.name.length > 55
         ? base.name.substring(0, 55)
         : base.name;
     final brush = duplicate
         ? LibraryBrush.fromPackage({
             ...base.package(),
-            'name': '$copyName copy',
+            'name': blank ? base.name : '$copyName copy',
           })
         : base;
     final accepted = await tuneLibraryBrush(
@@ -127,6 +140,7 @@ class _BrushShelfState extends State<BrushShelf> {
       (value) => shelf.finger = value,
       () {},
       editMetadata: true,
+      color: widget.color,
       canReplaceDefault: !duplicate && shelf.ownsDefault(brush),
     );
     if (!accepted || !mounted) return;
@@ -319,6 +333,31 @@ class _BrushShelfState extends State<BrushShelf> {
                   style: Theme.of(context).textTheme.titleLarge,
                 ),
               ),
+              PopupMenuButton<String>(
+                tooltip: 'Create tip',
+                icon: const Icon(Icons.add),
+                enabled: !busy,
+                onSelected: (id) => action(() async {
+                  final data = await rootBundle.loadString(
+                    'assets/brushes/new_tip_templates.json',
+                  );
+                  if (!mounted) return;
+                  final template = LibraryBrush.parse(
+                    data,
+                  ).singleWhere((brush) => brush.id == id);
+                  await editTip(template, duplicate: true, blank: true);
+                }),
+                itemBuilder: (_) => const [
+                  PopupMenuItem(
+                    value: 'blank-stamp',
+                    child: Text('Custom stamp tip'),
+                  ),
+                  PopupMenuItem(
+                    value: 'blank-jetpack-ink',
+                    child: Text('Custom Ink tip'),
+                  ),
+                ],
+              ),
               if (selectedCategory case final category?)
                 PopupMenuButton<String>(
                   icon: const Icon(Icons.folder_outlined),
@@ -478,6 +517,7 @@ class _BrushShelfState extends State<BrushShelf> {
                         BrushSpecimen(
                           brush: b,
                           revision: _sampleRevisions[b] ?? 0,
+                          color: widget.color,
                           height: 28,
                           sample: _shelfSample,
                         ),

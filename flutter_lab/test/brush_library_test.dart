@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'dart:convert';
 import 'package:flutter/services.dart';
+import 'package:flutter/material.dart' show MaterialApp, Scaffold, Center;
 import 'dart:math' as math;
 import 'dart:ui';
 import 'package:flutter_test/flutter_test.dart';
@@ -17,6 +18,166 @@ void main() {
       File('assets/brushes/android_presets.json').readAsStringSync(),
     );
   });
+  testWidgets(
+    'drawing pad replays hand-drawn strokes with edited settings and clears independently',
+    (tester) async {
+      final brush = brushes.first..size = 5;
+      Future<void> pad(int revision) => tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Center(
+              child: BrushTestPad(brush: brush, revision: revision),
+            ),
+          ),
+        ),
+      );
+      final specimen = find.byType(BrushSpecimen);
+      Future<int> painted() async {
+        final view = tester.widget<BrushSpecimen>(specimen);
+        final rgba = await view.sample!(brush);
+        int count = 0;
+        for (int i = 3; i < rgba.length; i += 4) {
+          if (rgba[i] > 0) count++;
+        }
+        return count;
+      }
+
+      await pad(0);
+      await tester.dragFrom(tester.getCenter(specimen), const Offset(45, 10));
+      await tester.pump();
+      final initial = await painted();
+      expect(initial, greaterThan(0));
+      brush.size = 18;
+      await pad(1);
+      expect(await painted(), greaterThan(initial));
+      await tester.tap(find.byTooltip('Clear drawing pad'));
+      await tester.pump();
+      expect(await painted(), 0);
+      await tester.tap(find.byTooltip('Show sample stroke'));
+      await tester.pump();
+      expect(tester.widget<BrushSpecimen>(specimen).sample, isNull);
+    },
+  );
+  test('sample strokes use the selected canvas color', () async {
+    final brush = brushes.firstWhere((b) => b.id == 'ink-v1');
+    final rgba = await renderBrushSample(brush, color: 0xffc04020);
+    final painted = [
+      for (int i = 0; i < rgba.length; i += 4)
+        if (rgba[i + 3] > 128) i,
+    ];
+    expect(painted, isNotEmpty);
+    for (final offset in painted) {
+      expect(rgba.sublist(offset, offset + 3), [192, 64, 32]);
+    }
+  });
+  test(
+    'Ink roundness, texture, distinct stamps and overlap affect the actual pixels',
+    () {
+      final brush = brushes.firstWhere((b) => b.id == 'jetpack-round-v1')
+        ..aspect = 1
+        ..minOpacity = 1
+        ..opacity = .5
+        ..flow = 1
+        ..minWidth = 1;
+      Sketch render({bool move = false, double tilt = 0}) {
+        final doc = Sketch(width: 128, height: 100)
+          ..tool = DrawingTool.pen
+          ..libraryBrush = LibraryBrush.fromPackage(brush.package())
+          ..size = 20;
+        doc.start(const Offset(30, 50), 1, tilt, 0);
+        if (move) {
+          for (int x = 31; x <= 100; x++) {
+            doc.extend(Offset(x.toDouble(), 50), 1, tilt, 0);
+          }
+        }
+        doc.finish();
+        return doc;
+      }
+
+      brush.inkRounding = 0;
+      expect(render().read(38, 58), isNot(0));
+      brush.inkRounding = 1;
+      expect(render().read(38, 58), 0);
+      brush.tiltSize = 1;
+      expect(render(tilt: 1.2).read(30, 66), isNot(0));
+      brush.spacing = 2;
+      expect(render(move: true).read(48, 50) >>> 24, closeTo(128, 1));
+      brush.inkParticles = true;
+      expect(render(move: true).read(48, 50), 0);
+      brush.spacing = .1;
+      brush.inkBuildup = true;
+      expect(render(move: true).read(48, 50) >>> 24, greaterThan(200));
+      brush.inkTexture = 'SOFT';
+      final soft = render();
+      expect(soft.read(35, 50) >>> 24, lessThan(soft.read(30, 50) >>> 24));
+      expect(soft.read(39, 59), 0);
+    },
+  );
+  test(
+    'oval, bristle and rotated square stamps retain their native footprints',
+    () {
+      final brush = brushes.firstWhere((b) => b.source['stamp'] != null)
+        ..aspect = 1
+        ..angle = 0
+        ..hardness = 1
+        ..shape = 'OVAL';
+      Sketch mark() {
+        final doc = Sketch(width: 100, height: 100)
+          ..tool = DrawingTool.pen
+          ..libraryBrush = brush
+          ..size = 40;
+        doc.start(const Offset(50, 50), 1, 0, 0);
+        doc.finish();
+        return doc;
+      }
+
+      final oval = mark();
+      expect(oval.read(66, 50), isNot(0));
+      expect(oval.read(50, 66), 0);
+      brush
+        ..shape = 'SQUARE'
+        ..angle = math.pi / 4;
+      final square = mark();
+      expect(square.read(75, 50), isNot(0));
+      expect(square.read(50, 75), isNot(0));
+      brush.shape = 'BRISTLES';
+      expect(brush.shapeAt(-1, -1), 1);
+      expect(brush.shapeAt(-1 + 4 / 128, -1), closeTo(.08, .003));
+    },
+  );
+  test(
+    'stamp tilt survives exchange and expands both axes up to the native full tilt angle',
+    () {
+      final brush = brushes.firstWhere((b) => b.source['stamp'] != null)
+        ..aspect = 1
+        ..shape = 'ROUND'
+        ..tiltSize = 1;
+      final restored = LibraryBrush.fromPackage(brush.package());
+      expect(restored.tiltSize, 1);
+      Rect mark(double tilt) {
+        final doc = Sketch(width: 100, height: 100)
+          ..tool = DrawingTool.pen
+          ..libraryBrush = restored
+          ..size = 20;
+        doc.start(const Offset(50, 50), 1, tilt, 0);
+        doc.finish();
+        Rect? bounds;
+        for (int y = 0; y < 100; y++) {
+          for (int x = 0; x < 100; x++) {
+            if (doc.read(x, y) >>> 24 < 16) continue;
+            final pixel = Rect.fromLTWH(x.toDouble(), y.toDouble(), 1, 1);
+            bounds = bounds?.expandToInclude(pixel) ?? pixel;
+          }
+        }
+        return bounds!;
+      }
+
+      final upright = mark(0), full = mark(1.2);
+      expect(full.width, closeTo(2 * upright.width, 3));
+      expect(full.height, closeTo(2 * upright.height, 3));
+      expect(mark(1.5), full);
+    },
+  );
   test(
     'native favorites and gallery order keep their order and respect shared choices',
     () async {

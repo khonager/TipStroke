@@ -1072,3 +1072,32 @@ optimization. Each layer covered all 4,096 tile positions with one flat color.
 Each run preserved the same images when the panel reopened. These are harness
 times for this fill-heavy fixture. A photo or a textured brush layer generally
 has different pixels across its tiles.
+
+### Signed .28 Android comparison
+
+The signed APK ran the same repeated quick-fit and opacity gestures as .27 on
+one 60 Hz Android emulator. In the final rolling sample, quick-fit recorded
+0 of 56 frames over the 16.7 ms per-stage budget in both versions. Build and
+raster p95 were 2.6 and 7.7 ms on .27, and 1.0 and 6.8 ms on .28. The last
+opacity sample recorded 10 of 120 over budget on .27 and 7 of 120 on .28.
+Both low-opacity screenshots sampled RGB (175, 175, 178), and both final fits
+returned to their reference framing. The presentation trace did not expose
+app-surface timestamps. Touch-to-display latency remains unmeasured.
+[Signed .28 comparison](https://github.com/khonager/TipStroke/actions/runs/47044992834)
+
+Each signed comparison also drew 32 sparse strokes and measured Android process
+PSS in MiB. Each cell below shows memory before and after drawing.
+
+| Canvas and painted layers | Native Ink | Flutter Direct round |
+| --- | ---: | ---: |
+| 1024 square, 4 layers | 78.4 → 101.5 | 122.4 → 135.8 |
+| 2048 square, 1 layer | 74.1 → 125.0 | 116.8 → 144.3 |
+| 4096 square, 1 layer | 73.1 → 128.6 | 118.3 → 155.9 |
+| 8192 square, 1 layer | 67.2 → 132.0 | 120.1 → 180.1 |
+
+Flutter returned all 32 stroke bands to the baseline after undo and restored
+all 32 after redo at every size. Native produced 23 visible bands in the 8K
+trial and restored all 23 after redo. The brushes produced different coverage,
+and neither the layer counts nor the 32 undo taps represent measured limits.
+The Flutter 8K drawing used 368 paint tiles. Dense photos and many filled
+layers have a different memory profile.

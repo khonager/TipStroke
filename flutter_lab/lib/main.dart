@@ -375,6 +375,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       showDragHandle: true,
       isScrollControlled: true,
       builder: (_) => BrushShelf(
+        color: doc.color,
         library: prefs,
         active: pin == null ? doc.activeBrush : prefs.pinnedTips[pin],
         erasing: erasing,
@@ -435,6 +436,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       () {
         setState(() => doc.size = brush.size);
       },
+      color: doc.color,
       canReplaceDefault: doc.tool != DrawingTool.eraser && brushPrefs!.ownsDefault(brush),
     );
     await _saveBrushPreferences();
