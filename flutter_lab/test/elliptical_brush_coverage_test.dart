@@ -10,12 +10,13 @@ void main() {
     final pencil = LibraryBrush.parse(
       File('assets/brushes/android_presets.json').readAsStringSync(),
     ).singleWhere((brush) => brush.name == 'Pencil');
+    // Full bounding-box scans with the native paper grain, without ellipse clipping.
     final expected = {
-      0.0: 215886302,
-      .4: 497284116,
-      1.57: 793928102,
-      2.19: 1493852014,
-      -1.16: 1433806252,
+      0.0: 2363369950,
+      .4: 2074342420,
+      1.57: 3344064934,
+      2.19: 1879727982,
+      -1.16: 1668687276,
     };
     for (final angle in expected.keys) {
       final doc = Sketch(width: 333, height: 227)
