@@ -244,6 +244,8 @@ class _VideoPanelState extends State<_VideoPanel> {
   bool busy = false, seekDirty = false;
   int selected = 0;
   ui.Image? image;
+  VideoEdit? presentedEdit;
+  int presentedTimeUs = 0;
   bool decoding = false;
   int revision = 0;
   @override
@@ -288,18 +290,23 @@ class _VideoPanelState extends State<_VideoPanel> {
   Future<void> _decode() async {
     decoding = true;
     while (mounted && widget.playback.active == null) {
+      final edit = doc.videoEdit, timeUs = doc.videoPositionUs;
+      if (image != null && edit != null && identical(edit, presentedEdit) &&
+          !edit.hasPaintLayerPlacement && edit.sameStillFrame(presentedTimeUs, timeUs)) {
+        break;
+      }
       final version = revision,
           scale = math.min(1.0, 360 / math.max(doc.width, doc.height));
       try {
         final w = math.max(1, (doc.width * scale).round()),
             h = math.max(1, (doc.height * scale).round());
-        final next = doc.videoEdit?.hasPaintLayerPlacement == true
+        final next = edit?.hasPaintLayerPlacement == true
             ? await decodePreviewPixels(
                 await renderLayeredClipSnapshot(
                   doc,
                   widget.project,
-                  doc.videoPositionUs,
-                  doc.snapshotForMediaPreview(doc.videoPositionUs),
+                  timeUs,
+                  doc.snapshotForMediaPreview(timeUs),
                   w,
                   h,
                 ),
@@ -309,7 +316,7 @@ class _VideoPanelState extends State<_VideoPanel> {
             : await videoFrameImage(
                 doc,
                 widget.project,
-                doc.videoPositionUs,
+                timeUs,
                 w,
                 h,
               );
@@ -324,6 +331,8 @@ class _VideoPanelState extends State<_VideoPanel> {
         setState(() {
           image?.dispose();
           image = next;
+          presentedEdit = edit;
+          presentedTimeUs = timeUs;
         });
       } catch (e) {
         if (mounted && version == revision && widget.playback.active == null) {

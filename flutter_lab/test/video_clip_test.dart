@@ -14,6 +14,18 @@ import 'package:ink_lab/motion_export.dart';
 import 'package:ink_lab/sketch_store.dart';
 import 'package:ink_lab/video_renderer.dart';
 
+class _CountedPhoto extends Fake implements File {
+  _CountedPhoto(this.file);
+  final File file;
+  int reads = 0;
+
+  @override
+  String get path {
+    reads++;
+    return file.path;
+  }
+}
+
 VideoEdit fixture() {
   final red = VideoAsset('red', 'A', 'video', 'red.mp4', 15000000),
       blue = VideoAsset('blue', 'B', 'image', 'blue.png', 3000000);
@@ -181,6 +193,8 @@ void main() {
     final doc = Sketch(width: 16, height: 16)..setVideoEdit(
       VideoEdit({'p': photo}, [VideoClip('c', 'p', 'Clip', 0, 3000000)]),
     );
+    final photoFile = _CountedPhoto(File('${media.path}/photo.png'));
+    doc.pendingVideoSources['photo.png'] = photoFile;
     final playback = ClipPlayback();
     addTearDown(playback.dispose);
     await t.pumpWidget(MaterialApp(home: Builder(builder: (ctx) => Scaffold(
@@ -190,6 +204,12 @@ void main() {
     ))));
     await t.tap(find.text('Open'));
     await t.pumpAndSettle();
+    for (var attempt = 0; attempt < 80 && t.widget<RawImage>(find.byType(RawImage).first).image == null; attempt++) {
+      await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
+      await t.pump();
+    }
+    expect(t.widget<RawImage>(find.byType(RawImage).first).image, isNotNull);
+    final reads = photoFile.reads;
     await t.tap(find.byTooltip('Play video'));
     await t.pump();
     final slider = find.byType(Slider).first;
@@ -200,6 +220,7 @@ void main() {
     expect(find.byTooltip('Play video'), findsOneWidget);
     await t.pump(const Duration(milliseconds: 200));
     expect(doc.videoPositionUs, chosen);
+    expect(photoFile.reads, reads, reason: 'The still photo has the same pose at both times.');
     await t.tap(find.byTooltip('Play video'));
     await t.pump();
     await t.tap(find.byType(RawImage).first);
