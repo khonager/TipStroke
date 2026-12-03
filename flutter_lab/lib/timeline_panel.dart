@@ -49,7 +49,7 @@ class TimelinePanelState extends State<TimelinePanel>
   static const _chipWidth = 48.0, _chipGap = 4.0, _stripPadding = 8.0;
   final _frameStrip = ScrollController();
 
-  void _revealScrubbedFrame(int index) {
+  void _revealFrame(int index) {
     if (!_frameStrip.hasClients) return;
     final position = _frameStrip.position;
     if (!position.hasContentDimensions) return;
@@ -270,6 +270,7 @@ class TimelinePanelState extends State<TimelinePanel>
     _frameRequest = null;
     _loadingFrame = null;
     ticker.stop();
+    _revealFrame(doc.selectedFrame);
     doc.stopLiveRecording();
     widget.playing(false);
     widget.change();
@@ -905,7 +906,7 @@ class TimelinePanelState extends State<TimelinePanel>
                 onChanged: doc.liveRecording ? null : (v) {
                   setState(() => scrubTick = v);
                   final frame = doc.frameAtPlaybackTick(v.floor());
-                  _revealScrubbedFrame(frame);
+                  _revealFrame(frame);
                   showFrame(frame, widget.preview);
                 },
                 onChangeEnd: (v) {
