@@ -94,14 +94,26 @@ class GalleryStore {
         await input.close();
       }
     }
-    if (!await manifest.exists()) return 1;
-    final input = await manifest.open();
+    final source = await manifest.exists() ? manifest : File('${manifest.path}.previous');
+    if (!await source.exists()) return 1;
+    final input = await source.open();
     try {
       final prefix = String.fromCharCodes(await input.read(512));
       final size = RegExp(r'"width":(\d+),"height":(\d+)').firstMatch(prefix);
       if (size != null) {
         final w = int.tryParse(size[1]!), h = int.tryParse(size[2]!);
-        if (w != null && h != null && w > 0 && h > 0) return w / h;
+        if (w != null && h != null && w > 0 && h > 0) {
+          // SketchStore writes orientation after the potentially large layer and timeline arrays.
+          var footer = prefix;
+          if (prefix.length == 512) {
+            final length = await input.length();
+            await input.setPosition(max(0, length - 256));
+            footer = String.fromCharCodes(await input.read(256));
+          }
+          final turns = RegExp(r'"galleryRotationQuarterTurns":(-?\d+)').firstMatch(footer);
+          final rotated = int.tryParse(turns?[1] ?? '')?.isOdd ?? false;
+          return rotated ? h / w : w / h;
+        }
       }
     } finally {
       await input.close();

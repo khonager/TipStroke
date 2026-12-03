@@ -1,3 +1,5 @@
+import 'package:ink_lab/sketch.dart';
+import 'package:ink_lab/sketch_store.dart';
 import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ink_lab/gallery_store.dart';
@@ -60,6 +62,18 @@ void main() {
       expect((await gallery.list(trash: true)).single.id, recovered.id);
     },
   );
+
+  test('gallery uses saved orientation before a rotated cover exists', () async {
+    await gallery.initialize();
+    final doc = Sketch(width: 80, height: 20)..galleryRotationQuarterTurns = 1;
+    for (var i = 0; i < 12; i++) {
+      doc.addLayer();
+    }
+    final p = await gallery.create('Rotated', initializeDrawing: (f) => SketchStore(f).save(doc));
+    expect(p.aspectRatio, .25);
+    await p.sketchFile.rename('${p.sketchFile.path}.previous');
+    expect((await gallery.list()).single.aspectRatio, .25);
+  });
 
   test('recovers a backup-only lab drawing with its media and replay', () async {
     final files = [
