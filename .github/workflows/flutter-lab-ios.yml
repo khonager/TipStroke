@@ -19,7 +19,7 @@ jobs:
           JOB_ID: ${{ inputs.job }}
         run: |
           [[ "$JOB_ID" =~ ^[0-9]+$ ]]
-          gh api "repos/$GITHUB_REPOSITORY/actions/jobs/$JOB_ID/logs" > "$RUNNER_TEMP/simulator.log"
+          gh api --allow-escape-sequences "repos/$GITHUB_REPOSITORY/actions/jobs/$JOB_ID/logs" > "$RUNNER_TEMP/simulator.log"
           python3 - "$RUNNER_TEMP/simulator.log" <<'PY'
           from pathlib import Path
           import sys
