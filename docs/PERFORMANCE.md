@@ -693,3 +693,24 @@ a square of whole tiles. Android caps the painted layer at one eighth of the hea
 class. iOS caps it at the smaller of one third of the resident artwork limit and
 1/128 of physical memory. The estimate accommodates normal sparse drawing and
 viewport transforms. It does not measure a worst-case full-layer filter or stroke.
+
+## Android emulator comparison for Flutter .19
+
+The signed release trial opened each editor and issued 32 strokes with its default brush
+(Ink in the original editor and Direct round in Flutter). The CPU column measures process CPU
+time across those strokes. Memory is resident proportional set size after drawing.
+
+| Canvas / painted layers | Native CPU | Flutter CPU | Native memory | Flutter memory |
+| --- | ---: | ---: | ---: | ---: |
+| 1024 square / 4 | 2.26 s | 3.47 s | 117.4 MiB | 140.9 MiB |
+| 2048 square / 1 | 2.26 s | 3.81 s | 139.4 MiB | 143.4 MiB |
+| 4096 square / 1 | 1.84 s | 3.85 s | 141.0 MiB | 154.5 MiB |
+| 8192 square / 1 | 2.50 s | 4.18 s | 125.3 MiB | 179.7 MiB |
+
+Flutter returned the measured pixels to baseline after 32 undo steps and restored the painted
+image after 32 redo steps in all four trials. Native redo also restored the painted image.
+At 4K and 8K native undo left 1,041 and 3,694 measured pixels different from baseline.
+The runner detected 23 painted native bands at 8K and 32 for Flutter, so the amount of
+visible ink also differs. These sparse drawings leave the maximum layer count, maximum
+history depth, physical pen latency and Galaxy S25 frame pacing unmeasured.
+[Comparison artifacts and workflow](https://github.com/khonager/TipStroke/actions/runs/46989649856)
