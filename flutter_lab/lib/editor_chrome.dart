@@ -419,8 +419,11 @@ class LandscapeCanvasWorkspace extends StatelessWidget {
           return Row(
             textDirection: reverse ? TextDirection.rtl : TextDirection.ltr,
             children: [
-              Opacity(
-                opacity: showTools ? 1 : 0,
+              Visibility(
+                visible: showTools,
+                maintainState: true,
+                maintainAnimation: true,
+                maintainSize: true,
                 child: Offstage(
                   offstage: hideRails,
                   child: SizedBox(
@@ -454,8 +457,11 @@ class LandscapeCanvasWorkspace extends StatelessWidget {
                 ),
               ),
               Expanded(child: canvas),
-              Opacity(
-                opacity: showTools ? 1 : 0,
+              Visibility(
+                visible: showTools,
+                maintainState: true,
+                maintainAnimation: true,
+                maintainSize: true,
                 child: Offstage(
                   offstage: hideRails,
                   child: SizedBox(

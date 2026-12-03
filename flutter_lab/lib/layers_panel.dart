@@ -1481,7 +1481,7 @@ class _LayerControlsState extends State<_LayerControls>
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
         ),
-        trailing: overlay && edit != null && clip != null
+        trailing: edit != null && clip != null && (overlay || widget.onMediaTransform != null)
             ? Row(mainAxisSize: MainAxisSize.min, children: [
                 if (widget.onMediaTransform != null)
                   IconButton(
@@ -1492,7 +1492,7 @@ class _LayerControlsState extends State<_LayerControls>
                       widget.onMediaTransform!(clip.id);
                     },
                   ),
-                IconButton(
+                if (overlay) IconButton(
                   tooltip: '${clip.overlayHidden ? 'Show' : 'Hide'} ${clip.name}',
                   icon: Icon(clip.overlayHidden ? Icons.visibility_off_outlined : Icons.visibility_outlined),
                   onPressed: () {

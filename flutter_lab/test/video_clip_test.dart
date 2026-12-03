@@ -659,6 +659,89 @@ void main() {
   );
 
   testWidgets(
+    'Layers positions a sequence clip on the current rotated canvas and commits once',
+    (t) async {
+      final dir = Directory.systemTemp.createTempSync('inline-media');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final photo = File('${dir.path}/actor.png');
+      await t.runAsync(() async => photo.writeAsBytes(await solid(0xff1368af)));
+      final doc = Sketch(width: 128, height: 64)
+        ..galleryRotationQuarterTurns = 1;
+      final asset = VideoAsset('p', 'Actor', 'image', 'actor.png', 1000000);
+      doc.setVideoEdit(
+        VideoEdit({'p': asset}, [VideoClip('c', 'p', 'Actor', 0, 1000000)]),
+      );
+      doc.seekVideo(500000);
+      doc.pendingVideoSources['actor.png'] = photo;
+      final view = CanvasSnapshot(t);
+      await view.open(doc);
+      final live = view.paper.widget.doc as Sketch;
+      final old = live.videoEdit;
+      final center = view.screen(64, 32);
+      final right = view.screen(80, 32) - center;
+      final pad = find.byKey(const ValueKey('clip-placement-pad'));
+      Future<void> start() async {
+        await t.tap(find.byTooltip('Layers'));
+        await t.pumpAndSettle();
+        final move = find.byTooltip('Transform Actor');
+        await t.ensureVisible(move);
+        await t.tap(move);
+        await t.pump(const Duration(milliseconds: 350));
+        final image = find.descendant(of: pad, matching: find.byType(RawImage));
+        for (var i = 0; i < 80 && image.evaluate().isEmpty; i++) {
+          await view.cycle();
+        }
+        expect(image, findsWidgets);
+        expect(
+          find.byKey(const ValueKey('canvas-clip-placement')),
+          findsOneWidget,
+        );
+        expect((t.getCenter(pad) - center).distance, lessThan(.1));
+        await t.dragFrom(center, right);
+        await t.pump();
+        expect(live.videoEdit, same(old));
+      }
+
+      await start();
+      await t.binding.handlePopRoute();
+      await t.pumpAndSettle();
+      expect(pad, findsNothing);
+      expect(live.videoEdit, same(old));
+      await start();
+      await t.tap(find.byTooltip('Pan and zoom canvas'));
+      await t.pump();
+      final first = await t.startGesture(
+        center - const Offset(30, 0),
+        pointer: 5,
+      );
+      final second = await t.startGesture(
+        center + const Offset(30, 0),
+        pointer: 6,
+      );
+      await first.moveBy(const Offset(-35, 18));
+      await second.moveBy(const Offset(35, 18));
+      await first.up();
+      await second.up();
+      await t.pump();
+      expect(view.paper.zoom as double, greaterThan(1.3));
+      expect(live.videoEdit, same(old));
+      await t.tap(find.byTooltip('Move clip'));
+      await t.pump();
+      await t.tap(find.text('Set key'));
+      await t.pumpAndSettle();
+      final key = live.videoEdit!.clips.single.keys.single;
+      expect(key.timeUs, 500000);
+      expect(key.pose.x, closeTo(.125, .02));
+      expect(key.pose.y, closeTo(0, .02));
+      live.undo();
+      expect(live.videoEdit!.clips.single.keys, isEmpty);
+      for (var i = 0; i < 10; i++) {
+        await view.cycle();
+      }
+    },
+  );
+
+  testWidgets(
     'canvas and eyedropper agree when an actor sits between two paint layers',
     (t) async {
       final dir = Directory.systemTemp.createTempSync('layered-actor');

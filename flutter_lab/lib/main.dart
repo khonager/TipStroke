@@ -287,7 +287,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
   SelectionOperation selectionOperation = SelectionOperation.replace;
   final initialGestures = GestureOptions();
   void _shortcut(PenShortcut action, Offset point) {
-    if (_blockingFill || committingPhoto) return;
+    if (_blockingFill || committingPhoto || _transformingPhoto) return;
     switch (action) {
       case PenShortcut.none:
         return;
@@ -851,9 +851,16 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     final start = edit.startUs(index);
     final offset = doc.videoPositionUs - start;
     final local = offset >= 0 && offset < clip.durationUs ? offset : 0;
-    final key = await showClipPlacement(
-      context, doc, project, edit, index, local, expanded: true,
-    );
+    final paper = surface.currentState;
+    if (paper == null || _transformingPhoto) return;
+    setState(() => _transformingPhoto = true);
+    final ClipKey? key;
+    try {
+      key = await showClipPlacement(context, doc, project, edit, index, local,
+          expanded: true, onCanvas: paper.placeMediaClip);
+    } finally {
+      if (mounted) setState(() => _transformingPhoto = false);
+    }
     if (!mounted || key == null || !identical(doc.videoEdit, edit)) return;
     try {
       if (doc.setVideoEdit(edit.replace(index, clip.withKey(key)), positionUs: start + local)) {
@@ -1721,6 +1728,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       canPop: false,
       onPopInvokedWithResult: (didPop, _) {
         if (didPop || committingPhoto) return;
+        if (surface.currentState?.finishClipPlacement(null) == true) return;
         if (_controlsHidden) {
           setState(() => _controlsHidden = false);
           return;
@@ -3036,6 +3044,28 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
   Future<bool> recordMotion(int end, RecordingTiming timing) =>
       _photoGesture(end, timing);
 
+  ClipCanvasEditor? _clipEditor;
+  Completer<ClipKey?>? _clipResult;
+
+  Future<ClipKey?> placeMediaClip(ClipCanvasEditor editor) {
+    final current = _clipResult;
+    if (current != null) return current.future;
+    abort();
+    _interruptFit();
+    final result = _clipResult = Completer<ClipKey?>();
+    setState(() => _clipEditor = editor);
+    return result.future;
+  }
+
+  bool finishClipPlacement(ClipKey? key) {
+    final result = _clipResult;
+    if (result == null) return false;
+    _clipResult = null;
+    setState(() => _clipEditor = null);
+    result.complete(key);
+    return true;
+  }
+
   Future<bool> transformPhoto() =>
       _photoGesture(null, RecordingTiming.fitRange);
 
@@ -3309,6 +3339,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
 
   @override
   void dispose() {
+    _clipResult?.complete(null);
     if (_hoverPointer case final pointer?) {
       WidgetsBinding.instance.pointerRouter.removeRoute(pointer, _trackStylusExit);
     }
@@ -4004,6 +4035,13 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
             widget.pixelShortcut.value = highZoom;
           if (_reportedZoom == percent) widget.zoomPercent.value = percent;
         });
+      }
+      if (_clipEditor case final editor?) {
+        return editor((
+          origin: origin,
+          paper: Size(widget.doc.width * base * zoom, widget.doc.height * base * zoom),
+          rotation: rotation, navigate: _navigate, finishNavigation: saveOrientation,
+        ), finishClipPlacement);
       }
       final texture = widget.clipPlayback.active;
       final doc = widget.doc;

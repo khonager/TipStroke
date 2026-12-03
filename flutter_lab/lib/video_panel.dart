@@ -42,6 +42,16 @@ Future<void> showVideoPanel(
   ),
 );
 
+typedef ClipCanvasViewport = ({
+  Offset origin,
+  Size paper,
+  double rotation,
+  void Function(Offset from, Offset to, double scale, double angle) navigate,
+  VoidCallback finishNavigation,
+});
+typedef ClipCanvasEditor =
+    Widget Function(ClipCanvasViewport viewport, ValueChanged<ClipKey?> finish);
+
 Future<ClipKey?> showClipPlacement(
   BuildContext context,
   Sketch doc,
@@ -50,6 +60,7 @@ Future<ClipKey?> showClipPlacement(
   int index,
   int local, {
   bool expanded = false,
+  Future<ClipKey?> Function(ClipCanvasEditor)? onCanvas,
 }) {
   final clip = edit.clips[index];
   final position = edit.startUs(index) + local;
@@ -147,26 +158,36 @@ Future<ClipKey?> showClipPlacement(
     }
   }
 
+  Widget editor(ClipCanvasViewport? viewport, ValueChanged<ClipKey?> finish) =>
+      _PoseDialog(
+        local,
+        clip,
+        doc.width / doc.height,
+        () => clipSourceFrame(
+          doc,
+          project,
+          clip,
+          edit.assets[clip.assetId]!,
+          local,
+          640,
+        ),
+        previewFrame,
+        contextFrame,
+        edit
+                .samples(position)
+                .where((sample) => sample.clip.id == clip.id)
+                .firstOrNull
+                ?.opacity ??
+            1.0,
+        Color(doc.effectiveBackground),
+        expanded,
+        viewport,
+        finish,
+      );
+  if (onCanvas != null) return onCanvas(editor);
   return showDialog<ClipKey>(
     context: context,
-    builder: (_) => _PoseDialog(
-      local,
-      clip,
-      doc.width / doc.height,
-      () => clipSourceFrame(
-        doc,
-        project,
-        clip,
-        edit.assets[clip.assetId]!,
-        local,
-        640,
-      ),
-      previewFrame,
-      contextFrame,
-      edit.samples(position).where((sample) => sample.clip.id == clip.id).firstOrNull?.opacity ?? 1.0,
-      Color(doc.effectiveBackground),
-      expanded,
-    ),
+    builder: (dialog) => editor(null, (key) => Navigator.pop(dialog, key)),
   );
 }
 
@@ -1027,11 +1048,15 @@ class _PoseDialog extends StatefulWidget {
     this.transitionWeight,
     this.paper,
     this.expanded,
+    this.viewport,
+    this.finish,
   );
   final Future<ui.Image?> Function(bool foreground) contextFrame;
   final double transitionWeight;
   final Color paper;
   final bool expanded;
+  final ClipCanvasViewport? viewport;
+  final ValueChanged<ClipKey?> finish;
   final Future<Uint8List> Function(ClipKey) previewFrame;
   final double aspect;
   final Future<ui.Image> Function() load;
@@ -1057,6 +1082,9 @@ class _PoseState extends State<_PoseDialog> {
   ui.Image? image, behind, inFront;
   bool failed = false;
   late bool expanded = widget.expanded;
+  bool navigating = false;
+  Offset lastFocus = Offset.zero;
+  double lastScale = 1, lastAngle = 0;
   ClipKey get draft => ClipKey(
     widget.local,
     ClipPose(x: x, y: y, scale: s, rotation: r, opacity: o),
@@ -1269,33 +1297,93 @@ class _PoseState extends State<_PoseDialog> {
   @override
   Widget build(BuildContext c) {
     if (expanded) {
+      final controls = Wrap(
+        alignment: WrapAlignment.end,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          if (widget.viewport != null)
+            IconButton(
+              tooltip: navigating ? 'Move clip' : 'Pan and zoom canvas',
+              isSelected: navigating,
+              icon: Icon(
+                navigating ? Icons.open_with : Icons.pan_tool_outlined,
+              ),
+              onPressed: () => setState(() => navigating = !navigating),
+            ),
+          IconButton(
+            tooltip: 'Transform settings',
+            icon: const Icon(Icons.tune),
+            onPressed: () => setState(() => expanded = false),
+          ),
+          IconButton(
+            tooltip: 'Preview composed frame',
+            icon: const Icon(Icons.visibility_outlined),
+            onPressed: previewComposition,
+          ),
+          TextButton(
+            onPressed: () => widget.finish(null),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => widget.finish(draft),
+            child: const Text('Set key'),
+          ),
+        ],
+      );
+      if (widget.viewport case final viewport?) {
+        return Stack(
+          key: const ValueKey('canvas-clip-placement'),
+          children: [
+            Positioned(
+              left: viewport.origin.dx,
+              top: viewport.origin.dy,
+              width: viewport.paper.width,
+              height: viewport.paper.height,
+              child: Transform.rotate(
+                alignment: Alignment.topLeft,
+                angle: viewport.rotation,
+                child: placementPad,
+              ),
+            ),
+            if (navigating)
+              Positioned.fill(
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onScaleStart: (d) {
+                    lastFocus = d.localFocalPoint;
+                    lastScale = 1;
+                    lastAngle = 0;
+                  },
+                  onScaleUpdate: (d) {
+                    if (d.scale <= 0) return;
+                    viewport.navigate(
+                      lastFocus,
+                      d.localFocalPoint,
+                      d.scale / lastScale,
+                      d.rotation - lastAngle,
+                    );
+                    lastFocus = d.localFocalPoint;
+                    lastScale = d.scale;
+                    lastAngle = d.rotation;
+                  },
+                  onScaleEnd: (_) => viewport.finishNavigation(),
+                ),
+              ),
+            Align(
+              alignment: Alignment.topRight,
+              child: Material(
+                borderRadius: BorderRadius.circular(14),
+                child: controls,
+              ),
+            ),
+          ],
+        );
+      }
       return Dialog.fullscreen(
         child: SafeArea(
           child: Column(
             children: [
-              Row(
-                children: [
-                  IconButton(
-                    tooltip: 'Transform settings',
-                    icon: const Icon(Icons.tune),
-                    onPressed: () => setState(() => expanded = false),
-                  ),
-                  const Spacer(),
-                  IconButton(
-                    tooltip: 'Preview composed frame',
-                    icon: const Icon(Icons.visibility_outlined),
-                    onPressed: previewComposition,
-                  ),
-                  TextButton(
-                    onPressed: () => Navigator.pop(c),
-                    child: const Text('Cancel'),
-                  ),
-                  FilledButton(
-                    onPressed: () => Navigator.pop(c, draft),
-                    child: const Text('Set key'),
-                  ),
-                ],
-              ),
+              controls,
               Expanded(child: placementPad),
             ],
           ),
@@ -1339,11 +1427,11 @@ class _PoseState extends State<_PoseDialog> {
       ),
       actions: [
         TextButton(
-          onPressed: () => Navigator.pop(c),
+          onPressed: () => widget.finish(null),
           child: const Text('Cancel'),
         ),
         FilledButton(
-          onPressed: () => Navigator.pop(c, draft),
+          onPressed: () => widget.finish(draft),
           child: const Text('Set key'),
         ),
       ],
