@@ -126,6 +126,23 @@ void main() {
       }
 
       await move();
+      final pad = find.byKey(const ValueKey('clip-placement-pad'));
+      final compactWidth = t.getSize(pad).width;
+      await t.tap(find.byTooltip('Expand placement canvas'));
+      await t.pumpAndSettle();
+      expect(t.getSize(pad).width, greaterThan(compactWidth));
+      await t.tap(find.byTooltip('Preview composed frame'));
+      await t.pump();
+      for (var i = 0; i < 160 && find.byType(Image).evaluate().isEmpty; i++) {
+        await t.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 15)),
+        );
+        await t.pump();
+      }
+      expect(find.byType(Image), findsOneWidget);
+      expect(doc.videoEdit!.clips.single.keys, hasLength(1));
+      await t.tap(find.byTooltip('Back to placement'));
+      await t.pumpAndSettle();
       await t.tap(find.text('Cancel'));
       await t.pumpAndSettle();
       expect(doc.videoEdit!.clips.single.keys, hasLength(1));
@@ -152,7 +169,10 @@ void main() {
       await t.tap(find.text('Apply'));
       await t.pumpAndSettle();
       expect(doc.videoEdit!.durationUs, 601500000);
-      expect(doc.videoEdit!.clips.single.keys.map((k) => k.timeUs), [0, duration ~/ 2]);
+      expect(doc.videoEdit!.clips.single.keys.map((k) => k.timeUs), [
+        0,
+        duration ~/ 2,
+      ]);
       expect(doc.frameCount, 1);
       expect(doc.videoEdit!.assets, hasLength(1));
       await t.pumpWidget(const SizedBox());

@@ -2,13 +2,13 @@
 
 **Goal** · Make Flutter the everyday editor on Android, iPhone and iPad, with existing artwork still editable. Linux uses the Android app.
 
-**Last updated** · 3 December 2026. **Current verified release** · Flutter .33 in Core and TestFlight 0.1.1 (65). **Next release being verified** · .34. The gallery redesign is in the following bundle.
+**Last updated** · 3 December 2026. **Android** · Core verified the .33 → .34 upgrade. **Apple** · TestFlight 0.1.1 (65) is the last confirmed build. The .34 delivery check is running. The gallery redesign is in the following bundle.
 
 ### In progress
 
 | Work | Latest result | What closes it |
 | --- | --- | --- |
-| Verify .34 in Core and TestFlight | Signed .34 is published on GitHub. All four Android comparison runs, native editable-copy, mobile codec and iPhone checks passed. | The first Core upgrade check hit GitHub’s anonymous API rate limit. A fresh run now allows time for the full reset before retrying. Verify installation over .33. Confirm the new TestFlight build is valid and available to the existing internal groups. |
+| Verify .34 in Core and TestFlight | Signed .34 is published on GitHub. All four Android comparison runs, native editable-copy, mobile codec and iPhone checks passed. | Core installed .34 over .33 through the version picker. Confirm the new TestFlight build is valid and available to the existing internal groups. |
 | Keep long animations practical | The shared editor uses timed clips and transform keys. A regression covers a 20-minute still with two keys. Android passed a synthetic reproduction of the 19.17-second seek into an audio tail. | Verify disk-based export and reopen for editable projects and finished movies, then assess memory across a full-length production. |
 | Next bundle regression | All 437 shared regressions passed, including gallery layout, photo scale and editable media round trips. Editable package export now streams media to disk. A separate regression covers importing video over 512 MiB and the 2 GiB interchange limit. | Android saved a real movie through Files and its bytes matched the source. The mobile codec checks passed on both hosts. Check the Apple Files picker and a saved 28,800-frame video timeline next. |
 
@@ -19,7 +19,7 @@
 | Bundle | Changes |
 | --- | --- |
 | .34 candidate | Brush-tip previews, removal of duplicate pixel tools from the pen picker, an onion-skin tile fix and touch placement of animation transform keys. |
-| Following bundle | Masonry gallery with proportional previews and full inspection for extreme shapes. Pan and pinch during timeline playback. Add timed media from Layers and set a still image’s visible duration. |
+| Following bundle | Masonry gallery with proportional previews and full inspection for extreme shapes. Pan and pinch during timeline playback. Add timed media from Layers and set a still image’s visible duration. Expand transform placement and preview the result with paint and other active clips before saving a key. |
 
 ### Next milestones
 

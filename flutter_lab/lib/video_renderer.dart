@@ -106,9 +106,10 @@ Future<ui.Image?> videoFrameImage(
   Directory project,
   int timeUs,
   int width,
-  int height,
-) async {
-  final edit = doc.videoEdit;
+  int height, {
+  VideoEdit? editOverride,
+}) async {
+  final edit = editOverride ?? doc.videoEdit;
   if (edit == null) return null;
   if (width < 1 || height < 1) throw ArgumentError('Invalid output dimensions');
   final recorder = ui.PictureRecorder(), canvas = ui.Canvas(recorder);
@@ -164,9 +165,17 @@ Future<Uint8List?> videoFrameRgba(
   Directory project,
   int timeUs,
   int width,
-  int height,
-) async {
-  final image = await videoFrameImage(doc, project, timeUs, width, height);
+  int height, {
+  VideoEdit? editOverride,
+}) async {
+  final image = await videoFrameImage(
+    doc,
+    project,
+    timeUs,
+    width,
+    height,
+    editOverride: editOverride,
+  );
   if (image == null) return null;
   try {
     final bytes = await image.toByteData(

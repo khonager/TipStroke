@@ -5,6 +5,9 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'media_import.dart';
+import 'motion_export.dart' show renderClipFrame, encodeFramePng;
+import 'package:flutter/foundation.dart' show compute;
+import 'dart:typed_data';
 import 'sketch.dart';
 import 'video_renderer.dart';
 import 'video_playback.dart';
@@ -236,6 +239,36 @@ class _VideoPanelState extends State<_VideoPanel> {
 
   Future<void> _key(VideoEdit edit, VideoClip clip, int local) async {
     _stop();
+    final index = selected;
+    final position = edit.startUs(index) + local;
+    Future<Uint8List> previewFrame(ClipKey key) async {
+      final ratio = math.min(1.0, 640 / math.max(doc.width, doc.height));
+      final w = math.max(1, (doc.width * ratio).round());
+      final h = math.max(1, (doc.height * ratio).round());
+      final video = await videoFrameRgba(
+        doc,
+        widget.project,
+        position,
+        w,
+        h,
+        editOverride: edit.replace(index, clip.withKey(key)),
+      );
+      final cel = doc.drawingFrameAtUs(position);
+      final drawing = cel >= 0 && cel != doc.selectedFrame
+          ? (Sketch()
+              ..restoreFromDisk(doc.snapshotForDisk())
+              ..selectFrame(cel))
+          : doc;
+      final rgba = await renderClipFrame(
+        drawing,
+        w,
+        h,
+        video: video,
+        backgroundOnly: cel < 0,
+      );
+      return compute(encodeFramePng, (w: w, h: h, rgba: rgba));
+    }
+
     final result = await showDialog<ClipKey>(
       context: context,
       builder: (_) => _PoseDialog(
@@ -248,8 +281,9 @@ class _VideoPanelState extends State<_VideoPanel> {
           clip,
           edit.assets[clip.assetId]!,
           local,
-          512,
+          640,
         ),
+        previewFrame,
       ),
     );
     if (result != null && mounted)
@@ -580,7 +614,14 @@ class _TrimState extends State<_TrimDialog> {
 }
 
 class _PoseDialog extends StatefulWidget {
-  const _PoseDialog(this.local, this.clip, this.aspect, this.load);
+  const _PoseDialog(
+    this.local,
+    this.clip,
+    this.aspect,
+    this.load,
+    this.previewFrame,
+  );
+  final Future<Uint8List> Function(ClipKey) previewFrame;
   final double aspect;
   final Future<ui.Image> Function() load;
   final int local;
@@ -603,7 +644,55 @@ class _PoseState extends State<_PoseDialog> {
           ?.easing ??
       ClipEasing.linear;
   ui.Image? image;
-  bool failed = false;
+  bool failed = false, expanded = false;
+  ClipKey get draft => ClipKey(
+    widget.local,
+    ClipPose(x: x, y: y, scale: s, rotation: r, opacity: o),
+    ease,
+  );
+
+  Future<void> previewComposition() async {
+    final preview = widget.previewFrame(draft);
+    await showDialog<void>(
+      context: context,
+      builder: (context) => Dialog.fullscreen(
+        child: SafeArea(
+          child: Column(
+            children: [
+              Align(
+                alignment: Alignment.centerRight,
+                child: IconButton(
+                  tooltip: 'Back to placement',
+                  icon: const Icon(Icons.close),
+                  onPressed: () => Navigator.pop(context),
+                ),
+              ),
+              Expanded(
+                child: Center(
+                  child: FutureBuilder<Uint8List>(
+                    future: preview,
+                    builder: (_, result) {
+                      if (result.hasError)
+                        return const Text('Could not preview this frame.');
+                      if (!result.hasData)
+                        return const CircularProgressIndicator();
+                      return Image.memory(
+                        result.data!,
+                        fit: BoxFit.contain,
+                        width: double.infinity,
+                        height: double.infinity,
+                      );
+                    },
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   late Offset startFocus, startCenter;
   late double startScale, startRotation;
 
@@ -633,7 +722,7 @@ class _PoseState extends State<_PoseDialog> {
   }
 
   Widget get placementPad => SizedBox(
-    height: 160,
+    height: expanded ? double.infinity : 160,
     child: Center(
       child: AspectRatio(
         aspectRatio: widget.aspect,
@@ -725,48 +814,86 @@ class _PoseState extends State<_PoseDialog> {
     ],
   );
   @override
-  Widget build(BuildContext c) => AlertDialog(
-    title: const Text('Clip transform'),
-    content: SingleChildScrollView(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          placementPad,
-          slider('Horizontal offset', x, -4, 4, (v) => x = v),
-          slider('Vertical offset', y, -4, 4, (v) => y = v),
-          slider('Scale', s, .05, 20, (v) => s = v),
-          slider('Rotation', r, -3600, 3600, (v) => r = v),
-          slider('Opacity', o, 0, 1, (v) => o = v),
-          DropdownButton<ClipEasing>(
-            value: ease,
-            isExpanded: true,
-            items: [
-              for (final e in ClipEasing.values)
-                DropdownMenuItem(value: e, child: Text(e.name)),
+  Widget build(BuildContext c) {
+    if (expanded) {
+      return Dialog.fullscreen(
+        child: SafeArea(
+          child: Column(
+            children: [
+              Row(
+                children: [
+                  IconButton(
+                    tooltip: 'Transform settings',
+                    icon: const Icon(Icons.tune),
+                    onPressed: () => setState(() => expanded = false),
+                  ),
+                  const Spacer(),
+                  IconButton(
+                    tooltip: 'Preview composed frame',
+                    icon: const Icon(Icons.visibility_outlined),
+                    onPressed: previewComposition,
+                  ),
+                  TextButton(
+                    onPressed: () => Navigator.pop(c),
+                    child: const Text('Cancel'),
+                  ),
+                  FilledButton(
+                    onPressed: () => Navigator.pop(c, draft),
+                    child: const Text('Set key'),
+                  ),
+                ],
+              ),
+              Expanded(child: placementPad),
             ],
-            onChanged: (e) {
-              if (e != null) setState(() => ease = e);
-            },
+          ),
+        ),
+      );
+    }
+    return AlertDialog(
+      title: Row(
+        children: [
+          const Expanded(child: Text('Clip transform')),
+          IconButton(
+            tooltip: 'Expand placement canvas',
+            icon: const Icon(Icons.open_in_full),
+            onPressed: () => setState(() => expanded = true),
           ),
         ],
       ),
-    ),
-    actions: [
-      TextButton(
-        onPressed: () => Navigator.pop(c),
-        child: const Text('Cancel'),
-      ),
-      FilledButton(
-        onPressed: () => Navigator.pop(
-          c,
-          ClipKey(
-            widget.local,
-            ClipPose(x: x, y: y, scale: s, rotation: r, opacity: o),
-            ease,
-          ),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            placementPad,
+            slider('Horizontal offset', x, -4, 4, (v) => x = v),
+            slider('Vertical offset', y, -4, 4, (v) => y = v),
+            slider('Scale', s, .05, 20, (v) => s = v),
+            slider('Rotation', r, -3600, 3600, (v) => r = v),
+            slider('Opacity', o, 0, 1, (v) => o = v),
+            DropdownButton<ClipEasing>(
+              value: ease,
+              isExpanded: true,
+              items: [
+                for (final e in ClipEasing.values)
+                  DropdownMenuItem(value: e, child: Text(e.name)),
+              ],
+              onChanged: (e) {
+                if (e != null) setState(() => ease = e);
+              },
+            ),
+          ],
         ),
-        child: const Text('Set key'),
       ),
-    ],
-  );
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(c),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.pop(c, draft),
+          child: const Text('Set key'),
+        ),
+      ],
+    );
+  }
 }
