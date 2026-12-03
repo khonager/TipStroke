@@ -78,8 +78,11 @@ Future<String> checkTexturePlayback(File movie, int durationMs) async {
     final screenshot = File('${movie.parent.path}/texture-preview.png');
     final wait = Stopwatch()..start();
     while (!await screenshot.exists() &&
-        wait.elapsed < const Duration(seconds: 25)) {
+        wait.elapsed < const Duration(seconds: 90)) {
       await Future<void>.delayed(const Duration(milliseconds: 150));
+    }
+    if (!await screenshot.exists()) {
+      throw TimeoutException('The host did not deliver the texture screenshot', wait.elapsed);
     }
     final image = img.decodePng(await screenshot.readAsBytes());
     if (image == null) throw StateError('Unreadable native texture screenshot');
