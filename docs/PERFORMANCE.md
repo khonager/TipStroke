@@ -704,9 +704,17 @@ A later signed-build run verified the canvas darkened during the instrumented
 layer-opacity test. On the 60 Hz emulator, Flutter reported p95 build/raster
 times of 27.2/15.5 ms across 41 frames for .19 and 4.4/17.8 ms across 39 frames
 for .20. In .20, 14 of those 39 frames exceeded 16.7 ms in at least one stage.
-Quick-fit restored the baseline screenshot, but neither the Flutter overlay nor
-Android FrameTimeline returned a usable sequence of pinch frames on this host.
+Quick-fit restored the baseline screenshot. This run enabled the Android animator
+duration setting, but Flutter listens to the transition animation setting.
 [Signed gesture comparison](https://github.com/khonager/TipStroke/actions/runs/47012914789)
+
+With transition animation enabled, the same signed builds both took 14 Flutter
+frames to fit. The .19 p95 build/raster times were 0.6/17.9 ms. On .20 they were
+0.6/18.9 ms, with 8 of 14 frames exceeding the 16.7 ms stage budget. The .20
+opacity drag took 4.0/17.9 ms at p95, with 16 of 37 frames over budget. Both
+returned to the baseline canvas position. These timings measure Flutter build
+and raster stages on the emulator, not physical S25 display presentation.
+[Animated pinch and opacity comparison](https://github.com/khonager/TipStroke/actions/runs/47014282261)
 
 ## Shared photo frames
 
