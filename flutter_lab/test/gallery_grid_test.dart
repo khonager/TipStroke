@@ -1,4 +1,6 @@
 import 'dart:io';
+import 'dart:ui' show SemanticsAction;
+import 'package:flutter/semantics.dart' show CustomSemanticsAction;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ink_lab/gallery_page.dart';
@@ -60,12 +62,25 @@ void main() {
         );
         await t.pump();
       }
+      expect(find.bySemanticsLabel('Open Portrait'), findsOneWidget);
+      expect(find.bySemanticsLabel('Open Strip'), findsOneWidget);
       final rects = keys.map(t.getRect).toList();
       expect(rects[0].width / rects[0].height, closeTo(.5, .001));
       expect(rects[1].width / rects[1].height, closeTo(2, .001));
       expect(rects[2].left, rects[1].left);
       expect(rects[2].top, lessThan(rects[0].bottom));
       expect(rects[2].width / rects[2].height, closeTo(3.2, .001));
+      final preview = t.getSemantics(find.bySemanticsLabel('Open Portrait'));
+      final inspect = CustomSemanticsAction.getIdentifier(
+        const CustomSemanticsAction(label: 'Inspect drawing'),
+      );
+      preview.owner!.performAction(
+        preview.id, SemanticsAction.customAction, inspect,
+      );
+      await t.pumpAndSettle();
+      expect(find.byTooltip('Close preview'), findsOneWidget);
+      await t.tap(find.byTooltip('Close preview'));
+      await t.pumpAndSettle();
       await t.tap(find.byTooltip('View full drawing'));
       await t.pumpAndSettle();
       expect(find.byTooltip('Close preview'), findsOneWidget);

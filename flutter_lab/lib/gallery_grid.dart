@@ -278,7 +278,17 @@ extension _GalleryGrid on _GalleryPageState {
                     child:
                         project != null && !trash && !reordering && !selecting
                         ? face
-                        : InkWell(onTap: busy ? null : open, child: face),
+                        : trash || reordering
+                            ? ExcludeSemantics(child: face)
+                            : Semantics(
+                                button: true,
+                                enabled: !busy,
+                                selected: selecting ? checked : null,
+                                label: selecting ? 'Select $name' : 'Open stack $name',
+                                onTap: busy ? null : open,
+                                excludeSemantics: true,
+                                child: InkWell(onTap: busy ? null : open, child: face),
+                              ),
                   ),
                 ),
                 Expanded(
