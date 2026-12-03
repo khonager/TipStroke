@@ -67,15 +67,19 @@ class VaultShieldState extends State<VaultShield> with WidgetsBindingObserver {
   }
 
   Future<void> finish() async {
-    await const MethodChannel(
-      'dev.tipstroke/media',
-    ).invokeMethod<void>('setVaultActive', false);
-    if (!mounted) return;
-    session++;
-    setState(() {
-      active = locked = prompting = false;
-      error = null;
-    });
+    try {
+      await const MethodChannel(
+        'dev.tipstroke/media',
+      ).invokeMethod<void>('setVaultActive', false);
+    } finally {
+      if (mounted) {
+        session++;
+        setState(() {
+          active = locked = prompting = false;
+          error = null;
+        });
+      }
+    }
   }
 
   Future<void> unlock() async {

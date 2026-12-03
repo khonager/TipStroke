@@ -7,7 +7,7 @@ import 'package:flutter/gestures.dart' show HitTestResult;
 import 'package:flutter/rendering.dart' show BoxHitTestEntry, RenderMetaData;
 import 'package:path_provider/path_provider.dart';
 
-import 'package:flutter/services.dart' show SystemNavigator;
+import 'package:flutter/services.dart' show PlatformException, SystemNavigator;
 import 'gallery_store.dart';
 import 'gallery_masonry.dart';
 import 'gallery_thumbnail.dart';
@@ -108,9 +108,13 @@ class _GalleryPageState extends State<GalleryPage> {
     }
   }
 
-  String _message(Object error) => error is FormatException
-      ? error.message
-      : 'Could not complete this operation. ${error is FileSystemException ? error.message : error}';
+  String _message(Object error) {
+    if (error is FormatException) return error.message;
+    if (error is PlatformException) {
+      return error.message ?? 'The device could not complete this operation.';
+    }
+    return 'Could not complete this operation. ${error is FileSystemException ? error.message : error}';
+  }
 
   Future<void> _perform(Future<void> Function() action) async {
     if (busy) return;

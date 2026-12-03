@@ -26,16 +26,27 @@ void main() {
         );
       }))!;
       const channel = MethodChannel('dev.tipstroke/media');
-      bool allow = false;
+      bool allow = false, credentialUnavailable = true;
+      const credentialHint = 'Set a device screen lock to use the vault.';
       final host = <bool>[];
+      bool failShieldRelease = false;
       t.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (
         call,
       ) async {
         if (call.method == 'setVaultActive') {
           host.add(call.arguments as bool);
+          if (call.arguments == false && failShieldRelease) {
+            throw PlatformException(
+              code: 'window',
+              message: 'Window unavailable.',
+            );
+          }
           return null;
         }
         expect(call.method, 'authenticateVault');
+        if (credentialUnavailable) {
+          throw PlatformException(code: 'unavailable', message: credentialHint);
+        }
         return allow;
       });
       addTearDown(
@@ -93,6 +104,12 @@ void main() {
 
       await waitFor(() => options.evaluate().isNotEmpty);
       await move();
+      expect(find.text(credentialHint), findsOneWidget);
+      expect(options, findsOneWidget);
+      expect(host, isEmpty);
+      credentialUnavailable = false;
+      await move();
+      expect(find.text(credentialHint), findsNothing);
       expect(options, findsOneWidget);
       allow = true;
       await move();
@@ -132,9 +149,15 @@ void main() {
       await waitFor(
         () => find.text('No drawings in the vault').evaluate().isNotEmpty,
       );
+      failShieldRelease = true;
       await t.pageBack();
       await advance();
       await waitFor(() => options.evaluate().isNotEmpty);
+      expect(find.text('Window unavailable.'), findsOneWidget);
+      expect(
+        t.state<VaultShieldState>(find.byType(VaultShield)).active,
+        isFalse,
+      );
       expect(host, [true, false]);
       final restored = await t.runAsync(() => store.list());
       expect(restored!.single.id, p.id);
