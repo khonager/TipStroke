@@ -902,3 +902,25 @@ consistent frame-pacing improvement. Opacity had 11 of 25 frames over on .20
 was 0.38 and 0.32 seconds. The large-brush trial used 1.69 and 1.72 CPU seconds.
 The emulator supplied no presentation timestamps for these gestures.
 [Signed release upgrade and gesture checks](https://github.com/khonager/TipStroke/actions/runs/47020109076/job/143959379526)
+
+### Original Android editor and signed Flutter .25
+
+The published APK ran both editors on identical API 35 emulator workloads,
+with 32 swipe inputs followed by 32 undo and redo taps. PSS is the process's
+proportional share of resident memory after drawing.
+
+| Square canvas and painted layers | Native CPU | Flutter CPU | Native PSS | Flutter PSS |
+| --- | --- | --- | --- | --- |
+| 1024, 4 layers | 2.20 s | 3.72 s | 91.5 MiB | 144.2 MiB |
+| 2048, 1 layer | 2.50 s | 3.85 s | 123.9 MiB | 142.7 MiB |
+| 4096, 1 layer | 2.38 s | 3.88 s | 132.7 MiB | 157.7 MiB |
+| 8192, 1 layer | 2.27 s | 4.76 s | 130.1 MiB | 181.0 MiB |
+
+Flutter restored the measured pixels exactly after undo and redo in all four
+workloads. Native redo restored the measured artwork in each. After 32 native
+undos, 1,038 measured pixels remained above baseline at 4K and 3,692 at 8K.
+The original Ink and Flutter Direct round brushes produce different marks.
+At 8K the native run painted 23 visible bands and saved 160 tiles. Flutter
+painted 32 bands and saved 368 tiles. These are finite sparse drawing workloads,
+not maximum supported canvas sizes or a like-for-like brush pixel throughput test.
+[Release comparison and artifacts](https://github.com/khonager/TipStroke/actions/runs/47020109076)
