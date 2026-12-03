@@ -1441,6 +1441,7 @@ class _LayerControlsState extends State<_LayerControls>
     Widget mediaRow(int index) {
       final clip = edit?.clips[index];
       final overlay = edit?.isOverlay(index) ?? false;
+      final start = edit?.startUs(index) ?? 0;
       final reorderable = overlay && edit != null &&
           edit.clips.length - edit.sequenceLength > 1;
       final tile = ListTile(
@@ -1470,7 +1471,13 @@ class _LayerControlsState extends State<_LayerControls>
               ))
             : Icon(overlay ? Icons.layers_outlined : Icons.movie_outlined),
         title: Text(clip?.name ?? 'Add timed media', maxLines: 1, overflow: TextOverflow.ellipsis),
-        subtitle: Text(clip == null ? 'Video, GIF or still image' : overlay ? 'Timed overlay' : 'Media track'),
+        subtitle: Text(
+          clip == null ? 'Video, GIF or still image'
+              : overlay ? '${(start / 1e6).toStringAsFixed(2)}–${((start + clip.durationUs) / 1e6).toStringAsFixed(2)} s'
+              : 'Media track',
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
         trailing: overlay && edit != null && clip != null
             ? IconButton(
                 tooltip: '${clip.overlayHidden ? 'Show' : 'Hide'} ${clip.name}',

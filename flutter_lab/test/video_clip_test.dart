@@ -157,6 +157,80 @@ void main() {
       expect(only.samples(500000).single.clip.id, 'a');
     },
   );
+  testWidgets('a split requires the playhead inside the selected overlay', (
+    t,
+  ) async {
+    await t.binding.setSurfaceSize(const Size(620, 960));
+    addTearDown(() => t.binding.setSurfaceSize(null));
+    final dir = Directory.systemTemp.createTempSync('overlay-split');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final media = Directory('${dir.path}/media')..createSync();
+    await t.runAsync(
+      () async =>
+          File('${media.path}/actor.png').writeAsBytes(await solid(0xff229944)),
+    );
+    final asset = VideoAsset('p', 'Photo', 'image', 'actor.png', 1000000);
+    final doc = Sketch(width: 32, height: 32)
+      ..setVideoEdit(
+        VideoEdit(
+          {'p': asset},
+          [
+            VideoClip('scene', 'p', 'Scene', 0, 1000000),
+            VideoClip('actor', 'p', 'Actor', 0, 300000),
+          ],
+          overlayStarts: {'actor': 200000},
+        ),
+      );
+    final playback = ClipPlayback();
+    addTearDown(playback.dispose);
+    await t.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (ctx) => Scaffold(
+            body: TextButton(
+              onPressed: () => showVideoPanel(
+                ctx,
+                doc,
+                dir,
+                () {},
+                (_) {},
+                playback,
+                clipId: 'actor',
+              ),
+              child: const Text('Open'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await t.tap(find.text('Open'));
+    await t.pumpAndSettle();
+    TextButton button(String text) =>
+        t.widget(find.widgetWithText(TextButton, text));
+    for (final position in [100000, 500000, 700000]) {
+      t.widget<Slider>(find.byType(Slider).first).onChanged!(
+        position.toDouble(),
+      );
+      await t.pump();
+      expect(button('Split here').onPressed, isNull);
+      expect(button('Set transform key').onPressed, isNull);
+      expect(button('Remove key').onPressed, isNull);
+    }
+    await t.ensureVisible(find.text('Go to clip'));
+    await t.tap(find.text('Go to clip'));
+    await t.pump();
+    expect(doc.videoPositionUs, 200000);
+    expect(button('Split here').onPressed, isNull);
+    t.widget<Slider>(find.byType(Slider).first).onChanged!(350000);
+    await t.pump();
+    await t.ensureVisible(find.text('Split here'));
+    await t.tap(find.text('Split here'));
+    await t.pump();
+    final edit = doc.videoEdit!;
+    expect(edit.clips.map((c) => c.durationUs), [1000000, 150000, 150000]);
+    expect(edit.startUs(2), 350000);
+    expect(doc.videoPositionUs, 350000);
+  });
   testWidgets(
     'a PNG clip moves under the finger at the playhead and Cancel preserves its previous pose',
     (t) async {

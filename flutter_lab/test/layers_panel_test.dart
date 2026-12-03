@@ -73,6 +73,7 @@ void main() {
     ], overlayStarts: {'actor': 200000}));
     String? opened;
     await openLayers(t, doc, const Size(400, 900), onMediaTrack: () {}, onMediaClip: (id) => opened = id);
+    expect(find.text('0.20–0.70 s'), findsOneWidget);
     expect(t.getTopLeft(find.text('Actor')).dy, lessThan(t.getTopLeft(find.text('Scene')).dy));
     await t.ensureVisible(find.byTooltip('Hide Actor'));
     await t.tap(find.byTooltip('Hide Actor'));

@@ -223,6 +223,14 @@ class _VideoPanelState extends State<_VideoPanel> {
     _preview();
   }
 
+  void _split(VideoEdit edit, int local) {
+    try {
+      _commit(edit.split(selected, local, mediaId()), select: selected + 1);
+    } on FormatException catch (e) {
+      setState(() => error = e.message);
+    }
+  }
+
   Future<void> _add({bool overlay = false}) async {
     _stop();
     setState(() {
@@ -328,12 +336,8 @@ class _VideoPanelState extends State<_VideoPanel> {
     final clip = edit == null
         ? null
         : edit.clips[selected.clamp(0, edit.clips.length - 1)];
-    final local = clip == null
-        ? 0
-        : (doc.videoPositionUs - edit!.startUs(selected)).clamp(
-            0,
-            clip.durationUs - 1,
-          );
+    final local = clip == null ? 0 : doc.videoPositionUs - edit!.startUs(selected);
+    final insideClip = clip != null && local >= 0 && local < clip.durationUs;
     final texturePose = widget.playback.activePose;
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
@@ -438,11 +442,8 @@ class _VideoPanelState extends State<_VideoPanel> {
                 ),
               ),
               TextButton(
-                onPressed: local > 0 && local < clip.durationUs
-                    ? () => _commit(
-                        edit.split(selected, local, mediaId()),
-                        select: selected + 1,
-                      )
+                onPressed: insideClip && local > 0
+                    ? () => _split(edit, local)
                     : null,
                 child: const Text('Split here'),
               ),
@@ -497,11 +498,11 @@ class _VideoPanelState extends State<_VideoPanel> {
             spacing: 8,
             children: [
               TextButton(
-                onPressed: () => _key(edit, clip, local),
+                onPressed: insideClip ? () => _key(edit, clip, local) : null,
                 child: const Text('Set transform key'),
               ),
               TextButton(
-                onPressed: clip.keys.any((k) => k.timeUs == local)
+                onPressed: insideClip && clip.keys.any((k) => k.timeUs == local)
                     ? () => _commit(
                         edit.replace(selected, clip.withoutKey(local)),
                       )
@@ -509,8 +510,8 @@ class _VideoPanelState extends State<_VideoPanel> {
                 child: const Text('Remove key'),
               ),
               TextButton(
-                onPressed: () => _seek(edit.startUs(selected) + local),
-                child: Text('Clip time ${_seconds(local)} s'),
+                onPressed: () => _seek(edit.startUs(selected) + (insideClip ? local : 0)),
+                child: Text(insideClip ? 'Clip time ${_seconds(local)} s' : 'Go to clip'),
               ),
             ],
           ),

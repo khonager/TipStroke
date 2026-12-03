@@ -21,6 +21,7 @@
 | --- | --- |
 | .34 candidate | Brush-tip previews, removal of duplicate pixel tools from the pen picker, an onion-skin tile fix and touch placement of animation transform keys. |
 | .35 candidate | Masonry gallery with proportional previews and full inspection for extreme shapes. Pan and pinch during timeline playback. Add timed media from Layers and set a still image’s visible duration. Expand transform placement and preview the result with paint and other active clips before saving a key. |
+| Development after .35 | Layers shows each timed overlay’s visible interval and supports drag reordering. Split and transform keys act only inside the selected clip. Outside its interval, Go to clip returns to its start. Held stills reuse rendered pixels during playback and MP4 export. |
 
 ### Next milestones
 
