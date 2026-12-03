@@ -3,6 +3,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
 import 'package:ink_lab/gallery_layout.dart';
@@ -22,6 +23,31 @@ void main() {
         root = await Directory.systemTemp.createTemp('tipstroke-ui-gallery'),
   );
   tearDown(() => root.delete(recursive: true));
+
+  test(
+    'gallery inherits native card size until the shared size is saved',
+    () async {
+      const channel = MethodChannel('dev.tipstroke/media');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      var reads = 0;
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        expect(call.method, 'legacyGalleryCardWidth');
+        reads++;
+        return 320;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      final layout = GalleryLayout(root);
+      await layout.load();
+      expect(layout.cardWidth, 320);
+      layout.cardWidth = 220;
+      await layout.save();
+      final reopened = GalleryLayout(root);
+      await reopened.load();
+      expect(reopened.cardWidth, 220);
+      expect(reads, 1);
+    },
+  );
 
   testWidgets(
     'a wrapped paper name and its pixel dimensions fit the selected row',

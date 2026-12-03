@@ -67,6 +67,10 @@ public final class TipStrokeMediaPlugin: NSObject, FlutterPlugin {
             result("\(model) · iOS \(UIDevice.current.systemVersion) · \(version) (\(build))")
             return
         }
+        if call.method == "legacyGalleryCardWidth" {
+            result(UserDefaults.standard.object(forKey: "gallery.width") as? Int)
+            return
+        }
         if call.method == "legacyCanvasPresets" {
             let defaults = UserDefaults.standard
             var saved = [String: Any]()

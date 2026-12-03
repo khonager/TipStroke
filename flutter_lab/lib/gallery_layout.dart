@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/services.dart';
+
 import 'gallery_store.dart';
 
 class GalleryLayout {
@@ -13,10 +15,23 @@ class GalleryLayout {
 
   Future<void> load() async {
     final file = File('${root.path}/organization.json');
-    if (!await file.exists()) return;
-    final data = jsonDecode(await file.readAsString()) as Map;
-    final width = data['cardWidth'];
+    final data = await file.exists()
+        ? jsonDecode(await file.readAsString()) as Map
+        : null;
+    Object? width = data?['cardWidth'];
+    if (width == null) {
+      try {
+        width = await const MethodChannel(
+          'dev.tipstroke/media',
+        ).invokeMethod<int>('legacyGalleryCardWidth');
+      } on MissingPluginException {
+        // Only the embedded mobile hosts have a native gallery.
+      } on PlatformException {
+        // Start with the default grid when native preferences are unavailable.
+      }
+    }
     cardWidth = [156, 220, 320].contains(width) ? width as int : 156;
+    if (data == null) return;
     stacks
       ..clear()
       ..addAll(Map<String, String>.from(data['stacks'] as Map));
