@@ -302,27 +302,32 @@ final class FlutterGalleryTests: XCTestCase {
             XCTAssertEqual(XCTWaiter.wait(for: [opened], timeout: 35), .completed,
                 "\(app.debugDescription)\nSystem UI: \(system.debugDescription)")
         }
-        // Give this test its own drawing, even when run alone or with other
-        // untitled drawings already in the gallery.
-        let name = "Vault test " + String(UUID().uuidString.prefix(8))
-        create.tap()
-        let field = app.textFields.firstMatch
-        XCTAssertTrue(field.waitForExistence(timeout: 10), app.debugDescription)
-        field.tap()
-        field.typeText(name + "\n")
-        item("Create").tap()
-        let back = item("Back")
-        XCTAssertTrue(back.waitForExistence(timeout: 15), app.debugDescription)
-        back.tap()
-        let drawingOptions = item("Options for \(name)")
+        let options = app.descendants(matching: .any).matching(
+            NSPredicate(format: "label BEGINSWITH %@", "Options for "))
+        // Reuse a gallery drawing from the export check. When run in isolation
+        // on a fresh install, create one using the default name.
+        if !options.firstMatch.waitForExistence(timeout: 5) {
+            create.tap()
+            let confirm = item("Create")
+            XCTAssertTrue(confirm.waitForExistence(timeout: 10), app.debugDescription)
+            confirm.tap()
+            let back = item("Back")
+            XCTAssertTrue(back.waitForExistence(timeout: 15), app.debugDescription)
+            back.tap()
+        }
+        let drawingOptions = options.firstMatch
         XCTAssertTrue(drawingOptions.waitForExistence(timeout: 12), app.debugDescription)
+        let drawingLabel = drawingOptions.label
+        let sameName = app.descendants(matching: .any).matching(
+            NSPredicate(format: "label == %@", drawingLabel))
+        let originalCount = sameName.count
         drawingOptions.tap()
         let move = item("Move to vault")
         XCTAssertTrue(move.waitForExistence(timeout: 8), app.debugDescription)
         move.tap()
         // Authenticate a normal button action first. Failure here isolates the
         // native prompt from the gallery's pull-and-hold recognizer.
-        authenticate { !drawingOptions.exists && create.exists && create.isHittable }
+        authenticate { sameName.count == originalCount - 1 && create.exists && create.isHittable }
         // The empty gallery has no scroll view. The gesture belongs to the
         // gallery body immediately below the toolbar in either layout.
         let start = app.coordinate(withNormalizedOffset: .zero).withOffset(
@@ -344,7 +349,7 @@ final class FlutterGalleryTests: XCTestCase {
             let field = app.secureTextFields.firstMatch
             XCTAssertTrue(field.waitForExistence(timeout: 10), app.debugDescription)
             field.tap()
-            field.typeText(pin)
+            app.typeText(pin)
             item(action).tap()
         }
         enterPin("Choose vault passcode", "Continue")
@@ -378,6 +383,11 @@ final class FlutterGalleryTests: XCTestCase {
         XCTAssertTrue(restore.waitForExistence(timeout: 10), app.debugDescription)
         restore.tap()
         XCTAssertTrue(item("No drawings in the vault").waitForExistence(timeout: 10))
+        item("Back").tap()
+        let restored = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            create.exists && sameName.count == originalCount
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [restored], timeout: 10), .completed, app.debugDescription)
     }
     #endif
 
