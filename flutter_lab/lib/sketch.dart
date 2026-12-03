@@ -590,6 +590,8 @@ class Sketch {
   final Map<String, File> pendingVideoSources = {};
   Directory? videoDirectory;
   int Function(int, int)? previewBase;
+  Map<String, int Function(int, int)> previewMediaAbove = const {};
+
 
   bool setVideoEdit(VideoEdit? edit, {int? positionUs}) {
     if (identical(_videoEdit, edit)) return false;
@@ -710,6 +712,7 @@ class Sketch {
   };
 
   bool get displayNeedsBackgroundInTiles {
+    if (previewMediaAbove.isNotEmpty) return true;
     final preview = _layerPreview;
     if (preview == null) return needsBackgroundInTiles;
     return _layers.any(
@@ -1174,6 +1177,8 @@ class Sketch {
     bool includeBackground = true,
     bool originalImageColors = false,
     int? baseColor,
+    int firstLayer = 0,
+    int? endLayer,
   }) {
     if (x < 0 || x >= width || y < 0 || y >= height) return 0;
     final key = (y ~/ tileSize) * _stride + x ~/ tileSize;
@@ -1183,7 +1188,15 @@ class Sketch {
         (includeBackground
             ? (previewBase?.call(x, y) ?? effectiveBackground)
             : 0);
-    for (final layer in _layers) {
+    final end = endLayer ?? _layers.length;
+    final mediaAbove = includeBackground && baseColor == null ? previewMediaAbove : null;
+    for (var i = firstLayer; i <= end; i++) {
+      if (i > firstLayer && mediaAbove != null && mediaAbove.isNotEmpty) {
+        final sample = mediaAbove[_layers[i - 1].id];
+        if (sample != null) result = blend(result, sample(x, y), 1);
+      }
+      if (i == end) break;
+      final layer = _layers[i];
       final photo = layer.activePhoto;
       final opacity = originalImageColors && photo != null
           ? 1.0
@@ -1319,7 +1332,32 @@ class Sketch {
     }
 
     final end = beforeLayer ?? _layers.length;
-    for (var index = start; index < end; index++) {
+    final layeredMedia = includeBackground && previewMediaAbove.isNotEmpty;
+    for (var index = start; index <= end; index++) {
+      if (layeredMedia && index > 0) {
+        final sample = previewMediaAbove[_layers[index - 1].id];
+        if (sample != null) {
+          if (!owned) {
+            if (result == null) {
+              result = Uint32List(tilePixels);
+              fillBackdrop(result!);
+            } else {
+              result = Uint32List.fromList(result!);
+            }
+            owned = true;
+          }
+          final ox = (key % _stride) * tileSize, oy = (key ~/ _stride) * tileSize;
+          final out = result!;
+          for (int y = 0; y < tileSize; y++) {
+            for (int x = 0; x < tileSize; x++) {
+              final offset = y * tileSize + x;
+              out[offset] = blend(out[offset], sample(ox + x, oy + y), 1);
+            }
+          }
+          hasPainted = true;
+        }
+      }
+      if (index == end) break;
       if (start == 0 &&
           index == opacityLayer &&
           index > 0 &&

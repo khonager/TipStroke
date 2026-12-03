@@ -7,7 +7,11 @@ import 'package:flutter/material.dart';
 import 'media_import.dart';
 import 'gallery_resample.dart' show decodePreviewPixels;
 import 'motion_export.dart'
-    show renderClipFrame, renderClipSnapshot, encodeFramePng;
+    show
+        renderClipFrame,
+        renderClipSnapshot,
+        renderLayeredClipSnapshot,
+        encodeFramePng;
 import 'package:flutter/foundation.dart' show compute;
 import 'dart:typed_data';
 import 'sketch.dart';
@@ -119,13 +123,28 @@ class _VideoPanelState extends State<_VideoPanel> {
       final version = revision,
           scale = math.min(1.0, 360 / math.max(doc.width, doc.height));
       try {
-        final next = await videoFrameImage(
-          doc,
-          widget.project,
-          doc.videoPositionUs,
-          math.max(1, (doc.width * scale).round()),
-          math.max(1, (doc.height * scale).round()),
-        );
+        final w = math.max(1, (doc.width * scale).round()),
+            h = math.max(1, (doc.height * scale).round());
+        final next = doc.videoEdit?.hasPaintLayerPlacement == true
+            ? await decodePreviewPixels(
+                await renderLayeredClipSnapshot(
+                  doc,
+                  widget.project,
+                  doc.videoPositionUs,
+                  doc.snapshotForDisk(currentFrameOnly: true),
+                  w,
+                  h,
+                ),
+                w,
+                h,
+              )
+            : await videoFrameImage(
+                doc,
+                widget.project,
+                doc.videoPositionUs,
+                w,
+                h,
+              );
         if (!mounted || widget.playback.active != null) {
           next?.dispose();
           break;
@@ -351,6 +370,18 @@ class _VideoPanelState extends State<_VideoPanel> {
       final ratio = math.min(1.0, 640 / math.max(doc.width, doc.height));
       final w = math.max(1, (doc.width * ratio).round());
       final h = math.max(1, (doc.height * ratio).round());
+      if (edit.hasPaintLayerPlacement) {
+        final pixels = await renderLayeredClipSnapshot(
+          doc,
+          widget.project,
+          position,
+          doc.snapshotForDisk(currentFrameOnly: true),
+          w,
+          h,
+          editOverride: edit.replace(index, clip.withKey(key)),
+        );
+        return compute(encodeFramePng, (w: w, h: h, rgba: pixels));
+      }
       final video = await videoFrameRgba(
         doc,
         widget.project,
@@ -388,6 +419,28 @@ class _VideoPanelState extends State<_VideoPanel> {
       final h = math.max(1, (doc.height * scale).round());
       // Normal paint can be flattened once above the moving actor. Other
       // blend modes depend on its position and use the exact composed preview.
+      if (edit.hasPaintLayerPlacement) {
+        final snapshot = doc.snapshotForDisk(currentFrameOnly: true);
+        final depth =
+            snapshot.layers.indexWhere(
+              (layer) => layer.metadata['id'] == clip.abovePaintLayer,
+            ) +
+            1;
+        final pixels = await renderLayeredClipSnapshot(
+          doc,
+          widget.project,
+          position,
+          snapshot,
+          w,
+          h,
+          firstDepth: foreground ? depth : 0,
+          lastDepth: foreground ? null : depth,
+          boundaryDepth: depth,
+          clipsAtBoundary: ids,
+          includePaper: !foreground,
+        );
+        return decodePreviewPixels(pixels, w, h);
+      }
       final paint = foreground && !doc.needsBackgroundInTiles
           ? doc.snapshotForDisk(currentFrameOnly: true)
           : null;
@@ -625,6 +678,30 @@ class _VideoPanelState extends State<_VideoPanel> {
                     : null,
                 icon: const Icon(Icons.arrow_forward),
               ),
+              if (edit.isOverlay(selected))
+                PopupMenuButton<int>(
+                  tooltip: 'Place overlay in layer stack',
+                  icon: const Icon(Icons.layers_outlined),
+                  initialValue: [
+                    for (var i = 0; i < doc.layerCount; i++) doc.layerId(i),
+                  ].indexWhere((id) => id == clip.abovePaintLayer),
+                  itemBuilder: (_) => [
+                    for (int i = doc.layerCount - 1; i >= 0; i--)
+                      PopupMenuItem(
+                        value: i,
+                        child: Text('Above ${doc.layerName(i)}'),
+                      ),
+                    const PopupMenuItem(
+                      value: -1,
+                      child: Text('Below all paint'),
+                    ),
+                  ],
+                  onSelected: (i) {
+                    final anchor = i < 0 ? null : doc.layerId(i);
+                    if (anchor != clip.abovePaintLayer)
+                      _commit(edit.replace(selected, clip.placedAbove(anchor)));
+                  },
+                ),
               IconButton(
                 tooltip: 'Duplicate clip',
                 icon: const Icon(Icons.copy_outlined),

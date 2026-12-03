@@ -629,6 +629,58 @@ void main() {
   );
 
   testWidgets(
+    'canvas and eyedropper agree when an actor sits between two paint layers',
+    (t) async {
+      final dir = Directory.systemTemp.createTempSync('layered-actor');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final photo = File('${dir.path}/actor.png');
+      await t.runAsync(() async => photo.writeAsBytes(await solid(0xff1368af)));
+      final doc = Sketch(width: 32, height: 32);
+      void paint(int x, int color) {
+        doc
+          ..tool = DrawingTool.pen
+          ..size = 5
+          ..color = color
+          ..start(Offset(x.toDouble(), 16), 1, 0, 0)
+          ..finish();
+      }
+
+      paint(8, 0xffff0000);
+      final lowerId = doc.layerId(0);
+      doc.addLayer();
+      paint(24, 0xff00ff00);
+      final asset = VideoAsset('p', 'Actor', 'image', 'actor.png', 1000000);
+      final actor = VideoClip(
+        'c',
+        'p',
+        'Actor',
+        0,
+        1000000,
+        abovePaintLayer: lowerId,
+      );
+      doc.setVideoEdit(
+        VideoEdit({'p': asset}, [actor], overlayStarts: {'c': 0}),
+      );
+      doc.pendingVideoSources['actor.png'] = photo;
+      final view = CanvasSnapshot(t);
+      await view.open(doc);
+      final live = view.paper.widget.doc as Sketch;
+      for (var i = 0; i < 80 && live.previewMediaAbove.isEmpty; i++)
+        await view.cycle();
+      expect(live.previewMediaAbove.keys, [lowerId]);
+      final pixels = await view.pixels();
+      for (final (x, argb, rgba) in [
+        (8, 0xff1368af, 0x1368afff),
+        (24, 0xff00ff00, 0x00ff00ff),
+      ]) {
+        expect(live.compositePixel(x, 16), argb);
+        final center = view.screen(x + .5, 16.5);
+        expect(pixels(center.dx.round(), center.dy.round()), rgba);
+      }
+    },
+  );
+
+  testWidgets(
     'a held photo keeps its decoded canvas image when the playhead moves',
     (tester) async {
       final dir = Directory.systemTemp.createTempSync('held-photo');

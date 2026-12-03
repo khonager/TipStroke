@@ -2799,6 +2799,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
   int lastPosition = -1, mediaRevision = 0;
   (int, int)? lastMediaSize;
   bool decodingMedia = false, hadTexture = false;
+  List<String>? lastMediaLayerOrder;
   String? mediaError;
 
   void requestMedia() {
@@ -2809,11 +2810,16 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
       if (!hadTexture) {
         mediaRevision++;
         doc.previewBase = null;
+        doc.previewMediaAbove = const {};
       }
       hadTexture = true;
       return;
     }
-    if (!hadTexture && identical(edit, lastEdit) && lastMediaSize == dims) {
+    final order = edit?.hasPaintLayerPlacement == true
+        ? [for (int i = 0; i < doc.layerCount; i++) doc.layerId(i)] : null;
+    final sameOrder = listEquals(order, lastMediaLayerOrder);
+    lastMediaLayerOrder = order;
+    if (!hadTexture && sameOrder && identical(edit, lastEdit) && lastMediaSize == dims) {
       if (lastPosition == doc.videoPositionUs) return;
       if (mediaImage != null &&
           !decodingMedia &&
@@ -2833,6 +2839,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
       mediaImage?.dispose();
       mediaImage = null;
       doc.previewBase = null;
+      doc.previewMediaAbove = const {};
       return;
     }
     if (!decodingMedia) unawaited(decodeMedia());
@@ -2854,6 +2861,23 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
             identical(edit, doc.videoEdit) && (revision == mediaRevision || widget.clipPlayback.playing);
         ui.Image? next;
         try {
+          if (edit?.hasPaintLayerPlacement == true) {
+            final layered = await layeredMediaPreview(doc, dir, edit!, doc.videoPositionUs, w, h);
+            if (!canPresent()) {
+              layered.image.dispose();
+              continue;
+            }
+            mediaImage?.dispose();
+            mediaImage = layered.image;
+            final base = layered.base;
+            doc.previewBase = base == null ? null : (x,y) => Sketch.blend(doc.displayBackground, base(x,y), 1);
+            doc.previewMediaAbove = layered.above;
+            versions.clear();
+            mediaError = null;
+            setState(() {});
+            if (revision == mediaRevision) break;
+            continue;
+          }
           next = await videoFrameImage(doc, dir, doc.videoPositionUs, w, h);
           if (!canPresent()) {
             next?.dispose();
@@ -2872,6 +2896,8 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
           );
           mediaImage?.dispose();
           mediaImage = next;
+          if (doc.previewMediaAbove.isNotEmpty) versions.clear();
+          doc.previewMediaAbove = const {};
           doc.previewBase = frame == null
               ? null
               : (x, y) {
@@ -3251,6 +3277,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
       WidgetsBinding.instance.cancelFrameCallbackWithId(frame);
     }
     widget.doc.previewBase = null;
+    widget.doc.previewMediaAbove = const {};
     _clearOpacityTextures();
     filterOverlay?.image.dispose();
     mediaImage?.dispose();

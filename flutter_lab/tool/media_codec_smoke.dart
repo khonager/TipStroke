@@ -84,10 +84,19 @@ Future<void> checkLongTimeline(Directory project, File movie) async {
   final edit = actor.appendTo(incoming.appendTo(null), overlayAt: 599000000);
   final moving = actor.clip.withKey(const ClipKey(0, ClipPose(x: -.25, scale: .25)))
       .withKey(const ClipKey(1000000, ClipPose(x: .25, scale: .25)));
-  final doc = Sketch(width: 32, height: 32)
-    ..setFps(24)
-    ..setVideoEdit(edit.replace(1, moving))
-    ..seekVideo(600000000);
+  final doc = Sketch(width: 32, height: 32)..setFps(24);
+  void mark(double x, int color) {
+    doc..tool = DrawingTool.pen..size = 2..color = color
+      ..start(Offset(x, 16), 1, 0, 0)..finish();
+  }
+  mark(8, 0xff00ffff);
+  doc.setTimelineBackground(0, true);
+  final anchor = doc.layerId(0);
+  doc.addLayer();
+  mark(26, 0xffffff00);
+  doc.setTimelineBackground(1, true);
+  doc.setVideoEdit(edit.replace(1, moving.placedAbove(anchor)));
+  doc.seekVideo(600000000);
   final store = SketchStore(File('${project.path}/sketch.bin'));
   await store.save(doc);
   await store.withAnimationFrames((reopened, read) async {
@@ -105,6 +114,11 @@ Future<void> checkLongTimeline(Directory project, File movie) async {
         if (magenta != (index != 14472)) {
           throw StateError('The moving actor has the wrong visibility or pose at frame $index.');
         }
+      }
+      const lower = 4 * (16 * 32 + 8), upper = 4 * (16 * 32 + 26);
+      if (rgba[upper] != 255 || rgba[upper+1] != 255 || rgba[upper+2] != 0 ||
+          (index != 14376 && (rgba[lower] != 0 || rgba[lower+1] != 255 || rgba[lower+2] != 255))) {
+        throw StateError('Media and paint lost their layer order at frame $index.');
       }
       const center = 4 * (16 * 32 + 16);
       if (rgba[center + channel] < 160 || rgba[center + (channel + 1) % 3] > 80 ||

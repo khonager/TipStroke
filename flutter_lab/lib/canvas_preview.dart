@@ -1,3 +1,4 @@
+import 'dart:typed_data';
 import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
@@ -89,11 +90,23 @@ class _CanvasPreviewState extends State<CanvasPreview> {
       final w = math.max(1, (still.width * scale).round());
       final h = math.max(1, (still.height * scale).round());
       final directory = doc.videoDirectory;
-      final video = directory == null || doc.videoEdit == null
-          ? null
-          : await videoFrameRgba(doc, directory, doc.videoPositionUs, w, h);
-      if (!mounted) return;
-      final rgba = await resamplePreview(still, w, h, video, previewWork: work);
+      final Uint8List? rgba;
+      if (directory != null && doc.videoEdit?.hasPaintLayerPlacement == true) {
+        rgba = await resampleLayeredPreview(
+          doc,
+          directory,
+          still,
+          w,
+          h,
+          previewWork: work,
+        );
+      } else {
+        final video = directory == null || doc.videoEdit == null
+            ? null
+            : await videoFrameRgba(doc, directory, doc.videoPositionUs, w, h);
+        if (!mounted) return;
+        rgba = await resamplePreview(still, w, h, video, previewWork: work);
+      }
       if (!mounted || rgba == null) return;
       final image = await decodePreviewPixels(rgba, w, h);
       if (!mounted || work.cancelled) {

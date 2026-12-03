@@ -117,6 +117,17 @@ void main() {
     expect(doc.videoEdit!.overlayStarts, edit.overlayStarts);
     doc.undo();
     expect(doc.videoEdit!.samples(300000).map((s) => s.clip.id), ['base', 'back', 'actor']);
+    final paint = find.text('Layer 1');
+    await t.ensureVisible(paint);
+    final toPaint = await t.startGesture(t.getCenter(handle));
+    await toPaint.moveBy(const Offset(0, -20));
+    await t.pump();
+    await toPaint.moveTo(t.getCenter(paint));
+    await t.pump();
+    await toPaint.up();
+    await t.pumpAndSettle();
+    expect(doc.videoEdit!.clips.last.abovePaintLayer, doc.layerId(0));
+    expect(t.getTopLeft(find.text('Actor')).dy, lessThan(t.getTopLeft(paint).dy));
   });
   testWidgets('empty animation accepts timed media from the layer stack', (t) async {
     var opened = 0;

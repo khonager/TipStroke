@@ -34,16 +34,21 @@ Future<Uint8List> _renderArtwork(Sketch doc, File file, int maxEdge) async {
   final w = math.max(1, (doc.width * scale).round()),
       h = math.max(1, (doc.height * scale).round());
   final painting = doc.snapshotForDisk(currentFrameOnly: true);
-  final media = await videoFrameRgba(
-    doc,
-    file.parent,
-    doc.videoPositionUs,
-    w,
-    h,
-  );
-  final rgba = scale < 1
-      ? await resampleGallery(painting, w, h, media)
-      : await renderClipSnapshot(painting, w, h, video: media);
+  final Uint8List rgba;
+  if (doc.videoEdit?.hasPaintLayerPlacement == true) {
+    rgba = (await resampleLayeredPreview(doc, file.parent, painting, w, h))!;
+  } else {
+    final media = await videoFrameRgba(
+      doc,
+      file.parent,
+      doc.videoPositionUs,
+      w,
+      h,
+    );
+    rgba = scale < 1
+        ? await resampleGallery(painting, w, h, media)
+        : await renderClipSnapshot(painting, w, h, video: media);
+  }
   return compute(_encode, (
     width: w,
     height: h,

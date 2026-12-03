@@ -11,6 +11,7 @@ import 'package:image/image.dart' as img;
 import 'sketch.dart';
 import 'native_package.dart';
 import 'video_renderer.dart';
+import 'motion_export.dart' show renderLayeredClipSnapshot;
 
 enum ArtworkFormat {
   png('PNG', 'png', 'image/png'),
@@ -68,22 +69,38 @@ Future<Uint8List> encodeCurrentArtwork(
   final project = doc.videoDirectory;
   if (project == null)
     throw StateError('The media files for this project are unavailable.');
-  final media = await videoFrameRgba(
-    doc,
-    project,
-    doc.videoPositionUs,
-    (doc.width + divisor - 1) ~/ divisor,
-    (doc.height + divisor - 1) ~/ divisor,
-  );
-  return compute(_encodeMediaArtwork, (request: request, media: media));
+  final w = (doc.width + divisor - 1) ~/ divisor,
+      h = (doc.height + divisor - 1) ~/ divisor;
+  final layered = doc.videoEdit!.hasPaintLayerPlacement;
+  final media = layered
+      ? await renderLayeredClipSnapshot(
+          doc,
+          project,
+          doc.videoPositionUs,
+          request.document,
+          w,
+          h,
+          includePaper: includePaper,
+          sampleStep: divisor,
+        )
+      : await videoFrameRgba(doc, project, doc.videoPositionUs, w, h);
+  return compute(_encodeMediaArtwork, (
+    request: request,
+    media: media,
+    layered: layered,
+  ));
 }
 
 Uint8List _encodeMediaArtwork(
-  ({ExportRequest request, Uint8List? media}) input,
-) => encodeArtwork(input.request, input.media);
+  ({ExportRequest request, Uint8List? media, bool layered}) input,
+) => encodeArtwork(input.request, input.media, input.layered);
 
 /// Compose one tile row at a time. PNG additionally streams scanlines through zlib.
-Uint8List encodeArtwork(ExportRequest request, [Uint8List? media]) {
+Uint8List encodeArtwork(
+  ExportRequest request, [
+  Uint8List? media,
+  bool alreadyComposed = false,
+]) {
   final doc = Sketch()..restoreFromDisk(request.document);
   final step = request.divisor;
   if (![1, 2, 4].contains(step)) throw ArgumentError.value(step, 'divisor');
@@ -123,14 +140,17 @@ Uint8List encodeArtwork(ExportRequest request, [Uint8List? media]) {
       final y = (ty * size + row) ~/ step;
       for (int x = 0; x < width; x++) {
         final sx = x * step;
-        final p = media == null
+        final offset = (y * width + x) * 4;
+        final p = alreadyComposed && media != null
+            ? rgbaPixel(media, offset)
+            : media == null
             ? (tiles![sx ~/ size]?[row * size + sx % size] ?? backdrop)
             : compositeMediaPixel(
                 doc,
                 sx,
                 ty * size + row,
                 media,
-                (y * width + x) * 4,
+                offset,
                 backdrop,
               );
         final alpha = p >>> 24;

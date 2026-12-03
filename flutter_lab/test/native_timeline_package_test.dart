@@ -188,6 +188,7 @@ void main() {
               0,
               500000,
               keys: [const ClipKey(0, ClipPose(x: .2))],
+              abovePaintLayer: art.layerId(0),
             ),
           ],
           overlayStarts: {'actor': 200000},
@@ -218,6 +219,7 @@ void main() {
           expect(doc.read(12, 12), isNot(0));
           expect(doc.videoEdit!.assets['still']!.nativeMetadata!['width'], 3);
           expect(doc.videoEdit!.overlayStarts, {'actor': 200000});
+          expect(doc.videoEdit!.clips.last.abovePaintLayer, doc.layerId(0));
           expect(doc.videoEdit!.samples(220000).last.clip.poseAt(20000).x, .2);
           expect(doc.videoPositionUs, 123456);
         },

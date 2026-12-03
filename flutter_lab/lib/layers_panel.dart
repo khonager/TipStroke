@@ -1443,7 +1443,7 @@ class _LayerControlsState extends State<_LayerControls>
       final overlay = edit?.isOverlay(index) ?? false;
       final start = edit?.startUs(index) ?? 0;
       final reorderable = overlay && edit != null &&
-          edit.clips.length - edit.sequenceLength > 1;
+          doc.layerCount > 0;
       final tile = ListTile(
         leading: reorderable && clip != null
             ? Builder(builder: (handleContext) => Tooltip(
@@ -1506,7 +1506,11 @@ class _LayerControlsState extends State<_LayerControls>
           final from = current.clips.indexWhere((c) => c.id == details.data.id);
           final to = current.clips.indexWhere((c) => c.id == clip.id);
           if (from < current.sequenceLength || to < current.sequenceLength || from == to) return;
-          setState(() => doc.setVideoEdit(current.move(from, to)));
+          final source = current.clips[from];
+          final anchor = current.clips[to].abovePaintLayer;
+          final aligned = source.abovePaintLayer == anchor ? current
+              : current.replace(from, source.placedAbove(anchor));
+          setState(() => doc.setVideoEdit(aligned.move(from, to)));
           widget.onChanged();
         },
         builder: (_, candidates, _) => ColoredBox(
@@ -1515,12 +1519,44 @@ class _LayerControlsState extends State<_LayerControls>
         ),
       );
     }
-    final mediaIndices = [
-      if (edit != null && widget.onMediaClip != null)
-        for (int i = edit.clips.length - 1; i >= edit.sequenceLength; i--) i,
+    final anchors = <String?, List<int>>{};
+    final paintIds = {for (var i = 0; i < doc.layerCount; i++) doc.layerId(i)};
+    if (edit != null && widget.onMediaClip != null) {
+      for (int i = edit.clips.length - 1; i >= edit.sequenceLength; i--) {
+        final id = edit.clips[i].abovePaintLayer;
+        (anchors[paintIds.contains(id) ? id : null] ??= []).add(i);
+      }
+    }
+    Widget paintRow(int i) {
+      final child = row(i);
+      if (anchors.isEmpty) return child;
+      return DragTarget<VideoClip>(
+        onWillAcceptWithDetails: (details) => details.data.abovePaintLayer != doc.layerId(i),
+        onAcceptWithDetails: (details) {
+          final current = doc.videoEdit;
+          if (current == null) return;
+          final from = current.clips.indexWhere((c) => c.id == details.data.id);
+          if (from < current.sequenceLength) return;
+          setState(() => doc.setVideoEdit(current.replace(from,
+              current.clips[from].placedAbove(doc.layerId(i)))));
+          widget.onChanged();
+        },
+        builder: (_, candidates, _) => ColoredBox(
+          color: candidates.isEmpty ? Colors.transparent : dropColor.withValues(alpha: .2),
+          child: child,
+        ),
+      );
+    }
+    final entries = <({int index, bool media})>[
+      for (int i = doc.layerCount - 1; i >= 0; i--) ...[
+        for (final m in anchors[doc.layerId(i)] ?? const <int>[]) (index: m, media: true),
+        (index: i, media: false),
+      ],
+      for (final m in anchors[null] ?? const <int>[]) (index: m, media: true),
       if (widget.onMediaTrack != null && (edit == null || edit.sequenceLength > 0))
-        edit?.indexAt(doc.videoPositionUs) ?? 0,
+        (index: edit?.indexAt(doc.videoPositionUs) ?? 0, media: true),
     ];
+    Widget entry(int i) => entries[i].media ? mediaRow(entries[i].index) : paintRow(entries[i].index);
     final contents = cramped
         ? ListView(
             shrinkWrap: true,
@@ -1529,8 +1565,7 @@ class _LayerControlsState extends State<_LayerControls>
               header,
               actions,
               ...feedback,
-              for (int i = doc.layerCount - 1; i >= 0; i--) row(i),
-              for (final i in mediaIndices) mediaRow(i),
+              for (int i = 0; i < entries.length; i++) entry(i),
               footer,
             ],
           )
@@ -1545,8 +1580,8 @@ class _LayerControlsState extends State<_LayerControls>
                   shrinkWrap: true,
                   controller: scroll,
                   padding: EdgeInsets.zero,
-                  itemCount: doc.layerCount + mediaIndices.length,
-                  itemBuilder: (_, index) => index >= doc.layerCount ? mediaRow(mediaIndices[index - doc.layerCount]) : row(doc.layerCount - 1 - index),
+                  itemCount: entries.length,
+                  itemBuilder: (_, index) => entry(index),
                 ),
               ),
               footer,

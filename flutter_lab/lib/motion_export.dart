@@ -103,6 +103,7 @@ ClipSource timelineSource(
           ? 60
           : 120,
     );
+
     final count = math.max(1, (media.durationUs * fps / 1000000).ceil());
     int time(int index) => (index * 1000000 / fps).round();
     int? lastCel;
@@ -146,6 +147,20 @@ ClipSource timelineSource(
       },
       renderVideo: (i, w, h) async {
         final painting = await frame(i);
+        if (media.hasPaintLayerPlacement) {
+          final snapshot = painting.snapshotForDisk(
+            currentFrameOnly: true,
+            backgroundOnly: copy.drawingFrameAtUs(time(i)) < 0,
+          );
+          return renderLayeredClipSnapshot(
+            copy,
+            project,
+            time(i),
+            snapshot,
+            w,
+            h,
+          );
+        }
         final video = await videoFrameRgba(copy, project, time(i), w, h);
         return renderClipFrame(
           painting,
@@ -260,6 +275,108 @@ Future<Uint8List> renderClipSnapshot(
   video: video,
   includePaper: includePaper,
 ));
+
+/// Composite one occupied depth into the output before decoding the next.
+Future<Uint8List> renderLayeredClipSnapshot(
+  Sketch mediaDoc,
+  Directory project,
+  int timeUs,
+  SketchDiskImage paint,
+  int width,
+  int height, {
+  bool includePaper = true,
+  int? sampleStep,
+  VideoEdit? editOverride,
+  int firstDepth = 0,
+  int? lastDepth,
+  Set<String>? clipsAtBoundary,
+  int? boundaryDepth,
+}) async {
+  final ids = [
+    for (final layer in paint.layers) layer.metadata['id'] as String,
+  ];
+  final edit = editOverride ?? mediaDoc.videoEdit!;
+  final groups = edit.mediaByPaintDepth(timeUs, ids);
+  final end = lastDepth ?? ids.length;
+  final depths = {
+    firstDepth,
+    ...groups.keys.where((d) => d >= firstDepth && d <= end),
+  }.toList()..sort();
+  if (boundaryDepth != null && clipsAtBoundary != null) {
+    groups[boundaryDepth]?.retainAll(clipsAtBoundary);
+  }
+  Uint8List? previous;
+  for (var i = 0; i < depths.length; i++) {
+    final depth = depths[i];
+    final media = await videoFrameRgba(
+      mediaDoc,
+      project,
+      timeUs,
+      width,
+      height,
+      editOverride: edit,
+      includedClips: groups[depth] ?? const {},
+    );
+    previous = await compute(_renderDepth, (
+      paint: paint,
+      width: width,
+      height: height,
+      previous: previous,
+      includePaper: includePaper,
+      sampleStep: sampleStep,
+      media: media,
+      first: depth,
+      end: i + 1 == depths.length ? end : depths[i + 1],
+    ));
+  }
+  return previous!;
+}
+
+Uint8List _renderDepth(
+  ({
+    SketchDiskImage paint,
+    int width,
+    int height,
+    Uint8List? previous,
+    Uint8List? media,
+    bool includePaper,
+    int? sampleStep,
+    int first,
+    int end,
+  })
+  input,
+) {
+  final doc = Sketch()..restoreFromDisk(input.paint);
+  final out = input.previous ?? Uint8List(input.width * input.height * 4);
+  final paper = input.includePaper ? doc.effectiveBackground : 0;
+  final step = input.sampleStep;
+  for (var y = 0; y < input.height; y++) {
+    final sy = step != null
+        ? y * step
+        : ((y + .5) * doc.height / input.height).floor();
+    for (var x = 0; x < input.width; x++) {
+      final i = 4 * (y * input.width + x);
+      var base = input.previous == null ? paper : rgbaPixel(out, i);
+      final media = input.media;
+      if (media != null) base = Sketch.blend(base, rgbaPixel(media, i), 1);
+      final sx = step != null
+          ? x * step
+          : ((x + .5) * doc.width / input.width).floor();
+      final p = doc.compositePixel(
+        sx,
+        sy,
+        baseColor: base,
+        firstLayer: input.first,
+        endLayer: input.end,
+      );
+      out[i] = p >> 16 & 255;
+      out[i + 1] = p >> 8 & 255;
+      out[i + 2] = p & 255;
+      out[i + 3] = p >>> 24;
+    }
+  }
+  return out;
+}
 
 typedef RasterFrame = ({int w, int h, Uint8List rgba});
 Uint8List encodeFramePng(RasterFrame frame) => img.encodePng(
