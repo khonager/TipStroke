@@ -23,6 +23,7 @@ enum ClipFormat {
 }
 
 typedef ClipSource = ({
+  PlaybackMode playbackMode,
   int count,
   int fps,
   int width,
@@ -134,6 +135,7 @@ ClipSource timelineSource(
     }
 
     return (
+      playbackMode: copy.playbackMode,
       count: count,
       fps: fps,
       width: copy.width,
@@ -172,10 +174,27 @@ ClipSource timelineSource(
       },
     );
   }
-  final order = [for (var i = 0; i < copy.frameCount; i++) i];
-  if (copy.playbackMode == PlaybackMode.pingPong && order.length > 2)
-    order.addAll(order.sublist(1, order.length - 1).reversed.toList());
+  final order = [
+    for (var i = 0; i < copy.frameCount; i++)
+      (frame: i, ticks: copy.frameExposure(i)),
+  ];
+  if (copy.playbackMode == PlaybackMode.pingPong) {
+    // Playback reverses on ticks, including the rest of each endpoint's hold.
+    // Keep identical consecutive frames together for the encoders.
+    for (var i = copy.frameCount - 1; i >= 0; i--) {
+      var ticks = copy.frameExposure(i);
+      if (i == copy.frameCount - 1) ticks--;
+      if (i == 0) ticks--;
+      if (ticks <= 0) continue;
+      if (order.last.frame == i) {
+        order.last = (frame: i, ticks: order.last.ticks + ticks);
+      } else {
+        order.add((frame: i, ticks: ticks));
+      }
+    }
+  }
   return (
+    playbackMode: copy.playbackMode,
     count: order.length,
     renderVideo: null,
     sameRenderedFrame: null,
@@ -183,16 +202,17 @@ ClipSource timelineSource(
     width: copy.width,
     height: copy.height,
     frame: (i) async {
-      if (readFrame != null) return readFrame(order[i]);
-      copy.selectFrame(order[i]);
+      if (readFrame != null) return readFrame(order[i].frame);
+      copy.selectFrame(order[i].frame);
       return copy;
     },
-    ticks: (i) => copy.frameExposure(order[i]),
+    ticks: (i) => order[i].ticks,
   );
 }
 
 ClipSource progressSource(ProgressRecording progress, int width, int height) =>
     (
+      playbackMode: PlaybackMode.loop,
       count: progress.count,
       renderVideo: progress.androidSource(0) == null
           ? null
@@ -397,7 +417,7 @@ Uint8List encodeFramePng(RasterFrame frame) => img.encodePng(
   ),
 );
 
-typedef _CombineInput = ({String directory, List<int> ticks, int fps});
+typedef _CombineInput = ({String directory, List<int> ticks, int fps, bool loop});
 Future<Uint8List> _combineGif(_CombineInput input) async {
   final dir = input.directory;
   String path(int i) => '$dir/frame-${(i + 1).toString().padLeft(6, '0')}.png';
@@ -422,7 +442,21 @@ Future<Uint8List> _combineGif(_CombineInput input) async {
     }
     lastCs = cs;
   }
-  return encoder.finish()!;
+  final bytes = encoder.finish()!;
+  if (input.loop) return bytes;
+
+  // GifEncoder emits this loop extension even when a GIF should play once.
+  // Its header has no global palette. Move just the header so the image
+  // payload can be returned as a view without copying a large animation.
+  const header = 13;
+  final loopExtension = [0x21, 0xff, 11, ...'NETSCAPE2.0'.codeUnits, 3, 1, 0, 0, 0];
+  for (var i = 0; i < loopExtension.length; i++) {
+    if (bytes[header + i] != loopExtension[i]) {
+      throw StateError('Unexpected GIF loop extension.');
+    }
+  }
+  bytes.setRange(loopExtension.length, loopExtension.length + header, bytes);
+  return Uint8List.sublistView(bytes, loopExtension.length);
 }
 
 (int, int) _clipSize(ClipSource source, int longEdge, double? scaleFraction) {
@@ -485,7 +519,8 @@ Future<void> writeClipMp4(
 }
 
 /// Writes each PNG directly into the destination ZIP, keeping only the current
-/// encoded frame. The timing manifest preserves holds for sequence importers.
+/// encoded frame. Number each playback tick so a standard image sequence
+/// importer reproduces holds even when it ignores the timing manifest.
 Future<void> writeClipSequence(
   File file,
   ClipSource source, {
@@ -497,6 +532,7 @@ Future<void> writeClipSequence(
   final zip = ZipFileEncoder()..create(file.path, level: ZipFileEncoder.store);
   try {
     Uint8List? png;
+    var written = 0;
     for (var i = 0; i < source.count; i++) {
       if (i == 0 || source.sameRenderedFrame?.call(i - 1, i) != true) {
         png = await compute(encodeFramePng, (
@@ -505,18 +541,27 @@ Future<void> writeClipSequence(
           rgba: await _renderSourceFrame(source, i, w, h),
         ));
       }
-      final name = 'frame-${(i + 1).toString().padLeft(6, '0')}.png';
-      zip.addArchiveFile(ArchiveFile.bytes(name, png!));
+      for (var tick = 0; tick < source.ticks(i); tick++) {
+        written++;
+        final name = 'frame-${written.toString().padLeft(6, '0')}.png';
+        zip.addArchiveFile(ArchiveFile.bytes(name, png!));
+        if (written % 16 == 0) await Future<void>.delayed(Duration.zero);
+      }
       progress?.call(i + 1, source.count);
-      // A long hold can reuse its PNG for thousands of consecutive frames.
-      if (i % 16 == 15) await Future<void>.delayed(Duration.zero);
     }
     zip.addArchiveFile(
       ArchiveFile.string(
         'timing.json',
         jsonEncode({
           'fps': source.fps,
-          'exposures': List.generate(source.count, source.ticks),
+          'playbackMode': switch (source.playbackMode) {
+            PlaybackMode.once => 'ONCE',
+            PlaybackMode.loop => 'LOOP',
+            PlaybackMode.pingPong => 'PING_PONG',
+          },
+          'frameCount': written,
+          'durationUs': written * 1000000 ~/ source.fps,
+          'exposures': List.filled(written, 1),
         }),
       ),
     );
@@ -586,6 +631,7 @@ Future<Uint8List> encodeClip(
     }
     return await compute(_combineGif, (
       directory: dir.path,
+      loop: source.playbackMode != PlaybackMode.once,
       ticks: ticks,
       fps: source.fps,
     ));

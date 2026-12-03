@@ -332,6 +332,7 @@ void main() {
         },
         ticks: (int _) => 1,
         renderVideo: null,
+        playbackMode: PlaybackMode.loop,
         sameRenderedFrame: null,
       );
       final root = Directory.systemTemp.createTempSync('gif-progress');

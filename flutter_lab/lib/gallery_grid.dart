@@ -183,6 +183,7 @@ extension _GalleryGrid on _GalleryPageState {
                   ('rename', 'Rename'),
                   ('duplicate', 'Duplicate'),
                   ('move', 'Move to stack'),
+                  if (stack != null) ('moveOut', 'Move out of stack'),
                   if (VaultShield.of(context) != null) ('vault', 'Move to vault'),
                   ('delete', 'Move to Trash'),
                 ];

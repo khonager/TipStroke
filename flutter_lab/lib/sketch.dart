@@ -608,11 +608,24 @@ class Sketch {
 
   bool setVideoEdit(VideoEdit? edit, {int? positionUs}) {
     if (identical(_videoEdit, edit)) return false;
+    final attachSequence = _videoEdit == null && edit != null && _hasUntimedSequence;
+    final originalFrame = _selectedFrame;
     var pos = edit == null ? 0 : (positionUs ?? _videoPositionUs).clamp(0, edit.durationUs - 1);
     void swap() {
       final old = _videoEdit, oldPos = _videoPositionUs;
       _videoEdit = edit;
       _videoPositionUs = pos;
+      if (attachSequence) {
+        if (edit == null) {
+          for (final frame in _frames) {
+            frame.sourceTimeUs = null;
+            frame.durationUs = null;
+          }
+          selectFrame(originalFrame);
+        } else {
+          _timeSequenceByExposure();
+        }
+      }
       _syncVideoCel();
       edit = old;
       pos = oldPos;
@@ -1397,7 +1410,8 @@ class Sketch {
           _hasOnionNeighbors &&
           layer.backgroundTiles == null) {
         void ghost(int frame, int distance, int tint) {
-          final src = layer.cels[frameId(frame)]?[key];
+          final cel = layer.cels[frameId(frame)];
+          final src = cel is CelTiles ? cel.previewTile(key) : cel?[key];
           if (src == null) return;
           if (!owned) {
             result = result == null

@@ -154,13 +154,30 @@ void main() {
     await reopened.open(doc);
     expect(reopened.stopped, contains('storage limit'));
   });
+  test('a play-once GIF omits the loop extension and retains both frames', () async {
+    final doc = Sketch(width: 16, height: 16);
+    dab(doc, 0xffff0000);
+    doc.addFrame();
+    dab(doc, 0xff0000ff);
+    for (final mode in [PlaybackMode.loop, PlaybackMode.once]) {
+      doc.setPlaybackMode(mode);
+      final gif = await encodeClip(timelineSource(doc), ClipFormat.gif, 0);
+      expect(latin1.decode(gif).contains('NETSCAPE2.0'), mode == PlaybackMode.loop);
+      final frames = img.decodeGif(gif)!.frames;
+      expect(frames, hasLength(2));
+      expect(frames.first.getPixel(8, 8).r, greaterThan(200));
+      expect(frames.last.getPixel(8, 8).b, greaterThan(200));
+    }
+  });
+
   test('a 20-minute GIF hold renders once and splits long delays without losing time', () async {
     final rendered = <int>[];
     final ClipSource source = (
       width: 4, height: 4, fps: 24, count: 28800,
       ticks: (_) => 1,
       frame: (_) => throw StateError('Expected the timed media renderer'),
-      sameRenderedFrame: (_, b) => b != 28776,
+      playbackMode: PlaybackMode.loop,
+        sameRenderedFrame: (_, b) => b != 28776,
       renderVideo: (i, w, h) async {
         rendered.add(i);
         // Native decoders may return a view into a larger byte buffer.
@@ -209,13 +226,19 @@ void main() {
       expect(zip.files.map((f) => f.name), [
         'frame-000001.png',
         'frame-000002.png',
+        'frame-000003.png',
         'timing.json',
       ]);
       expect(jsonDecode(utf8.decode(zip.findFile('timing.json')!.content)), {
         'fps': 10,
-        'exposures': [2, 1],
+        'playbackMode': 'LOOP',
+        'frameCount': 3,
+        'durationUs': 300000,
+        'exposures': [1, 1, 1],
       });
-      final second = img.decodePng(zip.findFile('frame-000002.png')!.content)!;
+      expect(zip.findFile('frame-000002.png')!.content,
+          zip.findFile('frame-000001.png')!.content);
+      final second = img.decodePng(zip.findFile('frame-000003.png')!.content)!;
       expect(second.getPixel(8, 8).b, 176);
       expect(doc.selectedFrame, 0);
     },
@@ -231,6 +254,7 @@ void main() {
         height: 4,
         frame: (_) => throw StateError('Expected composited media'),
         ticks: (_) => 1,
+        playbackMode: PlaybackMode.loop,
         sameRenderedFrame: (a, b) => a ~/ 10 == b ~/ 10,
         renderVideo: (i, w, h) async {
           rendered.add(i);
@@ -264,6 +288,9 @@ void main() {
       expect(zip.length, 21);
       expect(jsonDecode(utf8.decode(zip.last.content)), {
         'fps': 24,
+        'playbackMode': 'LOOP',
+        'frameCount': 20,
+        'durationUs': 833333,
         'exposures': List.filled(20, 1),
       });
     },

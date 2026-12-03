@@ -10,6 +10,117 @@ import 'package:ink_lab/sketch_store.dart';
 import 'package:ink_lab/timeline_panel.dart';
 
 void main() {
+  testWidgets('the visible scrubber pauses playback and follows a drag in both directions', (t) async {
+    final doc = Sketch();
+    for (var i = 0; i < 4; i++) doc.addFrame();
+    final playback = <bool>[];
+    await t.pumpWidget(MaterialApp(home: Scaffold(body: StatefulBuilder(
+      builder: (_, refresh) => TimelinePanel(
+        doc: doc, change: () => refresh(() {}), preview: () => refresh(() {}),
+        playing: (playing) { playback.add(playing); refresh(() {}); },
+      ),
+    ))));
+    await t.tap(find.byTooltip('Play animation'));
+    await t.pump();
+    final bounds = t.getRect(find.byKey(const ValueKey('animation-time-scrubber')));
+    final drag = await t.startGesture(bounds.center);
+    await t.pump();
+    expect(playback, [true, false]);
+    await drag.moveTo(Offset(bounds.right - 4, bounds.center.dy));
+    await t.pump();
+    expect(doc.selectedFrame, 4);
+    await drag.moveTo(Offset(bounds.left + 4, bounds.center.dy));
+    await t.pump();
+    expect(doc.selectedFrame, 0);
+    await drag.up();
+    await t.pump(const Duration(milliseconds: 300));
+    expect(doc.selectedFrame, 0);
+  });
+
+  testWidgets('scrubbing follows exposure time through a held drawing', (t) async {
+    final doc = Sketch();
+    doc.setExposure(8);
+    doc.addFrame();
+    doc.setExposure(1);
+    doc.selectFrame(0);
+    await t.pumpWidget(MaterialApp(home: Scaffold(body: TimelinePanel(
+      doc: doc, change: () {}, preview: () {}, playing: (_) {},
+    ))));
+    await t.tap(find.byTooltip('Expand timeline'));
+    await t.pumpAndSettle();
+    final finder = find.byKey(const ValueKey('animation-time-scrubber'));
+    final slider = t.widget<Slider>(finder);
+    expect(slider.max, 8);
+    slider.onChanged!(6.5);
+    await t.pump();
+    expect(doc.selectedFrame, 0);
+    expect(t.widget<Slider>(finder).value, 6.5);
+    slider.onChanged!(8);
+    slider.onChangeEnd!(8);
+    await t.pump();
+    expect(doc.selectedFrame, 1);
+    expect(t.widget<Slider>(finder).value, 8);
+  });
+
+  testWidgets('onion controls preview each change and save on close', (
+    t,
+  ) async {
+    final doc = Sketch(width: 32, height: 32);
+    doc.addImportedTiles(0, {
+      0: Uint32List(Sketch.tilePixels)..[1] = 0xff115511,
+    });
+    doc.addFrame();
+    doc.setOnionPreview(true);
+    int alpha() => (doc.compositeTile(0, showOnions: true)?[1] ?? 0) >>> 24;
+    final initial = alpha();
+    expect(initial, greaterThan(0));
+    var saves = 0;
+    var previews = 0;
+    await t.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: TimelinePanel(
+            doc: doc,
+            change: () => saves++,
+            preview: () => previews++,
+            playing: (_) {},
+          ),
+        ),
+      ),
+    );
+    await t.tap(find.byTooltip('Expand timeline'));
+    await t.pumpAndSettle();
+    final settings = find.byTooltip('Onion skins');
+    await t.ensureVisible(settings);
+    await t.tap(settings);
+    await t.pumpAndSettle();
+    final initialSaves = saves;
+    final toggle = find.bySemanticsLabel('Show onion skins');
+    await t.tap(toggle);
+    await t.pump();
+    expect((doc.onionBefore, doc.onionAfter, alpha()), (0, 0, 0));
+    await t.tap(toggle);
+    await t.pump();
+    expect((doc.onionBefore, doc.onionAfter, alpha()), (1, 1, initial));
+    await t.tap(find.byTooltip('Fewer previous frames'));
+    await t.pump();
+    expect(alpha(), 0);
+    await t.tap(find.byTooltip('More previous frames'));
+    await t.pump();
+    expect(alpha(), initial);
+    final slider = find.byType(Slider).last;
+    final gesture = await t.startGesture(t.getCenter(slider));
+    await gesture.moveBy(const Offset(35, 0));
+    await t.pump();
+    expect(alpha(), greaterThan(initial));
+    expect(previews, greaterThanOrEqualTo(3));
+    expect(saves, initialSaves);
+    expect(doc.compositeTile(0)?[1] ?? 0, 0);
+    await gesture.up();
+    await t.tap(find.byTooltip('Done'));
+    await t.pumpAndSettle();
+    expect(saves, initialSaves + 1);
+  });
   testWidgets(
     'frame actions can copy or move just the selected pixels in one undo',
     (t) async {
@@ -318,22 +429,16 @@ void main() {
       expect(find.byTooltip('Play animation'), findsOneWidget);
       expect(find.byTooltip('Delete frame'), findsNothing);
       expect(
-        find
-            .byType(Slider)
-            .evaluate()
-            .where((e) => (e.widget as Slider).divisions == 1),
-        isEmpty,
+        find.byKey(const ValueKey('animation-time-scrubber')),
+        findsOneWidget,
       );
       await tester.tap(find.byTooltip('Timeline options'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Show scrubber'));
+      await tester.tap(find.text('Hide scrubber'));
       await tester.pumpAndSettle();
       expect(
-        find
-            .byType(Slider)
-            .evaluate()
-            .where((e) => (e.widget as Slider).divisions == 1),
-        isNotEmpty,
+        find.byKey(const ValueKey('animation-time-scrubber')),
+        findsNothing,
       );
       await toggle(animation);
       expect(find.byTooltip('Play animation'), findsNothing);
@@ -384,7 +489,9 @@ void main() {
     expect(find.byTooltip('Pause animation'), findsOneWidget);
     final dynamic editor = tester.state(find.byType(DrawingPage));
     final dynamic paper = editor.surface.currentState;
-    final center = tester.getCenter(find.byKey(const ValueKey('drawing-surface')));
+    final center = tester.getCenter(
+      find.byKey(const ValueKey('drawing-surface')),
+    );
     final beforePan = paper.pan as Offset;
     final beforeZoom = paper.zoom as double;
     await tester.dragFrom(center, const Offset(30, 12));
@@ -399,9 +506,19 @@ void main() {
     await left.up();
     await right.up();
     expect(find.byTooltip('Pause animation'), findsOneWidget);
-    await tester.tap(find.byTooltip('Pause animation'));
+    final doc = editor.doc as Sketch;
+    final history = doc.undoCount;
+    final pausedFrame = doc.selectedFrame;
+    await tester.tapAt(center);
     await tester.pump();
     expect(find.byTooltip('Play animation'), findsOneWidget);
+    expect(doc.undoCount, history);
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(doc.selectedFrame, pausedFrame);
+    await tester.dragFrom(center, const Offset(10, 5));
+    await tester.pump();
+    expect(doc.undoCount, history + 1);
+    expect(doc.selectedFrame, pausedFrame);
     for (var i = 0; i < 12; i++) {
       await tester.runAsync(
         () => Future<void>.delayed(const Duration(milliseconds: 25)),

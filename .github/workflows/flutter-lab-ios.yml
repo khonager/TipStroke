@@ -42,8 +42,6 @@ jobs:
           device=$(xcrun simctl list devices available -j | python3 -c 'import json,os,sys; print(next(d["udid"] for ds in json.load(sys.stdin)["devices"].values() for d in ds if d["name"].startswith(os.environ["SIMULATOR_FAMILY"]) and d["isAvailable"]))')
           xcrun simctl boot "$device"
           xcrun simctl bootstatus "$device" -b
-          xcrun simctl spawn "$device" notifyutil -s com.apple.BiometricKit.enrollmentChanged 1
-          xcrun simctl spawn "$device" notifyutil -p com.apple.BiometricKit.enrollmentChanged
           build_args=(-workspace ios/TipStrokeFlutter.xcworkspace -scheme TipStroke -configuration Debug
             -destination "platform=iOS Simulator,id=$device" -parallel-testing-enabled NO
             -derivedDataPath build/ios-flutter
@@ -59,11 +57,30 @@ jobs:
           xcrun simctl spawn "$device" defaults write "$domain" canvas.favorites -string migration-paper
           [[ "$(xcrun simctl spawn "$device" defaults read "$domain" canvas.saved)" == "$saved" ]]
           [[ "$(xcrun simctl spawn "$device" defaults read "$domain" canvas.favorites)" == migration-paper ]]
+          # Drive the sensor from outside the sandboxed UI test process.
+          # Enroll after installation, immediately before running the tests.
+          sensor=com.apple.BiometricKit.enrollmentChanged
+          xcrun simctl spawn "$device" notifyutil -s "$sensor" 1
+          xcrun simctl spawn "$device" notifyutil -p "$sensor"
+          xcrun simctl spawn "$device" notifyutil -g "$sensor" | grep -Eq '(^|[^0-9])1$'
+          testlog="$RUNNER_TEMP/tipstroke-flutter-xctest.log"
+          touch "$testlog"
+          (
+            until grep -Fq "testVaultRequiresAuthenticationAgainAfterReturningFromHome]' started" "$testlog"; do sleep 2; done
+            while true; do
+              xcrun simctl spawn "$device" notifyutil -p com.apple.BiometricKit_Sim.pearl.match
+              xcrun simctl spawn "$device" notifyutil -p com.apple.BiometricKit_Sim.fingerTouch.match
+              sleep 1
+            done
+          ) &
+          sensor_driver=$!
+          trap 'kill "$sensor_driver" 2>/dev/null || true' EXIT
+          set -o pipefail
           xcodebuild test-without-building "${build_args[@]}" \
             -only-testing:TipStrokeTests/ProcessReplayTests/testLegacyAndroidBrushCommandReplaysAcrossScrub \
             -only-testing:TipStrokeTests/ProjectExchangeTests/testStageEditableFlutterCopy \
             -only-testing:TipStrokeUITests/FlutterGalleryTests \
-            -resultBundlePath build/ios-flutter-test.xcresult
+            -resultBundlePath build/ios-flutter-test.xcresult | tee "$testlog"
           cat > "$RUNNER_TEMP/check-export.swift" <<'SWIFT'
           import Foundation
           import ImageIO

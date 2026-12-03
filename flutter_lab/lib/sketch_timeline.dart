@@ -141,6 +141,20 @@ extension SketchTimeline on Sketch {
     return true;
   }
 
+  bool get _hasUntimedSequence =>
+      _frames.every((frame) => frame.sourceTimeUs == null && frame.durationUs == null);
+
+  void _timeSequenceByExposure() {
+    var ticks = 0, startUs = 0;
+    for (final frame in _frames) {
+      ticks += frame.exposure;
+      final endUs = ticks * 1000000 ~/ fps;
+      frame.sourceTimeUs = startUs;
+      frame.durationUs = endUs - startUs;
+      startUs = endUs;
+    }
+  }
+
   int drawingFrameAtUs(int timeUs) {
     var low = 0, high = frameCount;
     while (low < high) {
@@ -543,6 +557,7 @@ extension SketchTimeline on Sketch {
       1,
     );
     _fps = fps;
+    if (_videoEdit != null && _hasUntimedSequence) _timeSequenceByExposure();
     _selectedFrame = selected;
     _playbackMode = mode;
   }
@@ -923,10 +938,19 @@ class DrawingCoverage {
 
   int? nextUndrawn(int positionUs, int fps) {
     int? firstGap(int cursor) {
-      for (final span in spans) {
-        if (span.endUs <= cursor) continue;
-        if (span.startUs > cursor) break;
-        cursor = span.endUs;
+      // Adjacent painted holds have already been merged. If the cursor is
+      // inside a painted span, its end is the first possible gap.
+      var low = 0, high = spans.length;
+      while (low < high) {
+        final mid = (low + high) ~/ 2;
+        if (spans[mid].endUs <= cursor) {
+          low = mid + 1;
+        } else {
+          high = mid;
+        }
+      }
+      if (low < spans.length && spans[low].startUs <= cursor) {
+        cursor = spans[low].endUs;
       }
       return cursor < durationUs ? cursor : null;
     }

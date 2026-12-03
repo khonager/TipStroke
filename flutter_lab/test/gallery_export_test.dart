@@ -30,6 +30,9 @@ void main() {
           ..start(const Offset(4, 4), 1, 0, 0)
           ..finish();
       }
+      doc.setExposure(2); // Last drawing holds across the turnaround.
+      doc.selectFrame(0);
+      doc.setExposure(3);
       doc.selectFrame(1);
       doc.setExposure(2);
       doc.setPlaybackMode(PlaybackMode.pingPong);
@@ -50,8 +53,8 @@ void main() {
         (_, _) {},
       );
       final frames = img.decodeGif(result.bytes)!.frames;
-      expect(frames.map((f) => f.frameDuration), [100, 200, 100, 200]);
-      for (final (i, channel) in [0, 1, 2, 1].indexed) {
+      expect(frames.map((f) => f.frameDuration), [300, 200, 300, 200, 200]);
+      for (final (i, channel) in [0, 1, 2, 1, 0].indexed) {
         final ink = frames[i].getPixel(4, 4);
         expect([ink.r, ink.g, ink.b][channel], greaterThan(180));
         expect(frames[i].getPixel(12, 12).r, lessThan(40));

@@ -29,6 +29,61 @@ void main() {
   Map<String, dynamic> tileNames() =>
       (manifest()['layers'] as List).first['tiles'] as Map<String, dynamic>;
 
+  test('four painted layers survive queued saves around 32 undos and redos', () async {
+    final doc = Sketch(width: 1024, height: 1024)
+      ..tool = DrawingTool.pen
+      ..nib = InkNib.direct
+      ..size = 4;
+    final store = SketchStore(file);
+    final writes = <Future<void>>[];
+    const colors = [0xff112233, 0xff224466, 0xff336699, 0xff4488cc];
+    for (var layer = 0; layer < colors.length; layer++) {
+      if (layer > 0) expect(doc.addLayer(), isTrue);
+      mark(doc, 70, 50, colors[layer]);
+      writes.add(store.save(doc));
+    }
+    for (var i = 0; i < 32; i++) {
+      final y = (80 + i * 7).toDouble();
+      doc.start(Offset(120, y), 1, 0, 0);
+      doc.extend(Offset(200, y), 1, 0, 0);
+      expect(doc.finish(), isTrue);
+    }
+    for (var i = 0; i < 32; i++) doc.undo();
+    expect(doc.read(160, 80), 0);
+    writes.add(store.save(doc));
+    for (var i = 0; i < 32; i++) doc.redo();
+    writes.add(store.save(doc));
+    await Future.wait(writes);
+    final reopened = Sketch();
+    await SketchStore(file).open(reopened);
+    expect((reopened.width, reopened.height, reopened.layerCount), (1024, 1024, 4));
+    for (var layer = 0; layer < colors.length; layer++) {
+      expect(reopened.layerPixel(layer, 70, 50), colors[layer]);
+    }
+    for (var i = 0; i < 32; i++) {
+      expect(reopened.layerPixel(3, 160, 80 + i * 7), colors.last);
+    }
+  });
+
+  test('drawing onion ghosts keeps neighboring saved frames pageable', () async {
+    final doc = Sketch(width: 128, height: 128);
+    mark(doc, 32, 32, 0xff225588);
+    doc.addFrame();
+    final store = SketchStore(file);
+    await store.save(doc);
+    final reopened = Sketch();
+    await store.open(reopened);
+    reopened.setOnionPreview(true);
+    final ghost = reopened.compositeTile(0, showOnions: true)![32 * 128 + 32];
+    expect(ghost, 0x4def626c);
+    expect(reopened.read(32, 32), 0);
+    final prepare = reopened.prepareFrame(0, () => true);
+    expect(prepare, isNotNull);
+    await prepare;
+    reopened.selectFrame(0);
+    expect(reopened.read(32, 32), 0xff225588);
+  });
+
   test('a scrub cancelled between layers releases newly decoded paint', () async {
     final packed = Uint8List.fromList(zlib.encode(Uint8List(Sketch.tilePixels * 4)));
     final first = EncodedCelTile(packed), second = EncodedCelTile(packed);
