@@ -54,9 +54,11 @@ class ImportedClip {
       throw const FormatException('The media file is empty or too large.');
     }
     late final int duration, width, height;
+    double? frameRate;
     if (kind == 'video') {
       final info = await MediaDecoder.videoInfo(file.path);
       duration = info.durationMs * 1000;
+      frameRate = info.frameRate;
       width = info.width;
       height = info.height;
     } else {
@@ -104,7 +106,11 @@ class ImportedClip {
         kind,
         '$id.$suffix',
         duration,
-        nativeMetadata: {'width': width, 'height': height},
+        nativeMetadata: {
+          'width': width,
+          'height': height,
+          if (frameRate != null) 'frameRate': frameRate,
+        },
       ),
       VideoClip(mediaId(), id, title, 0, duration),
       width,

@@ -116,6 +116,8 @@ jobs:
 
           Animation export offers 25%, 50% and full canvas size with exact output dimensions. Use Export current frame as an image to switch directly to a still.
 
+          Video exports can follow the source frame rate with held drawings or sample at the drawing frame rate. Both keep the timeline duration to within one output frame.
+
           Saving a still reads only its active frame and shared layers, including when exporting from the gallery. Editable projects continue to include the whole timeline.
           NOTES
           if [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/experiment/flutter-drawing" --jq .object.sha)" != "$GITHUB_SHA" ]]; then

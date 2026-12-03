@@ -32,15 +32,73 @@ typedef ClipSource = ({
   Future<Uint8List> Function(int, int, int)? renderVideo,
 });
 
-ClipSource timelineSource(Sketch document, {Directory? project}) {
+enum VideoExportTiming {
+  smooth('Smooth video + held drawings'),
+  drawing('Video at drawing FPS');
+
+  const VideoExportTiming(this.label);
+  final String label;
+}
+
+class VideoTimingPicker extends StatelessWidget {
+  const VideoTimingPicker({
+    super.key,
+    required this.value,
+    required this.onChanged,
+  });
+  final VideoExportTiming value;
+  final ValueChanged<VideoExportTiming>? onChanged;
+
+  @override
+  Widget build(BuildContext context) => DropdownButton<VideoExportTiming>(
+    value: value,
+    isExpanded: true,
+    items: [
+      for (final timing in VideoExportTiming.values)
+        DropdownMenuItem(value: timing, child: Text(timing.label)),
+    ],
+    onChanged: onChanged == null ? null : (v) => onChanged!(v!),
+  );
+}
+
+ClipSource timelineSource(
+  Sketch document, {
+  Directory? project,
+  VideoExportTiming timing = VideoExportTiming.smooth,
+  ClipFormat format = ClipFormat.gif,
+}) {
   // Work on a copy so export never changes the visible cel or edit history.
   final copy = Sketch()..restoreFromDisk(document.snapshotForDisk());
   final media = document.videoEdit;
   if (media != null) {
     if (project == null)
       throw StateError('The media files for this project are unavailable.');
-    final count = math.max(1, (media.durationUs * copy.fps / 1000000).ceil());
-    int time(int index) => (index * 1000000 / copy.fps).round();
+    double rate = copy.fps.toDouble();
+    if (timing == VideoExportTiming.smooth) {
+      final activeAssets = media.clips.map((clip) => clip.assetId).toSet();
+      for (final id in activeAssets) {
+        final asset = media.assets[id]!;
+        final recorded = asset.nativeMetadata?['frameRate'];
+        final fps = recorded is num && recorded.isFinite && recorded > 0
+            ? recorded.toDouble()
+            : asset.kind == 'gif'
+            ? 50.0
+            : asset.kind == 'video'
+            ? 30.0
+            : rate;
+        rate = math.max(rate, fps);
+      }
+    }
+    final fps = rate.round().clamp(
+      1,
+      format == ClipFormat.gif
+          ? 50
+          : format == ClipFormat.mp4
+          ? 60
+          : 120,
+    );
+    final count = math.max(1, (media.durationUs * fps / 1000000).ceil());
+    int time(int index) => (index * 1000000 / fps).round();
     Future<Sketch> frame(int index) async {
       final position = time(index);
       copy.seekVideo(position);
@@ -51,7 +109,7 @@ ClipSource timelineSource(Sketch document, {Directory? project}) {
 
     return (
       count: count,
-      fps: copy.fps,
+      fps: fps,
       width: copy.width,
       height: copy.height,
       ticks: (_) => 1,
@@ -285,6 +343,7 @@ Future<void> showClipExport(
   ClipSource source,
   String title, {
   Future<void> Function()? exportCurrentFrame,
+  ClipSource Function(VideoExportTiming, ClipFormat)? videoSource,
 }) async {
   final still = await showDialog<bool>(
     context: context,
@@ -292,6 +351,7 @@ Future<void> showClipExport(
       source: source,
       title: title,
       allowStill: exportCurrentFrame != null,
+      videoSource: videoSource,
     ),
     barrierDismissible: false,
   );
@@ -303,10 +363,12 @@ class _ClipDialog extends StatefulWidget {
     required this.source,
     required this.title,
     required this.allowStill,
+    this.videoSource,
   });
   final ClipSource source;
   final String title;
   final bool allowStill;
+  final ClipSource Function(VideoExportTiming, ClipFormat)? videoSource;
   @override
   State<_ClipDialog> createState() => _ClipDialogState();
 }
@@ -327,6 +389,8 @@ class _ClipDialogState extends State<_ClipDialog> {
   bool busy = false;
   String? error;
   int complete = 0;
+  late int total = widget.source.count;
+  var timing = VideoExportTiming.smooth;
   ExportDestination? savingTo;
   Future<void> save({bool share = false}) async {
     setState(() {
@@ -340,9 +404,16 @@ class _ClipDialogState extends State<_ClipDialog> {
           ? ExportDestination.share
           : await chooseExportDestination(context, format.mime);
       if (destination == null || !mounted) return;
-      setState(() => savingTo = destination);
+      final source =
+          format == ClipFormat.gif && timing == VideoExportTiming.smooth
+          ? widget.source
+          : widget.videoSource?.call(timing, format) ?? widget.source;
+      setState(() {
+        savingTo = destination;
+        total = source.count;
+      });
       final bytes = await encodeClip(
-        widget.source,
+        source,
         format,
         0,
         scaleFraction: scale,
@@ -384,6 +455,11 @@ class _ClipDialogState extends State<_ClipDialog> {
             ],
             onChanged: busy ? null : (v) => setState(() => format = v!),
           ),
+          if (widget.videoSource != null)
+            VideoTimingPicker(
+              value: timing,
+              onChanged: busy ? null : (v) => setState(() => timing = v),
+            ),
           DropdownButton<double>(
             isExpanded: true,
             value: scale,
@@ -410,12 +486,10 @@ class _ClipDialogState extends State<_ClipDialog> {
             ),
           if (busy && savingTo != null) ...[
             Text(
-              '${exportDestinationLabel(savingTo!)} · $complete of ${widget.source.count} frames',
+              '${exportDestinationLabel(savingTo!)} · $complete of $total frames',
             ),
             LinearProgressIndicator(
-              value: complete == widget.source.count
-                  ? null
-                  : complete / widget.source.count,
+              value: complete == total ? null : complete / total,
             ),
           ],
           if (error != null) Text(error!),

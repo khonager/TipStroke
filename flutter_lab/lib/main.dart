@@ -1114,6 +1114,8 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
         context,
         timelineSource(doc, project: widget.sketchFile?.parent),
         widget.title,
+        videoSource: doc.videoEdit == null ? null : (timing, format) =>
+            timelineSource(doc, project: widget.sketchFile?.parent, timing: timing, format: format),
         exportCurrentFrame: () => exportArtwork(context, doc, widget.title),
       );
     } else if (v == 'fit') {

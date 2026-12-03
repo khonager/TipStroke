@@ -5,6 +5,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ink_lab/sketch.dart';
+import 'package:ink_lab/motion_export.dart';
 import 'package:ink_lab/sketch_store.dart';
 import 'package:ink_lab/video_renderer.dart';
 
@@ -41,6 +42,44 @@ Future<Uint8List> solid(int color) async {
 }
 
 void main() {
+  test(
+    'video export samples the source or drawing rate and preserves its playhead',
+    () async {
+      final asset = VideoAsset(
+        'v',
+        'Video',
+        'video',
+        'v.mp4',
+        2000000,
+        nativeMetadata: {'frameRate': 59.94},
+      );
+      final doc = Sketch(width: 32, height: 32)
+        ..setVideoEdit(
+          VideoEdit({'v': asset}, [VideoClip('c', 'v', 'Clip', 0, 2000000)]),
+        )
+        ..setFps(12)
+        ..seekVideo(500000);
+      final project = Directory.systemTemp;
+      final gif = timelineSource(doc, project: project);
+      final video = timelineSource(
+        doc,
+        project: project,
+        format: ClipFormat.mp4,
+      );
+      final drawing = timelineSource(
+        doc,
+        project: project,
+        timing: VideoExportTiming.drawing,
+      );
+      expect((gif.fps, gif.count), (50, 100));
+      expect((video.fps, video.count), (60, 120));
+      expect((drawing.fps, drawing.count), (12, 24));
+      expect((await video.frame(60)).videoPositionUs, 1000000);
+      expect((await drawing.frame(12)).videoPositionUs, 1000000);
+      expect(doc.videoPositionUs, 500000);
+    },
+  );
+
   TestWidgetsFlutterBinding.ensureInitialized();
   test(
     'source trim/split preserve the keyframe curve; ripple, timeline bounds and crossfade limits',

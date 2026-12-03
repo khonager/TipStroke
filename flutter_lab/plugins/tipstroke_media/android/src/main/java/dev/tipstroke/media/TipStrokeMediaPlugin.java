@@ -128,8 +128,17 @@ public final class TipStrokeMediaPlugin implements FlutterPlugin, MethodChannel.
                         Map<String, Object> metadata = new HashMap<>();
                         metadata.put("width", width);
                         metadata.put("height", height);
-                        metadata.put("durationMs", Long.parseLong(
-                            source.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)));
+                        long duration = Long.parseLong(source.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION));
+                        metadata.put("durationMs", duration);
+                        String frames = source.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_FRAME_COUNT);
+                        if (duration > 0 && frames != null) {
+                            try {
+                                double fps = Long.parseLong(frames) * 1000.0 / duration;
+                                if (fps > 0) metadata.put("frameRate", fps);
+                            } catch (NumberFormatException ignored) {
+                                // Some decoders provide dimensions and duration but no frame count.
+                            }
+                        }
                         value = metadata;
                     } else {
                         Number at = call.argument("ms"), edge = call.argument("maxEdge");

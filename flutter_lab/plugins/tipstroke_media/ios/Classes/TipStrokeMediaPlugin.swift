@@ -108,7 +108,7 @@ public final class TipStrokeMediaPlugin: NSObject, FlutterPlugin {
                                 throw NSError(domain: "TipStrokeMedia", code: 3)
                             }
                             value = ["durationMs": milliseconds, "width": Int64(rect.width.rounded()),
-                                     "height": Int64(rect.height.rounded())]
+                                     "height": Int64(rect.height.rounded()), "frameRate": Double(track.nominalFrameRate)]
                         } else {
                             value = milliseconds
                         }

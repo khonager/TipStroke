@@ -47,6 +47,7 @@ Future<({Uint8List bytes, String name, String mime})> encodeGallerySelection(
   int edge,
   void Function(int, String) progress, {
   List<ProjectPackageStack> stacks = const [],
+  VideoExportTiming timing = VideoExportTiming.smooth,
 }) async {
   if (projects.isEmpty) throw StateError('Select a drawing to export.');
   final temp = await Directory.systemTemp.createTemp('tipstroke-batch-');
@@ -92,6 +93,12 @@ Future<({Uint8List bytes, String name, String mime})> encodeGallerySelection(
             format == BatchFormat.progressSequence ||
             format == BatchFormat.progressGif ||
             format == BatchFormat.progressMp4;
+        final f = switch (format) {
+          BatchFormat.mp4 || BatchFormat.progressMp4 => ClipFormat.mp4,
+          BatchFormat.sequence ||
+          BatchFormat.progressSequence => ClipFormat.sequence,
+          _ => ClipFormat.gif,
+        };
         ClipSource source;
         if (process) {
           final dir = Directory('${p.sketchFile.path}.progress');
@@ -103,14 +110,13 @@ Future<({Uint8List bytes, String name, String mime})> encodeGallerySelection(
         } else {
           if (doc.frameCount < 2 && doc.videoEdit == null)
             throw StateError('“${p.name}” has no animation.');
-          source = timelineSource(doc, project: p.directory);
+          source = timelineSource(
+            doc,
+            project: p.directory,
+            timing: timing,
+            format: f,
+          );
         }
-        final f = switch (format) {
-          BatchFormat.mp4 || BatchFormat.progressMp4 => ClipFormat.mp4,
-          BatchFormat.sequence ||
-          BatchFormat.progressSequence => ClipFormat.sequence,
-          _ => ClipFormat.gif,
-        };
         data = await encodeClip(source, f, edge);
       }
       final name = '${safeExportName(p.name)}.${format.ext}';
@@ -191,6 +197,7 @@ Future<bool> deliverSelectedMedia(
   int edge,
   void Function(int, String) progress, {
   bool share = false,
+  VideoExportTiming timing = VideoExportTiming.smooth,
 }) async {
   final dir = await Directory.systemTemp.createTemp(
     'tipstroke-gallery-export-',
@@ -204,6 +211,7 @@ Future<bool> deliverSelectedMedia(
         format,
         edge,
         (_, name) => progress(index, name),
+        timing: timing,
       );
       total += result.bytes.length;
       if (total > 512 * 1024 * 1024)
@@ -248,6 +256,7 @@ class _Batch extends StatefulWidget {
 class _BatchState extends State<_Batch> {
   var format = BatchFormat.editable;
   var edge = 1024;
+  var timing = VideoExportTiming.smooth;
   bool busy = false;
   String? error;
   int index = 0;
@@ -283,6 +292,7 @@ class _BatchState extends State<_Batch> {
           edge,
           progress,
           share: share,
+          timing: timing,
         );
       } else {
         final result = await encodeGallerySelection(
@@ -291,6 +301,7 @@ class _BatchState extends State<_Batch> {
           edge,
           progress,
           stacks: widget.stacks,
+          timing: timing,
         );
         if (!mounted) return;
         saved = await deliverExport(
@@ -329,6 +340,15 @@ class _BatchState extends State<_Batch> {
             ],
             onChanged: busy ? null : (v) => setState(() => format = v!),
           ),
+          if ([
+            BatchFormat.gif,
+            BatchFormat.mp4,
+            BatchFormat.sequence,
+          ].contains(format))
+            VideoTimingPicker(
+              value: timing,
+              onChanged: busy ? null : (v) => setState(() => timing = v),
+            ),
           if (format.index >= BatchFormat.gif.index)
             DropdownButton<int>(
               isExpanded: true,
