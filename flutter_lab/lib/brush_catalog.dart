@@ -3,6 +3,19 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 import 'stamp_dynamics.dart';
 
+class _TextureCoverage {
+  _TextureCoverage.fromBytes(Uint8List bytes)
+    : pixels = Uint8List.fromList(bytes).asUnmodifiableView();
+  _TextureCoverage.fromText(String text)
+    : pixels = base64Decode(text).asUnmodifiableView() {
+    _text = text;
+  }
+
+  final Uint8List pixels;
+  String? _text;
+  String get encoded => _text ??= base64Encode(pixels);
+}
+
 /// Serialized by the native Kotlin BrushPackage encoder, including stamp texture bytes.
 class LibraryBrush {
   LibraryBrush._(this.source) {
@@ -10,8 +23,8 @@ class LibraryBrush {
     reset();
   }
   void _setTip(Map<String, dynamic> data) {
-    mask = null;
-    shapePixels = null;
+    _grainCoverage = null;
+    _shapeCoverage = null;
     final stamp = data['stamp'] as Map<String, dynamic>? ?? {};
     final ink = data['ink'] as Map<String, dynamic>? ?? {};
     inkTexture = ink['texture'] as String? ?? 'SOLID';
@@ -19,7 +32,7 @@ class LibraryBrush {
     inkParticles = ink['particles'] == true;
     inkBuildup = ink['accumulate'] == true;
     if (stamp['shapeTexture'] case final Map<String, dynamic> shape) {
-      shapePixels = base64Decode(shape['coverage'] as String);
+      _shapeCoverage = _TextureCoverage.fromText(shape['coverage'] as String);
       shapeWidth = shape['width'] as int;
       shapeHeight = shape['height'] as int;
     }
@@ -31,7 +44,7 @@ class LibraryBrush {
     grainOnCanvas = stamp['grainPlacement'] != 'STAMP';
     final texture = stamp['grainTexture'] as Map<String, dynamic>?;
     if (texture != null) {
-      mask = base64Decode(texture['coverage'] as String);
+      _grainCoverage = _TextureCoverage.fromText(texture['coverage'] as String);
       maskWidth = texture['width'] as int;
       maskHeight = texture['height'] as int;
     }
@@ -186,13 +199,13 @@ class LibraryBrush {
           'shapeTexture': {
             'width': shapeWidth,
             'height': shapeHeight,
-            'coverage': base64Encode(shapePixels!),
+            'coverage': _shapeCoverage!.encoded,
           },
         if (mask != null)
           'grainTexture': {
             'width': maskWidth,
             'height': maskHeight,
-            'coverage': base64Encode(mask!),
+            'coverage': _grainCoverage!.encoded,
           },
       },
     if (source['ink'] != null)
@@ -243,7 +256,13 @@ class LibraryBrush {
   bool get graphite => inkTexture == 'GRAPHITE';
   bool get soft => inkTexture == 'SOFT' || source['engine'] == 'AIRBRUSH';
   late double angle, aspect, flow, tiltSize;
-  Uint8List? mask, shapePixels;
+  _TextureCoverage? _grainCoverage, _shapeCoverage;
+  Uint8List? get mask => _grainCoverage?.pixels;
+  Uint8List? get shapePixels => _shapeCoverage?.pixels;
+  set mask(Uint8List? bytes) =>
+      _grainCoverage = bytes == null ? null : _TextureCoverage.fromBytes(bytes);
+  set shapePixels(Uint8List? bytes) =>
+      _shapeCoverage = bytes == null ? null : _TextureCoverage.fromBytes(bytes);
   int shapeWidth = 0, shapeHeight = 0;
   late String shape, grainType;
   StampDynamics? dynamics;
@@ -288,7 +307,11 @@ class LibraryBrush {
     }
   }
 
-  double widthAtSpeed(double pixelsPerSecond, double diameter, {bool erasing = false}) {
+  double widthAtSpeed(
+    double pixelsPerSecond,
+    double diameter, {
+    bool erasing = false,
+  }) {
     if (speedTaper == 0) return 1;
     if (dynamics != null) {
       return 1 - speedTaper * (pixelsPerSecond / 2500).clamp(0, .85);
@@ -421,7 +444,11 @@ class LibraryBrush {
       final noise = ((index * 1103515245 + 12345) >> 16 & 255) / 255;
       values[index] = switch (kind) {
         'LINES' => y % 8 < 3 ? .15 : 1,
-        'PAPER' => (.25 + .5 * noise + .25 * math.sin(x * .9) * math.sin(y * .7)).clamp(0, 1),
+        'PAPER' =>
+          (.25 + .5 * noise + .25 * math.sin(x * .9) * math.sin(y * .7)).clamp(
+            0,
+            1,
+          ),
         _ => noise,
       };
     }
@@ -443,7 +470,10 @@ class LibraryBrush {
       samples = image;
     } else {
       final procedural = image == null
-          ? _proceduralGrains.putIfAbsent(grainType, () => _grainTile(grainType))
+          ? _proceduralGrains.putIfAbsent(
+              grainType,
+              () => _grainTile(grainType),
+            )
           : null;
       samples = Uint8List(width * height);
       for (var i = 0; i < samples.length; i++) {
@@ -455,7 +485,8 @@ class LibraryBrush {
     return _cachedGrain = StampGrainTile(samples, width, height, grainScale);
   }
 
-  double textureAt(int x, int y) => stampGrain?.sample(x.toDouble(), y.toDouble()) ?? 1;
+  double textureAt(int x, int y) =>
+      stampGrain?.sample(x.toDouble(), y.toDouble()) ?? 1;
 
   static List<LibraryBrush> parse(String json) => (jsonDecode(json) as List)
       .cast<Map<String, dynamic>>()

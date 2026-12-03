@@ -365,7 +365,7 @@ class BrushPreferences {
     return members;
   }
 
-  Future<void> _lastWrite = Future.value();
+  static final _pendingWrites = <String, Future<void>>{};
 
   // Decode textures on a worker. A damaged legacy file must not prevent the
   // editor from opening its existing shared brushes.
@@ -723,8 +723,19 @@ class BrushPreferences {
     return result;
   }
 
+  static Future<void> _writeSnapshot(
+    String path,
+    Map<String, dynamic> snapshot,
+  ) => Isolate.run(() {
+    final file = File(path);
+    file.parent.createSync(recursive: true);
+    final tmp = File('$path.tmp');
+    tmp.writeAsStringSync(jsonEncode(snapshot), flush: true);
+    tmp.renameSync(path);
+  });
+
   Future<void> save() {
-    final json = jsonEncode({
+    final snapshot = <String, dynamic>{
       'finger': finger,
       'gestures': gestures.toJson(),
       'tipAdjustments': tips.toJson(),
@@ -739,25 +750,26 @@ class BrushPreferences {
       'ownedDefaults': _ownedDefaults.toList(),
       'custom': [
         for (final b in brushes)
-          if (custom.contains(b.id)) b.source,
+          if (custom.contains(b.id)) Map.of(b.source),
       ],
       'favorites': favorites.toList(),
-      'libraryOrder': _libraryOrder,
-      'pins': _pins,
-      'pinHistory': _pinHistory,
+      'libraryOrder': List.of(_libraryOrder),
+      'pins': List.of(_pins),
+      'pinHistory': [for (final entries in _pinHistory) List.of(entries)],
       'hiddenDockCategories': hiddenDockCategories.toList(),
       'categories': {
         for (final e in categories.entries) e.key: e.value.toList(),
       },
       'presets': {for (final brush in brushes) brush.id: brush.preferences()},
+    };
+    final path = file.absolute.path;
+    final previous = _pendingWrites[path] ?? Future<void>.value();
+    final write = previous.then((_) => _writeSnapshot(path, snapshot));
+    final settled = write.catchError((Object _) {});
+    _pendingWrites[path] = settled;
+    settled.then((_) {
+      if (identical(_pendingWrites[path], settled)) _pendingWrites.remove(path);
     });
-    final write = _lastWrite.then((_) async {
-      await file.parent.create(recursive: true);
-      final tmp = File('${file.path}.tmp');
-      await tmp.writeAsString(json, flush: true);
-      await tmp.rename(file.path);
-    });
-    _lastWrite = write.catchError((Object _) {});
     return write;
   }
 }

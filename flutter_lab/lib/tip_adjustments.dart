@@ -5,8 +5,8 @@ class TipAdjustments {
   final opacities = <String, double>{};
 
   Map<String, Object> toJson() => {
-    'sizes': sizes,
-    'opacities': opacities,
+    'sizes': Map.of(sizes),
+    'opacities': Map.of(opacities),
     'screenSize': useScreenSize,
   };
 
