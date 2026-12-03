@@ -154,6 +154,7 @@ class SketchStore {
     Sketch doc,
     File source, {
     bool preview = false,
+    bool openingForChanges = false,
     Map<String, dynamic>? manifest,
     int? artworkFrame,
   }) async {
@@ -161,7 +162,7 @@ class SketchStore {
     var index = manifest ?? await _manifest(source);
     if (index == null) {
       doc.load(await compute(_readLegacy, await source.readAsBytes()));
-      _currentBlobs = {};
+      if (openingForChanges) _currentBlobs = {};
       return null;
     }
     final timeline = index['timeline'] as Map<String, dynamic>?;
@@ -269,7 +270,9 @@ class SketchStore {
     for (final e in tiles.entries) {
       _stored[e.value] = e.key;
     }
-    _currentBlobs = references;
+    // Only an editable open establishes the generation that the next save
+    // must keep as its backup. Gallery reads can contain a subset of its cels.
+    if (openingForChanges) _currentBlobs = references;
     return index['revision'] as String;
   }
 
@@ -339,10 +342,10 @@ class SketchStore {
     String? revision;
     var recovered = false;
     try {
-      revision = await _load(doc, file);
+      revision = await _load(doc, file, openingForChanges: true);
     } on Object {
       if (!await _previous.exists()) rethrow;
-      revision = await _load(doc, _previous);
+      revision = await _load(doc, _previous, openingForChanges: true);
       recovered = true;
       await _previous.copy(_staging.path);
       await _staging.rename(file.path);
