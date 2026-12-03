@@ -82,13 +82,13 @@ final class FlutterGalleryTests: XCTestCase {
         let saveToFiles = item("Save to Files")
         let copyAction = item("Copy")
         let shareSheet = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-            saveToFiles.exists || copyAction.exists
+            item("ActivityListView").exists || item("ShareSheet.RemoteContainerView").exists || saveToFiles.exists || copyAction.exists
         }, object: nil)
         XCTAssertEqual(XCTWaiter.wait(for: [shareSheet], timeout: 20), .completed, app.debugDescription)
         let close = app.buttons["Close"].firstMatch
         if close.isHittable {
             close.tap()
-        } else if UIDevice.current.userInterfaceIdiom == .pad {
+        } else if item("PopoverDismissRegion").exists || UIDevice.current.userInterfaceIdiom == .pad {
             app.coordinate(withNormalizedOffset: CGVector(dx: 0.03, dy: 0.05)).tap()
         } else {
             app.swipeDown()
