@@ -1552,6 +1552,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     final drawingSurface = ready
         ? _Paper(
             key: surface,
+            navigationOnly: animationPlaying && !doc.liveRecording,
             edgeAxis: tablet || _controlsHidden ? null : landscapeRails ? Axis.horizontal : Axis.vertical,
             fitViewport: _strokeViewport,
             onStrokeEdge: (viewport) {
@@ -1623,10 +1624,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     final paintArea = Stack(
       fit: StackFit.expand,
       children: [
-        IgnorePointer(
-          ignoring: animationPlaying && !doc.liveRecording,
-          child: paper,
-        ),
+        paper,
         if (_previewOpen && !_transformingPhoto)
           CanvasPreview(
             doc: doc,
@@ -2039,6 +2037,7 @@ class _Paper extends StatefulWidget {
     required this.onChanged,
     required this.onOrientationChanged,
     required this.onPhotoErase,
+    required this.navigationOnly,
     required this.edgeAxis,
     required this.fitViewport,
     required this.onStrokeEdge,
@@ -2059,6 +2058,7 @@ class _Paper extends StatefulWidget {
     required this.onSelection,
     this.onColorPoint,
   });
+  final bool navigationOnly;
   final Axis? edgeAxis;
   final Rect? fitViewport;
   final ValueChanged<Rect?> onStrokeEdge;
@@ -2254,7 +2254,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
   }
 
   void _hoverStylus(PointerHoverEvent event) {
-    barrelAction(event);
+    if (!widget.navigationOnly) barrelAction(event);
     if (!pen(event) || !widget.gestures.hover) return;
     if (_hoverPointer != event.pointer) {
       _clearStylusHover();
@@ -3460,11 +3460,11 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
       navigating = false;
     }
     _clearStylusHover();
-    if (barrelAction(e)) return;
+    if (!widget.navigationOnly && barrelAction(e)) return;
     if (e.kind == PointerDeviceKind.touch) {
       chord.down(e.pointer, e.position, e.timeStamp);
       holdTimer?.cancel();
-      if (chord.peak == 1 && widget.gestures.hold != PenShortcut.none) {
+      if (!widget.navigationOnly && chord.peak == 1 && widget.gestures.hold != PenShortcut.none) {
         holdTimer = Timer(Duration(milliseconds: widget.gestures.holdMs), () {
           if (!mounted || chord.moved || chord.peak != 1) return;
           abort();
@@ -3498,7 +3498,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
       setState(() {});
       return;
     }
-    if (navigating) return;
+    if (navigating || widget.navigationOnly) return;
     if (widget.doc.aids.placing != null &&
         (e.kind != PointerDeviceKind.touch ||
             widget.gestures.drag == FingerDrag.draw)) {
@@ -3655,7 +3655,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
       return;
     }
     if (!pointers.containsKey(e.pointer)) return;
-    if (barrelAction(e)) return;
+    if (!widget.navigationOnly && barrelAction(e)) return;
     if (e.kind == PointerDeviceKind.touch) {
       chord.move(e.pointer, e.position);
       if (chord.moved) holdTimer?.cancel();
@@ -3687,7 +3687,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
     if (active != e.pointer &&
         !navigating &&
         e.kind == PointerDeviceKind.touch &&
-        widget.gestures.drag == FingerDrag.navigate &&
+        (widget.navigationOnly || widget.gestures.drag == FingerDrag.navigate) &&
         previous.length == 1) {
       setState(() => pan += e.position - previous.first);
       return;
@@ -3895,7 +3895,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
       navigating = false;
       quickFit.cancel();
       restoreTool();
-      if (tapCount == 2 || tapCount == 3)
+      if (!widget.navigationOnly && (tapCount == 2 || tapCount == 3))
         widget.onShortcut(
           tapCount == 2 ? widget.gestures.two : widget.gestures.three,
           logical(e.localPosition),
