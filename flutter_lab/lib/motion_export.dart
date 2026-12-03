@@ -222,11 +222,15 @@ Future<Uint8List> encodeClip(
   ClipFormat format,
   int longEdge, {
   void Function(int, int)? progress,
+  double? scaleFraction,
 }) async {
   if (source.count < 1) throw StateError('There are no frames to export.');
   final scale = math.min(
     1.0,
-    (longEdge == 0 ? 1.0 : longEdge / math.max(source.width, source.height)),
+    scaleFraction ??
+        (longEdge == 0
+            ? 1.0
+            : longEdge / math.max(source.width, source.height)),
   );
   final w = math.max(1, (source.width * scale).round()),
       h = math.max(1, (source.height * scale).round());
@@ -279,17 +283,30 @@ Future<Uint8List> encodeClip(
 Future<void> showClipExport(
   BuildContext context,
   ClipSource source,
-  String title,
-) => showDialog<void>(
-  context: context,
-  builder: (_) => _ClipDialog(source: source, title: title),
-  barrierDismissible: false,
-);
+  String title, {
+  Future<void> Function()? exportCurrentFrame,
+}) async {
+  final still = await showDialog<bool>(
+    context: context,
+    builder: (_) => _ClipDialog(
+      source: source,
+      title: title,
+      allowStill: exportCurrentFrame != null,
+    ),
+    barrierDismissible: false,
+  );
+  if (still == true && context.mounted) await exportCurrentFrame?.call();
+}
 
 class _ClipDialog extends StatefulWidget {
-  const _ClipDialog({required this.source, required this.title});
+  const _ClipDialog({
+    required this.source,
+    required this.title,
+    required this.allowStill,
+  });
   final ClipSource source;
   final String title;
+  final bool allowStill;
   @override
   State<_ClipDialog> createState() => _ClipDialogState();
 }
@@ -297,14 +314,16 @@ class _ClipDialog extends StatefulWidget {
 class _ClipDialogState extends State<_ClipDialog> {
   var format = ClipFormat.gif;
   late String fileName = exportBaseName(widget.title);
-  late int edge = math.max(widget.source.width, widget.source.height) <= 512
-      ? 0
-      : 512;
-  Iterable<int> get sizes => [
+  int get longest => math.max(widget.source.width, widget.source.height);
+  late double scale = math.min(1.0, 512 / longest);
+  Map<double, String> get sizes => {
     for (final n in [512, 1024, 2048])
-      if (n < math.max(widget.source.width, widget.source.height)) n,
-    0,
-  ];
+      if (n < longest) n / longest: 'Up to $n px',
+    for (final part in [.25, .5, 1.0])
+      part:
+          '${part == 1 ? "Document size" : "${(part * 100).round()}%"} · '
+          '${math.max(1, (widget.source.width * part).round())} × ${math.max(1, (widget.source.height * part).round())}',
+  };
   bool busy = false;
   String? error;
   int complete = 0;
@@ -325,7 +344,8 @@ class _ClipDialogState extends State<_ClipDialog> {
       final bytes = await encodeClip(
         widget.source,
         format,
-        edge,
+        0,
+        scaleFraction: scale,
         progress: (i, _) {
           if (mounted) setState(() => complete = i);
         },
@@ -364,21 +384,14 @@ class _ClipDialogState extends State<_ClipDialog> {
             ],
             onChanged: busy ? null : (v) => setState(() => format = v!),
           ),
-          DropdownButton<int>(
+          DropdownButton<double>(
             isExpanded: true,
-            value: edge,
+            value: scale,
             items: [
-              for (final n in sizes)
-                DropdownMenuItem(
-                  value: n,
-                  child: Text(
-                    n == 0
-                        ? 'Document size · ${widget.source.width} × ${widget.source.height}'
-                        : 'Up to $n px',
-                  ),
-                ),
+              for (final e in sizes.entries)
+                DropdownMenuItem(value: e.key, child: Text(e.value)),
             ],
-            onChanged: busy ? null : (v) => setState(() => edge = v!),
+            onChanged: busy ? null : (v) => setState(() => scale = v!),
           ),
           TextFormField(
             initialValue: fileName,
@@ -389,6 +402,12 @@ class _ClipDialogState extends State<_ClipDialog> {
             ),
             onChanged: (value) => fileName = value,
           ),
+          if (widget.allowStill)
+            TextButton.icon(
+              onPressed: busy ? null : () => Navigator.pop(context, true),
+              icon: const Icon(Icons.image_outlined),
+              label: const Text('Export current frame as an image'),
+            ),
           if (busy && savingTo != null) ...[
             Text(
               '${exportDestinationLabel(savingTo!)} · $complete of ${widget.source.count} frames',

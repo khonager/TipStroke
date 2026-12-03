@@ -1114,6 +1114,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
         context,
         timelineSource(doc, project: widget.sketchFile?.parent),
         widget.title,
+        exportCurrentFrame: () => exportArtwork(context, doc, widget.title),
       );
     } else if (v == 'fit') {
       surface.currentState?.fit();

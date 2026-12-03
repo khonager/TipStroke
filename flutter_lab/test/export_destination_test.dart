@@ -97,6 +97,43 @@ void main() {
     await t.tap(find.text('Cancel'));
     await t.pumpAndSettle();
   });
+  testWidgets('motion export offers proportional sizes and the current frame', (
+    t,
+  ) async {
+    var openedStill = false;
+    final doc = Sketch(width: 101, height: 77)..addFrame();
+    await t.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (ctx) => Scaffold(
+            body: TextButton(
+              onPressed: () => showClipExport(
+                ctx,
+                timelineSource(doc),
+                'motion',
+                exportCurrentFrame: () async {
+                  openedStill = true;
+                },
+              ),
+              child: const Text('Export'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await t.tap(find.text('Export'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Document size · 101 × 77'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('25% · 25 × 19').last);
+    await t.pumpAndSettle();
+    expect(find.text('25% · 25 × 19').hitTestable(), findsOneWidget);
+    await t.tap(find.text('Export current frame as an image'));
+    await t.pumpAndSettle();
+    expect(openedStill, isTrue);
+    expect(find.text('Export motion'), findsNothing);
+    expect(doc.selectedFrame, 1);
+  });
   for (final platform in [TargetPlatform.android, TargetPlatform.iOS]) {
     testWidgets('GIF progress names the chosen library on $platform', (
       t,
