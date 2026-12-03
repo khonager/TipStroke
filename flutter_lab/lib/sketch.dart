@@ -2448,6 +2448,24 @@ class Sketch {
 
   static int _mixPixels(int old, int target, double amount) {
     if (amount == 1 || old == target) return target;
+    if ((old & target) >>> 24 == 255) {
+      // For opaque pixels the alpha factors cancel. Truncating the weight
+      // changes each channel by less than 255 / 65536. Use the original
+      // calculation below whenever that could change the rounded result.
+      const unit = 1 << 16;
+      final weight = (amount * unit).toInt();
+      int channel(int shift) {
+        final start = (old >> shift) & 255, end = (target >> shift) & 255;
+        final rounded = start * unit + (end - start) * weight + unit ~/ 2;
+        final fraction = rounded & (unit - 1);
+        if (fraction < 256 || fraction >= unit - 256) return -1;
+        return rounded >> 16;
+      }
+      final red = channel(16), green = channel(8), blue = channel(0);
+      if (red >= 0 && green >= 0 && blue >= 0) {
+        return 0xff000000 | (red << 16) | (green << 8) | blue;
+      }
+    }
     final a = (old >>> 24) * (1 - amount), b = (target >>> 24) * amount;
     final alpha = a + b;
     if (alpha < .5) return 0;

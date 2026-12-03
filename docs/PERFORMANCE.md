@@ -1127,3 +1127,17 @@ The final rolling samples from the same 60 Hz Android emulator are below. Counts
 
 Both packages restored the reference framing. Both faded the stroke, with different final sampled colors, RGB (175, 175, 178) and (189, 189, 191). The run did not capture the slider's numeric endpoints. Process CPU time for six synthetic 256 px brush swipes was 1.52 s and 1.47 s respectively. Neither trace contained app presentation timestamps. The repeated .29 baseline also varied between runs. This comparison still leaves physical S25 frame delivery and pen latency open.
 [Signed .30 comparison](https://github.com/khonager/TipStroke/actions/runs/47053204080)
+
+### Smudging over dense opaque paint
+
+The shared raster engine can blend two opaque colors using a 16-bit interpolation weight. If truncation could affect how any channel rounds, it uses the previous premultiplied calculation. Translucent pixels keep the existing calculation. A separate differential check compared 16,973,568 opaque mixtures against the previous formula, including samples on either side of channel rounding boundaries. All matched.
+
+Three alternating runs compared .31 with this change on the same Linux Flutter runner. Values below are the median of the three run medians for the complete stroke of 20 input updates. The 4K document contains dense multicolored paint in the stroke area.
+
+| Diameter and contact | .31 | Revised |
+| --- | ---: | ---: |
+| 256 px fixed | 33.4 ms | 21.4 ms |
+| 512 px fixed | 143.9 ms | 84.1 ms |
+| 512 px changing pressure and position | 226.6 ms | 178.8 ms |
+
+All three stroke outputs retained their reference pixel digests. These measurements cover CPU processing, including stroke start and commit. S25 and Apple Pencil input-to-display latency are still unmeasured. To repeat, run `flutter test tool/large_brush_benchmark_test.dart --plain-name 'large smudge over fully painted'` in `flutter_lab`.
