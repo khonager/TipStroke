@@ -116,7 +116,9 @@ jobs:
 
           Hold or drag to pick a color with a 5× magnifying glass and crosshair. Lift to accept the color, or add a second finger to cancel and navigate.
 
-          Saved timelines reopen faster by reading their paint tiles on one background worker.
+          Layers shows each group’s size, a selection checkmark and an Ungroup button. ColorDrop rechecks prepared regions during a drag without scanning the whole canvas.
+
+          Saved timelines reopen faster by reading their paint tiles on one background worker. Sparse fitted canvases skip untouched tile columns during redraw.
           NOTES
           if [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/experiment/flutter-drawing" --jq .object.sha)" != "$GITHUB_SHA" ]]; then
             echo "A newer candidate is being tested."
