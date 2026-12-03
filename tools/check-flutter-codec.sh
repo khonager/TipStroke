@@ -34,13 +34,21 @@ case "$1" in
         sandbox=$(xcrun simctl get_app_container "$device" "$pkg" data)
         support="$sandbox/Library/Application Support"
         rm -f "$support/codec-smoke.txt" "$support/texture-preview-ready" "$support/texture-preview.png"
-        xcrun simctl launch "$device" "$pkg"
         texture_ready() { test -f "$support/texture-preview-ready"; }
         capture_texture() {
             xcrun simctl io "$device" screenshot "$out/texture-preview.png"
             cp "$out/texture-preview.png" "$support/texture-preview.tmp"
             mv "$support/texture-preview.tmp" "$support/texture-preview.png"
         }
+        # simctl launch can return long after Dart starts. Observe the sandbox
+        # before launching so screenshot delivery does not wait on that command.
+        (
+            until texture_ready; do sleep .25; done
+            capture_texture
+        ) &
+        screenshot_pid=$!
+        trap 'kill "$screenshot_pid" 2>/dev/null || true' EXIT
+        xcrun simctl launch "$device" "$pkg"
         read_report() { cat "$sandbox/Library/Application Support/codec-smoke.txt" 2>/dev/null; }
         read_scene() { cat "$sandbox/Library/Application Support/brush-scene.argb"; }
         diagnostics() { xcrun simctl spawn "$device" log show --last 3m --predicate 'process == "Runner"' > "$out/runtime.log"; }
@@ -49,7 +57,7 @@ case "$1" in
 esac
 captured=
 for ((i=0; i<90; i++)); do
-    if [[ -z "$captured" ]] && texture_ready; then
+    if [[ "$1" == android && -z "$captured" ]] && texture_ready; then
         capture_texture
         captured=yes
     fi
