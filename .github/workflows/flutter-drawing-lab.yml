@@ -118,6 +118,8 @@ jobs:
 
           Live opacity reuses blended colors across flat brush and fill spans. Moving a selection without a warp skips mesh inversion.
 
+          Photo layers can be cropped to a canvas selection. Preview flips, rotation, fit and filtering on the canvas before applying. Animation playback keeps unchanged paint tiles from shared backgrounds and duplicated frames.
+
           For GIF export, Settings → Export destination offers Ask every time, Gallery or Files.
           NOTES
           if [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/experiment/flutter-drawing" --jq .object.sha)" != "$GITHUB_SHA" ]]; then
