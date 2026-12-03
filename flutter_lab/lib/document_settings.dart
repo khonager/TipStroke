@@ -1,34 +1,55 @@
 import 'dart:math' as math;
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart' show Ticker;
+import 'package:flutter/services.dart' show LengthLimitingTextInputFormatter;
 
 import 'sketch.dart';
 import 'photo_controls.dart';
+import 'photo_scale_slider.dart';
 import 'filter_dialogs.dart';
 import 'canvas_resize_panel.dart';
 import 'photo_import.dart';
 import 'layer_thumbnail.dart';
+import 'layer_drop.dart';
+import 'hsv_surface.dart';
+import 'color_tools.dart';
 
 part 'layers_panel.dart';
 
 Future<void> showDocumentSettings(
   BuildContext context,
   Sketch doc,
-  VoidCallback onChanged,
-) => showModalBottomSheet<void>(
+  VoidCallback onChanged, {
+  LayerThumbnailCache? thumbnails,
+  VoidCallback? onPreview,
+}) => showModalBottomSheet<void>(
   context: context,
   isScrollControlled: true,
   showDragHandle: true,
   useSafeArea: true,
   builder: (context) => FractionallySizedBox(
     heightFactor: .82,
-    child: _DocumentSettings(doc: doc, onChanged: onChanged),
+    child: _DocumentSettings(
+      doc: doc,
+      onChanged: onChanged,
+      thumbnails: thumbnails,
+      onPreview: onPreview,
+    ),
   ),
 );
 
 class _DocumentSettings extends StatefulWidget {
-  const _DocumentSettings({required this.doc, required this.onChanged});
+  const _DocumentSettings({
+    required this.doc,
+    required this.onChanged,
+    this.thumbnails,
+    this.onPreview,
+  });
   final Sketch doc;
   final VoidCallback onChanged;
+  final LayerThumbnailCache? thumbnails;
+  final VoidCallback? onPreview;
   @override
   State<_DocumentSettings> createState() => _DocumentSettingsState();
 }
@@ -187,12 +208,8 @@ class _DocumentSettingsState extends State<_DocumentSettings> {
       ),
       TextButton.icon(
         onPressed: () async {
-          final result = await showDialog<(int, double)>(
-            context: context,
-            builder: (_) => _PaperSettings(doc: doc),
-          );
-          if (result != null && mounted)
-            update(doc.setBackground(result.$1, result.$2));
+          final changed = await _editPaper(context, doc, widget.onPreview);
+          if (mounted) update(changed);
         },
         icon: Icon(Icons.circle, color: Color(doc.effectiveBackground)),
         label: const Text('Canvas background'),
@@ -213,6 +230,8 @@ class _DocumentSettingsState extends State<_DocumentSettings> {
               padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
               sliver: _LayerControls(
                 doc: doc,
+                thumbnails: widget.thumbnails,
+                onPreview: widget.onPreview,
                 onChanged: () {
                   notifyChanged();
                   if (mounted) setState(() {});
@@ -229,15 +248,35 @@ class _DocumentSettingsState extends State<_DocumentSettings> {
   }
 }
 
+class _LayerPreviewFrame {
+  int? _callback;
+
+  void schedule(VoidCallback draw) {
+    _callback ??= WidgetsBinding.instance.scheduleFrameCallback((_) {
+      _callback = null;
+      draw();
+    });
+  }
+
+  void cancel() {
+    if (_callback case final callback?) {
+      WidgetsBinding.instance.cancelFrameCallbackWithId(callback);
+      _callback = null;
+    }
+  }
+}
+
 class _LayerSettings extends StatefulWidget {
   const _LayerSettings({
     required this.doc,
     required this.index,
     required this.onChanged,
+    this.onPreview,
   });
   final Sketch doc;
   final int index;
   final VoidCallback onChanged;
+  final VoidCallback? onPreview;
   @override
   State<_LayerSettings> createState() => _LayerSettingsState();
 }
@@ -246,14 +285,32 @@ class _LayerSettingsState extends State<_LayerSettings> {
   late final name = TextEditingController(
     text: widget.doc.layerName(widget.index),
   );
-  late double opacity = widget.doc.layerOpacity(widget.index);
+  late final opacity = ValueNotifier(widget.doc.layerOpacity(widget.index));
+  final _previewFrame = _LayerPreviewFrame();
   late bool locked = widget.doc.isAlphaLocked(widget.index);
   late bool editLock = widget.doc.isLayerLocked(widget.index);
   late bool reference = widget.doc.isReferenceLayer(widget.index);
   late int clip = widget.doc.layerClip(widget.index) ?? -1;
   late LayerBlendMode mode = widget.doc.layerBlendMode(widget.index);
+  late final blendScroll = FixedExtentScrollController(initialItem: mode.index);
+  bool comparingBlends = false;
+
+  void _preview() => _previewFrame.schedule(() {
+    widget.doc.previewLayerAppearance(widget.index, opacity.value, mode);
+    widget.onPreview?.call();
+  });
+
+  void _clearPreview() {
+    _previewFrame.cancel();
+    if (widget.doc.clearLayerAppearancePreview()) widget.onPreview?.call();
+  }
+
   @override
   void dispose() {
+    _clearPreview();
+    widget.doc.releaseOpacityPreviewCache();
+    opacity.dispose();
+    blendScroll.dispose();
     name.dispose();
     super.dispose();
   }
@@ -272,24 +329,37 @@ class _LayerSettingsState extends State<_LayerSettings> {
             onChanged: (_) => setState(() {}),
           ),
           const SizedBox(height: 12),
-          Text('Opacity ${(opacity * 100).round()}%'),
-          Slider(
-            value: opacity,
-            onChanged: (v) => setState(() => opacity = v),
-            semanticFormatterCallback: (v) => '${(v * 100).round()}%',
+          ValueListenableBuilder<double>(
+            valueListenable: opacity,
+            builder: (_, value, _) => Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text('Opacity ${(value * 100).round()}%'),
+                Slider(
+                  value: value,
+                  onChanged: (v) {
+                    opacity.value = v;
+                    _preview();
+                  },
+                  semanticFormatterCallback: (v) => '${(v * 100).round()}%',
+                ),
+              ],
+            ),
           ),
-          DropdownButton<LayerBlendMode>(
-            value: mode,
-            isExpanded: true,
-            menuMaxHeight: 320,
-            items: [
-              for (final value in LayerBlendMode.values)
-                DropdownMenuItem(value: value, child: Text(value.label)),
-            ],
-            onChanged: (v) {
-              if (v != null) setState(() => mode = v);
-            },
+          TextButton(
+            onPressed: () => setState(() => comparingBlends = !comparingBlends),
+            child: Text('Blend · ${mode.label}'),
           ),
+          if (comparingBlends)
+            _BlendWheel(
+              controller: blendScroll,
+              mode: mode,
+              onChanged: (next) {
+                if (next == mode) return;
+                setState(() => mode = next);
+                _preview();
+              },
+            ),
           DropdownButtonFormField<int>(
             initialValue: clip,
             decoration: const InputDecoration(labelText: 'Clip to layer'),
@@ -333,7 +403,10 @@ class _LayerSettingsState extends State<_LayerSettings> {
     ),
     actions: [
       TextButton(
-        onPressed: () => Navigator.pop(context),
+        onPressed: () {
+          _clearPreview();
+          Navigator.pop(context);
+        },
         child: const Text('Cancel'),
       ),
       FilledButton(
@@ -341,9 +414,11 @@ class _LayerSettingsState extends State<_LayerSettings> {
             ? null
             : () {
                 final doc = widget.doc, index = widget.index;
+                _clearPreview();
                 var changed = doc.renameLayer(index, name.text);
-                changed = doc.setLayerOpacity(index, opacity) || changed;
-                changed = doc.setLayerBlendMode(index, mode) || changed;
+                changed =
+                    doc.setLayerAppearance(index, opacity.value, mode) ||
+                    changed;
                 changed = doc.setLayerLocked(index, editLock) || changed;
                 changed = doc.setReferenceLayer(index, reference) || changed;
                 changed = doc.setAlphaLocked(index, locked) || changed;
@@ -358,14 +433,90 @@ class _LayerSettingsState extends State<_LayerSettings> {
   );
 }
 
+class _BlendWheel extends StatelessWidget {
+  const _BlendWheel({
+    required this.controller,
+    required this.mode,
+    required this.onChanged,
+    this.onSettled,
+  });
+
+  final FixedExtentScrollController controller;
+  final LayerBlendMode mode;
+  final ValueChanged<LayerBlendMode> onChanged;
+  final VoidCallback? onSettled;
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    height: 180,
+    child: NotificationListener<ScrollEndNotification>(
+      onNotification: (_) {
+        final settle = onSettled;
+        if (settle != null) {
+          WidgetsBinding.instance.addPostFrameCallback((_) => settle());
+        }
+        return false;
+      },
+      child: ListWheelScrollView.useDelegate(
+        controller: controller,
+        itemExtent: 36,
+        physics: const FixedExtentScrollPhysics(),
+        diameterRatio: 40,
+        onSelectedItemChanged: (index) =>
+            onChanged(LayerBlendMode.values[index]),
+        childDelegate: ListWheelChildBuilderDelegate(
+          childCount: LayerBlendMode.values.length,
+          builder: (context, index) {
+            final value = LayerBlendMode.values[index];
+            return Center(
+              child: TextButton(
+                onPressed: () async {
+                  await controller.animateToItem(
+                    index,
+                    duration: const Duration(milliseconds: 150),
+                    curve: Curves.easeOut,
+                  );
+                  onSettled?.call();
+                },
+                child: Text(
+                  value.label,
+                  style: TextStyle(
+                    fontWeight: value == mode ? FontWeight.bold : null,
+                  ),
+                ),
+              ),
+            );
+          },
+        ),
+      ),
+    ),
+  );
+}
+
+Future<bool> _editPaper(
+  BuildContext context,
+  Sketch doc,
+  VoidCallback? preview,
+) async {
+  final result = await showDialog<(int, double)>(
+    context: context,
+    builder: (_) => _PaperSettings(doc: doc, onPreview: preview),
+  );
+  return result != null && doc.setBackground(result.$1, result.$2);
+}
+
 class _PaperSettings extends StatefulWidget {
-  const _PaperSettings({required this.doc});
+  const _PaperSettings({required this.doc, this.onPreview});
   final Sketch doc;
+  final VoidCallback? onPreview;
   @override
   State<_PaperSettings> createState() => _PaperSettingsState();
 }
 
 class _PaperSettingsState extends State<_PaperSettings> {
+  late HSVColor hsv = HSVColor.fromColor(Color(widget.doc.backgroundColor));
+  String mode = 'Wheel', harmony = 'Complementary';
+  late HSVColor anchor = hsv;
   late final hex = TextEditingController(
     text: widget.doc.backgroundColor
         .toRadixString(16)
@@ -385,8 +536,29 @@ class _PaperSettingsState extends State<_PaperSettings> {
 
   @override
   void dispose() {
+    if (widget.doc.clearPaperPreview()) widget.onPreview?.call();
     hex.dispose();
     super.dispose();
+  }
+
+  void _preview() {
+    final color = argb;
+    if (color == null) return;
+    widget.doc.previewPaper(color, opacity);
+    widget.onPreview?.call();
+  }
+
+  void _pick(HSVColor next) {
+    setState(() {
+      hsv = next;
+      hex.text = next
+          .toColor()
+          .toARGB32()
+          .toRadixString(16)
+          .padLeft(8, '0')
+          .toUpperCase();
+    });
+    _preview();
   }
 
   @override
@@ -396,6 +568,72 @@ class _PaperSettingsState extends State<_PaperSettings> {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
+          Wrap(
+            spacing: 4,
+            children: [
+              for (final name in ArtistColors.modes)
+                ChoiceChip(
+                  label: Text(name),
+                  selected: mode == name,
+                  onSelected: (_) => setState(() {
+                    mode = name;
+                    anchor = hsv;
+                  }),
+                ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          if (mode == 'Values')
+            ColorValueFields(color: hsv, onChanged: _pick)
+          else
+            SizedBox.square(
+              dimension: (MediaQuery.sizeOf(context).width - 128).clamp(
+                96,
+                216,
+              ),
+              child: HsvSurface(
+                wheel: mode != 'Classic',
+                color: mode == 'Harmony' ? anchor : hsv,
+                onChanged: (v) {
+                  anchor = v;
+                  _pick(v);
+                },
+              ),
+            ),
+          if (mode == 'Harmony') ...[
+            DropdownButton<String>(
+              value: harmony,
+              isExpanded: true,
+              items: [
+                for (final name in harmonySchemes)
+                  DropdownMenuItem(value: name, child: Text(name)),
+              ],
+              onChanged: (v) => setState(() => harmony = v!),
+            ),
+            Wrap(
+              children: [
+                for (final shift in [0.0, ...harmonyOffsets(harmony)])
+                  Builder(
+                    builder: (_) {
+                      final color = anchor.withHue((anchor.hue + shift) % 360);
+                      return IconButton(
+                        tooltip:
+                            '#${color.toColor().toARGB32().toRadixString(16).substring(2).toUpperCase()}',
+                        icon: Icon(Icons.circle, color: color.toColor()),
+                        onPressed: () => _pick(color),
+                      );
+                    },
+                  ),
+              ],
+            ),
+          ],
+          if (mode == 'Classic')
+            Slider(
+              value: hsv.hue,
+              max: 360,
+              semanticFormatterCallback: (v) => 'Hue ${v.round()} degrees',
+              onChanged: (hue) => _pick(hsv.withHue(hue)),
+            ),
           TextField(
             controller: hex,
             decoration: InputDecoration(
@@ -403,11 +641,23 @@ class _PaperSettingsState extends State<_PaperSettings> {
               helperText: 'RRGGBB or AARRGGBB',
               prefixIcon: Icon(Icons.circle, color: Color(argb ?? 0)),
             ),
-            onChanged: (_) => setState(() {}),
+            onChanged: (_) {
+              setState(() {
+                if (argb case final value?)
+                  hsv = HSVColor.fromColor(Color(value));
+              });
+              _preview();
+            },
           ),
           const SizedBox(height: 12),
           Text('Background opacity ${(opacity * 100).round()}%'),
-          Slider(value: opacity, onChanged: (v) => setState(() => opacity = v)),
+          Slider(
+            value: opacity,
+            onChanged: (v) {
+              setState(() => opacity = v);
+              _preview();
+            },
+          ),
         ],
       ),
     ),

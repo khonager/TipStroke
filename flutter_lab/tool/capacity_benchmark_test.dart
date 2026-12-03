@@ -137,6 +137,34 @@ Map<String, Object> historyDocument({
 }
 
 void main() {
+  test(
+    'large sparse canvas retains and replays strokes with a mobile memory allowance',
+    () {
+      final dir = Directory.systemTemp.createTempSync('tipstroke-sparse-undo-');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      for (final allowance in [null, 32 * 1024 * 1024]) {
+        final doc = Sketch(width: 8192, height: 8192)
+          ..layerMemoryAllowance = allowance
+          ..tool = DrawingTool.pen
+          ..nib = InkNib.direct
+          ..size = 24;
+        for (var i = 0; i < 32; i++) {
+          doc.color = i.isEven ? 0xffb52c30 : 0xff193c7c;
+          stroke(doc, const Offset(128, 64), const Offset(4095, 64));
+        }
+        final result = verifyHistoryAndSave(doc, dir);
+        print(
+          jsonEncode({
+            'canvas': 8192,
+            'mobileLayerAllowanceBytes': allowance,
+            ...result,
+          }),
+        );
+        if (allowance != null) expect(doc.undoCount, 32);
+      }
+    },
+  );
+
   test('lab canvas, layer, history and disk round trips under load', () {
     final dir = Directory.systemTemp.createTempSync('tipstroke-capacity-');
     addTearDown(() => dir.deleteSync(recursive: true));

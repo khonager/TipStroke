@@ -18,7 +18,7 @@ Future<Uint8List> recordedBrushScene(Directory directory) async {
   final tips = LibraryBrush.parse(
     await rootBundle.loadString('assets/brushes/android_presets.json'),
   );
-  final sketch = Sketch(width: 256, height: 256)..tool = DrawingTool.pen;
+  final sketch = Sketch(width: 256, height: 416)..tool = DrawingTool.pen;
   void stroke(double y, {bool stabilized = false}) {
     final filter = StrokeFilter();
     final initial = Offset(18, y);
@@ -68,12 +68,83 @@ Future<Uint8List> recordedBrushScene(Directory directory) async {
   sketch.undo();
   sketch.redo();
 
+  // Keep the original eight bands and compare editable custom tip variants
+  // separately so their strokes cannot be hidden behind the original artwork.
+  final templates = LibraryBrush.parse(
+    await rootBundle.loadString('assets/brushes/new_tip_templates.json'),
+  );
+  final stamp = templates.firstWhere((brush) => brush.dynamics != null)
+    ..shape = 'OVAL'
+    ..angle = .6
+    ..tiltSize = 1.4;
+  final customInk = templates.firstWhere((brush) => brush.usesInkMesh)
+    ..inkRounding = .35
+    ..angle = .4
+    ..tiltSize = .6;
+  sketch
+    ..tool = DrawingTool.pen
+    ..size = 8
+    ..color = 0xffc167ad;
+  void sampleCustom(LibraryBrush brush, double y) {
+    sketch.libraryBrush = LibraryBrush.fromPackage(brush.package());
+    stroke(y);
+  }
+
+  sampleCustom(stamp, 264);
+  stamp.shape = 'BRISTLES';
+  sampleCustom(stamp, 280);
+  sampleCustom(customInk, 296);
+  customInk
+    ..inkParticles = true
+    ..spacing = 1.6;
+  sampleCustom(customInk, 312);
+  customInk
+    ..inkTexture = 'SOFT'
+    ..inkBuildup = true
+    ..spacing = .16;
+  sampleCustom(customInk, 328);
+
+  stamp
+    ..shape = 'ROUND'
+    ..grainDepth = .6
+    ..grainScale = 32;
+  for (final (index, kind) in ['LINES', 'PAPER', 'NOISE'].indexed) {
+    stamp.grainType = kind;
+    stamp.grainOnCanvas = index != 1;
+    sampleCustom(stamp, 344.0 + index * 16);
+  }
+
+  // Put the opaque swatch in a new tile row of the same layer.
+  sketch.addImportedTiles(1, {
+    for (var col = 0; col < 2; col++)
+      6 + col: Uint32List.fromList(
+        List.generate(
+          Sketch.tilePixels,
+          (i) => 0xff000000 | ((i * 0x7f4a7c15 + col * 31) & 0x00ffffff),
+        ),
+      ),
+  });
+  sketch
+    ..libraryBrush = null
+    ..tool = DrawingTool.smudge
+    ..size = 32;
+  stroke(400);
+
   final project = File('${directory.path}/recorded-brush-sketch');
+  // Save on an empty frame so the recorded artwork reopens as dormant paint.
+  sketch.addFrame();
   await SketchStore(project).save(sketch);
+  sketch.selectFrame(0);
   final reopened = Sketch();
   if (!await SketchStore(project).open(reopened) || reopened.layerCount != 2) {
     throw StateError('Recorded brush scene could not be reopened');
   }
+  final pending = reopened.prepareFrame(0, () => true);
+  if (reopened.selectedFrame != 1 || pending == null) {
+    throw StateError('Expected a dormant recorded frame');
+  }
+  await pending;
+  reopened.selectFrame(0);
   final output = ByteData(reopened.width * reopened.height * 4);
   var offset = 0;
   for (var y = 0; y < reopened.height; y++) {

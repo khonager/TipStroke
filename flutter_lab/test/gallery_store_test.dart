@@ -1,3 +1,5 @@
+import 'package:ink_lab/sketch.dart';
+import 'package:ink_lab/sketch_store.dart';
 import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ink_lab/gallery_store.dart';
@@ -61,6 +63,61 @@ void main() {
     },
   );
 
+  test('gallery uses saved orientation before a rotated cover exists', () async {
+    await gallery.initialize();
+    final doc = Sketch(width: 80, height: 20)..galleryRotationQuarterTurns = 1;
+    for (var i = 0; i < 12; i++) {
+      doc.addLayer();
+    }
+    final p = await gallery.create('Rotated', initializeDrawing: (f) => SketchStore(f).save(doc));
+    expect(p.aspectRatio, .25);
+    await p.sketchFile.rename('${p.sketchFile.path}.previous');
+    expect((await gallery.list()).single.aspectRatio, .25);
+  });
+
+  test('recovers a backup-only lab drawing with its media and replay', () async {
+    final files = [
+      'sketch.bin.previous',
+      'sketch.bin.tiles/brush.z',
+      'sketch.bin.progress/frame-000000.json',
+      'sketch.bin.progress/current.tiles/first.z',
+      'media/film.mp4',
+    ];
+    for (final name in files) {
+      final file = File('${root.path}/$name');
+      await file.parent.create(recursive: true);
+      await file.writeAsString(name);
+    }
+    await gallery.initialize();
+    final recovered = (await gallery.list()).single;
+    for (final name in files) {
+      expect(await File('${recovered.directory.path}/$name').readAsString(), name);
+    }
+  });
+
+  test(
+    'vault preserves whole projects and excludes them from gallery and trash after restart',
+    () async {
+      final old = File('${root.path}/sketch.bin');
+      await old.writeAsBytes([1, 2, 3]);
+      await gallery.initialize();
+      final recovered = (await gallery.list()).single;
+      final media = File('${recovered.directory.path}/media/film.mp4');
+      await media.parent.create();
+      await media.writeAsBytes([4, 5]);
+      final hidden = await gallery.moveVault(recovered, intoVault: true);
+      final reopened = GalleryStore(root);
+      await reopened.initialize();
+      expect(await reopened.list(), isEmpty);
+      expect(await reopened.list(trash: true), isEmpty);
+      expect((await reopened.listVault()).single.id, recovered.id);
+      final restored = await reopened.moveVault(hidden, intoVault: false);
+      expect(await restored.sketchFile.readAsBytes(), [1, 2, 3]);
+      expect(await media.readAsBytes(), [4, 5]);
+      expect(await reopened.listVault(), isEmpty);
+    },
+  );
+
   test('incomplete imports stay outside the gallery', () async {
     await gallery.initialize();
     await expectLater(
@@ -87,7 +144,14 @@ void main() {
     ).createNativeCopy('source-id', 'Copy', write);
     expect(same.id, copy.id);
     expect(await same.sketchFile.readAsString(), 'edited');
-    await gallery.move(same, toTrash: true);
+    expect(await gallery.copiedNativeIds(), {'source-id'});
+    final hidden = await gallery.moveVault(same, intoVault: true);
+    expect(await gallery.copiedNativeIds(), {'source-id'});
+    await expectLater(gallery.reusableNativeCopy('source-id'), throwsFormatException);
+    expect(await gallery.list(), isEmpty);
+    final restored = await gallery.moveVault(hidden, intoVault: false);
+    await gallery.move(restored, toTrash: true);
+    expect(await gallery.copiedNativeIds(), {'source-id'});
     await expectLater(
       gallery.createNativeCopy('source-id', 'Copy', write),
       throwsFormatException,

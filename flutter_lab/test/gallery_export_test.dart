@@ -7,9 +7,105 @@ import 'package:ink_lab/gallery_export.dart';
 import 'package:ink_lab/gallery_store.dart';
 import 'package:ink_lab/native_package_picker.dart';
 import 'package:ink_lab/sketch.dart';
+import 'package:ink_lab/progress_recording.dart';
 import 'package:ink_lab/sketch_store.dart';
 
 void main() {
+  test(
+    'paged gallery GIF keeps the selected cel, background, holds and ping-pong order',
+    () async {
+      final root = await Directory.systemTemp.createTemp('gallery-cels');
+      addTearDown(() => root.delete(recursive: true));
+      final gallery = GalleryStore(root);
+      await gallery.initialize();
+      final doc = Sketch(width: 16, height: 16)
+        ..tool = DrawingTool.pen
+        ..size = 4
+        ..setFps(10);
+      const colors = [0xffcc0000, 0xff00cc00, 0xff0000cc];
+      for (var i = 0; i < colors.length; i++) {
+        if (i > 0) doc.addFrame();
+        doc
+          ..color = colors[i]
+          ..start(const Offset(4, 4), 1, 0, 0)
+          ..finish();
+      }
+      doc.setExposure(2); // Last drawing holds across the turnaround.
+      doc.selectFrame(0);
+      doc.setExposure(3);
+      doc.selectFrame(1);
+      doc.setExposure(2);
+      doc.setPlaybackMode(PlaybackMode.pingPong);
+      doc.addLayer();
+      doc.setTimelineBackground(1, true);
+      doc
+        ..color = 0xff111111
+        ..start(const Offset(12, 12), 1, 0, 0)
+        ..finish();
+      final project = await gallery.create(
+        'Cels',
+        initializeDrawing: (f) => SketchStore(f).save(doc),
+      );
+      final result = await encodeGallerySelection(
+        [project],
+        BatchFormat.gif,
+        0,
+        (_, _) {},
+      );
+      final frames = img.decodeGif(result.bytes)!.frames;
+      expect(frames.map((f) => f.frameDuration), [300, 200, 300, 200, 200]);
+      for (final (i, channel) in [0, 1, 2, 1, 0].indexed) {
+        final ink = frames[i].getPixel(4, 4);
+        expect([ink.r, ink.g, ink.b][channel], greaterThan(180));
+        expect(frames[i].getPixel(12, 12).r, lessThan(40));
+      }
+    },
+  );
+  test(
+    'gallery exports a progress GIF directly from its recorded steps',
+    () async {
+      final root = await Directory.systemTemp.createTemp('gallery-recording');
+      addTearDown(() => root.delete(recursive: true));
+      final gallery = GalleryStore(root);
+      await gallery.initialize();
+      final doc = Sketch(width: 16, height: 16);
+      final project = await gallery.create(
+        'Progress',
+        initializeDrawing: (file) => SketchStore(file).save(doc),
+      );
+      final archive = ProgressRecording(
+        Directory('${project.sketchFile.path}.progress'),
+      );
+      await archive.open(doc);
+      doc
+        ..tool = DrawingTool.pen
+        ..color = 0xff0000ff
+        ..size = 4
+        ..start(const Offset(8, 8), 1, 0, 0)
+        ..finish();
+      archive.capture(doc);
+      await archive.drained;
+      // Timeline cels are independent of the already recorded images.
+      final writer = File('${archive.directory.path}/current');
+      await writer.writeAsString('damaged capture state');
+      await project.sketchFile.writeAsString('unavailable working drawing');
+      final result = await encodeGallerySelection(
+        [project],
+        BatchFormat.progressGif,
+        0,
+        (_, _) {},
+      );
+      final gif = img.decodeGif(result.bytes)!;
+      expect([gif.width, gif.height, gif.numFrames], [16, 16, 2]);
+      expect(gif.frames.first.getPixel(8, 8).r, greaterThan(200));
+      expect(gif.frames.last.getPixel(8, 8).r, lessThan(50));
+      expect(await writer.readAsString(), 'damaged capture state');
+      expect(
+        await project.sketchFile.readAsString(),
+        'unavailable working drawing',
+      );
+    },
+  );
   test(
     'editable export keeps stack name, member order and saved pixels',
     () async {

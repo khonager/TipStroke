@@ -10,9 +10,16 @@ final class ProcessReplayTests: XCTestCase {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: root) }
-        let source = root.appendingPathComponent("process.tsr"), folder = root.appendingPathComponent("progress")
+        let originals = root.appendingPathComponent("native-replay")
+        try FileManager.default.createDirectory(at: originals, withIntermediateDirectories: false)
+        let source = originals.appendingPathComponent("process.tsr"), folder = root.appendingPathComponent("android-replay-cache-v1")
         try bytes.write(to: source)
-        try AndroidProcess.importRecording(source, to: folder)
+        let companion = originals.appendingPathComponent("process-portable.tsr")
+        try Data([0]).write(to: companion)
+        try AndroidProcess.prepareFlutterReplay(project: root)
+        try AndroidProcess.prepareFlutterReplay(project: root)
+        XCTAssertEqual(try Data(contentsOf: source), bytes)
+        XCTAssertEqual(try Data(contentsOf: companion), Data([0]))
         let replay = try ProcessReplay(folder: folder)
         XCTAssertEqual(replay.count, 2)
         let frames: [(Int, UInt32)] = [(1, 0xff0000ff), (0, 0xffffffff), (1, 0xff0000ff)]

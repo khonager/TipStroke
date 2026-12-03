@@ -2,9 +2,12 @@ import 'dart:convert';
 import 'dart:typed_data';
 import 'brush_catalog.dart';
 
+const maxBrushPackMembers = 200;
 const maxBrushFileBytes = 32 * 1024 * 1024;
 
-({String? group, List<LibraryBrush> brushes}) decodeBrushFile(Uint8List bytes) {
+typedef BrushPack = ({String? group, List<LibraryBrush> brushes});
+
+BrushPack decodeBrushFile(Uint8List bytes) {
   if (bytes.length > maxBrushFileBytes)
     throw const FormatException('Brush pack exceeds 32 MB.');
   final root = jsonDecode(utf8.decode(bytes));
@@ -28,7 +31,7 @@ const maxBrushFileBytes = 32 * 1024 * 1024;
   } else {
     throw const FormatException('Expected a TipStroke tip or brush pack.');
   }
-  if (entries.isEmpty || entries.length > 200)
+  if (entries.isEmpty || entries.length > maxBrushPackMembers)
     throw const FormatException('A pack needs 1–200 brushes.');
   final seen = <String>{};
   final result = <LibraryBrush>[];
@@ -46,7 +49,7 @@ const maxBrushFileBytes = 32 * 1024 * 1024;
 
 Uint8List encodeBrushFile(List<LibraryBrush> brushes, {String? group}) {
   if (brushes.isEmpty ||
-      brushes.length > 200 ||
+      brushes.length > maxBrushPackMembers ||
       brushes.length != brushes.map((b) => b.id).toSet().length)
     throw const FormatException('Invalid brush collection.');
   if (group != null && (group.trim().isEmpty || group.length > 80))

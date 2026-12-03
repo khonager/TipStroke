@@ -19,13 +19,18 @@ class ClipPlayback extends ChangeNotifier {
   VideoPlayerController? get active => _ready ? _player : null;
   ClipPose? get activePose => _ready ? _pose : null;
 
+  bool _playing = false;
+  bool get playing => _playing;
+
   void sync(Sketch doc, {required bool playing}) {
+    _playing = playing;
     final edit = doc.videoEdit, project = doc.videoDirectory;
     if (!playing ||
         edit == null ||
+        edit.hasPaintLayerPlacement ||
         project == null ||
         doc.liveRecording ||
-        doc.needsBackgroundInTiles ||
+        doc.displayNeedsBackgroundInTiles ||
         !(Platform.isAndroid || Platform.isIOS)) {
       _replace(null);
       return;

@@ -5,33 +5,45 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart' show compute;
 import 'gallery_order.dart';
 import 'native_import.dart';
+import 'native_package.dart'
+    show nativePackageByteLimit, nativePackageEntryLimit;
 import 'sketch.dart';
 
 Future<List<String>> _unpack(({String file, String dest}) request) async {
   final input = InputFileStream(request.file);
   try {
-    final archive = ZipDecoder().decodeStream(input, throwOnError: true);
-    var total = 0;
-    if (archive.length > 100000)
-      throw const FormatException('Too many project files.');
     final names = <String>{};
+    var entries = 0;
+    final archive = ZipDecoder().decodeStream(
+      input,
+      verify: true,
+      callback: (entry) {
+        if (++entries > nativePackageEntryLimit) {
+          throw const FormatException('Too many project files.');
+        }
+        // Archive keeps only the last entry with a given name.
+        if (entry.isFile && !names.add(entry.name)) {
+          throw const FormatException('Duplicate project file.');
+        }
+      },
+    );
+    var total = 0;
     for (final entry in archive) {
       if (entry.isSymbolicLink)
         throw const FormatException('Invalid project file.');
       if (!entry.isFile) continue;
       final parts = entry.name.split('/');
       if (parts.any(
-            (p) =>
-                p.isEmpty ||
-                p == '.' ||
-                p == '..' ||
-                p.contains('\\') ||
-                p.contains('\u0000'),
-          ) ||
-          !names.add(entry.name))
+        (p) =>
+            p.isEmpty ||
+            p == '.' ||
+            p == '..' ||
+            p.contains('\\') ||
+            p.contains('\u0000'),
+      ))
         throw const FormatException('Invalid project file path.');
       total += entry.size;
-      if (entry.size < 0 || total > 2 * 1024 * 1024 * 1024)
+      if (entry.size < 0 || total > nativePackageByteLimit)
         throw const FormatException(
           'Project package exceeds the native 2 GiB limit.',
         );
@@ -40,6 +52,8 @@ Future<List<String>> _unpack(({String file, String dest}) request) async {
       final out = OutputFileStream(file.path);
       try {
         entry.writeContent(out);
+      } on ArchiveChecksumException {
+        throw FormatException('Damaged project file: ${entry.name}');
       } finally {
         await out.close();
       }
@@ -93,9 +107,13 @@ Future<List<({String name, Sketch sketch})>> openNativePackage(
   ];
   if (persist != null) {
     await persist(drawings);
-  } else if (drawings.any((d) => d.sketch.pendingVideoSources.isNotEmpty)) {
+  } else if (drawings.any(
+    (d) =>
+        d.sketch.pendingVideoSources.isNotEmpty ||
+        d.sketch.nativeReplayDirectory != null || d.sketch.progressDirectory != null,
+  )) {
     throw const FormatException(
-      'Use the gallery importer to keep video assets with a project.',
+      'Use the gallery importer to keep media and drawing progress with a project.',
     );
   }
   return drawings;

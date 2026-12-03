@@ -1,10 +1,16 @@
 import 'dart:convert';
+import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
-import 'package:archive/archive.dart';
+import 'package:archive/archive_io.dart';
 import 'package:image/image.dart' as img;
 import 'photo_layer.dart';
+import 'native_replay_files.dart';
+import 'progress_package.dart';
 import 'sketch.dart';
+
+const nativePackageByteLimit = 2 * 1024 * 1024 * 1024;
+const nativePackageEntryLimit = 100000;
 
 typedef ProjectPackageInput = ({SketchDiskImage drawing, String name});
 typedef ProjectPackageStack = ({String name, List<int> members});
@@ -17,14 +23,56 @@ Uint8List encodeNativePackage(ProjectPackageInput request) {
 Uint8List encodeNativePackages(
   List<ProjectPackageInput> projects, {
   List<ProjectPackageStack> stacks = const [],
+  Map<int, Uint8List> covers = const {},
 }) {
+  final memory = OutputMemoryStream();
+  _writePackage(memory, projects, stacks, covers);
+  return memory.getBytes();
+}
+
+void writeNativePackages(
+  File file,
+  List<ProjectPackageInput> projects, {
+  List<ProjectPackageStack> stacks = const [],
+  Map<int, Uint8List> covers = const {},
+}) {
+  final output = OutputFileStream(file.path);
+  try {
+    _writePackage(output, projects, stacks, covers);
+  } finally {
+    output.closeSync();
+  }
+}
+
+void _writePackage(
+  OutputStream stream,
+  List<ProjectPackageInput> projects,
+  List<ProjectPackageStack> stacks,
+  Map<int, Uint8List> covers,
+) {
   if (projects.isEmpty)
     throw const FormatException('Select at least one drawing.');
-  final output = Archive();
+  final output = ZipEncoder()..startEncode(stream);
+  var totalBytes = 0, entries = 0;
+  void add(ArchiveFile entry) {
+    totalBytes += entry.size;
+    if (totalBytes > nativePackageByteLimit) {
+      throw const FormatException(
+        'Editable project packages support up to 2 GiB.',
+      );
+    }
+    if (++entries > nativePackageEntryLimit) {
+      throw const FormatException(
+        'Too many files in the editable project package.',
+      );
+    }
+    output.add(entry, autoClose: false);
+  }
+
   final ids = <String>[];
   for (final project in projects) {
     final id = 'drawing-${DateTime.now().microsecondsSinceEpoch}-${ids.length}';
-    _addNativeDrawing(output, id, project);
+    _addNativeDrawing(add, id, project, covers[ids.length]);
     ids.add(id);
   }
   final groups = <int, ProjectPackageStack>{};
@@ -36,7 +84,7 @@ Uint8List encodeNativePackages(
       groups[member] = stack;
     }
   }
-  output.addFile(
+  add(
     ArchiveFile.bytes(
       'tipstroke.json',
       utf8.encode(
@@ -44,7 +92,7 @@ Uint8List encodeNativePackages(
       ),
     ),
   );
-  output.addFile(
+  add(
     ArchiveFile.bytes(
       'gallery.json',
       utf8.encode(
@@ -68,13 +116,17 @@ Uint8List encodeNativePackages(
       ),
     ),
   );
-  return ZipEncoder().encodeBytes(output);
+  output.endEncode();
 }
 
-void _addNativeDrawing(Archive output, String id, ProjectPackageInput request) {
+void _addNativeDrawing(
+  void Function(ArchiveFile) add,
+  String id,
+  ProjectPackageInput request,
+  Uint8List? cover,
+) {
   final image = request.drawing, root = 'drawings/$id';
-  void bytes(String path, Uint8List data) =>
-      output.addFile(ArchiveFile.bytes(path, data));
+  void bytes(String path, Uint8List data) => add(ArchiveFile.bytes(path, data));
   void json(String path, Object value) =>
       bytes(path, utf8.encode(jsonEncode(value)));
   void tiles(String path, Map<int, Uint32List> source) {
@@ -118,6 +170,27 @@ void _addNativeDrawing(Archive output, String id, ProjectPackageInput request) {
         Uint8List.sublistView(source.original, pos, pos + m.bytes),
       );
       pos += m.bytes;
+    }
+  }
+
+  final replay = image.nativeReplayDirectory;
+  final progress = image.progressDirectory;
+  void addReplayFile(String name, File file) {
+    final input = InputFileStream(file.path);
+    try {
+      add(ArchiveFile.stream('$root/$name', input)..compression = CompressionType.none);
+    } finally {
+      input.closeSync();
+    }
+  }
+  if (replay != null) {
+    for (final entry in nativeReplayFiles(replay)) {
+      addReplayFile(entry.name, entry.file);
+    }
+  }
+  if (progress != null) {
+    for (final entry in progressPackageFiles(progress)) {
+      addReplayFile('$packagedProgressFolder/${entry.name}', entry.file);
     }
   }
 
@@ -257,9 +330,9 @@ void _addNativeDrawing(Archive output, String id, ProjectPackageInput request) {
             ],
           },
       ],
-      'onionBefore': timeline['onionBefore'] ?? 0,
-      'onionAfter': timeline['onionAfter'] ?? 0,
-      'onionOpacity': timeline['onionOpacity'] ?? .25,
+      'onionBefore': timeline['onionBefore'] ?? 1,
+      'onionAfter': timeline['onionAfter'] ?? 1,
+      'onionOpacity': timeline['onionOpacity'] ?? .3,
     };
     if (timeline['videoEdit'] != null) {
       final edit = VideoEdit.fromJson(
@@ -282,7 +355,15 @@ void _addNativeDrawing(Archive output, String id, ProjectPackageInput request) {
         final path = a.id == 'original'
             ? '$root/assets/media/timeline.source'
             : '$root/assets/media/clips/${a.id}.source';
-        bytes(path, file.readAsBytesSync());
+        final source = InputFileStream(file.path);
+        try {
+          add(
+            ArchiveFile.stream(path, source)
+              ..compression = CompressionType.none,
+          );
+        } finally {
+          source.closeSync();
+        }
       }
       manifest['animation']['mediaPositionUs'] =
           timeline['videoPositionUs'] ?? 0;
@@ -294,7 +375,16 @@ void _addNativeDrawing(Archive output, String id, ProjectPackageInput request) {
         'canvasScale': 1.0,
         'durationUs': edit.durationUs,
         'assets': assets,
-        'edit': edit.json['clips'],
+        'edit': [
+          for (final c in edit.clips.take(math.max(1, edit.sequenceLength)))
+            c.json,
+        ],
+        if (edit.overlayStarts.isNotEmpty)
+          'timedOverlays': [
+            for (final c in edit.clips.skip(edit.sequenceLength))
+              {'startUs': edit.overlayStarts[c.id], 'clip': c.json},
+          ],
+        if (edit.sequenceLength == 0) 'overlayOnly': true,
       };
     }
     for (final l in image.layers) {
@@ -312,6 +402,10 @@ void _addNativeDrawing(Archive output, String id, ProjectPackageInput request) {
     }
   }
   json('$root/manifest.json', manifest);
+  if (cover != null) {
+    bytes('$root/thumbnail.png', cover);
+    return;
+  }
   final doc = Sketch()..restoreFromDisk(image);
   final scale = math.min(1.0, 256 / math.max(image.width, image.height));
   final thumb = img.Image(

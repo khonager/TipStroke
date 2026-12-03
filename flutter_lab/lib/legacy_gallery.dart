@@ -34,6 +34,32 @@ class LegacyGallery {
     return readGalleryOrder(names, items);
   }
 
+  Future<bool> hasUncopiedDrawings(GalleryStore store) async {
+    final copied = await store.copiedNativeIds();
+    if (Platform.isIOS) {
+      final order = await list();
+      return order.drawings.any((drawing) => !copied.contains(drawing.id));
+    }
+    return !await nativeDrawingEntries(support, exclude: copied).isEmpty;
+  }
+
+  Future<GallerySourceOrder> organizationFor(String id, String name) async {
+    if (Platform.isIOS) {
+      // A prepared drawing can still open when the host index is unavailable.
+      try {
+        return await list();
+      } on PlatformException {
+        return const (drawings: <GallerySourceDrawing>[], stacks: <String, String>{});
+      } on MissingPluginException {
+        return const (drawings: <GallerySourceDrawing>[], stacks: <String, String>{});
+      }
+    }
+    final order = await readGalleryOrderFile(
+      File('${support.path}/drawings/gallery.json'),
+    );
+    return readGalleryOrder({id: name}, order);
+  }
+
   Future<({Directory directory, bool staged})> open(String id) async {
     if (!isNativeDrawingId(id))
       throw const FormatException('Invalid drawing ID.');

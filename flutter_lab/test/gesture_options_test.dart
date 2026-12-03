@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ink_lab/gesture_options.dart';
 import 'package:ink_lab/main.dart';
+import 'package:ink_lab/sketch.dart';
 
 void main() {
   test(
@@ -54,6 +55,100 @@ void main() {
       expect(restored.fillAnimationMs, 1250);
       restored.restore({'fillAnimationMs': 99999});
       expect(restored.fillAnimationMs, 5000);
+    },
+  );
+  testWidgets(
+    'one-finger shortcuts preview color and complete a moved contact only once',
+    (tester) async {
+      final dir = Directory.systemTemp.createTempSync('ts-drag-settings-');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      await tester.pumpWidget(
+        MaterialApp(home: DrawingPage(sketchFile: File('${dir.path}/lab'))),
+      );
+      final surface = find.byKey(const ValueKey('drawing-surface'));
+      final dynamic editor = tester.state(find.byType(DrawingPage));
+      for (
+        int i = 0;
+        i < 80 && (surface.evaluate().isEmpty || editor.brushPrefs == null);
+        i++
+      ) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 15)),
+        );
+        await tester.pump();
+      }
+      final doc = editor.doc as Sketch;
+      final gestures = editor.brushPrefs.gestures as GestureOptions;
+      final p = tester.getCenter(surface);
+      final q = p + const Offset(32, 0);
+      await tester.dragFrom(p, const Offset(20, 0));
+      await tester.pump();
+      expect(doc.canUndo, isTrue);
+      gestures.drag = FingerDrag.undo;
+      await tester.tapAt(p);
+      expect(doc.canUndo, isTrue);
+      final cancelled = await tester.startGesture(p);
+      await cancelled.moveTo(q);
+      await cancelled.cancel();
+      expect(doc.canUndo, isTrue);
+      await tester.dragFrom(p, const Offset(24, 0));
+      await tester.pump();
+      expect(doc.canUndo, isFalse);
+      gestures.drag = FingerDrag.redo;
+      await tester.dragFrom(p, const Offset(24, 0));
+      await tester.pump();
+      expect(doc.canUndo, isTrue);
+      gestures.drag = FingerDrag.pick;
+      doc.color = 0xff29ab42;
+      final original = doc.color;
+      final preview = find.byKey(const ValueKey('finger-color-preview'));
+      final pick = await tester.startGesture(p);
+      await pick.moveTo(q);
+      await tester.pump();
+      expect(preview, findsOneWidget);
+      final lens = find.byType(RawMagnifier);
+      final magnifier = tester.widget<RawMagnifier>(lens);
+      expect(magnifier.magnificationScale, 5);
+      expect(tester.getCenter(lens) + magnifier.focalPointOffset, q);
+      expect(tester.getCenter(lens).dy, lessThan(q.dy));
+
+      expect(doc.color, original);
+      final second = await tester.startGesture(p + const Offset(0, 42));
+      await tester.pump();
+      expect(preview, findsNothing);
+      await second.up();
+      await pick.up();
+      expect(doc.color, original);
+      final finalPick = await tester.startGesture(p);
+      await finalPick.moveTo(q);
+      await tester.pump();
+      expect(preview, findsOneWidget);
+      final sampled =
+          (tester.widget<DecoratedBox>(preview).decoration as BoxDecoration)
+              .color!
+              .toARGB32();
+      await finalPick.up();
+      await tester.pump();
+      expect(doc.color, sampled);
+      expect(doc.color, isNot(original));
+      expect(preview, findsNothing);
+      gestures.drag = FingerDrag.draw;
+      final undoBeforeHold = doc.undoCount;
+      doc.color = original;
+      final held = await tester.startGesture(p);
+      await tester.pump(Duration(milliseconds: gestures.holdMs + 1));
+      expect(preview, findsOneWidget);
+      await held.moveTo(q);
+      await tester.pump();
+      expect(doc.color, original);
+      await held.up();
+      await tester.pump();
+      expect(doc.color, sampled);
+      expect(doc.undoCount, undoBeforeHold);
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 350)),
+      );
+      await tester.pumpWidget(const SizedBox.shrink());
     },
   );
   testWidgets(

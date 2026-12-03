@@ -38,14 +38,18 @@ class _TransformPage extends StatefulWidget {
 class _TransformPageState extends State<_TransformPage> {
   var mode = SelectionTransformMode.uniform;
   var mesh = WarpMesh.identity(), offset = Offset.zero;
-  double sx = 1, sy = 1, degrees = 0, radius = .22;
-  bool flipX = false, flipY = false, smooth = false, changed = false;
+  double sx = 1, sy = 1, degrees = 0, radius = .25;
+  bool flipX = false, flipY = false, changed = false;
+  late bool smooth =
+      widget.doc.pixelTip == null &&
+      (widget.doc.width > 128 || widget.doc.height > 128);
   int divisions = 4;
   ui.Image? image;
   Rect get source => widget.bounds;
-  late final Rect viewport = source.inflate(
-    math.max(16, math.max(source.width, source.height) * .5),
-  );
+  Rect? imageViewport;
+  Rect get initialViewport =>
+      source.inflate(math.max(16, math.max(source.width, source.height) * .5));
+  late Rect viewport = initialViewport;
   var screen = Size.zero;
   double get scale =>
       math.min(screen.width / viewport.width, screen.height / viewport.height);
@@ -58,7 +62,7 @@ class _TransformPageState extends State<_TransformPage> {
   PixelTransform get transform => PixelTransform(
     center: source.center,
     sourceBounds: source,
-    mesh: mesh,
+    mesh: identical(mesh, WarpMesh.identity()) ? null : mesh,
     offset: offset,
     scaleX: sx,
     scaleY: sy,
@@ -98,6 +102,7 @@ class _TransformPageState extends State<_TransformPage> {
     try {
       do {
         needsImage = false;
+        final renderedViewport = viewport;
         final factor = math.min(
           1.0,
           360 / math.max(viewport.width, viewport.height),
@@ -140,6 +145,7 @@ class _TransformPageState extends State<_TransformPage> {
             setState(() {
               image?.dispose();
               image = next;
+              imageViewport = renderedViewport;
             });
           } finally {
             codec.dispose();
@@ -174,94 +180,134 @@ class _TransformPageState extends State<_TransformPage> {
     });
   }
 
-  Offset? start, startOffset, last;
-  Offset? fixedDest;
+  Future<void> exactSize() async {
+    final oldX = sx, oldY = sy, oldAngle = degrees, wasChanged = changed;
+    final keep = await showDialog<bool>(
+      context: context,
+      builder: (_) => _ExactTransform(
+        scaleX: sx,
+        scaleY: sy,
+        angle: degrees,
+        linked: mode == SelectionTransformMode.uniform,
+        onPreview: (x, y, angle) => edit(() {
+          sx = x;
+          sy = y;
+          degrees = angle;
+        }),
+      ),
+    );
+    if (!mounted || keep == true) return;
+    edit(() {
+      sx = oldX;
+      sy = oldY;
+      degrees = oldAngle;
+    });
+    changed = wasChanged;
+  }
+
+  void fitToCanvas() {
+    final bounds = transform.footprint(source);
+    if (bounds.isEmpty) return;
+    final canvas = Rect.fromLTWH(
+      0,
+      0,
+      widget.doc.width.toDouble(),
+      widget.doc.height.toDouble(),
+    );
+    final factor = math.min(
+      math.min(canvas.width / bounds.width, canvas.height / bounds.height),
+      8 / math.max(sx, sy),
+    );
+    offset =
+        canvas.center -
+        source.center +
+        (source.center + offset - bounds.center) * factor;
+    sx *= factor;
+    sy *= factor;
+    viewport = canvas;
+  }
+
+  final pointers = <int>{};
+  Offset? last;
   int col = 0, row = 0;
-  bool handle = false;
-  double startX = 1, startY = 1;
-  WarpMesh? beginMesh;
-  PixelTransform? initialTransform;
-  void down(ScaleStartDetails d) {
-    if (d.pointerCount != 1) return;
-    start = last = toDoc(d.localFocalPoint);
-    startOffset = offset;
-    startX = sx;
-    startY = sy;
-    beginMesh = mesh;
-    initialTransform = transform;
+  bool handle = false, changedBeforeDrag = false;
+  PixelTransform? beforeDrag;
+
+  void down(PointerDownEvent event) {
+    pointers.add(event.pointer);
+    if (pointers.length > 1) {
+      cancelDrag();
+      return;
+    }
+    last = toDoc(event.localPosition);
+    beforeDrag = transform;
+    changedBeforeDrag = changed;
     handle = false;
     final points = handles;
-    var limit = 28.0 / scale;
+    var limit = 36.0 / scale;
     for (int k = 0; k < points.length; k++) {
-      final distance = (points[k] - start!).distance;
-      if (distance <= limit) {
+      final distance = (points[k] - last!).distance;
+      if (distance < limit) {
         limit = distance;
         handle = true;
         col = k % (grid + 1);
         row = k ~/ (grid + 1);
       }
     }
-    fixedDest = initialTransform!.forward(vertex(grid - col, grid - row));
   }
 
-  void move(ScaleUpdateDetails d) {
-    if (start == null) return;
-    if (d.pointerCount != 1) {
-      edit(() {
-        offset = startOffset!;
-        sx = startX;
-        sy = startY;
-        mesh = beginMesh!;
-      });
-      start = null;
-      return;
-    }
-    final point = toDoc(d.localFocalPoint), initial = initialTransform!;
-    final from = uv(initial.inverseAffine(start!)),
-        at = uv(initial.inverseAffine(point));
-    final delta = at - from;
+  void cancelDrag() {
+    final saved = beforeDrag;
+    if (saved == null) return;
+    beforeDrag = null;
+    last = null;
+    edit(() {
+      offset = saved.offset;
+      sx = saved.scaleX;
+      sy = saved.scaleY;
+      mesh = saved.mesh ?? WarpMesh.identity();
+    });
+    changed = changedBeforeDrag;
+  }
+
+  void move(PointerMoveEvent event) {
+    final previous = last;
+    if (previous == null || pointers.length != 1) return;
+    final point = toDoc(event.localPosition);
+    if (point == previous) return;
+    final current = transform;
+    final from = uv(current.inverseAffine(previous));
+    final step = uv(current.inverseAffine(point)) - from;
     if (local) {
-      final previous = uv(transform.inverseAffine(last!)), step = at - previous;
-      if (step.distanceSquared > 0)
-        edit(() {
-          mesh = mesh.deform(
-            mode,
-            previous,
-            step,
-            radius,
-            source.width / source.height,
-          );
-        });
+      edit(() {
+        mesh = mesh.deform(
+          mode,
+          from,
+          step,
+          radius,
+          source.width * sx / (source.height * sy),
+        );
+      });
     } else if (mode == SelectionTransformMode.distort ||
         mode == SelectionTransformMode.warp) {
-      if (handle)
+      if (handle) {
         edit(() {
           mesh = mode == SelectionTransformMode.distort
-              ? beginMesh!.distortCorner(col, row, delta)
-              : beginMesh!.moveControl(col, row, grid, delta);
+              ? mesh.distortCorner(col, row, step)
+              : mesh.moveControl(col, row, grid, step);
         });
+      }
     } else if (!handle) {
-      edit(() {
-        offset = startOffset! + point - start!;
-      });
+      edit(() => offset += point - previous);
     } else {
-      final opposite = uv(vertex(grid - col, grid - row));
-      double ratio(double a, double b) =>
-          b.abs() < .001 ? 1 : (a / b).clamp(.05, 32);
+      final x = math.exp(step.dx * (col == 0 ? -2 : 2));
+      final y = math.exp(step.dy * (row == 0 ? -2 : 2));
+      final uniform = step.dx.abs() > step.dy.abs() ? x : y;
       edit(() {
-        final rx = ratio(at.dx - opposite.dx, from.dx - opposite.dx),
-            ry = ratio(at.dy - opposite.dy, from.dy - opposite.dy);
-        final uniform = ratio(
-          (at - opposite).distance,
-          (from - opposite).distance,
-        );
-        sx = (startX * (mode == SelectionTransformMode.uniform ? uniform : rx))
-            .clamp(.05, 32);
-        sy = (startY * (mode == SelectionTransformMode.uniform ? uniform : ry))
-            .clamp(.05, 32);
-        offset = startOffset!;
-        offset +=
-            fixedDest! - transform.forward(vertex(grid - col, grid - row));
+        sx = (sx * (mode == SelectionTransformMode.uniform ? uniform : x))
+            .clamp(.01, 8);
+        sy = (sy * (mode == SelectionTransformMode.uniform ? uniform : y))
+            .clamp(.01, 8);
       });
     }
     last = point;
@@ -298,21 +344,27 @@ class _TransformPageState extends State<_TransformPage> {
               builder: (_, c) {
                 screen = c.biggest;
                 final pts = handles.map((p) => origin + p * scale).toList();
-                return GestureDetector(
+                return Listener(
                   key: const ValueKey('selection-transform-surface'),
                   behavior: HitTestBehavior.opaque,
-                  onScaleStart: down,
-                  onScaleUpdate: move,
-                  onScaleEnd: (_) {
-                    start = null;
+                  onPointerDown: down,
+                  onPointerMove: move,
+                  onPointerCancel: (e) {
+                    pointers.remove(e.pointer);
+                    cancelDrag();
+                  },
+                  onPointerUp: (e) {
+                    pointers.remove(e.pointer);
+                    beforeDrag = null;
+                    last = null;
                     preview();
                   },
                   child: CustomPaint(
                     size: screen,
                     painter: _GridPreview(
                       image,
-                      origin + viewport.topLeft * scale,
-                      viewport.size * scale,
+                      origin + (imageViewport ?? viewport).topLeft * scale,
+                      (imageViewport ?? viewport).size * scale,
                       pts,
                       grid,
                       local,
@@ -323,25 +375,81 @@ class _TransformPageState extends State<_TransformPage> {
               },
             ),
           ),
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: [
+                for (final (tool, icon, label) in const [
+                  (
+                    SelectionTransformMode.freeform,
+                    Icons.crop_free,
+                    'Freeform',
+                  ),
+                  (
+                    SelectionTransformMode.uniform,
+                    Icons.aspect_ratio,
+                    'Uniform',
+                  ),
+                  (SelectionTransformMode.distort, Icons.transform, 'Distort'),
+                  (SelectionTransformMode.warp, Icons.grid_on, 'Warp'),
+                ])
+                  Semantics(
+                    selected: mode == tool,
+                    child: TextButton(
+                      style: TextButton.styleFrom(
+                        backgroundColor: mode == tool
+                            ? Theme.of(context).colorScheme.secondaryContainer
+                            : null,
+                        foregroundColor: mode == tool
+                            ? Theme.of(context).colorScheme.onSecondaryContainer
+                            : null,
+                      ),
+                      onPressed: () => setState(() => mode = tool),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [Icon(icon), Text(label)],
+                      ),
+                    ),
+                  ),
+                PopupMenuButton<SelectionTransformMode>(
+                  tooltip: 'More transform tools',
+                  initialValue: local ? mode : null,
+                  onSelected: (value) => setState(() => mode = value),
+                  itemBuilder: (_) => [
+                    for (final (tool, label) in const [
+                      (SelectionTransformMode.push, 'Push'),
+                      (SelectionTransformMode.bulge, 'Bulge'),
+                      (SelectionTransformMode.pinch, 'Pinch'),
+                    ])
+                      CheckedPopupMenuItem(
+                        value: tool,
+                        checked: mode == tool,
+                        child: Text(label),
+                      ),
+                  ],
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(Icons.more_horiz),
+                        Text(
+                          local
+                              ? mode.name[0].toUpperCase() +
+                                    mode.name.substring(1)
+                              : 'More',
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
           Wrap(
             alignment: WrapAlignment.center,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              DropdownButton<SelectionTransformMode>(
-                value: mode,
-                items: [
-                  for (final v in SelectionTransformMode.values)
-                    DropdownMenuItem(
-                      value: v,
-                      child: Text(
-                        v.name[0].toUpperCase() + v.name.substring(1),
-                      ),
-                    ),
-                ],
-                onChanged: (v) => setState(() {
-                  mode = v!;
-                }),
-              ),
               if (mode == SelectionTransformMode.warp)
                 DropdownButton<int>(
                   value: divisions,
@@ -358,8 +466,8 @@ class _TransformPageState extends State<_TransformPage> {
                   width: 164,
                   child: Slider(
                     value: radius,
-                    min: .04,
-                    max: .8,
+                    min: .08,
+                    max: 1,
                     label: 'Area ${(radius * 100).round()}%',
                     onChanged: (v) => setState(() => radius = v),
                   ),
@@ -372,8 +480,18 @@ class _TransformPageState extends State<_TransformPage> {
                 ],
                 onChanged: (v) => edit(() => smooth = v!),
               ),
+              IconButton(
+                tooltip: 'Exact size and rotation',
+                onPressed: exactSize,
+                icon: const Icon(Icons.straighten),
+              ),
               for (final (icon, label, action)
                   in <(IconData, String, VoidCallback)>[
+                    (
+                      Icons.fit_screen_outlined,
+                      'Fit selection to canvas',
+                      fitToCanvas,
+                    ),
                     (Icons.flip, 'Flip horizontally', () => flipX = !flipX),
                     (
                       Icons.flip_camera_android,
@@ -390,6 +508,7 @@ class _TransformPageState extends State<_TransformPage> {
                       Icons.restore,
                       'Reset transform',
                       () {
+                        viewport = initialViewport;
                         sx = sy = 1;
                         degrees = 0;
                         offset = Offset.zero;
@@ -409,6 +528,112 @@ class _TransformPageState extends State<_TransformPage> {
       ),
     ),
   );
+}
+
+class _ExactTransform extends StatefulWidget {
+  const _ExactTransform({
+    required this.scaleX,
+    required this.scaleY,
+    required this.angle,
+    required this.linked,
+    required this.onPreview,
+  });
+  final double scaleX, scaleY, angle;
+  final bool linked;
+  final void Function(double, double, double) onPreview;
+
+  @override
+  State<_ExactTransform> createState() => _ExactTransformState();
+}
+
+class _ExactTransformState extends State<_ExactTransform> {
+  late final width = TextEditingController(
+    text: (widget.scaleX * 100).toString(),
+  );
+  late final height = TextEditingController(
+    text: (widget.scaleY * 100).toString(),
+  );
+  late double angle = (widget.angle + 180) % 360 - 180;
+  double? percent(TextEditingController field) {
+    final value = double.tryParse(field.text);
+    return value != null && value >= 1 && value <= 800 ? value : null;
+  }
+
+  void preview() {
+    setState(() {});
+    final x = percent(width), y = percent(height);
+    if (x != null && y != null) widget.onPreview(x / 100, y / 100, angle);
+  }
+
+  @override
+  void dispose() {
+    width.dispose();
+    height.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final valid = percent(width) != null && percent(height) != null;
+    return AlertDialog(
+      title: const Text('Exact size and rotation'),
+      scrollable: true,
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Row(
+            children: [
+              for (final (field, other, label) in [
+                (width, height, 'Width %'),
+                (height, width, 'Height %'),
+              ])
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 4),
+                    child: TextField(
+                      controller: field,
+                      decoration: InputDecoration(labelText: label),
+                      keyboardType: const TextInputType.numberWithOptions(
+                        decimal: true,
+                      ),
+                      onChanged: (text) {
+                        if (widget.linked) other.text = text;
+                        preview();
+                      },
+                    ),
+                  ),
+                ),
+            ],
+          ),
+          Text(
+            valid
+                ? (widget.linked ? '1–800% · linked in Uniform mode' : '1–800%')
+                : 'Enter a size from 1% to 800%.',
+          ),
+          Text('Rotation ${angle.round()}°'),
+          Slider(
+            value: angle,
+            min: -180,
+            max: 180,
+            onChanged: (v) {
+              angle = v;
+              preview();
+            },
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context, false),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: valid ? () => Navigator.pop(context, true) : null,
+          child: const Text('Done'),
+        ),
+      ],
+    );
+  }
 }
 
 class _GridPreview extends CustomPainter {

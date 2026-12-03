@@ -154,7 +154,7 @@ void main() {
         );
         await tester.pump();
       }
-      await tester.longPress(find.text('Eraser'));
+      await tester.longPress(find.byKey(const ValueKey('dock-eraser')));
       await tester.pumpAndSettle();
       await tester.ensureVisible(find.text('Brush aids'));
       await tester.pumpAndSettle();

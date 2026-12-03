@@ -44,7 +44,71 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  verify:
+    if: inputs.simulator_run_id != '' || inputs.android_run_id != ''
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Wait for the matching iPhone and iPad simulator checks
+        if: inputs.simulator_run_id != ''
+        timeout-minutes: 65
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CI_RUN_ID: ${{ inputs.simulator_run_id }}
+        run: |
+          set -euo pipefail
+          [[ "$CI_RUN_ID" =~ ^[0-9]+$ ]]
+          endpoint="repos/$GITHUB_REPOSITORY/actions/runs/$CI_RUN_ID"
+          run=$(gh api "$endpoint")
+          [[ $(jq -r '.path' <<<"$run") == '.github/workflows/flutter-lab-ios.yml' ]]
+          tested=$(jq -r '.head_sha' <<<"$run")
+          if [[ "$tested" != "$GITHUB_SHA" ]]; then
+            git fetch --no-tags --depth=1 origin "$tested"
+            git diff --exit-code "$tested" HEAD -- . ':(exclude)tools/test-flutter-lab.py' ':(exclude).github/workflows/testflight.yml'
+          fi
+          while true; do
+            jobs=$(gh api "$endpoint/jobs?filter=all&per_page=100")
+            selected=$(jq -c '[.jobs[] | select(.name == "iPhone" or .name == "iPad")] | group_by(.name) | map(max_by([.run_attempt, .id]))' <<<"$jobs")
+            if jq -e 'length == 2 and all(.conclusion == "success")' <<<"$selected" >/dev/null; then
+              echo "Embedded iPhone and iPad checks passed for $tested"
+              break
+            fi
+            if [[ $(gh api "$endpoint" --jq .status) == completed ]]; then
+              echo "::error::The embedded iPhone or iPad check did not pass"
+              exit 1
+            fi
+            sleep 30
+          done
+
+      - name: Wait for the matching signed Android upgrade
+        if: inputs.android_run_id != ''
+        timeout-minutes: 65
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CI_RUN_ID: ${{ inputs.android_run_id }}
+        run: |
+          set -euo pipefail
+          [[ "$CI_RUN_ID" =~ ^[0-9]+$ ]]
+          endpoint="repos/$GITHUB_REPOSITORY/actions/runs/$CI_RUN_ID"
+          run=$(gh api "$endpoint")
+          [[ $(jq -r '.path' <<<"$run") == '.github/workflows/flutter-drawing-lab.yml' ]]
+          tested=$(jq -r '.head_sha' <<<"$run")
+          if [[ "$tested" != "$GITHUB_SHA" ]]; then
+            git fetch --no-tags --depth=1 origin "$tested"
+            git diff --exit-code "$tested" HEAD -- . ':(exclude)ios/TipStrokeUITests/**' ':(exclude)flutter_lab/plugins/tipstroke_media/ios/**' ':(exclude).github/workflows/flutter-lab-ios.yml' ':(exclude).github/workflows/testflight.yml'
+          fi
+          while true; do
+            result=$(gh api "$endpoint/jobs" --jq '.jobs[] | select(.name == "build") | (.conclusion // .status)')
+            case "$result" in
+              success) echo "Signed Android migration checks passed for $tested"; break ;;
+              in_progress|queued|waiting|pending) sleep 30 ;;
+              *) echo "::error::Signed Android check ended with status $result"; exit 1 ;;
+            esac
+          done
+
   release:
+    needs: verify
+    if: ${{ !cancelled() && (needs.verify.result == 'success' || needs.verify.result == 'skipped') }}
     runs-on: xcode-27
     env:
       XCODE_PROJECT: ${{ (github.event_name == 'push' || inputs.embedded_flutter) && 'ios/TipStrokeFlutter.xcodeproj' || 'ios/TipStroke.xcodeproj' }}
@@ -112,11 +176,21 @@ jobs:
           xcode-project use-profiles --project "$XCODE_PROJECT"
 
       - name: Archive and export signed IPA
+        id: archive
         run: |
           build=$((7 + GITHUB_RUN_NUMBER))
           if (( GITHUB_RUN_ATTEMPT > 1 )); then build="$build.$GITHUB_RUN_ATTEMPT"; fi
           xcode-project build-ipa "--$XCODE_CONTAINER_KIND" "$XCODE_CONTAINER" --scheme TipStroke \
             --archive-xcargs "CURRENT_PROJECT_VERSION=$build"
+
+      - name: Report Xcode archive and export errors
+        if: failure() && steps.archive.outcome == 'failure'
+        run: |
+          log="/tmp/xcodebuild_logs/TipStrokeFlutter.log"
+          if [[ -f "$log" ]]; then
+            grep -Ei 'error:|error distributing|exportArchive|No space left on device' "$log" | tail -25 || true
+          fi
+          df -h "$RUNNER_TEMP"
 
       - name: Verify the SDK in the signed app
         run: |
@@ -150,71 +224,30 @@ jobs:
             xcrun lipo "$app/$binary" -verify_arch arm64
           done
 
-      - name: Wait for the matching iPhone and iPad simulator checks
-        if: inputs.simulator_run_id != ''
-        timeout-minutes: 65
-        env:
-          GH_TOKEN: ${{ github.token }}
-          CI_RUN_ID: ${{ inputs.simulator_run_id }}
-        run: |
-          set -euo pipefail
-          [[ "$CI_RUN_ID" =~ ^[0-9]+$ ]]
-          endpoint="repos/$GITHUB_REPOSITORY/actions/runs/$CI_RUN_ID"
-          run=$(gh api "$endpoint")
-          [[ $(jq -r '.path' <<<"$run") == '.github/workflows/flutter-lab-ios.yml' ]]
-          tested=$(jq -r '.head_sha' <<<"$run")
-          if [[ "$tested" != "$GITHUB_SHA" ]]; then
-            git fetch --no-tags --depth=1 origin "$tested"
-            git diff --exit-code "$tested" HEAD -- . ':(exclude).github/workflows/testflight.yml'
-          fi
-          while true; do
-            jobs=$(gh api "$endpoint/jobs")
-            selected=$(jq -c '[.jobs[] | select(.name == "iPhone" or .name == "iPad")]' <<<"$jobs")
-            if jq -e 'length == 2 and all(.conclusion == "success")' <<<"$selected" >/dev/null; then
-              echo "Embedded iPhone and iPad checks passed for $tested"
-              break
-            fi
-            if [[ $(gh api "$endpoint" --jq .status) == completed ]]; then
-              echo "::error::The embedded iPhone or iPad check did not pass"
-              exit 1
-            fi
-            sleep 30
-          done
-
-      - name: Wait for the matching signed Android upgrade
-        if: inputs.android_run_id != ''
-        timeout-minutes: 65
-        env:
-          GH_TOKEN: ${{ github.token }}
-          CI_RUN_ID: ${{ inputs.android_run_id }}
-        run: |
-          set -euo pipefail
-          [[ "$CI_RUN_ID" =~ ^[0-9]+$ ]]
-          endpoint="repos/$GITHUB_REPOSITORY/actions/runs/$CI_RUN_ID"
-          run=$(gh api "$endpoint")
-          [[ $(jq -r '.path' <<<"$run") == '.github/workflows/flutter-drawing-lab.yml' ]]
-          [[ $(jq -r '.head_sha' <<<"$run") == "$GITHUB_SHA" ]]
-          while true; do
-            result=$(gh api "$endpoint/jobs" --jq '.jobs[] | select(.name == "build") | (.conclusion // .status)')
-            case "$result" in
-              success) echo "Signed Android migration checks passed for $GITHUB_SHA"; break ;;
-              in_progress|queued|waiting|pending) sleep 30 ;;
-              *) echo "::error::Signed Android check ended with status $result"; exit 1 ;;
-            esac
-          done
-
       - name: Upload to TestFlight
         env:
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
           ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
         run: |
+          set -o pipefail
           umask 077
           keys="$HOME/.appstoreconnect/private_keys"
           mkdir -p "$keys"
           printf '%s\n' "$ASC_PRIVATE_KEY" > "$keys/AuthKey_${ASC_KEY_ID}.p8"
-          xcrun altool --upload-app -f build/ios/ipa/TipStroke.ipa -t ios \
-            --apiKey "$ASC_KEY_ID" --apiIssuer "$ASC_ISSUER_ID"
+          network_error='NSURLErrorDomain Code=-(1001|1003|1004|1005|1009)([^[:digit:]]|$)'
+          for attempt in 1 2 3; do
+            log="$RUNNER_TEMP/testflight-upload-$attempt.log"
+            if xcrun altool --upload-app -f build/ios/ipa/TipStroke.ipa -t ios \
+                --apiKey "$ASC_KEY_ID" --apiIssuer "$ASC_ISSUER_ID" 2>&1 | tee "$log"; then
+              break
+            fi
+            if [[ "$attempt" == 3 ]] || [[ ! $(< "$log") =~ $network_error ]]; then
+              exit 1
+            fi
+            echo "App Store Connect connection failed during upload. Retrying the signed archive."
+            sleep "$((attempt * 15))"
+          done
 
       - name: Check processing and tester availability in App Store Connect
         if: env.XCODE_CONTAINER_KIND == 'workspace'

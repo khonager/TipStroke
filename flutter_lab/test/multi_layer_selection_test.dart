@@ -16,6 +16,105 @@ void put(Sketch doc, int layer, int x, int color) {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
+  test('selected paint layers erase live, cancel, and undo together', () {
+    final doc = Sketch(width: 128, height: 128);
+    for (var i = 0; i < 4; i++) {
+      if (i > 0) doc.addLayer();
+      put(doc, i, 9, 0xffaa4422);
+    }
+    doc
+      ..selectLayer(1)
+      ..toggleLayerSelection(0)
+      ..toggleLayerSelection(2)
+      ..setAlphaLocked(2, true)
+      ..tool = DrawingTool.eraser
+      ..size = 32;
+    final history = doc.undoCount;
+    void start() => doc.start(const Offset(9, 8), 1, 0, 0);
+    void expectSelected(Sketch drawing, int value) {
+      expect(drawing.layerPixel(0, 9, 8), value);
+      expect(drawing.layerPixel(1, 9, 8), value);
+      expect(drawing.layerPixel(2, 9, 8), 0xffaa4422);
+      expect(drawing.layerPixel(3, 9, 8), 0xffaa4422);
+    }
+
+    start();
+    expectSelected(doc, 0);
+    expectSelected(
+      Sketch()..restoreFromDisk(doc.snapshotForDisk()),
+      0xffaa4422,
+    );
+    doc.cancel();
+    expectSelected(doc, 0xffaa4422);
+    expect(doc.undoCount, history);
+    start();
+    expect(doc.finish(), isTrue);
+    expect(doc.undoCount, history + 1);
+    doc.undo();
+    expectSelected(doc, 0xffaa4422);
+    doc.redo();
+    expectSelected(doc, 0);
+  });
+
+  test(
+    'mixed erasing edits the transformed photo mask and paint in one undo',
+    () async {
+      final source = img.encodePng(
+        img.Image(width: 20, height: 16, numChannels: 4)
+          ..clear(img.ColorRgba8(30, 60, 90, 255)),
+      );
+      final photo = PhotoLayer.fromMetadata({
+        'width': 20,
+        'height': 16,
+        'x': 10,
+        'y': 8,
+        'scale': 1,
+        'angle': 0,
+        'stretchX': 1,
+        'stretchY': 1,
+        'filtered': false,
+        'imageBytes': source.length,
+        'masks': [],
+      }, source);
+      final doc = Sketch(width: 32, height: 32);
+      expect(await doc.placePhoto(0, photo, importing: true), isTrue);
+      doc.addLayer();
+      put(doc, 1, 9, 0xfffedcba);
+      doc
+        ..toggleLayerSelection(0)
+        ..tool = DrawingTool.eraser
+        ..size = 4;
+      final history = doc.undoCount;
+      void start() => doc.start(const Offset(9.5, 8.5), 1, 0, 0);
+      start();
+      expect(doc.erasingPhoto, isTrue);
+      expect(doc.layerPixel(0, 9, 8), 0);
+      expect(doc.layerPixel(1, 9, 8), 0);
+      final cancelled = doc.finishPhotoEraser();
+      doc.cancel();
+      expect(await cancelled, isFalse);
+      expect(doc.layerPixel(0, 9, 8), 0xff1e3c5a);
+      expect(doc.layerPixel(1, 9, 8), 0xfffedcba);
+
+      start();
+      expect(await doc.finishPhotoEraser(), isTrue);
+      expect(doc.undoCount, history + 1);
+      final erased = doc.layerPhoto(0)!;
+      expect(erased.original.take(erased.encodedLength), source);
+      expect(erased.masks, isNotEmpty);
+      expect(doc.layerPixel(0, 9, 8), 0);
+      expect(doc.layerPixel(0, 6, 8), 0xff1e3c5a);
+      expect(doc.layerPixel(1, 9, 8), 0);
+      doc.undo();
+      expect(doc.layerPhoto(0)!.masks, isEmpty);
+      expect(doc.layerPixel(0, 9, 8), 0xff1e3c5a);
+      expect(doc.layerPixel(1, 9, 8), 0xfffedcba);
+      doc.redo();
+      expect(doc.layerPhoto(0)!.masks, isNotEmpty);
+      expect(doc.layerPixel(1, 9, 8), 0);
+    },
+  );
+
   test(
     'multiple raster layers move their own ARGB through crossings as one reversible edit',
     () {

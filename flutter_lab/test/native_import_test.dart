@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ink_lab/native_import.dart';
+import 'package:ink_lab/progress_recording.dart';
 import 'package:ink_lab/native_package.dart';
 import 'package:ink_lab/native_package_picker.dart';
 import 'package:ink_lab/sketch_store.dart';
@@ -44,6 +45,10 @@ void main() {
       final photo = sketch.layerPhoto(2)!;
       expect(sketch.read(2, 3), 0);
       expect(sketch.read(4, 4), 0xff0000ff);
+      final historyDir = await Directory.systemTemp.createTemp('edited-native-replay-');
+      addTearDown(() => historyDir.delete(recursive: true));
+      final history = ProgressRecording(historyDir);
+      await history.open(sketch);
       expect(await sketch.placePhoto(2, photo.positioned(36, 16, 1, 0)), true);
       expect(sketch.read(22, 3), 0);
       expect(sketch.read(24, 4), 0xff0000ff);
@@ -63,6 +68,10 @@ void main() {
       expect(unshared.layerPhoto(2)!.x, 26);
       unshared.selectFrame(0);
       expect(unshared.layerPhoto(2)!.x, 12);
+      history.capture(sketch);
+      await history.drained;
+      expect(history.count, 2);
+      sketch.progressDirectory = historyDir;
       await File('${fixture}_edited.tipstroke').writeAsBytes(
         encodeNativePackage((
           drawing: sketch.snapshotForDisk(),
@@ -74,6 +83,23 @@ void main() {
         ? 'Set TIPSTROKE_FLUTTER_FIXTURE_DIR to run with the Android writer.'
         : false,
   );
+  final returnedPackage = Platform.environment['TIPSTROKE_NATIVE_RETURN_PACKAGE'];
+  test('Flutter reads its recording after Android imports and re-exports the project', () async {
+    final directory = await Directory.systemTemp.createTemp('native-return-');
+    addTearDown(() => directory.delete(recursive: true));
+    await visitNativePackage(File(returnedPackage!), (_, name, doc, _) async {
+      expect(name, 'Flutter revised');
+      await persistImportedMedia(doc, directory);
+      final history = ProgressRecording(doc.progressDirectory!);
+      await history.openForReplay();
+      expect(history.count, 2);
+      final before = await history.frame(0)..selectLayer(2);
+      final after = await history.frame(1)..selectLayer(2);
+      expect(before.read(4, 4), 0xff0000ff);
+      expect(after.read(4, 4), 0);
+      expect(after.read(24, 4), 0xff0000ff);
+    });
+  }, skip: returnedPackage == null ? 'Requires the Android exchange writer.' : false);
   test(
     'native layer IDs, permission flags and editable filter settings survive exchange',
     () async {

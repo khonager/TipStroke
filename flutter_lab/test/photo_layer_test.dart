@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 import 'dart:ui';
+import 'dart:typed_data';
 import 'package:ink_lab/photo_layer.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
@@ -12,6 +13,48 @@ import 'package:ink_lab/sketch_store.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  test(
+    'reopened frame poses share mask descriptors and can clear an inherited crop',
+    () {
+      final base = PhotoLayer.fromMetadata({
+        'imageBytes': 1,
+        'width': 4096,
+        'height': 4096,
+        'x': 0,
+        'y': 0,
+        'scale': 1,
+        'angle': 0,
+        'stretchX': 1,
+        'stretchY': 1,
+        'filtered': true,
+        'coverageOnly': true,
+        'crop': [0, 0, 1, 0, 1, 1, 0, 1],
+        'masks': [
+          for (int i = 0; i < 256; i++) [i % 16, i ~/ 16, 1],
+        ],
+      }, Uint8List(257));
+      final poses = PhotoFrameSources(base, {
+        'photoPoses': {
+          for (int i = 0; i < 100; i++)
+            '$i': {'x': i, 'crop': null, 'coverageOnly': null},
+          'bad': {'scale': 0},
+          'legacy': {'width': 1, 'height': 1},
+        },
+      }, {});
+      for (int i = 0; i < 100; i++) {
+        final pose = poses.forFrame('$i');
+        expect(pose.original, same(base.original));
+        expect(pose.masks, same(base.masks));
+        expect(pose.x, i.toDouble());
+        expect(pose.crop, isNull);
+        expect(pose.coverageOnly, isFalse);
+      }
+      expect(poses.forFrame('missing'), same(base));
+      expect(() => poses.forFrame('bad'), throwsFormatException);
+      expect(() => poses.forFrame('legacy'), throwsFormatException);
+    },
+  );
+
   test(
     'a still photo layer displays the first GIF frame and keeps all source bytes',
     () async {
@@ -39,6 +82,62 @@ void main() {
       await doc.placePhoto(0, p);
       expect(doc.read(1, 1), 0xffff0000);
       expect(doc.snapshotForDisk().layers.single.photoBytes, bytes);
+
+      final moving = doc.placePhoto(0, p.positioned(6, 6, 1, 0));
+      doc.setLayerLocked(0, true);
+      final history = doc.undoCount;
+      expect(await moving, isFalse);
+      expect(doc.layerPhoto(0), same(p));
+      expect(doc.undoCount, history);
+      doc.setLayerLocked(0, false);
+      final resizing = doc.placePhoto(0, p.positioned(2, 2, 2, 0));
+      doc.setTimelineBackground(0, true);
+      expect(await resizing, isFalse);
+      expect(doc.layerPhoto(0), same(p));
+      expect(doc.read(1, 1), 0xffff0000);
+    },
+  );
+  test(
+    'canvas selection crops a rotated flipped photo and remains editable after reopen',
+    () async {
+      final bytes = img.encodePng(
+        img.Image(width: 6, height: 4, numChannels: 4)
+          ..clear(img.ColorRgba8(12, 92, 180, 255)),
+      );
+      final photo = PhotoLayer.fromMetadata({
+        'imageBytes': bytes.length,
+        'width': 6,
+        'height': 4,
+        'x': 12,
+        'y': 12,
+        'scale': 2,
+        'angle': 90,
+        'stretchX': -1,
+        'stretchY': 1,
+        'filtered': false,
+        'masks': [],
+      }, bytes);
+      final doc = Sketch(width: 24, height: 24);
+      await doc.placePhoto(0, photo, importing: true);
+      final ink = doc.read(10, 10);
+      expect(ink >>> 24, 255);
+      expect(doc.read(13, 10), ink);
+      doc.selection = const Rect.fromLTRB(9, 8, 12, 13);
+      expect(await doc.cropPhotoToSelection(), isTrue);
+      expect(doc.region, isNull);
+      expect(doc.undoCount, 1);
+      expect(doc.layerPhoto(0)!.original, same(photo.original));
+      expect(doc.read(10, 10), ink);
+      expect(doc.read(13, 10), 0);
+      final copy = Sketch()..restoreFromDisk(doc.snapshotForDisk());
+      expect(copy.layerPhoto(0)!.crop, doc.layerPhoto(0)!.crop);
+      expect(copy.read(10, 10), ink);
+      expect(copy.read(13, 10), 0);
+      doc.undo();
+      expect(doc.read(13, 10), ink);
+      expect(doc.layerPhoto(0)!.crop, isNull);
+      doc.redo();
+      expect(doc.read(13, 10), 0);
     },
   );
   test(

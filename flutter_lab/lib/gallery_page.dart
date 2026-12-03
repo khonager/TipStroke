@@ -1,11 +1,15 @@
 import 'dart:io';
 import 'dart:math' as math;
 import 'gallery_inspection.dart';
+import 'gallery_vault.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/gestures.dart' show HitTestResult;
+import 'package:flutter/rendering.dart' show BoxHitTestEntry, RenderMetaData;
 import 'package:path_provider/path_provider.dart';
 
-import 'package:flutter/services.dart' show SystemNavigator;
+import 'package:flutter/services.dart' show PlatformException, SystemNavigator;
 import 'gallery_store.dart';
+import 'gallery_masonry.dart';
 import 'gallery_thumbnail.dart';
 import 'gallery_export.dart';
 import 'gallery_layout.dart';
@@ -18,6 +22,7 @@ import 'brush_preferences.dart';
 import 'gesture_panel.dart';
 import 'sketch.dart';
 import 'native_import.dart';
+import 'native_replay_files.dart';
 import 'copy_paint_layer.dart';
 import 'native_package_picker.dart';
 import 'sketch_store.dart';
@@ -45,20 +50,27 @@ class _GalleryPageState extends State<GalleryPage> {
   bool selecting = false, reordering = false;
   final inspectionCache = InspectionCache();
   EdgeDraggingAutoScroller? dragScroller;
+  Offset? _dragPoint;
+  final _dropHighlight = ValueNotifier<({String id, bool group, bool after})?>(null);
   void _stopDragScroll() {
     dragScroller?.stopAutoScroll();
     dragScroller = null;
+    _dragPoint = null;
+    _dropHighlight.value = null;
   }
 
   @override
   void dispose() {
     _stopDragScroll();
+    _dropHighlight.dispose();
     super.dispose();
   }
 
   final selected = <String>{};
   var projects = <GalleryProject>[];
   var busy = true, trash = false, initialized = false;
+  ({int current, int total, String name})? copyProgress;
+  bool stopCopying = false;
   String? error;
   @override
   void initState() {
@@ -89,7 +101,7 @@ class _GalleryPageState extends State<GalleryPage> {
             staged: true,
           );
         } else {
-          await _import(Directory('${support.path}/drawings/$id'));
+          await _import(Directory('${support.path}/drawings/$id'), sourceId: id);
         }
       }
     } catch (e) {
@@ -99,9 +111,13 @@ class _GalleryPageState extends State<GalleryPage> {
     }
   }
 
-  String _message(Object error) => error is FormatException
-      ? error.message
-      : 'Could not complete this operation. ${error is FileSystemException ? error.message : error}';
+  String _message(Object error) {
+    if (error is FormatException) return error.message;
+    if (error is PlatformException) {
+      return error.message ?? 'The device could not complete this operation.';
+    }
+    return 'Could not complete this operation. ${error is FileSystemException ? error.message : error}';
+  }
 
   Future<void> _perform(Future<void> Function() action) async {
     if (busy) return;
@@ -116,6 +132,7 @@ class _GalleryPageState extends State<GalleryPage> {
     } finally {
       try {
         projects = await store.list(trash: trash);
+        _hasOriginals = null;
         await layout.load();
       } catch (e) {
         error ??= _message(e);
@@ -157,7 +174,7 @@ class _GalleryPageState extends State<GalleryPage> {
   }
 
   Future<void> _new() => _perform(() async {
-    final choice = await showNewDrawingDialog(context, store.root);
+    final choice = await showNewDrawingDialog(context, store.root, fromImage: _createFromPhoto);
     if (choice == null) return;
     final project = await store.create(
       choice.name,
@@ -183,7 +200,7 @@ class _GalleryPageState extends State<GalleryPage> {
     return title.length <= 120 ? title : title.substring(0, 120);
   }
 
-  Future<void> _fromPhoto() => _perform(() async {
+  Future<void> _createFromPhoto() async {
     final picked = await choosePhoto();
     if (picked == null) return;
     final sketch = await photoDrawing(picked);
@@ -192,7 +209,7 @@ class _GalleryPageState extends State<GalleryPage> {
       initializeDrawing: (file) => _saveNewSketch(file, sketch),
     );
     await _openNew(project);
-  });
+  }
 
   Future<void> _fromClip() => _perform(() async {
     final picked = await chooseClip(includePhotos: false);
@@ -221,7 +238,7 @@ class _GalleryPageState extends State<GalleryPage> {
     await _openNew(project);
   });
 
-  Future<void> _gestureSettings() => _perform(() async {
+  Future<void> _openSettings() => _perform(() async {
     final prefs = await BrushPreferences.load(store.root);
     if (!mounted) return;
     await showGestureSettings(context, prefs.gestures);
@@ -236,10 +253,10 @@ class _GalleryPageState extends State<GalleryPage> {
     try {
       sourceId ??= await readNativeDrawingId(dir);
       if (sourceId != null) {
-        final existing = await store.nativeCopy(sourceId);
-        if (existing != null) return existing;
-        if (await store.nativeCopy(sourceId, trash: true) != null) {
-          throw const FormatException('Restore the editable copy from Trash.');
+        final existing = await store.reusableNativeCopy(sourceId);
+        if (existing != null) {
+          if (await hasNativeReplay(dir)) await retainNativeReplay(dir, existing.directory);
+          return existing;
         }
       }
       final source = await importEditableNativeCopy(dir);
@@ -266,8 +283,19 @@ class _GalleryPageState extends State<GalleryPage> {
     }
   }
 
-  Future<void> _import(Directory dir, {bool staged = false}) async {
-    await _open(await _copyNative(dir, staged: staged));
+  Future<void> _import(Directory dir, {bool staged = false, String? sourceId}) async {
+    final copy = await _copyNative(dir, staged: staged, sourceId: sourceId);
+    if (copy.id.startsWith('native-') && !layout.order.contains(copy.id) &&
+        !layout.membership.containsKey(copy.id)) {
+      final original = copy.id.substring('native-'.length);
+      final order = await LegacyGallery(support).organizationFor(original, copy.name);
+      final drawing = order.drawings.where((item) => item.id == original).firstOrNull;
+      if (drawing != null) {
+        organizeLegacyCopy(layout, copy, drawing, order.stacks);
+        await layout.save();
+      }
+    }
+    await _open(copy);
     projects = await store.list();
   }
 
@@ -323,19 +351,19 @@ class _GalleryPageState extends State<GalleryPage> {
     }
   });
 
+  Future<bool>? _hasOriginals;
+  Future<({List<GallerySourceDrawing> available, GallerySourceOrder library})> _legacyChoices() async {
+    final library = await LegacyGallery(support).list();
+    final copied = await store.copiedNativeIds();
+    return (
+      available: [for (final drawing in library.drawings) if (!copied.contains(drawing.id)) drawing],
+      library: library,
+    );
+  }
+
   Future<void> _chooseImport() => _perform(() async {
     final legacy = LegacyGallery(support);
-    final library = await legacy.list();
-    final active = projects.map((project) => project.id).toSet();
-    final discarded = {
-      for (final project in await store.list(trash: true)) project.id,
-    };
-    final available = [
-      for (final drawing in library.drawings)
-        if (!active.contains(store.nativeCopyId(drawing.id)) &&
-            !discarded.contains(store.nativeCopyId(drawing.id)))
-          drawing,
-    ];
+    final (:available, :library) = await _legacyChoices();
     if (!mounted) return;
     final choice = await showModalBottomSheet<Set<String>>(
       context: context,
@@ -352,21 +380,30 @@ class _GalleryPageState extends State<GalleryPage> {
     final copied = <GalleryProject>[];
     final failed = <String>[];
     Object? firstError;
-    for (final drawing in available.where((d) => choice.contains(d.id))) {
-      try {
-        final source = await legacy.open(drawing.id);
-        final copy = await _copyNative(
-          source.directory,
-          staged: source.staged,
-          sourceId: drawing.id,
-        );
-        organizeLegacyCopy(layout, copy, drawing, library.stacks);
-        await layout.save();
-        copied.add(copy);
-      } catch (e) {
-        failed.add(drawing.name);
-        firstError ??= e;
+    final batch = available.where((d) => choice.contains(d.id)).toList();
+    stopCopying = false;
+    try {
+      for (var index = 0; index < batch.length; index++) {
+        if (!mounted || stopCopying) break;
+        final drawing = batch[index];
+        setState(() => copyProgress = (current: index + 1, total: batch.length, name: drawing.name));
+        try {
+          final source = await legacy.open(drawing.id);
+          final copy = await _copyNative(
+            source.directory,
+            staged: source.staged,
+            sourceId: drawing.id,
+          );
+          organizeLegacyCopy(layout, copy, drawing, library.stacks);
+          await layout.save();
+          copied.add(copy);
+        } catch (e) {
+          failed.add(drawing.name);
+          firstError ??= e;
+        }
       }
+    } finally {
+      if (mounted) setState(() => copyProgress = null);
     }
     if (!mounted) return;
     if (failed.isNotEmpty) {
@@ -378,7 +415,7 @@ class _GalleryPageState extends State<GalleryPage> {
         '${_message(firstError!)}',
       );
     }
-    if (copied.length == 1) {
+    if (copied.length == 1 && !stopCopying) {
       await _open(copied.single);
     } else {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -439,17 +476,52 @@ class _GalleryPageState extends State<GalleryPage> {
       await _perform(() async {
         layout.unstack(id);
         await layout.save();
+        if (stack == id) stack = null;
       });
     }
   }
 
+  Future<void> _openVault() => _perform(() async {
+    final shield = VaultShield.of(context);
+    if (shield == null || !await authenticateVault(context, store) || !mounted) return;
+    final route = MaterialPageRoute<void>(builder: (_) => PrivateDrawings(store: store, editor: widget.editor, cardWidth: layout.cardWidth));
+    await shield.begin(store);
+    try {
+      if (!mounted) return;
+      await Navigator.of(context).push(route);
+      await route.completed;
+    } finally {
+      if (shield.mounted) await shield.finish();
+    }
+  });
+
   Future<void> _action(GalleryProject p, String action) async {
+    if (action == 'vault') {
+      await _perform(() async {
+        if (!await authenticateVault(context, store) || !mounted) return;
+        await store.moveVault(p, intoVault: true);
+        await galleryThumbnail(p).evict();
+        if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(p.id.startsWith('native-')
+            ? 'Copy moved to vault. The original remains in the legacy gallery.'
+            : 'Moved to vault. Pull down from the top of Drawings and hold to open it.'),
+        ));
+      });
+      return;
+    }
     if (action == 'export') {
       await exportGallerySelection(context, [p]);
       return;
     }
     if (action == 'move') {
       await _moveToStack(p);
+      return;
+    }
+    if (action == 'moveOut') {
+      await _perform(() async {
+        layout.move(p.id, null);
+        await layout.save();
+      });
       return;
     }
     if (action == 'rename') {
@@ -556,7 +628,7 @@ class _GalleryPageState extends State<GalleryPage> {
   Widget build(BuildContext context) {
     final size = MediaQuery.sizeOf(context);
     final compactHeader =
-        size.width < 345 || MediaQuery.textScalerOf(context).scale(14) > 20;
+        size.width < 410 || MediaQuery.textScalerOf(context).scale(14) > 20;
     final byId = {for (final p in projects) p.id: p};
     final ids = !initialized
         ? <String>[]
@@ -569,7 +641,7 @@ class _GalleryPageState extends State<GalleryPage> {
     return PopScope<void>(
       canPop: !selecting && !reordering && !trash && stack == null,
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) _back();
+        if (!didPop && !busy) _back();
       },
       child: Scaffold(
         appBar: AppBar(
@@ -619,7 +691,7 @@ class _GalleryPageState extends State<GalleryPage> {
                 onSelected: (choice) {
                   switch (choice) {
                     case 'photo':
-                      _fromPhoto();
+                      _perform(_createFromPhoto);
                     case 'clip':
                       _fromClip();
                     case 'package':
@@ -663,13 +735,23 @@ class _GalleryPageState extends State<GalleryPage> {
                   ),
                 ],
               ),
+            if (initialized &&
+                !trash &&
+                !selecting &&
+                !reordering &&
+                stack == null)
+              IconButton(
+                tooltip: 'Settings',
+                icon: const Icon(Icons.settings_outlined),
+                onPressed: busy ? null : _openSettings,
+              ),
             if (selecting) ...[
               IconButton(
                 tooltip: allSelected
                     ? 'Clear visible selection'
                     : 'Select visible drawings',
                 icon: const Icon(Icons.select_all),
-                onPressed: () => setState(() {
+                onPressed: busy ? null : () => setState(() {
                   if (allSelected) {
                     selected.removeAll(visibleDrawings);
                   } else {
@@ -680,7 +762,7 @@ class _GalleryPageState extends State<GalleryPage> {
               IconButton(
                 tooltip: 'Export selected drawings',
                 icon: const Icon(Icons.ios_share),
-                onPressed: selected.isEmpty
+                onPressed: busy || selected.isEmpty
                     ? null
                     : () => exportGallerySelection(
                         context,
@@ -710,7 +792,9 @@ class _GalleryPageState extends State<GalleryPage> {
                 tooltip: 'Gallery options',
                 enabled: !busy,
                 onSelected: (s) {
-                  if (s == 'select') {
+                  if ((s == 'rename' || s == 'unstack') && stack != null) {
+                    _stackAction(stack!, s);
+                  } else if (s == 'select') {
                     setState(() {
                       selecting = true;
                       reordering = false;
@@ -725,10 +809,14 @@ class _GalleryPageState extends State<GalleryPage> {
                   } else if (s == 'native') {
                     _back();
                   } else if (s == 'settings') {
-                    _gestureSettings();
+                    _openSettings();
                   }
                 },
                 itemBuilder: (_) => [
+                  if (stack != null) ...[
+                    const PopupMenuItem(value: 'rename', child: Text('Rename stack')),
+                    const PopupMenuItem(value: 'unstack', child: Text('Unstack')),
+                  ],
                   const PopupMenuItem(
                     value: 'size',
                     child: Text('Preview size'),
@@ -744,7 +832,7 @@ class _GalleryPageState extends State<GalleryPage> {
                   const PopupMenuItem(value: 'trash', child: Text('Trash')),
                   const PopupMenuItem(
                     value: 'settings',
-                    child: Text('Gestures and pen'),
+                    child: Text('Settings'),
                   ),
                   if (stack == null)
                     const PopupMenuItem(
@@ -755,10 +843,25 @@ class _GalleryPageState extends State<GalleryPage> {
               ),
           ],
         ),
-        body: SafeArea(
+        body: SafeArea(child: VaultPull(
+          enabled: initialized && !busy && !trash && !selecting && !reordering && stack == null && VaultShield.of(context) != null,
+          open: _openVault,
           child: Column(
             children: [
-              if (busy && (ModalRoute.isCurrentOf(context) ?? true))
+              if (copyProgress case final progress?) ...[
+                LinearProgressIndicator(value: (progress.current - 1) / progress.total),
+                ListTile(
+                  title: Text('Copying ${progress.current} of ${progress.total}'),
+                  subtitle: Text(progress.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+                  trailing: progress.current == progress.total
+                      ? null
+                      : IconButton(
+                          tooltip: 'Stop after this drawing',
+                          onPressed: stopCopying ? null : () => setState(() => stopCopying = true),
+                          icon: const Icon(Icons.stop_circle_outlined),
+                        ),
+                ),
+              ] else if (busy && (ModalRoute.isCurrentOf(context) ?? true))
                 const LinearProgressIndicator(),
               if (error != null)
                 MaterialBanner(
@@ -777,19 +880,23 @@ class _GalleryPageState extends State<GalleryPage> {
               Expanded(
                 child: ids.isEmpty
                     ? Center(
-                        child: Text(
-                          busy
-                              ? ''
-                              : trash
-                              ? 'Trash is empty'
-                              : 'No drawings yet',
-                        ),
+                        child: busy || !initialized ? const SizedBox.shrink()
+                          : trash ? const Text('Trash is empty')
+                          : stack != null ? const Text('No drawings yet')
+                          : FutureBuilder<bool>(
+                              future: _hasOriginals ??= LegacyGallery(support).hasUncopiedDrawings(store),
+                              builder: (_, result) => result.data == true
+                                  ? FilledButton.icon(onPressed: _chooseImport,
+                                      icon: const Icon(Icons.collections_bookmark_outlined),
+                                      label: const Text('Bring in existing drawings'))
+                                  : const Text('No drawings yet'),
+                            ),
                       )
                     : _grid(ids, byId),
               ),
             ],
           ),
-        ),
+        )),
       ),
     );
   }

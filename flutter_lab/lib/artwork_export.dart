@@ -1,15 +1,18 @@
+import 'export_destination.dart';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:archive/archive.dart' show getCrc32;
-import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart' show compute;
 import 'package:flutter/material.dart';
 import 'package:image/image.dart' as img;
 
 import 'sketch.dart';
 import 'native_package.dart';
+import 'video_renderer.dart';
+import 'gallery_thumbnail.dart';
+import 'motion_export.dart' show renderLayeredClipSnapshot;
 
 enum ArtworkFormat {
   png('PNG', 'png', 'image/png'),
@@ -21,10 +24,11 @@ enum ArtworkFormat {
 }
 
 typedef ExportRequest = ({
-  Uint8List document,
+  SketchDiskImage document,
   ArtworkFormat format,
   int divisor,
   bool whitePaper,
+  int? quality,
 });
 
 class _PngChunks implements Sink<List<int>> {
@@ -48,9 +52,57 @@ class _PngChunks implements Sink<List<int>> {
   void close() => chunk('IEND', []);
 }
 
+Future<Uint8List> encodeCurrentArtwork(
+  Sketch doc,
+  ArtworkFormat format, {
+  required int divisor,
+  required bool includePaper,
+  int? quality,
+}) async {
+  final request = (
+    document: doc.snapshotForDisk(currentFrameOnly: true),
+    format: format,
+    divisor: divisor,
+    whitePaper: includePaper,
+    quality: quality,
+  );
+  if (doc.videoEdit == null) return compute(encodeArtwork, request);
+  final project = doc.videoDirectory;
+  if (project == null)
+    throw StateError('The media files for this project are unavailable.');
+  final w = (doc.width + divisor - 1) ~/ divisor,
+      h = (doc.height + divisor - 1) ~/ divisor;
+  final layered = doc.videoEdit!.hasPaintLayerPlacement;
+  final media = layered
+      ? await renderLayeredClipSnapshot(
+          doc,
+          project,
+          doc.videoPositionUs,
+          request.document,
+          w,
+          h,
+          includePaper: includePaper,
+          sampleStep: divisor,
+        )
+      : await videoFrameRgba(doc, project, doc.videoPositionUs, w, h);
+  return compute(_encodeMediaArtwork, (
+    request: request,
+    media: media,
+    layered: layered,
+  ));
+}
+
+Uint8List _encodeMediaArtwork(
+  ({ExportRequest request, Uint8List? media, bool layered}) input,
+) => encodeArtwork(input.request, input.media, input.layered);
+
 /// Compose one tile row at a time. PNG additionally streams scanlines through zlib.
-Uint8List encodeArtwork(ExportRequest request) {
-  final doc = Sketch()..load(request.document);
+Uint8List encodeArtwork(
+  ExportRequest request, [
+  Uint8List? media,
+  bool alreadyComposed = false,
+]) {
+  final doc = Sketch()..restoreFromDisk(request.document);
   final step = request.divisor;
   if (![1, 2, 4].contains(step)) throw ArgumentError.value(step, 'divisor');
   final width = (doc.width + step - 1) ~/ step,
@@ -73,22 +125,35 @@ Uint8List encodeArtwork(ExportRequest request) {
     compressor = ZLibEncoder().startChunkedConversion(png);
   }
   const size = Sketch.tileSize;
+  final backdrop = request.whitePaper ? doc.effectiveBackground : 0;
   for (int ty = 0; ty < doc.rows; ty++) {
-    final tiles = List.generate(
-      doc.columns,
-      (tx) => doc.compositeTile(
-        ty * doc.columns + tx,
-        includeBackground: request.whitePaper,
-      ),
-    );
+    final tiles = media == null
+        ? List.generate(
+            doc.columns,
+            (tx) => doc.compositeTile(
+              ty * doc.columns + tx,
+              includeBackground: request.whitePaper,
+            ),
+          )
+        : null;
     for (int row = 0; row < size && ty * size + row < doc.height; row += step) {
       final scanline = png == null ? null : Uint8List(1 + width * channels);
       final y = (ty * size + row) ~/ step;
       for (int x = 0; x < width; x++) {
         final sx = x * step;
-        final p =
-            tiles[sx ~/ size]?[row * size + sx % size] ??
-            (request.whitePaper ? doc.effectiveBackground : 0);
+        final offset = (y * width + x) * 4;
+        final p = alreadyComposed && media != null
+            ? rgbaPixel(media, offset)
+            : media == null
+            ? (tiles![sx ~/ size]?[row * size + sx % size] ?? backdrop)
+            : compositeMediaPixel(
+                doc,
+                sx,
+                ty * size + row,
+                media,
+                offset,
+                backdrop,
+              );
         final alpha = p >>> 24;
         int channel(int shift) {
           final c = (p >>> shift) & 255;
@@ -114,8 +179,12 @@ Uint8List encodeArtwork(ExportRequest request) {
     return png.output.takeBytes();
   }
   return request.format == ArtworkFormat.jpeg
-      ? img.encodeJpg(bitmap!, quality: 93)
-      : img.encodeWebP(bitmap!);
+      ? img.encodeJpg(bitmap!, quality: request.quality ?? 93)
+      : img.encodeWebP(
+          bitmap!,
+          lossless: request.quality == null,
+          quality: request.quality ?? 100,
+        );
 }
 
 Future<void> exportArtwork(
@@ -139,32 +208,37 @@ class _ExportDialog extends StatefulWidget {
 
 class _ExportDialogState extends State<_ExportDialog> {
   ArtworkFormat format = ArtworkFormat.png;
-  int divisor = 1;
-  bool white = true, busy = false;
+  int divisor = 1, quality = 90;
+  late String fileName = exportBaseName(widget.title);
+  bool white = true, busy = false, losslessWebP = false;
   String? error;
 
-  Future<void> save() async {
+  Future<void> save({bool share = false}) async {
     setState(() {
       busy = true;
       error = null;
     });
     try {
-      final bytes = await compute(encodeArtwork, (
-        document: widget.doc.encode(),
-        format: format,
+      final destination = share
+          ? ExportDestination.share
+          : await chooseExportDestination(context, format.mime);
+      if (destination == null || !mounted) return;
+      final bytes = await encodeCurrentArtwork(
+        widget.doc,
+        format,
         divisor: divisor,
-        whitePaper: format == ArtworkFormat.jpeg || white,
-      ));
-      if (!mounted) return;
-      final name = widget.title
-          .replaceAll(RegExp(r'[/\\\x00-\x1f]'), '_')
-          .trim();
-      final result = await FilePicker.saveFile(
-        fileName: '${name.isEmpty ? "Drawing" : name}.${format.extension}',
-        bytes: bytes,
-        mimeType: format.mime,
+        includePaper: format == ArtworkFormat.jpeg || white,
+        quality: format == ArtworkFormat.webp && losslessWebP ? null : quality,
       );
-      if (mounted && result != null) Navigator.pop(context);
+      if (!mounted) return;
+      final saved = await deliverExport(
+        context,
+        destination,
+        '${exportBaseName(fileName)}.${format.extension}',
+        bytes,
+        format.mime,
+      );
+      if (saved && mounted) Navigator.pop(context);
     } catch (e) {
       if (mounted) setState(() => error = 'Could not export this drawing. $e');
     } finally {
@@ -188,6 +262,30 @@ class _ExportDialogState extends State<_ExportDialog> {
             ],
             onChanged: busy ? null : (v) => setState(() => format = v!),
           ),
+          if (format == ArtworkFormat.webp)
+            CheckboxListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Lossless WebP'),
+              value: losslessWebP,
+              onChanged: busy ? null : (v) => setState(() => losslessWebP = v!),
+            ),
+          if (format == ArtworkFormat.jpeg ||
+              (format == ArtworkFormat.webp && !losslessWebP)) ...[
+            Align(
+              alignment: Alignment.centerLeft,
+              child: Text('Quality · $quality%'),
+            ),
+            Slider(
+              min: 20,
+              max: 100,
+              divisions: 80,
+              value: quality.toDouble(),
+              label: '$quality%',
+              onChanged: busy
+                  ? null
+                  : (v) => setState(() => quality = v.round()),
+            ),
+          ],
           DropdownButton<int>(
             isExpanded: true,
             value: divisor,
@@ -209,6 +307,15 @@ class _ExportDialogState extends State<_ExportDialog> {
               value: white,
               onChanged: busy ? null : (v) => setState(() => white = v!),
             ),
+          TextFormField(
+            initialValue: fileName,
+            enabled: !busy,
+            decoration: InputDecoration(
+              labelText: 'Filename',
+              suffixText: '.${format.extension}',
+            ),
+            onChanged: (value) => fileName = value,
+          ),
           if (busy) const LinearProgressIndicator(),
           if (error != null) Text(error!),
         ],
@@ -219,12 +326,69 @@ class _ExportDialogState extends State<_ExportDialog> {
         onPressed: busy ? null : () => Navigator.pop(context),
         child: const Text('Cancel'),
       ),
-      FilledButton(
-        onPressed: busy ? null : save,
-        child: const Text('Save file'),
+      TextButton.icon(
+        onPressed: busy ? null : () => save(share: true),
+        icon: const Icon(Icons.ios_share),
+        label: const Text('Share'),
       ),
+      FilledButton(onPressed: busy ? null : save, child: const Text('Save')),
     ],
   );
+}
+
+Future<void> addEditableDrawing(
+  List<ProjectPackageInput> projects,
+  Map<int, Uint8List> covers,
+  Sketch doc,
+  String name,
+  Directory? directory,
+) async {
+  final index = projects.length;
+  projects.add((drawing: doc.snapshotForDisk(), name: name));
+  if (doc.videoEdit != null && directory != null) {
+    // An unsupported preview codec must still allow the editable sources to travel.
+    try {
+      covers[index] = await renderGalleryCover(doc, directory, 256);
+    } catch (error) {
+      debugPrint('Could not render media cover for editable project: $error');
+    }
+  }
+}
+
+Future<bool> deliverEditableProjects(
+  BuildContext context,
+  ExportDestination destination,
+  String title,
+  List<ProjectPackageInput> projects, {
+  List<ProjectPackageStack> stacks = const [],
+  Map<int, Uint8List> covers = const {},
+}) async {
+  final dir = await Directory.systemTemp.createTemp(
+    'tipstroke-project-export-',
+  );
+  try {
+    final name = '${exportBaseName(title)}.tipstroke';
+    final file = File('${dir.path}/$name');
+    await compute(
+      (r) => writeNativePackages(
+        r.file,
+        r.projects,
+        stacks: r.stacks,
+        covers: r.covers,
+      ),
+      (file: file, projects: projects, stacks: stacks, covers: covers),
+    );
+    if (!context.mounted) return false;
+    return await deliverExportFile(
+      context,
+      destination,
+      file,
+      name,
+      'application/octet-stream',
+    );
+  } finally {
+    await dir.delete(recursive: true);
+  }
 }
 
 Future<void> exportEditableProject(
@@ -233,15 +397,15 @@ Future<void> exportEditableProject(
   String title,
 ) async {
   try {
-    final result = await compute(encodeNativePackage, (
-      drawing: doc.snapshotForDisk(),
-      name: title,
-    ));
-    final name = title.replaceAll(RegExp(r'[/\\\x00-\x1f]'), '_').trim();
-    await FilePicker.saveFile(
-      fileName: '${name.isEmpty ? "Drawing" : name}.tipstroke',
-      bytes: result,
-      mimeType: 'application/octet-stream',
+    final projects = <ProjectPackageInput>[], covers = <int, Uint8List>{};
+    await addEditableDrawing(projects, covers, doc, title, doc.videoDirectory);
+    if (!context.mounted) return;
+    await deliverEditableProjects(
+      context,
+      ExportDestination.files,
+      title,
+      projects,
+      covers: covers,
     );
   } catch (error) {
     if (context.mounted)

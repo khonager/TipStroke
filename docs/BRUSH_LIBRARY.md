@@ -13,6 +13,18 @@ sharing, export, duplicate/delete, description, and favorite reordering inline.
 The preview itself selects the tip. All card content remains scrollable at large
 font sizes and in split windows.
 
+The folder icon beside the filters opens all brush categories. Create an empty group, choose its brushes, rename it, change dock visibility or reorder it by dragging or using the arrows. Removing a category keeps its brushes.
+
+The import icon beside the library filters opens a tip or pack. Importing a named pack opens its category and clears the previous search so its brushes are visible. Large pack decoding runs off the drawing UI thread.
+
+Pixel pencil, Pixel line and Dither are available in the drawing brush library. They use the pixel renderer and can be favorited, categorized, reordered and assigned to dock slots. Previously saved native slot and category references resolve by their original tip IDs.
+
+You can find stock brushes by searching for their author, TipStroke. Imported tips retain their supplied author.
+
+Saving a created or edited tip equips it for drawing and keeps the library open. Opening the library from a dock slot also assigns the saved tip to that slot.
+
+In the Flutter library, open a category and tap its export icon to save the complete pack in shelf order. Search only changes which brushes are shown. **Export visible brushes** in Library actions saves the filtered selection. Each category holds up to 200 brushes. At capacity, existing members can still be removed. Importing a pack that would overflow an existing category leaves the library intact.
+
 ## Original tips
 
 Create tip offers **Custom tip** (the existing shape-and-grain creator) and
@@ -83,6 +95,23 @@ Custom tip creator. iOS integration is deferred; no cross-platform input path is
 introduced.
 
 ## Favorites and pinned shortcuts
+
+The Flutter editor reads the original editor’s saved custom tips on Android and iOS. Current brush settings and artist-defined reset values carry over independently. A shared brush with the same ID keeps its settings. After migration, deleting a custom tip in Flutter persists across reopening. The library has room for 200 custom tips in addition to the bundled brushes. Native favorites and library order carry over when the corresponding Flutter preference is missing.
+
+Each brush row shows a stroke rendered with its own settings, pressure variation and pencil tilt. Visible rows request samples from a background worker and reuse them when scrolling back. Hold and drag a brush row to reorder it. All, Favorites, Pinned and each category remember their own order after reopening. A filtered search moves the brush relative to the target in its section. Select a category and use its folder button to rename, move or remove it, or to choose its members from a searchable checklist.
+
+In the shared brush library, tap **Create tip** (+) to start with the original blank stamp or Ink preset. Draw in the Studio pad to test pressure, tilt and the current canvas color. Change a setting to see the same test stroke with the new tip. Clear empties the pad, and Sample restores the pressure example. Done adds a personal tip to the library. Cancel discards the draft.
+
+Use **Duplicate and edit** to customize a copy, or **Edit tip** to change a custom brush. Brush Studio saves its name, author, description and tip settings together. Size and opacity response exponents independently control how quickly pressure reaches the tip’s full strength. Done and Cancel stay beside the stroke preview while scrolling. Cancel discards the edits. For a newly created or duplicated personal tip, select **Use these settings as my default** before Done to change what Reset brush restores. The eraser keeps its own adjustments.
+
+The shared Pencil uses the native contact size and tilt response. **Point size** adjusts the upright width. Tilting the Pencil widens the contact in both directions and reduces how much pressure affects its width. **Graphite grain** controls how strongly the paper texture shows through when shading.
+
+In Flutter Brush Studio, stamp tips have separate shape and grain controls. Import a picture or draw the source directly. White applies the tip and black cuts it away. Transparent images use alpha coverage, while opaque images use brightness. Each source can be inverted or rotated clockwise. The preview reflects the edited tip and a shared brush file includes both sources.
+
+
+In the shared brush library, open a tip’s options and choose **Share tip** to send its editable `.tipbrush` file through the system share sheet. **Export tip** saves the same file to Files. **Delete tip** removes a custom brush after confirmation. If it occupied a pin, the shortcut restores an available previous tip. Painted artwork stays in its drawing.
+
+The shared Flutter editor starts with five pen shortcuts. An existing native dock retains its assigned tips, order and replacement history. Brush categories can be shown or hidden in the dock from the category menu. Tap a shortcut to equip it. Hold it, or tap the equipped shortcut again, to replace that slot from All, Favorites, Pinned, Custom or a category. The library menu can move a pin earlier or later. Each slot remembers its previous tips independently from Favorites.
 
 Tap a dock swatch to draw with its tip. Tap the active swatch again, or hold any swatch,
 to browse All, Favorites, Pinned, or a group. Choosing a tip replaces the swatch in that

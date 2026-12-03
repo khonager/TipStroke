@@ -36,6 +36,8 @@ Use these entry points for the shared editor. Plain Gradle builds of `:app` prov
 
 Update the relevant document in `docs/` whenever architecture, input behavior, brush semantics, performance constraints, project format, or roadmap changes.
 
+Keep the canonical board on `followup/flutter-canvas-controls` in `docs/WORK_BOARD.md` current when active milestones, release verification or blockers change. Bundle updates with the work.
+
 ## Shared feature development
 
 - Use existing Kotlin document contracts when working on legacy interchange. Preserve each original native drawing when opening its editable Flutter copy.

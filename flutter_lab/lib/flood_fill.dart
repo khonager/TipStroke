@@ -1,6 +1,17 @@
 part of 'sketch.dart';
 
 extension FloodFill on Sketch {
+  String? get colorDropUnavailableReason {
+    final layer = _layers[_active];
+    if (layer.photo != null || !layer.visible || layer.opacity <= 0) {
+      return 'Choose a visible paint layer to fill.';
+    }
+    if (layer.locked) return 'Unlock the layer to fill it.';
+    if (hasReferenceLayer)
+      return 'Turn off Reference strokes to use ColorDrop.';
+    return null;
+  }
+
   /// Speculative preparation reads the current cel without creating one or changing history.
   PreparedFill? prepareFill(
     int x,
@@ -12,11 +23,7 @@ extension FloodFill on Sketch {
     final layer = _layers[_active];
     if (_before != null ||
         !_hasActiveCel ||
-        !layer.visible ||
-        layer.locked ||
-        layer.activePhoto != null ||
-        layer.alphaLocked ||
-        _layers.any((l) => l.reference) ||
+        colorDropUnavailableReason != null ||
         x < 0 ||
         y < 0 ||
         x >= width ||
@@ -24,6 +31,21 @@ extension FloodFill on Sketch {
         !selectionContains(x, y))
       return null;
     return PreparedFill._(this, layer, x, y, ink, tolerance, gap.clamp(0, 4));
+  }
+
+  EditableFill? beginEditableFill(
+    int x,
+    int y, {
+    int tolerance = 0,
+    int gap = 0,
+    PreparedFill? prepared,
+  }) {
+    gap = gap.clamp(0, 4);
+    final first = prepared?.matches(this, color, tolerance, gap) == true
+        ? prepared
+        : prepareFill(x, y, color, tolerance: tolerance, gap: gap);
+    if (first != prepared) prepared?.cancel();
+    return first == null ? null : EditableFill._(first, x, y);
   }
 
   /// Four-connected fill on the active paint layer. Yields periodically so even
@@ -66,9 +88,7 @@ extension FloodFill on Sketch {
       }
       return plan.commit();
     }
-    if (!activeLayerVisible ||
-        _layers[_active].locked ||
-        _layers[_active].photo != null ||
+    if (colorDropUnavailableReason != null ||
         startX < 0 ||
         startX >= width ||
         startY < 0 ||
@@ -86,8 +106,10 @@ extension FloodFill on Sketch {
       width,
       height,
       target,
+      color,
       tolerance,
       gap,
+      region,
     );
     final visited = <int, Uint8List>{};
     void underpaint(int x, int y, int value) {
@@ -95,7 +117,7 @@ extension FloodFill on Sketch {
       final bit = y % Sketch.tileSize * Sketch.tileSize + x % Sketch.tileSize;
       (visited[tile] ??= Uint8List(Sketch.tilePixels ~/ 8))[bit >> 3] |=
           1 << (bit & 7);
-      _write(x, y, Sketch.blend(color, value, 1));
+      _write(x, y, value);
     }
 
     bool available(int x, int y) {
@@ -152,6 +174,85 @@ extension FloodFill on Sketch {
   }
 }
 
+/// A drop owns its original color, location and target. Edits can finish while
+/// the region is being prepared. A stale search never writes to the document.
+class EditableFill {
+  EditableFill._(PreparedFill first, this._x, this._y)
+    : _initial = first,
+      _plan = first;
+
+  final PreparedFill _initial;
+  final int _x, _y;
+  PreparedFill? _plan;
+  bool _cancelled = false;
+
+  void cancel() {
+    _cancelled = true;
+    _plan?.cancel();
+  }
+
+  bool get _hasTarget {
+    final doc = _initial.doc;
+    return !_cancelled &&
+        doc.generation == _initial.generation &&
+        identical(doc._layers[doc._active], _initial.layer) &&
+        _initial.layer.frameId == _initial.frame &&
+        _initial.layer.alphaLocked == _initial.alphaLocked &&
+        identical(doc.region, _initial.selection);
+  }
+
+  Future<bool> finish({
+    VoidCallback? beforeCommit,
+    void Function(Map<int, Path>?)? onProgress,
+  }) async {
+    final doc = _initial.doc;
+    final ink = _initial.ink,
+        tolerance = _initial.tolerance,
+        gap = _initial.gap;
+    try {
+      while (_hasTarget) {
+        if (doc._before != null || doc.hasFloatingMove) {
+          await Future<void>.delayed(const Duration(milliseconds: 16));
+          continue;
+        }
+        bool matches(PreparedFill plan) =>
+            _hasTarget && plan.matches(doc, ink, tolerance, gap);
+        var plan = _plan;
+        if (plan == null || !matches(plan)) {
+          plan?.cancel();
+          plan = _plan = doc.prepareFill(
+            _x,
+            _y,
+            ink,
+            tolerance: tolerance,
+            gap: gap,
+          );
+        }
+        if (plan == null) return false;
+        final candidate = plan;
+        await candidate.finishPreparation(
+          continueWork: () => matches(candidate),
+          onProgress: onProgress,
+        );
+        if (matches(candidate) && candidate.complete) {
+          if ((candidate.x == _x && candidate.y == _y) ||
+              candidate.containsSeed(_x, _y)) {
+            beforeCommit?.call();
+            return candidate._commitInk(ink);
+          }
+        }
+        candidate.cancel();
+        onProgress?.call(null);
+        _plan = null;
+      }
+      return false;
+    } finally {
+      _plan?.cancel();
+      _plan = null;
+    }
+  }
+}
+
 /// Copy-on-write scanline fill. Hover and drop advance the same resumable work;
 /// the sketch only sees complete, validated tiles when the drop commits.
 class PreparedFill {
@@ -163,22 +264,29 @@ class PreparedFill {
     this.ink,
     this.tolerance,
     this.gap,
-  ) : source = Map.of(layer.tiles),
+  ) : source = Map.of(layer.existingTiles),
+      alphaLocked = layer.alphaLocked,
+      erasingLockedLayer = layer.alphaLocked && doc.tool == DrawingTool.eraser,
       generation = doc.generation,
       frame = layer.frameId,
       selection = doc.region,
-      revisions = List.of(doc.revisions),
+      tileRevision = doc._preparedFillRevision ??= Object(),
       width = doc.width,
       height = doc.height,
       target = doc.read(x, y) {
-    if (target != ink || tolerance != 0) pending.add(y * width + x);
+    if ((target != ink || tolerance != 0) &&
+        !erasingLockedLayer &&
+        (!alphaLocked || source.isNotEmpty)) {
+      pending.add(y * width + x);
+    }
   }
   final Sketch doc;
   final _Layer layer;
+  final bool alphaLocked, erasingLockedLayer;
   final int x, y, ink, tolerance, gap, width, height, generation, target;
   final String frame;
   final PixelSelection? selection;
-  final List<int> revisions;
+  final Object tileRevision;
   final Map<int, Uint32List> source;
   late final boundary = _FillBoundary(
     source,
@@ -187,9 +295,128 @@ class PreparedFill {
     width,
     height,
     target,
+    ink,
     tolerance,
     gap,
+    selection,
   );
+  // Accumulate coarse coverage by scanline, once for each reached span.
+  // An 8K drawing has the same 256-square upper bound as the native preview.
+  late final _cell = (math.max(width, height) + 255) ~/ 256;
+  late final _previewWidth = (width + _cell - 1) ~/ _cell;
+  late final _previewHeight = (height + _cell - 1) ~/ _cell;
+  Uint32List? _coverage;
+
+  void _markSpan(int row, int first, int end) {
+    if (end <= first) return;
+    final coverage = _coverage ??= Uint32List(_previewWidth * _previewHeight);
+    final offset = row ~/ _cell * _previewWidth;
+    for (var x = first; x < end;) {
+      final column = x ~/ _cell;
+      final next = math.min(end, (column + 1) * _cell);
+      coverage[offset + column] += next - x;
+      x = next;
+    }
+  }
+
+  /// Groups scanline runs by their final display alpha. A thin visited strip
+  /// contributes only its covered fraction of a cell, including edge cells.
+  Map<int, Path> preparationMask() {
+    final paths = <int, Path>{};
+    if (_uniformCanvas && _after.isNotEmpty) {
+      return {
+        72: Path()
+          ..addRect(Rect.fromLTWH(0, 0, width.toDouble(), height.toDouble())),
+      };
+    }
+    final coverage = _coverage;
+    if (coverage == null) return paths;
+    for (var y = 0; y < _previewHeight; y++) {
+      final row = y * _previewWidth, top = y * _cell;
+      final bottom = math.min(height, top + _cell);
+      int opacity(int x) {
+        final count = coverage[row + x];
+        if (count == 0) return 0;
+        final area = math.min(width - x * _cell, _cell) * (bottom - top);
+        return (count * 72 + area ~/ 2) ~/ area;
+      }
+
+      var x = 0;
+      while (x < _previewWidth) {
+        final first = x, alpha = opacity(x++);
+        if (alpha == 0) continue;
+        while (x < _previewWidth && opacity(x) == alpha) {
+          x++;
+        }
+        paths
+            .putIfAbsent(alpha, Path.new)
+            .addRect(
+              Rect.fromLTRB(
+                (first * _cell).toDouble(),
+                top.toDouble(),
+                math.min(width, x * _cell).toDouble(),
+                bottom.toDouble(),
+              ),
+            );
+      }
+    }
+    return paths;
+  }
+
+  // Whole-layer fills can reuse one immutable buffer per edge shape. Verify
+  // every distinct source shape so imported tiles and brush edits stay exact.
+  late final bool _uniformCanvas = _isUniformCanvas();
+
+  bool _isUniformCanvas() {
+    if (selection != null || alphaLocked || ink == 0 || ink == target)
+      return false;
+    if (source.isEmpty) return true;
+    const side = Sketch.tileSize;
+    if (source.length !=
+        ((width + side - 1) ~/ side) * ((height + side - 1) ~/ side))
+      return false;
+    final shapes = <(int, int), Uint32List>{};
+    for (var y = 0; y < height; y += side) {
+      for (var x = 0; x < width; x += side) {
+        final tile = source[_key(x, y)];
+        if (tile == null) return false;
+        final w = math.min(side, width - x), h = math.min(side, height - y);
+        final previous = shapes[(w, h)];
+        if (previous != null) {
+          if (!identical(previous, tile)) return false;
+          continue;
+        }
+        for (var row = 0; row < side; row++) {
+          for (var col = 0; col < side; col++) {
+            if (tile[row * side + col] != (row < h && col < w ? target : 0))
+              return false;
+          }
+        }
+        shapes[(w, h)] = tile;
+      }
+    }
+    return true;
+  }
+
+  void _prepareUniformCanvas() {
+    final shapes = <(int, int), Uint32List>{};
+    const edge = Sketch.tileSize;
+    for (var y = 0; y < height; y += edge) {
+      final h = math.min(edge, height - y);
+      for (var x = 0; x < width; x += edge) {
+        final w = math.min(edge, width - x);
+        _after[_key(x, y)] = shapes.putIfAbsent((w, h), () {
+          final tile = Uint32List(Sketch.tilePixels);
+          for (var row = 0; row < h; row++) {
+            tile.fillRange(row * edge, row * edge + w, ink);
+          }
+          return tile.asUnmodifiableView();
+        });
+      }
+    }
+    pending.clear();
+  }
+
   final _after = <int, Uint32List>{};
   final visited = <int, Uint8List>{};
   final pending = <int>[];
@@ -202,8 +429,10 @@ class PreparedFill {
     _cancelled = true;
     pending.clear();
     _after.clear();
+    _coverage = null;
     visited.clear();
     boundary.closed.clear();
+    boundary._expandedEdges.clear();
     source.clear();
   }
 
@@ -216,18 +445,14 @@ class PreparedFill {
         !doc._hasActiveCel ||
         layer.frameId != frame ||
         !identical(selection, doc.region) ||
-        !layer.visible ||
-        layer.locked ||
-        layer.activePhoto != null ||
-        layer.alphaLocked ||
-        doc._layers.any((l) => l.reference) ||
+        doc.colorDropUnavailableReason != null ||
+        layer.alphaLocked != alphaLocked ||
+        (alphaLocked && doc.tool == DrawingTool.eraser) != erasingLockedLayer ||
         color != ink ||
         tolerance != margin ||
         gap != gapSize ||
-        revisions.length != doc.revisions.length)
+        !identical(tileRevision, doc._preparedFillRevision)) {
       return false;
-    for (var i = 0; i < revisions.length; i++) {
-      if (revisions[i] != doc.revisions[i]) return false;
     }
     return true;
   }
@@ -239,6 +464,7 @@ class PreparedFill {
 
   bool containsSeed(int px, int py) {
     if (px < 0 || py < 0 || px >= width || py >= height) return false;
+    if (_uniformCanvas && _after.isNotEmpty) return true;
     final key = _key(px, py), bit = _bit(px, py);
     return (source[key]?[bit] ?? 0) == target &&
         ((visited[key]?[bit >> 3] ?? 0) & (1 << (bit & 7))) != 0;
@@ -256,13 +482,15 @@ class PreparedFill {
     return boundary.allows(px, py, _underpaint);
   }
 
-  void _underpaint(int x, int y, int sourceValue) {
-    _setPixel(_key(x, y), _bit(x, y), Sketch.blend(ink, sourceValue, 1));
+  void _underpaint(int x, int y, int value) {
+    _setPixel(_key(x, y), _bit(x, y), value);
   }
 
   void _setPixel(int key, int bit, int value) {
     final tile = source[key];
-    if ((tile?[bit] ?? 0) != value) {
+    final old = tile?[bit] ?? 0;
+    if (alphaLocked) value = Sketch._preserveAlpha(old, value);
+    if (old != value) {
       (_after[key] ??= tile == null
               ? Uint32List(Sketch.tilePixels)
               : Uint32List.fromList(tile))[bit] =
@@ -282,12 +510,13 @@ class PreparedFill {
         return;
       }
     }
+    final first = col;
     remaining = 512;
     bool above = false, below = false;
     while (_available(col, row)) {
       if (remaining-- == 0) {
         pending.add(row * width + col);
-        return;
+        break;
       }
       final key = _key(col, row), bit = _bit(col, row);
       (visited[key] ??= Uint8List(Sketch.tilePixels ~/ 8))[bit >> 3] |=
@@ -300,43 +529,82 @@ class PreparedFill {
       below = down;
       col++;
     }
+    _markSpan(row, first, col);
   }
 
   /// Bound speculative time and storage. Preserve progress when either limit is
   /// reached, then finish the same scan after release.
   Future<void> warm() => _warming ??= _advance(hover: true);
-  Future<void> finishPreparation() async {
+  Future<void> finishPreparation({
+    bool Function()? continueWork,
+    void Function(Map<int, Path>?)? onProgress,
+  }) async {
     if (_warming != null) await _warming;
-    if (!complete) await _advance(hover: false);
+    if (!complete)
+      await _advance(
+        hover: false,
+        continueWork: continueWork,
+        onProgress: onProgress,
+      );
   }
 
-  Future<void> _advance({required bool hover}) async {
+  Future<void> _advance({
+    required bool hover,
+    bool Function()? continueWork,
+    void Function(Map<int, Path>?)? onProgress,
+  }) async {
+    if (_uniformCanvas) {
+      if (!hover && !_cancelled && (continueWork?.call() ?? true))
+        _prepareUniformCanvas();
+      return;
+    }
+    final feedbackClock = Stopwatch()..start();
     int cpuMicros = 0;
-    while (!complete && !_cancelled) {
+    while (!complete && !_cancelled && (continueWork?.call() ?? true)) {
       final slice = Stopwatch()..start();
       do {
         _line();
         if (hover &&
-            (_after.length * Sketch.tilePixels * 4 +
-                    (visited.length + boundary.closedTileCount) *
+            ((_coverage?.lengthInBytes ?? 0) +
+                    _after.length * Sketch.tilePixels * 4 +
+                    (visited.length +
+                            boundary.closedTileCount +
+                            boundary._expandedEdges.length) *
                         (Sketch.tilePixels ~/ 8)) >=
                 8 * 1024 * 1024)
           return;
       } while (!complete && slice.elapsedMicroseconds < 3500);
       cpuMicros += slice.elapsedMicroseconds;
       if (hover && cpuMicros >= 150000) return;
-      if (!complete) await Future<void>.delayed(Duration.zero);
+      if (!complete) {
+        if (onProgress != null && feedbackClock.elapsedMilliseconds >= 80) {
+          onProgress(preparationMask());
+          feedbackClock.reset();
+        }
+        await Future<void>.delayed(Duration.zero);
+      }
     }
   }
 
-  bool commit() {
-    if (!complete || !matches(doc, doc.color, tolerance, gap) || _after.isEmpty)
+  bool commit() => _commitInk(doc.color);
+
+  bool _commitInk(int color) {
+    if (!complete || !matches(doc, color, tolerance, gap) || _after.isEmpty)
       return false;
-    doc._before = {for (final key in _after.keys) key: source[key]};
+    final before = {for (final key in _after.keys) key: source[key]};
     for (final entry in _after.entries) {
       layer.tiles[entry.key] = entry.value;
       doc._touch(entry.key);
     }
+    if (_uniformCanvas) {
+      final weight =
+          _after.values.toSet().length +
+          source.values.toSet().length +
+          Sketch._sharedCelHistoryWeight([_after]);
+      doc._rememberTileChanges(layer, before, weight);
+      return true;
+    }
+    doc._before = before;
     return doc.finish();
   }
 }
@@ -351,11 +619,15 @@ class _FillBoundary {
     this.width,
     this.height,
     this.target,
+    this.ink,
     this.tolerance,
     this.gap,
+    this.selection,
   );
+  final PixelSelection? selection;
+  final _expandedEdges = <int, Uint8List>{};
   final Map<int, Uint32List> source;
-  final int seedX, seedY, width, height, target, tolerance, gap;
+  final int seedX, seedY, width, height, target, ink, tolerance, gap;
   late final bool _seedInGap = _isGap(seedX, seedY);
   final closed = <int, Uint8List?>{};
   int closedTileCount = 0;
@@ -377,16 +649,124 @@ class _FillBoundary {
     final bit = y % side * side + x % side;
     final value = source[key]?[bit] ?? 0;
     if (!_matches(value)) {
-      // Only the fringe touching the chosen transparent region gets backing
-      // color. Preserve its original coverage and pigment over that color.
-      final alpha = value >>> 24;
-      if (target >>> 24 == 0 && alpha > 0 && alpha < 255)
-        underpaint(x, y, value);
+      final replacement = _replaceEdge(x, y, value);
+      if (replacement != null) {
+        underpaint(x, y, replacement);
+        final bits = _expandedEdges.putIfAbsent(
+          key,
+          () => Uint8List(Sketch.tilePixels ~/ 8),
+        );
+        if ((bits[bit >> 3] & (1 << (bit & 7))) == 0) {
+          bits[bit >> 3] |= 1 << (bit & 7);
+          _softNeighbors(x, y, underpaint);
+        }
+      }
       return false;
     }
     // A deliberately tapped narrow channel remains paintable, even when it
     // would act as a closed break when filling from outside.
     return gap == 0 || _isGap(x, y) == _seedInGap;
+  }
+
+  // A soft edge may be two pixels wide. This pass only replaces classified
+  // edge colors. It never adds neighboring regions to the flood frontier.
+  void _softNeighbors(int x, int y, void Function(int, int, int) write) {
+    for (var sy = math.max(0, y - 1); sy <= math.min(height - 1, y + 1); sy++) {
+      for (
+        var sx = math.max(0, x - 1);
+        sx <= math.min(width - 1, x + 1);
+        sx++
+      ) {
+        if ((x == sx && y == sy) ||
+            (selection != null && !selection!.contains(sx, sy)))
+          continue;
+        final key =
+            sy ~/ Sketch.tileSize * Sketch._stride + sx ~/ Sketch.tileSize;
+        final bit =
+            sy % Sketch.tileSize * Sketch.tileSize + sx % Sketch.tileSize;
+        final pixel = source[key]?[bit] ?? 0;
+        if (_matches(pixel)) continue;
+        final replacement = _replaceEdge(sx, sy, pixel);
+        if (replacement != null) write(sx, sy, replacement);
+      }
+    }
+  }
+
+  // Edge pixels mix the old region color with the outline. Recover the
+  // region's share in premultiplied RGBA so a second fill replaces that
+  // share, including its alpha, without recoloring the solid outline.
+  static List<double> _premultiplied(int c) {
+    final a = (c >>> 24).toDouble();
+    return [
+      for (final shift in const [16, 8, 0]) ((c >>> shift) & 255) * a / 255,
+      a,
+    ];
+  }
+
+  late final _original = _premultiplied(target),
+      _incoming = _premultiplied(ink);
+
+  int? _replaceEdge(int x, int y, int pixel) {
+    if (target >>> 24 == 0) {
+      final alpha = pixel >>> 24;
+      return alpha == 0 || alpha == 255 ? null : Sketch.blend(ink, pixel, 1);
+    }
+    final edge = _premultiplied(pixel);
+    double contrast(List<double> other) {
+      var difference = 0.0;
+      for (var c = 0; c < 4; c++) {
+        difference = math.max(difference, (other[c] - _original[c]).abs());
+      }
+      return difference;
+    }
+
+    var strongest = contrast(edge), region = 0.0;
+    if (strongest == 255) return null;
+    final examined = <int>{pixel, target};
+    for (var sy = math.max(0, y - 2); sy <= math.min(height - 1, y + 2); sy++) {
+      for (
+        var sx = math.max(0, x - 2);
+        sx <= math.min(width - 1, x + 2);
+        sx++
+      ) {
+        final key =
+            sy ~/ Sketch.tileSize * Sketch._stride + sx ~/ Sketch.tileSize;
+        final offset =
+            sy % Sketch.tileSize * Sketch.tileSize + sx % Sketch.tileSize;
+        final neighbor = source[key]?[offset] ?? 0;
+        if (!examined.add(neighbor)) continue;
+        final boundary = _premultiplied(neighbor),
+            distance = contrast(boundary);
+        if (distance <= strongest) continue;
+        double dot = 0, length = 0;
+        for (var c = 0; c < 4; c++) {
+          final delta = boundary[c] - _original[c];
+          dot += (edge[c] - _original[c]) * delta;
+          length += delta * delta;
+        }
+        final coverage = (dot / length).clamp(0.0, 1.0);
+        if (coverage >= 1) continue;
+        var fits = true;
+        for (var c = 0; c < 4; c++) {
+          final predicted =
+              _original[c] + coverage * (boundary[c] - _original[c]);
+          if ((edge[c] - predicted).abs() > 16) {
+            fits = false;
+            break;
+          }
+        }
+        if (fits) {
+          strongest = distance;
+          region = 1 - coverage;
+        }
+      }
+    }
+    if (region == 0) return null;
+    double replaced(int c) => edge[c] + region * (_incoming[c] - _original[c]);
+    final alpha = replaced(3).round().clamp(0, 255);
+    if (alpha == 0) return 0;
+    int channel(int c) => (replaced(c) * 255 / alpha).round().clamp(0, 255);
+    return alpha << 24 | channel(0) << 16 | channel(1) << 8 | channel(2);
   }
 
   bool _isGap(int x, int y) {

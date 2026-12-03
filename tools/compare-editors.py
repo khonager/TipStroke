@@ -14,7 +14,6 @@ import zlib
 
 from PIL import Image, ImageChops
 from comparison_pixels import inspect_project
-from perfetto.trace_processor import TraceProcessor
 
 PACKAGE = "dev.tipstroke.app"
 OUTPUT = Path("comparison-output")
@@ -28,6 +27,24 @@ def adb(*args, input=None):
 
 def shell(*args):
     return adb("shell", *map(str, args)).strip()
+
+
+def connect_root_emulator():
+    # A restarting adbd can close the root request before reporting success.
+    for attempt in range(3):
+        adb("wait-for-device")
+        if shell("id", "-u") == "0":
+            return
+        result = subprocess.run(["adb", "root"], capture_output=True, text=True, timeout=30)
+        if result.returncode:
+            if "closed" not in result.stderr.lower() or attempt == 2:
+                raise RuntimeError(f"Could not restart adbd as root: {result.stderr.strip()}")
+        else:
+            adb("wait-for-device")
+            if shell("id", "-u") == "0":
+                return
+        time.sleep(2)
+    raise RuntimeError("The comparison emulator did not grant root access.")
 
 
 def screenshot():
@@ -143,6 +160,14 @@ def add_layer(native, count):
         find(f"Layers ({count})")
         shell("input", "keyevent", "BACK")
 
+        # BACK starts the sheet's dismissal. Wait until it has actually
+        # released the canvas before injecting the next layer's first stroke.
+        for _ in range(9):
+            if not any(f"Layers ({count})" in labels(n) for n in tree().iter("node")):
+                break
+        else:
+            raise AssertionError(f"Layer sheet still open after adding layer {count}")
+
 
 def stroke(y, duration):
     shell("input", "stylus", "swipe", 295, y, 473, y, duration)
@@ -181,6 +206,8 @@ def changed(image, baseline, roi=(280, 340, 490, 705)):
 
 
 def profile(editor):
+    from frame_timeline import surface_frame_stats
+
     path = f"/data/misc/perfetto-traces/{editor}.perfetto-trace"
     config = """
 buffers: { size_kb: 8192 fill_policy: RING_BUFFER }
@@ -195,19 +222,7 @@ duration_ms: 6000
     time.sleep(max(0, 6.4 - (time.monotonic() - start_time)))
     local = OUTPUT / f"{editor}.perfetto-trace"
     adb("pull", path, str(local))
-    with TraceProcessor(trace=str(local)) as tp:
-        # SurfaceFrames may include an Ink overlay, the host window and Flutter's
-        # SurfaceView. Return all tracks; don't sum by-layer frames or imply pen latency.
-        frames = list(tp.query("""
-          SELECT layer_name, count(*) AS frames,
-            sum(CASE WHEN jank_type != 'None' THEN 1 ELSE 0 END) AS flagged,
-            round(percentile(dur / 1000000.0, 95), 1) AS p95_ms
-          FROM actual_frame_timeline_slice a JOIN process p USING (upid)
-          WHERE (p.name = 'dev.tipstroke.app' OR instr(layer_name, 'dev.tipstroke.app') > 0)
-            AND dur > 0 AND layer_name IS NOT NULL
-          GROUP BY layer_name ORDER BY frames DESC
-        """))
-    return [dict(layer=f.layer_name, frames=f.frames, jank_flagged=f.flagged, p95_surface_frame_ms=f.p95_ms) for f in frames]
+    return surface_frame_stats(local)
 
 
 def saved_geometry(native, side, count):
@@ -215,6 +230,7 @@ def saved_geometry(native, side, count):
     # on-disk project/tiles that each editor reopens, after timing and screenshots.
     shell("input", "keyevent", "HOME")
     files = f"/data/user/0/{PACKAGE}/files"
+    observed = None
     for _ in range(18):
         time.sleep(.5)
         if native:
@@ -251,9 +267,10 @@ def saved_geometry(native, side, count):
                     tile_counts.append(tiles)
                     offset += 8 + tiles * (4 + 128 * 128 * 4)
                 assert offset == len(raw)
+        observed = dict(width=width, height=height, tiles_per_layer=tile_counts)
         if (width, height, len(tile_counts)) == (side, side, count) and all(tile_counts):
-            return dict(width=width, height=height, tiles_per_layer=tile_counts)
-    raise AssertionError("Saved project did not contain the requested dimensions and painted layers")
+            return observed
+    raise AssertionError(f"Expected {side} × {side} with {count} painted layers. Observed: {observed}")
 
 
 def diagnose_blank(editor, native, baseline, painted):
@@ -352,6 +369,22 @@ def trial(editor, side, layer_count):
     )
 
 
+def check_history(result):
+    # Signed .16 measurements on the fixed 32-stroke Actions fixtures.
+    minimum = {(1024, 4): 32, (2048, 1): 32, (4096, 1): 30, (8192, 1): 16}
+    key = result.get("side"), result.get("painted_layers")
+    if result.get("editor") != "flutter" or "error" in result or key not in minimum:
+        return
+    if result["stress_strokes"] != 32:
+        return
+    undo = result["undo"]["enabled_taps"]
+    redo = result["redo"]["enabled_taps"]
+    if undo < minimum[key] or redo != undo:
+        result["error"] = (f"History regression on {key[0]}² with {key[1]} painted layers. "
+                           f"Retained {undo} undo and {redo} redo. "
+                           f"Expected at least {minimum[key]} undo and all undone strokes replayable.")
+
+
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--side", type=int, required=True)
@@ -360,8 +393,7 @@ def main():
     if os.environ.get("GITHUB_ACTIONS") != "true" or "1" not in {shell("getprop", "ro.kernel.qemu"), shell("getprop", "ro.boot.qemu")}:
         raise RuntimeError("This test requires a disposable GitHub Actions emulator")
     OUTPUT.mkdir(exist_ok=True)
-    adb("root")
-    adb("wait-for-device")
+    connect_root_emulator()
     assert shell("id", "-u") == "0", "The Google APIs emulator must support root for fixture setup"
     adb("install", "-r", "TipStroke-Flutter-Lab.apk")
     shell("wm", "size", f"{SCREEN[0]}x{SCREEN[1]}")
@@ -374,7 +406,9 @@ def main():
     results = []
     for editor in ["native", "flutter"]:
         try:
-            results.append(trial(editor, args.side, args.layers))
+            result = trial(editor, args.side, args.layers)
+            check_history(result)
+            results.append(result)
         except Exception as exc:
             traceback.print_exc()
             results.append(dict(editor=editor, error=str(exc)))

@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:math' show Random;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
@@ -39,6 +40,50 @@ Sketch specimen(bool light) {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  test('an 8K view scans touched columns and retains them through undo', () {
+    final doc = Sketch(width: 8192, height: 8192);
+    int candidates() {
+      int count = 0;
+      for (int y = 0; y < doc.rows; y++) {
+        final row = doc.touchedColumns(y);
+        for (int x = row.first; x < row.end; x++) count++;
+      }
+      return count;
+    }
+
+    expect(candidates(), 0);
+    doc.start(const Offset(8110, 8110), 1, 0, 0);
+    doc.finish();
+    expect(doc.touchedColumns(63), (first: 63, end: 64));
+    expect(candidates(), 1);
+    doc.undo();
+    expect(candidates(), 1);
+    doc.redo();
+    final reopened = Sketch()..restoreFromDisk(doc.snapshotForDisk());
+    expect(reopened.touchedColumns(63), (first: 63, end: 64));
+    reopened.restoreFromDisk(Sketch(width: 129, height: 128).snapshotForDisk());
+    expect(reopened.touchedColumns(0), (first: 2, end: 0));
+  });
+  test(
+    'full-scale texture bytes match straight alpha conversion for every alpha and channel value',
+    () {
+      final pixels = Uint32List(256 * 256);
+      final expected = Uint8List(pixels.length * 4);
+      for (var alpha = 0; alpha < 256; alpha++) {
+        for (var channel = 0; channel < 256; channel++) {
+          final i = alpha * 256 + channel;
+          final r = 255 - channel, g = channel ^ 0x55, b = channel;
+          pixels[i] = alpha << 24 | r << 16 | g << 8 | b;
+          expected[i * 4] = (b * alpha + 127) ~/ 255;
+          expected[i * 4 + 1] = (g * alpha + 127) ~/ 255;
+          expected[i * 4 + 2] = (r * alpha + 127) ~/ 255;
+          expected[i * 4 + 3] = alpha;
+        }
+      }
+      expect(tileBgra(pixels, 256, 1), expected);
+    },
+  );
+
   test(
     'area texture weights premultiplied color and alpha independently of GPU filtering',
     () {
@@ -51,6 +96,66 @@ void main() {
       expect(tileBgra(tile, 2, 2), [0, 0, 128, 128]);
       expect(overviewStep(610 / 8192, 128), 16);
       expect(overviewStep(1, 128), 1);
+    },
+  );
+  test(
+    'all overview levels match a premultiplied average for flat and mixed paint',
+    () {
+      final random = Random(5906);
+      final source = Uint32List(128 * 128);
+      for (var y = 0; y < 128; y++) {
+        final rowColor = random.nextInt(1 << 32);
+        for (var x = 0; x < 128; x++) {
+          source[y * 128 + x] = switch (y % 3) {
+            0 => rowColor,
+            1 when x % 16 != 2 => rowColor,
+            _ => random.nextInt(1 << 32),
+          };
+        }
+      }
+      for (final step in [2, 4, 8, 16, 32, 64, 128]) {
+        final expected = <int>[];
+        for (var y = 0; y < 128; y += step) {
+          for (var x = 0; x < 128; x += step) {
+            final colors = [
+              for (var dy = 0; dy < step; dy++)
+                ...source.sublist(
+                  (y + dy) * 128 + x,
+                  (y + dy) * 128 + x + step,
+                ),
+            ];
+            for (final shift in [0, 8, 16]) {
+              final sum = colors.fold<int>(
+                0,
+                (s, v) => s + (v >>> 24) * ((v >>> shift) & 255),
+              );
+              expected.add((sum / (255 * colors.length)).round());
+            }
+            expected.add(
+              (colors.fold<int>(0, (s, v) => s + (v >>> 24)) / colors.length)
+                  .round(),
+            );
+          }
+        }
+        expect(tileBgra(source, 128, step), expected, reason: 'Step $step');
+      }
+    },
+  );
+  test(
+    'native-size textures own their bytes and preserve premultiplied edges',
+    () {
+      final source = Uint32List.fromList([
+        0xffabcdef,
+        0xff123456,
+        0xff000000,
+        0xffabcdef,
+      ]);
+      final opaque = tileBgra(source, 2, 1);
+      source[3] = 0x807f32ff;
+      final mixed = tileBgra(source, 2, 1);
+      expect(opaque.sublist(12), [0xef, 0xcd, 0xab, 0xff]);
+      expect(mixed.sublist(12), [128, 25, 64, 128]);
+      expect(mixed.sublist(0, 12), opaque.sublist(0, 12));
     },
   );
   for (final light in [false, true]) {

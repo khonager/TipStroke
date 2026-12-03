@@ -253,8 +253,11 @@ void main() {
         ),
       );
       final surface = find.byKey(const ValueKey('drawing-surface'));
-      Future<void> waitFor(bool Function() condition) async {
-        for (int i = 0; i < 120 && !condition(); i++) {
+      Future<void> waitFor(
+        bool Function() condition, {
+        int attempts = 120,
+      }) async {
+        for (int i = 0; i < attempts && !condition(); i++) {
           await tester.runAsync(
             () => Future<void>.delayed(const Duration(milliseconds: 20)),
           );
@@ -264,7 +267,7 @@ void main() {
       }
 
       await waitFor(() => surface.evaluate().isNotEmpty);
-      await tester.tap(find.text('Eraser'));
+      await tester.tap(find.byKey(const ValueKey('dock-eraser')));
       await tester.pumpAndSettle();
       expect(find.text('Pixel pencil eraser'), findsOneWidget);
       await tester.tap(find.byTooltip('Eraser tips'));
@@ -285,14 +288,20 @@ void main() {
       await tester.pumpAndSettle();
       expect(doc.layerPhoto(0)!.masks, isEmpty);
       expect(doc.read(48, 48), 0xffffffff);
-      await tester.tap(find.text('Pen'));
+      await tester.tap(find.byKey(const ValueKey('dock-pen')));
       await tester.pumpAndSettle();
       expect(find.text('Pixel pencil'), findsOneWidget);
-      await tester.tap(find.text('Eraser'));
+      await tester.tap(find.byKey(const ValueKey('dock-eraser')));
       await tester.pumpAndSettle();
       expect(find.text('Ink'), findsOneWidget);
       await tester.tap(find.byType(BackButton));
-      await waitFor(() => surface.evaluate().isEmpty);
+      // Closing flushes the project, replay recording and thumbnail to real disk.
+      // A busy CI machine can need longer than the timeout for tool changes.
+      await waitFor(() => surface.evaluate().isEmpty, attempts: 500);
+      final reopened = Sketch();
+      await tester.runAsync(() => SketchStore(file).open(reopened));
+      expect(reopened.layerPhoto(0)!.masks, isEmpty);
+      expect(reopened.read(48, 48), 0xffffffff);
     },
   );
 }

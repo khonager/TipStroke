@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
-import 'dart:typed_data';
-import 'package:flutter/foundation.dart' show compute;
+import 'dart:ui' as ui;
+import 'gallery_resample.dart';
 import 'package:flutter/material.dart';
 import 'progress_recording.dart';
 import 'motion_export.dart';
@@ -13,10 +13,24 @@ Future<void> showDrawingProgress(
 ) async {
   await recording.drained;
   if (!context.mounted) return;
-  await showDialog<void>(
-    context: context,
-    builder: (_) => _Replay(recording: recording, name: name),
-  );
+  final ready = recording.prepareOriginalPlayback();
+  try {
+    await showDialog<void>(
+      context: context,
+      builder: (_) => FutureBuilder<void>(
+        future: ready,
+        builder: (_, state) => state.connectionState == ConnectionState.done
+            ? _Replay(recording: recording, name: name)
+            : const AlertDialog(
+                title: Text('Opening drawing progress'),
+                content: LinearProgressIndicator(),
+              ),
+      ),
+    );
+  } finally {
+    await ready;
+    await recording.closePlayback();
+  }
 }
 
 class _Replay extends StatefulWidget {
@@ -28,7 +42,7 @@ class _Replay extends StatefulWidget {
 }
 
 class _ReplayState extends State<_Replay> {
-  Uint8List? image;
+  ui.Image? image;
   int desired = 0, displayed = -1;
   bool loading = false, playing = false;
   String? error;
@@ -42,56 +56,82 @@ class _ReplayState extends State<_Replay> {
   @override
   void dispose() {
     timer?.cancel();
+    image?.dispose();
     super.dispose();
   }
 
   Future<void> load() async {
     if (loading || widget.recording.count == 0) return;
     loading = true;
-    try {
-      while (mounted && desired != displayed) {
-        final requested = desired;
-        final doc = await widget.recording.frame(requested);
-        final scale = math.min(1.0, 512 / math.max(doc.width, doc.height));
-        final w = math.max(1, (doc.width * scale).round()),
-            h = math.max(1, (doc.height * scale).round());
-        final bytes = await compute(encodeFramePng, (
-          w: w,
-          h: h,
-          rgba: await renderClipFrame(doc, w, h),
-        ));
-        if (mounted && desired == requested)
-          setState(() {
-            displayed = requested;
-            image = bytes;
-            error = null;
-          });
-      }
-    } catch (e) {
-      if (mounted)
+    final elapsed = Stopwatch();
+    while (mounted && desired != displayed) {
+      final requested = desired;
+      try {
+        elapsed
+          ..reset()
+          ..start();
+        final android = widget.recording.androidSource(requested);
+        final ui.Image next;
+        if (android != null) {
+          next = await android.image(requested, 512);
+        } else {
+          final doc = await widget.recording.frame(requested);
+          final scale = math.min(1.0, 512 / math.max(doc.width, doc.height));
+          final w = math.max(1, (doc.width * scale).round()),
+              h = math.max(1, (doc.height * scale).round());
+          if (!mounted || desired != requested) continue;
+          final rgba = await renderClipFrame(doc, w, h);
+          if (!mounted || desired != requested) continue;
+          next = await decodePreviewPixels(rgba, w, h);
+        }
+        if (!mounted || desired != requested) {
+          next.dispose();
+          continue;
+        }
+        final old = image;
+        setState(() {
+          displayed = requested;
+          image = next;
+          error = null;
+        });
+        old?.dispose();
+      } catch (e) {
+        if (!mounted) break;
+        if (desired != requested) continue;
         setState(() {
           error = 'This recording could not be replayed. $e';
           playing = false;
         });
-    } finally {
-      loading = false;
+        break;
+      }
     }
-    if (mounted && playing) schedule();
+    loading = false;
+    if (mounted && playing) schedule(elapsed.elapsed);
   }
 
   void seek(int index) {
     timer?.cancel();
-    setState(() => desired = index);
+    setState(() {
+      desired = index;
+      error = null;
+    });
     load();
   }
 
-  void schedule() {
+  void schedule([Duration rendered = Duration.zero]) {
     timer?.cancel();
     if (desired >= widget.recording.count - 1) {
       setState(() => playing = false);
       return;
     }
-    timer = Timer(const Duration(milliseconds: 125), () => seek(desired + 1));
+    const interval = Duration(
+      microseconds: 1000000 ~/ ProgressRecording.framesPerSecond,
+    );
+    final wait = interval - rendered;
+    timer = Timer(
+      wait.isNegative ? Duration.zero : wait,
+      () => seek(desired + 1),
+    );
   }
 
   void toggle() {
@@ -100,7 +140,7 @@ class _ReplayState extends State<_Replay> {
     if (playing) {
       if (desired >= widget.recording.count - 1) {
         seek(0);
-      } else {
+      } else if (!loading) {
         schedule();
       }
     }
@@ -115,14 +155,36 @@ class _ReplayState extends State<_Replay> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            if (image != null)
-              Image.memory(image!, height: 180, gaplessPlayback: true),
-            if (image == null && n > 0 && error == null)
-              const LinearProgressIndicator(),
+            if (n > 0)
+              SizedBox(
+                width: double.infinity,
+                height: (MediaQuery.sizeOf(context).height * .3).clamp(
+                  140.0,
+                  280.0,
+                ),
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    if (image != null)
+                      Semantics(
+                        image: true,
+                        label: 'Drawing progress replay',
+                        child: RawImage(image: image, fit: BoxFit.contain),
+                      ),
+                    if (desired != displayed && !playing && error == null)
+                      const Align(
+                        alignment: Alignment.topCenter,
+                        child: LinearProgressIndicator(),
+                      ),
+                  ],
+                ),
+              ),
             if (error != null) Text(error!),
+            if (r.originalIssue != null) Text(r.originalIssue!),
             if (r.stopped != null) Text(r.stopped!),
             Text(
-              '${n == 0 ? 0 : desired + 1} / $n · ${(r.bytes / 1048576).toStringAsFixed(1)} MiB',
+              '${displayed + 1} / $n steps · '
+              '${r.replayBytes < 1048576 ? "${(r.replayBytes / 1024).toStringAsFixed(1)} KiB" : "${(r.replayBytes / 1048576).toStringAsFixed(2)} MiB"}',
             ),
             if (n > 1)
               Slider(
@@ -139,7 +201,12 @@ class _ReplayState extends State<_Replay> {
               children: [
                 IconButton(
                   tooltip: 'Restart',
-                  onPressed: n > 1 ? () => seek(0) : null,
+                  onPressed: n > 1
+                      ? () {
+                          playing = false;
+                          seek(0);
+                        }
+                      : null,
                   icon: const Icon(Icons.replay),
                 ),
                 IconButton(
@@ -167,6 +234,8 @@ class _ReplayState extends State<_Replay> {
                     context,
                     progressSource(r, r.width, r.height),
                     '${widget.name} progress',
+                    progressAtSpeed: (speed) =>
+                        progressSource(r, r.width, r.height, speed: speed),
                   );
                 },
           child: const Text('Export'),

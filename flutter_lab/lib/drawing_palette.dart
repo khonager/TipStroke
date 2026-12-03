@@ -1,5 +1,7 @@
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart';
+
 import 'sketch.dart';
 
 /// The native shelf samples painted coverage on a 72 by 72 grid, ignoring paper.
@@ -8,8 +10,38 @@ List<int> drawingPalette(
   int limit, {
   bool originalImageColors = false,
 }) {
-  final columns = math.min(doc.width, 72), rows = math.min(doc.height, 72);
   final histogram = <int, int>{};
+  for (final _ in _sampleRows(doc, originalImageColors, histogram)) {}
+  return _palette((histogram, limit));
+}
+
+/// Collects the small coverage histogram between input events. Only that
+/// histogram crosses isolates when a detailed image needs color clustering.
+Future<List<int>?> backgroundDrawingPalette(
+  Sketch doc,
+  int limit, {
+  required bool originalImageColors,
+  required bool Function() cancelled,
+}) async {
+  final histogram = <int, int>{};
+  final slice = Stopwatch()..start();
+  for (final _ in _sampleRows(doc, originalImageColors, histogram)) {
+    if (slice.elapsedMicroseconds < 2000) continue;
+    await Future<void>.delayed(Duration.zero);
+    if (cancelled()) return null;
+    slice.reset();
+  }
+  if (cancelled()) return null;
+  final input = (histogram, limit);
+  return histogram.length <= 32 ? _palette(input) : compute(_palette, input);
+}
+
+Iterable<int> _sampleRows(
+  Sketch doc,
+  bool originalImageColors,
+  Map<int, int> histogram,
+) sync* {
+  final columns = math.min(doc.width, 72), rows = math.min(doc.height, 72);
   for (int row = 0; row < rows; row++) {
     final y = (row * 2 + 1) * doc.height ~/ (2 * rows);
     for (int column = 0; column < columns; column++) {
@@ -28,7 +60,12 @@ List<int> drawingPalette(
           ((pixel >>> 4) & 0xf);
       histogram[key] = (histogram[key] ?? 0) + alpha;
     }
+    yield row;
   }
+}
+
+List<int> _palette((Map<int, int>, int) input) {
+  final (histogram, limit) = input;
   if (histogram.isEmpty) return [];
   final points = histogram.entries
       .map(

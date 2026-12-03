@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 import 'pixel_tip_preview.dart';
 import 'sketch.dart';
+import 'held_tool_picker.dart';
 
 enum DrawingAction {
   lassoFill('Lasso fill', Icons.gesture),
@@ -34,6 +35,7 @@ class ToolDock extends StatelessWidget {
     required this.action,
     required this.onSelect,
     required this.onTools,
+    this.onHeldTool,
     this.vertical = false,
     this.showPixelShortcut,
     this.onSelectPixelTip,
@@ -43,6 +45,7 @@ class ToolDock extends StatelessWidget {
   final DrawingAction? action;
   final ValueChanged<DrawingTool> onSelect;
   final VoidCallback onTools;
+  final ValueChanged<String>? onHeldTool;
   final bool vertical;
   final ValueListenable<bool>? showPixelShortcut;
   final ValueChanged<PixelTip>? onSelectPixelTip;
@@ -50,16 +53,28 @@ class ToolDock extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     Widget dock(bool pixels) {
+      Widget toolButton(DrawingTool tool) {
+        final held = tool == DrawingTool.eraser ? onHeldTool : null;
+        final button = _ToolButton(
+          key: ValueKey('dock-${tool.name}'),
+          label: _toolLabels[tool]!,
+          selected: action == null && currentTool == tool,
+          onPressed: () => onSelect(tool),
+          glyph: _ToolGlyph(tool),
+          manualTooltip: held != null,
+        );
+        return held == null
+            ? button
+            : HeldToolPicker(
+                vertical: vertical,
+                onChoose: held,
+                onStationaryHold: onTools,
+                child: button,
+              );
+      }
+
       final entries = [
-        for (final tool in DrawingTool.values)
-          _ToolButton(
-            key: ValueKey('dock-${tool.name}'),
-            label: _toolLabels[tool]!,
-            selected: action == null && currentTool == tool,
-            onPressed: () => onSelect(tool),
-            onLongPress: tool == DrawingTool.eraser ? onTools : null,
-            glyph: _ToolGlyph(tool),
-          ),
+        for (final tool in DrawingTool.values) toolButton(tool),
         _ToolButton(
           key: const ValueKey('dock-tools'),
           label: 'Tools',
@@ -113,8 +128,14 @@ class ToolDock extends StatelessWidget {
               ? (available / slot).floor().clamp(1, entries.length)
               : entries.length;
           final cell = math.min(slot, available / across);
+          // A horizontal row only needs the height of its icon and label.
+          // Keep the wider cells for large type without making them square.
+          final rowHeight = math.max(
+            extent,
+            20 + 3 + MediaQuery.textScalerOf(context).scale(10.5) * 1.12 + 8,
+          );
           final crossCell = math.min(
-            slot,
+            vertical ? slot : rowHeight,
             cross / (entries.length / across).ceil(),
           );
           return Align(
@@ -156,6 +177,7 @@ class _ToolButton extends StatelessWidget {
     required this.selected,
     required this.onPressed,
     this.onLongPress,
+    this.manualTooltip = false,
   });
   final Widget glyph;
   final String label;
@@ -163,6 +185,7 @@ class _ToolButton extends StatelessWidget {
   final bool selected;
   final VoidCallback onPressed;
   final VoidCallback? onLongPress;
+  final bool manualTooltip;
 
   @override
   Widget build(BuildContext context) => Semantics(
@@ -171,6 +194,7 @@ class _ToolButton extends StatelessWidget {
     label: hint ?? label,
     child: Tooltip(
       message: hint ?? label,
+      triggerMode: manualTooltip ? TooltipTriggerMode.manual : null,
       excludeFromSemantics: true,
       child: Material(
         color: selected ? const Color(0xff4b3535) : Colors.transparent,
@@ -209,17 +233,19 @@ class _ToolFace extends StatelessWidget {
             data: IconThemeData(size: 20, color: selected ? _coral : _ink),
             child: glyph,
           ),
-          const SizedBox(height: 3),
-          Text(
-            label,
-            maxLines: 1,
-            style: TextStyle(
-              color: selected ? const Color(0xffffb3a5) : _ink,
-              fontSize: 10.5,
-              height: 1.12,
-              fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+          if (selected || label == 'Tools') ...[
+            const SizedBox(height: 3),
+            Text(
+              label,
+              maxLines: 1,
+              style: TextStyle(
+                color: selected ? const Color(0xffffb3a5) : _ink,
+                fontSize: 10.5,
+                height: 1.12,
+                fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+              ),
             ),
-          ),
+          ],
         ],
       ),
     ),
@@ -291,6 +317,7 @@ Future<String?> showDrawingToolsTray(
   BuildContext context, {
   DrawingAction? action,
   PixelTip? pixel,
+  bool showPixelTips = true,
 }) => showModalBottomSheet<String>(
   context: context,
   showDragHandle: true,
@@ -370,6 +397,21 @@ Future<String?> showDrawingToolsTray(
                       'fill',
                     ),
                   ),
+                  SizedBox(
+                    width: width,
+                    child: choice(
+                      'Colorize mask',
+                      const Icon(Icons.palette_outlined),
+                      'colorize',
+                    ),
+                  ),
+                  for (final tool in heldTools.where(
+                    (t) => t.id == 'filter' || t.id == 'adjust',
+                  ))
+                    SizedBox(
+                      width: width,
+                      child: choice(tool.label, Icon(tool.icon), tool.id),
+                    ),
                   for (final item in DrawingAction.values)
                     SizedBox(
                       width: width,
@@ -380,7 +422,7 @@ Future<String?> showDrawingToolsTray(
                         selected: action == item,
                       ),
                     ),
-                  for (final tip in PixelTip.values)
+                  if (showPixelTips) for (final tip in PixelTip.values)
                     SizedBox(
                       width: width,
                       child: choice(

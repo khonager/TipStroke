@@ -27,6 +27,21 @@ class FilterSettings {
   final RasterFilter kind;
   final int radius;
   final double angle, centerX, centerY, threshold, intensity;
+  @override
+  bool operator ==(Object other) =>
+      other is FilterSettings &&
+      kind == other.kind &&
+      radius == other.radius &&
+      angle == other.angle &&
+      centerX == other.centerX &&
+      centerY == other.centerY &&
+      threshold == other.threshold &&
+      intensity == other.intensity;
+
+  @override
+  int get hashCode =>
+      Object.hash(kind, radius, angle, centerX, centerY, threshold, intensity);
+
   int get maxRadius => kind == RasterFilter.motion ? 128 : 32;
   bool get valid =>
       radius >= 1 &&
@@ -57,6 +72,31 @@ class FilterInput {
   final int width, height, tileSize, stride;
   final SparsePixels tiles;
   final PixelSelection? selection;
+  Set<int> targetTiles(int halo, {int? limit}) {
+    final size = tileSize;
+    final cols = (width + size - 1) ~/ size, rows = (height + size - 1) ~/ size;
+    final targets = <int>{};
+    final spread = (halo + size - 1) ~/ size;
+    for (final key in tiles.keys) {
+      final col = key % stride, row = key ~/ stride;
+      for (
+        int y = math.max(0, row - spread);
+        y <= math.min(rows - 1, row + spread);
+        y++
+      ) {
+        for (
+          int x = math.max(0, col - spread);
+          x <= math.min(cols - 1, col + spread);
+          x++
+        ) {
+          targets.add(y * stride + x);
+          if (limit != null && targets.length > limit) return targets;
+        }
+      }
+    }
+    return targets;
+  }
+
   int read(int x, int y) {
     if (x < 0 || y < 0 || x >= width || y >= height) return 0;
     return tiles[y ~/ tileSize * stride +
@@ -73,26 +113,7 @@ Future<SparsePixels> filterInWorker(
 SparsePixels filterTiles(FilterInput input, FilterSettings settings) {
   if (!settings.valid) throw const FormatException('Invalid filter settings');
   final size = input.tileSize, halo = settings.radius + 2;
-  final cols = (input.width + size - 1) ~/ size,
-      rows = (input.height + size - 1) ~/ size;
-  final targets = <int>{};
-  for (final key in input.tiles.keys) {
-    final col = key % input.stride, row = key ~/ input.stride;
-    final spread = (halo + size - 1) ~/ size;
-    for (
-      int y = math.max(0, row - spread);
-      y <= math.min(rows - 1, row + spread);
-      y++
-    ) {
-      for (
-        int x = math.max(0, col - spread);
-        x <= math.min(cols - 1, col + spread);
-        x++
-      ) {
-        targets.add(y * input.stride + x);
-      }
-    }
-  }
+  final targets = input.targetTiles(halo);
   final output = <int, Uint32List>{};
   final side = size + halo * 2;
   for (final key in targets) {

@@ -62,8 +62,10 @@ class ArtistColors {
           '${(await getApplicationSupportDirectory()).path}/flutter-ink-lab',
         );
     _file = File('${root.path}/colors.json');
-    if (!await _file!.exists()) return;
-    final json = jsonDecode(await _file!.readAsString()) as Map;
+    final json = await _file!.exists()
+        ? jsonDecode(await _file!.readAsString()) as Map
+        : <String, dynamic>{};
+    final migrated = await _restoreNativeColors(json);
     slots = (json['slots'] is int ? json['slots'] as int : 4).clamp(2, 16);
     drawingCount =
         (json['drawingCount'] is int ? json['drawingCount'] as int : 3).clamp(
@@ -75,8 +77,9 @@ class ArtistColors {
     mode = modes.contains(json['mode']) ? json['mode'] as String : 'Wheel';
     for (final (key, target, limit) in [
       ('palette', palette, 64),
-      ('recent', recent, 10),
+      ('recent', recent, 32),
     ]) {
+      target.clear();
       target.addAll(
         (json[key] as List? ?? [])
             .whereType<int>()
@@ -85,13 +88,66 @@ class ArtistColors {
             .take(limit),
       );
     }
+    if (migrated) {
+      _save();
+      await flush();
+    }
+  }
+
+  Future<bool> _restoreNativeColors(Map json) async {
+    if (['palette', 'recent', 'slots', 'recentSource'].every(json.containsKey))
+      return false;
+    const channel = MethodChannel('dev.tipstroke/media');
+    final Map<String, dynamic>? native;
+    try {
+      native = await channel.invokeMapMethod<String, dynamic>(
+        'legacyArtistColors',
+      );
+    } on MissingPluginException {
+      return false;
+    } on PlatformException {
+      return false;
+    }
+    if (native == null || !native.values.any((v) => v != null)) return false;
+    List<int> channels(String value) {
+      final colors = <int>[];
+      for (final swatch in value.split(';')) {
+        final parts = swatch.split(',').map(double.tryParse).toList();
+        if (parts.length != 4 ||
+            parts.any((n) => n == null || !n.isFinite || n < 0 || n > 1))
+          continue;
+        final rgba = parts.map((n) => (n! * 255).round()).toList();
+        colors.add(rgba[3] << 24 | rgba[0] << 16 | rgba[1] << 8 | rgba[2]);
+      }
+      return colors;
+    }
+
+    if (native['palette'] case final String palette)
+      json.putIfAbsent('palette', () => channels(palette));
+    if (native['recentChannels'] case final String recent)
+      json.putIfAbsent('recent', () => channels(recent));
+    if (native['recentHex'] case final String recent) {
+      json.putIfAbsent(
+        'recent',
+        () => recent
+            .split(',')
+            .map((color) => int.tryParse(color, radix: 16))
+            .whereType<int>()
+            .toList(),
+      );
+    }
+    if (native['slots'] case final int slots)
+      json.putIfAbsent('slots', () => slots);
+    if (native['recentSource'] case final bool source)
+      json.putIfAbsent('recentSource', () => source);
+    return true;
   }
 
   void record(int color) {
     if (recent.firstOrNull == color) return;
     recent.remove(color);
     recent.insert(0, color);
-    if (recent.length > 10) recent.removeLast();
+    if (recent.length > 32) recent.removeLast();
     _save();
   }
 
@@ -164,7 +220,6 @@ class _ColorPanelState extends State<_ColorPanel> {
   late HSVColor hsv, harmonyAnchor;
   late List<int> drawn;
   late final TextEditingController hex;
-  bool rgb = false; // Values mode can display either set of numerical channels.
   String harmony = 'Complementary';
   String? error;
   int get argb => hsv.toColor().toARGB32();
@@ -243,48 +298,7 @@ class _ColorPanelState extends State<_ColorPanel> {
   @override
   Widget build(BuildContext context) {
     final c = hsv.toColor();
-    final shifts = switch (harmony) {
-      'Analogous' => <double>[30, -30],
-      'Split complementary' => <double>[150, 210],
-      'Triadic' => <double>[120, 240],
-      'Tetradic' => <double>[90, 180, 270],
-      _ => <double>[180],
-    };
     final shelf = widget.colors;
-    final channels = rgb
-        ? [
-            for (final (label, shift) in [('R', 16), ('G', 8), ('B', 0)])
-              (
-                label,
-                (argb >> shift) & 255,
-                255,
-                (int v) => apply(
-                  HSVColor.fromColor(
-                    Color((argb & ~(255 << shift)) | (v << shift)),
-                  ),
-                ),
-              ),
-          ]
-        : [
-            (
-              'H',
-              hsv.hue.round(),
-              360,
-              (int v) => apply(hsv.withHue(v.toDouble())),
-            ),
-            (
-              'S',
-              (100 * hsv.saturation).round(),
-              100,
-              (int v) => apply(hsv.withSaturation(v / 100)),
-            ),
-            (
-              'V',
-              (100 * hsv.value).round(),
-              100,
-              (int v) => apply(hsv.withValue(v / 100)),
-            ),
-          ];
     void useColor() {
       if (error == null) Navigator.pop(context, argb);
     }
@@ -358,15 +372,6 @@ class _ColorPanelState extends State<_ColorPanel> {
           if (shelf.mode == 'Wheel' || shelf.mode == 'Classic')
             surface(shelf.mode == 'Wheel', hsv, apply),
 
-          if (shelf.mode == 'Values')
-            SegmentedButton<bool>(
-              segments: const [
-                ButtonSegment(value: false, label: Text('HSV')),
-                ButtonSegment(value: true, label: Text('RGB')),
-              ],
-              selected: {rgb},
-              onSelectionChanged: (v) => setState(() => rgb = v.single),
-            ),
           if (shelf.mode == 'Classic') ...[
             slider('H', hsv.hue, 360, (v) => apply(hsv.withHue(v))),
             slider(
@@ -383,23 +388,7 @@ class _ColorPanelState extends State<_ColorPanel> {
             ),
           ],
           if (shelf.mode == 'Values')
-            Row(
-              children: [
-                for (final (label, value, max, change) in channels)
-                  Expanded(
-                    child: Padding(
-                      padding: const EdgeInsets.all(3),
-                      child: _ChannelValue(
-                        key: ValueKey(label),
-                        label: label,
-                        value: value,
-                        max: max,
-                        onChange: change,
-                      ),
-                    ),
-                  ),
-              ],
-            ),
+            ColorValueFields(color: hsv, onChanged: apply),
           if (shelf.mode == 'Harmony') ...[
             surface(true, harmonyAnchor, (v) {
               harmonyAnchor = v;
@@ -408,19 +397,13 @@ class _ColorPanelState extends State<_ColorPanel> {
             DropdownButton<String>(
               value: harmony,
               items: [
-                for (final name in [
-                  'Complementary',
-                  'Split complementary',
-                  'Analogous',
-                  'Triadic',
-                  'Tetradic',
-                ])
+                for (final name in harmonySchemes)
                   DropdownMenuItem(value: name, child: Text(name)),
               ],
               onChanged: (v) => setState(() => harmony = v!),
             ),
             swatches(
-              [0.0, ...shifts].map(
+              [0.0, ...harmonyOffsets(harmony)].map(
                 (s) => harmonyAnchor
                     .withHue((harmonyAnchor.hue + s) % 360)
                     .toColor()
@@ -488,26 +471,36 @@ class _ColorPanelState extends State<_ColorPanel> {
               ),
             ],
           ),
+          Text('Saved palette · ${shelf.palette.length}/64'),
           TextButton.icon(
-            icon: Icon(
-              shelf.palette.contains(argb)
-                  ? Icons.bookmark_remove
-                  : Icons.bookmark_add,
-            ),
-            label: Text(
-              shelf.palette.contains(argb)
-                  ? 'Remove from palette'
-                  : 'Save to palette',
-            ),
+            icon: const Icon(Icons.bookmark_add),
+            label: const Text('Save current color'),
             onPressed:
-                !shelf.palette.contains(argb) && shelf.palette.length >= 64
+                shelf.palette.contains(argb) || shelf.palette.length >= 64
                 ? null
                 : () => setState(() => shelf.toggle(argb)),
           ),
-          if (shelf.palette.isNotEmpty) swatches(shelf.palette),
+          if (shelf.palette.isNotEmpty)
+            Wrap(
+              spacing: 4,
+              children: [
+                for (final color in shelf.palette)
+                  Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      swatches([color]),
+                      IconButton(
+                        tooltip: 'Remove #${code(color)} from palette',
+                        icon: const Icon(Icons.remove_circle_outline, size: 18),
+                        onPressed: () => setState(() => shelf.toggle(color)),
+                      ),
+                    ],
+                  ),
+              ],
+            ),
           if (shelf.recent.isNotEmpty) ...[
             const Text('Recently drawn'),
-            swatches(shelf.recent),
+            swatches(shelf.recent.take(10).toList()),
             TextButton(
               onPressed: () => setState(shelf.clearRecent),
               child: const Text('Clear history'),
@@ -603,8 +596,10 @@ class QuickColorShelf extends StatelessWidget {
     required this.openPicker,
     required this.onSourceChanged,
     this.onDropEnded,
+    this.vertical = false,
     required this.onSelected,
   });
+  final bool vertical;
   final ArtistColors colors;
   final List<int> drawn;
   final int selected;
@@ -648,76 +643,175 @@ class QuickColorShelf extends StatelessWidget {
   Widget build(BuildContext context) {
     final quick = colors.quickColors(drawn);
     final source = colors.useRecent ? 'Recent colors' : 'Drawing colors';
+    final picker = Draggable<int>(
+      data: selected,
+      dragAnchorStrategy: pointerDragAnchorStrategy,
+      maxSimultaneousDrags: 1,
+      onDragEnd: (_) => onDropEnded?.call(),
+      feedback: FractionalTranslation(
+        translation: const Offset(-.5, -.5),
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: Color(selected),
+            shape: BoxShape.circle,
+            border: Border.all(color: Colors.white, width: 2),
+          ),
+          child: const SizedBox.square(dimension: 32),
+        ),
+      ),
+      child: Semantics(
+        hint: 'Drag onto the canvas to fill',
+        child: _swatch('Colors', selected, 32, openPicker, true),
+      ),
+    );
+    final sourceSwitch = Tooltip(
+      message: source,
+      child: Semantics(
+        label: source,
+        hint: colors.useRecent
+            ? 'Switch to drawing colors'
+            : 'Switch to recent colors',
+        button: true,
+        child: InkResponse(
+          onTap: onSourceChanged,
+          child: SizedBox(
+            width: 26,
+            height: 44,
+            child: Icon(
+              colors.useRecent ? Icons.history : Icons.palette_outlined,
+              size: 19,
+            ),
+          ),
+        ),
+      ),
+    );
+    final swatches = SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (int i = 0; i < quick.length; i += 2)
+            Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (final j in [i, if (i + 1 < quick.length) i + 1])
+                  _swatch(
+                    'Quick color ${j + 1}',
+                    quick[j],
+                    17,
+                    () => onSelected(quick[j]),
+                    quick[j] == selected,
+                  ),
+              ],
+            ),
+        ],
+      ),
+    );
+    if (vertical) {
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Row(mainAxisSize: MainAxisSize.min, children: [picker, sourceSwitch]),
+          if (quick.isNotEmpty)
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 48),
+              child: swatches,
+            ),
+        ],
+      );
+    }
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Draggable<int>(
-          data: selected,
-          dragAnchorStrategy: pointerDragAnchorStrategy,
-          maxSimultaneousDrags: 1,
-          onDragEnd: (_) => onDropEnded?.call(),
-          feedback: FractionalTranslation(
-            translation: const Offset(-.5, -.5),
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                color: Color(selected),
-                shape: BoxShape.circle,
-                border: Border.all(color: Colors.white, width: 2),
-              ),
-              child: const SizedBox.square(dimension: 32),
-            ),
-          ),
-          child: Semantics(
-            hint: 'Drag onto the canvas to fill',
-            child: _swatch('Colors', selected, 32, openPicker, true),
+        picker,
+        sourceSwitch,
+        if (quick.isNotEmpty) Flexible(child: swatches),
+      ],
+    );
+  }
+}
+
+const harmonySchemes = [
+  'Complementary',
+  'Split complementary',
+  'Analogous',
+  'Triadic',
+  'Tetradic',
+];
+List<double> harmonyOffsets(String harmony) => switch (harmony) {
+  'Analogous' => <double>[30, -30],
+  'Split complementary' => <double>[150, 210],
+  'Triadic' => <double>[120, 240],
+  'Tetradic' => <double>[90, 180, 270],
+  _ => <double>[180],
+};
+
+class ColorValueFields extends StatelessWidget {
+  const ColorValueFields({
+    super.key,
+    required this.color,
+    required this.onChanged,
+  });
+  final HSVColor color;
+  final ValueChanged<HSVColor> onChanged;
+  @override
+  Widget build(BuildContext context) {
+    final hsv = color;
+    final argb = hsv.toColor().toARGB32();
+    final rgb = [
+      for (final (label, shift) in [('R', 16), ('G', 8), ('B', 0)])
+        (
+          label,
+          (argb >> shift) & 255,
+          255,
+          (int v) => onChanged(
+            HSVColor.fromColor(Color((argb & ~(255 << shift)) | (v << shift))),
           ),
         ),
-        Tooltip(
-          message: source,
-          child: Semantics(
-            label: source,
-            hint: colors.useRecent
-                ? 'Switch to drawing colors'
-                : 'Switch to recent colors',
-            button: true,
-            child: InkResponse(
-              onTap: onSourceChanged,
-              child: SizedBox(
-                width: 34,
-                height: 44,
-                child: Icon(
-                  colors.useRecent ? Icons.history : Icons.palette_outlined,
-                  size: 19,
-                ),
-              ),
-            ),
-          ),
-        ),
-        if (quick.isNotEmpty)
-          Flexible(
-            child: SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  for (int i = 0; i < quick.length; i += 2)
-                    Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        for (final j in [i, if (i + 1 < quick.length) i + 1])
-                          _swatch(
-                            'Quick color ${j + 1}',
-                            quick[j],
-                            20,
-                            () => onSelected(quick[j]),
-                            quick[j] == selected,
-                          ),
-                      ],
+    ];
+    final hsvValues = [
+      (
+        'H',
+        hsv.hue.round(),
+        360,
+        (int v) => onChanged(hsv.withHue(v.toDouble())),
+      ),
+      (
+        'S',
+        (100 * hsv.saturation).round(),
+        100,
+        (int v) => onChanged(hsv.withSaturation(v / 100)),
+      ),
+      (
+        'V',
+        (100 * hsv.value).round(),
+        100,
+        (int v) => onChanged(hsv.withValue(v / 100)),
+      ),
+    ];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        for (final (title, channels) in [('RGB', rgb), ('HSV', hsvValues)]) ...[
+          Text(title),
+          Row(
+            children: [
+              for (final (label, value, max, change) in channels)
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.all(3),
+                    child: _ChannelValue(
+                      key: ValueKey(label),
+                      label: label,
+                      value: value,
+                      max: max,
+                      onChange: change,
                     ),
-                ],
-              ),
-            ),
+                  ),
+                ),
+            ],
           ),
+        ],
       ],
     );
   }

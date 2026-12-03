@@ -12,17 +12,20 @@ import 'layer_filters.dart';
 export 'layer_filters.dart' show RasterFilter, FilterSettings, ColorizeInputs;
 export 'layer_blend.dart' show LayerBlendMode;
 import 'brush_catalog.dart';
+import 'native_graphite_grain.g.dart';
 import 'brush_aids.dart';
 export 'brush_aids.dart';
 import 'tip_adjustments.dart';
 
 import 'selection_geometry.dart';
 import 'canvas_resize.dart';
+import 'cel_tiles.dart';
 part 'selection_edits.dart';
 part 'shadow_pull.dart';
 part 'flood_fill.dart';
 part 'color_push.dart';
 part 'pixel_tip.dart';
+part 'multi_layer_erase.dart';
 part 'lasso_fill.dart';
 part 'sketch_effects.dart';
 
@@ -35,6 +38,7 @@ enum InkNib { pressure, direct, chisel, stabilized, tiltShading }
 
 class _Layer {
   _Layer({this.name = ''});
+  final thumbnailIdentity = Object();
   String name;
   String id = '';
   String? clipSourceId, groupId, filterSourceId;
@@ -94,19 +98,7 @@ class _Layer {
             e.key: {
               if (maskRefs[e.value.original] != null)
                 'maskRef': maskRefs[e.value.original],
-              for (final k in [
-                'x',
-                'y',
-                'scale',
-                'angle',
-                'stretchX',
-                'stretchY',
-                'filtered',
-                'crop',
-                'warp',
-                'coverageOnly',
-              ])
-                k: e.value.metadata[k],
+              ...e.value.poseMetadata,
             },
         },
     };
@@ -185,15 +177,21 @@ class _Layer {
   PhotoLayer? get activePhoto =>
       backgroundTiles == null ? photoPoses[frameId] ?? photo : photo;
   Map<int, Uint32List>? backgroundTiles;
+  Iterable<Map<int, Uint32List>> get paintStores sync* {
+    if (backgroundTiles case final shared?) yield shared;
+    yield* cels.values;
+  }
   String frameId = 'frame-1';
   final cels = <String, Map<int, Uint32List>>{};
+  Map<int, Uint32List> get existingTiles => backgroundTiles ?? cels[frameId] ?? const {};
   Map<int, Uint32List> get tiles =>
       backgroundTiles ?? cels.putIfAbsent(frameId, () => {});
 }
 
 // Swapping moves tile ownership between history and the document, on both undo and redo.
 class _Edit {
-  _Edit(this.weight, this.swap, {this.selectedBefore, this.selectedAfter});
+  _Edit(this.weight, this.swap, {this.selectedBefore, this.selectedAfter, this.videoEdit = false});
+  final bool videoEdit;
   final PixelSelection? selectedBefore, selectedAfter;
   final int weight;
   final void Function() swap;
@@ -227,12 +225,15 @@ class SketchDiskImage {
     this.backgroundColor = 0xffffffff,
     this.backgroundOpacity = 1,
     this.videoSources = const {},
+    this.nativeReplayDirectory,
+    this.progressDirectory,
   });
   final Map<String, dynamic>? timeline;
   final int galleryRotationQuarterTurns;
   final int backgroundColor;
   final double backgroundOpacity;
   final Map<String, File> videoSources;
+  final Directory? nativeReplayDirectory, progressDirectory;
   final int width, height, active;
   final List<SketchDiskLayer> layers;
 }
@@ -246,6 +247,7 @@ class Sketch {
   _RevealCapture? _capture;
   _LiveRecording? _live;
   final _frames = [_Frame('frame-1')];
+  List<int>? _frameEndTicks;
   int _selectedFrame = 0, _frameSerial = 1, _fps = 12;
   PlaybackMode _playbackMode = PlaybackMode.loop;
   // Snapshots share immutable, committed tile buffers with the editor.
@@ -256,11 +258,15 @@ class Sketch {
     int index(int key) =>
         rowMajor ? key ~/ _stride * columns + key % _stride : key;
     final tiles = rowMajor
-        ? {for (final e in layer.tiles.entries) index(e.key): e.value}
-        : Map.of(layer.tiles);
+        ? {for (final e in layer.existingTiles.entries) index(e.key): e.value}
+        : CelTiles.snapshotOf(layer.existingTiles);
     // A save started during the next gesture must contain only finished edits.
     final provisional =
         _selectionEdit?.before[layer] ??
+        _eraseTargets
+            ?.where((target) => target.layer == layer)
+            .firstOrNull
+            ?.before ??
         (identical(layer, _layers[_active]) ? _before : null);
     if (provisional != null) {
       for (final e in provisional.entries) {
@@ -282,22 +288,89 @@ class Sketch {
     return _committedLayerTiles(layer, rowMajor: true);
   }
 
+  ({Object layer, String? cel, bool covered}) layerThumbnailIdentity(
+    int index,
+  ) {
+    final layer = _layers[index];
+    final shared = layer.backgroundTiles != null;
+    return (
+      layer: layer.thumbnailIdentity,
+      cel: shared ? null : frameId(_selectedFrame),
+      covered: shared || mediaDrawingActive,
+    );
+  }
+
   SketchDiskImage snapshotForDisk({
     bool currentFrameOnly = false,
     bool backgroundOnly = false,
+  }) => _snapshot(
+    currentFrameOnly: currentFrameOnly,
+    backgroundOnly: backgroundOnly,
+  );
+
+  SketchDiskImage snapshotForCanvasPreview() =>
+      _snapshot(currentFrameOnly: true, showAppearancePreview: true);
+
+  SketchDiskImage snapshotForFramePreview(int index) =>
+      _snapshot(currentFrameOnly: true, previewFrameId: frameId(index));
+
+  SketchDiskImage snapshotForMediaPreview(int timeUs) {
+    final frame = drawingFrameAtUs(timeUs);
+    return frame < 0
+        ? snapshotForDisk(currentFrameOnly: true, backgroundOnly: true)
+        : snapshotForFramePreview(frame);
+  }
+
+  SketchDiskImage _snapshot({
+    required bool currentFrameOnly,
+    bool backgroundOnly = false,
+    bool showAppearancePreview = false,
+    String? previewFrameId,
   }) {
     final layers = <SketchDiskLayer>[];
+    final displayOnly = previewFrameId != null || showAppearancePreview;
+    final clipSources = displayOnly
+        ? _layers.map((layer) => layer.clipSourceId).whereType<String>().toSet()
+        : const <String>{};
     for (final layer in _layers) {
-      final tiles = _committedLayerTiles(layer);
+      final otherFrame =
+          previewFrameId != null &&
+          layer.backgroundTiles == null &&
+          layer.frameId != previewFrameId;
       final maskBytes = <String, Uint8List>{};
+      final metadata = layer.metadata(
+        maskBytes: maskBytes,
+        rasterPreview: currentFrameOnly,
+      );
+      final preview = showAppearancePreview ? _layerPreview : null;
+      if (preview != null && identical(preview.layer, layer)) {
+        metadata['opacity'] = preview.opacity;
+        metadata['blendMode'] = preview.mode.storage;
+      }
+      if (otherFrame) {
+        final photo = layer.photoPoses[previewFrameId] ?? layer.photo;
+        metadata['visible'] = layer.visible && photo?.coverageOnly != true;
+      }
+      // Retain hidden clipping sources. Other invisible paint cannot contribute
+      // to a display preview, including an inactive cel still on compressed tiles.
+      final skipPaint = displayOnly &&
+          (metadata['visible'] == false || metadata['opacity'] == 0) &&
+          !clipSources.contains(layer.id);
+      final Map<int, Uint32List> tiles;
+      if (skipPaint ||
+          (currentFrameOnly && layer.backgroundTiles == null &&
+              (backgroundOnly || (previewFrameId == null && !mediaDrawingActive)))) {
+        tiles = {};
+      } else if (otherFrame) {
+        final otherTiles = layer.cels[previewFrameId];
+        tiles = otherTiles is CelTiles ? otherTiles.snapshot() : Map.of(otherTiles ?? const {});
+      } else {
+        tiles = _committedLayerTiles(layer);
+      }
       layers.add(
         SketchDiskLayer(
-          layer.metadata(maskBytes: maskBytes, rasterPreview: currentFrameOnly),
-          currentFrameOnly &&
-                  layer.backgroundTiles == null &&
-                  (backgroundOnly || !mediaDrawingActive)
-              ? {}
-              : tiles,
+          metadata,
+          tiles,
           photoBytes: currentFrameOnly ? null : layer.photo?.original,
           maskBytes: maskBytes,
         ),
@@ -309,7 +382,9 @@ class Sketch {
           if ((e.key != frameId(_selectedFrame) ||
                   _layers[i].backgroundTiles != null) &&
               e.value.isNotEmpty)
-            layers[i].cels[e.key] = Map.of(e.value);
+            layers[i].cels[e.key] = e.value is CelTiles
+                ? (e.value as CelTiles).snapshot()
+                : Map.of(e.value);
         }
       }
     return SketchDiskImage(
@@ -318,6 +393,8 @@ class Sketch {
       _active,
       layers,
       timeline: currentFrameOnly ? null : _timelineMetadata,
+      progressDirectory: currentFrameOnly ? null : progressDirectory,
+      nativeReplayDirectory: currentFrameOnly ? null : nativeReplayDirectory,
       videoSources: currentFrameOnly
           ? const {}
           : {
@@ -329,8 +406,12 @@ class Sketch {
                       File('${videoDirectory!.path}/media/${a.fileName}'),
             },
       galleryRotationQuarterTurns: galleryRotationQuarterTurns,
-      backgroundColor: backgroundColor,
-      backgroundOpacity: backgroundOpacity,
+      backgroundColor: showAppearancePreview
+          ? _paperPreview?.$1 ?? backgroundColor
+          : backgroundColor,
+      backgroundOpacity: showAppearancePreview
+          ? _paperPreview?.$2 ?? backgroundOpacity
+          : backgroundOpacity,
     );
   }
 
@@ -376,9 +457,17 @@ class Sketch {
         }
       }
 
-      restoreTiles(saved.tiles, layer.tiles);
+      if (saved.tiles.isNotEmpty) restoreTiles(saved.tiles, layer.tiles);
       for (final cel in saved.cels.entries) {
-        restoreTiles(cel.value, layer.cels.putIfAbsent(cel.key, () => {}));
+        final tiles = cel.value;
+        if (tiles is CelTiles) {
+          if (tiles.keys.any((key) => key < 0 || key % _stride >= cols || key ~/ _stride >= rows)) {
+            throw const FormatException('Invalid layer tile');
+          }
+          layer.cels[cel.key] = tiles.snapshot();
+        } else {
+          restoreTiles(tiles, layer.cels.putIfAbsent(cel.key, () => {}));
+        }
       }
       restored.add(layer);
     }
@@ -388,6 +477,7 @@ class Sketch {
         image.backgroundOpacity > 1) {
       throw const FormatException('Invalid canvas background opacity');
     }
+    cancel();
     _layers
       ..clear()
       ..addAll(restored);
@@ -417,6 +507,72 @@ class Sketch {
   static const maxDimension = 8192;
   static const maxLayers = 64;
   static const historyTileBudget = 256;
+  static const _tileReferenceBytes = 32;
+  static int _sharedCelHistoryWeight(Iterable<Map<int, Uint32List>> cels) {
+    final references = cels.fold<int>(0, (n, cel) => n + cel.length);
+    const tileBytes = tilePixels * 4;
+    return (references * _tileReferenceBytes + tileBytes - 1) ~/ tileBytes;
+  }
+  int? layerMemoryAllowance;
+  bool _receivedMemoryPressure = false;
+
+  int get undoBudgetTiles {
+    final allowance = layerMemoryAllowance;
+    if (allowance == null) return historyTileBudget;
+    const mib = 1024 * 1024;
+    const tileBytes = tilePixels * 4;
+    final maximum = _receivedMemoryPressure ? historyTileBudget : 96 * mib ~/ tileBytes;
+    const minimum = 8 * mib ~/ tileBytes;
+    // Leave room for the editor and viewport. Charge allocated paint rather
+    // than every empty tile position of a large canvas.
+    var remaining = allowance * 6 - 32 * mib - math.min(tileCount * tileBytes, 16 * mib);
+    final countedPhotos = Set<Uint8List>.identity();
+    var references = 0;
+    for (final layer in _layers) {
+      references += layer.backgroundTiles?.length ?? 0;
+      for (final cel in layer.cels.values) {
+        references += cel.length;
+      }
+      void chargePhoto(PhotoLayer? photo) {
+        if (photo != null && countedPhotos.add(photo.original)) {
+          remaining -= photo.original.length;
+        }
+      }
+      chargePhoto(layer.photo);
+      for (final pose in layer.photoPoses.values) {
+        chargePhoto(pose);
+      }
+    }
+    // Each cel owns its map, while duplicated frames share paint buffers
+    // until a stroke changes a tile. Avoid traversing pixels when even the
+    // pessimistic buffer count leaves the full history allowance available.
+    remaining -= references * _tileReferenceBytes;
+    if (remaining - references * tileBytes >= maximum * tileBytes) return maximum;
+    if (remaining <= minimum * tileBytes) return minimum;
+    final counted = Set<TypedData>.identity();
+    for (final layer in _layers) {
+      for (final tiles in layer.paintStores) {
+        final retained = tiles is CelTiles ? tiles.retainedData : tiles.values;
+        for (final buffer in retained) {
+          if (counted.add(buffer)) remaining -= buffer.lengthInBytes;
+          if (remaining <= minimum * tileBytes) return minimum;
+        }
+      }
+    }
+    return (remaining ~/ tileBytes).clamp(minimum, maximum);
+  }
+
+  void reportMemoryPressure() {
+    hasMemoryWarning = true;
+    _receivedMemoryPressure = true;
+    for (final layer in _layers) {
+      for (final cel in layer.cels.entries) {
+        if (cel.key != layer.frameId && cel.value is CelTiles) {
+          (cel.value as CelTiles).evict();
+        }
+      }
+    }
+  }
   // Document tile keys stay stable as canvas dimensions change.
   static const _stride = maxDimension ~/ tileSize;
   late int _width, _height;
@@ -427,6 +583,15 @@ class Sketch {
   int get tileCount => columns * rows;
   int generation = 0;
   late List<int> revisions;
+  // Concurrent fill preparations share this token until a displayed tile changes.
+  Object? _preparedFillRevision;
+  // Bound the tile scan in sparse fitted views. Once a tile has contributed,
+  // keep its column eligible through undo, erasure and pending texture uploads.
+  late Uint8List _firstTouchedColumn, _pastTouchedColumn;
+  ({int first, int end}) touchedColumns(int row) =>
+      (first: _firstTouchedColumn[row], end: _pastTouchedColumn[row]);
+  late List<int> _contentRevisions;
+  int contentRevision(int index) => _contentRevisions[index];
   final _layers = [_Layer(name: 'Layer 1')..id = '1'];
   VideoEdit? _videoEdit;
   int _videoPositionUs = 0;
@@ -436,24 +601,43 @@ class Sketch {
   int get videoPositionUs => _videoPositionUs;
   final Map<String, File> pendingVideoSources = {};
   Directory? videoDirectory;
+  Directory? nativeReplayDirectory, progressDirectory;
   int Function(int, int)? previewBase;
+  Map<String, int Function(int, int)> previewMediaAbove = const {};
 
-  bool setVideoEdit(VideoEdit? edit) {
+
+  bool setVideoEdit(VideoEdit? edit, {int? positionUs}) {
     if (identical(_videoEdit, edit)) return false;
-    var pos = edit == null ? 0 : _videoPositionUs.clamp(0, edit.durationUs - 1);
+    final attachSequence = _videoEdit == null && edit != null && _hasUntimedSequence;
+    final originalFrame = _selectedFrame;
+    var pos = edit == null ? 0 : (positionUs ?? _videoPositionUs).clamp(0, edit.durationUs - 1);
     void swap() {
       final old = _videoEdit, oldPos = _videoPositionUs;
       _videoEdit = edit;
       _videoPositionUs = pos;
+      if (attachSequence) {
+        if (edit == null) {
+          for (final frame in _frames) {
+            frame.sourceTimeUs = null;
+            frame.durationUs = null;
+          }
+          selectFrame(originalFrame);
+        } else {
+          _timeSequenceByExposure();
+        }
+      }
       _syncVideoCel();
       edit = old;
       pos = oldPos;
     }
 
     swap();
-    _remember(1, swap);
+    _remember(1, swap, videoEdit: true);
     return true;
   }
+
+  bool get canUndoVideoEdit => canUndo && _undo.last.videoEdit;
+  bool get canRedoVideoEdit => canRedo && _redo.last.videoEdit;
 
   bool seekVideo(int us) {
     final edit = _videoEdit;
@@ -471,11 +655,271 @@ class Sketch {
   int get backgroundColor => _backgroundColor;
   double get backgroundOpacity => _backgroundOpacity;
   int get effectiveBackground =>
-      ((_backgroundColor >>> 24) * _backgroundOpacity).round() << 24 |
-      (_backgroundColor & 0xffffff);
+      _paperColor(_backgroundColor, _backgroundOpacity);
+  static int _paperColor(int color, double opacity) =>
+      ((color >>> 24) * opacity).round() << 24 | (color & 0xffffff);
   // Normal source-over layers can be drawn directly onto the paper by the renderer.
   bool get needsBackgroundInTiles =>
       _layers.any((l) => l.visible && l.blendMode != LayerBlendMode.normal);
+
+  ({_Layer layer, double opacity, LayerBlendMode mode})? _layerPreview;
+  bool get previewingLayerOpacity =>
+      _layerPreview != null && _layerPreview!.opacity != _layerPreview!.layer.opacity;
+
+  bool get _hasOnionNeighbors => _onionPreview && _onionOpacity > 0 &&
+      ((_onionBefore > 0 && _selectedFrame > 0) ||
+       (_onionAfter > 0 && _selectedFrame + 1 < frameCount));
+
+  /// A normal paint layer can fade directly on tiles where it is the only ink.
+  /// The stored pixels and export compositor continue to use straight ARGB.
+  ({int index, double opacity})? get isolatedPaint {
+    final preview = _layerPreview;
+    if (_hasOnionNeighbors || _videoEdit != null || _motionLayer != null ||
+        displayNeedsBackgroundInTiles) return null;
+    final layer = preview?.layer ?? _layers[_active];
+    if (_layers.length > 1 && layer.existingTiles.isEmpty) return null;
+    if (!layer.visible || layer.photo != null || layer.clipSourceId != null ||
+        layer.blendMode != LayerBlendMode.normal) return null;
+    return (index: _layers.indexOf(layer), opacity: preview?.opacity ?? layer.opacity);
+  }
+
+  bool isIsolatedPaintTile(int index, int layerIndex) {
+    if (_layers.length == 1) return true;
+    final key = index ~/ columns * _stride + index % columns;
+    if (!_layers[layerIndex].existingTiles.containsKey(key)) return false;
+    for (var i = 0; i < _layers.length; i++) {
+      final other = _layers[i];
+      if (i != layerIndex && other.visible && other.opacity > 0 && other.existingTiles.containsKey(key)) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  // Every normal source-over layer above the adjusted one multiplies both
+  // endpoints by the same transmittance and adds the same foreground color.
+  int? get interpolatedOpacityLayer {
+    final preview = _layerPreview;
+    if (preview == null || preview.mode != LayerBlendMode.normal) return null;
+    final index = _layers.indexOf(preview.layer);
+    return canInterpolateLayerOpacity(index) ? index : null;
+  }
+
+  bool canInterpolateLayerOpacity(int index) =>
+      _validLayer(index) && _layers.length >= 2 && _layers[index].visible &&
+      _canCacheOpacity && _paperPreview == null && previewBase == null &&
+      effectiveBackground >>> 24 == 255 &&
+      !_layers.any((layer) => layer.visible && (layer.activePhoto != null ||
+          layer.clipSourceId != null || layer.blendMode != LayerBlendMode.normal));
+
+  (Uint32List, Uint32List)? opacityEndpoints(int index, int layerIndex) {
+    final key = index ~/ columns * _stride + index % columns;
+    if (!_layers[layerIndex].existingTiles.containsKey(key)) return null;
+    final without = _compositeTile(index, includeBackground: true, opacityOverride: (layerIndex, 0.0));
+    if (without == null) return null;
+    final full = _compositeTile(index, includeBackground: true, opacityOverride: (layerIndex, 1.0));
+    return full == null ? null : (without, full);
+  }
+
+  Uint32List? isolatedPaintTile(int index, int layerIndex) =>
+      _layers[layerIndex].existingTiles[index ~/ columns * _stride + index % columns];
+
+  static const _opacityCacheTileLimit = 128;
+  _Layer? _opacityPrefixLayer;
+  // Solid fills share tile buffers. During one opacity adjustment neighboring
+  // tiles with the same two inputs also share the exact composed pixels.
+  ({Uint32List below, Uint32List above, Uint32List pixels})? _lastOpacityBlend;
+  final _opacityPrefix = <int, Uint32List>{};
+  (int, double)? _paperPreview;
+
+  int get displayBackground => switch (_paperPreview) {
+    (final color, final opacity) => _paperColor(color, opacity),
+    null => effectiveBackground,
+  };
+
+  bool get displayNeedsBackgroundInTiles {
+    if (previewMediaAbove.isNotEmpty) return true;
+    final preview = _layerPreview;
+    if (preview == null) return needsBackgroundInTiles;
+    return _layers.any(
+      (layer) =>
+          layer.visible &&
+          (identical(layer, preview.layer) ? preview.mode : layer.blendMode) !=
+              LayerBlendMode.normal,
+    );
+  }
+
+  void _touchLayerAppearance(_Layer layer, {bool preview = false}) {
+    void touch(int key) => _touch(key, appearanceOnly: preview);
+    layer.existingTiles.keys.forEach(touch);
+    if (_hasOnionNeighbors && layer.backgroundTiles == null) {
+      final start = math.max(0, _selectedFrame - _onionBefore);
+      final end = math.min(frameCount - 1, _selectedFrame + _onionAfter);
+      for (var i = start; i <= end; i++) {
+        if (i != _selectedFrame) layer.cels[frameId(i)]?.keys.forEach(touch);
+      }
+    }
+  }
+
+  void _touchDisplay() => _layers.forEach(_touchLayerAppearance);
+
+  void previewLayerAppearance(int i, double opacity, LayerBlendMode mode) {
+    if (!_validLayer(i) || !opacity.isFinite) return;
+    final layer = _layers[i];
+    final previous = _layerPreview;
+    final next = (layer: layer, opacity: opacity.clamp(0.0, 1.0), mode: mode);
+    if (previous == next) return;
+    _lastOpacityBlend = null;
+    if (!identical(_opacityPrefixLayer, layer)) {
+      _opacityPrefix.clear();
+      _opacityPrefixLayer = layer;
+    }
+    final usedBackdrop = displayNeedsBackgroundInTiles;
+    _layerPreview = next;
+    // A one-layer normal preview draws cached raw tiles with the new alpha.
+    // Once that path is active, moving the slider changes no tile image.
+    if (_layers.length == 1 && previous?.mode == LayerBlendMode.normal &&
+        mode == LayerBlendMode.normal && isolatedPaint != null) return;
+    if (usedBackdrop != displayNeedsBackgroundInTiles) {
+      _touchDisplay();
+    } else {
+      if (previous != null && !identical(previous.layer, layer)) {
+        _touchLayerAppearance(previous.layer);
+      }
+      _touchLayerAppearance(layer, preview: true);
+    }
+  }
+
+  bool clearLayerAppearancePreview() {
+    final previous = _layerPreview;
+    if (previous == null) return false;
+    final usedBackdrop = displayNeedsBackgroundInTiles;
+    _layerPreview = null;
+    _lastOpacityBlend = null;
+    if (usedBackdrop != needsBackgroundInTiles) {
+      _touchDisplay();
+    } else {
+      _touchLayerAppearance(previous.layer, preview: true);
+    }
+    return true;
+  }
+
+  // Transient system feedback for this open document.
+  bool hasMemoryWarning = false;
+
+  void releaseOpacityPreviewCache() {
+    _lastOpacityBlend = null;
+    _opacityPrefix.clear();
+    _opacityPrefixLayer = null;
+  }
+
+  bool get _canCacheOpacity =>
+      !displayNeedsBackgroundInTiles &&
+      !_hasOnionNeighbors &&
+      _motionLayer == null &&
+      _videoEdit == null;
+
+  _Layer? _opacityWarmTarget(int layerIndex) {
+    if (!_validLayer(layerIndex) ||
+        !_canCacheOpacity ||
+        _layerPreview != null) {
+      return null;
+    }
+    final layer = _layers[layerIndex];
+    return layer.visible && layer.blendMode == LayerBlendMode.normal
+        ? layer
+        : null;
+  }
+
+  List<int> opacityWarmTiles(int layerIndex, Rect visible, {bool includeForeground = false}) {
+    final layer = _opacityWarmTarget(layerIndex);
+    if (layer == null || visible.isEmpty) return const [];
+    final available = identical(layer, _opacityPrefixLayer)
+        ? _opacityCacheTileLimit - _opacityPrefix.length
+        : _opacityCacheTileLimit;
+    final viewport = visible.intersect(
+      Rect.fromLTWH(0, 0, width.toDouble(), height.toDouble()),
+    );
+    if (available <= 0 || viewport.isEmpty) return const [];
+    final firstX = (viewport.left / tileSize).floor();
+    final firstY = (viewport.top / tileSize).floor();
+    final lastX = (viewport.right / tileSize).ceil();
+    final lastY = (viewport.bottom / tileSize).ceil();
+    final target = layer.existingTiles;
+    final neighbors = [
+      for (final other in (includeForeground ? _layers : _layers.take(layerIndex)))
+        if (!identical(other, layer) && other.visible &&
+            other.opacity > 0 &&
+            other.activePhoto?.coverageOnly != true)
+          other.existingTiles,
+    ];
+    // At high zoom the viewport can be much smaller than either paint map.
+    final neighborCount = neighbors.fold<int>(0, (sum, map) => sum + map.length);
+    final visibleCount = (lastX - firstX) * (lastY - firstY);
+    final scanViewport = visibleCount < math.min(target.length, neighborCount);
+    final scanTarget = target.length <= neighborCount;
+    Iterable<int> visibleKeys() sync* {
+      for (var y = firstY; y < lastY; y++) {
+        for (var x = firstX; x < lastX; x++) {
+          yield y * _stride + x;
+        }
+      }
+    }
+
+    final Iterable<int> keys;
+    if (scanViewport) {
+      keys = visibleKeys();
+    } else if (scanTarget) {
+      keys = target.keys;
+    } else {
+      keys = neighbors.expand((map) => map.keys);
+    }
+    final tiles = <int>{};
+    for (final key in keys) {
+      final x = key % _stride, y = key ~/ _stride;
+      if (x < firstX || x >= lastX || y < firstY || y >= lastY) continue;
+      if (identical(layer, _opacityPrefixLayer) &&
+          _opacityPrefix.containsKey(key))
+        continue;
+      if ((scanViewport || !scanTarget) && !target.containsKey(key)) continue;
+      if ((scanViewport || scanTarget) &&
+          !neighbors.any((map) => map.containsKey(key))) continue;
+      tiles.add(y * columns + x);
+      if (tiles.length >= available) break;
+    }
+    return tiles.toList();
+  }
+
+  /// Precompute a visible prefix before a drag without changing its preview.
+  bool warmOpacityTile(int layerIndex, int index) {
+    final layer = _opacityWarmTarget(layerIndex);
+    if (layer == null || index < 0 || index >= tileCount) return false;
+    if (!identical(_opacityPrefixLayer, layer)) {
+      _opacityPrefix.clear();
+      _opacityPrefixLayer = layer;
+    }
+    if (_opacityPrefix.length >= _opacityCacheTileLimit) return false;
+    final key = (index ~/ columns) * _stride + index % columns;
+    if (layerIndex > 0 && layer.existingTiles.containsKey(key) && !_opacityPrefix.containsKey(key)) {
+      final backdrop = _compositeTile(index, beforeLayer: layerIndex);
+      if (backdrop != null) _opacityPrefix[key] = backdrop;
+    }
+    return true;
+  }
+
+  void previewPaper(int color, double opacity) {
+    final next = (color, opacity);
+    if (next == _paperPreview) return;
+    _paperPreview = next;
+    if (displayNeedsBackgroundInTiles) _touchDisplay();
+  }
+
+  bool clearPaperPreview() {
+    if (_paperPreview == null) return false;
+    _paperPreview = null;
+    if (displayNeedsBackgroundInTiles) _touchDisplay();
+    return true;
+  }
 
   bool setBackground(int color, double opacity) {
     if (!opacity.isFinite || opacity < 0 || opacity > 1) return false;
@@ -503,15 +947,25 @@ class Sketch {
   int get activeLayer => _active;
   int get layerCount => _layers.length;
   int get allocatedTileCount =>
-      _layers.fold(0, (n, layer) => n + layer.tiles.length);
+      _layers.fold(0, (n, layer) => n + layer.existingTiles.length);
   bool get activeLayerVisible => _layers[_active].visible;
   bool get activeLayerOnTop =>
       activeLayerVisible && !_layers.skip(_active + 1).any((l) => l.visible);
-  Iterable<Uint32List> get tiles => _layers[_active].tiles.values;
+  Iterable<Uint32List> get tiles => _layers[_active].existingTiles.values;
 
   final _undo = <_Edit>[];
   final _redo = <_Edit>[];
+  int _artworkRevision = 0;
+  int get artworkRevision => _artworkRevision;
   _TileState? _before;
+  Map<int, Uint8List>? _inkCoverage;
+  Uint32List? _smudgePickup;
+  (int, int, double, double, double, double, double)? _smudgeFootprint;
+  Float64List? _smudgeWeights;
+  bool _smudgeWeightsReady = false;
+  List<_EraseTarget>? _eraseTargets;
+  _EraseTarget? _eraseTarget;
+  _Layer get _paintingLayer => _eraseTarget?.layer ?? _layers[_active];
   Offset? _pushPoint;
   Uint32List? _pushBuffer;
   Offset? _last;
@@ -545,7 +999,12 @@ class Sketch {
       : null;
   PhotoMaskCoverage? _photoMask;
   PhotoLayer? _imageErase;
-  bool get erasingPhoto => _imageErase != null;
+  bool get erasingPhoto =>
+      _imageErase != null ||
+      (_eraseTargets?.any(
+            (target) => target.photo != null && target.before.isNotEmpty,
+          ) ??
+          false);
 
   factory Sketch.forPhotoMask(
     PhotoMaskCoverage mask,
@@ -657,6 +1116,7 @@ class Sketch {
   bool get canUndo => _undo.isNotEmpty;
   bool get canRedo => _redo.isNotEmpty;
   int get undoCount => _undo.length;
+  int get undoTileWeight => _undo.fold(0, (total, edit) => total + edit.weight);
   int get redoCount => _redo.length;
 
   static bool _validSize(int w, int h) =>
@@ -666,32 +1126,57 @@ class Sketch {
     _lastRegion = null;
     _additionalLayers.removeWhere((layer) => !_layers.contains(layer));
     _mediaCoverage = null;
+    releaseOpacityPreviewCache();
     _width = w;
     _height = h;
     generation++;
+    _artworkRevision++;
     revisions = List.filled(tileCount, 0);
+    _firstTouchedColumn = Uint8List(rows)..fillRange(0, rows, columns);
+    _pastTouchedColumn = Uint8List(rows);
+    _contentRevisions = List.filled(tileCount, 0);
     for (final layer in _layers) {
-      for (final key in layer.tiles.keys) {
+      for (final key in layer.existingTiles.keys) {
         _touch(key);
       }
     }
   }
 
-  void _touch(int key) {
+  void _touch(int key, {bool appearanceOnly = false}) {
     final x = key % _stride, y = key ~/ _stride;
-    if (x < columns && y < rows) revisions[y * columns + x]++;
+    if (x < columns && y < rows) {
+      final index = y * columns + x;
+      if (revisions[index]++ == 0) {
+        if (x < _firstTouchedColumn[y]) _firstTouchedColumn[y] = x;
+        if (x >= _pastTouchedColumn[y]) _pastTouchedColumn[y] = x + 1;
+      }
+      _preparedFillRevision = null;
+      if (!appearanceOnly) _contentRevisions[index]++;
+    }
+    if (!appearanceOnly) _lastOpacityBlend = null;
+    if (!appearanceOnly && _opacityPrefix.isNotEmpty) {
+      _opacityPrefix.remove(key);
+    }
+  }
+
+  Uint32List? _framePreviewTile(_Layer layer, String frame, int key) {
+    final tiles = layer.backgroundTiles ?? layer.cels[frame];
+    return tiles is CelTiles ? tiles.previewTile(key) : tiles?[key];
   }
 
   // Raster masks form acyclic chains; source coverage ignores visibility, opacity
   // and blend as in the native document's clipping semantics.
-  List<Uint32List>? _maskTiles(_Layer layer, int key, {bool preview = false}) {
+  List<Uint32List>? _maskTiles(_Layer layer, int key, {bool preview = false, String? frame}) {
     var sourceId = layer.clipSourceId;
     final masks = <Uint32List>[];
     while (sourceId != null) {
       final index = _layers.indexWhere((l) => l.id == sourceId);
       if (index < 0) return null;
-      final source = _layers[index], tile = _displayTile(source, key, preview);
-      if (!mediaDrawingActive && source.backgroundTiles == null) return null;
+      final source = _layers[index];
+      if (frame == null && !mediaDrawingActive && source.backgroundTiles == null) return null;
+      final tile = frame == null
+          ? _displayTile(source, key, preview)
+          : _framePreviewTile(source, frame, key);
       if (tile == null) return null;
       masks.add(tile);
       sourceId = source.clipSourceId;
@@ -706,6 +1191,7 @@ class Sketch {
     int offset,
     List<Uint32List>? masks, {
     double? opacityOverride,
+    LayerBlendMode? modeOverride,
   }) {
     var opacity = opacityOverride ?? layer.opacity;
     if (masks != null) {
@@ -713,9 +1199,10 @@ class Sketch {
         opacity *= (mask[offset] >>> 24) / 255;
       }
     }
-    return layer.blendMode == LayerBlendMode.normal
+    final mode = modeOverride ?? layer.blendMode;
+    return mode == LayerBlendMode.normal
         ? blend(dest, src, opacity)
-        : compositeLayerPixel(dest, src, opacity, layer.blendMode);
+        : compositeLayerPixel(dest, src, opacity, mode);
   }
 
   int compositePixel(
@@ -724,6 +1211,8 @@ class Sketch {
     bool includeBackground = true,
     bool originalImageColors = false,
     int? baseColor,
+    int firstLayer = 0,
+    int? endLayer,
   }) {
     if (x < 0 || x >= width || y < 0 || y >= height) return 0;
     final key = (y ~/ tileSize) * _stride + x ~/ tileSize;
@@ -733,7 +1222,15 @@ class Sketch {
         (includeBackground
             ? (previewBase?.call(x, y) ?? effectiveBackground)
             : 0);
-    for (final layer in _layers) {
+    final end = endLayer ?? _layers.length;
+    final mediaAbove = includeBackground && baseColor == null ? previewMediaAbove : null;
+    for (var i = firstLayer; i <= end; i++) {
+      if (i > firstLayer && mediaAbove != null && mediaAbove.isNotEmpty) {
+        final sample = mediaAbove[_layers[i - 1].id];
+        if (sample != null) result = blend(result, sample(x, y), 1);
+      }
+      if (i == end) break;
+      final layer = _layers[i];
       final photo = layer.activePhoto;
       final opacity = originalImageColors && photo != null
           ? 1.0
@@ -743,7 +1240,7 @@ class Sketch {
           opacity <= 0 ||
           photo?.coverageOnly == true)
         continue;
-      final src = layer.tiles[key]?[offset] ?? 0;
+      final src = layer.existingTiles[key]?[offset] ?? 0;
       if (src == 0) continue;
       final masks = layer.clipSourceId == null ? null : _maskTiles(layer, key);
       if (layer.clipSourceId != null && masks == null) continue;
@@ -765,25 +1262,50 @@ class Sketch {
   Uint32List? _displayTile(_Layer layer, int key, bool preview) =>
       preview && identical(layer, _motionLayer)
       ? _motionTiles![key]
-      : layer.tiles[key];
+      : layer.existingTiles[key];
+
+  bool clearPhotoPreview(String layerId) {
+    final layer = _motionLayer;
+    if (layer == null || layer.id != layerId) return false;
+    _motionTiles?.keys.forEach(_touch);
+    layer.tiles.keys.forEach(_touch);
+    _motionTiles = null;
+    _motionLayer = null;
+    return true;
+  }
 
   /// Only the on-screen compositor opts into this draft. Saves, exports and
   /// history continue to read the original cel until the recording is applied.
   void previewPhotoTiles(int layerIndex, Map<int, Uint32List>? tiles) {
     final layer = _layers[layerIndex];
-    if (_motionLayer == null && tiles == null) return;
+    if (tiles == null) {
+      clearPhotoPreview(layer.id);
+      return;
+    }
     if (_motionLayer != null && !identical(layer, _motionLayer)) {
       _motionLayer!.tiles.keys.forEach(_touch);
     }
     (_motionTiles ?? layer.tiles).keys.forEach(_touch);
-    _motionLayer = tiles == null ? null : layer;
-    _motionTiles = tiles == null
-        ? null
-        : {
-            for (final e in tiles.entries)
-              (e.key ~/ columns) * _stride + e.key % columns: e.value,
-          };
-    (_motionTiles ?? layer.tiles).keys.forEach(_touch);
+    _motionLayer = layer;
+    _motionTiles = {
+      for (final e in tiles.entries)
+        (e.key ~/ columns) * _stride + e.key % columns: e.value,
+    };
+    _motionTiles!.keys.forEach(_touch);
+  }
+
+  final _scaledAlpha = Uint32List(256);
+  double _scaledOpacity = -1;
+
+  Uint32List _alphaAtOpacity(double opacity) {
+    if (_scaledOpacity != opacity) {
+      for (var a = 1; a < 256; a++) {
+        // Preserve the compositor's rounding for all source alpha values.
+        _scaledAlpha[a] = ((a / 255 * opacity * 255).round() << 24);
+      }
+      _scaledOpacity = opacity;
+    }
+    return _scaledAlpha;
   }
 
   Uint32List? compositeTile(
@@ -791,12 +1313,40 @@ class Sketch {
     bool includeBackground = false,
     bool showOnions = false,
     bool showPhotoPreview = false,
+    bool showAppearancePreview = false,
+  }) => _compositeTile(
+    index,
+    includeBackground: includeBackground,
+    showOnions: showOnions,
+    showPhotoPreview: showPhotoPreview,
+    showAppearancePreview: showAppearancePreview,
+  );
+
+  Uint32List? _compositeTile(
+    int index, {
+    bool includeBackground = false,
+    bool showOnions = false,
+    bool showPhotoPreview = false,
+    bool showAppearancePreview = false,
+    int? beforeLayer,
+    (int, double)? opacityOverride,
   }) {
     final key = (index ~/ columns) * _stride + index % columns;
     Uint32List? result;
     bool owned = false, hasPainted = false;
-    final paper = includeBackground ? effectiveBackground : 0;
+    final paper = includeBackground
+        ? (showAppearancePreview ? displayBackground : effectiveBackground)
+        : 0;
+    final layerPreview = showAppearancePreview ? _layerPreview : null;
     final media = includeBackground ? previewBase : null;
+    final opacityLayer =
+        layerPreview != null &&
+            !includeBackground &&
+            _canCacheOpacity &&
+            identical(_opacityPrefixLayer, layerPreview.layer) &&
+            layerPreview.mode == layerPreview.layer.blendMode
+        ? _layers.indexOf(layerPreview.layer)
+        : -1;
     void fillBackdrop(Uint32List tile) {
       if (media == null) {
         if (paper != 0) tile.fillRange(0, tilePixels, paper);
@@ -808,19 +1358,71 @@ class Sketch {
           tile[y * tileSize + x] = media(ox + x, oy + y);
     }
 
-    for (final layer in _layers) {
+    var start = 0;
+    if (opacityLayer > 0 && _opacityPrefix.containsKey(key)) {
+      start = opacityLayer;
+      result = _opacityPrefix[key];
+      hasPainted = result != null;
+    }
+
+    final end = beforeLayer ?? _layers.length;
+    final layeredMedia = includeBackground && previewMediaAbove.isNotEmpty;
+    for (var index = start; index <= end; index++) {
+      if (layeredMedia && index > 0) {
+        final sample = previewMediaAbove[_layers[index - 1].id];
+        if (sample != null) {
+          if (!owned) {
+            if (result == null) {
+              result = Uint32List(tilePixels);
+              fillBackdrop(result!);
+            } else {
+              result = Uint32List.fromList(result!);
+            }
+            owned = true;
+          }
+          final ox = (key % _stride) * tileSize, oy = (key ~/ _stride) * tileSize;
+          final out = result!;
+          for (int y = 0; y < tileSize; y++) {
+            for (int x = 0; x < tileSize; x++) {
+              final offset = y * tileSize + x;
+              out[offset] = blend(out[offset], sample(ox + x, oy + y), 1);
+            }
+          }
+          hasPainted = true;
+        }
+      }
+      if (index == end) break;
+      if (start == 0 &&
+          index == opacityLayer &&
+          index > 0 &&
+          result != null &&
+          _displayTile(_layers[index], key, showPhotoPreview) != null &&
+          _opacityPrefix.length < _opacityCacheTileLimit) {
+        // The lower layers have the same colors throughout this drag. Retain
+        // their exact pixels, then copy before compositing the remaining layers.
+        _opacityPrefix[key] = result!;
+        owned = false;
+      }
+      final layer = _layers[index];
+      final preview = identical(layer, layerPreview?.layer)
+          ? layerPreview
+          : null;
+      final opacity = index == opacityOverride?.$1 ? opacityOverride!.$2 : preview?.opacity ?? layer.opacity;
+      final mode = preview?.mode ?? layer.blendMode;
       if ((!mediaDrawingActive && layer.backgroundTiles == null) ||
           !layer.visible ||
-          layer.opacity <= 0 ||
+          opacity <= 0 ||
           layer.activePhoto?.coverageOnly == true)
         continue;
       if (showOnions &&
-          _onionPreview &&
-          layer.backgroundTiles == null &&
-          _onionOpacity > 0) {
+          _hasOnionNeighbors &&
+          layer.backgroundTiles == null) {
         void ghost(int frame, int distance, int tint) {
-          final src = layer.cels[frameId(frame)]?[key];
+          final id = frameId(frame);
+          final src = _framePreviewTile(layer, id, key);
           if (src == null) return;
+          final masks = layer.clipSourceId == null ? null : _maskTiles(layer, key, frame: id);
+          if (layer.clipSourceId != null && masks == null) return;
           if (!owned) {
             result = result == null
                 ? Uint32List(tilePixels)
@@ -828,11 +1430,12 @@ class Sketch {
             if (!hasPainted) fillBackdrop(result!);
             owned = true;
           }
-          final out = result!,
-              strength = _onionOpacity * layer.opacity / distance;
+          final out = result!, strength = _onionOpacity * opacity / distance;
           for (var i = 0; i < tilePixels; i++) {
             final a = src[i] >>> 24;
-            if (a != 0) out[i] = blend(out[i], (a << 24) | tint, strength);
+            if (a == 0) continue;
+            out[i] = _composite(layer, out[i], (a << 24) | tint, i, masks,
+                opacityOverride: strength, modeOverride: LayerBlendMode.normal);
           }
           hasPainted = true;
         }
@@ -858,10 +1461,36 @@ class Sketch {
       if (result == null &&
           media == null &&
           paper >>> 24 == 0 &&
-          layer.opacity == 1 &&
           masks == null) {
-        result = tile;
-        continue;
+        if (opacity == 1) {
+          result = tile;
+          continue;
+        }
+        if (mode == LayerBlendMode.normal) {
+          final output = Uint32List(tilePixels);
+          final alphaAtOpacity = _alphaAtOpacity(opacity);
+          for (var i = 0; i < tilePixels; i++) {
+            final src = tile[i], alpha = src >>> 24;
+            if (alpha != 0) output[i] = alphaAtOpacity[alpha] | (src & 0x00ffffff);
+          }
+          result = output;
+          owned = true;
+          continue;
+        }
+      }
+      final reusableBackdrop = !owned &&
+              index == opacityLayer &&
+              index == end - 1 &&
+              masks == null &&
+              mode == LayerBlendMode.normal
+          ? result
+          : null;
+      final cachedBlend = _lastOpacityBlend;
+      if (reusableBackdrop != null &&
+          cachedBlend != null &&
+          identical(cachedBlend.below, reusableBackdrop) &&
+          identical(cachedBlend.above, tile)) {
+        return cachedBlend.pixels;
       }
       if (!owned) {
         if (result == null) {
@@ -873,25 +1502,84 @@ class Sketch {
         owned = true;
       }
       final output = result!;
+      if (masks == null && mode == LayerBlendMode.normal) {
+        // Flat brush and fill spans often repeat the same source and backdrop.
+        bool repeatsAt(int i) =>
+            tile[i] != 0 && tile[i] == tile[i + 1] && output[i] == output[i + 1];
+        final hasSpans = repeatsAt(0) || repeatsAt(tilePixels ~/ 3) ||
+            repeatsAt(2 * tilePixels ~/ 3);
+        Uint32List? scaledAlpha;
+        for (var i = 0; i < tilePixels; i++) {
+          final src = tile[i];
+          if (src == 0) continue;
+          final dst = output[i], alpha = src >>> 24;
+          if (alpha == 255 && opacity == 1) {
+            output[i] = src;
+          } else if (dst >>> 24 == 0 && alpha != 0) {
+            // Overlapping tiles can still have clear paper between strokes.
+            scaledAlpha ??= _alphaAtOpacity(opacity);
+            output[i] = scaledAlpha[alpha] | (src & 0x00ffffff);
+          } else if (dst >>> 24 == 255) {
+            // An opaque backdrop keeps output alpha at one. Use the same
+            // floating-point channel operations as blend, without normalizing.
+            final weight = alpha / 255 * opacity, keep = 1 - weight;
+            final red =
+                (((src >>> 16) & 255) * weight + ((dst >>> 16) & 255) * keep)
+                    .round();
+            final green =
+                (((src >>> 8) & 255) * weight + ((dst >>> 8) & 255) * keep)
+                    .round();
+            final blue = ((src & 255) * weight + (dst & 255) * keep).round();
+            output[i] = 0xff000000 | red << 16 | green << 8 | blue;
+          } else {
+            // Layer opacity is already bounded. Keep the general blend's
+            // handling of invisible source RGB when coverage is exactly one.
+            output[i] = alpha == 0
+                ? blend(dst, src, opacity)
+                : _sourceOver(dst, src, alpha / 255 * opacity);
+          }
+          if (hasSpans) {
+            final value = output[i];
+            while (i + 1 < tilePixels && tile[i + 1] == src && output[i + 1] == dst) {
+              output[++i] = value;
+            }
+          }
+        }
+        if (reusableBackdrop != null) {
+          _lastOpacityBlend = (below: reusableBackdrop, above: tile, pixels: output);
+        }
+        continue;
+      }
       for (var i = 0; i < tilePixels; i++) {
         final src = tile[i];
-        if (src != 0) output[i] = _composite(layer, output[i], src, i, masks);
+        if (src != 0) {
+          output[i] = _composite(
+            layer,
+            output[i],
+            src,
+            i,
+            masks,
+            opacityOverride: opacity,
+            modeOverride: mode,
+          );
+        }
       }
     }
     return result;
   }
 
-  int read(int x, int y) => layerPixel(_active, x, y);
+  int read(int x, int y) => _readLayer(_paintingLayer, x, y);
 
-  int layerPixel(int i, int x, int y) {
-    final layer = _layers[i];
+  int layerPixel(int i, int x, int y) => _readLayer(_layers[i], x, y);
+
+  int _readLayer(_Layer layer, int x, int y) {
     if ((!mediaDrawingActive && layer.backgroundTiles == null) ||
         x < 0 ||
         x >= width ||
         y < 0 ||
         y >= height)
       return 0;
-    final tile = layer.tiles[(y ~/ tileSize) * _stride + x ~/ tileSize];
+    final tile = layer.existingTiles[(y ~/ tileSize) * _stride + x ~/ tileSize];
     return tile?[(y % tileSize) * tileSize + x % tileSize] ?? 0;
   }
 
@@ -900,7 +1588,7 @@ class Sketch {
   void _write(int x, int y, int value, {bool strokeCoverage = true}) {
     final key = (y ~/ tileSize) * _stride + x ~/ tileSize;
     final offset = (y % tileSize) * tileSize + x % tileSize;
-    final layer = _layers[_active];
+    final layer = _paintingLayer;
     var tile = layer.tiles[key];
     if (layer.locked) return;
     if (!identical(_referenceTransaction, _before)) {
@@ -937,13 +1625,18 @@ class Sketch {
     }
     if (layer.alphaLocked || (strokeCoverage && layer.reference)) {
       final old = tile?[offset] ?? 0;
-      if (old == 0 || tool == DrawingTool.eraser || value >>> 24 == 0) return;
-      value = (old & 0xff000000) | (value & 0xffffff);
+      if (tool == DrawingTool.eraser) return;
+      value = _preserveAlpha(old, value);
     }
     if ((tile?[offset] ?? 0) == value) return;
     tile = _writableStrokeTile(layer.tiles, key, tile);
     tile[offset] = value;
     _touch(key);
+  }
+
+  static int _preserveAlpha(int original, int replacement) {
+    if (original == 0 || replacement >>> 24 == 0) return original;
+    return (original & 0xff000000) | (replacement & 0xffffff);
   }
 
   Uint32List _writableStrokeTile(
@@ -967,7 +1660,10 @@ class Sketch {
 
   static int blend(int dst, int src, double coverage) {
     if (coverage == 1 && (dst == 0 || (src >>> 24) == 255)) return src;
-    final sa = (src >>> 24) / 255 * coverage.clamp(0, 1);
+    return _sourceOver(dst, src, (src >>> 24) / 255 * coverage.clamp(0, 1));
+  }
+
+  static int _sourceOver(int dst, int src, double sa) {
     if (sa <= 0) return dst;
     final da = (dst >>> 24) / 255 * (1 - sa);
     final a = sa + da;
@@ -993,13 +1689,17 @@ class Sketch {
     cancel();
     _strokeDiameter = diameterAtScale(canvasScale);
     final layer = _layers[_active];
-    if (!activeLayerVisible || layer.locked) return;
-    if (layer.photo != null) {
+    final multiple = tool == DrawingTool.eraser && selectedLayerCount > 1;
+    if (multiple) {
+      if (!_beginMultiErase()) return;
+    } else if (!activeLayerVisible || layer.locked) {
+      return;
+    } else if (layer.photo != null) {
       final photo = photoAtFrame(_active, _selectedFrame);
       if (tool != DrawingTool.eraser ||
           photo == null ||
           layer.alphaLocked ||
-          layer.reference ||
+          hasReferenceLayer ||
           !_hasActiveCel)
         return;
       _imageErase = photo;
@@ -1009,8 +1709,11 @@ class Sketch {
     }
     _captureInput(point, pressure, tilt, direction, first: true);
     _before = {};
-    _strokeBase = tipOpacity < 1 ? _before : null;
-    if (tool != DrawingTool.smudge && !erasingPhoto) {
+    final singleCoverage = tool == DrawingTool.pen &&
+        activeBrush?.usesInkMesh == true && !activeBrush!.buildsUpInk;
+    _inkCoverage = singleCoverage ? {} : null;
+    _strokeBase = tipOpacity < 1 || singleCoverage ? _before : null;
+    if (tool != DrawingTool.smudge && _imageErase == null) {
       beginPaintInside();
       if (aids.hasRuler) {
         _magnet = MagneticRuler(
@@ -1030,7 +1733,7 @@ class Sketch {
       _pixelSegment(point, point);
       return;
     }
-    if (activeBrush?.dynamics != null) {
+    if (activeBrush?.dynamics != null || activeBrush?.usesInkParticles == true) {
       _stampTravel = 0;
       _stampIndex = 0;
       _untilStamp = _stampSpacing;
@@ -1047,18 +1750,24 @@ class Sketch {
     if (activePixelTip case final tip?) {
       if (point == previous || !point.isFinite) return;
       _captureInput(point, pressure, tilt, direction);
-      if (tip == PixelTip.line) _restorePixelLine();
-      _pixelSegment(tip == PixelTip.line ? _pixelAnchor! : previous, point);
+      final line = tip == PixelTip.line;
+      _pixelSegment(line ? _pixelAnchor! : previous, point, replace: line);
       _last = point;
       _pressure = pressure;
       _tilt = tilt;
       return;
     }
-    final distance = (point - previous).distance;
+    final delta = point - previous;
+    final distance = delta.distance;
     if (distance < .05) return;
     _captureInput(point, pressure, tilt, direction);
-    if (activeBrush?.dynamics != null) {
-      final delta = point - previous;
+    // Smudge samples its pickup in whole document pixels. Retain the previous
+    // pickup point across fine input so a slow stroke eventually moves pigment.
+    final maxSteps = tool == DrawingTool.smudge
+        ? math.max(delta.dx.abs(), delta.dy.abs()).floor().clamp(0, 2048)
+        : 2048;
+    if (maxSteps == 0) return;
+    if (activeBrush?.dynamics != null || activeBrush?.usesInkParticles == true) {
       final increment = math.max(_stampSpacing, distance / 8192);
       var travelled = _untilStamp;
       while (travelled <= distance) {
@@ -1079,12 +1788,18 @@ class Sketch {
       _tilt = tilt;
       return;
     }
-    final spacing = math.max(
-      0.65,
-      _strokeDiameter *
-          (activeBrush?.spacing ?? (tool == DrawingTool.smudge ? .16 : .11)),
-    );
-    final steps = (distance / spacing).ceil().clamp(1, 2048);
+    final brush = activeBrush;
+    var spacing = _strokeDiameter * (brush?.spacing ?? (tool == DrawingTool.smudge ? .16 : .11));
+    if (brush?.usesInkMesh == true) {
+      spacing = _strokeDiameter * math.min(.2, brush!.aspect * .3) * brush.widthAt(math.min(pressure, _pressure));
+    }
+    if (brush?.pencil == true) {
+      final pointWidth = _strokeDiameter * .18 * brush!.pointSize *
+          brush.widthAt(math.min(pressure, _pressure));
+      spacing = math.min(spacing, pointWidth * .5);
+    }
+    spacing = math.max(.65, spacing);
+    final steps = (distance / spacing).ceil().clamp(1, maxSteps);
     var source = previous;
     for (var i = 1; i <= steps; i++) {
       final t = i / steps;
@@ -1110,7 +1825,13 @@ class Sketch {
     double bearing,
     double travel,
   ) {
-    final motion = activeBrush!.dynamics!;
+    final brush = activeBrush!;
+    final motion = brush.dynamics;
+    if (motion == null) {
+      _dab(point, point, pressure, tilt, bearing);
+      return;
+    }
+    final tiltScale = 1 + brush.tiltSize * (tilt / 1.2).clamp(0, 1);
     for (int i = 0; i < motion.value('count').round(); i++) {
       final dab = motion.dab(
         _stampIndex++,
@@ -1127,7 +1848,7 @@ class Sketch {
         pressure,
         tilt,
         0,
-        sizeScale: dab.size,
+        sizeScale: dab.size * tiltScale,
         stampOpacity: dab.opacity,
         stampAngle: dab.angle,
         strokeColor: dab.color,
@@ -1146,7 +1867,23 @@ class Sketch {
     double stampOpacity = 1,
     int? strokeColor,
   }) {
-    final count = tool == DrawingTool.smudge || erasingPhoto
+    if (_eraseTargets != null && _eraseTarget == null) {
+      _forEraseTargets(
+        () => _dab(
+          center,
+          previous,
+          pressure,
+          tilt,
+          direction,
+          sizeScale: sizeScale,
+          stampAngle: stampAngle,
+          stampOpacity: stampOpacity,
+          strokeColor: strokeColor,
+        ),
+      );
+      return;
+    }
+    final count = tool == DrawingTool.smudge || _imageErase != null
         ? 1
         : aids.mirrorCopies;
     for (int copy = 0; copy < count; copy++) {
@@ -1164,6 +1901,19 @@ class Sketch {
       );
     }
   }
+
+  Uint16List? _graphiteAlphas;
+  double _graphitePressure = -1;
+  int _graphiteSourceAlpha = -1;
+
+  static double _roundedTipDistance(double u, double v, double rounding) {
+    final x = u.abs() - (1 - rounding), y = v.abs() - (1 - rounding);
+    final dx = math.max(0.0, x), dy = math.max(0.0, y);
+    return 1 - rounding + math.min(math.max(x, y), 0.0) + math.sqrt(dx * dx + dy * dy);
+  }
+
+  static double _pencilGrainCoverage(int grain, double pressure) =>
+      grain < 40 ? .025 : (.08 + grain / 255 * .28) * (.3 + .7 * pressure);
 
   void _drawDab(
     Offset center,
@@ -1189,49 +1939,83 @@ class Sketch {
     final chisel =
         brush == null && tool == DrawingTool.pen && nib == InkNib.chisel;
     final shade = brush?.pencil == true ? brush!.shadeAt(tilt) : 0.0;
-    final taper =
-        1 - (brush?.speedTaper ?? 0) * .65 * (strokeSpeed / 1800).clamp(0, 1);
+    final taper = brush?.widthAtSpeed(
+      strokeSpeed,
+      _strokeDiameter,
+      erasing: tool == DrawingTool.eraser,
+    ) ?? 1.0;
     final widthFactor =
         brush?.widthAt(pressure) ?? (fixed ? 1.0 : .22 + .78 * pressure);
-    final radius = math.max(
-      .75,
-      _strokeDiameter * sizeScale * widthFactor * taper / 2,
-    );
-    final minor = radius * (brush?.aspect ?? (chisel ? .32 : 1));
+    final libraryPencil = brush?.pencil == true;
+    final double radius;
+    if (libraryPencil) {
+      // Native Graphite.contact keeps tilted contact broad even with light pressure.
+      final released = math.sqrt(shade) * .95 * brush!.shadeSize.clamp(0.0, 1.0);
+      final pressureSize = widthFactor + (1 - widthFactor) * released;
+      final variation = 1 + .006 * math.sin(center.dx * .071 + center.dy * .113)
+          + .003 * math.sin(center.dx * .029 - center.dy * .053);
+      radius = math.max(.5, _strokeDiameter * sizeScale * .18 * brush.pointSize)
+          * pressureSize * taper * variation / 2;
+    } else {
+      final tiltScale = brush?.usesInkMesh == true
+          ? 1 + brush!.tiltSize * (tilt / 1.2).clamp(0, 1) : 1.0;
+      radius = math.max(.75, _strokeDiameter * sizeScale * tiltScale * widthFactor * taper / 2);
+    }
+    // Tilt is measured from upright. Widen the short axis as well so a
+    // stroke along the pen's bearing still shows the side of the tip.
+    final shaderTilt = shading ? (tilt / (math.pi / 2)).clamp(0.0, 1.0) : 0.0;
+    final rawMinor = radius * (libraryPencil ? 1 + 5.5 * brush!.shadeSize * shade
+        : shading ? 1 + 2 * shaderTilt : brush?.aspect ?? (chisel ? .32 : 1));
     if (chisel) direction = -math.pi / 4;
     if (brush != null && !pencil) direction = brush.angle + stampAngle;
-    final wide =
+    final rawWide =
         radius *
         (brush != null
             ? (pencil
-                  ? 1 + 3 * brush.shadeSize * shade
-                  : 1 + brush.tiltSize * tilt)
+                  ? 1 + 9 * brush.shadeSize * shade
+                  : 1)
             : shading
-            ? 1 + 3 * (1.5 * tilt).clamp(0, 1)
+            ? 1 + 3 * shaderTilt
             : pencil
             ? 1 + 1.7 * tilt
             : 1);
+    final minor = libraryPencil ? math.max(.75, rawMinor) : rawMinor;
+    final wide = libraryPencil ? math.max(.75, rawWide) : rawWide;
+    // Keep a subpixel point visible between pixel centers at its original density.
+    final areaCoverage = libraryPencil ? (rawMinor * rawWide) / (minor * wide) : 1.0;
     final opacity = tipOpacity;
-    final baseOpacity = brush == null
+    final pencilDensity = libraryPencil
+        ? 1 + .015 * math.sin(center.dx * .047 + center.dy * .031)
+        : 1.0;
+    final pigmentOpacity = brush == null
         ? 1.0
         : brush.opacityAt(pressure) *
-              brush.flow *
+              brush.flow * pencilDensity *
               (pencil ? 1 - shade * (1 - brush.shadeOpacity) : 1);
+    final baseOpacity = libraryPencil
+        ? (pigmentOpacity * 255).round().clamp(0, 255) / 255 * areaCoverage
+        : pigmentOpacity * areaCoverage;
     direction = aids.copyAngle(direction, copy);
     final reflected = aids.mirrorCopies == 2 && copy == 1;
     final sn = math.sin(direction), cs = math.cos(direction);
-    final left = math.max(0, (center.dx - wide - 1).floor());
-    final top = math.max(0, (center.dy - wide - 1).floor());
+    final inkRounding = brush?.inkRounding ?? 1.0;
+    final square = brush?.shape == 'SQUARE' || brush?.shape == 'IMAGE' || inkRounding < 1;
+    final softInk = brush?.inkTexture == 'SOFT';
+    final oval = brush?.shape == 'OVAL';
+    final extentX = square ? wide * cs.abs() + minor * sn.abs() : wide;
+    final extentY = square ? wide * sn.abs() + minor * cs.abs() : wide;
+    final left = math.max(0, (center.dx - extentX - 1).floor());
+    final top = math.max(0, (center.dy - extentY - 1).floor());
     final right = math.min(
       _photoMask?.width ?? width,
-      (center.dx + wide + 1).ceil(),
+      (center.dx + extentX + 1).ceil(),
     );
     final bottom = math.min(
       _photoMask?.height ?? height,
-      (center.dy + wide + 1).ceil(),
+      (center.dy + extentY + 1).ceil(),
     );
     if (right <= left || bottom <= top) return;
-    final layer = _layers[_active];
+    final layer = _paintingLayer;
     final unrestricted =
         !_inside &&
         !layer.locked &&
@@ -1255,69 +2039,208 @@ class Sketch {
     final ox = (previous.dx - center.dx).round(),
         oy = (previous.dy - center.dy).round();
     final smudge = tool == DrawingTool.smudge;
+    final pickupWidth = right - left;
+    final smudgeMix = smudge
+        ? (smudgeStrength / .45 * .65).clamp(0, 1) * opacity
+        : 0.0;
     // Snapshot the entire source footprint before changing overlapping destination pixels.
     final tiles = layer.tiles;
     final pickup = smudge
-        ? _pickupPixels(tiles, left + ox, top + oy, right - left, bottom - top)
+        ? _pickupPixels(tiles, left + ox, top + oy, pickupWidth, bottom - top)
         : null;
+    if (pickup != null &&
+        unrestricted &&
+        region == null &&
+        brush == null &&
+        radius >= 64 &&
+        minor == radius &&
+        wide == radius &&
+        pickupWidth * (bottom - top) <= 300000) {
+      final height = bottom - top;
+      final shape = (
+        pickupWidth,
+        height,
+        center.dx - left,
+        center.dy - top,
+        radius,
+        direction,
+        smudgeMix,
+      );
+      if (_smudgeFootprint == shape) {
+        var weights = _smudgeWeights;
+        if (weights == null || weights.length < pickupWidth * height) {
+          weights = _smudgeWeights = Float64List(pickupWidth * height);
+        }
+        if (!_smudgeWeightsReady) {
+          _roundSmudgeWeights(
+            weights,
+            pickupWidth,
+            height,
+            center.dx - left,
+            center.dy - top,
+            radius,
+            cs,
+            sn,
+            smudgeMix,
+          );
+          _smudgeWeightsReady = true;
+        }
+        _applySmudgeWeights(tiles, pickup, weights, left, top, right, bottom);
+        return;
+      }
+      _smudgeFootprint = shape;
+      _smudgeWeightsReady = false;
+    }
     final selection = region;
-    final square = brush?.shape == 'SQUARE' || brush?.shape == 'IMAGE';
+    final feathered = brush != null && (brush.soft || brush.source['stamp'] != null);
+    final hardness = !feathered ? 1.0 : brush.soft && brush.usesInkMesh ? .04 : brush.hardness;
+    final customShape = brush?.shape == 'BRISTLES' || brush?.shape == 'IMAGE';
+    final grain = brush?.stampGrain;
+    final stampGrain = grain != null && !brush!.grainOnCanvas;
+    final grainLeft = stampGrain ? center.dx - radius : 0.0;
+    final grainTop = stampGrain ? center.dy - radius : 0.0;
+    final inkGraphite = brush?.graphite == true;
+    final graphite = pencil || shading || inkGraphite;
+    final graphiteValley = libraryPencil
+        ? const [230, 190, 145, 100][(3 * shade * brush!.pencilGrain).round()]
+        : 0;
+    final pigment = strokeColor ?? color;
+    final skipPainted = brush != null && tool == DrawingTool.pen &&
+        unrestricted && pigment >>> 24 == 255;
+    // Graphite grain is anchored to the document. On the interior of an
+    // unrestricted dab, equal-colored pigment differs only in alpha. Cache
+    // the exact blend for that grain and destination alpha during the stroke.
+    Uint16List? graphiteAlphas;
+    if (graphite && brush == null && unrestricted && opacity == 1 && (pigment >>> 24) != 0 && radius >= 64) {
+      final alpha = pigment >>> 24;
+      if (_graphitePressure != pressure || _graphiteSourceAlpha != alpha) {
+        _graphiteAlphas?.fillRange(0, 65536, 0);
+        _graphitePressure = pressure;
+        _graphiteSourceAlpha = alpha;
+      }
+      graphiteAlphas = _graphiteAlphas ??= Uint16List(65536);
+    }
+    final fullEdge = 1 - .5 / radius;
+    final fullEdgeSquared = fullEdge > 0 && hardness >= 1 && !smudge
+        ? fullEdge * fullEdge - 1e-12
+        : 0.0;
+    // Intersect wide elliptical nibs with each scanline. Keep a one-pixel
+    // margin so the existing per-pixel calculation still decides coverage.
+    final clipEllipse = !square && radius >= 24;
+    final wide2 = wide * wide, minor2 = minor * minor;
+    final yVariance = wide2 * sn * sn + minor2 * cs * cs;
+    final skew = clipEllipse ? sn * cs * (wide2 - minor2) / yVariance : 0.0;
+    final xScale = clipEllipse ? wide * minor / math.sqrt(yVariance) : 0.0;
+    final outerEdge = 1 + .5 / radius;
     for (int y = top; y < bottom; y++) {
-      for (int span = left; span < right;) {
+      final Y = y + .5 - center.dy;
+      var rowLeft = left, rowRight = right;
+      if (clipEllipse) {
+        final remaining = outerEdge * outerEdge - Y * Y / yVariance;
+        if (remaining < -1e-12) continue;
+        final half = xScale * math.sqrt(math.max(0.0, remaining));
+        final middle = center.dx - .5 + skew * Y;
+        rowLeft = math.max(left, (middle - half).floor() - 1);
+        rowRight = math.min(right, (middle + half).ceil() + 2);
+      }
+      final grainRow = y * 19349663;
+      // Android draws the permanent Pencil grain at .38 document px per texel.
+      final paperRow = libraryPencil
+          ? ((y * 50 + 25) ~/ 19 & 255) * 256
+          : inkGraphite ? ((y * 256 + 128) ~/ 48 & 255) * 256 : 0;
+      final pickupRow = (y - top) * pickupWidth - left;
+      for (int span = rowLeft; span < rowRight;) {
         final key = (y ~/ tileSize) * _stride + span ~/ tileSize;
-        final stop = math.min(right, span + tileSize - span % tileSize);
+        final stop = math.min(rowRight, span + tileSize - span % tileSize);
         final row = (y % tileSize) * tileSize - (span ~/ tileSize) * tileSize;
         var tile = tiles[key];
         var changed = false;
         for (int x = span; x < stop; x++) {
           if (selection != null && !selection.contains(x, y)) continue;
-          final X = x + .5 - center.dx, Y = y + .5 - center.dy;
+          final offset = row + x;
+          if (skipPainted && tile?[offset] == pigment) continue;
+          // A dab can skip geometry where it picks up the same pigment already
+          // under the tip. Use the independent pickup for overlapping pixels.
+          final picked = pickup?[pickupRow + x];
+          final smudged = pickup != null && unrestricted
+              ? (tile?[offset] ?? 0)
+              : null;
+          if (picked != null && picked == smudged) continue;
+          final X = x + .5 - center.dx;
           final u = (reflected ? -1 : 1) * (X * cs + Y * sn) / wide,
               v = (Y * cs - X * sn) / minor;
-          final d = square
+          final lengthSquared = u * u + (oval ? 4 * v * v : v * v);
+          // Untextured dabs have full coverage inside this ellipse. Keep the
+          // original distance calculation at the rim.
+          final d = inkRounding > 0 && inkRounding < 1
+              ? _roundedTipDistance(u, v, inkRounding)
+              : square
               ? math.max(u.abs(), v.abs())
-              : math.sqrt(u * u + v * v);
+              : lengthSquared < fullEdgeSquared
+              ? 0.0
+              : math.sqrt(lengthSquared);
           final edge = ((1 - d) * radius + .5).clamp(0.0, 1.0);
           if (edge <= 0) continue;
-          final offset = row + x;
-          // Masked edits may detach the tile via _write instead of the span below.
-          final old = unrestricted ? (tile?[offset] ?? 0) : read(x, y);
+          final old =
+              smudged ?? (unrestricted ? (tile?[offset] ?? 0) : read(x, y));
           int value;
           if (tool == DrawingTool.eraser && brush == null) {
             _eraseAt(x, y, edge * opacity, accumulate: opacity == 1);
             continue;
-          } else if (pickup != null) {
-            final picked = pickup[(y - top) * (right - left) + x - left];
+          } else if (graphiteAlphas != null && edge == 1 &&
+              ((old >>> 24) == 0 || ((old ^ pigment) & 0xffffff) == 0)) {
+            final grain = ((x * 73856093) ^ grainRow) & 255;
+            final index = (grain << 8) | (old >>> 24);
+            var cached = graphiteAlphas[index];
+            if (cached == 0) {
+              final coverage = _pencilGrainCoverage(grain, pressure);
+              cached = (blend(old, pigment, coverage) >>> 24) + 1;
+              graphiteAlphas[index] = cached;
+            }
+            value = ((cached - 1) << 24) | (pigment & 0xffffff);
+          } else if (picked != null) {
             // Mix premultiplied colors so wet pigment can also be lifted off paper.
-            final t =
-                (smudgeStrength / .45 * .65).clamp(0, 1) *
-                opacity *
-                edge *
-                (1 - math.min(1.0, d * d));
+            final t = smudgeMix * edge * (1 - math.min(1.0, d * d));
             value = _mixPixels(old, picked, t);
           } else {
             var amount = edge * baseOpacity * stampOpacity;
             if (brush != null) {
-              if (brush.soft || brush.source['stamp'] != null) {
-                final hardness = brush.soft && brush.usesInkMesh
-                    ? .04
-                    : brush.hardness;
-                if (d > hardness && hardness < 1) {
-                  final feather = ((1 - d) / (1 - hardness)).clamp(0.0, 1.0);
-                  amount *= feather * feather;
-                }
+              if (softInk) {
+                const tail = .006737946999085467; // exp(-5), the native soft texture boundary
+                amount *= lengthSquared < 1 ? (math.exp(-5 * lengthSquared) - tail) / (1 - tail) : 0;
+              } else if (d > hardness && hardness < 1) {
+                final feather = ((1 - d) / (1 - hardness)).clamp(0.0, 1.0);
+                amount *= feather * feather;
               }
-              amount *= brush.shapeAt(u, v) * brush.textureAt(x, y, u: u, v: v);
+              final shapeCoverage = customShape ? brush.shapeAt(u, v)
+                  : u.abs() > 1 || v.abs() > 1 ? 0.0 : 1.0;
+              amount *= grain == null ? shapeCoverage : shapeCoverage * grain.sample(x - grainLeft, y - grainTop);
             }
-            if (pencil || shading || brush?.graphite == true) {
-              final grain = ((x * 73856093) ^ (y * 19349663)) & 255;
-              amount *= grain < 40
-                  ? .025
-                  : (.08 + grain / 255 * .28) * (.3 + .7 * pressure);
+            if (libraryPencil) {
+              final col = (x * 50 + 25) ~/ 19 & 255;
+              final tooth = nativeGraphiteGrain[paperRow + col];
+              final coverage = graphiteValley + ((255 - graphiteValley) * tooth + 127) ~/ 255;
+              amount *= coverage / 255;
+            } else if (inkGraphite) {
+              // Native Ink repeats its graphite texture every 48 stroke units.
+              final col = (x * 256 + 128) ~/ 48 & 255;
+              amount *= nativeGraphiteGrain[paperRow + col] / 255;
+            } else if (graphite) {
+              final grain = ((x * 73856093) ^ grainRow) & 255;
+              amount *= _pencilGrainCoverage(grain, pressure);
             }
             if (tool == DrawingTool.eraser) {
               _eraseAt(x, y, amount, accumulate: true);
               continue;
+            } else if (skipPainted && amount >= 1) {
+              value = pigment;
+            } else if (_inkCoverage case final mask?) {
+              final coverage = (amount.clamp(0, 1) * 255).round();
+              if (coverage == 0) continue;
+              final painted = mask[key] ??= Uint8List(tilePixels);
+              if (coverage <= painted[offset]) continue;
+              painted[offset] = coverage;
+              value = _inkOver(_beforePixel(x, y, old), pigment, coverage / 255);
             } else if (brush == null && opacity < 1) {
               final target = _inkOver(_beforePixel(x, y, old), color, opacity);
               value = _mixPixels(
@@ -1345,6 +2268,71 @@ class Sketch {
     }
   }
 
+  // An unchanged round nib can reuse the exact falloff at each pixel. Keep
+  // only one footprint per stroke and materialize it on the second matching dab.
+  static void _roundSmudgeWeights(
+    Float64List weights,
+    int w,
+    int h,
+    double cx,
+    double cy,
+    double radius,
+    double cs,
+    double sn,
+    double mix,
+  ) {
+    for (int y = 0; y < h; y++) {
+      final dy = y + .5 - cy;
+      for (int x = 0; x < w; x++) {
+        final dx = x + .5 - cx;
+        final u = (dx * cs + dy * sn) / radius,
+            v = (dy * cs - dx * sn) / radius;
+        final d = math.sqrt(u * u + v * v);
+        final edge = ((1 - d) * radius + .5).clamp(0.0, 1.0);
+        weights[y * w + x] = edge <= 0
+            ? -1
+            : mix * edge * (1 - math.min(1.0, d * d));
+      }
+    }
+  }
+
+  void _applySmudgeWeights(
+    Map<int, Uint32List> tiles,
+    Uint32List pickup,
+    Float64List weights,
+    int left,
+    int top,
+    int right,
+    int bottom,
+  ) {
+    final w = right - left;
+    for (int y = top; y < bottom; y++) {
+      final pickupRow = (y - top) * w - left;
+      for (int x = left; x < right;) {
+        final key = (y ~/ tileSize) * _stride + x ~/ tileSize;
+        final stop = math.min(right, x + tileSize - x % tileSize);
+        var offset = (y % tileSize) * tileSize + x % tileSize;
+        var tile = tiles[key];
+        var changed = false;
+        for (; x < stop; x++, offset++) {
+          final index = pickupRow + x;
+          final amount = weights[index];
+          if (amount < 0) continue;
+          final old = tile?[offset] ?? 0, source = pickup[index];
+          if (old == source) continue;
+          final value = _mixPixels(old, source, amount);
+          if (old == value) continue;
+          if (!changed) {
+            tile = _writableStrokeTile(tiles, key, tile);
+            changed = true;
+          }
+          tile![offset] = value;
+        }
+        if (changed) _touch(key);
+      }
+    }
+  }
+
   Uint32List _pickupPixels(
     Map<int, Uint32List> tiles,
     int left,
@@ -1352,20 +2340,33 @@ class Sketch {
     int w,
     int h,
   ) {
-    final pixels = Uint32List(w * h);
-    final right = math.min(width, left + w);
-    for (int y = math.max(0, top); y < math.min(height, top + h); y++) {
-      for (int x = math.max(0, left); x < right;) {
-        final n = math.min(right - x, tileSize - x % tileSize);
+    final length = w * h;
+    final previous = _smudgePickup;
+    final reused = previous != null && previous.length >= length;
+    final pixels = reused ? previous : (_smudgePickup = Uint32List(length));
+    final x0 = math.max(0, left), x1 = math.min(width, left + w);
+    final y0 = math.max(0, top), y1 = math.min(height, top + h);
+    // Every in-bounds paint span below is overwritten. Only clear reused
+    // memory where the pickup falls outside the canvas or crosses a blank tile.
+    if (reused &&
+        (x0 != left || x1 != left + w || y0 != top || y1 != top + h)) {
+      pixels.fillRange(0, length, 0);
+    }
+    for (int y = y0; y < y1; y++) {
+      final row = (y - top) * w - left;
+      for (int x = x0; x < x1;) {
+        final n = math.min(x1 - x, tileSize - x % tileSize);
         final tile = tiles[(y ~/ tileSize) * _stride + x ~/ tileSize];
+        final dst = row + x;
         if (tile != null) {
-          final dst = (y - top) * w + x - left;
           pixels.setRange(
             dst,
             dst + n,
             tile,
             (y % tileSize) * tileSize + x % tileSize,
           );
+        } else if (reused) {
+          pixels.fillRange(dst, dst + n, 0);
         }
         x += n;
       }
@@ -1389,7 +2390,7 @@ class Sketch {
     final erase = tool == DrawingTool.eraser;
     final value = erase ? 0 : blend(0, color, opacity);
     final base = opacity < 1 ? _strokeBase : null;
-    final tiles = _layers[_active].tiles;
+    final tiles = _paintingLayer.tiles;
     final inner = radius - 1, outer = radius + 1;
     for (int y = top; y < bottom; y++) {
       final dy = y + .5 - center.dy;
@@ -1409,28 +2410,45 @@ class Sketch {
       _fillStrokeSpan(tiles, y, solidFrom, solidTo, value, base, opacity);
 
       void paintRim(int start, int end) {
-        for (int x = start; x < end; x++) {
-          final dx = x + .5 - center.dx;
-          final u = (dx * cs + dy * sn) / radius,
-              v = (dy * cs - dx * sn) / radius;
-          final edge = ((1 - math.sqrt(u * u + v * v)) * radius + .5).clamp(
-            0.0,
-            1.0,
-          );
-          if (edge <= 0) continue;
-          if (erase) {
-            _eraseAt(x, y, edge, accumulate: true);
-          } else {
-            final old = read(x, y);
-            final next = base == null
-                ? blend(old, color, edge)
-                : _mixPixels(
-                    old,
-                    blend(_beforePixel(x, y, old), color, opacity),
-                    edge,
-                  );
-            _write(x, y, next);
+        for (int x = start; x < end;) {
+          final key = (y ~/ tileSize) * _stride + x ~/ tileSize;
+          final stop = math.min(end, x + tileSize - x % tileSize);
+          final row = (y % tileSize) * tileSize - (x ~/ tileSize) * tileSize;
+          final tile = tiles[key];
+          final original = base == null
+              ? null
+              : (base.containsKey(key) ? base[key] : tile);
+          Uint32List? writable;
+          for (; x < stop; x++) {
+            final offset = row + x;
+            final old = tile?[offset] ?? 0;
+            if (base == null && old == value) continue;
+            final dx = x + .5 - center.dx;
+            final u = (dx * cs + dy * sn) / radius,
+                v = (dy * cs - dx * sn) / radius;
+            final edge = ((1 - math.sqrt(u * u + v * v)) * radius + .5).clamp(
+              0.0,
+              1.0,
+            );
+            if (edge <= 0) continue;
+            final int next;
+            if (erase) {
+              final alpha = ((old >>> 24) * (1 - edge)).round();
+              next = alpha == 0 ? 0 : (old & 0xffffff) | (alpha << 24);
+            } else if (base == null) {
+              next = blend(old, color, edge);
+            } else {
+              next = _mixPixels(
+                old,
+                blend(original?[offset] ?? 0, color, opacity),
+                edge,
+              );
+            }
+            if (old == next) continue;
+            writable ??= _writableStrokeTile(tiles, key, tile);
+            writable[offset] = next;
           }
+          if (writable != null) _touch(key);
         }
       }
 
@@ -1489,7 +2507,7 @@ class Sketch {
   void _eraseAt(int x, int y, double amount, {required bool accumulate}) {
     if (_photoMask case final mask?) {
       mask.deposit(x, y, amount, accumulate: accumulate);
-      if (!erasingPhoto) return;
+      if (_imageErase == null) return;
     }
     final old = read(x, y);
     final original = accumulate ? old : _beforePixel(x, y, old);
@@ -1501,13 +2519,14 @@ class Sketch {
       x,
       y,
       alpha == 0 ? 0 : (old & 0xffffff) | (alpha << 24),
-      strokeCoverage: !erasingPhoto,
+      strokeCoverage: _imageErase == null,
     );
   }
 
   /// Replace the wet rendered pixels with an editable mask in the original
   /// image's coordinate system, retaining one history step for the gesture.
   Future<bool> finishPhotoEraser() async {
+    if (_eraseTargets != null) return _finishMixedErase();
     final photo = _imageErase, documentMask = _photoMask, layerIndex = _active;
     if (photo == null || documentMask == null) return false;
     PhotoMaskCoverage? source;
@@ -1537,13 +2556,16 @@ class Sketch {
   void _remember(
     int weight,
     void Function() swap, {
+    bool videoEdit = false,
     PixelSelection? selectedBefore,
     PixelSelection? selectedAfter,
   }) {
+    _artworkRevision++;
     _mediaCoverage = null;
     final edit = _Edit(
       math.max(1, weight),
       swap,
+      videoEdit: videoEdit,
       selectedBefore: selectedBefore,
       selectedAfter: selectedAfter,
     );
@@ -1553,9 +2575,10 @@ class Sketch {
     }
     _undo.add(edit);
     _redo.clear();
-    while (_undo.length > 1 &&
-        _undo.fold<int>(0, (n, e) => n + e.weight) > historyTileBudget) {
-      _undo.removeAt(0);
+    final budget = undoBudgetTiles;
+    var weightInUse = undoTileWeight;
+    while (_undo.length > 1 && (_undo.length > 256 || weightInUse > budget)) {
+      weightInUse -= _undo.removeAt(0).weight;
     }
   }
 
@@ -1574,6 +2597,24 @@ class Sketch {
 
   static int _mixPixels(int old, int target, double amount) {
     if (amount == 1 || old == target) return target;
+    if ((old & target) >>> 24 == 255) {
+      // For opaque pixels the alpha factors cancel. Truncating the weight
+      // changes each channel by less than 255 / 65536. Use the original
+      // calculation below whenever that could change the rounded result.
+      const unit = 1 << 16;
+      final weight = (amount * unit).toInt();
+      int channel(int shift) {
+        final start = (old >> shift) & 255, end = (target >> shift) & 255;
+        final rounded = start * unit + (end - start) * weight + unit ~/ 2;
+        final fraction = rounded & (unit - 1);
+        if (fraction < 256 || fraction >= unit - 256) return -1;
+        return rounded >> 16;
+      }
+      final red = channel(16), green = channel(8), blue = channel(0);
+      if (red >= 0 && green >= 0 && blue >= 0) {
+        return 0xff000000 | (red << 16) | (green << 8) | blue;
+      }
+    }
     final a = (old >>> 24) * (1 - amount), b = (target >>> 24) * amount;
     final alpha = a + b;
     if (alpha < .5) return 0;
@@ -1581,13 +2622,12 @@ class Sketch {
       return (alpha.round() << 24) | (target & 0x00ffffff);
     }
     if (b == 0) return (alpha.round() << 24) | (old & 0x00ffffff);
-    int channel(int shift) =>
-        ((((old >> shift) & 255) * a + ((target >> shift) & 255) * b) / alpha)
-            .round();
-    return (alpha.round() << 24) |
-        (channel(16) << 16) |
-        (channel(8) << 8) |
-        channel(0);
+    final red = (((old >> 16 & 255) * a + (target >> 16 & 255) * b) / alpha)
+        .round();
+    final green = (((old >> 8 & 255) * a + (target >> 8 & 255) * b) / alpha)
+        .round();
+    final blue = (((old & 255) * a + (target & 255) * b) / alpha).round();
+    return (alpha.round() << 24) | (red << 16) | (green << 8) | blue;
   }
 
   int _beforePixel(int x, int y, int current) {
@@ -1598,10 +2638,17 @@ class Sketch {
   }
 
   bool finish({PixelSelection? selectedBefore, PixelSelection? selectedAfter}) {
+    _smudgePickup = null;
+    _smudgeWeights = null;
+    _smudgeFootprint = null;
+    _smudgeWeightsReady = false;
+    _inkCoverage = null;
+    _graphiteAlphas = null;
     if (erasingPhoto) {
       cancel();
       return false;
     }
+    if (_eraseTargets != null) return _commitMultiErase(const {});
     _pushPoint = null;
     _pushBuffer = null;
     _pixelAnchor = null;
@@ -1631,9 +2678,21 @@ class Sketch {
       final tile = layer.tiles[key];
       if (tile != null && !tile.any((v) => v != 0)) layer.tiles.remove(key);
     }
+    _rememberTileChanges(
+      layer, before, before.length,
+      selectedBefore: selectedBefore,
+      selectedAfter: selectedAfter,
+    );
+    return true;
+  }
+
+  void _rememberTileChanges(_Layer layer, _TileState before, int weight, {
+    PixelSelection? selectedBefore,
+    PixelSelection? selectedAfter,
+  }) {
     final id = layer.frameId;
     _remember(
-      before.length,
+      weight,
       () {
         final frame = _frames.indexWhere((f) => f.id == id);
         if (frame >= 0) selectFrame(frame);
@@ -1642,12 +2701,18 @@ class Sketch {
       selectedBefore: selectedBefore,
       selectedAfter: selectedAfter,
     );
-    return true;
   }
 
   void cancel() {
+    _smudgePickup = null;
+    _smudgeWeights = null;
+    _smudgeFootprint = null;
+    _smudgeWeightsReady = false;
+    _inkCoverage = null;
+    _graphiteAlphas = null;
     _cancelSelectionPreview();
-    if (erasingPhoto) {
+    _cancelMultiErase();
+    if (_imageErase != null) {
       _photoMask?.dispose();
       _photoMask = null;
       _imageErase = null;
@@ -1678,6 +2743,7 @@ class Sketch {
       _syncVideoCel();
       _mediaCoverage = null;
       _redo.add(edit);
+      _artworkRevision++;
       region = edit.selectedBefore;
     }
   }
@@ -1694,6 +2760,7 @@ class Sketch {
       _syncVideoCel();
       _mediaCoverage = null;
       _undo.add(edit);
+      _artworkRevision++;
       region = edit.selectedAfter;
     }
   }
@@ -1730,6 +2797,27 @@ class Sketch {
     selection = null;
     _additionalLayers.clear();
     _active = index;
+    return true;
+  }
+
+  bool selectLayerGroup(int index) {
+    if (!_validLayer(index)) return false;
+    final group = _layers[index].groupId;
+    if (group == null) return false;
+    final members = _layers.where((layer) => layer.groupId == group).toList();
+    final primary = members.contains(_layers[_active])
+        ? _layers[_active]
+        : members.last;
+    if (identical(primary, _layers[_active]) &&
+        _additionalLayers.length == members.length - 1 &&
+        _additionalLayers.every(members.contains)) {
+      return false;
+    }
+    cancel();
+    _active = _layers.indexOf(primary);
+    _additionalLayers
+      ..clear()
+      ..addAll(members.where((layer) => !identical(layer, primary)));
     return true;
   }
 
@@ -1790,7 +2878,7 @@ class Sketch {
         _additionalLayers.addAll(added.where((l) => l != added[primary]));
       }
       onToggle?.call(_layers.contains(added.first));
-      for (final layer in added) layer.tiles.keys.forEach(_touch);
+      added.forEach(_touchLayerAppearance);
     }
 
     toggle();
@@ -1864,12 +2952,17 @@ class Sketch {
     copy.frameId = source.frameId;
     for (final cel in source.cels.entries) {
       if (source.backgroundTiles != null || cel.key != source.frameId)
-        copy.cels[cel.key] = Map.of(cel.value);
+        copy.cels[cel.key] = CelTiles.snapshotOf(cel.value);
     }
     // The painting engine replaces a committed tile before mutating it.
     // Copy buffers here as independent imported/duplicate layers can outlive history.
-    for (final entry in source.tiles.entries) {
-      copy.tiles[entry.key] = Uint32List.fromList(entry.value);
+    final active = source.existingTiles;
+    if (active is CelTiles && source.backgroundTiles == null) {
+      copy.cels[source.frameId] = active.snapshot(copyEditedPixels: true);
+    } else {
+      for (final entry in active.entries) {
+        copy.tiles[entry.key] = Uint32List.fromList(entry.value);
+      }
     }
     return copy;
   }
@@ -1912,14 +3005,140 @@ class Sketch {
         _active = _layers.indexOf(prior);
         _additionalLayers.addAll(previousSelection.where((l) => l != prior));
       }
-      for (final l in _layers) {
-        l.tiles.keys.forEach(_touch);
-      }
-      deleted.tiles.keys.forEach(_touch);
+      _touchDisplay();
+      _touchLayerAppearance(deleted);
     }
 
     toggle();
-    _remember(deleted.tiles.length, toggle);
+    // Undo owns the removed layer, including cels outside the visible frame.
+    final buffers = Set<TypedData>.identity();
+    for (final cel in deleted.cels.values) {
+      buffers.addAll(cel is CelTiles ? cel.retainedData : cel.values);
+    }
+    if (deleted.backgroundTiles case final tiles?) buffers.addAll(tiles.values);
+    if (deleted.photo case final photo?) buffers.add(photo.original);
+    for (final pose in deleted.photoPoses.values) { buffers.add(pose.original); }
+    final bytes = buffers.fold<int>(0, (sum, buffer) => sum + buffer.lengthInBytes);
+    const tileBytes = tilePixels * 4;
+    _remember((bytes + tileBytes - 1) ~/ tileBytes, toggle);
+    return true;
+  }
+
+  bool canMergeLayerDown(int index) =>
+      index > 0 &&
+      _validLayer(index) &&
+      !hasAnimationTimeline &&
+      !_layers[index - 1].locked;
+
+  /// Flatten the two layers into the lower layer's slot on a still drawing.
+  bool mergeLayerDown(int index) {
+    if (!canMergeLayerDown(index)) return false;
+    cancel();
+    final lower = _layers[index - 1], upper = _layers[index];
+    final sources = [lower, upper];
+    final keys = {for (final layer in sources) ...layer.tiles.keys};
+    final weight =
+        keys.length +
+        sources.fold<int>(
+          0,
+          (sum, layer) =>
+              sum +
+              layer.tiles.length +
+              ((layer.photo?.original.length ?? 0) / (tilePixels * 4)).ceil(),
+        );
+    if (weight > undoBudgetTiles) {
+      throw const FormatException('Merge exceeds the undo budget.');
+    }
+
+    final flattened = _Layer(name: lower.name)
+      ..id = lower.id
+      ..frameId = lower.frameId
+      ..groupId = lower.groupId
+      ..visible = lower.visible || upper.visible
+      ..alphaLocked = lower.alphaLocked
+      ..reference = lower.reference || upper.reference;
+    for (final key in keys) {
+      final output = Uint32List(tilePixels);
+      for (final layer in sources) {
+        final tile = layer.tiles[key];
+        if (tile == null ||
+            !layer.visible ||
+            layer.opacity <= 0 ||
+            layer.activePhoto?.coverageOnly == true) {
+          continue;
+        }
+        final masks = layer.clipSourceId == null
+            ? null
+            : _maskTiles(layer, key);
+        if (layer.clipSourceId != null && masks == null) continue;
+        for (var pixel = 0; pixel < tilePixels; pixel++) {
+          final source = tile[pixel];
+          if (source >>> 24 != 0) {
+            output[pixel] = _composite(
+              layer,
+              output[pixel],
+              source,
+              pixel,
+              masks,
+            );
+          }
+        }
+      }
+      if (output.any((pixel) => pixel >>> 24 != 0)) {
+        flattened.tiles[key] = output;
+      }
+    }
+
+    final prior = _layers[_active], previousSelection = _selectedLayers;
+    final before = region;
+    final others = _layers.where((layer) => !sources.contains(layer)).toList();
+    final clips = others
+        .where((layer) => layer.clipSourceId == upper.id)
+        .toList();
+    final filters = others
+        .where((layer) => layer.filterSourceId == upper.id)
+        .toList();
+    final group = upper.groupId;
+    final remainingGroup = group == null
+        ? <_Layer>[]
+        : [
+            ...others,
+            flattened,
+          ].where((layer) => layer.groupId == group).toList();
+    final singleton = remainingGroup.length == 1 ? remainingGroup.single : null;
+    void toggle() {
+      _additionalLayers.clear();
+      if (identical(_layers[index - 1], lower)) {
+        _layers.replaceRange(index - 1, index + 1, [flattened]);
+        for (final layer in clips) {
+          layer.clipSourceId = flattened.id;
+        }
+        for (final layer in filters) {
+          layer.filterSourceId = flattened.id;
+        }
+        singleton?.groupId = null;
+        _active = index - 1;
+      } else {
+        _layers.replaceRange(index - 1, index, sources);
+        for (final layer in clips) {
+          layer.clipSourceId = upper.id;
+        }
+        for (final layer in filters) {
+          layer.filterSourceId = upper.id;
+        }
+        singleton?.groupId = group;
+        _active = _layers.indexOf(prior);
+        _additionalLayers.addAll(
+          previousSelection.where((layer) => layer != prior),
+        );
+      }
+      keys.forEach(_touch);
+      _touchDisplay();
+    }
+
+    selection = null;
+    toggle();
+    _remember(weight, toggle, selectedBefore: before);
     return true;
   }
 
@@ -1943,6 +3162,40 @@ class Sketch {
           !order.any((other) => other != l && groups[other] == group))
         groups[l] = null;
     }
+    return _reorder(order, groups);
+  }
+
+  bool dropLayer(int from, int to, {required bool above, required bool group}) {
+    if (!_validLayer(from) || !_validLayer(to) || from == to) return false;
+    final source = _layers[from], target = _layers[to];
+    final sameGroup =
+        source.groupId != null && source.groupId == target.groupId;
+    if (group && sameGroup) return false;
+    final order = List.of(_layers)..removeAt(from);
+    final groups = {for (final layer in _layers) layer: layer.groupId};
+    final targetGroup = target.groupId;
+    var anchor = order.indexOf(target);
+    if (!sameGroup && targetGroup != null) {
+      anchor = above || group
+          ? order.lastIndexWhere((layer) => layer.groupId == targetGroup)
+          : order.indexWhere((layer) => layer.groupId == targetGroup);
+    }
+    if (group) {
+      final id = targetGroup ?? _unusedGroupId();
+      groups[source] = groups[target] = id;
+    } else if (!sameGroup) {
+      groups[source] = null;
+    }
+    final position = anchor + (above || group ? 1 : 0);
+    if (position == from && groups[source] == source.groupId && !group) {
+      return false;
+    }
+    order.insert(position, source);
+    final counts = <String, int>{};
+    for (final id in groups.values.whereType<String>()) {
+      counts.update(id, (count) => count + 1, ifAbsent: () => 1);
+    }
+    groups.updateAll((_, id) => counts[id] == 1 ? null : id);
     return _reorder(order, groups);
   }
 
@@ -2048,20 +3301,21 @@ class Sketch {
   }
 
   String? layerGroup(int i) => _layers[i].groupId;
+  String _unusedGroupId() {
+    var n = 1;
+    while (_layers.any((l) => l.groupId == 'group-$n')) {
+      n++;
+    }
+    return 'group-$n';
+  }
+
   bool setLayerGroup(int i, String? id) =>
       _changeLayer<String?>(i, id, (l) => l.groupId, (l, v) => l.groupId = v);
   bool groupWithBelow(int i) {
     if (i <= 0 || !_validLayer(i)) return false;
     final below = _layers[i - 1], target = _layers[i];
     if (target.groupId != null && below.groupId == target.groupId) return false;
-    var identifier = below.groupId;
-    if (identifier == null) {
-      var n = 1;
-      while (_layers.any((l) => l.groupId == 'group-$n')) {
-        n++;
-      }
-      identifier = 'group-$n';
-    }
+    final identifier = below.groupId ?? _unusedGroupId();
     final group = target.groupId;
     final changes = <_Layer, String?>{
       below: identifier,
@@ -2100,6 +3354,7 @@ class Sketch {
   double layerOpacity(int i) => _layers[i].opacity;
   LayerBlendMode layerBlendMode(int i) => _layers[i].blendMode;
   bool isLayerLocked(int i) => _layers[i].locked;
+  bool get hasReferenceLayer => _layers.any((layer) => layer.reference);
   bool isReferenceLayer(int i) => _layers[i].reference;
   bool setLayerLocked(int i, bool value) =>
       _changeLayer(i, value, (l) => l.locked, (l, v) => l.locked = v);
@@ -2154,21 +3409,39 @@ class Sketch {
       name.trim().isNotEmpty &&
       _changeLayer(i, name.trim(), (l) => l.name, (l, v) => l.name = v);
   bool setLayerOpacity(int i, double value) =>
-      value.isFinite &&
-      _changeLayer(
-        i,
-        value.clamp(0.0, 1.0),
-        (l) => l.opacity,
-        (l, v) => l.opacity = v,
-        redraw: true,
-      );
-  bool setLayerBlendMode(int i, LayerBlendMode mode) => _changeLayer(
-    i,
-    mode,
-    (l) => l.blendMode,
-    (l, v) => l.blendMode = v,
-    redraw: true,
-  );
+      _validLayer(i) && setLayerAppearance(i, value, _layers[i].blendMode);
+
+  bool setLayerBlendMode(int i, LayerBlendMode mode) =>
+      _validLayer(i) && setLayerAppearance(i, _layers[i].opacity, mode);
+
+  bool setLayerAppearance(int i, double opacity, LayerBlendMode mode) {
+    if (!_validLayer(i) || !opacity.isFinite) return false;
+    final layer = _layers[i];
+    var next = (opacity.clamp(0.0, 1.0), mode);
+    if (next == (layer.opacity, layer.blendMode)) return false;
+    cancel();
+    void swap() {
+      final usedBackdrop = needsBackgroundInTiles;
+      final previous = (layer.opacity, layer.blendMode);
+      layer.opacity = next.$1;
+      layer.blendMode = next.$2;
+      next = previous;
+      if (usedBackdrop != needsBackgroundInTiles) {
+        _touchDisplay();
+      } else {
+        // Changing the selected layer's appearance leaves the lower stack intact.
+        _touchLayerAppearance(
+          layer,
+          preview: _layers.length == 1 || identical(_opacityPrefixLayer, layer),
+        );
+      }
+    }
+
+    swap();
+    _remember(1, swap);
+    return true;
+  }
+
   bool setAlphaLocked(int i, bool locked) => _changeLayer(
     i,
     locked,
@@ -2254,42 +3527,78 @@ class Sketch {
     int index,
     PhotoLayer next, {
     bool importing = false,
+    AnimationCelBudget? importBudget,
     bool backgroundCel = false,
     bool Function()? prepareCommit,
   }) async {
     final layer = _layers[index], prior = layer.photo;
-    if (!importing &&
-        (layer.locked ||
-            (!mediaDrawingActive && layer.backgroundTiles == null)))
-      return false;
+    final sharedBackground = layer.backgroundTiles != null;
+    bool canEdit() => importing ||
+        (!layer.locked && (mediaDrawingActive || sharedBackground));
+    if (!canEdit()) return false;
     final frame = layer.frameId;
     final w = width, h = height;
-    final rendered = await next.render(w, h, tileSize);
+    Map<int, Uint32List>? previousTiles;
+    if (importing && _selectedFrame > 0) {
+      final previous = frameId(_selectedFrame - 1);
+      final previousPose = layer.photoPoses[previous];
+      if (previousPose != null && next.rendersSamePose(previousPose)) {
+        previousTiles = layer.cels[previous];
+      }
+    }
+    var painted = previousTiles == null
+        ? _layerTileKeys(await next.render(w, h, tileSize))
+        : CelTiles.snapshotOf(previousTiles);
+    if (previousTiles == null && importBudget != null) painted = await importBudget.retain(painted);
     if (!_layers.contains(layer) ||
         !identical(layer.photo, prior) ||
-        (!importing && !mediaDrawingActive && layer.backgroundTiles == null) ||
+        (layer.backgroundTiles != null) != sharedBackground ||
+        !canEdit() ||
         layer.frameId != frame ||
         width != w ||
         height != h ||
         (prepareCommit != null && !prepareCommit()))
       return false;
-    final painted = {
-      for (final entry in rendered.entries)
-        (entry.key ~/ columns) * _stride + entry.key % columns: entry.value,
-    };
-    if (backgroundCel) {
-      if (!importing || layer.backgroundTiles == null)
-        throw StateError('Expected an imported background cel');
+    if (backgroundCel && (!importing || !sharedBackground)) {
+      throw StateError('Expected an imported background cel');
+    }
+    if (importing && (backgroundCel || !sharedBackground)) {
+      if (!backgroundCel) {
+        layer.existingTiles.keys.forEach(_touch);
+        painted.keys.forEach(_touch);
+        layer.photo = next;
+      }
       layer.cels[frame] = painted;
       layer.photoPoses[frame] = next;
       _mediaCoverage = null;
       return true;
     }
+    final undoTiles = math.max(layer.tiles.length, painted.length);
+    final swap = _swapPhotoPlacement(layer, frame, next, painted);
+    swap();
+    _mediaCoverage = null;
+    if (!importing) _remember(undoTiles, swap);
+    return true;
+  }
+
+  Map<int, Uint32List> _layerTileKeys(Map<int, Uint32List> rendered) => {
+    for (final entry in rendered.entries)
+      (entry.key ~/ columns) * _stride + entry.key % columns: entry.value,
+  };
+
+  void Function() _swapPhotoPlacement(
+    _Layer layer,
+    String frame,
+    PhotoLayer next,
+    Map<int, Uint32List> painted,
+  ) {
     var alternate = painted;
     PhotoLayer? other = next, otherPose = next;
-    void swap() {
-      final fi = _frames.indexWhere((f) => f.id == frame);
-      if (fi >= 0) selectFrame(fi);
+    return () {
+      if (frameId(_selectedFrame) != frame) {
+        final fi = _frames.indexWhere((f) => f.id == frame);
+        if (fi >= 0) selectFrame(fi);
+      }
       if (layer.backgroundTiles == null) {
         final previousPose = layer.photoPoses.remove(frame);
         if (otherPose != null) layer.photoPoses[frame] = otherPose!;
@@ -2306,12 +3615,7 @@ class Sketch {
       final old = layer.photo;
       layer.photo = other;
       other = old;
-    }
-
-    swap();
-    _mediaCoverage = null;
-    if (!importing) _remember(math.max(alternate.length, painted.length), swap);
-    return true;
+    };
   }
 
   void restoreImportedLayerIdentity(
@@ -2332,6 +3636,12 @@ class Sketch {
     layer.filterSourceId = sourceId as String?;
   }
 
+  Future<void> finishImportedRasterCel(int index, AnimationCelBudget budget) async {
+    final layer = _layers[index], id = layer.frameId;
+    final cel = layer.cels[id];
+    if (cel != null) layer.cels[id] = await budget.retain(cel);
+  }
+
   void addImportedTiles(
     int i,
     Map<int, Uint32List> tilesByIndex, {
@@ -2346,6 +3656,7 @@ class Sketch {
       }
     }
     _mediaCoverage = null;
+    if (tilesByIndex.isNotEmpty) _artworkRevision++;
     for (final entry in tilesByIndex.entries) {
       if (!entry.value.any((value) => value != 0)) continue;
       final key = (entry.key ~/ columns) * _stride + entry.key % columns;
@@ -2467,7 +3778,7 @@ class Sketch {
           {for (final e in layer.photoPoses.entries) e.key: moved(e.value)},
         );
       }
-      for (final store in [...layer.cels.values, ?layer.backgroundTiles]) {
+      for (final store in layer.paintStores) {
         if (changes.containsKey(store)) continue;
         final next =
             photoTiles[store] ??
@@ -2599,13 +3910,14 @@ class Sketch {
     for (var i = 0; i < layerCount; i++) {
       final layer = _layers[i], header = metadata[i];
       put(header.length);
-      put(layer.tiles.length);
+      final tiles = layer.existingTiles;
+      put(tiles.length);
       data.setRange(offset, offset + header.length, header);
       offset += header.length;
       // Stable ordering makes round trips and undo byte-comparable.
-      for (final key in layer.tiles.keys.toList()..sort()) {
+      for (final key in tiles.keys.toList()..sort()) {
         put(key);
-        final pixels = layer.tiles[key]!;
+        final pixels = tiles[key]!;
         data.setRange(
           offset,
           offset + tilePixels * 4,
@@ -2715,6 +4027,7 @@ class Sketch {
     if (offset != bytes.length)
       throw const FormatException('Unexpected lab data');
     _prepareLayerLinks(layers);
+    cancel();
     galleryRotationQuarterTurns = bytes[5] == 3 ? bytes[7] % 4 : 0;
     _backgroundColor = paper;
     _backgroundOpacity = paperOpacity;

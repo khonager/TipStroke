@@ -1,0 +1,392 @@
+import 'dart:typed_data';
+import 'dart:async';
+import 'dart:math' as math;
+import 'dart:ui' as ui;
+
+import 'package:flutter/gestures.dart';
+import 'package:flutter/material.dart';
+
+import 'gallery_resample.dart';
+import 'sketch.dart';
+import 'video_renderer.dart';
+
+/// A separate view of the current artwork. Moving this window never changes
+/// the camera or the document.
+class CanvasPreview extends StatefulWidget {
+  const CanvasPreview({
+    super.key,
+    required this.doc,
+    required this.changes,
+    required this.onRemove,
+  });
+
+  final Sketch doc;
+  final Listenable changes;
+  final VoidCallback onRemove;
+
+  @override
+  State<CanvasPreview> createState() => _CanvasPreviewState();
+}
+
+class _CanvasPreviewState extends State<CanvasPreview>
+    with WidgetsBindingObserver {
+  var _sourceFrames = ClipPlacementFrames(onlyStills: true, maxEntries: 2);
+  ui.Image? _image;
+  bool _scheduled = false;
+  PreviewWork? _work;
+  bool _rendering = false;
+  bool _pending = false;
+  Offset _origin = const Offset(12, 76);
+  double? _width;
+  bool? _rightEdge;
+  _PreviewDrag? _drag;
+  bool _moving = false;
+  bool _overTrash = false;
+  bool? _dropEdge;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    widget.changes.addListener(_schedule);
+    _schedule();
+  }
+
+  @override
+  void didUpdateWidget(CanvasPreview oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.changes != oldWidget.changes) {
+      oldWidget.changes.removeListener(_schedule);
+      widget.changes.addListener(_schedule);
+    }
+    if (widget.doc != oldWidget.doc) {
+      _releaseSources();
+      _work?.cancel();
+      _image?.dispose();
+      _image = null;
+      _schedule();
+    }
+  }
+
+  void _schedule() {
+    _pending = true;
+    if (_rendering || _scheduled || _rightEdge != null) return;
+    _scheduled = true;
+    final binding = WidgetsBinding.instance;
+    binding.addPostFrameCallback((_) {
+      _scheduled = false;
+      if (mounted) unawaited(_refresh());
+    });
+    binding.ensureVisualUpdate();
+  }
+
+  Future<void> _refresh() async {
+    if (!_pending || _rightEdge != null) return;
+    _pending = false;
+    _rendering = true;
+    final doc = widget.doc;
+    final work = _work = PreviewWork();
+    // Capture only the displayed cel. Committed sparse tile buffers can be
+    // shared with the compositor while it yields between batches of rows.
+    try {
+      final still = doc.snapshotForCanvasPreview();
+      final scale = math.min(1.0, 384 / math.max(still.width, still.height));
+      final w = math.max(1, (still.width * scale).round());
+      final h = math.max(1, (still.height * scale).round());
+      final directory = doc.videoDirectory;
+      final Uint8List? rgba;
+      if (directory != null && doc.videoEdit?.hasPaintLayerPlacement == true) {
+        rgba = await resampleLayeredPreview(
+          doc,
+          directory,
+          still,
+          w,
+          h,
+          previewWork: work,
+          placementFrames: _sourceFrames,
+        );
+      } else {
+        final video = directory == null || doc.videoEdit == null
+            ? null
+            : await videoFrameRgba(
+                doc,
+                directory,
+                doc.videoPositionUs,
+                w,
+                h,
+                placementFrames: _sourceFrames,
+              );
+        if (!mounted) return;
+        rgba = await resamplePreview(still, w, h, video, previewWork: work);
+      }
+      if (!mounted || rgba == null) return;
+      final image = await decodePreviewPixels(rgba, w, h);
+      if (!mounted || work.cancelled) {
+        image.dispose();
+        return;
+      }
+      final previous = _image;
+      setState(() => _image = image);
+      previous?.dispose();
+    } catch (error) {
+      debugPrint('Canvas preview failed: $error');
+    } finally {
+      _rendering = false;
+      _work = null;
+      if (mounted && _pending) _schedule();
+    }
+  }
+
+  void _releaseSources() {
+    _sourceFrames.dispose();
+    _sourceFrames = ClipPlacementFrames(onlyStills: true, maxEntries: 2);
+  }
+
+  @override
+  void didHaveMemoryPressure() => _releaseSources();
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _sourceFrames.dispose();
+    widget.changes.removeListener(_schedule);
+    _work?.cancel();
+    _image?.dispose();
+    super.dispose();
+  }
+
+  void _restore() {
+    setState(() => _rightEdge = null);
+    _schedule();
+  }
+
+  void _finish({bool cancelled = false}) {
+    final remove = !cancelled && _moving && _overTrash;
+    final edge = cancelled ? null : _dropEdge;
+    setState(() {
+      _drag = null;
+      _moving = _overTrash = false;
+      _dropEdge = null;
+      if (edge != null) _rightEdge = edge;
+    });
+    if (edge != null) {
+      _work?.cancel();
+      _releaseSources();
+    }
+    if (remove) widget.onRemove();
+  }
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) {
+      final area = constraints.biggest;
+      if (area.width < 48 || area.height < 48) return const SizedBox.shrink();
+      final ratio = (widget.doc.width / widget.doc.height).clamp(.4, 2.5);
+      final limit = math.min(420.0, math.min(area.width, area.height * ratio));
+      final minWidth = math.min(limit, math.max(64.0, 56 * ratio));
+      final width =
+          (_width ?? math.min(area.width * .32, math.min(180.0, 180 * ratio)))
+              .clamp(minWidth, limit);
+      final height = width / ratio;
+      final left = _origin.dx.clamp(0.0, area.width - width);
+      final top = _origin.dy.clamp(0.0, area.height - height);
+      final frame = Rect.fromLTWH(left, top, width, height);
+      final tucked = _rightEdge != null;
+      final handle = Rect.fromLTWH(
+        _rightEdge == true ? area.width - 44 : 0,
+        (frame.center.dy - 24).clamp(0.0, area.height - 48),
+        44,
+        48,
+      );
+      final target = Offset(area.width / 2, area.height - 36);
+      final bounds = tucked ? handle : frame;
+      final duration = _drag == null && !MediaQuery.disableAnimationsOf(context)
+          ? const Duration(milliseconds: 210)
+          : Duration.zero;
+      return Stack(
+        children: [
+          if (_moving)
+            Positioned(
+              left: target.dx - 26,
+              top: target.dy - 26,
+              child: IgnorePointer(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: _overTrash
+                        ? const Color(0xffd54b40)
+                        : const Color(0xee353538),
+                    shape: BoxShape.circle,
+                  ),
+                  child: const SizedBox.square(
+                    dimension: 52,
+                    child: Icon(Icons.delete_outline, color: Colors.white),
+                  ),
+                ),
+              ),
+            ),
+          AnimatedPositioned(
+            duration: duration,
+            curve: Curves.easeOutCubic,
+            left: bounds.left,
+            top: bounds.top,
+            width: bounds.width,
+            height: bounds.height,
+            child: Semantics(
+              label: tucked ? 'Tucked canvas preview' : 'Canvas preview',
+              onTap: tucked ? _restore : null,
+              child: GestureDetector(
+                key: const ValueKey('canvas-preview-window'),
+                behavior: HitTestBehavior.opaque,
+                excludeFromSemantics: true,
+                dragStartBehavior: DragStartBehavior.down,
+                onTap: tucked ? _restore : null,
+                onPanStart: (details) {
+                  final p = details.localPosition;
+                  final corner = math.min(18.0, math.min(width, height) / 4);
+                  final fromLeft = p.dx < corner;
+                  final fromTop = p.dy < corner;
+                  _drag = _PreviewDrag(
+                    pointer: details.globalPosition,
+                    local: p,
+                    frame: frame,
+                    handle: handle,
+                    edge: _rightEdge,
+                    horizontal: fromLeft ? -1 : (p.dx > width - corner ? 1 : 0),
+                    vertical: fromTop ? -1 : (p.dy > height - corner ? 1 : 0),
+                  );
+                },
+                onPanUpdate: (details) {
+                  final drag = _drag;
+                  if (drag == null) return;
+                  final delta = details.globalPosition - drag.pointer;
+                  final original = drag.frame;
+                  if (drag.resizing) {
+                    final roomX = drag.horizontal < 0
+                        ? original.right
+                        : area.width - original.left;
+                    final roomY = drag.vertical < 0
+                        ? original.bottom
+                        : area.height - original.top;
+                    final max = math.max(
+                      minWidth,
+                      math.min(limit, math.min(roomX, roomY * ratio)),
+                    );
+                    final growth =
+                        (delta.dx * drag.horizontal +
+                            delta.dy * drag.vertical / ratio) /
+                        (1 + 1 / (ratio * ratio));
+                    final next = (original.width + growth).clamp(minWidth, max);
+                    setState(() {
+                      _width = next;
+                      _origin = Offset(
+                        drag.horizontal < 0
+                            ? original.right - next
+                            : original.left,
+                        drag.vertical < 0
+                            ? original.bottom - next / ratio
+                            : original.top,
+                      );
+                    });
+                    return;
+                  }
+                  final edge = drag.edge;
+                  if (_rightEdge != null) {
+                    if ((edge == true ? -delta.dx : delta.dx) < 6) return;
+                    _restore();
+                  }
+                  final finger =
+                      (edge == null ? original : drag.handle).topLeft +
+                      drag.local +
+                      delta;
+                  final rawX = edge == null
+                      ? original.left + delta.dx
+                      : finger.dx - width / 2;
+                  setState(() {
+                    _moving = true;
+                    _overTrash = (finger - target).distance <= 34;
+                    _origin = Offset(
+                      rawX.clamp(0.0, area.width - width),
+                      (original.top + delta.dy).clamp(
+                        0.0,
+                        area.height - height,
+                      ),
+                    );
+                    _dropEdge = rawX < -10 && delta.dx < 0
+                        ? false
+                        : rawX + width > area.width + 10 && delta.dx > 0
+                        ? true
+                        : null;
+                  });
+                },
+                onPanEnd: (_) => _finish(),
+                onPanCancel: () => _finish(cancelled: true),
+                child: AnimatedSwitcher(
+                  duration: duration,
+                  layoutBuilder: (current, previous) => Stack(
+                    fit: StackFit.expand,
+                    children: [...previous, ?current],
+                  ),
+                  child: tucked
+                      ? Align(
+                          alignment: _rightEdge == true
+                              ? Alignment.centerRight
+                              : Alignment.centerLeft,
+                          child: const SizedBox(
+                            width: 11,
+                            height: 28,
+                            child: DecoratedBox(
+                              decoration: ShapeDecoration(
+                                color: Color(0xff66676d),
+                                shape: StadiumBorder(),
+                              ),
+                            ),
+                          ),
+                        )
+                      : Material(
+                          key: const ValueKey('canvas-preview-artwork'),
+                          color: const Color(0xff45464a),
+                          elevation: 3,
+                          borderRadius: BorderRadius.circular(7),
+                          clipBehavior: Clip.antiAlias,
+                          child: _image == null
+                              ? Center(
+                                  child: AspectRatio(
+                                    aspectRatio:
+                                        widget.doc.width / widget.doc.height,
+                                    child: ColoredBox(
+                                      color: Color(
+                                        widget.doc.effectiveBackground,
+                                      ),
+                                    ),
+                                  ),
+                                )
+                              : RawImage(image: _image, fit: BoxFit.contain),
+                        ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      );
+    },
+  );
+}
+
+class _PreviewDrag {
+  const _PreviewDrag({
+    required this.pointer,
+    required this.local,
+    required this.frame,
+    required this.handle,
+    required this.edge,
+    required this.horizontal,
+    required this.vertical,
+  });
+
+  final Offset pointer, local;
+  final Rect frame, handle;
+  final bool? edge;
+  final int horizontal, vertical;
+
+  bool get resizing => edge == null && horizontal != 0 && vertical != 0;
+}

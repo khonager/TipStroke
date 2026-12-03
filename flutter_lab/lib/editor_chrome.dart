@@ -1,5 +1,7 @@
 import 'dart:math' as math;
+import 'display_rotation.dart';
 
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 
 // Colors from the native TipStroke canvas chrome.
@@ -80,11 +82,15 @@ class CanvasHeader extends StatelessWidget {
     required this.more,
     required this.layerName,
     required this.openLayers,
+    required this.touchMode,
+    required this.zoomPercent,
   });
   final String title, layerName;
   final VoidCallback? exit, undo, redo;
   final Widget Function(bool withLabel) exportMenu;
   final Widget more;
+  final Widget touchMode;
+  final ValueListenable<int> zoomPercent;
   final ValueChanged<Rect> openLayers;
 
   @override
@@ -132,14 +138,17 @@ class CanvasHeader extends StatelessWidget {
               if (width >= 550) ...[
                 const SizedBox(width: 14),
                 Expanded(
-                  child: Text(
-                    title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: _text,
-                      fontSize: 14,
-                      fontWeight: FontWeight.w600,
+                  child: IgnorePointer(
+                    child: Text(
+                      title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: _text,
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                        shadows: [Shadow(blurRadius: 3, color: Colors.black)],
+                      ),
                     ),
                   ),
                 ),
@@ -220,6 +229,10 @@ class CanvasHeader extends StatelessWidget {
                 ),
               ),
               SizedBox(width: width < 360 ? 4 : 7),
+              if (width >= 360) ...[
+                ChromeIsland(child: touchMode),
+                const SizedBox(width: 4),
+              ],
               ChromeIsland(
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
@@ -234,6 +247,18 @@ class CanvasHeader extends StatelessWidget {
                       onPressed: redo,
                       icon: const Icon(Icons.redo),
                     ),
+                    if (width >= 600)
+                      ValueListenableBuilder<int>(
+                        valueListenable: zoomPercent,
+                        builder: (context, percent, _) => Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 6),
+                          child: Text(
+                            '$percent%',
+                            semanticsLabel: 'Canvas zoom $percent percent',
+                            style: const TextStyle(fontSize: 11),
+                          ),
+                        ),
+                      ),
                     more,
                   ],
                 ),
@@ -257,9 +282,11 @@ class CanvasFooter extends StatelessWidget {
     this.tip,
     this.selection,
     this.deselect,
+    this.touchMode,
   });
   final Widget tools, colors;
   final Widget? brush, tip, selection, deselect;
+  final Widget? touchMode;
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
@@ -280,6 +307,7 @@ class CanvasFooter extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
+                if (touchMode != null) touchMode!,
                 ConstrainedBox(
                   constraints: BoxConstraints(
                     maxWidth: optionWidth < 350 ? 83 : 108,
@@ -319,7 +347,18 @@ class CanvasFooter extends StatelessWidget {
             if (selection != null)
               Padding(
                 padding: const EdgeInsets.only(bottom: 4),
-                child: ChromeIsland(child: selection!),
+                child: ChromeIsland(
+                  child:
+                      !besideDock &&
+                          MediaQuery.textScalerOf(context).scale(12) > 16
+                      ? ConstrainedBox(
+                          constraints: BoxConstraints(
+                            maxHeight: MediaQuery.sizeOf(context).height * .18,
+                          ),
+                          child: SingleChildScrollView(child: selection!),
+                        )
+                      : selection!,
+                ),
               ),
             if (besideDock)
               Row(children: [dock, const SizedBox(width: 8), options])
@@ -358,7 +397,12 @@ class LandscapeCanvasWorkspace extends StatelessWidget {
     this.tip,
     this.selection,
     this.deselect,
+    this.rotation,
+    this.hideRails = false,
+    this.showTools = true,
   });
+  final Stream<bool>? rotation;
+  final bool hideRails, showTools;
   final Widget canvas, tools, colors;
   final Widget? brush, tip, selection, deselect;
 
@@ -370,57 +414,97 @@ class LandscapeCanvasWorkspace extends StatelessWidget {
           box.maxHeight < 280 || MediaQuery.textScalerOf(context).scale(12) > 16
           ? 100.0
           : 56.0;
-      return Row(
-        children: [
-          SizedBox(
-            width: gutter,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(6, 3, 0, 5),
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: ConstrainedBox(
-                  constraints: BoxConstraints(
-                    maxWidth: dockWidth,
-                    maxHeight: 350,
-                  ),
-                  child: ChromeIsland(
+      return StreamBuilder<bool>(
+        stream: rotation ?? reverseLandscape,
+        initialData: false,
+        builder: (context, snapshot) {
+          final reverse = snapshot.data == true;
+          return Row(
+            textDirection: reverse ? TextDirection.rtl : TextDirection.ltr,
+            children: [
+              Visibility(
+                visible: showTools,
+                maintainState: true,
+                maintainAnimation: true,
+                maintainSize: true,
+                child: Offstage(
+                  offstage: hideRails,
+                  child: SizedBox(
+                    width: gutter,
                     child: Padding(
-                      padding: const EdgeInsets.all(2),
-                      child: tools,
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
-          Expanded(child: canvas),
-          SizedBox(
-            width: gutter,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(2, 4, 6, 5),
-              child: Align(
-                alignment: Alignment.centerRight,
-                child: SingleChildScrollView(
-                  child: ChromeIsland(
-                    child: Padding(
-                      padding: const EdgeInsets.all(3),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          colors,
-                          if (brush != null) brush!,
-                          if (tip != null) tip!,
-                          if (deselect != null) deselect!,
-                          if (selection != null) selection!,
-                        ],
+                      padding: EdgeInsets.fromLTRB(
+                        reverse ? 0 : 6,
+                        3,
+                        reverse ? 6 : 0,
+                        5,
+                      ),
+                      child: Align(
+                        alignment: reverse
+                            ? Alignment.centerRight
+                            : Alignment.centerLeft,
+                        child: ConstrainedBox(
+                          constraints: BoxConstraints(
+                            maxWidth: dockWidth,
+                            maxHeight: 350,
+                          ),
+                          child: ChromeIsland(
+                            child: Padding(
+                              padding: const EdgeInsets.all(2),
+                              child: tools,
+                            ),
+                          ),
+                        ),
                       ),
                     ),
                   ),
                 ),
               ),
-            ),
-          ),
-        ],
+              Expanded(child: canvas),
+              Visibility(
+                visible: showTools,
+                maintainState: true,
+                maintainAnimation: true,
+                maintainSize: true,
+                child: Offstage(
+                  offstage: hideRails,
+                  child: SizedBox(
+                    width: gutter,
+                    child: Padding(
+                      padding: EdgeInsets.fromLTRB(
+                        reverse ? 6 : 2,
+                        4,
+                        reverse ? 2 : 6,
+                        5,
+                      ),
+                      child: Align(
+                        alignment: reverse
+                            ? Alignment.centerLeft
+                            : Alignment.centerRight,
+                        child: SingleChildScrollView(
+                          child: ChromeIsland(
+                            child: Padding(
+                              padding: const EdgeInsets.all(3),
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  colors,
+                                  if (brush != null) brush!,
+                                  if (tip != null) tip!,
+                                  if (deselect != null) deselect!,
+                                  if (selection != null) selection!,
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          );
+        },
       );
     },
   );

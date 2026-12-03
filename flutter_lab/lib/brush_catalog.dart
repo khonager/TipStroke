@@ -3,22 +3,36 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 import 'stamp_dynamics.dart';
 
+class _TextureCoverage {
+  _TextureCoverage.fromBytes(Uint8List bytes)
+    : pixels = Uint8List.fromList(bytes).asUnmodifiableView();
+  _TextureCoverage.fromText(String text)
+    : pixels = base64Decode(text).asUnmodifiableView() {
+    _text = text;
+  }
+
+  final Uint8List pixels;
+  String? _text;
+  String get encoded => _text ??= base64Encode(pixels);
+}
+
 /// Serialized by the native Kotlin BrushPackage encoder, including stamp texture bytes.
 class LibraryBrush {
   LibraryBrush._(this.source) {
-    final ink = source['ink'] as Map<String, dynamic>? ?? {};
-    graphite = ink['texture'] == 'GRAPHITE';
-    soft = ink['texture'] == 'SOFT' || source['engine'] == 'AIRBRUSH';
     pencil = source['engine'] == 'PENCIL';
     reset();
   }
   void _setTip(Map<String, dynamic> data) {
-    mask = null;
-    shapePixels = null;
+    _grainCoverage = null;
+    _shapeCoverage = null;
     final stamp = data['stamp'] as Map<String, dynamic>? ?? {};
     final ink = data['ink'] as Map<String, dynamic>? ?? {};
+    inkTexture = ink['texture'] as String? ?? 'SOLID';
+    inkRounding = (ink['rounding'] as num? ?? 1).toDouble();
+    inkParticles = ink['particles'] == true;
+    inkBuildup = ink['accumulate'] == true;
     if (stamp['shapeTexture'] case final Map<String, dynamic> shape) {
-      shapePixels = base64Decode(shape['coverage'] as String);
+      _shapeCoverage = _TextureCoverage.fromText(shape['coverage'] as String);
       shapeWidth = shape['width'] as int;
       shapeHeight = shape['height'] as int;
     }
@@ -30,7 +44,7 @@ class LibraryBrush {
     grainOnCanvas = stamp['grainPlacement'] != 'STAMP';
     final texture = stamp['grainTexture'] as Map<String, dynamic>?;
     if (texture != null) {
-      mask = base64Decode(texture['coverage'] as String);
+      _grainCoverage = _TextureCoverage.fromText(texture['coverage'] as String);
       maskWidth = texture['width'] as int;
       maskHeight = texture['height'] as int;
     }
@@ -41,7 +55,7 @@ class LibraryBrush {
     aspect = ((stamp['aspectRatio'] ?? ink['aspectRatio'] ?? 1) as num)
         .toDouble();
     flow = ((stamp['flow'] ?? ink['flow'] ?? 1) as num).toDouble();
-    tiltSize = ((ink['tiltSize'] ?? 0) as num).toDouble();
+    tiltSize = ((stamp['tiltSize'] ?? ink['tiltSize'] ?? 0) as num).toDouble();
   }
 
   factory LibraryBrush.fromPackage(Map<String, dynamic> source) {
@@ -107,6 +121,15 @@ class LibraryBrush {
         ('tiltSize', 0, 3),
       ]) {
         check(tip, key, min, max);
+      }
+      if (tip == ink) {
+        check(tip, 'rounding', 0, 1);
+        if (!['SOLID', 'GRAPHITE', 'SOFT'].contains(tip['texture']) ||
+            tip['particles'] is! bool ||
+            tip['accumulate'] is! bool ||
+            (tip['texture'] == 'SOFT' && tip['particles'] != true)) {
+          throw const FormatException('Invalid Ink controls.');
+        }
       }
       if (tip == stamp) {
         for (final key in ['shapeTexture', 'grainTexture']) {
@@ -176,27 +199,41 @@ class LibraryBrush {
           'shapeTexture': {
             'width': shapeWidth,
             'height': shapeHeight,
-            'coverage': base64Encode(shapePixels!),
+            'coverage': _shapeCoverage!.encoded,
           },
         if (mask != null)
           'grainTexture': {
             'width': maskWidth,
             'height': maskHeight,
-            'coverage': base64Encode(mask!),
+            'coverage': _grainCoverage!.encoded,
           },
       },
     if (source['ink'] != null)
-      'ink': {...source['ink'] as Map<String, dynamic>, ..._tipValues},
+      'ink': {
+        ...source['ink'] as Map<String, dynamic>,
+        ..._tipValues,
+        'texture': inkTexture,
+        'rounding': inkRounding,
+        'particles': inkParticles,
+        'accumulate': inkBuildup,
+      },
     'size': size,
     'opacity': opacity,
     'hardness': hardness,
     'spacing': spacing,
     'stabilization': stabilization,
     'pressureSizeStart': minWidth,
+    'pressureSizeExponent': widthExponent,
     'pressureOpacityStart': minOpacity,
+    'pressureOpacityExponent': opacityExponent,
     'speedTaper': speedTaper,
     'shadeSize': shadeSize,
+    'pointSize': pointSize,
+    'grain': pencilGrain,
     'shadeOpacity': shadeOpacity,
+    'shadeStart': shadeStart,
+    'shadeTransition': shadeTransition,
+    'tiltSensitivity': tiltSensitivity,
     'tiltMode': gradualTilt ? 'GRADUAL' : 'SHADING_SWITCH',
   };
   Map<String, dynamic> get _tipValues => {
@@ -209,9 +246,23 @@ class LibraryBrush {
   String get id => source['id'] as String;
   String get name => source['name'] as String;
   bool get usesInkMesh => source['ink'] != null;
-  late final bool pencil, graphite, soft;
+  late final bool pencil;
+  late String inkTexture;
+  late double inkRounding;
+  late bool inkParticles, inkBuildup;
+  bool get requiresInkBuildup => inkTexture == 'SOFT' || minOpacity != 1;
+  bool get buildsUpInk => usesInkMesh && (inkBuildup || requiresInkBuildup);
+  bool get usesInkParticles => usesInkMesh && (inkParticles || buildsUpInk);
+  bool get graphite => inkTexture == 'GRAPHITE';
+  bool get soft => inkTexture == 'SOFT' || source['engine'] == 'AIRBRUSH';
   late double angle, aspect, flow, tiltSize;
-  Uint8List? mask, shapePixels;
+  _TextureCoverage? _grainCoverage, _shapeCoverage;
+  Uint8List? get mask => _grainCoverage?.pixels;
+  Uint8List? get shapePixels => _shapeCoverage?.pixels;
+  set mask(Uint8List? bytes) =>
+      _grainCoverage = bytes == null ? null : _TextureCoverage.fromBytes(bytes);
+  set shapePixels(Uint8List? bytes) =>
+      _shapeCoverage = bytes == null ? null : _TextureCoverage.fromBytes(bytes);
   int shapeWidth = 0, shapeHeight = 0;
   late String shape, grainType;
   StampDynamics? dynamics;
@@ -231,11 +282,55 @@ class LibraryBrush {
       shadeSize = 1,
       shadeOpacity = .62;
   bool gradualTilt = false;
-  double get shadeStart => number('shadeStart');
-  double get shadeTransition => number('shadeTransition');
+  late double pointSize, pencilGrain;
+  late double shadeStart, shadeTransition, tiltSensitivity;
+  double get fullShadeAngle => 1.2 - (1.2 - .08) * tiltSensitivity;
+
+  double get shadeEnd => (shadeStart + shadeTransition).clamp(.115, 1.2);
+  double get latestShadeStart => (shadeEnd - .035).clamp(.08, 1.1);
+
+  void setShadeEnd(double radians) {
+    if (radians.isFinite) {
+      shadeTransition = (radians.clamp(shadeStart + .035, 1.2) - shadeStart)
+          .clamp(.035, 1.12);
+    }
+  }
+
+  void calibrateTilt(double radians) {
+    if (!radians.isFinite) return;
+    if (gradualTilt) {
+      tiltSensitivity = (1.2 - radians.clamp(.08, 1.2)) / (1.2 - .08);
+    } else {
+      final end = shadeEnd;
+      shadeStart = radians.clamp(.08, latestShadeStart);
+      setShadeEnd(end);
+    }
+  }
+
+  double widthAtSpeed(
+    double pixelsPerSecond,
+    double diameter, {
+    bool erasing = false,
+  }) {
+    if (speedTaper == 0) return 1;
+    if (dynamics != null) {
+      return 1 - speedTaper * (pixelsPerSecond / 2500).clamp(0, .85);
+    }
+    if (usesInkMesh) {
+      return 1 -
+          .8 * speedTaper * (pixelsPerSecond / (18 * diameter)).clamp(0, 1);
+    }
+    final strength = !erasing && source['engine'] == 'INK' ? .28 : .65;
+    return 1 - strength * speedTaper * (pixelsPerSecond / 2500).clamp(0, 1);
+  }
+
+  double get stabilizationMs => 30 * stabilization;
+
   double number(String name) => (source[name] as num).toDouble();
   void reset() {
     _setTip(source);
+    pointSize = number('pointSize');
+    pencilGrain = number('grain');
     size = number('size');
     opacity = number('opacity');
     hardness = number('hardness');
@@ -248,6 +343,9 @@ class LibraryBrush {
     speedTaper = number('speedTaper');
     shadeSize = number('shadeSize');
     shadeOpacity = number('shadeOpacity');
+    shadeStart = number('shadeStart');
+    shadeTransition = number('shadeTransition');
+    tiltSensitivity = number('tiltSensitivity');
     gradualTilt = source['tiltMode'] == 'GRADUAL';
   }
 
@@ -260,10 +358,17 @@ class LibraryBrush {
     'spacing': spacing,
     'stabilization': stabilization,
     'minWidth': minWidth,
+    'widthExponent': widthExponent,
+    'opacityExponent': opacityExponent,
     'minOpacity': minOpacity,
     'speedTaper': speedTaper,
     'shadeSize': shadeSize,
+    'pointSize': pointSize,
+    'grain': pencilGrain,
     'shadeOpacity': shadeOpacity,
+    'shadeStart': shadeStart,
+    'shadeTransition': shadeTransition,
+    'tiltSensitivity': tiltSensitivity,
     'gradualTilt': gradualTilt,
   };
   void restore(Map<String, dynamic> prefs) {
@@ -276,16 +381,23 @@ class LibraryBrush {
           : fallback;
     }
 
+    pointSize = value('pointSize', pointSize, .5, 2);
+    pencilGrain = value('grain', pencilGrain, 0, 1);
     size = value('size', size, 1, 65536);
     hardness = value('hardness', hardness, 0, 1);
     opacity = value('opacity', opacity, .05, 1);
     spacing = value('spacing', spacing, .001, 2);
     stabilization = value('stabilization', stabilization, 0, 1);
     minWidth = value('minWidth', minWidth, .01, 1);
+    widthExponent = value('widthExponent', widthExponent, .25, 2);
+    opacityExponent = value('opacityExponent', opacityExponent, .25, 2);
     minOpacity = value('minOpacity', minOpacity, .01, 1);
     speedTaper = value('speedTaper', speedTaper, 0, 1);
     shadeSize = value('shadeSize', shadeSize, 0, 4);
     shadeOpacity = value('shadeOpacity', shadeOpacity, .2, 1);
+    shadeStart = value('shadeStart', shadeStart, .0799, 1.1001);
+    shadeTransition = value('shadeTransition', shadeTransition, .0349, 1.121);
+    tiltSensitivity = value('tiltSensitivity', tiltSensitivity, 0, 1);
     if (prefs['gradualTilt'] is bool)
       gradualTilt = prefs['gradualTilt'] as bool;
   }
@@ -298,17 +410,21 @@ class LibraryBrush {
           (1 - minOpacity) * math.pow(pressure.clamp(0, 1), opacityExponent));
   double shadeAt(double tilt) {
     if (gradualTilt) {
-      final full = 1.2 - (1.2 - .08) * number('tiltSensitivity');
+      final full = fullShadeAngle;
       final t = ((tilt - .02) / (full - .02)).clamp(0.0, 1.0);
       return 1 - math.pow(1 - t, 3).toDouble();
     }
-    final t = ((tilt - shadeStart) / shadeTransition).clamp(0.0, 1.0);
+    final t = ((tilt - shadeStart) / (shadeEnd - shadeStart)).clamp(0.0, 1.0);
     return t * t * (3 - 2 * t);
   }
 
   double shapeAt(double u, double v) {
     if (u.abs() > 1 || v.abs() > 1) return 0;
-    if (shape == 'BRISTLES') return ((v + 1) * 12).floor().isEven ? 1 : .18;
+    if (shape == 'BRISTLES') {
+      final x = ((u + 1) * 64).floor().clamp(0, 127);
+      final y = ((v + 1) * 64).floor().clamp(0, 127);
+      return (x * 17 + y ~/ 12) % 13 < 6 ? 1 : 20 / 255;
+    }
     final texture = shapePixels;
     if (shape != 'IMAGE' || texture == null) return 1;
     final x = ((u + 1) * .5 * shapeWidth).floor().clamp(0, shapeWidth - 1),
@@ -316,27 +432,77 @@ class LibraryBrush {
     return texture[y * shapeWidth + x] / 255;
   }
 
-  double textureAt(int x, int y, {double u = 0, double v = 0}) {
-    if (grainType == 'NONE') return 1;
-    final px = grainOnCanvas ? x : (u * grainScale).floor(),
-        py = grainOnCanvas ? y : (v * grainScale).floor();
-    final texture = mask;
-    double sample;
-    if (grainType == 'IMAGE' && texture != null) {
-      final xx = (px / grainScale * maskWidth).floor() % maskWidth,
-          yy = (py / grainScale * maskHeight).floor() % maskHeight;
-      sample = texture[yy * maskWidth + xx] / 255;
-    } else if (grainType == 'LINES') {
-      sample = ((px + py) % 8) < 2 ? 1 : .2;
-    } else {
-      final noise = (((px * 73856093) ^ (py * 19349663)) & 255) / 255;
-      sample = grainType == 'PAPER' ? .35 + .65 * noise : noise;
+  // The native BrushTip uses a repeating 64-pixel tile for procedural grains.
+  // Cache its unscaled samples so changing depth never regenerates the pattern.
+  static final _proceduralGrains = <String, Float32List>{};
+
+  static Float32List _grainTile(String kind) {
+    const side = 64;
+    final values = Float32List(side * side);
+    for (var index = 0; index < values.length; index++) {
+      final x = index % side, y = index ~/ side;
+      final noise = ((index * 1103515245 + 12345) >> 16 & 255) / 255;
+      values[index] = switch (kind) {
+        'LINES' => y % 8 < 3 ? .15 : 1,
+        'PAPER' =>
+          (.25 + .5 * noise + .25 * math.sin(x * .9) * math.sin(y * .7)).clamp(
+            0,
+            1,
+          ),
+        _ => noise,
+      };
     }
-    return 1 - grainDepth * (1 - sample);
+    return values;
   }
+
+  (String, double, double, Uint8List?, int, int)? _grainSettings;
+  StampGrainTile? _cachedGrain;
+
+  StampGrainTile? get stampGrain {
+    if (grainType == 'NONE' || grainDepth == 0) return null;
+    final image = grainType == 'IMAGE' ? mask : null;
+    final width = image == null ? 64 : maskWidth;
+    final height = image == null ? 64 : maskHeight;
+    final settings = (grainType, grainDepth, grainScale, image, width, height);
+    if (settings == _grainSettings) return _cachedGrain;
+    final Uint8List samples;
+    if (image != null && grainDepth == 1) {
+      samples = image;
+    } else {
+      final procedural = image == null
+          ? _proceduralGrains.putIfAbsent(
+              grainType,
+              () => _grainTile(grainType),
+            )
+          : null;
+      samples = Uint8List(width * height);
+      for (var i = 0; i < samples.length; i++) {
+        final value = image == null ? procedural![i] : image[i] / 255;
+        samples[i] = ((1 - grainDepth + grainDepth * value) * 255).round();
+      }
+    }
+    _grainSettings = settings;
+    return _cachedGrain = StampGrainTile(samples, width, height, grainScale);
+  }
+
+  double textureAt(int x, int y) =>
+      stampGrain?.sample(x.toDouble(), y.toDouble()) ?? 1;
 
   static List<LibraryBrush> parse(String json) => (jsonDecode(json) as List)
       .cast<Map<String, dynamic>>()
       .map(LibraryBrush._)
       .toList();
+}
+
+class StampGrainTile {
+  StampGrainTile(this.samples, this.width, this.height, this.period);
+  final Uint8List samples;
+  final int width, height;
+  final double period;
+
+  double sample(double x, double y) {
+    final col = (x / period * width).floor() % width;
+    final row = (y / period * height).floor() % height;
+    return samples[row * width + col] / 255;
+  }
 }

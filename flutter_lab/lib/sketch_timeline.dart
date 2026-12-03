@@ -14,13 +14,14 @@ extension SketchTimeline on Sketch {
   int get onionBefore => _onionBefore;
   int get onionAfter => _onionAfter;
   double get onionOpacity => _onionOpacity;
-  void _invalidateNeighbors() {
+  void _invalidateNeighbors({int? before, int? after}) {
     for (
-      var i = math.max(0, _selectedFrame - _onionBefore);
-      i <= math.min(frameCount - 1, _selectedFrame + _onionAfter);
+      var i = math.max(0, _selectedFrame - (before ?? _onionBefore));
+      i <= math.min(frameCount - 1, _selectedFrame + (after ?? _onionAfter));
       i++
     ) {
       for (final l in _layers) {
+        if (l.backgroundTiles != null) continue;
         for (final key in l.cels[frameId(i)]?.keys ?? const <int>[]) {
           _touch(key);
         }
@@ -43,11 +44,16 @@ extension SketchTimeline on Sketch {
         opacity < 0 ||
         opacity > 1)
       throw RangeError('Invalid onion settings');
-    _invalidateNeighbors();
+    if (before == _onionBefore && after == _onionAfter && opacity == _onionOpacity) return;
+    if (_onionPreview && (opacity > 0 || _onionOpacity > 0)) {
+      _invalidateNeighbors(
+        before: math.max(before, _onionBefore),
+        after: math.max(after, _onionAfter),
+      );
+    }
     _onionBefore = before;
     _onionAfter = after;
     _onionOpacity = opacity;
-    _invalidateNeighbors();
   }
 
   /// Imports native ids as a single validated timeline prior to filling its cels.
@@ -91,10 +97,11 @@ extension SketchTimeline on Sketch {
     final initial = layer.backgroundTiles;
     final oldPhoto = layer.photo, activePhoto = layer.activePhoto;
     final current = layer.cels[frame];
-    final visible = Map<int, Uint32List>.of(layer.tiles);
+    final visible = CelTiles.snapshotOf(layer.existingTiles);
     var applied = false;
     void swap() {
-      layer.tiles.keys.forEach(_touch);
+      layer.existingTiles.keys.forEach(_touch);
+      if (_onionPreview) _invalidateNeighbors();
       if (!applied) {
         if (enabled) layer.photo = activePhoto;
         layer.backgroundTiles = enabled ? visible : null;
@@ -109,7 +116,8 @@ extension SketchTimeline on Sketch {
         }
       }
       applied = !applied;
-      layer.tiles.keys.forEach(_touch);
+      layer.existingTiles.keys.forEach(_touch);
+      if (_onionPreview) _invalidateNeighbors();
     }
 
     swap();
@@ -136,6 +144,20 @@ extension SketchTimeline on Sketch {
     f.sourceTimeUs = sourceTimeUs;
     f.durationUs = durationUs;
     return true;
+  }
+
+  bool get _hasUntimedSequence =>
+      _frames.every((frame) => frame.sourceTimeUs == null && frame.durationUs == null);
+
+  void _timeSequenceByExposure() {
+    var ticks = 0, startUs = 0;
+    for (final frame in _frames) {
+      ticks += frame.exposure;
+      final endUs = ticks * 1000000 ~/ fps;
+      frame.sourceTimeUs = startUs;
+      frame.durationUs = endUs - startUs;
+      startUs = endUs;
+    }
   }
 
   int drawingFrameAtUs(int timeUs) {
@@ -168,6 +190,7 @@ extension SketchTimeline on Sketch {
     void swap() {
       final active = frameId(_selectedFrame);
       if (_onionPreview) _invalidateNeighbors();
+      _frameEndTicks = null;
       final frame = _frames.removeAt(from);
       _frames.insert(to, frame);
       _selectedFrame = _frames.indexWhere((f) => f.id == active);
@@ -182,28 +205,56 @@ extension SketchTimeline on Sketch {
 
   int get fps => _fps;
   PlaybackMode get playbackMode => _playbackMode;
-  int get totalTicks => _frames.fold(0, (n, f) => n + f.exposure);
-  int tickAtFrame(int index) =>
-      _frames.take(index).fold(0, (n, f) => n + f.exposure);
+  List<int> get _exposureEnds {
+    if (_frameEndTicks case final ends?) return ends;
+    var tick = 0;
+    return _frameEndTicks = [for (final frame in _frames) tick += frame.exposure];
+  }
 
-  int frameAtPlaybackTick(int tick) {
+  int get totalTicks => _exposureEnds.last;
+  int tickAtFrame(int index) {
+    RangeError.checkNotNegative(index, 'index');
+    return index == 0 ? 0 : _exposureEnds[math.min(index, frameCount) - 1];
+  }
+
+  int playbackPosition(int tick) {
     final count = totalTicks;
-    int position;
     switch (_playbackMode) {
       case PlaybackMode.loop:
-        position = tick % count;
+        return tick % count;
       case PlaybackMode.once:
-        position = tick.clamp(0, count - 1);
+        return tick.clamp(0, count - 1);
       case PlaybackMode.pingPong:
         final end = count - 1;
         final phase = end == 0 ? 0 : tick % (2 * end);
-        position = phase <= end ? phase : 2 * end - phase;
+        return phase <= end ? phase : 2 * end - phase;
     }
-    for (var i = 0; i < _frames.length; i++) {
-      if (position < _frames[i].exposure) return i;
-      position -= _frames[i].exposure;
+  }
+
+  int frameAtPlaybackTick(int tick) {
+    final position = playbackPosition(tick);
+    final ends = _exposureEnds;
+    var low = 0, high = ends.length - 1;
+    while (low < high) {
+      final middle = (low + high) ~/ 2;
+      if (position < ends[middle]) {
+        high = middle;
+      } else {
+        low = middle + 1;
+      }
     }
-    return _frames.length - 1;
+    return low;
+  }
+
+  Future<void>? prepareFrame(int index, bool Function() stillNeeded) {
+    final id = frameId(index);
+    final cold = [
+      for (final layer in _layers)
+        if (layer.backgroundTiles == null)
+          if (layer.cels[id] case final CelTiles tiles)
+            if (tiles.needsPreparation) tiles,
+    ];
+    return cold.isEmpty ? null : CelTiles.prepareFrame(cold, stillNeeded);
   }
 
   bool selectFrame(int index) {
@@ -214,14 +265,34 @@ extension SketchTimeline on Sketch {
     cancel();
     if (_onionPreview) _invalidateNeighbors();
     final id = frameId(index);
-    for (final l in _layers) {
-      for (final key in l.tiles.keys) {
-        _touch(key);
+    _preparedFillRevision = null;
+    final sourceVideo = _videoEdit != null || previewBase != null;
+    for (final layer in _layers) {
+      if (layer.backgroundTiles != null && !sourceVideo) {
+        // Shared artwork stays on screen. Changed cels and onion ghosts still
+        // invalidate their own tiles, including wherever they overlap it.
+        layer.frameId = id;
+        continue;
       }
-      l.frameId = id;
-      for (final key in l.tiles.keys) {
-        _touch(key);
+      final previous = layer.existingTiles;
+      layer.frameId = id;
+      final next = layer.existingTiles;
+      if (sourceVideo || layer.photo != null || identical(layer, _motionLayer)) {
+        previous.keys.forEach(_touch);
+        next.keys.forEach(_touch);
+      } else if (!identical(previous, next)) {
+        // A duplicated cel shares immutable tile buffers until its first edit.
+        // The same buffer at the same coordinate has the same display pixels.
+        for (final key in previous.keys) {
+          final prior = CelTiles.identityOf(previous, key);
+          final after = CelTiles.identityOf(next, key);
+          if (!identical(prior, after)) _touch(key);
+        }
+        for (final key in next.keys) {
+          if (!previous.containsKey(key)) _touch(key);
+        }
       }
+      if (previous is CelTiles && !identical(previous, next)) previous.evict();
     }
     _selectedFrame = index;
     if (_onionPreview) _invalidateNeighbors();
@@ -245,12 +316,13 @@ extension SketchTimeline on Sketch {
         final pose = photoAtFrame(_layers.indexOf(layer), _selectedFrame);
         if (pose != null) poses[layer] = pose;
         if (!isTimelineBackground(_layers.indexOf(layer)) &&
-            layer.tiles.isNotEmpty)
-          cels[layer] = Map.of(layer.tiles);
+            layer.existingTiles.isNotEmpty)
+          cels[layer] = CelTiles.snapshotOf(layer.existingTiles);
       }
     }
     bool present = false;
     void swap() {
+      _frameEndTicks = null;
       if (present) {
         selectFrame(index - 1);
         _frames.removeAt(index);
@@ -272,7 +344,7 @@ extension SketchTimeline on Sketch {
     }
 
     swap();
-    _remember(cels.values.fold(0, (n, m) => n + m.length), swap);
+    _remember(Sketch._sharedCelHistoryWeight(cels.values), swap);
     return true;
   }
 
@@ -280,10 +352,12 @@ extension SketchTimeline on Sketch {
     if (frameCount <= 1) return false;
     cancel();
     final index = _selectedFrame, frame = _frames[index];
+    final originalTimeUs = videoPositionUs;
     final cels = <_Layer, Map<int, Uint32List>>{};
     final poses = <_Layer, PhotoLayer>{};
     var present = true;
     void swap() {
+      _frameEndTicks = null;
       if (present) {
         final next = math.min(index + 1, frameCount - 1);
         selectFrame(next == index ? index - 1 : next);
@@ -307,30 +381,53 @@ extension SketchTimeline on Sketch {
         }
         selectFrame(index);
       }
+      if (videoEdit case final edit?) {
+        final targetUs = present ? (_frames[_selectedFrame].sourceTimeUs ?? 0) : originalTimeUs;
+        _videoPositionUs = targetUs.clamp(0, edit.durationUs - 1);
+        _syncVideoCel();
+      }
       present = !present;
     }
 
     swap();
-    _remember(cels.values.fold(0, (n, m) => n + m.length), swap);
+    // Deleted cels retain their maps and unique paint buffers for undo. A
+    // uniform layer can reference the same buffer at thousands of positions.
+    _remember(_retainedCelWeight(cels.values), swap);
     return true;
+  }
+
+  int _retainedCelWeight(Iterable<Map<int, Uint32List>> cels) {
+    final buffers = Set<TypedData>.identity();
+    for (final cel in cels) {
+      buffers.addAll(cel is CelTiles ? cel.retainedData : cel.values);
+    }
+    final bytes = buffers.fold<int>(0, (n, data) => n + data.lengthInBytes);
+    const tileBytes = Sketch.tilePixels * 4;
+    return (bytes + tileBytes - 1) ~/ tileBytes + Sketch._sharedCelHistoryWeight(cels);
   }
 
   bool copyCelToLayer({bool move = false}) {
     if (layerCount >= Sketch.maxLayers || !mediaDrawingActive) return false;
     final src = _layers[_active];
     if (src.photo != null || move && src.locked) return false;
-    final original = src.tiles, copy = Map<int, Uint32List>.of(src.tiles);
-    final dst = _Layer(name: '${src.name} cel')
-      ..frameId = frameId(_selectedFrame);
-    dst.tiles.addAll(copy);
+    cancel();
+    final frame = frameId(_selectedFrame);
+    final background = src.backgroundTiles != null;
+    final original = src.tiles;
+    final empty = <int, Uint32List>{};
+    final dst = _Layer(name: '${src.name} cel')..frameId = frame;
+    dst.cels[frame] = CelTiles.snapshotOf(original);
     return _insertLayer(
       dst,
       onToggle: (adding) {
-        if (move) {
-          original.clear();
-          if (!adding) original.addAll(copy);
-          copy.keys.forEach(_touch);
+        if (!move) return;
+        final restored = adding ? empty : original;
+        if (background) {
+          src.backgroundTiles = restored;
+        } else {
+          src.cels[frame] = restored;
         }
+        original.keys.forEach(_touch);
       },
     );
   }
@@ -340,6 +437,7 @@ extension SketchTimeline on Sketch {
     if (ticks < 1 || ticks > 600 || frame.exposure == ticks) return false;
     var next = ticks;
     void swap() {
+      _frameEndTicks = null;
       final old = frame.exposure;
       frame.exposure = next;
       next = old;
@@ -466,6 +564,7 @@ extension SketchTimeline on Sketch {
     final mode = PlaybackMode.values.byName(
       (data?['mode'] ?? 'loop') as String,
     );
+    _frameEndTicks = null;
     _frames
       ..clear()
       ..addAll(frames);
@@ -476,6 +575,7 @@ extension SketchTimeline on Sketch {
       1,
     );
     _fps = fps;
+    if (_videoEdit != null && _hasUntimedSequence) _timeSequenceByExposure();
     _selectedFrame = selected;
     _playbackMode = mode;
   }
@@ -529,12 +629,14 @@ extension StrokeReveal on Sketch {
       ..addAll(samples);
   }
 
+  bool get canRecordStrokeReveal => activeLayerVisible &&
+      !isLayerLocked(_active) && mediaDrawingActive &&
+      !isTimelineBackground(_active) && layerPhoto(_active) == null;
+
   void armStrokeReveal(int end, RecordingTiming timing) {
     if (end < _selectedFrame ||
         end >= frameCount ||
-        !activeLayerVisible ||
-        isTimelineBackground(_active) ||
-        layerPhoto(_active) != null)
+        !canRecordStrokeReveal)
       throw StateError('Select a visible drawing layer and frame range.');
     cancel();
     _capture = _RevealCapture(_selectedFrame, end, timing);
@@ -580,9 +682,11 @@ extension StrokeReveal on Sketch {
         start < 0 ||
         end >= frameCount ||
         start > end ||
-        isTimelineBackground(_active) ||
-        layerPhoto(_active) != null)
+        !canRecordStrokeReveal)
       return false;
+    final layer = _layers[_active];
+    final keepAlpha = layer.alphaLocked || layer.reference;
+    if (keepAlpha && tool == DrawingTool.eraser) return false;
     final scratch = Sketch(width: width, height: height)
       ..size = diameter ?? size
       ..tool = tool
@@ -597,9 +701,9 @@ extension StrokeReveal on Sketch {
       ..color = color;
     scratch.aids.mirrorCopies = aids.mirrorCopies;
     scratch.aids.mirrorCenter = aids.mirrorCenter;
-    scratch.aids.paintInside = aids.paintInside;
+    scratch.aids.paintInside = aids.paintInside && !keepAlpha;
     scratch.region = region;
-    if (aids.paintInside)
+    if (scratch.aids.paintInside)
       scratch._layers.first.tiles.addAll(_layers[_active].tiles);
     final first = samples.first;
     scratch.start(first.point, first.pressure, first.tilt, first.direction);
@@ -642,7 +746,31 @@ extension StrokeReveal on Sketch {
       scratch._pressure = lastPressure;
       scratch._tilt = lastTilt;
     }
-    final layer = _layers[_active];
+    if (keepAlpha) {
+      var changed = false;
+      for (final entry in generated.entries.toList()) {
+        final prior = layer.cels[entry.key] ?? const <int, Uint32List>{};
+        final masked = CelTiles.snapshotOf(prior);
+        for (final tile in entry.value.entries) {
+          final base = prior[tile.key];
+          if (base == null) continue;
+          Uint32List? edited;
+          for (var i = 0; i < Sketch.tilePixels; i++) {
+            final coverage = tile.value[i] >>> 24;
+            if (coverage == 0 || base[i] >>> 24 == 0) continue;
+            final value = Sketch._preserveAlpha(base[i], Sketch.blend(base[i], tile.value[i], 1));
+            if (base[i] == value) continue;
+            (edited ??= Uint32List.fromList(base))[i] = value;
+          }
+          if (edited != null) {
+            masked[tile.key] = edited;
+            changed = true;
+          }
+        }
+        generated[entry.key] = masked;
+      }
+      if (!changed) return false;
+    }
     void swap() {
       selectFrame(start);
       layer.tiles.keys.forEach(_touch);
@@ -655,9 +783,9 @@ extension StrokeReveal on Sketch {
       if (_onionPreview) _invalidateNeighbors();
     }
 
-    final weight = generated.values.fold<int>(0, (n, cel) => n + cel.length);
+    final nextWeight = _retainedCelWeight(generated.values);
     swap();
-    _remember(weight, swap);
+    _remember(math.max(nextWeight, _retainedCelWeight(generated.values)), swap);
     return true;
   }
 }
@@ -686,6 +814,9 @@ extension ImageMotion on Sketch {
     final ids = [for (var i = start; i <= end; i++) frameId(i)];
     final nextTiles = <String, Map<int, Uint32List>>{};
     final nextPoses = <String, PhotoLayer?>{};
+    // Keep at most 16 MiB of finished raw motion tiles before storing later
+    // cels in the same compressed, editable format used on reopen.
+    final celBudget = AnimationCelBudget();
     var cursor = 0;
     final duration = math.max(1, samples.last.micros - samples.first.micros);
     final source = samples.first.pose;
@@ -707,17 +838,18 @@ extension ImageMotion on Sketch {
             b = samples[math.min(cursor + 1, samples.length - 1)];
         final t = ((wanted - a.micros) / math.max(1, b.micros - a.micros))
             .clamp(0.0, 1.0);
-        final pose = a.pose.positioned(
-          lerpDouble(a.pose.x, b.pose.x, t)!,
-          lerpDouble(a.pose.y, b.pose.y, t)!,
-          lerpDouble(a.pose.scale, b.pose.scale, t)!,
-          lerpDouble(a.pose.angle, b.pose.angle, t)!,
-        );
-        final tiles = await pose.render(w, h, Sketch.tileSize, artwork: image);
-        nextTiles[ids[i]] = {
-          for (final e in tiles.entries)
-            (e.key ~/ columns) * Sketch._stride + e.key % columns: e.value,
-        };
+        final pose = a.pose.interpolateMotion(b.pose, t);
+        final previous = i == 0 ? null : nextPoses[ids[i - 1]];
+        if (previous != null && pose.rendersSamePose(previous)) {
+          nextTiles[ids[i]] = CelTiles.snapshotOf(nextTiles[ids[i - 1]]!);
+        } else {
+          final tiles = await pose.render(w, h, Sketch.tileSize, artwork: image);
+          final cel = {
+            for (final e in tiles.entries)
+              (e.key ~/ columns) * Sketch._stride + e.key % columns: e.value,
+          };
+          nextTiles[ids[i]] = await celBudget.retain(cel);
+        }
         nextPoses[ids[i]] = pose;
       }
     } finally {
@@ -727,8 +859,12 @@ extension ImageMotion on Sketch {
         h != height ||
         _active != layerIndex ||
         _layers[_active] != layer ||
-        ids.any((id) => !_frames.any((f) => f.id == id)))
+        layer.locked ||
+        end >= frameCount)
       return false;
+    for (var i = 0; i < ids.length; i++) {
+      if (frameId(start + i) != ids[i]) return false;
+    }
     final shared = layer.backgroundTiles != null;
     Map<int, Uint32List>? alternateBackground;
     void swap() {
@@ -752,9 +888,13 @@ extension ImageMotion on Sketch {
       if (_onionPreview) _invalidateNeighbors();
     }
 
-    final weight = nextTiles.values.fold<int>(0, (n, m) => n + m.length);
+    final nextWeight = _retainedCelWeight(nextTiles.values);
     swap();
-    _remember(weight, swap);
+    final previousWeight = _retainedCelWeight([
+      ...nextTiles.values,
+      if (alternateBackground != null) alternateBackground!,
+    ]);
+    _remember(math.max(nextWeight, previousWeight), swap);
     return true;
   }
 }
@@ -796,7 +936,7 @@ extension LiveAnimation on Sketch {
     final last = _last, pressure = _pressure, tilt = _tilt;
     if (last != null) finish();
     while (_selectedFrame < target) {
-      final carried = Map<int, Uint32List>.of(layer.tiles);
+      final carried = CelTiles.snapshotOf(layer.existingTiles);
       if (_selectedFrame + 1 == frameCount) {
         if (!addFrame()) break;
       } else {
@@ -847,6 +987,16 @@ extension LiveAnimation on Sketch {
 
 typedef DrawingSpan = ({int startUs, int endUs});
 
+// Stored tick boundaries round down to whole microseconds.
+int _drawingTickAt(int positionUs, int fps) =>
+    ((positionUs + 1) * fps - 1) ~/ 1000000;
+
+int _drawingHoldUs(int startUs, int ticks, int fps) {
+  final startTick = _drawingTickAt(startUs, fps);
+  final gridStart = startTick * 1000000 ~/ fps;
+  return (startTick + ticks) * 1000000 ~/ fps - gridStart;
+}
+
 class DrawingCoverage {
   DrawingCoverage._(this.spans, this.painted, this.durationUs);
 
@@ -856,15 +1006,24 @@ class DrawingCoverage {
 
   int? nextUndrawn(int positionUs, int fps) {
     int? firstGap(int cursor) {
-      for (final span in spans) {
-        if (span.endUs <= cursor) continue;
-        if (span.startUs > cursor) break;
-        cursor = span.endUs;
+      // Adjacent painted holds have already been merged. If the cursor is
+      // inside a painted span, its end is the first possible gap.
+      var low = 0, high = spans.length;
+      while (low < high) {
+        final mid = (low + high) ~/ 2;
+        if (spans[mid].endUs <= cursor) {
+          low = mid + 1;
+        } else {
+          high = mid;
+        }
+      }
+      if (low < spans.length && spans[low].startUs <= cursor) {
+        cursor = spans[low].endUs;
       }
       return cursor < durationUs ? cursor : null;
     }
 
-    final nextTick = (positionUs * fps ~/ 1000000 + 1) * 1000000 ~/ fps;
+    final nextTick = (_drawingTickAt(positionUs, fps) + 1) * 1000000 ~/ fps;
     return firstGap(math.max(positionUs + 1, nextTick)) ?? firstGap(0);
   }
 }
@@ -873,6 +1032,19 @@ extension MediaDrawings on Sketch {
   bool get mediaDrawingActive => _videoEdit == null || _covered;
   bool get _hasActiveCel =>
       mediaDrawingActive || _layers[_active].backgroundTiles != null;
+
+  bool stepVideoDrawing({required bool forward}) {
+    final edit = videoEdit;
+    if (edit == null) return false;
+    final cursor = videoPositionUs;
+    var tick = _drawingTickAt(cursor, fps);
+    if (forward) {
+      tick++;
+    } else if (tick * 1000000 ~/ fps == cursor) {
+      tick--;
+    }
+    return seekVideo(tick * 1000000 ~/ fps);
+  }
 
   int frameHoldTicks(int index) {
     final us = _frames[index].durationUs;
@@ -921,8 +1093,10 @@ extension MediaDrawings on Sketch {
     final slot = drawingFrameAtUs(_videoPositionUs);
     final covered = _videoEdit == null || slot >= 0;
     if (covered != _covered) {
+      // A video gap hides ghosts even on tiles the current cel never painted.
+      if (_onionPreview) _invalidateNeighbors();
       for (final layer in _layers) {
-        if (layer.backgroundTiles == null) layer.tiles.keys.forEach(_touch);
+        if (layer.backgroundTiles == null) layer.existingTiles.keys.forEach(_touch);
       }
       _covered = covered;
     }
@@ -932,8 +1106,7 @@ extension MediaDrawings on Sketch {
   bool _ensureWritableVideoCel() {
     if (_hasActiveCel) return true;
     final cursor = _videoPositionUs;
-    // Integer microsecond timestamps truncate some fractional grid boundaries.
-    final tick = ((cursor + 1) * fps - 1) ~/ 1000000;
+    final tick = _drawingTickAt(cursor, fps);
     final grid = tick * 1000000 ~/ fps;
     final tickEnd = (tick + 1) * 1000000 ~/ fps;
     final hasMarker = _frames.any(
@@ -975,13 +1148,13 @@ extension MediaDrawings on Sketch {
     } while (_frames.any((f) => f.id == id));
     final frame = _Frame(id)
       ..sourceTimeUs = us
-      ..durationUs = durationUs ?? 1000000 ~/ _fps;
+      ..durationUs = durationUs ?? _drawingHoldUs(us, 1, _fps);
     final copies = <_Layer, Map<int, Uint32List>>{};
     final poses = <_Layer, PhotoLayer>{};
     if (duplicate && mediaDrawingActive) {
       for (final l in _layers) {
         if (l.backgroundTiles == null) {
-          copies[l] = Map.of(l.tiles);
+          copies[l] = CelTiles.snapshotOf(l.existingTiles);
           final pose = photoAtFrame(_layers.indexOf(l), _selectedFrame);
           if (pose != null) poses[l] = pose;
         }
@@ -989,6 +1162,7 @@ extension MediaDrawings on Sketch {
     }
     var inserted = false;
     void swap() {
+      _frameEndTicks = null;
       if (inserted) {
         selectFrame(_frames.indexWhere((f) => f.id == selected));
         _frames.remove(frame);
@@ -1018,7 +1192,7 @@ extension MediaDrawings on Sketch {
     }
 
     swap();
-    _remember(copies.values.fold(0, (n, m) => n + m.length), swap);
+    _remember(Sketch._sharedCelHistoryWeight(copies.values), swap);
     return true;
   }
 
@@ -1026,7 +1200,7 @@ extension MediaDrawings on Sketch {
     if (videoEdit == null || !mediaDrawingActive || ticks < 1 || ticks > 600)
       return false;
     final frame = _frames[_selectedFrame];
-    int? next = ticks * 1000000 ~/ _fps;
+    int? next = _drawingHoldUs(frame.sourceTimeUs ?? 0, ticks, _fps);
     if (frame.durationUs == next) return false;
     void swap() {
       final old = frame.durationUs;

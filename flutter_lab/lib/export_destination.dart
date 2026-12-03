@@ -1,0 +1,225 @@
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'media_preferences.dart';
+import 'package:share_plus/share_plus.dart';
+
+enum ExportDestination { ask, library, files, share }
+
+const _saveChoices = [
+  ExportDestination.ask,
+  ExportDestination.library,
+  ExportDestination.files,
+];
+
+String get _library =>
+    defaultTargetPlatform == TargetPlatform.iOS ? 'Photos' : 'Gallery';
+String exportDestinationLabel(ExportDestination value) => switch (value) {
+  ExportDestination.ask => 'Ask every time',
+  ExportDestination.library => _library,
+  ExportDestination.files => 'Files',
+  ExportDestination.share => 'Share',
+};
+
+String exportBaseName(String value) {
+  final safe = value.replaceAll(RegExp(r'[/\\\x00-\x1f:*?"<>|]'), '_').trim();
+  return safe.isEmpty ? 'Drawing' : safe;
+}
+
+Future<ExportDestination> _preference() async =>
+    _saveChoices.asNameMap()[await MediaPreference.exportDestination.read()] ??
+    ExportDestination.ask;
+
+Future<void> showExportSettings(BuildContext context) =>
+    MediaPreference.exportDestination.choose(
+      context,
+      title: 'Export destination',
+      values: _saveChoices,
+      label: exportDestinationLabel,
+    );
+
+Future<ExportDestination?> chooseExportDestination(
+  BuildContext context,
+  String mime,
+) async {
+  if ((!mime.startsWith('image/') && !mime.startsWith('video/')) ||
+      ![
+        TargetPlatform.android,
+        TargetPlatform.iOS,
+      ].contains(defaultTargetPlatform)) {
+    return ExportDestination.files;
+  }
+  final value = await _preference();
+  if (!context.mounted) return null;
+  if (value != ExportDestination.ask) return value;
+  return showDialog<ExportDestination>(
+    context: context,
+    builder: (ctx) => SimpleDialog(
+      title: const Text('Save export to'),
+      children: [
+        for (final value in [
+          ExportDestination.library,
+          ExportDestination.files,
+        ])
+          ListTile(
+            leading: Icon(
+              value == ExportDestination.library
+                  ? Icons.photo_library_outlined
+                  : Icons.folder_outlined,
+            ),
+            title: Text(exportDestinationLabel(value)),
+            onTap: () => Navigator.pop(ctx, value),
+          ),
+        SimpleDialogOption(
+          onPressed: () => Navigator.pop(ctx),
+          child: const Text('Cancel'),
+        ),
+      ],
+    ),
+  );
+}
+
+Future<bool> deliverExport(
+  BuildContext context,
+  ExportDestination destination,
+  String name,
+  Uint8List bytes,
+  String mime,
+) async {
+  if (destination == ExportDestination.library ||
+      destination == ExportDestination.share) {
+    final folder = await Directory.systemTemp.createTemp('tipstroke-export-');
+    try {
+      final safe = name.replaceAll(RegExp(r'[/\\\x00-\x1f]'), '_');
+      final file = await File('${folder.path}/$safe').writeAsBytes(bytes);
+      if (destination == ExportDestination.share) {
+        if (!context.mounted) return false;
+        return await shareExportFiles(context, [
+          XFile(file.path, mimeType: mime),
+        ]);
+      }
+      await const MethodChannel('dev.tipstroke/media').invokeMethod<void>(
+        'saveToLibrary',
+        {'path': file.path, 'name': safe, 'mime': mime},
+      );
+      _reportLibrarySave(context);
+      return true;
+    } on PlatformException catch (error) {
+      if (destination == ExportDestination.share) rethrow;
+      if (!await _offerFiles(context, error)) return false;
+    } finally {
+      await folder.delete(recursive: true);
+    }
+  }
+  return await FilePicker.saveFile(
+        fileName: name,
+        bytes: bytes,
+        mimeType: mime,
+      ) !=
+      null;
+}
+
+/// The encoder has already written the movie. Mobile pickers and media libraries
+/// receive the source path and copy from disk while the caller keeps it alive.
+Future<bool> deliverExportFile(
+  BuildContext context,
+  ExportDestination destination,
+  File file,
+  String name,
+  String mime,
+) async {
+  const media = MethodChannel('dev.tipstroke/media');
+  final args = {'path': file.path, 'name': name, 'mime': mime};
+  if (destination == ExportDestination.share) {
+    return shareExportFiles(context, [XFile(file.path, mimeType: mime)]);
+  }
+  if (destination == ExportDestination.library) {
+    try {
+      await media.invokeMethod<void>('saveToLibrary', args);
+      _reportLibrarySave(context);
+      return true;
+    } on PlatformException catch (error) {
+      if (!await _offerFiles(context, error)) return false;
+    }
+  }
+  if (defaultTargetPlatform == TargetPlatform.android ||
+      defaultTargetPlatform == TargetPlatform.iOS) {
+    return await media.invokeMethod<bool>('saveFileFromPath', args) ?? false;
+  }
+  return await FilePicker.saveFile(
+        fileName: name,
+        bytes: await file.readAsBytes(),
+        mimeType: mime,
+      ) !=
+      null;
+}
+
+Future<bool> shareExportFiles(BuildContext context, List<XFile> files) async {
+  final box = context.findRenderObject() as RenderBox;
+  final center = box.localToGlobal(box.size.center(Offset.zero));
+  final result = await SharePlus.instance.share(
+    ShareParams(
+      files: files,
+      sharePositionOrigin: Rect.fromCenter(center: center, width: 1, height: 1),
+    ),
+  );
+  return result.status != ShareResultStatus.dismissed;
+}
+
+void _reportLibrarySave(BuildContext context) {
+  if (context.mounted)
+    ScaffoldMessenger.maybeOf(
+      context,
+    )?.showSnackBar(SnackBar(content: Text('Saved to $_library')));
+}
+
+Future<bool> _offerFiles(BuildContext context, PlatformException error) async {
+  if (!context.mounted) return false;
+  final fallback = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: Text('Could not save to $_library'),
+      content: Text(error.message ?? 'You can save the same export to Files.'),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(ctx, false),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.pop(ctx, true),
+          child: const Text('Save to Files'),
+        ),
+      ],
+    ),
+  );
+  return fallback == true;
+}
+
+Future<bool> deliverLibraryBatch(
+  BuildContext context,
+  List<Map<String, String>> files,
+  Future<File> Function() makeArchive,
+) async {
+  try {
+    await const MethodChannel(
+      'dev.tipstroke/media',
+    ).invokeMethod<void>('saveBatchToLibrary', {'files': files});
+    _reportLibrarySave(context);
+    return true;
+  } on PlatformException catch (error) {
+    if (!await _offerFiles(context, error)) return false;
+  }
+  final data = await makeArchive();
+  if (!context.mounted) return false;
+  return deliverExportFile(
+    context,
+    ExportDestination.files,
+    data,
+    'Drawings.zip',
+    'application/zip',
+  );
+}

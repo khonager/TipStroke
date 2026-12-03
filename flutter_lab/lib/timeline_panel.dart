@@ -1,6 +1,14 @@
+import 'dart:math' as math;
+import 'package:flutter/gestures.dart' show HitTestResult;
+import 'package:flutter/rendering.dart' show BoxHitTestEntry, RenderMetaData;
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
+import 'frame_thumbnail.dart';
 import 'sketch.dart';
+
+class _FrameChipId extends ValueKey<String> {
+  const _FrameChipId(super.value);
+}
 
 class TimelinePanel extends StatefulWidget {
   const TimelinePanel({
@@ -9,28 +17,301 @@ class TimelinePanel extends StatefulWidget {
     required this.change,
     required this.preview,
     required this.playing,
+    this.thumbnails,
     this.editClips,
     this.recordMotion,
     this.close,
   });
   final Sketch doc;
+  final FrameThumbnailCache? thumbnails;
   final VoidCallback change, preview;
   final VoidCallback? editClips, close;
   final Future<bool> Function(int, RecordingTiming)? recordMotion;
   final ValueChanged<bool> playing;
   @override
-  State<TimelinePanel> createState() => _TimelineState();
+  State<TimelinePanel> createState() => TimelinePanelState();
 }
 
-class _TimelineState extends State<TimelinePanel>
+class TimelinePanelState extends State<TimelinePanel>
     with SingleTickerProviderStateMixin {
   late final Ticker ticker = createTicker(onTick);
   int startTick = 0, videoStart = 0;
-  bool expanded = false, scrubber = false;
+  bool expanded = false, scrubber = true;
+  double? scrubTick;
+  final _playhead = ValueNotifier<int?>(null);
+  int get _currentTick {
+    final tick = _playhead.value;
+    if (tick != null && doc.frameAtPlaybackTick(tick) == doc.selectedFrame) {
+      return tick;
+    }
+    return doc.tickAtFrame(doc.selectedFrame);
+  }
+  static const _chipWidth = 48.0, _chipGap = 4.0, _stripPadding = 8.0;
+  final _frameStrip = ScrollController();
+
+  void _revealFrame(int index) {
+    if (!_frameStrip.hasClients) return;
+    final position = _frameStrip.position;
+    if (!position.hasContentDimensions) return;
+    final start = _stripPadding + index * (_chipWidth + _chipGap);
+    final end = start + _chipWidth;
+    final offset = position.pixels;
+    final target = start < offset ? start : math.max(offset, end - position.viewportDimension);
+    if (target != offset) {
+      _frameStrip.jumpTo(target.clamp(position.minScrollExtent, position.maxScrollExtent));
+    }
+  }
+
+  void _showVideoSeek(bool changed, VoidCallback update) {
+    if (!changed) return;
+    if (doc.mediaDrawingActive) _revealFrame(doc.selectedFrame);
+    update();
+  }
+
+  String? draggedFrame, dropFrame;
+  Offset? dragPoint;
+  EdgeDraggingAutoScroller? dragScroll;
+
+  String? frameAt(Offset global) {
+    final hit = HitTestResult();
+    WidgetsBinding.instance.hitTestInView(hit, global, View.of(context).viewId);
+    for (final entry in hit.path.whereType<BoxHitTestEntry>()) {
+      if (entry.target case final RenderMetaData box) {
+        if (box.metaData case final _FrameChipId id) return id.value;
+      }
+    }
+    return null;
+  }
+
+  void updateDrop() {
+    final point = dragPoint, scroller = dragScroll;
+    if (!mounted || point == null || scroller == null) return;
+    final id = frameAt(point);
+    final next = id == draggedFrame ? null : id;
+    if (dropFrame != next) setState(() => dropFrame = next);
+    final box = scroller.scrollable.context.findRenderObject()! as RenderBox;
+    scroller.startAutoScrollIfNecessary(
+      Rect.fromCenter(
+        center: point,
+        width: math.min(88, box.size.width),
+        height: 1,
+      ),
+    );
+  }
+
+  void leaveDrop() {
+    dragPoint = null;
+    dragScroll?.stopAutoScroll();
+    if (mounted && dropFrame != null) setState(() => dropFrame = null);
+  }
+
+  void endDrop() {
+    leaveDrop();
+    dragScroll = null;
+    if (mounted && draggedFrame != null) setState(() => draggedFrame = null);
+  }
+
+  Future<void> _onionSettings() async {
+    final original = (doc.onionBefore, doc.onionAfter, doc.onionOpacity);
+    await showModalBottomSheet<void>(
+      context: context,
+      useSafeArea: true,
+      showDragHandle: true,
+      barrierColor: Colors.transparent,
+      builder: (context) => StatefulBuilder(
+        builder: (context, update) {
+          void preview(int before, int after, double opacity) {
+            if ((before, after, opacity) ==
+                (doc.onionBefore, doc.onionAfter, doc.onionOpacity))
+              return;
+            doc.setOnionSettings(before, after, opacity);
+            widget.preview();
+            update(() {});
+          }
+          Widget count(String name, int value, ValueChanged<int> change) => Row(
+            children: [
+              Expanded(child: Text(name)),
+              IconButton(
+                tooltip: 'Fewer ${name.toLowerCase()}',
+                icon: const Icon(Icons.remove),
+                onPressed: value == 0 ? null : () => change(value - 1),
+              ),
+              Text('$value'),
+              IconButton(
+                tooltip: 'More ${name.toLowerCase()}',
+                icon: const Icon(Icons.add),
+                onPressed: value == 6 ? null : () => change(value + 1),
+              ),
+            ],
+          );
+          return SafeArea(
+            top: false,
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.symmetric(horizontal: 20),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          'Onion skins',
+                          style: Theme.of(context).textTheme.titleMedium,
+                        ),
+                      ),
+                      Semantics(
+                        label: 'Show onion skins',
+                        child: Switch(
+                          value: doc.onionBefore > 0 || doc.onionAfter > 0,
+                          onChanged: (enabled) => preview(
+                            enabled ? 1 : 0,
+                            enabled ? 1 : 0,
+                            doc.onionOpacity,
+                          ),
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: 'Done',
+                        onPressed: () => Navigator.pop(context),
+                        icon: const Icon(Icons.check),
+                      ),
+                    ],
+                  ),
+                  count(
+                    'Previous frames',
+                    doc.onionBefore,
+                    (n) => preview(n, doc.onionAfter, doc.onionOpacity),
+                  ),
+                  count(
+                    'Next frames',
+                    doc.onionAfter,
+                    (n) => preview(doc.onionBefore, n, doc.onionOpacity),
+                  ),
+                  Row(
+                    children: [
+                      const Text('Opacity'),
+                      Expanded(
+                        child: Slider(
+                          value: doc.onionOpacity,
+                          semanticFormatterCallback: (v) =>
+                              '${(v * 100).round()}%',
+                          onChanged: (v) =>
+                              preview(doc.onionBefore, doc.onionAfter, v),
+                        ),
+                      ),
+                      Text('${(doc.onionOpacity * 100).round()}%'),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+    if (mounted &&
+        original != (doc.onionBefore, doc.onionAfter, doc.onionOpacity))
+      widget.change();
+  }
+  FrameThumbnailCache? _localThumbnails;
+  FrameThumbnailCache get thumbnails =>
+      widget.thumbnails ?? (_localThumbnails ??= FrameThumbnailCache());
   Sketch get doc => widget.doc;
   bool get running => ticker.isActive;
+  Object? _frameRequest;
+  String? _loadingFrame;
+  bool get loadingDrawing => _loadingFrame != null;
+  double get _scrubberPosition {
+    if (scrubTick case final position?) return position;
+    final tick = _playhead.value;
+    if (!running && tick != null && _loadingFrame == doc.frameId(doc.frameAtPlaybackTick(tick))) {
+      return doc.playbackPosition(tick).toDouble();
+    }
+    return doc.playbackPosition(_currentTick).toDouble();
+  }
+  VoidCallback? _afterFrame;
+  bool _decodingFrame = false;
+  VoidCallback? _nextDecode;
+
+  void showFrame(int index, VoidCallback changed, {bool playback = false, bool last = false}) {
+    final source = doc, id = source.frameId(index);
+    if (_loadingFrame != null && (playback || _loadingFrame == id)) {
+      if (!playback) _afterFrame = changed;
+      return;
+    }
+    _afterFrame = changed;
+    if (_loadingFrame == null && index == source.selectedFrame) {
+      if (last) stop();
+      return;
+    }
+    final previous = source.frameId(source.selectedFrame);
+    final request = _frameRequest = Object();
+    _loadingFrame = null;
+    _nextDecode = null;
+    bool current() => mounted && identical(doc, source) && _frameRequest == request &&
+        index < source.frameCount && source.frameId(index) == id &&
+        source.frameId(source.selectedFrame) == previous;
+    void display() {
+      if (!current()) return;
+      if (source.selectFrame(index)) _afterFrame?.call();
+      if (last) stop();
+    }
+
+    if (index == source.selectedFrame) {
+      if (last) stop();
+      return;
+    }
+    void prepare() {
+      if (!current()) {
+        if (_frameRequest == request) _loadingFrame = null;
+        return;
+      }
+      final loading = source.prepareFrame(index, current);
+      if (loading == null) {
+        _loadingFrame = null;
+        display();
+        return;
+      }
+      _decodingFrame = true;
+      loading.then((_) {
+        if (_frameRequest == request) _loadingFrame = null;
+        display();
+      }, onError: (Object error, StackTrace stack) {
+        if (_frameRequest == request) _loadingFrame = null;
+        if (!current()) return;
+        if (running) stop();
+        setState(() {});
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          SnackBar(content: Text('Could not load animation frame: $error')),
+        );
+      }).whenComplete(() {
+        _decodingFrame = false;
+        final next = _nextDecode;
+        _nextDecode = null;
+        next?.call();
+      });
+    }
+
+    _loadingFrame = id;
+    if (_decodingFrame) {
+      // A worker can finish its current tile batch. Keep just the newest
+      // destination when the finger crosses several frames in that time.
+      _nextDecode = prepare;
+    } else {
+      prepare();
+    }
+  }
+
+  void pausePlayback() {
+    if (running && !doc.liveRecording) stop();
+  }
+
   void stop() {
+    _frameRequest = null;
+    _loadingFrame = null;
+    _nextDecode = null;
     ticker.stop();
+    _revealFrame(doc.selectedFrame);
     doc.stopLiveRecording();
     widget.playing(false);
     widget.change();
@@ -49,9 +330,9 @@ class _TimelineState extends State<TimelinePanel>
       return;
     }
     final tick = startTick + elapsed.inMicroseconds * doc.fps ~/ 1000000;
-    final changed = doc.selectFrame(doc.frameAtPlaybackTick(tick));
-    if (changed) widget.preview();
-    if (doc.playbackMode == PlaybackMode.once && tick >= doc.totalTicks) stop();
+    _playhead.value = tick;
+    showFrame(doc.frameAtPlaybackTick(tick), widget.preview,
+      playback: true, last: doc.playbackMode == PlaybackMode.once && tick >= doc.totalTicks);
   }
 
   void play() {
@@ -61,21 +342,25 @@ class _TimelineState extends State<TimelinePanel>
     }
     videoStart =
         doc.videoEdit != null &&
-            doc.videoPositionUs >= doc.videoEdit!.durationUs - 2000
+            doc.videoPositionUs >= doc.videoEdit!.durationUs - 1
         ? 0
         : doc.videoPositionUs;
     startTick =
         doc.playbackMode == PlaybackMode.once &&
-            doc.selectedFrame == doc.frameCount - 1
+            _currentTick >= doc.totalTicks - 1
         ? 0
-        : doc.tickAtFrame(doc.selectedFrame);
+        : _currentTick;
     widget.playing(true);
     ticker.start();
   }
 
   @override
   void dispose() {
+    dragScroll?.stopAutoScroll();
+    _frameStrip.dispose();
     ticker.dispose();
+    _playhead.dispose();
+    _localThumbnails?.dispose();
     super.dispose();
   }
 
@@ -91,43 +376,188 @@ class _TimelineState extends State<TimelinePanel>
                   if (callback()) widget.change();
                 },
         );
+    final holdTicks = doc.frameHoldTicks(doc.selectedFrame);
+    Widget holdStep(int delta) => IconButton(
+      tooltip: delta < 0 ? 'Shorten drawing hold' : 'Extend drawing hold',
+      icon: Icon(delta < 0 ? Icons.remove : Icons.add),
+      onPressed: running || !doc.mediaDrawingActive ||
+              (delta < 0 ? holdTicks <= 1 : holdTicks >= 600)
+          ? null
+          : () {
+              final ticks = (holdTicks + delta).clamp(1, 600);
+              final changed = doc.videoEdit == null
+                  ? doc.setExposure(ticks)
+                  : doc.setMediaDurationTicks(ticks);
+              if (changed) widget.change();
+            },
+    );
     final coverage = doc.videoEdit == null ? null : doc.drawingCoverage;
     final nextUndrawn = coverage?.nextUndrawn(doc.videoPositionUs, doc.fps);
-    final frames = SizedBox(
-      height: 36,
+    final frameList = SizedBox(
+      height: 52,
       child: ListView.separated(
-        padding: const EdgeInsets.symmetric(horizontal: 8),
+        controller: _frameStrip,
+        padding: const EdgeInsets.symmetric(horizontal: _stripPadding),
         scrollDirection: Axis.horizontal,
         itemCount: doc.frameCount,
-        separatorBuilder: (_, __) => const SizedBox(width: 4),
-        itemBuilder: (context, i) => ChoiceChip(
-          avatar: coverage == null
-              ? null
-              : Icon(
-                  coverage.painted.contains(doc.frameId(i))
-                      ? Icons.circle
-                      : Icons.circle_outlined,
-                  size: 12,
-                  semanticLabel: coverage.painted.contains(doc.frameId(i))
-                      ? 'Painted'
-                      : 'Undrawn',
+        separatorBuilder: (_, __) => const SizedBox(width: _chipGap),
+        itemBuilder: (context, i) {
+          final id = doc.frameId(i);
+          final hold = doc.frameHoldTicks(i);
+          final selected = doc.mediaDrawingActive && doc.selectedFrame == i;
+          final painted = coverage?.painted.contains(id);
+          Widget preview() =>
+              FrameThumbnail(doc: doc, index: i, cache: thumbnails, size: 38);
+          Widget label() => SizedBox(
+            width: 44,
+            height: 44,
+            child: Stack(
+              children: [
+                Center(child: preview()),
+                if (painted != null)
+                  PositionedDirectional(
+                    start: 3,
+                    top: 3,
+                    child: Icon(
+                      painted ? Icons.circle : Icons.circle_outlined,
+                      size: 10,
+                      color: Colors.white,
+                      semanticLabel: painted ? 'Painted' : 'Undrawn',
+                    ),
+                  ),
+                PositionedDirectional(
+                  end: 0,
+                  bottom: 0,
+                  child: DecoratedBox(
+                    decoration: const BoxDecoration(
+                      color: Color(0xe6202125),
+                      borderRadius: BorderRadius.only(
+                        topLeft: Radius.circular(4),
+                      ),
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 3),
+                      child: Text(
+                        hold == 1 ? '${i + 1}' : '${i + 1} ×$hold',
+                        maxLines: 1,
+                        style: const TextStyle(
+                          fontSize: 10,
+                          color: Colors.white,
+                        ),
+                      ),
+                    ),
+                  ),
                 ),
-          label: Text(
-            doc.frameHoldTicks(i) == 1
-                ? '${i + 1}'
-                : '${i + 1} ×${doc.frameHoldTicks(i)}',
-          ),
-          selected: doc.mediaDrawingActive && doc.selectedFrame == i,
-          onSelected: running
-              ? null
-              : (_) {
-                  if (doc.videoEdit != null) {
-                    doc.seekVideo(doc.frameSourceTimeUs(i) ?? 0);
-                    widget.change();
-                  } else if (doc.selectFrame(i))
-                    widget.change();
-                },
-        ),
+              ],
+            ),
+          );
+          final content = SizedBox(width: _chipWidth, child: ChoiceChip(
+            showCheckmark: false,
+            padding: EdgeInsets.zero,
+            labelPadding: EdgeInsets.zero,
+            clipBehavior: Clip.antiAlias,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(7),
+            ),
+            side: BorderSide(
+              color: selected
+                  ? const Color(0xffed6a5a)
+                  : const Color(0xff555760),
+            ),
+            label: label(),
+            selected: selected,
+            onSelected: running
+                ? null
+                : (_) {
+                    if (doc.videoEdit != null) {
+                      doc.seekVideo(doc.frameSourceTimeUs(i) ?? 0);
+                      widget.change();
+                    } else {
+                      _playhead.value = doc.tickAtFrame(i);
+                      showFrame(i, widget.change);
+                    }
+                  },
+          ));
+          if (doc.videoEdit != null || doc.frameCount < 2 || running) {
+            return content;
+          }
+          final source = draggedFrame;
+          final target = dropFrame == id ? _frameBefore(source, id) : null;
+          return MetaData(
+            key: ValueKey(id),
+            metaData: _FrameChipId(id),
+            behavior: HitTestBehavior.opaque,
+            child: Stack(
+              fit: StackFit.passthrough,
+              children: [
+                LongPressDraggable<_FrameChipId>(
+                  data: _FrameChipId(id),
+                  maxSimultaneousDrags: source == null || source == id ? 1 : 0,
+                  dragAnchorStrategy: pointerDragAnchorStrategy,
+                  onDragStarted: () {
+                    dragScroll = EdgeDraggingAutoScroller(
+                      Scrollable.of(context),
+                      velocityScalar: 9,
+                      onScrollViewScrolled: updateDrop,
+                    );
+                    setState(() => draggedFrame = id);
+                  },
+                  onDraggableCanceled: (_, _) => endDrop(),
+                  feedback: Material(
+                    color: const Color(0xff34363c),
+                    borderRadius: BorderRadius.circular(7),
+                    clipBehavior: Clip.antiAlias,
+                    child: label(),
+                  ),
+                  child: Semantics(
+                    hint: 'Hold to reorder',
+                    label: 'Frame ${i + 1}, hold $hold',
+                    child: Opacity(
+                      opacity: source == id ? .3 : 1,
+                      child: content,
+                    ),
+                  ),
+                ),
+                if (target != null)
+                  PositionedDirectional(
+                    key: const ValueKey('frame-drop-indicator'),
+                    top: 3,
+                    bottom: 3,
+                    start: target ? null : 0,
+                    end: target ? 0 : null,
+                    width: 3,
+                    child: const IgnorePointer(
+                      child: ColoredBox(color: Color(0xff75a7ff)),
+                    ),
+                  ),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+    final frames = Listener(
+      onPointerCancel: (_) => endDrop(),
+      child: DragTarget<_FrameChipId>(
+        onWillAcceptWithDetails: (d) => !running && doc.videoEdit == null,
+        onMove: (d) {
+          dragPoint = d.offset;
+          updateDrop();
+        },
+        onLeave: (_) => leaveDrop(),
+        onAcceptWithDetails: (d) {
+          final destination = frameAt(d.offset);
+          endDrop();
+          if (destination == null || destination == d.data.value) return;
+          var from = -1, to = -1;
+          for (var i = 0; i < doc.frameCount; i++) {
+            final id = doc.frameId(i);
+            if (id == d.data.value) from = i;
+            if (id == destination) to = i;
+          }
+          if (from >= 0 && to >= 0 && doc.moveFrame(from, to)) widget.change();
+        },
+        builder: (_, _, _) => frameList,
       ),
     );
     final playButton = IconButton(
@@ -149,7 +579,7 @@ class _TimelineState extends State<TimelinePanel>
         if (choice == 'close') widget.close?.call();
       },
       itemBuilder: (_) => [
-        PopupMenuItem(
+        if (coverage == null && doc.totalTicks > 1) PopupMenuItem(
           value: 'scrub',
           child: Text(scrubber ? 'Hide scrubber' : 'Show scrubber'),
         ),
@@ -164,11 +594,14 @@ class _TimelineState extends State<TimelinePanel>
       ],
     );
     return Material(
+      borderRadius: BorderRadius.circular(15),
+      clipBehavior: Clip.antiAlias,
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
           if (!expanded && coverage == null)
             Row(
+              mainAxisSize: MainAxisSize.min,
               children: [
                 playButton,
                 action(
@@ -181,22 +614,18 @@ class _TimelineState extends State<TimelinePanel>
                   Icons.copy,
                   () => doc.addFrame(duplicate: true),
                 ),
-                Expanded(child: frames),
+                Flexible(
+                  child: SizedBox(
+                    width:
+                        _stripPadding * 2 +
+                        doc.frameCount * (_chipWidth + _chipGap) -
+                        _chipGap,
+                    child: frames,
+                  ),
+                ),
+                if (MediaQuery.sizeOf(context).width >= 360) expandButton,
                 menu,
               ],
-            ),
-          if (!expanded && coverage == null && scrubber)
-            Slider(
-              value: doc.selectedFrame.toDouble(),
-              min: 0,
-              max: (doc.frameCount > 1 ? doc.frameCount - 1 : 1).toDouble(),
-              divisions: doc.frameCount > 1 ? doc.frameCount - 1 : 1,
-              onChanged: running || doc.frameCount == 1
-                  ? null
-                  : (v) {
-                      if (doc.selectFrame(v.round())) widget.preview();
-                    },
-              onChangeEnd: (_) => widget.change(),
             ),
           if (expanded)
             SingleChildScrollView(
@@ -205,6 +634,19 @@ class _TimelineState extends State<TimelinePanel>
                 children: [
                   expandButton,
                   playButton,
+                  if (coverage != null)
+                    for (final forward in [false, true])
+                      IconButton(
+                        tooltip: forward ? 'Next drawing step' : 'Previous drawing step',
+                        onPressed: running || (forward
+                            ? doc.videoPositionUs >= coverage.durationUs - 1
+                            : doc.videoPositionUs == 0)
+                            ? null
+                            : () {
+                                _showVideoSeek(doc.stepVideoDrawing(forward: forward), widget.change);
+                              },
+                        icon: Icon(forward ? Icons.navigate_next : Icons.navigate_before),
+                      ),
                   if (widget.editClips != null)
                     IconButton(
                       tooltip: 'Edit clips and keyframes',
@@ -239,12 +681,7 @@ class _TimelineState extends State<TimelinePanel>
                             !doc.mediaDrawingActive
                         ? null
                         : () {
-                            doc.deleteFrame();
-                            if (doc.videoEdit != null)
-                              doc.seekVideo(
-                                doc.frameSourceTimeUs(doc.selectedFrame) ?? 0,
-                              );
-                            widget.change();
+                            if (doc.deleteFrame()) widget.change();
                           },
                     icon: const Icon(Icons.delete_outline),
                   ),
@@ -273,6 +710,15 @@ class _TimelineState extends State<TimelinePanel>
                       if (action == 'copyCel' || action == 'moveCel') {
                         if (doc.copyCelToLayer(move: action == 'moveCel'))
                           widget.change();
+                        return;
+                      }
+                      if (action == 'copySelection' ||
+                          action == 'moveSelection') {
+                        if (doc.copySelectionToLayer(
+                          cut: action == 'moveSelection',
+                        )) {
+                          widget.change();
+                        }
                         return;
                       }
                       if (action == 'earlier' || action == 'later') {
@@ -315,14 +761,37 @@ class _TimelineState extends State<TimelinePanel>
                     },
                     itemBuilder: (_) => [
                       if (doc.layerPhoto(doc.activeLayer) == null) ...[
-                        const PopupMenuItem(
+                        PopupMenuItem(
+                          enabled:
+                              doc.layerCount < Sketch.maxLayers &&
+                              doc.mediaDrawingActive,
                           value: 'copyCel',
                           child: Text('Copy cel to new layer'),
                         ),
-                        const PopupMenuItem(
+                        PopupMenuItem(
+                          enabled:
+                              doc.layerCount < Sketch.maxLayers &&
+                              doc.mediaDrawingActive &&
+                              !doc.isLayerLocked(doc.activeLayer),
                           value: 'moveCel',
-                          child: Text('Move cel to new layer'),
+                          child: const Text('Move cel to new layer'),
                         ),
+                        if (doc.region != null) ...[
+                          PopupMenuItem(
+                            value: 'copySelection',
+                            enabled:
+                                !doc.hasFloatingMove && doc.canCopySelection,
+                            child: const Text('Copy selection to new layer'),
+                          ),
+                          PopupMenuItem(
+                            value: 'moveSelection',
+                            enabled:
+                                !doc.hasFloatingMove &&
+                                doc.canCopySelection &&
+                                doc.canTransformSelection(),
+                            child: const Text('Move selection to new layer'),
+                          ),
+                        ],
                       ],
                       if (doc.videoEdit == null && doc.selectedFrame > 0)
                         const PopupMenuItem(
@@ -345,9 +814,7 @@ class _TimelineState extends State<TimelinePanel>
                           value: 'cancel',
                           child: Text('Cancel stroke recording'),
                         )
-                      else if (!doc.isTimelineBackground(doc.activeLayer) &&
-                          doc.activeLayerVisible &&
-                          doc.layerPhoto(doc.activeLayer) == null)
+                      else if (doc.canRecordStrokeReveal)
                         const PopupMenuItem(
                           value: 'reveal',
                           child: Text('Record stroke reveal'),
@@ -364,14 +831,13 @@ class _TimelineState extends State<TimelinePanel>
                         ),
                     ],
                   ),
+                  holdStep(-1),
                   TextButton(
                     onPressed: running
                         ? null
                         : () async {
                             final result =
-                                await showDialog<
-                                  (int, int?, PlaybackMode, int, int, double)
-                                >(
+                                await showDialog<(int, int?, PlaybackMode)>(
                                   context: context,
                                   builder: (context) => _Timing(doc),
                                 );
@@ -386,17 +852,20 @@ class _TimelineState extends State<TimelinePanel>
                                 }
                               }
                               doc.setPlaybackMode(result.$3);
-                              doc.setOnionSettings(
-                                result.$4,
-                                result.$5,
-                                result.$6,
-                              );
                               widget.change();
                             }
                           },
                     child: Text(
-                      '${doc.fps} fps · Hold ${doc.frameHoldTicks(doc.selectedFrame)}',
+                      doc.mediaDrawingActive
+                          ? '${doc.fps} fps · Hold $holdTicks'
+                          : '${doc.fps} fps · No drawing here',
                     ),
+                  ),
+                  holdStep(1),
+                  IconButton(
+                    tooltip: 'Onion skins',
+                    icon: const Icon(Icons.filter_none),
+                    onPressed: running ? null : _onionSettings,
                   ),
                 ],
               ),
@@ -417,31 +886,54 @@ class _TimelineState extends State<TimelinePanel>
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Slider(
-                        min: 0,
-                        max: (coverage.durationUs - 1)
-                            .clamp(1, 1 << 52)
-                            .toDouble(),
-                        value: doc.videoPositionUs.toDouble(),
-                        onChanged: running
-                            ? null
-                            : (v) {
-                                if (doc.seekVideo(v.round())) widget.preview();
-                              },
-                        onChangeEnd: (_) => widget.change(),
+                      Semantics(
+                        label: 'Scrub video',
+                        child: Slider(
+                          min: 0,
+                          max: (coverage.durationUs - 1)
+                              .clamp(1, 1 << 52)
+                              .toDouble(),
+                          value: doc.videoPositionUs.toDouble(),
+                          semanticFormatterCallback: (v) =>
+                              "${(v / 1000000).toStringAsFixed(2)} seconds",
+                          onChangeStart: (_) {
+                            if (running) stop();
+                          },
+                          onChanged: (v) {
+                            _showVideoSeek(doc.seekVideo(v.round()), widget.preview);
+                          },
+                          onChangeEnd: (_) => widget.change(),
+                        ),
                       ),
                       Padding(
                         padding: const EdgeInsets.symmetric(horizontal: 24),
                         child: Semantics(
-                          label: 'Painted drawing coverage',
+                          label: 'Drawing coverage. Solid spans are painted. Hatched spans are undrawn.',
                           child: SizedBox(
-                            height: 6,
+                            height: 10,
                             width: double.infinity,
-                            child: CustomPaint(
-                              painter: _CoveragePainter(
-                                coverage,
-                                Theme.of(context).colorScheme,
-                              ),
+                            child: Stack(
+                              fit: StackFit.expand,
+                              children: [
+                                RepaintBoundary(
+                                  child: CustomPaint(
+                                    painter: _CoveragePainter(
+                                      coverage,
+                                      Theme.of(context).colorScheme,
+                                    ),
+                                  ),
+                                ),
+                                Align(
+                                  alignment: Alignment(
+                                    2 * doc.videoPositionUs / coverage.durationUs - 1,
+                                    0,
+                                  ),
+                                  child: Container(
+                                    width: 2,
+                                    color: Theme.of(context).colorScheme.onSurface,
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
                         ),
@@ -449,13 +941,15 @@ class _TimelineState extends State<TimelinePanel>
                     ],
                   ),
                 ),
-                Text('${(doc.videoPositionUs / 1000000).toStringAsFixed(2)} s'),
+                Text(expanded
+                    ? '${(doc.videoPositionUs / 1000000).toStringAsFixed(2)} / ${(coverage.durationUs / 1000000).toStringAsFixed(2)} s'
+                    : '${(doc.videoPositionUs / 1000000).toStringAsFixed(2)} s'),
                 IconButton(
                   tooltip: nextUndrawn == null ? 'All drawn' : 'Next undrawn',
                   onPressed: running || nextUndrawn == null
                       ? null
                       : () {
-                          if (doc.seekVideo(nextUndrawn)) widget.change();
+                          _showVideoSeek(doc.seekVideo(nextUndrawn), widget.change);
                         },
                   icon: Icon(
                     nextUndrawn == null ? Icons.done_all : Icons.skip_next,
@@ -465,9 +959,50 @@ class _TimelineState extends State<TimelinePanel>
               ],
             ),
           if (expanded) frames,
+          if (coverage == null && (expanded || scrubber) && doc.totalTicks > 1)
+            ValueListenableBuilder<int?>(
+              valueListenable: _playhead,
+              builder: (_, __, ___) => Slider(
+                key: const ValueKey('animation-time-scrubber'),
+                value: _scrubberPosition.clamp(0, doc.totalTicks - 1).toDouble(),
+                max: (doc.totalTicks - 1).toDouble(),
+                divisions: running || scrubTick != null ? null : doc.totalTicks - 1,
+                semanticFormatterCallback: (v) =>
+                    'Frame ${doc.frameAtPlaybackTick(v.round()) + 1} of ${doc.frameCount}',
+                onChangeStart: (v) {
+                  pausePlayback();
+                  setState(() => scrubTick = v);
+                },
+                onChanged: doc.liveRecording ? null : (v) {
+                  setState(() => scrubTick = v);
+                  final frame = doc.frameAtPlaybackTick(v.round());
+                  _revealFrame(frame);
+                  showFrame(frame, widget.preview);
+                },
+                onChangeEnd: (v) {
+                  _playhead.value = v.round();
+                  setState(() => scrubTick = null);
+                  if (_loadingFrame == doc.frameId(doc.frameAtPlaybackTick(v.round()))) {
+                    _afterFrame = widget.change;
+                  } else {
+                    widget.change();
+                  }
+                },
+              ),
+            ),
         ],
       ),
     );
+  }
+
+  bool? _frameBefore(String? source, String target) {
+    if (source == null || source == target) return null;
+    for (var i = 0; i < doc.frameCount; i++) {
+      final id = doc.frameId(i);
+      if (id == source) return true;
+      if (id == target) return false;
+    }
+    return null;
   }
 }
 
@@ -480,14 +1015,26 @@ class _CoveragePainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final brush = Paint()..color = colors.surfaceContainerHighest;
     canvas.drawRect(Offset.zero & size, brush);
+    canvas.save();
+    canvas.clipRect(Offset.zero & size);
+    brush.color = colors.outline;
+    for (double x = -size.height; x < size.width; x += 10) {
+      canvas.drawLine(Offset(x, size.height), Offset(x + size.height, 0), brush);
+    }
     brush.color = colors.primary;
     final scale = size.width / coverage.durationUs;
     for (final span in coverage.spans) {
       canvas.drawRect(
-        Rect.fromLTRB(span.startUs * scale, 0, span.endUs * scale, size.height),
+        Rect.fromLTRB(
+          span.startUs * scale,
+          0,
+          math.max(span.endUs * scale, span.startUs * scale + 1),
+          size.height,
+        ),
         brush,
       );
     }
+    canvas.restore();
   }
 
   @override
@@ -506,19 +1053,13 @@ class _TimingState extends State<_Timing> {
   late final fps = TextEditingController(text: widget.doc.fps.toString());
   late final originalHold = widget.doc.frameHoldTicks(widget.doc.selectedFrame);
   late final hold = TextEditingController(text: originalHold.toString());
-  late final before = TextEditingController(
-        text: widget.doc.onionBefore.toString(),
-      ),
-      after = TextEditingController(text: widget.doc.onionAfter.toString());
-  late double opacity = widget.doc.onionOpacity;
+
   late var mode = widget.doc.playbackMode;
   final key = GlobalKey<FormState>();
   @override
   void dispose() {
     fps.dispose();
     hold.dispose();
-    before.dispose();
-    after.dispose();
     super.dispose();
   }
 
@@ -550,13 +1091,6 @@ class _TimingState extends State<_Timing> {
               field('Frames per second', fps, 60),
               if (widget.doc.mediaDrawingActive)
                 field('Hold this frame (ticks)', hold, 600),
-              field('Previous onion frames', before, 6, min: 0),
-              field('Next onion frames', after, 6, min: 0),
-              Text('Onion opacity ${(opacity * 100).round()}%'),
-              Slider(
-                value: opacity,
-                onChanged: (v) => setState(() => opacity = v),
-              ),
               DropdownButton<PlaybackMode>(
                 isExpanded: true,
                 value: mode,
@@ -594,9 +1128,6 @@ class _TimingState extends State<_Timing> {
                     ? int.parse(hold.text)
                     : null,
                 mode,
-                int.parse(before.text),
-                int.parse(after.text),
-                opacity,
               ));
           },
           child: const Text('Apply'),
@@ -628,6 +1159,7 @@ class _RecordRangeState extends State<_RecordRange> {
 
   @override
   Widget build(BuildContext context) => AlertDialog(
+    scrollable: true,
     title: const Text('Recording range'),
     content: Column(
       mainAxisSize: MainAxisSize.min,

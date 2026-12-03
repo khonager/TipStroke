@@ -146,6 +146,7 @@ class _PaperSizeBrowserState extends State<PaperSizeBrowser> {
                                       size: Size.infinite,
                                       painter: _PaperStackPainter(
                                         papers,
+                                        index,
                                         focus,
                                         theme.colorScheme.primary,
                                       ),
@@ -156,10 +157,22 @@ class _PaperSizeBrowserState extends State<PaperSizeBrowser> {
                             ),
                             Padding(
                               padding: const EdgeInsets.fromLTRB(4, 2, 4, 10),
-                              child: Text(
-                                '${preview.width} × ${preview.height} px',
-                                textAlign: TextAlign.center,
-                                style: theme.textTheme.labelMedium,
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(
+                                    '${preview.width} × ${preview.height} px',
+                                    textAlign: TextAlign.center,
+                                    style: theme.textTheme.labelMedium,
+                                  ),
+                                  Text(
+                                    selected >= 0
+                                        ? CanvasPresets.category(preview)
+                                        : 'Custom',
+                                    textAlign: TextAlign.center,
+                                    style: theme.textTheme.labelSmall,
+                                  ),
+                                ],
                               ),
                             ),
                           ],
@@ -275,7 +288,8 @@ class _PaperSizeBrowserState extends State<PaperSizeBrowser> {
 }
 
 class _PaperStackPainter extends CustomPainter {
-  _PaperStackPainter(this.papers, this.focus, this.accent);
+  _PaperStackPainter(this.papers, this.selected, this.focus, this.accent);
+  final int selected;
   final List<DrawingPreset> papers;
   final double focus;
   final Color accent;
@@ -287,41 +301,37 @@ class _PaperStackPainter extends CustomPainter {
       size.height * .68 / papers.map((p) => p.height).reduce(math.max),
     );
     final order = List.generate(papers.length, (i) => i)
-      ..sort((a, b) => (b - focus).abs().compareTo((a - focus).abs()));
+      ..sort((a, b) => (b - selected).abs().compareTo((a - selected).abs()));
     for (final i in order) {
       final p = papers[i], distance = i - focus;
-      final active = (1 - distance.abs()).clamp(0.0, 1.0);
+      final active = i == selected;
       final w = p.width * scale, h = p.height * scale;
       final rect = Rect.fromCenter(center: Offset.zero, width: w, height: h);
-      final edge = math.min(math.min(w, h) / 8, 1 + active);
+      final edge = math.min(math.min(w, h) / 8, active ? 2.0 : 1.0);
       canvas.save();
       canvas.translate(
         size.width / 2,
-        size.height / 2 + (5 * distance).clamp(-25.0, 25.0),
+        size.height / 2 + (5 * distance).clamp(-28.0, 28.0),
       );
       canvas.rotate((2 * distance).clamp(-12.0, 12.0) * math.pi / 180);
       final path = Path()..addRect(rect);
       canvas.drawShadow(
         path,
         Colors.black54,
-        math.min(1 + 4 * active, math.min(w, h) / 8),
+        math.min(active ? 8.0 : 2.0, math.min(w, h) / 8),
         false,
       );
       canvas.drawRect(
         rect,
         Paint()
-          ..color = Color.lerp(
-            const Color(0xffd9d5cb),
-            const Color(0xfffffdf7),
-            active,
-          )!,
+          ..color = active ? const Color(0xfffffdf7) : const Color(0xffd9d5cb),
       );
       canvas.drawRect(
         rect.deflate(edge / 2),
         Paint()
           ..style = PaintingStyle.stroke
           ..strokeWidth = edge
-          ..color = Color.lerp(const Color(0xffa7a49c), accent, active)!,
+          ..color = active ? accent : const Color(0xffa7a49c),
       );
       canvas.restore();
     }
@@ -329,6 +339,7 @@ class _PaperStackPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_PaperStackPainter old) =>
+      old.selected != selected ||
       old.focus != focus ||
       old.accent != accent ||
       !identical(papers, old.papers);

@@ -1,5 +1,9 @@
 part of 'gallery_page.dart';
 
+class _GalleryCardId extends ValueKey<String> {
+  const _GalleryCardId(super.value);
+}
+
 extension _GalleryGrid on _GalleryPageState {
   Future<void> _sizePicker() async {
     final width = await showModalBottomSheet<int>(
@@ -79,29 +83,61 @@ extension _GalleryGrid on _GalleryPageState {
     }
   }
 
+  ({String id, bool group, bool after})? _cardAt(Offset global, String source) {
+    final hit = HitTestResult();
+    WidgetsBinding.instance.hitTestInView(hit, global, View.of(context).viewId);
+    for (final entry in hit.path.whereType<BoxHitTestEntry>()) {
+      if (entry.target case final RenderMetaData box) {
+        if (box.metaData case final _GalleryCardId key) {
+          final p = entry.localPosition, size = box.size;
+          final group = Rect.fromLTRB(
+            size.width * .22,
+            size.height * .18,
+            size.width * .78,
+            size.height * .82,
+          );
+          return (
+            id: key.value,
+            group: stack == null && !layout.stacks.containsKey(source) && group.contains(p),
+            after: p.dy > size.height / 2 || p.dx > size.width / 2,
+          );
+        }
+      }
+    }
+    return null;
+  }
+
+  void _updateDragTarget(String source) {
+    final point = _dragPoint, scroller = dragScroller;
+    if (!mounted || point == null || scroller == null) return;
+    final target = _cardAt(point, source);
+    _dropHighlight.value = target == null || target.id == source ? null : target;
+    final box = scroller.scrollable.context.findRenderObject()! as RenderBox;
+    scroller.startAutoScrollIfNecessary(
+      Rect.fromCenter(
+        center: point,
+        width: 1,
+        height: math.min(100.0, box.size.height),
+      ),
+    );
+  }
+
   Widget _grid(
     List<String> ids,
     Map<String, GalleryProject> byId,
   ) => LayoutBuilder(
     builder: (context, c) {
-      final gap = c.maxWidth < 600 || c.maxHeight < 500 ? 8.0 : 16.0;
-      final columns = math.max(
-        1,
-        ((c.maxWidth - gap) / (layout.cardWidth + gap)).floor(),
+      final masonry = GalleryMasonryDelegate.forViewport(c,
+        preferredWidth: layout.cardWidth,
+        scaledCaption: MediaQuery.textScalerOf(context).scale(36),
+        artworkRatios: ids.map((id) => byId[id]?.aspectRatio ?? 1.4),
+        extraCaption: reordering ? 40 : 0,
       );
-      final imageHeight = math.min(
-        layout.cardWidth * .78,
-        c.maxHeight < 500 ? math.max(56.0, c.maxHeight * .32) : 280.0,
-      );
-      return GridView.builder(
+      final width = masonry.cardWidth(c.maxWidth);
+      final grid = GridView.builder(
         key: PageStorageKey('drawings-${trash ? 'trash' : stack ?? 'home'}'),
-        padding: EdgeInsets.all(gap),
-        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-          crossAxisCount: columns,
-          mainAxisSpacing: gap,
-          crossAxisSpacing: gap,
-          mainAxisExtent: imageHeight + 60 + (reordering ? 40 : 0),
-        ),
+        padding: EdgeInsets.all(masonry.gap),
+        gridDelegate: masonry,
         itemCount: ids.length,
         itemBuilder: (context, index) {
           final id = ids[index],
@@ -147,6 +183,8 @@ extension _GalleryGrid on _GalleryPageState {
                   ('rename', 'Rename'),
                   ('duplicate', 'Duplicate'),
                   ('move', 'Move to stack'),
+                  if (stack != null) ('moveOut', 'Move out of stack'),
+                  if (VaultShield.of(context) != null) ('vault', 'Move to vault'),
                   ('delete', 'Move to Trash'),
                 ];
           Widget face;
@@ -159,7 +197,7 @@ extension _GalleryGrid on _GalleryPageState {
               enabled: !busy,
             );
           } else if (project != null) {
-            face = artworkImage(galleryThumbnail(project));
+            face = artworkImage(galleryThumbnail(project), fit: BoxFit.cover);
           } else if (members.isEmpty) {
             face = const Center(child: Icon(Icons.folder_outlined));
           } else {
@@ -191,24 +229,55 @@ extension _GalleryGrid on _GalleryPageState {
               ),
             );
           }
+          if (project != null &&
+              !trash &&
+              !selecting &&
+              !reordering &&
+              (project.aspectRatio < .5 || project.aspectRatio > 3.2)) {
+            face = Stack(
+              fit: StackFit.expand,
+              children: [
+                face,
+                Positioned(
+                  right: 0,
+                  bottom: 0,
+                  child: IconButton.filledTonal(
+                    tooltip: 'View full drawing',
+                    onPressed: busy ? null : inspect,
+                    icon: const Icon(Icons.open_in_full, size: 18),
+                  ),
+                ),
+              ],
+            );
+          }
           final card = Material(
             key: ValueKey(id),
-            color: Theme.of(context).colorScheme.surfaceContainer,
+            color: Colors.transparent,
             clipBehavior: Clip.antiAlias,
             shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(12),
+              borderRadius: BorderRadius.circular(3),
             ),
             child: Column(
               children: [
                 SizedBox(
-                  height: imageHeight,
+                  height: width / masonry.ratios[index],
                   width: double.infinity,
                   child: ColoredBox(
                     color: const Color(0xff292b30),
                     child:
                         project != null && !trash && !reordering && !selecting
                         ? face
-                        : InkWell(onTap: busy ? null : open, child: face),
+                        : trash || reordering
+                            ? ExcludeSemantics(child: face)
+                            : Semantics(
+                                button: true,
+                                enabled: !busy,
+                                selected: selecting ? checked : null,
+                                label: selecting ? 'Select $name' : 'Open stack $name',
+                                onTap: busy ? null : open,
+                                excludeSemantics: true,
+                                child: InkWell(onTap: busy ? null : open, child: face),
+                              ),
                   ),
                 ),
                 Expanded(
@@ -306,77 +375,101 @@ extension _GalleryGrid on _GalleryPageState {
             ),
           );
           if (busy || trash || selecting) return card;
-          return Builder(
-            builder: (cardContext) => DragTarget<String>(
-              key: ValueKey('drop-$id'),
-              onWillAcceptWithDetails: (d) => d.data != id,
-              onAcceptWithDetails: (d) {
-                final box = cardContext.findRenderObject()! as RenderBox,
-                    pos = box.globalToLocal(d.offset),
-                    size = box.size;
-                final groupZone = Rect.fromLTRB(
-                  size.width * .22,
-                  size.height * .18,
-                  size.width * .78,
-                  size.height * .82,
-                );
-                _dropCard(
-                  ids,
-                  ids.indexOf(d.data),
-                  index,
-                  groupZone.contains(pos),
-                  pos.dy > size.height / 2 || pos.dx > size.width / 2,
+          late Size dragSize;
+          late Offset grabPoint;
+          return MetaData(
+            key: ValueKey('drop-$id'),
+            metaData: _GalleryCardId(id),
+            behavior: HitTestBehavior.opaque,
+            child: LongPressDraggable<String>(
+              data: id,
+              maxSimultaneousDrags: 1,
+              onDragStarted: () {
+                _stopDragScroll();
+                dragScroller = EdgeDraggingAutoScroller(
+                  Scrollable.of(context),
+                  velocityScalar: 9,
+                  onScrollViewScrolled: () => _updateDragTarget(id),
                 );
               },
-              builder: (context, candidate, _) => LongPressDraggable<String>(
-                data: id,
-                onDragStarted: () {
-                  dragScroller = EdgeDraggingAutoScroller(
-                    Scrollable.of(context),
-                    velocityScalar: 9,
-                  );
-                },
-                onDragUpdate: (details) {
-                  final scroller = dragScroller;
-                  if (scroller == null) return;
-                  final box =
-                      scroller.scrollable.context.findRenderObject()!
-                          as RenderBox;
-                  scroller.startAutoScrollIfNecessary(
-                    Rect.fromCenter(
-                      center: box.globalToLocal(details.globalPosition),
-                      width: 1,
-                      height: math.min(100.0, box.size.height),
-                    ),
-                  );
-                },
-                onDragEnd: (_) => _stopDragScroll(),
-                dragAnchorStrategy: pointerDragAnchorStrategy,
-                feedback: Material(
-                  elevation: 8,
-                  child: Padding(
-                    padding: const EdgeInsets.all(12),
-                    child: Text(name),
+              onDragEnd: (_) {
+                if (mounted) _stopDragScroll();
+              },
+              onDraggableCanceled: (_, _) {
+                if (mounted) _stopDragScroll();
+              },
+              dragAnchorStrategy: (_, context, position) {
+                final box = context.findRenderObject()! as RenderBox;
+                dragSize = box.size;
+                grabPoint = box.globalToLocal(position);
+                // The grid uses the finger position to distinguish an edge drop
+                // from stacking. Offset the overlay artwork independently.
+                return Offset.zero;
+              },
+              feedback: Builder(
+                builder: (_) => Transform.translate(
+                  offset: -grabPoint,
+                  child: SizedBox.fromSize(
+                    key: const ValueKey('gallery-drag-preview'),
+                    size: dragSize,
+                    child: Opacity(opacity: .72, child: card),
                   ),
                 ),
-                childWhenDragging: Opacity(opacity: .4, child: card),
-                child: DecoratedBox(
-                  position: DecorationPosition.foreground,
-                  decoration: BoxDecoration(
-                    border: candidate.isEmpty
-                        ? null
-                        : Border.all(
-                            width: 3,
-                            color: Theme.of(context).colorScheme.primary,
-                          ),
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: card,
-                ),
+              ),
+              childWhenDragging: Opacity(opacity: .4, child: card),
+              child: ValueListenableBuilder(
+                valueListenable: _dropHighlight,
+                child: card,
+                builder: (_, target, child) {
+                  Border? border;
+                  if (target != null && target.id == id) {
+                    final side = BorderSide(
+                      width: 3,
+                      color: Theme.of(context).colorScheme.primary,
+                    );
+                    border = target.group
+                        ? Border.fromBorderSide(side)
+                        : target.after ? Border(bottom: side) : Border(top: side);
+                  }
+                  return DecoratedBox(
+                    key: ValueKey('drop-indicator-$id'),
+                    position: DecorationPosition.foreground,
+                    decoration: BoxDecoration(border: border),
+                    child: child,
+                  );
+                },
               ),
             ),
           );
         },
+      );
+      return DragTarget<String>(
+        onWillAcceptWithDetails: (d) =>
+            !busy && !trash && !selecting && ids.contains(d.data),
+        onMove: (d) {
+          _dragPoint = d.offset;
+          _updateDragTarget(d.data);
+        },
+        onLeave: (_) {
+          _dragPoint = null;
+          dragScroller?.stopAutoScroll();
+          _dropHighlight.value = null;
+        },
+        onAcceptWithDetails: (d) {
+          // The card underneath a stationary finger can change as the grid scrolls.
+          final target = _cardAt(d.offset, d.data);
+          _stopDragScroll();
+          if (target != null) {
+            _dropCard(
+              ids,
+              ids.indexOf(d.data),
+              ids.indexOf(target.id),
+              target.group,
+              target.after,
+            );
+          }
+        },
+        builder: (_, _, _) => grid,
       );
     },
   );

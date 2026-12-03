@@ -3,6 +3,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
 import 'package:ink_lab/gallery_layout.dart';
@@ -22,6 +24,31 @@ void main() {
         root = await Directory.systemTemp.createTemp('tipstroke-ui-gallery'),
   );
   tearDown(() => root.delete(recursive: true));
+
+  test(
+    'gallery inherits native card size until the shared size is saved',
+    () async {
+      const channel = MethodChannel('dev.tipstroke/media');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      var reads = 0;
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        expect(call.method, 'legacyGalleryCardWidth');
+        reads++;
+        return 320;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      final layout = GalleryLayout(root);
+      await layout.load();
+      expect(layout.cardWidth, 320);
+      layout.cardWidth = 220;
+      await layout.save();
+      final reopened = GalleryLayout(root);
+      await reopened.load();
+      expect(reopened.cardWidth, 220);
+      expect(reads, 1);
+    },
+  );
 
   testWidgets(
     'a wrapped paper name and its pixel dimensions fit the selected row',
@@ -68,6 +95,72 @@ void main() {
         );
         expect(t.takeException(), isNull);
       }
+    },
+  );
+
+  testWidgets(
+    'jumping to a distant size keeps the chosen sheet on top during motion',
+    (t) async {
+      const presets = [
+        (name: 'Large', width: 1024, height: 1024),
+        (name: 'Wide', width: 1024, height: 512),
+        (name: 'Small', width: 128, height: 128),
+      ];
+      final selected = ValueNotifier('Large');
+      addTearDown(selected.dispose);
+      final boundary = GlobalKey();
+      await t.pumpWidget(
+        MaterialApp(
+          home: Material(
+            child: Center(
+              child: SizedBox(
+                width: 450,
+                child: RepaintBoundary(
+                  key: boundary,
+                  child: ValueListenableBuilder<String>(
+                    valueListenable: selected,
+                    builder: (_, name, _) => PaperSizeBrowser(
+                      presets: presets,
+                      selectedName: name,
+                      customSize: null,
+                      onSelected: (p) => selected.value = p.name,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      Future<int> highlightedArea() async => (await t.runAsync(() async {
+        final image =
+            await (boundary.currentContext!.findRenderObject()!
+                    as RenderRepaintBoundary)
+                .toImage();
+        try {
+          final bytes = (await image.toByteData(
+            format: ui.ImageByteFormat.rawRgba,
+          ))!;
+          int count = 0;
+          for (var i = 0; i < bytes.lengthInBytes; i += 4) {
+            if (bytes.getUint32(i) == 0xfffdf7ff) count++;
+          }
+          return count;
+        } finally {
+          image.dispose();
+        }
+      }))!;
+      await t.pumpAndSettle();
+      final largeArea = await highlightedArea();
+      expect(largeArea, greaterThan(2000));
+      selected.value = 'Small';
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 45));
+      final movingArea = await highlightedArea();
+      expect(movingArea, inInclusiveRange(20, largeArea ~/ 20));
+      await t.pumpAndSettle();
+      expect(await highlightedArea(), inInclusiveRange(20, largeArea ~/ 20));
+      expect(selected.value, 'Small');
     },
   );
 
@@ -253,17 +346,117 @@ void main() {
       expect([px.r, px.g, px.b], [30, 90, 160]);
     },
   );
+  test('a gallery thumbnail keeps its original paint and orientation while video decodes', () async {
+    const channel = MethodChannel('dev.tipstroke/media');
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    final encoded = img.encodePng(img.Image(width: 8, height: 8)..clear(img.ColorRgb8(0, 0, 200)));
+    for (final width in [72, 288]) {
+      final started = Completer<void>(), release = Completer<void>();
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        expect(call.method, 'frame');
+        started.complete();
+        await release.future;
+        return encoded;
+      });
+      final asset = VideoAsset('v', 'Video', 'video', 'source.mp4', 1000000);
+      final doc = Sketch(width: width, height: width ~/ 2)
+        ..setVideoEdit(VideoEdit({'v': asset}, [VideoClip('c', 'v', 'Clip', 0, 1000000)]))
+        ..tool = DrawingTool.pen
+        ..nib = InkNib.direct
+        ..size = 16
+        ..color = 0xffdd1100;
+      final center = Offset(width / 2, width / 4);
+      doc.start(center, 1, 0, 0);
+      doc.finish();
+      final save = saveGalleryThumbnail(doc, File('${root.path}/sketch.bin'));
+      await started.future;
+      doc.galleryRotationQuarterTurns = 1;
+      doc.color = 0xff00cc11;
+      doc.start(center, 1, 0, 0);
+      doc.finish();
+      release.complete();
+      await save;
+      final preview = img.decodePng(await File('${root.path}/thumbnail.png').readAsBytes())!;
+      expect(preview.width, preview.height * 2);
+      final px = preview.getPixel(preview.width ~/ 2, preview.height ~/ 2);
+      expect([px.r, px.g, px.b], [221, 17, 0]);
+    }
+  });
+  testWidgets(
+    'pinned paper sizes keep pin order when a phone hides extra shortcuts',
+    (tester) async {
+      const names = ['4K UHD', 'Small icon', 'Square', 'Manga panel'];
+      final file = File('${root.path}/canvas-presets.json');
+      await tester.runAsync(
+        () =>
+            file.writeAsString(jsonEncode({'custom': [], 'favorites': names})),
+      );
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(360, 740);
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Builder(
+            builder: (ctx) => TextButton(
+              onPressed: () => showNewDrawingDialog(ctx, root),
+              child: const Text('Open'),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Open'));
+      final first = find.widgetWithText(OutlinedButton, names.first);
+      for (var i = 0; i < 80 && first.evaluate().isEmpty; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 10)),
+        );
+        await tester.pump(const Duration(milliseconds: 20));
+      }
+      expect(first, findsOneWidget);
+      expect(find.widgetWithText(OutlinedButton, names[1]), findsOneWidget);
+      expect(find.widgetWithText(OutlinedButton, names[2]), findsNothing);
+      expect(find.byTooltip('Shortcut row full'), findsOneWidget);
+      tester.view.physicalSize = const Size(900, 1000);
+      await tester.pumpAndSettle();
+      final centers = [
+        for (final name in names)
+          tester.getCenter(find.widgetWithText(OutlinedButton, name)),
+      ];
+      for (var i = 1; i < centers.length; i++) {
+        expect(centers[i].dx, greaterThan(centers[i - 1].dx));
+        expect(centers[i].dy, centers.first.dy);
+      }
+      await tester.tap(find.widgetWithText(OutlinedButton, names.last));
+      await tester.pumpAndSettle();
+      expect(
+        find.bySemanticsLabel('Manga panel paper, 1200 by 1800 pixels'),
+        findsOneWidget,
+      );
+      expect(find.text('Comics'), findsOneWidget);
+      expect((jsonDecode(file.readAsStringSync()) as Map)['favorites'], names);
+    },
+  );
+
   testWidgets(
     'saved canvas sizes are available in the next New drawing dialog',
     (tester) async {
       NewDrawing? created;
+      var imagesRequested = 0;
       await tester.pumpWidget(
         MaterialApp(
           home: Builder(
             builder: (ctx) => Scaffold(
               body: TextButton(
                 onPressed: () async {
-                  created = await showNewDrawingDialog(ctx, root);
+                  created = await showNewDrawingDialog(
+                    ctx,
+                    root,
+                    fromImage: () async {
+                      imagesRequested++;
+                    },
+                  );
                 },
                 child: const Text('Open'),
               ),
@@ -334,11 +527,57 @@ void main() {
         find.bySemanticsLabel('Comic draft paper, 333 by 444 pixels'),
         findsOneWidget,
       );
-      expect(find.widgetWithText(ActionChip, 'Comic draft'), findsOneWidget);
+      expect(
+        find.widgetWithText(OutlinedButton, 'Comic draft'),
+        findsOneWidget,
+      );
       expect(find.text('Default size'), findsOneWidget);
+      expect(find.textContaining('64 fully painted layers'), findsOneWidget);
+      await tester.ensureVisible(
+        find.widgetWithText(TextField, 'Drawing name'),
+      );
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Drawing name'),
+        '  ',
+      );
+      await tester.pump();
       await tester.tap(find.text('Create'));
       await advance();
-      expect(created, (name: 'Untitled', width: 333, height: 444));
+      expect(created, (name: 'Untitled drawing', width: 333, height: 444));
+      await tester.tap(find.text('Open'));
+      await advance();
+      await tapReady(find.byTooltip('Delete preset'));
+      await advance();
+      expect(
+        find.bySemanticsLabel(RegExp('^Screen size paper,')),
+        findsOneWidget,
+      );
+      expect(find.widgetWithText(OutlinedButton, 'Comic draft'), findsNothing);
+      final preferences = jsonDecode(
+        File('${root.path}/canvas-presets.json').readAsStringSync(),
+      );
+      expect(preferences['custom'], isEmpty);
+      expect(preferences['favorites'], isEmpty);
+      expect(preferences['default'], 'Max one-layer square');
+      await tester.ensureVisible(find.widgetWithText(TextField, 'Width'));
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Width'),
+        '8,192 px',
+      );
+      expect(
+        tester
+            .widget<TextField>(find.widgetWithText(TextField, 'Width'))
+            .controller!
+            .text,
+        '8192',
+      );
+      await tester.enterText(find.widgetWithText(TextField, 'Height'), '8192');
+      await tester.pump();
+      expect(find.textContaining('1 fully painted layer ·'), findsOneWidget);
+      await tester.tap(find.byTooltip('From image'));
+      await advance();
+      expect(created, isNull);
+      expect(imagesRequested, 1);
     },
   );
 }

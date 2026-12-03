@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ink_lab/main.dart';
 import 'package:ink_lab/sketch.dart';
 import 'package:ink_lab/sketch_store.dart';
+import 'support/canvas_snapshot.dart';
 
 void main() {
   for (final confirmation in ['canvas tap', 'Pen', 'Select', 'Cancel move']) {
@@ -49,7 +50,7 @@ void main() {
           );
           await tester.pump();
         }
-        await tester.tap(find.text('Select'));
+        await tester.tap(find.byKey(const ValueKey('dock-select')));
         await tester.pumpAndSettle();
         dynamic painter() => tester
             .widget<CustomPaint>(
@@ -103,7 +104,7 @@ void main() {
         } else if (confirmation == 'Cancel move') {
           await tester.tap(find.byTooltip('Cancel move'));
         } else {
-          await tester.tap(find.text(confirmation));
+          await tester.tap(find.byKey(ValueKey('dock-${confirmation.toLowerCase()}')));
         }
         await tester.pump();
         expect(doc.hasFloatingMove, isFalse);
@@ -129,4 +130,86 @@ void main() {
       },
     );
   }
+  testWidgets(
+    'moving smudged paint on two layers restores crossed artwork on screen and after reopen',
+    (t) async {
+      final doc = Sketch(width: 256, height: 256)
+        ..setBackground(0xff242328, 1)
+        ..tool = DrawingTool.pen
+        ..nib = InkNib.direct
+        ..size = 8
+        ..color = 0xff4b71af;
+      doc.start(const Offset(120, 40), 1, 0, 0);
+      doc.extend(const Offset(120, 175), 1, 0, 0);
+      doc.finish();
+      doc.addLayer();
+      doc.color = 0xffe6e1d7;
+      doc.size = 14;
+      doc.start(const Offset(51, 110), 1, 0, 0);
+      doc.finish();
+      doc.tool = DrawingTool.smudge;
+      doc.start(const Offset(51, 110), 1, 0, 0);
+      doc.extend(const Offset(57, 119), 1, 0, 0);
+      doc.finish();
+      doc.addLayer();
+      doc.tool = DrawingTool.pen;
+      doc.color = 0xffcf772a;
+      doc.start(const Offset(51, 125), 1, 0, 0);
+      doc.finish();
+      final view = CanvasSnapshot(t);
+      await view.open(doc);
+      final live = view.paper.widget.doc as Sketch;
+      live.toggleLayerSelection(1);
+      await t.tap(find.byKey(const ValueKey('dock-select')));
+      await t.pumpAndSettle();
+      Future<void> drag(double x, double y, double endX, double endY) async {
+        final pointer = await t.startGesture(
+          view.screen(x, y),
+          kind: PointerDeviceKind.stylus,
+        );
+        await pointer.moveTo(view.screen(endX, endY));
+        await t.pump();
+        await pointer.up();
+        await t.pump();
+      }
+
+      final original = live.compositePixel(51, 110),
+          second = live.compositePixel(51, 125);
+      final before = live.undoCount;
+      await drag(36, 95, 68, 138);
+      await drag(51, 110, 120, 110);
+      await drag(120, 110, 193, 110);
+      expect(live.hasFloatingMove, isTrue);
+      final read = await view.pixels();
+      final crossed = view.screen(120, 110), source = view.screen(51, 110);
+      expect(read(crossed.dx.floor(), crossed.dy.floor()), 0x4b71afff);
+      expect(read(source.dx.floor(), source.dy.floor()), 0x242328ff);
+      expect(live.undoCount, before);
+      await t.tapAt(view.screen(220, 60));
+      await view.cycle();
+      expect(live.hasFloatingMove, isFalse);
+      expect(live.undoCount, before + 1);
+      final folder = Directory.systemTemp.createTempSync(
+        'tipstroke-smudged-move',
+      );
+      addTearDown(() => folder.deleteSync(recursive: true));
+      final store = SketchStore(File('${folder.path}/saved'));
+      final reopened = Sketch();
+      await t.runAsync(() async {
+        await store.save(live);
+        await store.open(reopened);
+      });
+      expect(reopened.compositePixel(120, 110), 0xff4b71af);
+      expect(reopened.compositePixel(193, 110), original);
+      expect(reopened.compositePixel(193, 125), second);
+      live.undo();
+      expect(live.compositePixel(51, 110), original);
+      expect(live.compositePixel(51, 125), second);
+      live.redo();
+      expect(live.compositePixel(193, 110), original);
+      expect(live.compositePixel(193, 125), second);
+      await t.pumpWidget(const SizedBox.shrink());
+      await view.cycle();
+    },
+  );
 }

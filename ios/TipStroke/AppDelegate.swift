@@ -5,11 +5,60 @@ import Flutter
 import FlutterPluginRegistrant
 #endif
 
+#if canImport(tipstroke_media)
+import tipstroke_media
+#endif
+
 @main
-final class AppDelegate: UIResponder, UIApplicationDelegate {}
+final class AppDelegate: UIResponder, UIApplicationDelegate {
+    func application(_ application: UIApplication, didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
+        #if canImport(tipstroke_media)
+        VaultResetNotice.shared.install()
+        #endif
+        return true
+    }
+}
 
 #if canImport(Flutter) && canImport(FlutterPluginRegistrant)
+private final class EditorDisplayRotation: NSObject, FlutterStreamHandler {
+    weak var editor: UIViewController?
+    private var send: FlutterEventSink?
+    private var last: Bool?
+
+    func update() {
+        guard let send, let scene = editor?.viewIfLoaded?.window?.windowScene else { return }
+        let reversed = scene.interfaceOrientation == .landscapeLeft
+        if last != reversed {
+            last = reversed
+            send(reversed)
+        }
+    }
+
+    func onListen(withArguments arguments: Any?, eventSink events: @escaping FlutterEventSink) -> FlutterError? {
+        send = events
+        last = nil
+        update()
+        return nil
+    }
+
+    func onCancel(withArguments arguments: Any?) -> FlutterError? {
+        send = nil
+        return nil
+    }
+}
+
 private final class SharedEditorController: FlutterViewController, UIPencilInteractionDelegate {
+    private var drawingFocus: Bool?
+    override var prefersStatusBarHidden: Bool {
+        drawingFocus != nil || super.prefersStatusBarHidden
+    }
+    override var prefersHomeIndicatorAutoHidden: Bool {
+        drawingFocus == true || super.prefersHomeIndicatorAutoHidden
+    }
+    let displayRotation = EditorDisplayRotation()
+    private lazy var rotationChannel = FlutterEventChannel(
+        name: "dev.tipstroke/display-rotation", binaryMessenger: binaryMessenger
+    )
     private let pencil = UIPencilInteraction()
     private lazy var stylusCommands = FlutterMethodChannel(
         name: "dev.tipstroke/stylus", binaryMessenger: binaryMessenger
@@ -20,10 +69,52 @@ private final class SharedEditorController: FlutterViewController, UIPencilInter
 
     override func viewDidLoad() {
         super.viewDidLoad()
+        displayRotation.editor = self
+        rotationChannel.setStreamHandler(displayRotation)
         pencil.isEnabled = false
         pencil.delegate = self
         view.addInteraction(pencil)
         stylusCommands.setMethodCallHandler { [weak self] call, result in
+            if call.method == "setDrawingFocus" {
+                self?.drawingFocus = call.arguments as? Bool
+                self?.setNeedsStatusBarAppearanceUpdate()
+                self?.navigationController?.setNeedsStatusBarAppearanceUpdate()
+                self?.setNeedsUpdateOfHomeIndicatorAutoHidden()
+                result(nil)
+                return
+            }
+            if call.method == "legacyDrawingPreferences" {
+                let defaults = UserDefaults.standard
+                var preferences = [String: Any]()
+                for (key, old) in [
+                    ("focusedDrawing", "canvas.focused"), ("holdToolPicker", "holdDrawingTools"),
+                    ("rotationLocked", "canvas.rotationLocked"), ("hover", "canvas.hoverPreview"),
+                    ("holdMs", "finger.holdDelay"), ("smudge", "finger.smudgeStrength"),
+                    ("imageSnapping", "photoSnap"), ("imageSnapStrength", "photoSnapStrength")
+                ] {
+                    if let value = defaults.object(forKey: old) as? NSNumber { preferences[key] = value }
+                }
+                for (key, binding) in [("drag", FingerBinding.drag), ("hold", .hold), ("two", .two), ("three", .three)] {
+                    guard defaults.object(forKey: "finger." + binding.rawValue) != nil else { continue }
+                    switch binding.command {
+                    case .draw: preferences[key] = "draw"
+                    case .navigate: preferences[key] = "navigate"
+                    case .smudge: preferences[key] = "smudge"
+                    case .pick: preferences[key] = "pick"
+                    case .undo: preferences[key] = "undo"
+                    case .redo: preferences[key] = "redo"
+                    case .disabled: preferences[key] = binding == .drag ? "disabled" : "none"
+                    }
+                }
+                if let angle = defaults.object(forKey: "photoSnapAngle") as? NSNumber {
+                    preferences["imageSnapAngle"] = angle.intValue
+                }
+                if defaults.object(forKey: "fillSeconds") != nil {
+                    preferences["fillAnimationMs"] = Int((defaults.fillSeconds * 1000).rounded())
+                }
+                result(preferences)
+                return
+            }
             guard call.method == "setEditorActive" else {
                 result(FlutterMethodNotImplemented)
                 return
@@ -60,6 +151,29 @@ private final class SharedEditorController: FlutterViewController, UIPencilInter
                     }
                     DispatchQueue.main.async { result(reply) }
                 }
+            case "prepareAndroidReplay":
+                guard let path = call.arguments as? String else {
+                    result(FlutterError(code: "legacy_replay", message: "Missing drawing folder.", details: nil))
+                    return
+                }
+                store.queue.async {
+                    let reply: Any
+                    do {
+                        let project = URL(fileURLWithPath: path, isDirectory: true).resolvingSymlinksInPath()
+                        let library = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask,
+                            appropriateFor: nil, create: false).appendingPathComponent("flutter-ink-lab").resolvingSymlinksInPath()
+                        let collection = project.deletingLastPathComponent()
+                        guard ["projects", "vault", "trash"].contains(collection.lastPathComponent),
+                              collection.deletingLastPathComponent().standardizedFileURL.path == library.standardizedFileURL.path else {
+                            throw AndroidProcess.invalid
+                        }
+                        try AndroidProcess.prepareFlutterReplay(project: project)
+                        reply = true
+                    } catch {
+                        reply = FlutterError(code: "legacy_replay", message: error.localizedDescription, details: nil)
+                    }
+                    DispatchQueue.main.async { result(reply) }
+                }
             case "stage":
                 guard let text = call.arguments as? String, let id = UUID(uuidString: text) else {
                     result(FlutterError(code: "legacy_id", message: "Invalid drawing ID.", details: nil))
@@ -78,6 +192,11 @@ private final class SharedEditorController: FlutterViewController, UIPencilInter
                 result(FlutterMethodNotImplemented)
             }
         }
+    }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        displayRotation.update()
     }
 
     func pencilInteractionDidTap(_ interaction: UIPencilInteraction) {
@@ -130,6 +249,15 @@ private final class SharedEditorController: FlutterViewController, UIPencilInter
 final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     var window: UIWindow?
 
+    #if canImport(Flutter) && canImport(FlutterPluginRegistrant)
+    func windowScene(_ windowScene: UIWindowScene, didUpdate previousCoordinateSpace: UICoordinateSpace,
+                     interfaceOrientation previousInterfaceOrientation: UIInterfaceOrientation,
+                     traitCollection previousTraitCollection: UITraitCollection) {
+        let navigation = window?.rootViewController as? UINavigationController
+        (navigation?.topViewController as? SharedEditorController)?.displayRotation.update()
+    }
+    #endif
+
     func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options connectionOptions: UIScene.ConnectionOptions) {
         guard let windowScene = scene as? UIWindowScene else { return }
         let window = UIWindow(windowScene: windowScene)
@@ -145,6 +273,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 }
 
 private final class GalleryNavigationController: UINavigationController {
+    override var childForStatusBarHidden: UIViewController? { topViewController }
     override var childForHomeIndicatorAutoHidden: UIViewController? { topViewController }
 }
 

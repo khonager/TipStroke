@@ -28,24 +28,15 @@ void main() {
         );
         await tester.pump();
       }
-      await tester.tap(find.text('Select'));
+      await tester.tap(find.byKey(const ValueKey('dock-select')));
       await tester.pumpAndSettle();
       final widget = tester.widget<CustomPaint>(
         find.descendant(of: surface, matching: find.byType(CustomPaint)).first,
       );
       final Sketch doc = (widget.painter as dynamic).doc as Sketch;
       final center = tester.getCenter(surface);
-      Future<void> choice(String control, String label) async {
-        await tester.tap(find.byTooltip(control));
-        await tester.pumpAndSettle();
-        await tester.tap(
-          find
-              .ancestor(
-                of: find.text(label).last,
-                matching: find.byWidgetPredicate((w) => w is PopupMenuItem),
-              )
-              .first,
-        );
+      Future<void> choose(String label) async {
+        await tester.tap(find.byTooltip(label));
         await tester.pumpAndSettle();
       }
 
@@ -63,15 +54,28 @@ void main() {
         await tester.pump();
       }
 
+      expect(find.byTooltip('Copy to layer'), findsOneWidget);
+      expect(find.byTooltip('Cut to layer'), findsOneWidget);
+      await choose('Reference strokes');
+      await tester.tap(
+        find.widgetWithText(CheckedPopupMenuItem<int>, doc.layerName(0)),
+      );
+      await tester.pumpAndSettle();
+      expect(doc.isReferenceLayer(0), isTrue);
+      await choose('Reference strokes');
+      await tester.tap(find.widgetWithText(CheckedPopupMenuItem<int>, 'Off'));
+      await tester.pumpAndSettle();
+      expect(doc.hasReferenceLayer, isFalse);
+
       await drag(center - const Offset(50, 40), center - const Offset(15, 10));
       final left = doc.selection!.center;
-      await choice('Selection operation', 'Add');
+      await choose('Add to selection');
       await drag(center + const Offset(10, 10), center + const Offset(60, 50));
       final right = doc.selection!.bottomRight - const Offset(4, 4);
       expect(doc.region!.contains(left.dx.floor(), left.dy.floor()), true);
       expect(doc.region!.contains(right.dx.floor(), right.dy.floor()), true);
       final before = doc.region;
-      await choice('Selection operation', 'Subtract');
+      await choose('Subtract from selection');
       await drag(
         center - const Offset(48, 38),
         center - const Offset(20, 12),
@@ -80,12 +84,12 @@ void main() {
       expect(doc.region, same(before));
       await tester.tap(find.byTooltip('Deselect'));
       await tester.pump();
-      await choice('Selection actions', 'Reselect previous area');
+      await choose('Reselect previous area');
       expect(doc.region, same(before));
       await tester.tap(find.byTooltip('Deselect'));
       await tester.pump();
-      await choice('Selection operation', 'Replace');
-      await choice('Selection shape', 'Ellipse');
+      await choose('New selection');
+      await choose('Ellipse selection');
       final stylus = await tester.startGesture(
         center,
         kind: PointerDeviceKind.stylus,
@@ -104,7 +108,7 @@ void main() {
         doc.region!.contains(square.left.floor() + 1, square.top.floor() + 1),
         false,
       );
-      await choice('Selection shape', 'Polygon');
+      await choose('Polygon selection');
       for (final delta in [
         const Offset(-45, -20),
         const Offset(30, -20),

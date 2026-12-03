@@ -4,6 +4,8 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ink_lab/main.dart';
+import 'package:ink_lab/brush_specimen.dart';
+import 'package:ink_lab/sketch.dart' show InkNib;
 import 'package:ink_lab/stroke_filter.dart';
 
 void main() {
@@ -27,6 +29,26 @@ void main() {
       expect(step([8, 16, 24, 32, 40, 48]).dx, closeTo(filtered.dx, .001));
     },
   );
+
+  test('speed taper uses raw pen motion with either smoothing setting', () {
+    for (final ms in [0.0, 30.0]) {
+      final filter = StrokeFilter()..start(Offset.zero, Duration.zero);
+      filter.sample(
+        const Offset(20, 0),
+        const Duration(milliseconds: 10),
+        milliseconds: ms,
+      );
+      expect(filter.speed, 2000);
+      filter.sample(
+        const Offset(25, 0),
+        const Duration(milliseconds: 20),
+        milliseconds: ms,
+      );
+      expect(filter.speed, 500);
+      filter.start(const Offset(5, 5), const Duration(seconds: 1));
+      expect(filter.speed, 0);
+    }
+  });
 
   testWidgets(
     'pen presets expose the tilt reported during contact and retain it after lift',
@@ -63,6 +85,11 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.text('Touch pen to measure tilt'), findsOneWidget);
+      final sample = find.descendant(
+        of: find.byTooltip('Brush library'),
+        matching: find.byType(PenNibSample),
+      );
+      expect(tester.widget<PenNibSample>(sample).nib, InkNib.tiltShading);
       final p = tester.getCenter(find.byKey(const ValueKey('drawing-surface')));
       const kind = PointerDeviceKind.stylus;
       await tester.sendEventToBinding(

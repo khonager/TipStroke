@@ -5,6 +5,81 @@ import 'package:ink_lab/tip_controls.dart';
 import 'package:ink_lab/tool_dock.dart';
 
 void main() {
+  for (final alignment in [
+    Alignment.bottomCenter,
+    Alignment.centerLeft,
+    Alignment.centerRight,
+  ]) {
+    testWidgets('hold Eraser and slide into a tool at $alignment', (
+      tester,
+    ) async {
+      final choices = <String>[];
+      final taps = <DrawingTool>[];
+      final vertical = alignment != Alignment.bottomCenter;
+      Future<void> build({bool enabled = true}) => tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Align(
+              alignment: alignment,
+              child: SizedBox(
+                width: vertical ? 56 : 320,
+                height: vertical ? 320 : 48,
+                child: ToolDock(
+                  vertical: vertical,
+                  currentTool: DrawingTool.pen,
+                  action: null,
+                  onSelect: taps.add,
+                  onTools: () {},
+                  onHeldTool: enabled ? choices.add : null,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await build();
+      final eraser = find.byKey(const ValueKey('dock-eraser'));
+      final cell = find.byWidgetPredicate(
+        (w) => w is Icon && w.semanticLabel == 'Color push',
+      );
+      Future<TestGesture> hold() async {
+        final hand = await tester.startGesture(tester.getCenter(eraser));
+        await tester.pump(const Duration(milliseconds: 600));
+        await tester.pump();
+        return hand;
+      }
+
+      final first = await hold();
+      expect(cell, findsOneWidget);
+      await first.moveTo(tester.getCenter(cell));
+      await tester.pump();
+      expect(find.text('Color push'), findsOneWidget);
+      await first.up();
+      await tester.pump();
+      expect(choices, ['colorPush']);
+      expect(cell, findsNothing);
+      final outside = await hold();
+      await outside.moveTo(const Offset(8, 8));
+      await outside.up();
+      await tester.pump();
+      final interrupted = await hold();
+      await interrupted.moveTo(tester.getCenter(cell));
+      final second = await tester.startGesture(const Offset(8, 8));
+      await tester.pump();
+      expect(cell, findsNothing);
+      await second.up();
+      await interrupted.up();
+      await tester.pump();
+      expect(choices, ['colorPush']);
+      expect(taps, isEmpty);
+      await build(enabled: false);
+      final disabled = await hold();
+      expect(cell, findsNothing);
+      await disabled.cancel();
+      await tester.tap(eraser);
+      expect(taps, [DrawingTool.eraser]);
+    });
+  }
   testWidgets(
     'secondary modes never replace the eraser or hide the tools button',
     (tester) async {
@@ -35,6 +110,7 @@ void main() {
                       final choice = await showDrawingToolsTray(
                         context,
                         action: action,
+                        showPixelTips: !pixels.value,
                       );
                       if (choice != null)
                         refresh(
@@ -66,7 +142,7 @@ void main() {
       expect(find.byTooltip('Drawing tools · Lasso fill'), findsOneWidget);
       for (final key in keys)
         expect(tester.getRect(find.byKey(key)), before[key]);
-      await tester.tap(find.text('Eraser'));
+      await tester.tap(find.byKey(const ValueKey('dock-eraser')));
       await tester.pumpAndSettle();
       expect(current, DrawingTool.eraser);
       expect(action, isNull);
@@ -74,6 +150,13 @@ void main() {
       pixels.value = true;
       await tester.pump();
       expect(find.byTooltip('Pixel tips'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('dock-tools')));
+      await tester.pumpAndSettle();
+      for (final tip in PixelTip.values) {
+        expect(find.text(tip.label), findsNothing);
+      }
+      await tester.tap(find.byTooltip('Close drawing tools'));
+      await tester.pumpAndSettle();
       final dock = tester.getRect(find.byType(ToolDock));
       for (final key in keys) {
         final center = tester.getCenter(find.byKey(key));

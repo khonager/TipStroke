@@ -11,15 +11,36 @@ Future<Uint8List> encodeMp4({
   required int fps,
   required Stream<Uint8List> frames,
 }) async {
+  final scratch = await Directory.systemTemp.createTemp('tipstroke-mp4-');
+  try {
+    final file = File('${scratch.path}/drawing.mp4');
+    await writeMp4(
+      file,
+      width: width,
+      height: height,
+      fps: fps,
+      frames: frames,
+    );
+    return await file.readAsBytes();
+  } finally {
+    await scratch.delete(recursive: true);
+  }
+}
+
+/// Output belongs to the caller, which also cleans up any partial file.
+Future<void> writeMp4(
+  File file, {
+  required int width,
+  required int height,
+  required int fps,
+  required Stream<Uint8List> frames,
+}) async {
   if (_encoding) throw StateError('Another video export is running.');
   if (width < 1 || height < 1 || fps < 1 || fps > 60)
     throw ArgumentError('Invalid video dimensions or frame rate');
   _encoding = true;
-  Directory? scratch;
   bool opened = false;
   try {
-    scratch = await Directory.systemTemp.createTemp('tipstroke-mp4-');
-    final path = '${scratch.path}/drawing.mp4';
     final w = (width + 1) & ~1, h = (height + 1) & ~1;
     await FlutterQuickVideoEncoder.setLogLevel(LogLevel.error);
     await FlutterQuickVideoEncoder.setup(
@@ -31,7 +52,7 @@ Future<Uint8List> encodeMp4({
       audioChannels: 0,
       audioBitrate: 0,
       sampleRate: 0,
-      filepath: path,
+      filepath: file.path,
     );
     opened = true;
     int count = 0;
@@ -60,13 +81,11 @@ Future<Uint8List> encodeMp4({
     if (count == 0) throw StateError('The animation contains no frames.');
     opened = false;
     await FlutterQuickVideoEncoder.finish();
-    return await File(path).readAsBytes();
   } finally {
     try {
       if (opened) await FlutterQuickVideoEncoder.finish();
     } finally {
       _encoding = false;
-      if (scratch != null) await scratch.delete(recursive: true);
     }
   }
 }

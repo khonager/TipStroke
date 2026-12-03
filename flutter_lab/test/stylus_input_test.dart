@@ -8,6 +8,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ink_lab/brush_preferences.dart';
 import 'package:ink_lab/gesture_options.dart';
 import 'package:ink_lab/main.dart';
+import 'package:ink_lab/photo_layer.dart';
+import 'package:image/image.dart' as img;
 import 'package:ink_lab/sketch.dart';
 import 'package:ink_lab/sketch_store.dart';
 import 'package:ink_lab/stylus_input.dart';
@@ -18,12 +20,28 @@ void main() {
   final messenger =
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
   final activations = <bool>[];
+  final focusChanges = <bool?>[];
   setUp(() {
     dir = Directory.systemTemp.createTempSync('tipstroke-stylus-');
     activations.clear();
+    focusChanges.clear();
     messenger.setMockMethodCallHandler(StylusHost.channel, (call) async {
       if (call.method == 'setEditorActive')
         activations.add(call.arguments as bool);
+      if (call.method == 'setDrawingFocus')
+        focusChanges.add(call.arguments as bool?);
+      if (call.method == 'legacyDrawingPreferences') {
+        return {
+          'focusedDrawing': false,
+          'holdToolPicker': false,
+          'imageSnapAngle': 30,
+          'smudge': .8,
+          'holdMs': 620,
+          'drag': 'redo',
+          'three': 'none',
+          'rotationLocked': true,
+        };
+      }
       if (call.method == 'legacyButtons') return {'secondary': 'redo'};
       return null;
     });
@@ -106,6 +124,140 @@ void main() {
     },
   );
 
+  test('native drawing settings fill only missing shared choices', () async {
+    final initial = (await BrushPreferences.load(dir)).gestures;
+    expect(initial.focusedDrawing, isFalse);
+    expect(initial.holdToolPicker, isFalse);
+    expect(initial.imageSnapAngle, 30);
+    expect(initial.smudge, .8);
+    expect(initial.holdMs, 620);
+    expect(initial.rotationLocked, isTrue);
+    expect(initial.drag, FingerDrag.redo);
+    expect(initial.three, PenShortcut.none);
+    await File('${dir.path}/brushes.json').writeAsString(
+      jsonEncode({
+        'gestures': {'focusedDrawing': true, 'smudge': .2},
+      }),
+    );
+    final saved = (await BrushPreferences.load(dir)).gestures;
+    expect(saved.focusedDrawing, isTrue);
+    expect(saved.holdToolPicker, isFalse);
+    expect(saved.smudge, .2);
+    expect(saved.holdMs, 620);
+    await File(
+      '${dir.path}/brushes.json',
+    ).writeAsString(jsonEncode({'finger': false}));
+    expect(
+      (await BrushPreferences.load(dir)).gestures.drag,
+      FingerDrag.navigate,
+    );
+  });
+
+  test(
+    'closing a replaced editor preserves the current drawing focus',
+    () async {
+      final previous = StylusHost((_, _) {});
+      final current = StylusHost((_, _) {});
+      await previous.setDrawingFocus(true);
+      await current.setDrawingFocus(false);
+      await previous.setDrawingFocus(null);
+      expect(focusChanges, [true, false]);
+      await current.setDrawingFocus(null);
+      expect(focusChanges, [true, false, null]);
+    },
+  );
+
+  testWidgets('previous tool keeps a failed photo move available to retry', (
+    t,
+  ) async {
+    final doc = await open(t);
+    await t.tap(find.byKey(const ValueKey('dock-select')));
+    await t.pump();
+    final bytes = img.encodePng(
+      img.Image(width: 8, height: 8)..setPixelRgba(1, 1, 255, 40, 20, 255),
+    );
+    final photo = PhotoLayer.fromMetadata({
+      'width': 8,
+      'height': 8,
+      'imageBytes': bytes.length,
+      'masks': [],
+      'x': 4,
+      'y': 4,
+      'scale': 1,
+      'angle': 0,
+      'stretchX': 1,
+      'stretchY': 1,
+      'filtered': false,
+    }, bytes);
+    expect(
+      await t.runAsync(() => doc.placePhoto(0, photo, importing: true)),
+      true,
+    );
+    doc.selection = const Rect.fromLTWH(0, 0, 8, 8);
+    expect(doc.beginFloatingMove(), true);
+    doc.previewFloatingMove(const Offset(10, 0));
+    final before = doc.undoCount;
+    final original = Uint8List.fromList(photo.original);
+    photo.original.fillRange(0, original.length, 0);
+    await send(t, 'previousTool');
+    for (
+      var i = 0;
+      i < 80 &&
+          find.textContaining('Could not place the image').evaluate().isEmpty;
+      i++
+    ) {
+      await t.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 10)),
+      );
+      await t.pump();
+    }
+    expect(find.textContaining('Could not place the image'), findsOneWidget);
+    expect(doc.tool, DrawingTool.select);
+    expect(doc.hasFloatingMove, true);
+    expect(doc.undoCount, before);
+    photo.original.setAll(0, original);
+    await send(t, 'previousTool');
+    for (var i = 0; i < 100 && doc.hasFloatingMove; i++) {
+      await t.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 10)),
+      );
+      await t.pump();
+    }
+    expect(doc.hasFloatingMove, false);
+    expect(doc.tool, DrawingTool.pen);
+    expect(doc.undoCount, before + 1);
+    expect(doc.layerPixel(0, 11, 1), 0xffff2814);
+    await close(t);
+  });
+
+  testWidgets('drawing focus stays active in overlays and restores on exit', (
+    t,
+  ) async {
+    await t.runAsync(
+      () => File('${dir.path}/brushes.json').writeAsString(
+        jsonEncode({
+          'gestures': {'focusedDrawing': true},
+        }),
+      ),
+    );
+    await open(t);
+    for (int i = 0; i < 60 && focusChanges.isEmpty; i++) {
+      await t.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 10)),
+      );
+      await t.pump();
+    }
+    expect(focusChanges, [true]);
+    await send(t, 'tools');
+    await t.pumpAndSettle();
+    expect(find.text('Drawing tools'), findsWidgets);
+    expect(focusChanges, [true]);
+    await t.binding.handlePopRoute();
+    await t.pumpAndSettle();
+    await close(t);
+    expect(focusChanges, [true, null]);
+  });
+
   testWidgets(
     'inverted regular pen erases one stroke, cancellation restores ink and selected tip',
     (t) async {
@@ -150,12 +302,44 @@ void main() {
   );
 
   testWidgets(
+    'lifting either end of the pen or hovering outside removes its preview',
+    (t) async {
+      final doc = await open(t);
+      final surface = find.byKey(const ValueKey('drawing-surface'));
+      final dynamic paper = t.state(
+        find.byWidgetPredicate((w) => w.runtimeType.toString() == '_Paper'),
+      );
+      final center = t.getCenter(surface);
+      for (final kind in [
+        PointerDeviceKind.stylus,
+        PointerDeviceKind.invertedStylus,
+      ]) {
+        final pen = await t.createGesture(kind: kind);
+        await pen.addPointer(location: center);
+        await pen.moveTo(center + const Offset(3, 0));
+        await t.pump();
+        expect(paper.hoverPoint, isNotNull);
+        await pen.moveTo(t.getTopLeft(surface) - const Offset(2, 2));
+        await t.pump();
+        expect(paper.hoverPoint, isNull);
+        await pen.moveTo(center);
+        await t.pump();
+        expect(paper.hoverPoint, isNotNull);
+        await pen.removePointer();
+        await t.pump();
+        expect(paper.hoverPoint, isNull);
+      }
+      expect(doc.undoCount, 0);
+      await close(t);
+    },
+  );
+  testWidgets(
     'hardware key and Flutter motion toggle only once, Pencil gestures preserve active routes',
     (t) async {
       final doc = await open(t),
           surface = find.byKey(const ValueKey('drawing-surface'));
       final center = t.getCenter(surface);
-      await t.tap(find.text('Pencil'));
+      await t.tap(find.byKey(const ValueKey('dock-pencil')));
       await t.pump();
       expect(doc.tool, DrawingTool.pencil);
       await send(t, 'primary');
@@ -174,7 +358,7 @@ void main() {
       expect(doc.tool, DrawingTool.pencil);
       await send(t, 'previousTool');
       expect(doc.tool, DrawingTool.eraser);
-      await t.tap(find.text('Pen'));
+      await t.tap(find.byKey(const ValueKey('dock-pen')));
       await t.pump();
       await t.tap(find.byTooltip('Pen brushes'));
       await t.pumpAndSettle();

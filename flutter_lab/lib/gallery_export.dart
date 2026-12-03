@@ -1,8 +1,9 @@
+import 'package:share_plus/share_plus.dart' show XFile;
+import 'export_destination.dart';
 import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:archive/archive_io.dart';
-import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart' show compute;
 import 'package:flutter/material.dart';
 
@@ -33,11 +34,65 @@ enum BatchFormat {
 
   const BatchFormat(this.label, this.ext, this.mime);
   final String label, ext, mime;
+  bool get isSequence =>
+      this == BatchFormat.sequence || this == BatchFormat.progressSequence;
 }
 
 String safeExportName(String value) {
   final s = value.replaceAll(RegExp(r'[/\\\x00-\x1f]'), '_').trim();
   return s.isEmpty || s == '.' || s == '..' ? 'Drawing' : s;
+}
+
+Future<T> _withGalleryClip<T>(
+  GalleryProject project,
+  ClipFormat format,
+  bool process,
+  VideoExportTiming timing,
+  ProgressExportSpeed speed,
+  Future<T> Function(ClipSource) encode,
+) async {
+  if (process) {
+    final dir = Directory('${project.sketchFile.path}.progress');
+    final recording = ProgressRecording(dir);
+    await recording.openForReplay();
+    try {
+      if (recording.count == 0) {
+        throw StateError(
+          recording.originalIssue ??
+              '“${project.name}” has no drawing progress recording.',
+        );
+      }
+      return await encode(
+        progressSource(
+          recording,
+          recording.width,
+          recording.height,
+          speed: speed,
+        ),
+      );
+    } finally {
+      await recording.closePlayback();
+    }
+  }
+  return SketchStore(project.sketchFile).withAnimationFrames((
+    drawing,
+    readFrame,
+  ) {
+    if (drawing.frameCount < 2 && drawing.videoEdit == null)
+      throw StateError('“${project.name}” has no animation.');
+    return withExportPhotoFrames(
+      (frames) => encode(
+        timelineSource(
+          drawing,
+          project: project.directory,
+          timing: timing,
+          format: format,
+          readFrame: readFrame,
+          photoFrames: frames,
+        ),
+      ),
+    );
+  });
 }
 
 Future<({Uint8List bytes, String name, String mime})> encodeGallerySelection(
@@ -46,10 +101,12 @@ Future<({Uint8List bytes, String name, String mime})> encodeGallerySelection(
   int edge,
   void Function(int, String) progress, {
   List<ProjectPackageStack> stacks = const [],
+  VideoExportTiming timing = VideoExportTiming.smooth,
+  ProgressExportSpeed speed = ProgressExportSpeed.normal,
 }) async {
   if (projects.isEmpty) throw StateError('Select a drawing to export.');
   final temp = await Directory.systemTemp.createTemp('tipstroke-batch-');
-  final package = <ProjectPackageInput>[];
+  final package = <ProjectPackageInput>[], covers = <int, Uint8List>{};
   ZipFileEncoder? zip;
   try {
     if (projects.length > 1 && format != BatchFormat.editable)
@@ -58,52 +115,52 @@ Future<({Uint8List bytes, String name, String mime})> encodeGallerySelection(
     for (int i = 0; i < projects.length; i++) {
       final p = projects[i], doc = Sketch();
       progress(i, p.name);
-      await SketchStore(p.sketchFile).open(doc);
-      Uint8List data;
-      if (format == BatchFormat.editable) {
-        package.add((drawing: doc.snapshotForDisk(), name: p.name));
-        continue;
-      } else if ([
+      final still = const {
         BatchFormat.png,
         BatchFormat.jpeg,
         BatchFormat.webp,
-      ].contains(format)) {
+      }.contains(format);
+      final process =
+          format == BatchFormat.progressSequence ||
+          format == BatchFormat.progressGif ||
+          format == BatchFormat.progressMp4;
+      final store = SketchStore(p.sketchFile);
+      if (still) {
+        await store.readArtwork(doc);
+      } else if (format == BatchFormat.editable) {
+        await store.open(doc);
+      }
+      Uint8List data;
+      if (format == BatchFormat.editable) {
+        await addEditableDrawing(package, covers, doc, p.name, p.directory);
+        continue;
+      } else if (still) {
         final f = switch (format) {
           BatchFormat.png => ArtworkFormat.png,
           BatchFormat.jpeg => ArtworkFormat.jpeg,
           _ => ArtworkFormat.webp,
         };
-        data = await compute(encodeArtwork, (
-          document: doc.encode(),
-          format: f,
+        data = await encodeCurrentArtwork(
+          doc,
+          f,
           divisor: 1,
-          whitePaper: true,
-        ));
+          includePaper: true,
+        );
       } else {
-        final process =
-            format == BatchFormat.progressSequence ||
-            format == BatchFormat.progressGif ||
-            format == BatchFormat.progressMp4;
-        ClipSource source;
-        if (process) {
-          final dir = Directory('${p.sketchFile.path}.progress');
-          if (!await dir.exists())
-            throw StateError('“${p.name}” has no drawing progress recording.');
-          final recording = ProgressRecording(dir);
-          await recording.open(doc, createBaseline: false);
-          source = progressSource(recording, recording.width, recording.height);
-        } else {
-          if (doc.frameCount < 2 && doc.videoEdit == null)
-            throw StateError('“${p.name}” has no animation.');
-          source = timelineSource(doc, project: p.directory);
-        }
         final f = switch (format) {
           BatchFormat.mp4 || BatchFormat.progressMp4 => ClipFormat.mp4,
           BatchFormat.sequence ||
           BatchFormat.progressSequence => ClipFormat.sequence,
           _ => ClipFormat.gif,
         };
-        data = await encodeClip(source, f, edge);
+        data = await _withGalleryClip(
+          p,
+          f,
+          process,
+          timing,
+          speed,
+          (source) => encodeClip(source, f, edge),
+        );
       }
       final name = '${safeExportName(p.name)}.${format.ext}';
       if (zip == null) return (bytes: data, name: name, mime: format.mime);
@@ -119,9 +176,12 @@ Future<({Uint8List bytes, String name, String mime})> encodeGallerySelection(
     }
     if (package.isNotEmpty) {
       final bytes = await compute(
-        (request) =>
-            encodeNativePackages(request.projects, stacks: request.stacks),
-        (projects: package, stacks: stacks),
+        (request) => encodeNativePackages(
+          request.projects,
+          stacks: request.stacks,
+          covers: request.covers,
+        ),
+        (projects: package, stacks: stacks, covers: covers),
       );
       return (
         bytes: bytes,
@@ -176,6 +236,111 @@ Future<void> exportGallerySelection(
   );
 }
 
+Future<bool> deliverSelectedMedia(
+  BuildContext context,
+  List<GalleryProject> projects,
+  BatchFormat format,
+  int edge,
+  void Function(int, String) progress, {
+  bool share = false,
+  ExportDestination? destination,
+  VideoExportTiming timing = VideoExportTiming.smooth,
+  ProgressExportSpeed speed = ProgressExportSpeed.normal,
+}) async {
+  final dir = await Directory.systemTemp.createTemp(
+    'tipstroke-gallery-export-',
+  );
+  try {
+    final files = <Map<String, String>>[];
+    var total = 0;
+    for (final (index, project) in projects.indexed) {
+      final name = '${safeExportName(project.name)}.${format.ext}';
+      final prefix = projects.length == 1
+          ? ''
+          : '${(index + 1).toString().padLeft(3, '0')}-';
+      final file = File('${dir.path}/$prefix$name');
+      if (format == BatchFormat.mp4 ||
+          format == BatchFormat.progressMp4 ||
+          format.isSequence) {
+        progress(index, project.name);
+        await _withGalleryClip(
+          project,
+          format.isSequence ? ClipFormat.sequence : ClipFormat.mp4,
+          format == BatchFormat.progressMp4 ||
+              format == BatchFormat.progressSequence,
+          timing,
+          speed,
+          (source) => format.isSequence
+              ? writeClipSequence(file, source, longEdge: edge)
+              : writeClipMp4(file, source, longEdge: edge),
+        );
+      } else {
+        final result = await encodeGallerySelection(
+          [project],
+          format,
+          edge,
+          (_, name) => progress(index, name),
+          speed: speed,
+          timing: timing,
+        );
+        await file.writeAsBytes(result.bytes);
+      }
+      total += await file.length();
+      if (projects.length > 1 && total > 512 * 1024 * 1024)
+        throw StateError('This export exceeds 512 MiB. Select fewer drawings.');
+      files.add({'path': file.path, 'name': name, 'mime': format.mime});
+    }
+
+    if (!context.mounted) return false;
+    final target =
+        destination ??
+        (share ? ExportDestination.share : ExportDestination.library);
+    if (files.length == 1) {
+      final item = files.single;
+      return await deliverExportFile(
+        context,
+        target,
+        File(item['path']!),
+        item['name']!,
+        format.mime,
+      );
+    }
+    if (target == ExportDestination.share && !format.isSequence) {
+      return await shareExportFiles(context, [
+        for (final item in files) XFile(item['path']!, mimeType: item['mime']),
+      ]);
+    }
+    Future<File> archiveFiles() async {
+      final archive = File('${dir.path}/Drawings.zip');
+      final zip = ZipFileEncoder()..create(archive.path);
+      try {
+        for (final item in files) {
+          await zip.addFile(File(item['path']!), null, ZipFileEncoder.store);
+        }
+      } finally {
+        await zip.close();
+      }
+      return archive;
+    }
+
+    if (target == ExportDestination.files ||
+        target == ExportDestination.share) {
+      final archive = await archiveFiles();
+      if (!context.mounted) return false;
+      return await deliverExportFile(
+        context,
+        target,
+        archive,
+        'Drawings.zip',
+        'application/zip',
+      );
+    }
+    return await deliverLibraryBatch(context, files, archiveFiles);
+  } finally {
+    await dir.delete(recursive: true);
+  }
+}
+
 class _Batch extends StatefulWidget {
   const _Batch(this.projects, this.stacks);
   final List<GalleryProject> projects;
@@ -187,35 +352,92 @@ class _Batch extends StatefulWidget {
 class _BatchState extends State<_Batch> {
   var format = BatchFormat.editable;
   var edge = 1024;
+  var timing = VideoExportTiming.smooth;
+  var speed = ProgressExportSpeed.normal;
   bool busy = false;
   String? error;
   int index = 0;
   String current = '';
-  Future<void> save() async {
+  Future<void> save({bool share = false}) async {
     setState(() {
       busy = true;
       error = null;
     });
     try {
-      final result = await encodeGallerySelection(
-        widget.projects,
-        format,
-        edge,
-        (i, s) {
-          if (mounted)
-            setState(() {
-              index = i;
-              current = s;
-            });
-        },
-        stacks: widget.stacks,
-      );
-      final output = await FilePicker.saveFile(
-        fileName: result.name,
-        bytes: result.bytes,
-        mimeType: result.mime,
-      );
-      if (output != null && mounted) Navigator.pop(context);
+      final destination = share
+          ? ExportDestination.share
+          : await chooseExportDestination(context, format.mime);
+      if (destination == null || !mounted) return;
+      void progress(int i, String name) {
+        if (mounted)
+          setState(() {
+            index = i;
+            current = name;
+          });
+      }
+
+      bool saved;
+      if (format == BatchFormat.editable) {
+        final drawings = <ProjectPackageInput>[], covers = <int, Uint8List>{};
+        for (final (i, project) in widget.projects.indexed) {
+          progress(i, project.name);
+          final doc = Sketch();
+          await SketchStore(project.sketchFile).open(doc);
+          await addEditableDrawing(
+            drawings,
+            covers,
+            doc,
+            project.name,
+            project.directory,
+          );
+        }
+        if (!mounted) return;
+        saved = await deliverEditableProjects(
+          context,
+          destination,
+          drawings.length == 1 ? drawings.single.name : 'Drawings',
+          drawings,
+          covers: covers,
+          stacks: widget.stacks,
+        );
+      } else if (format == BatchFormat.mp4 ||
+          format == BatchFormat.progressMp4 ||
+          format.isSequence ||
+          ((destination == ExportDestination.library ||
+                  (share &&
+                      (format.mime.startsWith('image/') ||
+                          format.mime.startsWith('video/')))) &&
+              widget.projects.length > 1)) {
+        saved = await deliverSelectedMedia(
+          context,
+          widget.projects,
+          format,
+          edge,
+          progress,
+          destination: destination,
+          speed: speed,
+          timing: timing,
+        );
+      } else {
+        final result = await encodeGallerySelection(
+          widget.projects,
+          format,
+          edge,
+          progress,
+          stacks: widget.stacks,
+          speed: speed,
+          timing: timing,
+        );
+        if (!mounted) return;
+        saved = await deliverExport(
+          context,
+          destination,
+          result.name,
+          result.bytes,
+          result.mime,
+        );
+      }
+      if (saved && mounted) Navigator.pop(context);
     } catch (e) {
       if (mounted) setState(() => error = 'Could not export selection. $e');
     } finally {
@@ -227,6 +449,7 @@ class _BatchState extends State<_Batch> {
   Widget build(BuildContext context) => PopScope(
     canPop: !busy,
     child: AlertDialog(
+      scrollable: true,
       title: Text(
         'Export ${widget.projects.length == 1 ? 'drawing' : '${widget.projects.length} drawings'}',
       ),
@@ -242,6 +465,24 @@ class _BatchState extends State<_Batch> {
             ],
             onChanged: busy ? null : (v) => setState(() => format = v!),
           ),
+          if ([
+            BatchFormat.gif,
+            BatchFormat.mp4,
+            BatchFormat.sequence,
+          ].contains(format))
+            VideoTimingPicker(
+              value: timing,
+              onChanged: busy ? null : (v) => setState(() => timing = v),
+            ),
+          if ([
+            BatchFormat.progressGif,
+            BatchFormat.progressMp4,
+            BatchFormat.progressSequence,
+          ].contains(format))
+            ProgressSpeedPicker(
+              value: speed,
+              onChanged: busy ? null : (v) => setState(() => speed = v),
+            ),
           if (format.index >= BatchFormat.gif.index)
             DropdownButton<int>(
               isExpanded: true,
@@ -267,10 +508,12 @@ class _BatchState extends State<_Batch> {
           onPressed: busy ? null : () => Navigator.pop(context),
           child: const Text('Cancel'),
         ),
-        FilledButton(
-          onPressed: busy ? null : save,
-          child: const Text('Save file'),
+        TextButton.icon(
+          onPressed: busy ? null : () => save(share: true),
+          icon: const Icon(Icons.ios_share),
+          label: const Text('Share'),
         ),
+        FilledButton(onPressed: busy ? null : save, child: const Text('Save')),
       ],
     ),
   );

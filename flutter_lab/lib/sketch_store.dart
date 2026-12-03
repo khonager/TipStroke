@@ -4,6 +4,14 @@ import 'dart:math';
 import 'dart:typed_data';
 import 'package:flutter/foundation.dart' show compute;
 import 'sketch.dart';
+import 'native_replay_files.dart';
+import 'cel_tiles.dart';
+
+class _SavedReadFailure implements Exception {
+  _SavedReadFailure(this.error, this.stack);
+  final Object error;
+  final StackTrace stack;
+}
 
 typedef _Blob = ({String path, Uint32List pixels});
 
@@ -17,20 +25,45 @@ Future<void> _writeTiles(List<_Blob> batch) async {
   }
 }
 
-Future<Map<String, Uint32List>> _readTiles(Map<String, String> paths) async {
+// This callback runs on a worker isolate. Read one compressed file at a time
+// and return the finished map through the isolate's ownership transfer.
+Map<String, Uint32List> _readTiles(
+  ({String directory, List<String> names}) blobs,
+) {
   final result = <String, Uint32List>{};
-  for (final entry in paths.entries) {
-    final decoded = zlib.decode(await File(entry.value).readAsBytes());
+  for (final name in blobs.names) {
+    final decoded = zlib.decode(
+      File('${blobs.directory}/$name').readAsBytesSync(),
+    );
     if (decoded.length != Sketch.tilePixels * 4)
       throw const FormatException('Invalid tile payload');
     final bytes = decoded is Uint8List ? decoded : Uint8List.fromList(decoded);
-    result[entry.key] = Uint32List.sublistView(bytes);
+    result[name] = Uint32List.sublistView(bytes);
+  }
+  return result;
+}
+
+// Validate the entire generation before recovery chooses it. Only the current
+// frame needs expanded paint at editable open.
+Map<String, EncodedCelTile> _readDormantTiles(
+  ({String directory, List<String> names}) request,
+) {
+  final result = <String, EncodedCelTile>{};
+  for (final name in request.names) {
+    final bytes = File('${request.directory}/$name').readAsBytesSync();
+    if (zlib.decode(bytes).length != Sketch.tilePixels * 4) {
+      throw const FormatException('Invalid tile payload');
+    }
+    result[name] = EncodedCelTile(bytes);
   }
   return result;
 }
 
 Uint8List _readLegacy(Uint8List packed) =>
     Uint8List.fromList(zlib.decode(packed));
+
+Map<String, dynamic> _decodeManifest(String text) =>
+    jsonDecode(text) as Map<String, dynamic>;
 
 class SketchStore {
   SketchStore(this.file, {this.retainVersions = false});
@@ -81,7 +114,10 @@ class SketchStore {
     }
     if (tag == 0x78) return null; // zlib header used by lab format 1 and 2
     if (tag != 0x7b) throw const FormatException('Unknown sketch format');
-    final map = jsonDecode(await source.readAsString()) as Map<String, dynamic>;
+    final text = await source.readAsString();
+    final map = text.length > 128 * 1024
+        ? await compute(_decodeManifest, text)
+        : _decodeManifest(text);
     if (map['format'] != 'tipstroke.tiles' ||
         map['version'] != 1 ||
         map['revision'] is! String)
@@ -97,70 +133,190 @@ class SketchStore {
     return 'legacy-${stat.size}-${stat.modified.microsecondsSinceEpoch}';
   }
 
-  Set<String> _references(Map<String, dynamic>? index) {
+  static Set<String> manifestReferences(Map<String, dynamic>? index, {bool preview = false}) {
     if (index == null) return {};
     final names = <String>{};
-    for (final layer in index['layers'] as List) {
-      final cels = (layer['cels'] as Map?) ?? {};
-      for (final value in [
-        ...(layer['tiles'] as Map).values,
-        for (final cel in cels.values) ...(cel as Map).values,
-        if (layer['photoFile'] != null) layer['photoFile'],
-        ...(layer['photoMaskFiles'] as Map? ?? {}).values,
-      ]) {
-        if (value is! String || !_validName.hasMatch(value))
-          throw const FormatException('Invalid tile filename');
-        names.add(value);
+    void add(Object? value) {
+      if (value is! String || !_validName.hasMatch(value)) {
+        throw const FormatException('Invalid tile filename');
       }
+      names.add(value);
+    }
+
+    Iterable<dynamic> entries(Object? map) {
+      if (map is! Map)
+        throw const FormatException('Invalid tile reference map');
+      return map.values;
+    }
+
+    final layers = index['layers'];
+    if (layers is! List) throw const FormatException('Invalid saved layers');
+    for (final layer in layers) {
+      if (layer is! Map) throw const FormatException('Invalid saved layer');
+      entries(layer['tiles']).forEach(add);
+      if (preview) continue;
+      if (layer['cels'] case final cels?) {
+        for (final cel in entries(cels)) {
+          entries(cel).forEach(add);
+        }
+      }
+      final photo = layer['photoFile'];
+      if (photo != null) add(photo);
+      if (layer['photoMaskFiles'] case final masks?)
+        entries(masks).forEach(add);
     }
     return names;
   }
 
-  Future<void> _load(Sketch doc, File source) async {
+  Future<String?> _load(
+    Sketch doc,
+    File source, {
+    bool preview = false,
+    bool openingForChanges = false,
+    Map<String, dynamic>? manifest,
+    int? artworkFrame,
+    Map<String, WeakReference<Uint32List>>? frameTiles,
+  }) async {
+    doc.progressDirectory = Directory('${file.path}.progress');
     doc.videoDirectory = file.parent;
-    final index = await _manifest(source);
+    doc.nativeReplayDirectory = Directory('${file.parent.path}/$nativeReplayFolder');
+    var index = manifest ?? await _manifest(source);
     if (index == null) {
       doc.load(await compute(_readLegacy, await source.readAsBytes()));
-      _currentBlobs = {};
-      return;
+      if (openingForChanges) _currentBlobs = {};
+      return null;
     }
-    final references = _references(index);
-    final tiles = <String, Uint32List>{};
+    final timeline = index['timeline'] as Map<String, dynamic>?;
+    String? selected;
+    if (preview) {
+      final saved = (timeline?['selected'] ?? 0) as int;
+      final active = artworkFrame ?? saved;
+      if (timeline != null) {
+        final frames = timeline['frames'] as List;
+        if (active < 0 || active >= frames.length)
+          throw const FormatException('Invalid preview frame');
+        selected = (frames[active] as Map)['id'] as String;
+      }
+      final layers = index['layers'] as List;
+      // Hidden clipping sources still supply the raw alpha for visible paint.
+      final masks = {for (final l in layers) l['metadata']['clipSourceId']}
+        ..remove(null);
+      final rasterLayers = <Map<String, dynamic>>[];
+      for (final layer in layers) {
+        final meta = Map<String, dynamic>.of(
+          layer['metadata'] as Map<String, dynamic>,
+        );
+        var tiles = layer['tiles'];
+        if ((meta['visible'] == false || meta['opacity'] == 0) &&
+            !masks.contains(meta['id'])) {
+          tiles = <String, dynamic>{};
+        } else if (active != saved && meta['timelineBackground'] != true) {
+          tiles = layer['cels']?[selected] ?? <String, dynamic>{};
+        }
+        rasterLayers.add({'metadata': meta, 'tiles': tiles});
+      }
+      index = {...index, 'layers': rasterLayers};
+    }
+    final references = manifestReferences(index, preview: preview);
     final names = references.where((n) => n.endsWith('.z')).toList();
-    for (int i = 0; i < names.length; i += _batchSize) {
-      final paths = {
-        for (final name in names.skip(i).take(_batchSize))
-          name: '${_blobs.path}/$name',
-      };
-      tiles.addAll(await compute(_readTiles, paths));
+    final tiles = <String, Uint32List>{};
+    final dormant = <String, EncodedCelTile>{};
+    if (openingForChanges && timeline != null) {
+      final activeNames = manifestReferences(index, preview: true);
+      final dormantNames = names.where((n) => !activeNames.contains(n)).toList();
+      if (dormantNames.isNotEmpty) {
+        dormant.addAll(await compute(_readDormantTiles, (directory: _blobs.path, names: dormantNames)));
+        for (final tile in dormant.entries) {
+          _stored[tile.value.bytes] = tile.key;
+        }
+      }
     }
+    final missing = <String>[];
+    for (final name in names) {
+      if (dormant.containsKey(name)) continue;
+      final retained = frameTiles?[name]?.target;
+      if (retained == null) {
+        missing.add(name);
+      } else {
+        tiles[name] = retained;
+      }
+    }
+    if (missing.isNotEmpty) {
+      final decoded = await compute(_readTiles, (
+        directory: _blobs.path,
+        names: missing,
+      ));
+      if (frameTiles != null) {
+        // Encoders can hold consecutive frames for interpolation. Share their
+        // immutable paint without keeping finished frames alive during export.
+        decoded.updateAll((name, pixels) {
+          final buffer = pixels.asUnmodifiableView();
+          frameTiles[name] = WeakReference(buffer);
+          return buffer;
+        });
+      }
+      tiles.addAll(decoded);
+    }
+    // Duplicated photo layers can refer to the same immutable attachment.
+    // Keep ownership shared after reopening, as it was before saving.
+    final attachments = <String, Uint8List>{};
+    Future<Uint8List> attachment(String name) async {
+      final existing = attachments[name];
+      if (existing != null) return existing;
+      final data = await File('${_blobs.path}/$name').readAsBytes();
+      _stored[data] = name;
+      return attachments[name] = data;
+    }
+
     final layers = <SketchDiskLayer>[];
     for (final layer in index['layers'] as List) {
       Map<int, Uint32List> readMap(Map<String, dynamic> value) => {
         for (final e in value.entries) int.parse(e.key): tiles[e.value]!,
       };
-      final photo = layer['photoFile'] as String?;
-      final bytes = photo == null
-          ? null
-          : await File('${_blobs.path}/$photo').readAsBytes();
-      if (bytes != null) _stored[bytes] = photo;
+      final photo = preview ? null : layer['photoFile'] as String?;
+      final bytes = photo == null ? null : await attachment(photo);
       final masks = <String, Uint8List>{};
-      for (final entry
-          in (layer['photoMaskFiles'] as Map<String, dynamic>? ?? {}).entries) {
-        final name = entry.value as String;
-        final data = await File('${_blobs.path}/$name').readAsBytes();
-        _stored[data] = name;
-        masks[entry.key] = data;
+      final metadata = layer['metadata'] as Map<String, dynamic>;
+      if (preview) {
+        final source = metadata.remove('photo') as Map?;
+        final poses = metadata.remove('photoPoses') as Map?;
+        final pose = metadata['timelineBackground'] == true
+            ? null
+            : poses?[selected] as Map?;
+        metadata.remove('photoMaskSets');
+        if ((pose?['coverageOnly'] ?? source?['coverageOnly']) == true) {
+          metadata['visible'] = false;
+        }
+      } else {
+        for (final entry
+            in (layer['photoMaskFiles'] as Map<String, dynamic>? ?? {})
+                .entries) {
+          final name = entry.value as String;
+          masks[entry.key] = await attachment(name);
+        }
       }
       final result = SketchDiskLayer(
-        layer['metadata'] as Map<String, dynamic>,
+        metadata,
         readMap(layer['tiles'] as Map<String, dynamic>),
         photoBytes: bytes,
         maskBytes: masks,
       );
-      for (final cel
-          in ((layer['cels'] as Map<String, dynamic>?) ?? {}).entries) {
-        result.cels[cel.key] = readMap(cel.value as Map<String, dynamic>);
+      if (!preview) {
+        for (final cel
+            in ((layer['cels'] as Map<String, dynamic>?) ?? {}).entries) {
+          final refs = cel.value as Map<String, dynamic>;
+          if (dormant.isEmpty || !refs.values.any(dormant.containsKey)) {
+            result.cels[cel.key] = readMap(refs);
+          } else {
+            result.cels[cel.key] = CelTiles({
+              for (final e in refs.entries)
+                if (dormant[e.value] case final tile?) int.parse(e.key): tile,
+            }, {
+              for (final e in refs.entries)
+                if (tiles[e.value] case final tile?) int.parse(e.key): tile,
+            });
+          }
+        }
       }
       layers.add(result);
     }
@@ -170,7 +326,7 @@ class SketchStore {
         index['height'] as int,
         index['active'] as int,
         layers,
-        timeline: index['timeline'] as Map<String, dynamic>?,
+        timeline: artworkFrame == null ? timeline : null,
         galleryRotationQuarterTurns:
             index['galleryRotationQuarterTurns'] as int? ?? 0,
         backgroundColor: (index['backgroundColor'] ?? 0xffffffff) as int,
@@ -181,24 +337,106 @@ class SketchStore {
     for (final e in tiles.entries) {
       _stored[e.value] = e.key;
     }
-    _currentBlobs = references;
+    // Only an editable open establishes the generation that the next save
+    // must keep as its backup. Gallery reads can contain a subset of its cels.
+    if (openingForChanges) _currentBlobs = references;
+    return index['revision'] as String;
   }
+
+  /// Read the pixels needed for a gallery still without inflating dormant cels
+  /// or reading original image sources. The editable open validates all blobs.
+  Future<void> readArtwork(Sketch doc) => _exclusive(() async {
+    if (!await file.exists() && !await _previous.exists()) return;
+    try {
+      await _load(doc, file, preview: true);
+    } on Object {
+      if (!await _previous.exists()) rethrow;
+      await _load(doc, _previous, preview: true);
+    }
+  });
+
+  /// Keep the saved generation available throughout export. Ordinary animation
+  /// cels are decoded one frame at a time, including cels held over source video.
+  Future<T> withAnimationFrames<T>(
+    Future<T> Function(Sketch, Future<Sketch> Function(int)? readFrame) encode,
+  ) => _exclusive(() async {
+    Future<R> read<R>(Future<R> operation) async {
+      try {
+        return await operation;
+      } catch (error, stack) {
+        throw _SavedReadFailure(error, stack);
+      }
+    }
+
+    Future<T> from(File source) async {
+      final manifest = await read(_manifest(source));
+      final timeline = manifest?['timeline'];
+      final paged = timeline is Map;
+      final initial = Sketch();
+      final frameTiles = paged ? <String, WeakReference<Uint32List>>{} : null;
+      await read(
+        _load(
+          initial,
+          source,
+          manifest: manifest,
+          preview: paged,
+          frameTiles: frameTiles,
+        ),
+      );
+      Future<Sketch> readFrame(int index) async {
+        // A media playhead can rest in an uncovered gap while its selected
+        // painting still has ink. Return that cel independent of the playhead.
+        if (index == initial.selectedFrame && initial.videoEdit == null)
+          return initial;
+        final frame = Sketch();
+        await read(
+          _load(
+            frame,
+            source,
+            manifest: manifest,
+            preview: true,
+            artworkFrame: index,
+            frameTiles: frameTiles,
+          ),
+        );
+        return frame;
+      }
+
+      return encode(initial, paged ? readFrame : null);
+    }
+
+    try {
+      try {
+        return await from(file);
+      } on _SavedReadFailure {
+        if (!await _previous.exists()) rethrow;
+        return await from(_previous);
+      }
+    } on _SavedReadFailure catch (failure) {
+      Error.throwWithStackTrace(failure.error, failure.stack);
+    }
+  });
 
   Future<bool> open(Sketch doc) => _exclusive(() async {
     if (!await file.exists() && !await _previous.exists()) return false;
+    String? revision;
+    var recovered = false;
     try {
-      await _load(doc, file);
+      revision = await _load(doc, file, openingForChanges: true);
     } on Object {
       if (!await _previous.exists()) rethrow;
-      await _load(doc, _previous);
+      revision = await _load(doc, _previous, openingForChanges: true);
+      recovered = true;
       await _previous.copy(_staging.path);
       await _staging.rename(file.path);
     }
-    _base = await _identity();
-    _previousBlobs = {};
-    if (await _previous.exists()) {
+    // The exclusive lock covers the entire open and any backup restoration.
+    // Only legacy files need the size and timestamp identity after a copy.
+    _base = revision ?? await _identity();
+    _previousBlobs = recovered ? _currentBlobs : {};
+    if (!recovered && await _previous.exists()) {
       try {
-        _previousBlobs = _references(await _manifest(_previous));
+        _previousBlobs = manifestReferences(await _manifest(_previous));
       } on FormatException {
         // A valid primary generation is sufficient to repair the backup on the next write.
       }
@@ -231,7 +469,8 @@ class SketchStore {
       (_) => random.nextInt(256).toRadixString(16).padLeft(2, '0'),
     ).join();
     final fresh = <Uint32List, String>{};
-    final photos = <Uint8List, String>{};
+    final verbatim = <Uint8List, String>{};
+    var serial = 0;
     final layers = <Map<String, dynamic>>[];
     final references = <String>{};
     bool known(String? name) =>
@@ -239,31 +478,37 @@ class SketchStore {
         (retainVersions ||
             _currentBlobs.contains(name) ||
             _previousBlobs.contains(name));
+    String fileForBytes(Uint8List bytes, String extension) {
+      final old = _stored[bytes];
+      final name = known(old)
+          ? old!
+          : verbatim.putIfAbsent(bytes, () => '$revision-${serial++}.$extension');
+      references.add(name);
+      return name;
+    }
+
     Map<String, String> tileMap(Map<int, Uint32List> tiles) {
       final names = <String, String>{};
-      for (final e in tiles.entries) {
-        final old = _stored[e.value];
+      for (final key in tiles.keys) {
+        final encoded = tiles is CelTiles ? tiles.encoded[key] : null;
+        if (encoded != null) {
+          names[key.toString()] = fileForBytes(encoded.bytes, 'z');
+          continue;
+        }
+        final pixels = tiles[key]!;
+        final old = _stored[pixels];
         final name = known(old)
             ? old!
-            : fresh.putIfAbsent(e.value, () => '$revision-${fresh.length}.z');
-        names[e.key.toString()] = name;
+            : fresh.putIfAbsent(pixels, () => '$revision-${serial++}.z');
+        names[key.toString()] = name;
         references.add(name);
       }
       return names;
     }
 
-    String photoFile(Uint8List bytes) {
-      final old = _stored[bytes];
-      final name = known(old)
-          ? old!
-          : photos.putIfAbsent(bytes, () => '$revision-${photos.length}.photo');
-      references.add(name);
-      return name;
-    }
-
     for (final layer in image.layers) {
       final bytes = layer.photoBytes;
-      final photo = bytes == null ? null : photoFile(bytes);
+      final photo = bytes == null ? null : fileForBytes(bytes, 'photo');
       layers.add({
         'metadata': layer.metadata,
         'tiles': tileMap(layer.tiles),
@@ -271,17 +516,17 @@ class SketchStore {
         if (layer.maskBytes.isNotEmpty)
           'photoMaskFiles': {
             for (final entry in layer.maskBytes.entries)
-              entry.key: photoFile(entry.value),
+              entry.key: fileForBytes(entry.value, 'photo'),
           },
         if (layer.cels.isNotEmpty)
           'cels': {for (final e in layer.cels.entries) e.key: tileMap(e.value)},
       });
     }
     try {
-      for (final photo in photos.entries) {
+      for (final blob in verbatim.entries) {
         await File(
-          '${_blobs.path}/${photo.value}',
-        ).writeAsBytes(photo.key, flush: true);
+          '${_blobs.path}/${blob.value}',
+        ).writeAsBytes(blob.key, flush: true);
       }
       final pending = fresh.entries.toList();
       for (int i = 0; i < pending.length; i += _batchSize) {
@@ -309,7 +554,7 @@ class SketchStore {
       );
       if (remainingBytes != null) {
         archiveBytes = await _staging.length();
-        for (final name in [...fresh.values, ...photos.values]) {
+        for (final name in [...fresh.values, ...verbatim.values]) {
           archiveBytes += await File('${_blobs.path}/$name').length();
         }
         if (archiveBytes > remainingBytes)
@@ -323,7 +568,7 @@ class SketchStore {
     } catch (_) {
       _needsSweep = true;
       if (retainVersions) {
-        for (final name in [...fresh.values, ...photos.values]) {
+        for (final name in [...fresh.values, ...verbatim.values]) {
           final orphan = File('${_blobs.path}/$name');
           if (await orphan.exists()) await orphan.delete();
         }
@@ -336,7 +581,7 @@ class SketchStore {
     _currentBlobs = references;
     _base = revision;
     fresh.forEach((pixels, name) => _stored[pixels] = name);
-    photos.forEach((bytes, name) => _stored[bytes] = name);
+    verbatim.forEach((bytes, name) => _stored[bytes] = name);
     if (retainVersions) return archiveBytes;
     // Garbage collection follows the atomic commit and retains the previous generation.
     // A crash before or during cleanup cannot delete a referenced tile.

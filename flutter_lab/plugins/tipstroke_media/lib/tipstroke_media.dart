@@ -4,10 +4,9 @@ class MediaDecoder {
   static const _channel = MethodChannel('dev.tipstroke/media');
   static Future<int> durationMs(String path) async =>
       (await _channel.invokeMethod<int>('duration', {'path': path}))!;
-  static Future<({int durationMs, int width, int height})> videoInfo(
-    String path,
-  ) async {
-    final info = await _channel.invokeMapMethod<String, int>('videoInfo', {
+  static Future<({int durationMs, int width, int height, double? frameRate})>
+  videoInfo(String path) async {
+    final info = await _channel.invokeMapMethod<String, num>('videoInfo', {
       'path': path,
     });
     final duration = info?['durationMs'];
@@ -23,7 +22,13 @@ class MediaDecoder {
         'The video dimensions or duration are invalid.',
       );
     }
-    return (durationMs: duration, width: width, height: height);
+    final fps = info?['frameRate']?.toDouble();
+    return (
+      durationMs: duration.toInt(),
+      width: width.toInt(),
+      height: height.toInt(),
+      frameRate: fps != null && fps.isFinite && fps > 0 ? fps : null,
+    );
   }
 
   static Future<Uint8List> frame(String path, int ms, int maxEdge) async =>

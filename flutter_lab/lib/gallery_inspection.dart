@@ -3,6 +3,7 @@ import 'dart:ui' as ui;
 import 'dart:math' as math;
 import 'package:flutter/foundation.dart' show SynchronousFuture;
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart' show CustomSemanticsAction;
 import 'gallery_store.dart';
 import 'gallery_thumbnail.dart';
 
@@ -40,9 +41,9 @@ class _GridImage extends ImageProvider<_GridImage> {
   int get hashCode => Object.hash(project.directory.path, project.modified);
 }
 
-Widget artworkImage(ImageProvider image) => Image(
+Widget artworkImage(ImageProvider image, {BoxFit fit = BoxFit.contain}) => Image(
   image: image,
-  fit: BoxFit.contain,
+  fit: fit,
   errorBuilder: (_, __, ___) => const Center(child: Icon(Icons.draw_outlined)),
 );
 
@@ -190,6 +191,12 @@ class _PinchArtworkState extends State<PinchArtwork> {
     if (!widget.enabled) return;
     if (points.isEmpty) pinched = false;
     points[e.pointer] = e.position;
+    if (pinched) {
+      // A third contact or a replacement finger ends this preview. Wait for
+      // every finger to lift before starting another one on the same card.
+      clear();
+      return;
+    }
     if (points.length != 2) return;
     final viewport = MediaQuery.sizeOf(context);
     final box = context.findRenderObject()! as RenderBox;
@@ -241,10 +248,14 @@ class _PinchArtworkState extends State<PinchArtwork> {
   }
 
   void end(PointerEvent e, bool cancel) {
-    points.remove(e.pointer);
+    if (points.remove(e.pointer) == null) return;
+    if (cancel) {
+      clear();
+      return;
+    }
     if (points.isNotEmpty || overlay == null) return;
     clear();
-    if (!cancel && zoom >= .5 && zoom > initial) widget.inspect();
+    if (zoom >= .5 && zoom > initial) widget.inspect();
   }
 
   @override
@@ -253,13 +264,29 @@ class _PinchArtworkState extends State<PinchArtwork> {
     onPointerMove: move,
     onPointerUp: (e) => end(e, false),
     onPointerCancel: (e) => end(e, true),
-    child: InkWell(
-      onTap: widget.enabled
-          ? () {
-              if (!pinched) widget.open();
+    child: Semantics(
+      button: true,
+      enabled: widget.enabled,
+      label: 'Open ${widget.project.name}',
+      onTap: widget.enabled ? widget.open : null,
+      customSemanticsActions: widget.enabled
+          ? {
+              const CustomSemanticsAction(label: 'Inspect drawing'):
+                  widget.inspect,
             }
           : null,
-      child: artworkImage(galleryThumbnail(widget.project)),
+      excludeSemantics: true,
+      child: InkWell(
+        onTap: widget.enabled
+            ? () {
+                if (!pinched) widget.open();
+              }
+            : null,
+        child: artworkImage(
+          galleryThumbnail(widget.project),
+          fit: BoxFit.cover,
+        ),
+      ),
     ),
   );
 }

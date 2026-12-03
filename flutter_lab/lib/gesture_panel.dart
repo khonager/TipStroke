@@ -1,5 +1,8 @@
 import 'package:flutter/material.dart';
 import 'gesture_options.dart';
+import 'editor_log.dart';
+import 'export_destination.dart';
+import 'photo_import.dart';
 
 Future<void> showGestureSettings(
   BuildContext context,
@@ -29,6 +32,27 @@ Future<void> showGestureSettings(
           child: ListView(
             padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
             children: [
+              ListTile(
+                leading: const Icon(Icons.save_alt),
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Export destination'),
+                onTap: () => showExportSettings(context),
+              ),
+              ListTile(
+                leading: const Icon(Icons.add_photo_alternate_outlined),
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Image import picker'),
+                onTap: () => showImageImportSettings(context),
+              ),
+              ListTile(
+                leading: const Icon(Icons.bug_report_outlined),
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Crash and debug log'),
+                onTap: () => showDialog<void>(
+                  context: context,
+                  builder: (_) => const EditorLogDialog(),
+                ),
+              ),
               Text(
                 'Gestures and pen',
                 style: Theme.of(context).textTheme.titleLarge,
@@ -42,12 +66,30 @@ Future<void> showGestureSettings(
                 ],
                 onChanged: (v) => setState(() => g.drag = v!),
               ),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Hold for drawing tools'),
+                subtitle: const Text(
+                  'Hold Eraser, slide to a tool, then lift to select it.',
+                ),
+                value: g.holdToolPicker,
+                onChanged: (v) => setState(() => g.holdToolPicker = v),
+              ),
               action('One-finger hold', g.hold, (v) => g.hold = v),
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
                 title: const Text('Lock canvas rotation'),
                 value: g.rotationLocked,
                 onChanged: (v) => setState(() => g.rotationLocked = v),
+              ),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Focused drawing mode'),
+                subtitle: const Text(
+                  'Hide the system navigation bar while drawing. Swipe from the edge to reveal it.',
+                ),
+                value: g.focusedDrawing,
+                onChanged: (v) => setState(() => g.focusedDrawing = v),
               ),
               action('Two-finger tap', g.two, (v) => g.two = v),
               action('Three-finger tap', g.three, (v) => g.three = v),

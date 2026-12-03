@@ -5,7 +5,10 @@ import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'sketch.dart';
+import 'cel_tiles.dart';
 import 'photo_layer.dart';
+import 'native_replay_files.dart';
+import 'progress_package.dart';
 
 final _id = RegExp(r'^[a-zA-Z0-9_-]+$');
 final _tileName = RegExp(r'^(\d+)_(\d+)\.png$');
@@ -38,31 +41,34 @@ Future<Map<String, dynamic>> _readJson(File f) async {
 Future<List<({String name, Directory directory})>> listNativeDrawings(
   Directory support,
 ) async {
+  final result = await nativeDrawingEntries(support).toList();
+  return result..sort((a, b) => a.name.compareTo(b.name));
+}
+
+Stream<({String name, Directory directory})> nativeDrawingEntries(
+  Directory support, {Set<String> exclude = const {}}
+) async* {
   final root = Directory('${support.path}/drawings');
-  final result = <({String name, Directory directory})>[];
-  if (!await root.exists()) return result;
+  if (!await root.exists()) return;
   await for (final entry in root.list(followLinks: false)) {
-    if (entry is! Directory ||
-        !_id.hasMatch(
-          entry.uri.pathSegments.where((part) => part.isNotEmpty).last,
-        ))
-      continue;
+    if (entry is! Directory) continue;
+    final id = entry.uri.pathSegments.lastWhere((part) => part.isNotEmpty);
+    if (!_id.hasMatch(id) || exclude.contains(id)) continue;
     final manifest = File('${entry.path}/manifest.json');
     if (!await manifest.exists()) continue;
     try {
       final m = await _readJson(manifest);
       if (m['name'] is String)
-        result.add((name: m['name'] as String, directory: entry));
+        yield (name: m['name'] as String, directory: entry);
     } on FormatException {
       continue;
     } on FileSystemException {
       continue;
     }
   }
-  return result..sort((a, b) => a.name.compareTo(b.name));
 }
 
-/// Read only the native package. Its replay log and undo state stay in the original.
+/// Read editable artwork and retain any native replay alongside its source.
 Future<({String name, Sketch sketch})> importNativeDrawing(
   Directory directory,
 ) async {
@@ -277,6 +283,22 @@ Future<({String name, Sketch sketch})> importNativeDrawing(
     final sources = [
       for (var li = 0; li < layers.length; li++) sketch.layerPhoto(li),
     ];
+    // Empty frames commonly have no directory at all. Scan each raster layer
+    // once instead of issuing a filesystem lookup for every frame/layer pair.
+    final paintedFolders = <String, Map<String, Directory>>{};
+    for (var li = 0; li < layers.length; li++) {
+      if (sources[li] != null) continue;
+      final id = layers[li]['id'] as String;
+      final root = Directory('${directory.path}/animation/cels/$id');
+      if (!await root.exists()) continue;
+      final folders = paintedFolders[id] = {};
+      await for (final entry in root.list(followLinks: false)) {
+        if (entry is Directory) {
+          folders[entry.uri.pathSegments.lastWhere((part) => part.isNotEmpty)] = entry;
+        }
+      }
+    }
+    final celBudget = AnimationCelBudget();
     for (var fi = 0; fi < frames.length; fi++) {
       sketch.selectFrame(fi);
       final time = raw[fi]['sourceTimeUs'], duration = raw[fi]['durationUs'];
@@ -303,23 +325,22 @@ Future<({String name, Sketch sketch})> importNativeDrawing(
           }
           await sketch.placePhoto(
             li,
-            PhotoLayer.fromMetadata({
-              ...source.metadata,
-              ..._pose(f),
-            }, source.original),
+            source.withPoseMetadata(_pose(f)),
             importing: true,
+            importBudget: fi != selectedFrame || shared ? celBudget : null,
             backgroundCel: shared,
           );
         } else {
-          final cel = Directory(
-            '${directory.path}/animation/cels/$id/${frames[fi].id}',
-          );
-          final hasCel = await _readTiles(
+          final cel = paintedFolders[id]?[frames[fi].id];
+          final hasCel = cel != null && await _readTiles(
             cel,
             sketch,
             li,
             backgroundCel: shared,
           );
+          if (hasCel && (fi != selectedFrame || shared)) {
+            await sketch.finishImportedRasterCel(li, celBudget);
+          }
           // Older exchange writers kept the selected cel in the ordinary layer.
           if (!shared && !hasCel && fi == selectedFrame) {
             await _readTiles(
@@ -334,9 +355,14 @@ Future<({String name, Sketch sketch})> importNativeDrawing(
     sketch.selectFrame(selectedFrame);
     if (animation['media'] != null)
       await _readMedia(directory, animation, sketch);
+    await sketch.prepareFrame(sketch.selectedFrame, () => true);
   }
   sketch.selectLayer(selected);
   sketch.resetHistory();
+  final progress = Directory('${directory.path}/$packagedProgressFolder');
+  if (await progress.exists()) sketch.progressDirectory = progress;
+  if (await hasNativeReplay(directory))
+    sketch.nativeReplayDirectory = directory;
   return (name: name, sketch: sketch);
 }
 
@@ -373,7 +399,12 @@ Future<void> _readTile(
 ) async {
   if (await file.length() > 2 * 1024 * 1024)
     throw const FormatException('Oversized native tile.');
-  final bytes = await file.readAsBytes();
+  await addNativePngTile(await file.readAsBytes(), x, y, sketch, layer, backgroundCel);
+}
+
+Future<void> addNativePngTile(
+  Uint8List bytes, int x, int y, Sketch sketch, int layer, bool backgroundCel,
+) async {
   if (bytes.length < 24)
     throw const FormatException('Truncated native PNG tile.');
   final header = ByteData.sublistView(bytes);
@@ -499,13 +530,22 @@ Map<String, dynamic> _pose(Map<String, dynamic> layer) {
     'stretchX': layer['stretchX'] ?? 1,
     'stretchY': layer['stretchY'] ?? 1,
     'filtered': layer['filtered'] ?? true,
-    if (layer['crop'] != null) 'crop': layer['crop'],
-    if (layer['warp'] != null) 'warp': layer['warp'],
+    'crop': layer['crop'],
+    'warp': layer['warp'],
     'coverageOnly': layer['coverageOnly'] ?? false,
   };
 }
 
 Future<void> persistImportedMedia(Sketch doc, Directory project) async {
+  final progress = doc.progressDirectory;
+  if (progress != null && progress.path != '${project.path}/sketch.bin.progress') {
+    await installPackagedProgress(progress, project);
+    doc.progressDirectory = Directory('${project.path}/sketch.bin.progress');
+  }
+  final replay = doc.nativeReplayDirectory;
+  if (replay != null) {
+    doc.nativeReplayDirectory = await retainNativeReplay(replay, project);
+  }
   if (doc.pendingVideoSources.isEmpty) return;
   final target = await Directory(
     '${project.path}/media',
@@ -576,6 +616,19 @@ Future<void> _readMedia(
             'keyframes': [],
           },
         ];
-  sketch.setVideoEdit(VideoEdit.fromJson({'assets': assets, 'clips': clips}));
+  final overlays = raw['timedOverlays'] as List? ?? const [];
+  sketch.setVideoEdit(
+    VideoEdit.fromJson({
+      'assets': assets,
+      'clips': [
+        if (raw['overlayOnly'] != true) ...clips,
+        for (final overlay in overlays) overlay['clip'],
+      ],
+      'overlayStarts': {
+        for (final overlay in overlays)
+          overlay['clip']['id']: overlay['startUs'],
+      },
+    }),
+  );
   sketch.seekVideo(animation['mediaPositionUs'] as int? ?? 0);
 }
