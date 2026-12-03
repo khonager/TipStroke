@@ -108,16 +108,19 @@ Future<ui.Image?> videoFrameImage(
   int width,
   int height, {
   VideoEdit? editOverride,
+  Set<String>? includedClips,
 }) async {
   final edit = editOverride ?? doc.videoEdit;
   if (edit == null) return null;
   if (width < 1 || height < 1) throw ArgumentError('Invalid output dimensions');
+  if (includedClips != null && includedClips.isEmpty) return null;
   final recorder = ui.PictureRecorder(), canvas = ui.Canvas(recorder);
   final active = edit.samples(timeUs);
   final images = <ui.Image>[];
   try {
     for (int i = 0; i < active.length; i++) {
       final sample = active[i], c = sample.clip, a = edit.assets[c.assetId]!;
+      if (includedClips != null && !includedClips.contains(c.id)) continue;
       final pose = c.poseAt(sample.localUs);
       if (sample.opacity * pose.opacity * 255 < 1) continue;
       final frame = await clipSourceFrame(

@@ -5,7 +5,7 @@
 ## What you can install
 
 - **Android via Core · .35.** In TipStroke, choose Development → Other versions → 0.1.0-flutter.35. The cloud emulator installed it over .34 through Android’s installer. [Core upgrade check](https://github.com/khonager/TipStroke/actions/runs/47100630663) · [Signed APK](https://github.com/khonager/TipStroke/releases/tag/flutter-lab-35)
-- **Apple via TestFlight · 0.1.1 (65)** is the last build confirmed in the internal tester groups. The .34 IPA passed signing and embedded binary checks. The matching .34 iPhone and iPad checks both passed. TestFlight delivery is being verified. [TestFlight delivery](https://github.com/khonager/TipStroke/actions/runs/47100257787)
+- **Apple via TestFlight · 0.1.1 (67).** Apple confirmed the .34 build is available to all three existing internal tester groups. The .35 delivery workflow is running. [.34 confirmation](https://github.com/khonager/TipStroke/actions/runs/47100257787) · [.35 delivery](https://github.com/khonager/TipStroke/actions/runs/47113553829)
 
 ## In progress
 

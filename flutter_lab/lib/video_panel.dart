@@ -5,7 +5,9 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'media_import.dart';
-import 'motion_export.dart' show renderClipFrame, encodeFramePng;
+import 'gallery_resample.dart' show decodePreviewPixels;
+import 'motion_export.dart'
+    show renderClipFrame, renderClipSnapshot, encodeFramePng;
 import 'package:flutter/foundation.dart' show compute;
 import 'dart:typed_data';
 import 'sketch.dart';
@@ -373,6 +375,53 @@ class _VideoPanelState extends State<_VideoPanel> {
       return compute(encodeFramePng, (w: w, h: h, rgba: rgba));
     }
 
+    Future<ui.Image?> contextFrame(bool foreground) async {
+      final clips = foreground
+          ? edit.clips.skip(index + 1)
+          : edit.clips.take(index);
+      final ids = clips.map((c) => c.id).toSet();
+      final active = edit
+          .samples(position)
+          .where((s) => ids.contains(s.clip.id));
+      final scale = math.min(1.0, 640 / math.max(doc.width, doc.height));
+      final w = math.max(1, (doc.width * scale).round());
+      final h = math.max(1, (doc.height * scale).round());
+      // Normal paint can be flattened once above the moving actor. Other
+      // blend modes depend on its position and use the exact composed preview.
+      final paint = foreground && !doc.needsBackgroundInTiles
+          ? doc.snapshotForDisk(currentFrameOnly: true)
+          : null;
+      final media = await videoFrameImage(
+        doc,
+        widget.project,
+        position,
+        w,
+        h,
+        editOverride: edit,
+        includedClips: active.map((s) => s.clip.id).toSet(),
+      );
+      if (paint == null || !paint.layers.any((layer) => layer.tiles.isNotEmpty))
+        return media;
+      try {
+        final bytes = await media?.toByteData(
+          format: ui.ImageByteFormat.rawStraightRgba,
+        );
+        final pixels = await renderClipSnapshot(
+          paint,
+          w,
+          h,
+          video: bytes?.buffer.asUint8List(
+            bytes.offsetInBytes,
+            bytes.lengthInBytes,
+          ),
+          includePaper: false,
+        );
+        return decodePreviewPixels(pixels, w, h);
+      } finally {
+        media?.dispose();
+      }
+    }
+
     final result = await showDialog<ClipKey>(
       context: context,
       builder: (_) => _PoseDialog(
@@ -388,6 +437,8 @@ class _VideoPanelState extends State<_VideoPanel> {
           640,
         ),
         previewFrame,
+        edit.isOverlay(index) ? contextFrame : null,
+        Color(doc.effectiveBackground),
       ),
     );
     if (result == null || !mounted) return;
@@ -892,7 +943,11 @@ class _PoseDialog extends StatefulWidget {
     this.aspect,
     this.load,
     this.previewFrame,
+    this.contextFrame,
+    this.paper,
   );
+  final Future<ui.Image?> Function(bool foreground)? contextFrame;
+  final Color paper;
   final Future<Uint8List> Function(ClipKey) previewFrame;
   final double aspect;
   final Future<ui.Image> Function() load;
@@ -915,7 +970,7 @@ class _PoseState extends State<_PoseDialog> {
           .firstOrNull
           ?.easing ??
       ClipEasing.linear;
-  ui.Image? image;
+  ui.Image? image, behind, inFront;
   bool failed = false, expanded = false;
   ClipKey get draft => ClipKey(
     widget.local,
@@ -972,6 +1027,30 @@ class _PoseState extends State<_PoseDialog> {
   void initState() {
     super.initState();
     _loadFrame();
+    if (widget.contextFrame != null) {
+      _loadContext(false);
+      _loadContext(true);
+    }
+  }
+
+  Future<void> _loadContext(bool foreground) async {
+    try {
+      final result = await widget.contextFrame!(foreground);
+      if (result == null) return;
+      if (!mounted) {
+        result.dispose();
+        return;
+      }
+      setState(() {
+        if (foreground) {
+          inFront = result;
+        } else {
+          behind = result;
+        }
+      });
+    } catch (error) {
+      debugPrint('Could not preview surrounding media: $error');
+    }
   }
 
   Future<void> _loadFrame() async {
@@ -989,6 +1068,8 @@ class _PoseState extends State<_PoseDialog> {
 
   @override
   void dispose() {
+    behind?.dispose();
+    inFront?.dispose();
     image?.dispose();
     super.dispose();
   }
@@ -1035,29 +1116,48 @@ class _PoseState extends State<_PoseDialog> {
               },
               child: ClipRect(
                 child: ColoredBox(
-                  color: const Color(0xff303238),
-                  child: image == null
-                      ? Center(
-                          child: failed
-                              ? const Text('Preview unavailable')
-                              : const CircularProgressIndicator(),
-                        )
-                      : Transform.translate(
-                          offset: center - size.center(Offset.zero),
-                          child: Transform.rotate(
-                            angle: r * math.pi / 180,
-                            child: Transform.scale(
-                              scale: s,
-                              child: Opacity(
-                                opacity: o,
-                                child: RawImage(
-                                  image: image,
-                                  fit: BoxFit.contain,
+                  color: widget.contextFrame == null
+                      ? const Color(0xff303238)
+                      : widget.paper,
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      if (behind != null)
+                        RawImage(
+                          key: const ValueKey("placement-behind"),
+                          image: behind,
+                          fit: BoxFit.fill,
+                        ),
+                      image == null
+                          ? Center(
+                              child: failed
+                                  ? const Text('Preview unavailable')
+                                  : const CircularProgressIndicator(),
+                            )
+                          : Transform.translate(
+                              offset: center - size.center(Offset.zero),
+                              child: Transform.rotate(
+                                angle: r * math.pi / 180,
+                                child: Transform.scale(
+                                  scale: s,
+                                  child: Opacity(
+                                    opacity: o,
+                                    child: RawImage(
+                                      image: image,
+                                      fit: BoxFit.contain,
+                                    ),
+                                  ),
                                 ),
                               ),
                             ),
-                          ),
+                      if (inFront != null)
+                        RawImage(
+                          key: const ValueKey("placement-in-front"),
+                          image: inFront,
+                          fit: BoxFit.fill,
                         ),
+                    ],
+                  ),
                 ),
               ),
             );

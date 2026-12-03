@@ -193,9 +193,11 @@ typedef _FrameInput = ({
   int w,
   int h,
   Uint8List? video,
+  bool includePaper,
 });
 Uint8List _render(_FrameInput input) {
   final doc = Sketch()..restoreFromDisk(input.snapshot);
+  final paper = input.includePaper ? doc.effectiveBackground : 0;
   final bytes = Uint8List(input.w * input.h * 4);
   const tile = Sketch.tileSize;
   var lastRow = -1;
@@ -208,7 +210,7 @@ Uint8List _render(_FrameInput input) {
         doc.columns,
         (x) => doc.compositeTile(
           lastRow * doc.columns + x,
-          includeBackground: true,
+          includeBackground: input.includePaper,
         ),
       );
     }
@@ -218,11 +220,9 @@ Uint8List _render(_FrameInput input) {
       final v = input.video;
       final int p;
       if (v == null) {
-        p =
-            tiles[sx ~/ tile]?[(sy % tile) * tile + sx % tile] ??
-            doc.effectiveBackground;
+        p = tiles[sx ~/ tile]?[(sy % tile) * tile + sx % tile] ?? paper;
       } else {
-        p = compositeMediaPixel(doc, sx, sy, v, i, doc.effectiveBackground);
+        p = compositeMediaPixel(doc, sx, sy, v, i, paper);
       }
       bytes[i] = p >> 16 & 255;
       bytes[i + 1] = p >> 8 & 255;
@@ -252,7 +252,14 @@ Future<Uint8List> renderClipSnapshot(
   int w,
   int h, {
   Uint8List? video,
-}) => compute(_render, (snapshot: snapshot, w: w, h: h, video: video));
+  bool includePaper = true,
+}) => compute(_render, (
+  snapshot: snapshot,
+  w: w,
+  h: h,
+  video: video,
+  includePaper: includePaper,
+));
 
 typedef RasterFrame = ({int w, int h, Uint8List rgba});
 Uint8List encodeFramePng(RasterFrame frame) => img.encodePng(

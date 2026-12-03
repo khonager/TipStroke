@@ -237,6 +237,106 @@ void main() {
     },
   );
 
+  testWidgets(
+    'placing an actor keeps lower and upper media stationary during a drag',
+    (t) async {
+      final dir = Directory.systemTemp.createTempSync('placement-stack');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final media = Directory('${dir.path}/media')..createSync();
+      final assets = <String, VideoAsset>{};
+      final clips = <VideoClip>[];
+      for (final (name, color) in [
+        ('scene', 0xff0000ff),
+        ('actor', 0xff00ff00),
+        ('foreground', 0xffff0000),
+      ]) {
+        await t.runAsync(
+          () async =>
+              File('${media.path}/$name.png').writeAsBytes(await solid(color)),
+        );
+        assets[name] = VideoAsset(name, name, 'image', '$name.png', 1000000);
+        clips.add(VideoClip(name, name, name, 0, 1000000));
+      }
+      final doc = Sketch(width: 32, height: 32)
+        ..setVideoEdit(
+          VideoEdit(
+            assets,
+            clips,
+            overlayStarts: {'actor': 0, 'foreground': 0},
+          ),
+        );
+      doc
+        ..tool = DrawingTool.pen
+        ..size = 6
+        ..color = 0xffaa33cc
+        ..start(const Offset(16, 16), 1, 0, 0)
+        ..finish();
+      final playback = ClipPlayback();
+      addTearDown(playback.dispose);
+      await t.pumpWidget(
+        MaterialApp(
+          home: Builder(
+            builder: (ctx) => Scaffold(
+              body: TextButton(
+                onPressed: () => showVideoPanel(
+                  ctx,
+                  doc,
+                  dir,
+                  () {},
+                  (_) {},
+                  playback,
+                  clipId: 'actor',
+                ),
+                child: const Text('Open'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await t.tap(find.text('Open'));
+      await t.pumpAndSettle();
+      final key = find.text('Set transform key');
+      await t.ensureVisible(key);
+      await t.tap(key);
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 300));
+      final lower = find.byKey(const ValueKey('placement-behind'));
+      final upper = find.byKey(const ValueKey('placement-in-front'));
+      for (
+        var i = 0;
+        i < 80 && (lower.evaluate().isEmpty || upper.evaluate().isEmpty);
+        i++
+      ) {
+        await t.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 10)),
+        );
+        await t.pump();
+      }
+      final back = t.widget<RawImage>(lower).image!;
+      final front = t.widget<RawImage>(upper).image!;
+      Future<List<int>> pixel(ui.Image image, [int x = 0, int y = 0]) async {
+        final rgba = await image.toByteData(
+          format: ui.ImageByteFormat.rawStraightRgba,
+        );
+        final offset = 4 * (y * image.width + x);
+        return rgba!.buffer.asUint8List().sublist(offset, offset + 4);
+      }
+
+      expect(await t.runAsync(() => pixel(back)), [0, 0, 255, 255]);
+      expect(await t.runAsync(() => pixel(front)), [255, 0, 0, 255]);
+      expect(await t.runAsync(() => pixel(front, 16, 16)), [170, 51, 204, 255]);
+      await t.drag(
+        find.byKey(const ValueKey('clip-placement-pad')),
+        const Offset(34, 0),
+      );
+      await t.pump();
+      expect(t.widget<RawImage>(lower).image, same(back));
+      expect(t.widget<RawImage>(upper).image, same(front));
+      await t.tap(find.text('Cancel'));
+      await t.pumpAndSettle();
+      expect(doc.videoEdit!.clips[1].keys, isEmpty);
+    },
+  );
   testWidgets('a split requires the playhead inside the selected overlay', (
     t,
   ) async {
