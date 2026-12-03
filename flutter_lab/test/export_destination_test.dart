@@ -202,6 +202,34 @@ void main() {
     await t.tap(find.text('Cancel'));
     await t.pumpAndSettle();
   });
+  testWidgets('progress export previews duration when the speed changes', (
+    t,
+  ) async {
+    final source = timelineSource(Sketch(width: 32, height: 32)..addFrame());
+    await t.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) => TextButton(
+            onPressed: () => showClipExport(
+              context,
+              source,
+              'Drawing progress',
+              progressAtSpeed: (_) => source,
+            ),
+            child: const Text('Export'),
+          ),
+        ),
+      ),
+    );
+    await t.tap(find.text('Export'));
+    await t.pumpAndSettle();
+    expect(find.text('Duration · 0.17 s'), findsOneWidget);
+    await t.tap(find.text('1× · 12 steps/s'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('4× · 48 steps/s').last);
+    await t.pumpAndSettle();
+    expect(find.text('Duration · 0.04 s'), findsOneWidget);
+  });
   testWidgets('motion export offers proportional sizes and the current frame', (
     t,
   ) async {

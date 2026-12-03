@@ -7,6 +7,7 @@ import 'package:ink_lab/sketch.dart';
 import 'package:image/image.dart' as img;
 import 'package:ink_lab/gallery_store.dart';
 import 'package:ink_lab/gallery_export.dart';
+import 'package:ink_lab/motion_export.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -60,9 +61,11 @@ void main() {
         BatchFormat.progressGif,
         0,
         (_, _) {},
+        speed: ProgressExportSpeed.half,
       );
       final gif = img.decodeGif(result.bytes)!;
       expect([gif.width, gif.height, gif.numFrames], [32, 24, 2]);
+      expect(gif.frames.fold(0, (ms, frame) => ms + frame.frameDuration), 330);
       expect(gif.frames.first.getPixel(0, 0).b, greaterThan(200));
       expect(gif.frames.last.getPixel(0, 0).r, greaterThan(200));
       expect(requested, containsAllInOrder([0, 1]));

@@ -234,6 +234,8 @@ class _ReplayState extends State<_Replay> {
                     context,
                     progressSource(r, r.width, r.height),
                     '${widget.name} progress',
+                    progressAtSpeed: (speed) =>
+                        progressSource(r, r.width, r.height, speed: speed),
                   );
                 },
           child: const Text('Export'),

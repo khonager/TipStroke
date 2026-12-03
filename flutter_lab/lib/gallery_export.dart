@@ -48,6 +48,7 @@ Future<T> _withGalleryClip<T>(
   ClipFormat format,
   bool process,
   VideoExportTiming timing,
+  ProgressExportSpeed speed,
   Future<T> Function(ClipSource) encode,
 ) async {
   if (process) {
@@ -62,7 +63,12 @@ Future<T> _withGalleryClip<T>(
         );
       }
       return await encode(
-        progressSource(recording, recording.width, recording.height),
+        progressSource(
+          recording,
+          recording.width,
+          recording.height,
+          speed: speed,
+        ),
       );
     } finally {
       await recording.closePlayback();
@@ -93,6 +99,7 @@ Future<({Uint8List bytes, String name, String mime})> encodeGallerySelection(
   void Function(int, String) progress, {
   List<ProjectPackageStack> stacks = const [],
   VideoExportTiming timing = VideoExportTiming.smooth,
+  ProgressExportSpeed speed = ProgressExportSpeed.normal,
 }) async {
   if (projects.isEmpty) throw StateError('Select a drawing to export.');
   final temp = await Directory.systemTemp.createTemp('tipstroke-batch-');
@@ -148,6 +155,7 @@ Future<({Uint8List bytes, String name, String mime})> encodeGallerySelection(
           f,
           process,
           timing,
+          speed,
           (source) => encodeClip(source, f, edge),
         );
       }
@@ -234,6 +242,7 @@ Future<bool> deliverSelectedMedia(
   bool share = false,
   ExportDestination? destination,
   VideoExportTiming timing = VideoExportTiming.smooth,
+  ProgressExportSpeed speed = ProgressExportSpeed.normal,
 }) async {
   final dir = await Directory.systemTemp.createTemp(
     'tipstroke-gallery-export-',
@@ -257,6 +266,7 @@ Future<bool> deliverSelectedMedia(
           format == BatchFormat.progressMp4 ||
               format == BatchFormat.progressSequence,
           timing,
+          speed,
           (source) => format.isSequence
               ? writeClipSequence(file, source, longEdge: edge)
               : writeClipMp4(file, source, longEdge: edge),
@@ -267,6 +277,7 @@ Future<bool> deliverSelectedMedia(
           format,
           edge,
           (_, name) => progress(index, name),
+          speed: speed,
           timing: timing,
         );
         await file.writeAsBytes(result.bytes);
@@ -339,6 +350,7 @@ class _BatchState extends State<_Batch> {
   var format = BatchFormat.editable;
   var edge = 1024;
   var timing = VideoExportTiming.smooth;
+  var speed = ProgressExportSpeed.normal;
   bool busy = false;
   String? error;
   int index = 0;
@@ -400,6 +412,7 @@ class _BatchState extends State<_Batch> {
           edge,
           progress,
           destination: destination,
+          speed: speed,
           timing: timing,
         );
       } else {
@@ -409,6 +422,7 @@ class _BatchState extends State<_Batch> {
           edge,
           progress,
           stacks: widget.stacks,
+          speed: speed,
           timing: timing,
         );
         if (!mounted) return;
@@ -456,6 +470,15 @@ class _BatchState extends State<_Batch> {
             VideoTimingPicker(
               value: timing,
               onChanged: busy ? null : (v) => setState(() => timing = v),
+            ),
+          if ([
+            BatchFormat.progressGif,
+            BatchFormat.progressMp4,
+            BatchFormat.progressSequence,
+          ].contains(format))
+            ProgressSpeedPicker(
+              value: speed,
+              onChanged: busy ? null : (v) => setState(() => speed = v),
             ),
           if (format.index >= BatchFormat.gif.index)
             DropdownButton<int>(
