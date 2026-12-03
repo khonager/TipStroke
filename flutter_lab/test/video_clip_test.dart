@@ -183,6 +183,40 @@ void main() {
     },
   );
 
+  testWidgets('a successful seek clears the previous clip preview error', (t) async {
+    const channel = MethodChannel('dev.tipstroke/media');
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    final red = await t.runAsync(() => solid(0xffff0000));
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method != 'frame') return null;
+      if (call.arguments['ms'] == 3000) throw PlatformException(code: 'decode');
+      return red;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    final doc = Sketch(width: 16, height: 16)..setVideoEdit(fixture());
+    final playback = ClipPlayback();
+    addTearDown(playback.dispose);
+    await t.pumpWidget(MaterialApp(home: Builder(builder: (ctx) => Scaffold(
+      body: TextButton(onPressed: () => showVideoPanel(
+        ctx, doc, Directory.systemTemp, () {}, (_) {}, playback,
+      ), child: const Text('Open')),
+    ))));
+    await t.tap(find.text('Open'));
+    await t.pumpAndSettle();
+    final error = find.textContaining('Could not read video frame');
+    expect(error, findsOneWidget);
+    final slider = t.widget<Slider>(find.byType(Slider).first);
+    slider.onChanged!(1000000);
+    slider.onChangeEnd!(1000000);
+    final preview = find.byType(RawImage).first;
+    for (var i = 0; i < 80 && t.widget<RawImage>(preview).image == null; i++) {
+      await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
+      await t.pump();
+    }
+    expect(t.widget<RawImage>(preview).image, isNotNull);
+    expect(error, findsNothing);
+  });
+
   testWidgets('scrubbing or tapping the clip preview pauses playback', (t) async {
     final dir = Directory.systemTemp.createTempSync('clip-preview-pause');
     addTearDown(() => dir.deleteSync(recursive: true));

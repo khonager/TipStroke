@@ -241,6 +241,7 @@ class _VideoPanelState extends State<_VideoPanel> {
   Sketch get doc => widget.doc;
   Timer? timer;
   String? error;
+  String? previewError;
   bool busy = false, seekDirty = false;
   int selected = 0;
   ui.Image? image;
@@ -331,12 +332,17 @@ class _VideoPanelState extends State<_VideoPanel> {
         setState(() {
           image?.dispose();
           image = next;
+          previewError = null;
           presentedEdit = edit;
           presentedTimeUs = timeUs;
         });
       } catch (e) {
         if (mounted && version == revision && widget.playback.active == null) {
-          setState(() => error = 'Could not read video frame: $e');
+          setState(() {
+            image?.dispose();
+            image = null;
+            previewError = 'Could not read video frame: $e';
+          });
         }
       }
       if (version == revision) break;
@@ -615,6 +621,7 @@ class _VideoPanelState extends State<_VideoPanel> {
         if (error != null) Text(error!),
         if (busy) const LinearProgressIndicator(),
         if (clip != null && edit != null) ...[
+          if (texturePose == null && previewError != null) Text(previewError!),
           SizedBox(
             height: 150,
             child: GestureDetector(
