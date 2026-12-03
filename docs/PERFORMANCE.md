@@ -943,3 +943,12 @@ runner took a median 30.5 ms before the change and 3.0 ms afterward
 The cost of compositing overlapping layers and delivering frames during a
 slider drag still needs separate measurement. Reproduce the lookup in
 `flutter_lab/tool/opacity_preview_benchmark_test.dart`.
+
+A slow stylus or a zoomed canvas can deliver many samples inside one document
+pixel. Smudge previously copied and scanned the pickup area for those movements,
+then discarded their displacement. The shared engine now retains the pickup
+point until a pixel has been crossed. On a dense 1K drawing, starting a 512 px
+smudge and moving by (0.2, 0.1) took a median 15.0 ms before and 0.002 ms after
+in the local Flutter benchmark. The same 12-pixel horizontal drag now produces
+identical paint at one or eight evenly spaced samples per pixel. Full moving
+512 px smudges over dense paint still take substantially longer.

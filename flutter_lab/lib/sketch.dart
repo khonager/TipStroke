@@ -1560,11 +1560,17 @@ class Sketch {
       _tilt = tilt;
       return;
     }
-    final distance = (point - previous).distance;
+    final delta = point - previous;
+    final distance = delta.distance;
     if (distance < .05) return;
     _captureInput(point, pressure, tilt, direction);
+    // Smudge samples its pickup in whole document pixels. Retain the previous
+    // pickup point across fine input so a slow stroke eventually moves pigment.
+    final maxSteps = tool == DrawingTool.smudge
+        ? math.max(delta.dx.abs(), delta.dy.abs()).floor().clamp(0, 2048)
+        : 2048;
+    if (maxSteps == 0) return;
     if (activeBrush?.dynamics != null) {
-      final delta = point - previous;
       final increment = math.max(_stampSpacing, distance / 8192);
       var travelled = _untilStamp;
       while (travelled <= distance) {
@@ -1593,7 +1599,7 @@ class Sketch {
       spacing = math.min(spacing, pointWidth * .5);
     }
     spacing = math.max(.65, spacing);
-    final steps = (distance / spacing).ceil().clamp(1, 2048);
+    final steps = (distance / spacing).ceil().clamp(1, maxSteps);
     var source = previous;
     for (var i = 1; i <= steps; i++) {
       final t = i / steps;

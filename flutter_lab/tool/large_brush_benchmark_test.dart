@@ -99,6 +99,27 @@ void main() {
     }
   });
 
+  test('stationary 512 px smudge over dense paint', () {
+    final doc = Sketch(width: 1024, height: 1024);
+    final tile = Uint32List.fromList(List.generate(Sketch.tilePixels,
+        (i) => 0xff000000 | ((i * 0x7f4a7c15) & 0xffffff)));
+    doc.addImportedTiles(0, {for (var i = 0; i < doc.tileCount; i++) i: tile});
+    doc.tool = DrawingTool.smudge;
+    doc.size = 512;
+    final samples = <int>[];
+    for (var pass = 0; pass < 15; pass++) {
+      final watch = Stopwatch()..start();
+      doc.start(const Offset(512, 512), 1, 0, 0);
+      doc.extend(const Offset(512.2, 512.1), 1, 0, 0);
+      final changed = doc.finish();
+      final elapsed = watch.elapsedMicroseconds;
+      expect(changed, isFalse);
+      if (pass > 2) samples.add(elapsed);
+    }
+    samples.sort();
+    print('512 px smudge contact and subpixel movement: ${samples[samples.length ~/ 2]} µs');
+  });
+
   test('large smudge over fully painted multicolor tiles', () {
     const side = 4096;
     const tileStride = side ~/ Sketch.tileSize;

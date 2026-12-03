@@ -4,6 +4,33 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ink_lab/sketch.dart';
 
 void main() {
+  test('fine pen samples accumulate until a smudge moves a document pixel', () {
+    Sketch drag(int samplesPerPixel) {
+      final doc = Sketch(width: 128, height: 128);
+      final ink = Uint32List(Sketch.tilePixels);
+      for (var y = 48; y < 80; y++) {
+        ink.fillRange(y * 128 + 48, y * 128 + 64, 0xff1144ee);
+      }
+      doc.addImportedTiles(0, {0: ink});
+      doc.tool = DrawingTool.smudge;
+      doc.size = 32;
+      doc.start(const Offset(60, 64), 1, 0, 0);
+      for (var i = 1; i <= 12 * samplesPerPixel; i++) {
+        doc.extend(Offset(60 + i / samplesPerPixel, 64), 1, 0, 0);
+      }
+      expect(doc.finish(), isTrue);
+      return doc;
+    }
+
+    final ordinary = drag(1), fine = drag(8);
+    expect(fine.read(65, 64), isNot(0));
+    expect(fine.tiles.single, orderedEquals(ordinary.tiles.single));
+    fine.undo();
+    expect(fine.read(65, 64), 0);
+    fine.redo();
+    expect(fine.tiles.single, orderedEquals(ordinary.tiles.single));
+  });
+
   test(
     'large smudge keeps translucent pixels and sparse edges through repeated and varying contact',
     () {
