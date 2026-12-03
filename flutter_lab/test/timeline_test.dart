@@ -40,6 +40,26 @@ void main() {
     },
   );
   test(
+    'duplicated cels keep untouched display tiles through edits and frame switches',
+    () {
+      final d = Sketch(width: 384, height: 128);
+      dot(d, 20, 0xff214365);
+      dot(d, 160, 0xff214365);
+      final before = List.of(d.revisions);
+      d.addFrame(duplicate: true);
+      expect(d.revisions, before);
+      dot(d, 160, 0xff774433);
+      final edited = List.of(d.revisions);
+      d.selectFrame(0);
+      expect(d.revisions[0], before[0]);
+      expect(d.revisions[1], greaterThan(edited[1]));
+      expect(d.read(160, 20), 0xff214365);
+      d.selectFrame(1);
+      expect(d.read(160, 20), 0xff774433);
+      expect(d.revisions[0], before[0]);
+    },
+  );
+  test(
     'media gaps show only shared artwork, and drawing in a gap creates a source-timed cel',
     () {
       final s = Sketch();

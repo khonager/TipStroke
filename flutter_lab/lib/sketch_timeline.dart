@@ -226,9 +226,22 @@ extension SketchTimeline on Sketch {
         layer.frameId = id;
         continue;
       }
-      layer.existingTiles.keys.forEach(_touch);
+      final previous = layer.existingTiles;
       layer.frameId = id;
-      layer.existingTiles.keys.forEach(_touch);
+      final next = layer.existingTiles;
+      if (sourceVideo || layer.photo != null || identical(layer, _motionLayer)) {
+        previous.keys.forEach(_touch);
+        next.keys.forEach(_touch);
+      } else if (!identical(previous, next)) {
+        // A duplicated cel shares immutable tile buffers until its first edit.
+        // The same buffer at the same coordinate has the same display pixels.
+        for (final tile in previous.entries) {
+          if (!identical(tile.value, next[tile.key])) _touch(tile.key);
+        }
+        for (final key in next.keys) {
+          if (!previous.containsKey(key)) _touch(key);
+        }
+      }
     }
     _selectedFrame = index;
     if (_onionPreview) _invalidateNeighbors();
