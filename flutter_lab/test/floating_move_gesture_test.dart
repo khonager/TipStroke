@@ -104,7 +104,7 @@ void main() {
         } else if (confirmation == 'Cancel move') {
           await tester.tap(find.byTooltip('Cancel move'));
         } else {
-          await tester.tap(find.text(confirmation));
+          await tester.tap(find.byKey(ValueKey('dock-${confirmation.toLowerCase()}')));
         }
         await tester.pump();
         expect(doc.hasFloatingMove, isFalse);
