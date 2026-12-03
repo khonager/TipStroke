@@ -1961,8 +1961,11 @@ class Sketch {
           ? 1 + brush!.tiltSize * (tilt / 1.2).clamp(0, 1) : 1.0;
       radius = math.max(.75, _strokeDiameter * sizeScale * tiltScale * widthFactor * taper / 2);
     }
+    // Tilt is measured from upright. Widen the short axis as well so a
+    // stroke along the pen's bearing still shows the side of the tip.
+    final shaderTilt = shading ? (tilt / (math.pi / 2)).clamp(0.0, 1.0) : 0.0;
     final rawMinor = radius * (libraryPencil ? 1 + 5.5 * brush!.shadeSize * shade
-        : brush?.aspect ?? (chisel ? .32 : 1));
+        : shading ? 1 + 2 * shaderTilt : brush?.aspect ?? (chisel ? .32 : 1));
     if (chisel) direction = -math.pi / 4;
     if (brush != null && !pencil) direction = brush.angle + stampAngle;
     final rawWide =
@@ -1972,7 +1975,7 @@ class Sketch {
                   ? 1 + 9 * brush.shadeSize * shade
                   : 1)
             : shading
-            ? 1 + 3 * (1.5 * tilt).clamp(0, 1)
+            ? 1 + 3 * shaderTilt
             : pencil
             ? 1 + 1.7 * tilt
             : 1);

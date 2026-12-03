@@ -56,7 +56,7 @@ After the .42 cutoff, importing a native animation keeps up to 16 MiB of inactiv
 
 Two fingers can navigate during playback. A blocking fill and committing a photo change still block canvas touches. During a rectangular or elliptical selection, an extra finger modifies the selection. During a pen stroke, touch can modify a held shape or be ignored by palm rejection.
 
-Physical stylus tilt and pressure, palm rejection, and perceived latency on the Galaxy S25 and tablet still need hands-on confirmation. No device check is currently assigned to you.
+A physical pen reported 73° reliably and 80° at peak. Pressure worked, but its effect looked subtle. The device and brush preset were unspecified. The revised Tilt shader passes pixel-width tests at 0°, 45°, 73° and 80° in both pen bearings. Its feel on hardware, palm rejection and perceived latency still need hands-on confirmation. No device check is currently assigned to you.
 
 </details>
 

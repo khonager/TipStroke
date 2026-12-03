@@ -84,7 +84,7 @@ Core verified the signed Android upgrade from `.18` to `.19`. The same release r
 passed the iPhone and iPad simulator drawing and export checks. App Store Connect
 reported `0.1.1 (50)` valid and in beta testing with all three internal groups.
 The Android comparison covered 32 undo and redo steps and four sparse canvases from
-1K to 8K. Physical pen latency, sustained thermal load and Galaxy S25 frame pacing remain open.
+1K to 8K. The built-in Tilt shader widens both axes progressively from upright to horizontal. Pixel tests check increasing stroke widths at 0°, 45°, 73° and 80° with pressure held constant and the pen pointed along and across the stroke. Physical pen latency, sustained thermal load and Galaxy S25 frame pacing remain open.
 [Core upgrade](https://github.com/khonager/TipStroke/actions/runs/46989671905) ·
 [iPhone and iPad](https://github.com/khonager/TipStroke/actions/runs/46989649762) ·
 [TestFlight](https://github.com/khonager/TipStroke/actions/runs/46989818274) ·
