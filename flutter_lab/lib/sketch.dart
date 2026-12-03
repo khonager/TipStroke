@@ -3625,6 +3625,12 @@ class Sketch {
     layer.filterSourceId = sourceId as String?;
   }
 
+  Future<void> finishImportedRasterCel(int index, AnimationCelBudget budget) async {
+    final layer = _layers[index], id = layer.frameId;
+    final cel = layer.cels[id];
+    if (cel != null) layer.cels[id] = await budget.retain(cel);
+  }
+
   void addImportedTiles(
     int i,
     Map<int, Uint32List> tilesByIndex, {

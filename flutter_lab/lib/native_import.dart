@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'sketch.dart';
+import 'cel_tiles.dart';
 import 'photo_layer.dart';
 import 'native_replay_files.dart';
 import 'progress_package.dart';
@@ -297,6 +298,7 @@ Future<({String name, Sketch sketch})> importNativeDrawing(
         }
       }
     }
+    final celBudget = AnimationCelBudget();
     for (var fi = 0; fi < frames.length; fi++) {
       sketch.selectFrame(fi);
       final time = raw[fi]['sourceTimeUs'], duration = raw[fi]['durationUs'];
@@ -335,6 +337,9 @@ Future<({String name, Sketch sketch})> importNativeDrawing(
             li,
             backgroundCel: shared,
           );
+          if (hasCel && (fi != selectedFrame || shared)) {
+            await sketch.finishImportedRasterCel(li, celBudget);
+          }
           // Older exchange writers kept the selected cel in the ordinary layer.
           if (!shared && !hasCel && fi == selectedFrame) {
             await _readTiles(

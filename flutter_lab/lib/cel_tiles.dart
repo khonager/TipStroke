@@ -14,12 +14,25 @@ Uint32List _expandTile(Uint8List bytes) {
   ).asUnmodifiableView();
 }
 
-Map<int, EncodedCelTile> _packMotionTiles(Map<int, Uint32List> tiles) => {
+Map<int, EncodedCelTile> _packTiles(Map<int, Uint32List> tiles) => {
   for (final entry in tiles.entries)
     entry.key: EncodedCelTile(Uint8List.fromList(
       zlib.encode(Uint8List.sublistView(entry.value)),
     )),
 };
+
+/// Limits expanded paint retained while building a sequence of editable cels.
+class AnimationCelBudget {
+  int _remainingBytes = 16 * 1024 * 1024;
+
+  Future<Map<int, Uint32List>> retain(Map<int, Uint32List> tiles) async {
+    if (tiles.isEmpty) return tiles;
+    final bytes = tiles.length * tiles.values.first.lengthInBytes;
+    if (bytes > _remainingBytes) return CelTiles._packFrame(tiles);
+    _remainingBytes -= bytes;
+    return tiles;
+  }
+}
 
 /// A validated tile from a saved generation. The compressed bytes keep undo
 /// and snapshots usable even after another writer replaces that generation.
@@ -57,17 +70,17 @@ class CelTiles extends MapBase<int, Uint32List> {
         : Map.of(_edits),
   );
 
-  static Future<CelTiles> packMotionFrame(Map<int, Uint32List> tiles) async {
+  static Future<CelTiles> _packFrame(Map<int, Uint32List> tiles) async {
     final encoded = <int, EncodedCelTile>{};
     var batch = <int, Uint32List>{};
     for (final entry in tiles.entries) {
       batch[entry.key] = entry.value;
       if (batch.length == 32) {
-        encoded.addAll(await compute(_packMotionTiles, batch));
+        encoded.addAll(await compute(_packTiles, batch));
         batch = {};
       }
     }
-    if (batch.isNotEmpty) encoded.addAll(await compute(_packMotionTiles, batch));
+    if (batch.isNotEmpty) encoded.addAll(await compute(_packTiles, batch));
     return CelTiles(encoded);
   }
 

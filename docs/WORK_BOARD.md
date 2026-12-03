@@ -21,7 +21,7 @@ After the .41 cutoff, pausing playback brings the selected drawing into view in 
 
 After the .41 cutoff, importing an older animation preserves an uncropped photo frame alongside a warped or cropped one. Repeated photo poses reuse the rendered pixels, and editing one frame keeps its neighbor intact. A fresh Android-written project passed the complete Flutter edit, Android reopen and Flutter replay check on this branch. [File exchange check](https://github.com/khonager/TipStroke/actions/runs/47172200925) · [Import fix](https://github.com/khonager/TipStroke/commit/c6b34c5)
 
-After the .42 cutoff, Undo after deleting a video drawing returns to the precise time within its hold. Redo moves back to the neighboring drawing. A recovered clip preview also clears the previous decoder message.
+After the .42 cutoff, importing a native animation keeps up to 16 MiB of inactive raster paint expanded and compresses additional inactive cels. A 68-frame painted fixture preserved the selected drawing and the final drawing after save and reopen. Undo after deleting a video drawing returns to the precise time within its hold. Redo moves back to the neighboring drawing. A recovered clip preview also clears the previous decoder message.
 
 ## Next milestones
 

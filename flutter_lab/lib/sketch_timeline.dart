@@ -811,8 +811,7 @@ extension ImageMotion on Sketch {
     final nextPoses = <String, PhotoLayer?>{};
     // Keep at most 16 MiB of finished raw motion tiles before storing later
     // cels in the same compressed, editable format used on reopen.
-    const rawTileLimit = (16 * 1024 * 1024) ~/ (Sketch.tilePixels * 4);
-    var rawTiles = 0;
+    final celBudget = AnimationCelBudget();
     var cursor = 0;
     final duration = math.max(1, samples.last.micros - samples.first.micros);
     final source = samples.first.pose;
@@ -844,12 +843,7 @@ extension ImageMotion on Sketch {
             for (final e in tiles.entries)
               (e.key ~/ columns) * Sketch._stride + e.key % columns: e.value,
           };
-          if (rawTiles + cel.length <= rawTileLimit) {
-            nextTiles[ids[i]] = cel;
-            rawTiles += cel.length;
-          } else {
-            nextTiles[ids[i]] = await CelTiles.packMotionFrame(cel);
-          }
+          nextTiles[ids[i]] = await celBudget.retain(cel);
         }
         nextPoses[ids[i]] = pose;
       }
