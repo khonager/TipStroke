@@ -432,6 +432,9 @@ void main() {
       expect(previews, 0);
       await t.pump();
       expect(previews, 1);
+      final percent = (t.widget<Slider>(slider).value * 100).round();
+      expect(find.text('Opacity $percent%'), findsOneWidget);
+      expect(find.text('$percent%'), findsOneWidget);
       final live = doc.compositeTile(0, showAppearancePreview: true)!;
       expect(live[0] >>> 24, lessThan(255));
       expect(doc.compositeTile(0)![0], 0xffff0000);

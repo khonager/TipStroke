@@ -609,7 +609,10 @@ class _LayerControlsState extends State<_LayerControls>
         ? const Color(0xffbdbbc1)
         : scheme.onSurfaceVariant;
     final marker = floating ? accent : scheme.primary;
-    final percent = (doc.layerOpacity(i) * 100).round();
+    Text opacityLabel(double value) => Text(
+      '${(value * 100).round()}%',
+      style: TextStyle(color: secondary, fontSize: 11),
+    );
     final kind = doc.layerPhoto(i) == null ? 'Paint' : 'Image';
     final mode = doc.layerBlendMode(i);
     final indented = doc.layerGroup(i) != null;
@@ -727,10 +730,17 @@ class _LayerControlsState extends State<_LayerControls>
               ),
               if (doc.isLayerLocked(i))
                 Icon(Icons.lock_outline, size: 13, color: secondary),
-              Text(
-                '$percent%',
-                style: TextStyle(color: secondary, fontSize: 11),
-              ),
+              if (active)
+                ValueListenableBuilder<double?>(
+                  valueListenable: draftOpacity,
+                  builder: (_, draft, _) => opacityLabel(
+                    opacityLayer == doc.layerId(i) && draft != null
+                        ? draft
+                        : doc.layerOpacity(i),
+                  ),
+                )
+              else
+                opacityLabel(doc.layerOpacity(i)),
               actionIcon(
                 '${expandedLayer == doc.layerId(i) ? 'Collapse' : 'Expand'} settings for ${doc.layerName(i)}',
                 expandedLayer == doc.layerId(i)
