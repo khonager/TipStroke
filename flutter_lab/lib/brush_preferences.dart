@@ -15,7 +15,7 @@ class BrushPreferences {
   final File file;
   final List<LibraryBrush> brushes;
   final favorites = <String>{}, custom = <String>{};
-  bool _importedNativeLibrary = false;
+  bool _importedNativeLibrary = false, _checkedNativeTuning = false;
   final _ownedDefaults = <String>{};
   bool ownsDefault(LibraryBrush brush) => _ownedDefaults.contains(brush.id);
 
@@ -401,6 +401,100 @@ class BrushPreferences {
     }
   }
 
+  static void _restoreNativeTip(
+    LibraryBrush tip,
+    Object? package,
+    Map? tuning,
+    String prefix,
+  ) {
+    if (package is String) {
+      try {
+        final packed = LibraryBrush.fromPackage(
+          jsonDecode(package) as Map<String, dynamic>,
+        );
+        if (packed.id == tip.id) tip.restore(packed.preferences());
+      } on FormatException {
+        // Independently saved adjustments can still be restored.
+      } on TypeError {
+        // Ignore obsolete packages with incompatible field types.
+      }
+    }
+    if (tuning == null) return;
+    const numeric = {
+      'size': 'size',
+      'opacity': 'opacity',
+      'hardness': 'hardness',
+      'pencil_point_size': 'pointSize',
+      'pencil_grain': 'grain',
+      'pencil_tilt_sensitivity': 'tiltSensitivity',
+      'pencil_shade_size': 'shadeSize',
+      'pencil_shade_opacity': 'shadeOpacity',
+      'pencil_shade_start': 'shadeStart',
+      'pencil_shade_transition': 'shadeTransition',
+      'pressure_size_start': 'minWidth',
+      'pressure_size_exponent': 'widthExponent',
+      'pressure_opacity_start': 'minOpacity',
+      'pressure_opacity_exponent': 'opacityExponent',
+      'speed_taper_amount': 'speedTaper',
+    };
+    tip.restore({
+      for (final e in numeric.entries)
+        if (tuning[prefix + e.key] is num) e.value: tuning[prefix + e.key],
+      if (tuning['${prefix}pressure_size'] == false) 'minWidth': 1,
+      if (tuning['${prefix}pressure_opacity'] == false) 'minOpacity': 1,
+      if (tuning['${prefix}speed_taper'] == false) 'speedTaper': 0,
+      if (tuning['${prefix}pencil_tilt_mode'] is String)
+        'gradualTilt': tuning['${prefix}pencil_tilt_mode'] == 'GRADUAL',
+    });
+  }
+
+  void _restoreNativeTuning(Map legacy, Map prefs) {
+    final android = legacy['androidTuning'] as Map?;
+    final pens = legacy['penPackages'] as Map?,
+        erasers = legacy['eraserPackages'] as Map?;
+    final sharedPens = prefs['presets'] as Map? ?? const {};
+    final sharedErasers = prefs['eraserTips'] as Map? ?? const {};
+    for (final brush in brushes) {
+      final id = brush.id;
+      if (!sharedPens.containsKey(id)) {
+        _restoreNativeTip(
+          brush,
+          pens?[id] ?? android?['preset_$id'],
+          android,
+          'brush_${id}_',
+        );
+        if (id == legacy['penId'])
+          brush.restore({
+            'size': legacy['penSize'],
+            'opacity': legacy['penOpacity'],
+          });
+      }
+      if (!sharedErasers.containsKey(id) &&
+          (erasers?[id] != null || id == legacy['eraserId'])) {
+        final eraser = LibraryBrush.fromPackage(brush.package());
+        _restoreNativeTip(eraser, erasers?[id], android, 'eraser_');
+        _eraserTips[id] = eraser;
+      }
+    }
+    String? available(Object? id) =>
+        brushes.any((brush) => brush.id == id) ? id as String : null;
+    if (!prefs.containsKey('penId')) penId = available(legacy['penId']);
+    if (!prefs.containsKey('eraserId'))
+      eraserId = available(legacy['eraserId']);
+    final saved = prefs['tipAdjustments'] as Map? ?? const {};
+    if (!saved.containsKey('screenSize') && android?['size_unit'] is String) {
+      tips.useScreenSize = android!['size_unit'] == 'SCREEN_DP';
+    }
+    final size = android?['eraser_size'], opacity = android?['eraser_opacity'];
+    if (size is num && size.isFinite)
+      tips.sizes.putIfAbsent('eraser', () => size.toDouble().clamp(1, 65536));
+    if (opacity is num && opacity.isFinite)
+      tips.opacities.putIfAbsent(
+        'eraser',
+        () => opacity.toDouble().clamp(.05, 1),
+      );
+  }
+
   static Future<BrushPreferences> load(Directory directory) async {
     final source = await rootBundle.loadString(
       'assets/brushes/android_presets.json',
@@ -474,8 +568,11 @@ class BrushPreferences {
         }
       }
     }
+    final readTuning = prefs['checkedNativeTuning'] != true;
+    result._checkedNativeTuning = !readTuning;
     result._importedNativeLibrary = prefs['importedNativeLibrary'] == true;
-    if (!result._importedNativeLibrary ||
+    if (readTuning ||
+        !result._importedNativeLibrary ||
         !prefs.containsKey('favorites') ||
         !prefs.containsKey('libraryOrder') ||
         !prefs.containsKey('categories') ||
@@ -484,7 +581,7 @@ class BrushPreferences {
       try {
         legacy = await const MethodChannel(
           'dev.tipstroke/media',
-        ).invokeMapMethod('legacyBrushLibrary');
+        ).invokeMapMethod('legacyBrushLibrary', {'readTuning': readTuning});
       } on MissingPluginException {
         // The standalone editor has no native library.
       } on PlatformException {
@@ -492,6 +589,10 @@ class BrushPreferences {
       }
       if (!result._importedNativeLibrary && legacy?['path'] is String) {
         await result._importNativeFile(legacy!['path'] as String);
+      }
+      if (readTuning && legacy != null) {
+        result._restoreNativeTuning(legacy, prefs);
+        result._checkedNativeTuning = true;
       }
       if (!prefs.containsKey('pins')) result._restoreNativePins(legacy);
       if (!prefs.containsKey('categories')) {
@@ -592,6 +693,7 @@ class BrushPreferences {
         for (final e in _eraserTips.entries) e.key: e.value.preferences(),
       },
       if (_importedNativeLibrary) 'importedNativeLibrary': true,
+      if (_checkedNativeTuning) 'checkedNativeTuning': true,
       'ownedDefaults': _ownedDefaults.toList(),
       'custom': [
         for (final b in brushes)

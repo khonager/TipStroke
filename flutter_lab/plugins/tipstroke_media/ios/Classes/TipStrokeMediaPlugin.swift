@@ -82,6 +82,24 @@ public final class TipStrokeMediaPlugin: NSObject, FlutterPlugin {
             saved["path"] = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?
                 .appendingPathComponent("TipStroke/brush-library.json").path
             saved["libraryOrder"] = defaults.stringArray(forKey: "tip.libraryOrder")
+            if (call.arguments as? [String: Any])?["readTuning"] as? Bool == true {
+                let pen = defaults.string(forKey: "brush.id")
+                saved["penId"] = pen
+                saved["eraserId"] = defaults.string(forKey: "tip.eraser")
+                var pens = [String: String](), erasers = [String: String]()
+                for (key, value) in defaults.dictionaryRepresentation() {
+                    if key.hasPrefix("tip.tuning."), let value = value as? String {
+                        pens[String(key.dropFirst("tip.tuning.".count))] = value
+                    } else if key.hasPrefix("tip.eraserTuning."), let value = value as? String {
+                        erasers[String(key.dropFirst("tip.eraserTuning.".count))] = value
+                    }
+                }
+                if let pen, let data = defaults.string(forKey: "brush.data") { pens[pen] = data }
+                saved["penPackages"] = pens
+                saved["eraserPackages"] = erasers
+                saved["penSize"] = defaults.object(forKey: "brush.size")
+                saved["penOpacity"] = defaults.object(forKey: "brush.opacity")
+            }
             result(saved)
             return
         }

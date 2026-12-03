@@ -100,6 +100,10 @@ public final class TipStrokeMediaPlugin implements FlutterPlugin, MethodChannel.
             saved.put("defaultGroupsAdded", groups.get("defaultGroupsAdded"));
             saved.put("path", backup.isFile() ? backup.getPath() : library.getPath());
             saved.put("libraryOrder", context.getSharedPreferences("tip-library-order", Context.MODE_PRIVATE).getAll().get("ids"));
+            if (Boolean.TRUE.equals(call.argument("readTuning"))) {
+                saved.put("androidTuning", context.getSharedPreferences("brush-settings", Context.MODE_PRIVATE).getAll());
+                saved.put("eraserId", context.getSharedPreferences("tip-picker", Context.MODE_PRIVATE).getAll().get("eraser"));
+            }
             result.success(saved);
             return;
         }

@@ -700,6 +700,14 @@ Memory is resident PSS sampled after drawing.
 
 [Matched signed .20 workloads](https://github.com/khonager/TipStroke/actions/runs/47001223691)
 
+A later signed-build run verified the canvas darkened during the instrumented
+layer-opacity test. On the 60 Hz emulator, Flutter reported p95 build/raster
+times of 27.2/15.5 ms across 41 frames for .19 and 4.4/17.8 ms across 39 frames
+for .20. In .20, 14 of those 39 frames exceeded 16.7 ms in at least one stage.
+Quick-fit restored the baseline screenshot, but neither the Flutter overlay nor
+Android FrameTimeline returned a usable sequence of pinch frames on this host.
+[Signed gesture comparison](https://github.com/khonager/TipStroke/actions/runs/47012914789)
+
 ## Shared photo frames
 
 Editable frame transforms share their source photo's validated mask descriptors.

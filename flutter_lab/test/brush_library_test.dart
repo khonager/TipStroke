@@ -178,6 +178,67 @@ void main() {
     },
   );
 
+  test(
+    'native brush tuning preserves pen and eraser curves independently',
+    () async {
+      final directory = Directory.systemTemp.createTempSync('tipstroke-tuning');
+      addTearDown(() => directory.deleteSync(recursive: true));
+      final ink = brushes.singleWhere((b) => b.id == 'ink-v1').package();
+      final native = <String, dynamic>{
+        'penId': 'ink-v1',
+        'eraserId': 'ink-v1',
+        'penPackages': {
+          'ink-v1': jsonEncode({...ink, 'size': 39}),
+        },
+        'eraserPackages': {
+          'ink-v1': jsonEncode({...ink, 'size': 91, 'opacity': .45}),
+        },
+      };
+      const channel = MethodChannel('dev.tipstroke/media');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(channel, (call) async => native);
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      final apple = await BrushPreferences.load(directory);
+      expect(apple.penTip!.size, 39);
+      expect(apple.eraserTip!.size, 91);
+      expect(apple.eraserTip!.opacity, .45);
+
+      native.remove('penPackages');
+      native.remove('eraserPackages');
+      native['androidTuning'] = {
+        'size_unit': 'SCREEN_DP',
+        'brush_ink-v1_size': 74.0,
+        'brush_ink-v1_pressure_size': false,
+        'brush_ink-v1_pressure_opacity_start': .32,
+        'brush_ink-v1_speed_taper': false,
+        'eraser_size': 23,
+        'eraser_opacity': .7,
+        'brush_pencil-v1_pencil_tilt_mode': 'GRADUAL',
+        'brush_pencil-v1_pencil_grain': .23,
+      };
+      final android = await BrushPreferences.load(directory);
+      expect(android.penTip!.size, 74);
+      expect(android.penTip!.minWidth, 1);
+      expect(android.penTip!.minOpacity, .32);
+      expect(android.penTip!.speedTaper, 0);
+      final pencil = android.brushes.singleWhere((b) => b.id == 'pencil-v1');
+      expect(pencil.gradualTilt, isTrue);
+      expect(pencil.pencilGrain, .23);
+      expect(android.eraserTip!.size, 23);
+      expect(android.eraserTip!.opacity, .7);
+      expect(android.tips.useScreenSize, isTrue);
+      android.penTip!.size = 19;
+      android.eraserId = null;
+      android.tips.useScreenSize = false;
+      await android.save();
+      final reopened = await BrushPreferences.load(directory);
+      expect(reopened.penTip!.size, 19);
+      expect(reopened.eraserId, isNull);
+      expect(reopened.tips.useScreenSize, isFalse);
+    },
+  );
+
   LibraryBrush brush(String id) => brushes.singleWhere((b) => b.id == id);
   test(
     'Pencil contact follows point size, side contact and graphite grain',
