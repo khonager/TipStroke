@@ -44,6 +44,8 @@ void main() {
       expect(find.text('4 × 4'), findsOneWidget);
       await tester.tap(find.byTooltip('Flip horizontally'));
       await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Fit selection to canvas'));
+      await tester.pumpAndSettle();
       await tester.tap(find.byType(CloseButton));
       await tester.pumpAndSettle();
       expect(applied, isFalse);
@@ -57,6 +59,17 @@ void main() {
       expect(applied, isTrue);
       expect(s.undoCount, count + 1);
       expect(s.read(48, 40), s.color);
+      s.undo();
+      await open();
+      await tester.tap(find.byTooltip('Fit selection to canvas'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Apply'));
+      await tester.pumpAndSettle();
+      // The selection grows 3× and its center moves from (40,40) to (60,60).
+      expect(s.read(36, 60), s.color);
+      expect(s.undoCount, count + 1);
+      s.undo();
+      expect(s.read(32, 40), s.color);
     },
   );
 }

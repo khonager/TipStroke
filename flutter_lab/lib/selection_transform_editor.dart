@@ -43,9 +43,10 @@ class _TransformPageState extends State<_TransformPage> {
   int divisions = 4;
   ui.Image? image;
   Rect get source => widget.bounds;
-  late final Rect viewport = source.inflate(
-    math.max(16, math.max(source.width, source.height) * .5),
-  );
+  Rect? imageViewport;
+  Rect get initialViewport =>
+      source.inflate(math.max(16, math.max(source.width, source.height) * .5));
+  late Rect viewport = initialViewport;
   var screen = Size.zero;
   double get scale =>
       math.min(screen.width / viewport.width, screen.height / viewport.height);
@@ -98,6 +99,7 @@ class _TransformPageState extends State<_TransformPage> {
     try {
       do {
         needsImage = false;
+        final renderedViewport = viewport;
         final factor = math.min(
           1.0,
           360 / math.max(viewport.width, viewport.height),
@@ -140,6 +142,7 @@ class _TransformPageState extends State<_TransformPage> {
             setState(() {
               image?.dispose();
               image = next;
+              imageViewport = renderedViewport;
             });
           } finally {
             codec.dispose();
@@ -172,6 +175,28 @@ class _TransformPageState extends State<_TransformPage> {
     SchedulerBinding.instance.scheduleFrameCallback((_) {
       if (mounted) preview();
     });
+  }
+
+  void fitToCanvas() {
+    final bounds = transform.footprint(source);
+    if (bounds.isEmpty) return;
+    final canvas = Rect.fromLTWH(
+      0,
+      0,
+      widget.doc.width.toDouble(),
+      widget.doc.height.toDouble(),
+    );
+    final factor = math.min(
+      math.min(canvas.width / bounds.width, canvas.height / bounds.height),
+      8 / math.max(sx, sy),
+    );
+    offset =
+        canvas.center -
+        source.center +
+        (source.center + offset - bounds.center) * factor;
+    sx *= factor;
+    sy *= factor;
+    viewport = canvas;
   }
 
   Offset? start, startOffset, last;
@@ -311,8 +336,8 @@ class _TransformPageState extends State<_TransformPage> {
                     size: screen,
                     painter: _GridPreview(
                       image,
-                      origin + viewport.topLeft * scale,
-                      viewport.size * scale,
+                      origin + (imageViewport ?? viewport).topLeft * scale,
+                      (imageViewport ?? viewport).size * scale,
                       pts,
                       grid,
                       local,
@@ -374,6 +399,11 @@ class _TransformPageState extends State<_TransformPage> {
               ),
               for (final (icon, label, action)
                   in <(IconData, String, VoidCallback)>[
+                    (
+                      Icons.fit_screen_outlined,
+                      'Fit selection to canvas',
+                      fitToCanvas,
+                    ),
                     (Icons.flip, 'Flip horizontally', () => flipX = !flipX),
                     (
                       Icons.flip_camera_android,
@@ -390,6 +420,7 @@ class _TransformPageState extends State<_TransformPage> {
                       Icons.restore,
                       'Reset transform',
                       () {
+                        viewport = initialViewport;
                         sx = sy = 1;
                         degrees = 0;
                         offset = Offset.zero;
