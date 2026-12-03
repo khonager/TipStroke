@@ -677,6 +677,14 @@ changed artwork after zooming and its return to the fitted screenshot before
 collecting the Flutter diagnostics overlay's stage timings. The physical S25
 and pen comparisons remain open.
 
+On the signed .19 and .20 APKs, the outward zoom changed 26.2% of the sampled
+drawing region. After quick-fit, both matched the starting screenshot at the
+probe’s intensity threshold. Android animations were disabled on this run. The
+same opacity drag used 0.57 and 0.32 CPU seconds respectively, with matching
+end colors. Six 256 px Direct strokes used 1.39 and 1.53 CPU seconds. These
+workload totals cannot measure input-to-screen delay.
+[Signed .19 and .20 comparison](https://github.com/khonager/TipStroke/actions/runs/47003971373)
+
 ## Shared photo frames
 
 Editable frame transforms share their source photo's validated mask descriptors.
