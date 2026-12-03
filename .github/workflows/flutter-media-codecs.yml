@@ -110,6 +110,8 @@ jobs:
           name: iphone-codec-roundtrip
           path: build/codec-check/
   compare-pixels:
+    permissions:
+      actions: read
     name: Compare reopened Android and iPhone artwork
     needs: [android, ios]
     if: ${{ !cancelled() && needs.android.result == 'success' && needs.ios.result == 'success' }}
