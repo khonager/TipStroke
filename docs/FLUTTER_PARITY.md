@@ -4,6 +4,8 @@ The original Android editor is the baseline for common controls and workflows. T
 
 An item is complete once the shared Dart implementation has reproductions for its important edge cases and the embedded behavior has been checked wherever the input or OS integration differs. The rows below describe the extent of the port. Items marked for comparison still need a native side-by-side check.
 
+After .32, accumulate parity fixes on the shared development branch. The layer dragging, opacity, system bar and effect preview changes belong in one larger candidate alongside the next parity work. Run focused regression and comparison tests during development. Run the signed Core upgrade, mobile artwork checks and internal TestFlight distribution together for the bundled candidate. A physical-device build can go out earlier when its results will change the next implementation decision.
+
 Quick pinch-to-fit and live layer opacity felt laggy on a Galaxy S25 running `.12`. The `.13` candidate reuses rendered tiles through quick-fit and caches the composite below the layer during opacity drags. The [performance checks](PERFORMANCE.md#shared-editor-frame-pacing) distinguish local engine measurements, frame delivery and input latency. Device comparison is still open.
 
 | Area | Shared implementation and current checks | Remaining work and acceptance checks |
