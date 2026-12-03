@@ -80,13 +80,16 @@ Future<T> _withGalleryClip<T>(
   ) {
     if (drawing.frameCount < 2 && drawing.videoEdit == null)
       throw StateError('“${project.name}” has no animation.');
-    return encode(
-      timelineSource(
-        drawing,
-        project: project.directory,
-        timing: timing,
-        format: format,
-        readFrame: readFrame,
+    return withExportPhotoFrames(
+      (frames) => encode(
+        timelineSource(
+          drawing,
+          project: project.directory,
+          timing: timing,
+          format: format,
+          readFrame: readFrame,
+          photoFrames: frames,
+        ),
       ),
     );
   });

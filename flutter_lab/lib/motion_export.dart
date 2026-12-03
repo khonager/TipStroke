@@ -109,12 +109,29 @@ class VideoTimingPicker extends StatelessWidget {
   );
 }
 
+/// Keep at most 16 MiB of decoded stills while exporting moving photos.
+Future<T> withExportPhotoFrames<T>(
+  Future<T> Function(ClipPlacementFrames) encode,
+) async {
+  final frames = ClipPlacementFrames(
+    onlyStills: true,
+    maxEntries: 2,
+    maxPixelsPerImage: 2 * 1024 * 1024,
+  );
+  try {
+    return await encode(frames);
+  } finally {
+    frames.dispose();
+  }
+}
+
 ClipSource timelineSource(
   Sketch document, {
   Directory? project,
   VideoExportTiming timing = VideoExportTiming.smooth,
   ClipFormat format = ClipFormat.gif,
   Future<Sketch> Function(int)? readFrame,
+  ClipPlacementFrames? photoFrames,
 }) {
   // Work on a copy so export never changes the visible cel or edit history.
   final copy = readFrame == null
@@ -207,9 +224,17 @@ ClipSource timelineSource(
             snapshot,
             w,
             h,
+            placementFrames: photoFrames,
           );
         }
-        final video = await videoFrameRgba(copy, project, time(i), w, h);
+        final video = await videoFrameRgba(
+          copy,
+          project,
+          time(i),
+          w,
+          h,
+          placementFrames: photoFrames,
+        );
         return renderClipFrame(
           painting,
           w,

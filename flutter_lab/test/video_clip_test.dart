@@ -1164,6 +1164,54 @@ void main() {
     },
   );
 
+  test(
+    'motion export reuses a moving photo across frames at both paint depths',
+    () async {
+      final dir = Directory.systemTemp.createTempSync('export-photo-cache');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final photo = File('${dir.path}/actor.png');
+      await photo.writeAsBytes(await solid(0xff1368af));
+      final counted = _CountedPhoto(photo);
+      final asset = VideoAsset('p', 'Actor', 'image', 'actor.png', 1000000);
+      final clip = VideoClip(
+        'c',
+        'p',
+        'Actor',
+        0,
+        1000000,
+        keys: const [
+          ClipKey(0, ClipPose(scale: .5)),
+          ClipKey(500000, ClipPose(x: .4, scale: .5)),
+        ],
+      );
+      for (final above in [false, true]) {
+        final doc = Sketch(width: 32, height: 32)..setFps(12);
+        doc.setVideoEdit(
+          VideoEdit(
+            {'p': asset},
+            [above ? clip.placedAbove(doc.layerId(0)) : clip],
+            overlayStarts: above ? {'c': 0} : {},
+          ),
+        );
+        doc.pendingVideoSources['actor.png'] = counted;
+        await withExportPhotoFrames((frames) async {
+          final source = timelineSource(doc, project: dir, photoFrames: frames);
+          final before = counted.reads;
+          final first = await source.renderVideo!(0, 32, 32);
+          final opened = counted.reads;
+          final moved = await source.renderVideo!(6, 32, 32);
+          expect(opened, greaterThan(before));
+          expect(counted.reads, opened);
+          int pixel(Uint8List bytes, int x) =>
+              ByteData.sublistView(bytes).getUint32((16 * 32 + x) * 4);
+          expect(pixel(first, 10), 0x1368afff);
+          expect(pixel(moved, 30), 0x1368afff);
+          expect(pixel(moved, 10), 0xffffffff);
+        });
+      }
+    },
+  );
+
   testWidgets(
     'a slow paused video seek never replaces the newer canvas frame',
     (tester) async {

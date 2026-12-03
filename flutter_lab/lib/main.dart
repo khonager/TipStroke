@@ -1239,13 +1239,26 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       }
     } else if (v == 'export-animation') {
       surface.currentState?.abort();
-      await showClipExport(
-        context,
-        timelineSource(doc, project: widget.sketchFile?.parent),
-        widget.title,
-        videoSource: doc.videoEdit == null ? null : (timing, format) =>
-            timelineSource(doc, project: widget.sketchFile?.parent, timing: timing, format: format),
-        exportCurrentFrame: () => exportArtwork(context, doc, widget.title),
+      await withExportPhotoFrames(
+        (frames) => showClipExport(
+          context,
+          timelineSource(
+            doc,
+            project: widget.sketchFile?.parent,
+            photoFrames: frames,
+          ),
+          widget.title,
+          videoSource: doc.videoEdit == null
+              ? null
+              : (timing, format) => timelineSource(
+                  doc,
+                  project: widget.sketchFile?.parent,
+                  timing: timing,
+                  format: format,
+                  photoFrames: frames,
+                ),
+          exportCurrentFrame: () => exportArtwork(context, doc, widget.title),
+        ),
       );
     } else if (v == 'fit') {
       surface.currentState?.fit();

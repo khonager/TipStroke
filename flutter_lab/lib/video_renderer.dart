@@ -68,9 +68,14 @@ Future<ui.Image> clipSourceFrame(
 
 /// Bounded source cache for a placement session or a scrubbable clip preview.
 class ClipPlacementFrames {
-  ClipPlacementFrames({this.onlyStills = false, this.maxEntries = 8}) : assert(maxEntries > 0);
+  ClipPlacementFrames({
+    this.onlyStills = false,
+    this.maxEntries = 8,
+    this.maxPixelsPerImage,
+  }) : assert(maxEntries > 0);
   final bool onlyStills;
   final int maxEntries;
+  final int? maxPixelsPerImage;
   final _images = <(VideoAsset, int, int), ui.Image>{};
   bool _closed = false;
 
@@ -103,7 +108,8 @@ class ClipPlacementFrames {
       localUs,
       edge,
     );
-    if (!_closed) {
+    final limit = maxPixelsPerImage;
+    if (!_closed && (limit == null || image.width * image.height <= limit)) {
       _images.remove(key)?.dispose();
       if (_images.length >= maxEntries) _images.remove(_images.keys.first)?.dispose();
       _images[key] = image.clone();
