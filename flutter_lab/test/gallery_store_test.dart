@@ -61,6 +61,26 @@ void main() {
     },
   );
 
+  test('recovers a backup-only lab drawing with its media and replay', () async {
+    final files = [
+      'sketch.bin.previous',
+      'sketch.bin.tiles/brush.z',
+      'sketch.bin.progress/frame-000000.json',
+      'sketch.bin.progress/current.tiles/first.z',
+      'media/film.mp4',
+    ];
+    for (final name in files) {
+      final file = File('${root.path}/$name');
+      await file.parent.create(recursive: true);
+      await file.writeAsString(name);
+    }
+    await gallery.initialize();
+    final recovered = (await gallery.list()).single;
+    for (final name in files) {
+      expect(await File('${recovered.directory.path}/$name').readAsString(), name);
+    }
+  });
+
   test(
     'vault preserves whole projects and excludes them from gallery and trash after restart',
     () async {

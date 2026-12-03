@@ -32,17 +32,20 @@ class GalleryStore {
     await _trash.create(recursive: true);
     await _vault.create(recursive: true);
     final old = File('${root.path}/sketch.bin');
+    final backup = File('${old.path}.previous');
     const id = 'original-lab-sketch';
     if (await Directory('${_projects.path}/$id').exists() ||
         await Directory('${_trash.path}/$id').exists() ||
         await Directory('${_vault.path}/$id').exists() ||
-        !await old.exists())
+        (!await old.exists() && !await backup.exists()))
       return;
     await _stage('Lab sketch', id, (dir) async {
-      final tiles = Directory('${old.path}.tiles');
-      if (await tiles.exists())
-        await _copy(tiles, Directory('${dir.path}/sketch.bin.tiles'));
-      await old.copy('${dir.path}/sketch.bin');
+      for (final name in ['sketch.bin.tiles', 'sketch.bin.progress', 'media']) {
+        final source = Directory('${root.path}/$name');
+        if (await source.exists()) await _copy(source, Directory('${dir.path}/$name'));
+      }
+      if (await backup.exists()) await backup.copy('${dir.path}/sketch.bin.previous');
+      if (await old.exists()) await old.copy('${dir.path}/sketch.bin');
     });
   }
 
