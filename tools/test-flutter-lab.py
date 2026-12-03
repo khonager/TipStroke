@@ -30,7 +30,7 @@ def touch(node):
     adb("shell", "input", "tap", str((x + right) // 2), str((y + bottom) // 2))
 
 
-def find(label, tap=False, identifier=None):
+def find(label, tap=False, identifier=None, scroll_filter_row=False):
     for _ in range(25):
         try:
             adb("shell", "uiautomator", "dump", "/sdcard/lab-ui.xml")
@@ -46,6 +46,15 @@ def find(label, tap=False, identifier=None):
                     if tap:
                         touch(node)
                     return node
+            if scroll_filter_row:
+                row = next((node for node in nodes if node.get("class") == "android.widget.HorizontalScrollView"
+                            and node.get("scrollable") == "true"), None)
+                if row is not None:
+                    left, top, right, bottom = map(int, re.findall(r"-?\d+", row.get("bounds")))
+                    y = str((top + bottom) // 2)
+                    width = right - left
+                    adb("shell", "input", "swipe", str(left + 3 * width // 4), y,
+                        str(left + width // 4), y, "550")
             for node in nodes:
                 if node.get("package") in ("android", "com.android.systemui") and node.get("text") in ("Got it", "GOT IT"):
                     touch(node)
@@ -177,7 +186,7 @@ adb("shell", "input", "stylus", "keyevent", "KEYCODE_PAGE_UP")
 find("Eraser tips")
 adb("shell", "input", "stylus", "keyevent", "KEYCODE_PAGE_UP")
 find("Brush library", tap=True)
-find("Custom", tap=True)
+find("Custom", tap=True, scroll_filter_row=True)
 find("Postcard nib")
 adb("shell", "input", "keyevent", "KEYCODE_BACK")
 find("Brush library")
