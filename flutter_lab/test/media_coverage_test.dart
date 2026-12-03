@@ -240,6 +240,31 @@ void main() {
     expect(doc.videoPositionUs, 958333);
   });
 
+  testWidgets('scrubbing a video reveals its drawing thumbnail in both directions', (t) async {
+    final doc = videoSketch()..setFps(60);
+    for (var tick = 1; tick < 60; tick++) {
+      doc.seekVideo(tick * 1000000 ~/ 60);
+      doc.addMediaDrawing();
+    }
+    doc.seekVideo(0);
+    await t.pumpWidget(MaterialApp(home: Scaffold(body: StatefulBuilder(
+      builder: (_, refresh) => TimelinePanel(
+        doc: doc, change: () => refresh(() {}), preview: () => refresh(() {}),
+        playing: (_) => refresh(() {}),
+      ),
+    ))));
+    await t.tap(find.byTooltip('Expand timeline'));
+    await t.pumpAndSettle();
+    final slider = t.widget<Slider>(find.byType(Slider));
+    for (final (us, frame) in [(990000.0, 60), (0.0, 1)]) {
+      slider.onChanged!(us);
+      await t.pump();
+      expect(doc.selectedFrame, frame - 1);
+      final selected = find.byWidgetPredicate((w) => w is ChoiceChip && w.selected);
+      expect(t.getRect(find.byType(ListView)).contains(t.getCenter(selected)), isTrue);
+    }
+  });
+
   testWidgets('scrubbing a playing video pauses at the chosen position', (
     t,
   ) async {
