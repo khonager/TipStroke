@@ -340,6 +340,63 @@ void main() {
     expect(doc.undoCount, before + 1);
   });
 
+  testWidgets('lifting a held layer with another finger down cancels the drop', (
+    tester,
+  ) async {
+    final doc = Sketch()..addLayer()..addLayer();
+    await openLayers(tester, doc, const Size(400, 720));
+    final from = tester.getCenter(find.text('Layer 3'));
+    final to = tester.getBottomLeft(find.text('Layer 1'));
+    final before = doc.undoCount;
+    final drag = await tester.startGesture(from);
+    await tester.pump(const Duration(milliseconds: 550));
+    await drag.moveTo(to);
+    await tester.pump();
+    expect(find.byKey(const ValueKey('layer-insertion-line')), findsOneWidget);
+    final second = await tester.startGesture(from);
+    await drag.up();
+    await second.cancel();
+    await tester.pumpAndSettle();
+    expect(doc.layerName(2), 'Layer 3');
+    expect(doc.undoCount, before);
+    expect(find.byKey(const ValueKey('layer-insertion-line')), findsNothing);
+  });
+
+  testWidgets('a held layer scrolls past either end and drops only inside', (
+    tester,
+  ) async {
+    final doc = Sketch();
+    for (var i = 0; i < 30; i++) doc.addLayer();
+    await openLayers(tester, doc, const Size(400, 720));
+    final scroller = find.descendant(
+      of: find.byKey(const ValueKey('layers-palette')),
+      matching: find.byType(Scrollable),
+    ).first;
+    final viewport = tester.getRect(scroller);
+    final position = tester.state<ScrollableState>(scroller).position;
+    final start = tester.getCenter(find.text('Layer 31'));
+    final drag = await tester.startGesture(start);
+    await tester.pump(const Duration(milliseconds: 550));
+    Future<void> hold(Offset at) async {
+      await drag.moveTo(at);
+      for (var i = 0; i < 12; i++) {
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+    }
+    await hold(Offset(start.dx, viewport.bottom + 50));
+    final down = position.pixels;
+    expect(down, inInclusiveRange(100, 160));
+    await hold(Offset(viewport.right + 4, viewport.bottom + 50));
+    expect(position.pixels, down);
+    await hold(Offset(start.dx, viewport.top - 50));
+    expect(position.pixels, lessThan(down - 95));
+    final before = doc.undoCount;
+    await drag.up();
+    await tester.pumpAndSettle();
+    expect(doc.layerName(30), 'Layer 31');
+    expect(doc.undoCount, before);
+  });
+
   testWidgets(
     'a floating tablet palette leaves the canvas visible and applies layer changes',
     (t) async {

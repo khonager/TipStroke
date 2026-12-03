@@ -168,6 +168,7 @@ class _LayerControlsState extends State<_LayerControls>
   OverlayEntry? _dragOverlay;
   String? _dragging;
   int? _dragPointer;
+  final _otherDragContacts = <int>{};
   bool _dragMoved = false;
   Offset _dragPoint = Offset.zero, _dragStart = Offset.zero;
   final draftOpacity = ValueNotifier<double?>(null);
@@ -247,26 +248,36 @@ class _LayerControlsState extends State<_LayerControls>
     ScrollableState scrollable,
     PointerDownEvent down,
   ) {
-    _clearDrag();
+    if (_dragPointer != null) return;
     setState(() => _dragging = id);
     _dragPoint = _dragStart = down.position;
     _dragMoved = false;
     _dragScroll = scrollable;
     _dragPointer = down.pointer;
-    GestureBinding.instance.pointerRouter.addRoute(down.pointer, _dragEvent);
+    GestureBinding.instance.pointerRouter.addGlobalRoute(_dragEvent);
     final overlay = Overlay.of(context);
     final entry = OverlayEntry(builder: (_) => _dragFeedback(overlay));
     _dragOverlay = entry;
     overlay.insert(entry);
+    _moveDrag(down.position);
   }
 
   // The held row can scroll out of the list and be disposed before release.
   void _dragEvent(PointerEvent event) {
+    if (event.pointer != _dragPointer) {
+      if (event is PointerDownEvent) _otherDragContacts.add(event.pointer);
+      if (event is PointerUpEvent || event is PointerCancelEvent) {
+        _otherDragContacts.remove(event.pointer);
+      }
+      return;
+    }
     if (event is PointerMoveEvent) {
       _dragMoved |= (event.position - _dragStart).distance > 4;
       _moveDrag(event.position);
     } else if (event is PointerUpEvent) {
-      if (_dragMoved) {
+      if (_otherDragContacts.isNotEmpty) {
+        _clearDrag();
+      } else if (_dragMoved) {
         _finishDrag(event.position);
       } else {
         final layer = _findLayer(_dragging!);
@@ -293,12 +304,16 @@ class _LayerControlsState extends State<_LayerControls>
 
   double _dragSpeed() {
     final viewport = _dragViewport();
-    if (viewport == null || !viewport.contains(_dragPoint)) return 0;
+    // A held row can travel beyond the top or bottom while scrolling.
+    // Leaving the list sideways stops scrolling; dropping still requires
+    // a point inside the list.
+    if (viewport == null || viewport.isEmpty ||
+        _dragPoint.dx < viewport.left || _dragPoint.dx >= viewport.right) return 0;
     final edge = math.min(40.0, viewport.height / 2);
     final fromTop = _dragPoint.dy - viewport.top;
     final fromBottom = viewport.bottom - _dragPoint.dy;
-    if (fromTop < edge) return -750 * (1 - fromTop / edge);
-    if (fromBottom < edge) return 750 * (1 - fromBottom / edge);
+    if (fromTop < edge) return -750 * (1 - fromTop / edge).clamp(0, 1);
+    if (fromBottom < edge) return 750 * (1 - fromBottom / edge).clamp(0, 1);
     return 0;
   }
 
@@ -324,9 +339,10 @@ class _LayerControlsState extends State<_LayerControls>
   }
 
   void _clearDrag() {
-    if (_dragPointer case final pointer?) {
-      GestureBinding.instance.pointerRouter.removeRoute(pointer, _dragEvent);
+    if (_dragPointer != null) {
+      GestureBinding.instance.pointerRouter.removeGlobalRoute(_dragEvent);
     }
+    _otherDragContacts.clear();
     _dragPointer = null;
     _dragTicker.stop();
     _dragScroll = null;
