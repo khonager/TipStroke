@@ -95,7 +95,7 @@ Future<bool> tuneLibraryBrush(
                         child: const Text('Cancel'),
                       ),
                       Expanded(
-                        child: BrushSpecimen(brush: brush, revision: revision),
+                        child: BrushTestPad(brush: brush, revision: revision),
                       ),
                       FilledButton(
                         onPressed: editMetadata && title.trim().isEmpty

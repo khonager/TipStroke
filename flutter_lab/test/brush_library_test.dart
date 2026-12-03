@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'dart:convert';
 import 'package:flutter/services.dart';
+import 'package:flutter/material.dart' show MaterialApp, Scaffold, Center;
 import 'dart:math' as math;
 import 'dart:ui';
 import 'package:flutter_test/flutter_test.dart';
@@ -17,6 +18,46 @@ void main() {
       File('assets/brushes/android_presets.json').readAsStringSync(),
     );
   });
+  testWidgets(
+    'drawing pad replays hand-drawn strokes with edited settings and clears independently',
+    (tester) async {
+      final brush = brushes.first..size = 5;
+      Future<void> pad(int revision) => tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Center(
+              child: BrushTestPad(brush: brush, revision: revision),
+            ),
+          ),
+        ),
+      );
+      final specimen = find.byType(BrushSpecimen);
+      Future<int> painted() async {
+        final view = tester.widget<BrushSpecimen>(specimen);
+        final rgba = await view.sample!(brush);
+        int count = 0;
+        for (int i = 3; i < rgba.length; i += 4) {
+          if (rgba[i] > 0) count++;
+        }
+        return count;
+      }
+
+      await pad(0);
+      await tester.dragFrom(tester.getCenter(specimen), const Offset(45, 10));
+      await tester.pump();
+      final initial = await painted();
+      expect(initial, greaterThan(0));
+      brush.size = 18;
+      await pad(1);
+      expect(await painted(), greaterThan(initial));
+      await tester.tap(find.byTooltip('Clear drawing pad'));
+      await tester.pump();
+      expect(await painted(), 0);
+      await tester.tap(find.byTooltip('Show sample stroke'));
+      await tester.pump();
+      expect(tester.widget<BrushSpecimen>(specimen).sample, isNull);
+    },
+  );
   test(
     'native favorites and gallery order keep their order and respect shared choices',
     () async {

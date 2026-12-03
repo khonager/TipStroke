@@ -31,6 +31,11 @@ Uint8List _sampleBrushPixels(Map<String, dynamic> preset) {
     doc.extend(sample(t), pressure, brush.pencil ? 1.2 * t : 0, 0);
   }
   doc.finish();
+  return _pixels(doc);
+}
+
+Uint8List _pixels(Sketch doc) {
+  final width = doc.width, height = doc.height;
   final bytes = Uint8List(width * height * 4);
   for (var y = 0; y < height; y++) {
     for (var x = 0; x < width; x++) {
@@ -95,13 +100,14 @@ class _BrushSpecimenState extends State<BrushSpecimen> {
       pending = false;
       final brush = widget.brush;
       final bytes = await (widget.sample ?? renderBrushSample)(brush);
-      if (!mounted || pending || bytes.isEmpty) return;
+      if (!mounted || bytes.isEmpty || (pending && widget.sample == null))
+        return;
       final preview = await decodePreviewPixels(
         bytes,
         _sampleWidth,
         _sampleHeight,
       );
-      if (!mounted || pending) {
+      if (!mounted || (pending && widget.sample == null)) {
         preview.dispose();
         return;
       }
@@ -139,5 +145,164 @@ class _BrushSpecimenState extends State<BrushSpecimen> {
         ),
       ),
     ),
+  );
+}
+
+typedef _PadPoint = ({
+  Offset position,
+  double pressure,
+  double tilt,
+  double angle,
+});
+
+/// The Studio pad keeps its own strokes so adjusting a tip can replay them
+/// without adding anything to the user's drawing or its undo history.
+class BrushTestPad extends StatefulWidget {
+  const BrushTestPad({super.key, required this.brush, required this.revision});
+  final LibraryBrush brush;
+  final int revision;
+
+  @override
+  State<BrushTestPad> createState() => _BrushTestPadState();
+}
+
+class _BrushTestPadState extends State<BrushTestPad> {
+  final strokes = <List<_PadPoint>>[];
+  late Sketch doc;
+  int? pointer;
+  bool sample = true;
+  int version = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _replay();
+  }
+
+  @override
+  void didUpdateWidget(BrushTestPad old) {
+    super.didUpdateWidget(old);
+    if (widget.revision != old.revision || widget.brush != old.brush) _replay();
+  }
+
+  void _paintPoint(_PadPoint point, {required bool first}) {
+    if (first) {
+      doc.start(point.position, point.pressure, point.tilt, point.angle);
+    } else {
+      doc.extend(point.position, point.pressure, point.tilt, point.angle);
+    }
+  }
+
+  void _replay() {
+    doc = Sketch(width: _sampleWidth, height: _sampleHeight)
+      ..tool = DrawingTool.pen
+      ..libraryBrush = widget.brush
+      ..size = widget.brush.size
+      ..color = 0xfff0eeea;
+    for (final stroke in strokes) {
+      for (int i = 0; i < stroke.length; i++) {
+        _paintPoint(stroke[i], first: i == 0);
+      }
+      if (pointer == null || !identical(stroke, strokes.last)) doc.finish();
+    }
+    version++;
+  }
+
+  void _point(PointerEvent e, Size surface, {bool start = false}) {
+    if (start ? pointer != null : pointer != e.pointer) return;
+    if (start) {
+      sample = false;
+      if (strokes.length == 16) {
+        strokes.removeAt(0);
+        _replay();
+      }
+      pointer = e.pointer;
+      strokes.add([]);
+    }
+    if (strokes.last.length >= 2048) return;
+    final pen =
+        e.kind == ui.PointerDeviceKind.stylus ||
+        e.kind == ui.PointerDeviceKind.invertedStylus;
+    final pressure = pen && e.pressureMax > e.pressureMin
+        ? ((e.pressure - e.pressureMin) / (e.pressureMax - e.pressureMin))
+              .clamp(.01, 1.0)
+        : 1.0;
+    final point = (
+      position: Offset(
+        e.localPosition.dx * _sampleWidth / surface.width,
+        e.localPosition.dy * _sampleHeight / surface.height,
+      ),
+      pressure: pressure,
+      tilt: pen ? e.tilt : 0.0,
+      angle: pen ? e.orientation : 0.0,
+    );
+    strokes.last.add(point);
+    _paintPoint(point, first: start);
+    setState(() => version++);
+  }
+
+  void _reset(bool showSample) => setState(() {
+    strokes.clear();
+    pointer = null;
+    sample = showSample;
+    _replay();
+  });
+
+  @override
+  Widget build(BuildContext context) => Column(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      SizedBox(
+        height: 68,
+        child: Center(
+          child: AspectRatio(
+            aspectRatio: _sampleWidth / _sampleHeight,
+            child: LayoutBuilder(
+              builder: (context, bounds) => Semantics(
+                label: 'Tip drawing pad',
+                child: Listener(
+                  behavior: HitTestBehavior.opaque,
+                  onPointerDown: (e) => _point(e, bounds.biggest, start: true),
+                  onPointerMove: (e) => _point(e, bounds.biggest),
+                  onPointerUp: (e) {
+                    if (e.pointer != pointer) return;
+                    pointer = null;
+                    doc.finish();
+                    setState(() => version++);
+                  },
+                  onPointerCancel: (e) {
+                    if (e.pointer != pointer) return;
+                    pointer = null;
+                    strokes.removeLast();
+                    doc.cancel();
+                    setState(() => version++);
+                  },
+                  child: BrushSpecimen(
+                    brush: widget.brush,
+                    revision: version,
+                    sample: sample ? null : (_) async => _pixels(doc),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+      Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          IconButton(
+            tooltip: 'Show sample stroke',
+            onPressed: () => _reset(true),
+            icon: const Icon(Icons.gesture),
+          ),
+          IconButton(
+            tooltip: 'Clear drawing pad',
+            onPressed: () => _reset(false),
+            icon: const Icon(Icons.clear),
+          ),
+        ],
+      ),
+    ],
   );
 }
