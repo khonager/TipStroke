@@ -65,7 +65,7 @@ jobs:
         run: |
           gh release download flutter-lab-3 --pattern 'TipStroke-Flutter-Lab.apk*' --dir original-lab
           (cd original-lab && sha256sum -c TipStroke-Flutter-Lab.apk.sha256)
-          gh release download flutter-lab-24 --pattern 'TipStroke-Flutter-Lab.apk*' --dir previous-lab
+          gh release download flutter-lab-20 --pattern 'TipStroke-Flutter-Lab.apk*' --dir previous-lab
           (cd previous-lab && sha256sum -c TipStroke-Flutter-Lab.apk.sha256)
       - run: python3 -m pip install Pillow uiautomator2==3.7.1 perfetto
       - run: sudo chmod a+rw /dev/kvm
@@ -111,6 +111,10 @@ jobs:
           Version: 0.1.0-flutter.25
 
           In Core, open TipStroke, choose Development → Other versions, select 0.1.0-flutter.25, and tap Install. The update opens the shared Flutter gallery and keeps drawings saved in earlier versions.
+
+          This update carries forward original brush settings, custom brushes, favorite categories, the pen dock, and saved colors. Open Settings from the gallery gear to choose Files or Photos/Gallery, or to ask at each export.
+
+          Large Smudge strokes reuse repeated pen contacts. Layer rows retain their previews, the timeline shows frame artwork, and frame drags can scroll the strip. The shared editor also restores your native gesture preferences.
 
           ColorDrop on a transparency-locked layer preserves the painted edge and lets you adjust or cancel the fill. Duplicating animation frames now leaves more room for undo when the frames share paint data.
 
