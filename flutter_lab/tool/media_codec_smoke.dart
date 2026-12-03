@@ -131,6 +131,15 @@ Future<void> main() async {
       if (entry.$2 ? pixel.r <= pixel.b + 32 : pixel.b <= pixel.r + 32)
         throw StateError('Incorrect video color at ${entry.$1}: $pixel');
     }
+    if (Platform.isAndroid) {
+      // The final picture is blue at 0.6 s; silent audio continues to 20 s.
+      final path = '${root.path}/video-with-longer-audio.mp4';
+      final late = img.decodePng(await MediaDecoder.frame(path, 19170, 32));
+      if (late == null || late.width != 32 ||
+          late.getPixel(16, 16).b <= late.getPixel(16, 16).r + 32) {
+        throw StateError('The 19.17 s seek did not hold the final blue picture');
+      }
+    }
     final project = await root.createTemp('saved-video-export-');
     try {
       await checkSavedVideoExport(project, movie, ms);

@@ -13,6 +13,8 @@ case "$1" in
         pkg=$(sed -n "s/^package: name='\([^']*\)'.*/\1/p" "$out/android-package.txt")
         activity=$(sed -n "s/^launchable-activity: name='\([^']*\)'.*/\1/p" "$out/android-package.txt")
         adb shell run-as "$pkg" rm -f files/codec-smoke.txt files/texture-preview-ready files/texture-preview.png
+        adb shell run-as "$pkg" mkdir -p files
+        adb shell -T "run-as '$pkg' sh -c 'cat >files/video-with-longer-audio.mp4'" < tools/fixtures/video-with-longer-audio.mp4
         adb shell am start -W -n "$pkg/$activity"
         texture_ready() { adb shell run-as "$pkg" test -f files/texture-preview-ready; }
         capture_texture() {

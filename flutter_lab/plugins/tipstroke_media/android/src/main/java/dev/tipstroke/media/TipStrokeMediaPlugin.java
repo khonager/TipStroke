@@ -223,10 +223,16 @@ public final class TipStrokeMediaPlugin implements FlutterPlugin, MethodChannel.
         try {
             extractor.setDataSource(path);
             for (int track = 0; track < extractor.getTrackCount(); track++) {
-                String mime = extractor.getTrackFormat(track).getString(MediaFormat.KEY_MIME);
+                MediaFormat format = extractor.getTrackFormat(track);
+                String mime = format.getString(MediaFormat.KEY_MIME);
                 if (mime == null || !mime.startsWith("video/")) continue;
                 extractor.selectTrack(track);
-                extractor.seekTo(requestedUs, MediaExtractor.SEEK_TO_PREVIOUS_SYNC);
+                long seekUs = requestedUs;
+                if (format.containsKey(MediaFormat.KEY_DURATION)) {
+                    long durationUs = format.getLong(MediaFormat.KEY_DURATION);
+                    if (durationUs > 0) seekUs = Math.min(requestedUs, durationUs - 1);
+                }
+                extractor.seekTo(seekUs, MediaExtractor.SEEK_TO_PREVIOUS_SYNC);
                 long nearest = -1;
                 for (long time = extractor.getSampleTime(); time >= 0; time = extractor.getSampleTime()) {
                     if (nearest < 0 || Math.abs(time - requestedUs) < Math.abs(nearest - requestedUs)) nearest = time;
