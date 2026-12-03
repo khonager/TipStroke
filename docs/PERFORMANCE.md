@@ -1115,3 +1115,15 @@ Both versions returned to the reference framing and produced RGB (175, 175, 178)
 [Signed .29 comparison](https://github.com/khonager/TipStroke/actions/runs/47049155938)
 
 On the development branch a single normal layer retains its raw textures throughout an opacity drag, including with the timeline open on a lone frame. In a Linux Flutter test, 120 opacity updates to a fully painted 8K single layer took a median 5.14 ms total on .30 and 0.33 ms after skipping redundant tile invalidation. The benchmark times only updating the document. It excludes drawing the slider, GPU rasterization and display presentation. A separate screen test checks the displayed color after each adjustment. Run `flutter test tool/opacity_preview_benchmark_test.dart --plain-name '120 single-layer'` from `flutter_lab`.
+
+### Signed .30 comparison
+
+The final rolling samples from the same 60 Hz Android emulator are below. Counts include frames where either the Flutter build or raster stage took over 16.7 ms.
+
+| Gesture | .29 build / raster p95 (ms) | .30 build / raster p95 (ms) | .29 over budget | .30 over budget |
+| --- | ---: | ---: | ---: | ---: |
+| Pinch to fit | 2.5 / 15.0 | 3.1 / 17.1 | 2 / 54 | 6 / 58 |
+| Live layer opacity | 12.7 / 17.8 | 12.2 / 19.9 | 15 / 120 | 21 / 120 |
+
+Both packages restored the reference framing. Both faded the stroke, with different final sampled colors, RGB (175, 175, 178) and (189, 189, 191). The run did not capture the slider's numeric endpoints. Process CPU time for six synthetic 256 px brush swipes was 1.52 s and 1.47 s respectively. Neither trace contained app presentation timestamps. The repeated .29 baseline also varied between runs. This comparison still leaves physical S25 frame delivery and pen latency open.
+[Signed .30 comparison](https://github.com/khonager/TipStroke/actions/runs/47053204080)

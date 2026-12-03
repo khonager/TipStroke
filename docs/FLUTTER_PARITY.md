@@ -114,7 +114,9 @@ Core upgraded the signed Android app from `.27` to `.28`. Android trials passed 
 [Codec and saved artwork](https://github.com/khonager/TipStroke/actions/runs/47048314005) ·
 [TestFlight distribution](https://github.com/khonager/TipStroke/actions/runs/47045024976)
 
-Core installed `.29` over `.28` from the version picker. The signed Android 1K through 8K trials passed, and both mobile platforms passed the MP4 and reopened-artwork comparison. The fit and opacity frame timings are recorded in [PERFORMANCE.md](PERFORMANCE.md#signed-29-comparison).
+Core installed `.29` over `.28` from the version picker. The iPhone and iPad simulators passed their drawing checks. App Store Connect confirmed build 0.1.1 (61) in beta testing with all three internal groups. The signed Android 1K through 8K trials passed, and both mobile platforms passed the MP4 and reopened-artwork comparison. The fit and opacity frame timings are recorded in [PERFORMANCE.md](PERFORMANCE.md#signed-29-comparison).
+[Internal TestFlight](https://github.com/khonager/TipStroke/actions/runs/47049169314) ·
+[Apple drawing checks](https://github.com/khonager/TipStroke/actions/runs/47049155919) ·
 [Core upgrade](https://github.com/khonager/TipStroke/actions/runs/47049153954) ·
 [Signed Android build](https://github.com/khonager/TipStroke/releases/tag/flutter-lab-29) ·
 [Cross-platform media and artwork](https://github.com/khonager/TipStroke/actions/runs/47049155899)
