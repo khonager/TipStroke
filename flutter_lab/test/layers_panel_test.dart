@@ -202,6 +202,7 @@ void main() {
     await second.moveTo(t.getCenter(thumbnail));
     await t.pump();
     expect(find.byKey(const ValueKey('layer-group-target')), findsOneWidget);
+    expect(find.text('Group with Layer 2'), findsOneWidget);
     await second.up();
     await t.pumpAndSettle();
     expect(doc.layerGroup(0), isNotNull);
@@ -215,7 +216,12 @@ void main() {
 
     final cancelled = await t.startGesture(t.getCenter(find.text('Layer 3')));
     await t.pump(const Duration(milliseconds: 550));
+    await cancelled.moveTo(t.getCenter(thumbnail));
+    await t.pump();
+    expect(find.text('Add to Layer 2’s group'), findsOneWidget);
     await cancelled.moveTo(const Offset(20, 320));
+    await t.pump();
+    expect(find.text('Release to keep in place'), findsOneWidget);
     await cancelled.up();
     await t.pumpAndSettle();
     expect(doc.layerName(2), 'Layer 3');

@@ -338,7 +338,18 @@ class _LayerControlsState extends State<_LayerControls>
     if (from < 0) return const SizedBox.shrink();
     final rows = _dropRows();
     final target = locateLayerDrop(rows, id, _dragPoint, viewport);
-    final name = target == null ? null : doc.layerName(_findLayer(target.id));
+    var hint = 'Release to keep in place';
+    if (target != null) {
+      final destination = _findLayer(target.id);
+      final name = doc.layerName(destination);
+      final group = doc.layerGroup(destination);
+      if (target.lineY == null) {
+        hint = group == null ? 'Group with $name' : "Add to $name’s group";
+      } else {
+        final unit = group != null && group != doc.layerGroup(from) ? '$name’s group' : name;
+        hint = 'Move ${target.above ? 'above' : 'below'} $unit';
+      }
+    }
     final origin = box.localToGlobal(Offset.zero);
     final local = _dragPoint - origin;
     final line = target?.lineY;
@@ -389,15 +400,15 @@ class _LayerControlsState extends State<_LayerControls>
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(color: Colors.white),
                     ),
-                    if (target != null)
-                      Text(
-                        thumb != null
-                            ? 'Group with $name'
-                            : 'Move ${target.above ? 'above' : 'below'} $name',
-                        maxLines: 1,
+                    Semantics(
+                      liveRegion: true,
+                      child: Text(
+                        hint,
+                        maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(color: dropColor, fontSize: 11),
                       ),
+                    ),
                   ],
                 ),
               ),
