@@ -413,6 +413,8 @@ if adb("shell", "getprop", "ro.kernel.qemu").strip() == "1":
         unlock_with_emulator_pin()
         find("Pen", device=device)
         adb("shell", "input", "keyevent", "BACK")
+        if int(adb("shell", "getprop", "ro.build.version.sdk").strip()) >= 33:
+            adb("shell", "pm", "grant", PACKAGE, "android.permission.POST_NOTIFICATIONS")
         # Set a separate app passcode, then exercise the OS recovery notice
         # and verify that cancelling it keeps the original passcode usable.
         find("Vault passcode", tap=True, device=device)
@@ -427,9 +429,15 @@ if adb("shell", "getprop", "ro.kernel.qemu").strip() == "1":
         adb("shell", "input", "keyevent", "HOME")
         launch()
         find("Unlock vault", tap=True, device=device)
-        find("Forgot passcode?", tap=True, device=device)
-        if int(adb("shell", "getprop", "ro.build.version.sdk").strip()) >= 33:
-            adb("shell", "pm", "grant", PACKAGE, "android.permission.POST_NOTIFICATIONS")
+        # The autofocus keyboard moves the dialog during its entrance. Tap
+        # only while the unlock action still exists, then observe recovery.
+        forgot = device(description="Forgot passcode?")
+        start_wait = device(description="Start 24-hour wait")
+        for _ in range(5):
+            if start_wait.exists(timeout=1):
+                break
+            if forgot.exists(timeout=1):
+                forgot.click()
         find("Start 24-hour wait", tap=True, device=device)
         find("Cancel reset", device=device)
         def wait_for_recovery_notice(posted):
