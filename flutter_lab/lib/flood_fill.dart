@@ -268,7 +268,7 @@ class PreparedFill {
       generation = doc.generation,
       frame = layer.frameId,
       selection = doc.region,
-      revisions = List.of(doc.revisions),
+      tileRevision = doc._preparedFillRevision ??= Object(),
       width = doc.width,
       height = doc.height,
       target = doc.read(x, y) {
@@ -279,7 +279,7 @@ class PreparedFill {
   final int x, y, ink, tolerance, gap, width, height, generation, target;
   final String frame;
   final PixelSelection? selection;
-  final List<int> revisions;
+  final Object tileRevision;
   final Map<int, Uint32List> source;
   late final boundary = _FillBoundary(
     source,
@@ -383,10 +383,8 @@ class PreparedFill {
         color != ink ||
         tolerance != margin ||
         gap != gapSize ||
-        revisions.length != doc.revisions.length)
+        !identical(tileRevision, doc._preparedFillRevision)) {
       return false;
-    for (var i = 0; i < revisions.length; i++) {
-      if (revisions[i] != doc.revisions[i]) return false;
     }
     return true;
   }

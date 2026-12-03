@@ -96,6 +96,24 @@ void main() {
     },
   );
 
+  test('new fill preparations never revalidate an older tile snapshot', () {
+    final doc = Sketch(width: 8192, height: 8192);
+    final color = doc.color;
+    final first = doc.prepareFill(0, 0, color)!;
+    final simultaneous = doc.prepareFill(127, 128, color)!;
+    expect(first.matches(doc, color, 0), isTrue);
+    expect(simultaneous.matches(doc, color, 0), isTrue);
+    doc.start(const Offset(8170, 8170), 1, 0, 0);
+    doc.finish();
+    final newer = doc.prepareFill(0, 0, color)!;
+    expect(newer.matches(doc, color, 0), isTrue);
+    expect(first.matches(doc, color, 0), isFalse);
+    expect(simultaneous.matches(doc, color, 0), isFalse);
+    doc.undo();
+    expect(newer.matches(doc, color, 0), isFalse);
+    expect(first.matches(doc, color, 0), isFalse);
+  });
+
   test('revision and selection changes invalidate cached regions', () async {
     final s = Sketch(width: 12, height: 12);
     final old = s.prepareFill(1, 1, s.color)!;

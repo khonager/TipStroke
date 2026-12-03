@@ -512,6 +512,8 @@ class Sketch {
   int get tileCount => columns * rows;
   int generation = 0;
   late List<int> revisions;
+  // Concurrent fill preparations share this token until a displayed tile changes.
+  Object? _preparedFillRevision;
   late List<int> _contentRevisions;
   int contentRevision(int index) => _contentRevisions[index];
   final _layers = [_Layer(name: 'Layer 1')..id = '1'];
@@ -984,6 +986,7 @@ class Sketch {
     if (x < columns && y < rows) {
       final index = y * columns + x;
       revisions[index]++;
+      _preparedFillRevision = null;
       if (!appearanceOnly) _contentRevisions[index]++;
     }
     if (!appearanceOnly && _opacityPrefix.isNotEmpty) {
