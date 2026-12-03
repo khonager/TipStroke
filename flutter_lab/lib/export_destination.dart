@@ -25,6 +25,11 @@ String exportDestinationLabel(ExportDestination value) => switch (value) {
   ExportDestination.share => 'Share',
 };
 
+String exportBaseName(String value) {
+  final safe = value.replaceAll(RegExp(r'[/\\\x00-\x1f:*?"<>|]'), '_').trim();
+  return safe.isEmpty ? 'Drawing' : safe;
+}
+
 Future<ExportDestination> _preference() async =>
     _saveChoices.asNameMap()[await MediaPreference.exportDestination.read()] ??
     ExportDestination.ask;

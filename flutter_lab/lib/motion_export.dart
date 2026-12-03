@@ -296,6 +296,7 @@ class _ClipDialog extends StatefulWidget {
 
 class _ClipDialogState extends State<_ClipDialog> {
   var format = ClipFormat.gif;
+  late String fileName = exportBaseName(widget.title);
   late int edge = math.max(widget.source.width, widget.source.height) <= 512
       ? 0
       : 512;
@@ -329,12 +330,11 @@ class _ClipDialogState extends State<_ClipDialog> {
           if (mounted) setState(() => complete = i);
         },
       );
-      final name = widget.title.replaceAll(RegExp(r'[/\\\x00-\x1f]'), '_');
       if (!mounted) return;
       final saved = await deliverExport(
         context,
         destination,
-        '$name.${format.extension}',
+        '${exportBaseName(fileName)}.${format.extension}',
         bytes,
         format.mime,
       );
@@ -379,6 +379,15 @@ class _ClipDialogState extends State<_ClipDialog> {
                 ),
             ],
             onChanged: busy ? null : (v) => setState(() => edge = v!),
+          ),
+          TextFormField(
+            initialValue: fileName,
+            enabled: !busy,
+            decoration: InputDecoration(
+              labelText: 'Filename',
+              suffixText: '.${format.extension}',
+            ),
+            onChanged: (value) => fileName = value,
           ),
           if (busy && savingTo != null) ...[
             Text(

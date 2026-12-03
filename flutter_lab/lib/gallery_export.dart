@@ -85,6 +85,7 @@ Future<({Uint8List bytes, String name, String mime})> encodeGallerySelection(
           format: f,
           divisor: 1,
           whitePaper: true,
+          quality: null,
         ));
       } else {
         final process =

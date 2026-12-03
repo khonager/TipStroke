@@ -26,6 +26,7 @@ typedef ExportRequest = ({
   ArtworkFormat format,
   int divisor,
   bool whitePaper,
+  int? quality,
 });
 
 class _PngChunks implements Sink<List<int>> {
@@ -115,8 +116,12 @@ Uint8List encodeArtwork(ExportRequest request) {
     return png.output.takeBytes();
   }
   return request.format == ArtworkFormat.jpeg
-      ? img.encodeJpg(bitmap!, quality: 93)
-      : img.encodeWebP(bitmap!);
+      ? img.encodeJpg(bitmap!, quality: request.quality ?? 93)
+      : img.encodeWebP(
+          bitmap!,
+          lossless: request.quality == null,
+          quality: request.quality ?? 100,
+        );
 }
 
 Future<void> exportArtwork(
@@ -140,8 +145,9 @@ class _ExportDialog extends StatefulWidget {
 
 class _ExportDialogState extends State<_ExportDialog> {
   ArtworkFormat format = ArtworkFormat.png;
-  int divisor = 1;
-  bool white = true, busy = false;
+  int divisor = 1, quality = 90;
+  late String fileName = exportBaseName(widget.title);
+  bool white = true, busy = false, losslessWebP = false;
   String? error;
 
   Future<void> save({bool share = false}) async {
@@ -158,16 +164,14 @@ class _ExportDialogState extends State<_ExportDialog> {
         document: widget.doc.snapshotForDisk(currentFrameOnly: true),
         format: format,
         divisor: divisor,
+        quality: format == ArtworkFormat.webp && losslessWebP ? null : quality,
         whitePaper: format == ArtworkFormat.jpeg || white,
       ));
       if (!mounted) return;
-      final name = widget.title
-          .replaceAll(RegExp(r'[/\\\x00-\x1f]'), '_')
-          .trim();
       final saved = await deliverExport(
         context,
         destination,
-        '${name.isEmpty ? "Drawing" : name}.${format.extension}',
+        '${exportBaseName(fileName)}.${format.extension}',
         bytes,
         format.mime,
       );
@@ -195,6 +199,30 @@ class _ExportDialogState extends State<_ExportDialog> {
             ],
             onChanged: busy ? null : (v) => setState(() => format = v!),
           ),
+          if (format == ArtworkFormat.webp)
+            CheckboxListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Lossless WebP'),
+              value: losslessWebP,
+              onChanged: busy ? null : (v) => setState(() => losslessWebP = v!),
+            ),
+          if (format == ArtworkFormat.jpeg ||
+              (format == ArtworkFormat.webp && !losslessWebP)) ...[
+            Align(
+              alignment: Alignment.centerLeft,
+              child: Text('Quality · $quality%'),
+            ),
+            Slider(
+              min: 20,
+              max: 100,
+              divisions: 80,
+              value: quality.toDouble(),
+              label: '$quality%',
+              onChanged: busy
+                  ? null
+                  : (v) => setState(() => quality = v.round()),
+            ),
+          ],
           DropdownButton<int>(
             isExpanded: true,
             value: divisor,
@@ -216,6 +244,15 @@ class _ExportDialogState extends State<_ExportDialog> {
               value: white,
               onChanged: busy ? null : (v) => setState(() => white = v!),
             ),
+          TextFormField(
+            initialValue: fileName,
+            enabled: !busy,
+            decoration: InputDecoration(
+              labelText: 'Filename',
+              suffixText: '.${format.extension}',
+            ),
+            onChanged: (value) => fileName = value,
+          ),
           if (busy) const LinearProgressIndicator(),
           if (error != null) Text(error!),
         ],

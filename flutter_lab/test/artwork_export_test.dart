@@ -5,6 +5,38 @@ import 'package:ink_lab/artwork_export.dart';
 import 'package:ink_lab/sketch.dart';
 
 void main() {
+  test('JPEG and WebP quality reach their encoders', () {
+    final doc = Sketch(width: 64, height: 64)
+      ..tool = DrawingTool.pen
+      ..nib = InkNib.direct
+      ..size = 4;
+    for (var i = 0; i < 60; i++) {
+      doc.color = 0xff000000 | ((i * 16769023) & 0xffffff);
+      doc.start(
+        Offset((i * 7 % 64).toDouble(), (i * 13 % 64).toDouble()),
+        1,
+        0,
+        0,
+      );
+      doc.finish();
+    }
+    final snapshot = doc.snapshotForDisk(currentFrameOnly: true);
+    for (final format in [ArtworkFormat.jpeg, ArtworkFormat.webp]) {
+      final sizes = <int>[];
+      for (final quality in [20, 95]) {
+        final data = encodeArtwork((
+          document: snapshot,
+          format: format,
+          divisor: 1,
+          whitePaper: true,
+          quality: quality,
+        ));
+        expect(img.decodeImage(data)!.width, 64);
+        sizes.add(data.length);
+      }
+      expect(sizes[0], lessThan(sizes[1]));
+    }
+  });
   test(
     'still exports retain visible layer color, alpha and odd canvas bounds',
     () {
@@ -21,6 +53,7 @@ void main() {
           format: f,
           divisor: 2,
           whitePaper: false,
+          quality: null,
         ));
         final result = img.decodeImage(encoded)!;
         expect((result.width, result.height), (65, 17));
@@ -53,6 +86,7 @@ void main() {
       format: ArtworkFormat.png,
       divisor: 1,
       whitePaper: false,
+      quality: null,
     ));
     final png = img.decodePng(bytes)!;
     expect(png.getPixel(5, 5).a, 0);
