@@ -100,6 +100,54 @@ void main() {
     },
   );
 
+  test(
+    'native category membership, visibility and order survive reopening',
+    () async {
+      final dir = Directory.systemTemp.createTempSync(
+        'tipstroke-native-groups',
+      );
+      addTearDown(() => dir.deleteSync(recursive: true));
+      const channel = MethodChannel('dev.tipstroke/media');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(
+        channel,
+        (call) async => {
+          'categories': jsonEncode([
+            {
+              'name': 'Inking',
+              'tips': ['ink-v1'],
+            },
+            {
+              'name': 'Study',
+              'tips': ['pencil-v1'],
+              'showInDock': false,
+            },
+          ]),
+          'defaultGroupsAdded': true,
+        },
+      );
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      final prefs = await BrushPreferences.load(dir);
+      expect(prefs.categories.keys, ['Inking', 'Study']);
+      expect(prefs.dockCategories, ['Inking']);
+      prefs.renameCategory('Study', 'Graphite');
+      expect(prefs.hiddenDockCategories, contains('Graphite'));
+      prefs.moveCategory('Graphite', -1);
+      await prefs.save();
+      final restored = await BrushPreferences.load(dir);
+      expect(restored.categories.keys, ['Graphite', 'Inking']);
+      expect(restored.dockCategories, ['Inking']);
+      expect(
+        restored
+            .brushesIn(BrushPreferences.categorySection('Graphite'))
+            .single
+            .id,
+        'pencil-v1',
+      );
+    },
+  );
+
   LibraryBrush brush(String id) => brushes.singleWhere((b) => b.id == id);
   test(
     'Pencil contact follows point size, side contact and graphite grain',

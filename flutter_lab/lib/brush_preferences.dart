@@ -88,6 +88,12 @@ class BrushPreferences {
       if (brushes.where((b) => b.id == id).firstOrNull case final tip?) tip,
   ];
   final categories = <String, Set<String>>{};
+  final hiddenDockCategories = <String>{};
+  Iterable<String> get dockCategories => categories.keys.where(
+    (name) =>
+        !hiddenDockCategories.contains(name) && categories[name]!.isNotEmpty,
+  );
+
   final gestures = GestureOptions();
   final tips = TipAdjustments();
   String? penId, eraserId;
@@ -246,6 +252,7 @@ class BrushPreferences {
         'Use a unique category name of 1–80 characters.',
       );
     }
+    if (hiddenDockCategories.remove(previous)) hiddenDockCategories.add(next);
     final entries = {
       for (final e in categories.entries)
         (e.key == previous ? next : e.key): e.value,
@@ -393,6 +400,11 @@ class BrushPreferences {
           (entry.value as List).whereType<String>(),
         );
       }
+      result.hiddenDockCategories.addAll(
+        (prefs['hiddenDockCategories'] as List? ?? [])
+            .whereType<String>()
+            .where(result.categories.containsKey),
+      );
       result.penId = prefs['penId'] as String?;
       result.eraserId = prefs['eraserId'] as String?;
       result.penNib = prefs['penNib'] as String? ?? 'direct';
@@ -411,7 +423,8 @@ class BrushPreferences {
     result._importedNativeLibrary = prefs['importedNativeLibrary'] == true;
     if (!result._importedNativeLibrary ||
         !prefs.containsKey('favorites') ||
-        !prefs.containsKey('libraryOrder')) {
+        !prefs.containsKey('libraryOrder') ||
+        !prefs.containsKey('categories')) {
       Map<dynamic, dynamic>? legacy;
       try {
         legacy = await const MethodChannel(
@@ -424,6 +437,48 @@ class BrushPreferences {
       }
       if (!result._importedNativeLibrary && legacy?['path'] is String) {
         await result._importNativeFile(legacy!['path'] as String);
+      }
+      if (!prefs.containsKey('categories')) {
+        var categories = legacy?['categories'];
+        if (categories is String) {
+          try {
+            categories = jsonDecode(categories);
+          } on FormatException {
+            categories = null;
+          }
+        }
+        if (categories is List) {
+          for (final item in categories.take(64).whereType<Map>()) {
+            final name = item['name'], members = item['tips'];
+            if (name is! String ||
+                name.trim().isEmpty ||
+                name.trim().length > 80 ||
+                members is! List)
+              continue;
+            result.category(name);
+            result.categories[name.trim()]!.addAll(
+              members.whereType<String>().take(200),
+            );
+            if (item['showInDock'] == false)
+              result.hiddenDockCategories.add(name.trim());
+          }
+        }
+        if (legacy?['defaultGroupsAdded'] != true) {
+          for (final name in ['Manga', 'Jetpack Ink']) {
+            if (result.categories.length >= 64 ||
+                result.categories.keys.any(
+                  (key) => key.toLowerCase() == name.toLowerCase(),
+                ))
+              continue;
+            result.categories[name] = {
+              for (final tip in result.brushes)
+                if (name == 'Manga'
+                    ? tip.id.startsWith('manga-')
+                    : tip.source['ink'] != null)
+                  tip.id,
+            };
+          }
+        }
       }
       Iterable<String> ids(String key) {
         var value = legacy?[key];
@@ -504,6 +559,7 @@ class BrushPreferences {
       'libraryOrder': _libraryOrder,
       'pins': _pins,
       'pinHistory': _pinHistory,
+      'hiddenDockCategories': hiddenDockCategories.toList(),
       'categories': {
         for (final e in categories.entries) e.key: e.value.toList(),
       },

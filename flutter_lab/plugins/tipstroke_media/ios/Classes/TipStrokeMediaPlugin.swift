@@ -71,6 +71,12 @@ public final class TipStrokeMediaPlugin: NSObject, FlutterPlugin {
             let defaults = UserDefaults.standard
             var saved = [String: Any]()
             saved["favorites"] = defaults.stringArray(forKey: "tip.pins")
+            if let groups = defaults.string(forKey: "tip.groups.v2") {
+                saved["categories"] = groups
+                saved["defaultGroupsAdded"] = true
+            } else if let groups = defaults.dictionary(forKey: "tip.groups") {
+                saved["categories"] = groups.keys.sorted().map { ["name": $0, "tips": groups[$0] as? [String] ?? []] as [String: Any] }
+            }
             saved["path"] = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?
                 .appendingPathComponent("TipStroke/brush-library.json").path
             saved["libraryOrder"] = defaults.stringArray(forKey: "tip.libraryOrder")

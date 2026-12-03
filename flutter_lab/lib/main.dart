@@ -349,7 +349,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     }
   }
 
-  Future<void> _pickLibraryBrush({int? pin}) async {
+  Future<void> _pickLibraryBrush({int? pin, String? category}) async {
     final prefs = brushPrefs;
     if (prefs == null) return;
     surface.currentState?.abort();
@@ -364,6 +364,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
         active: pin == null ? doc.activeBrush : prefs.pinnedTips[pin],
         erasing: erasing,
         forPin: pin != null,
+        initialCategory: category,
       ),
     );
     if (!mounted) return;
@@ -1398,6 +1399,12 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
                           _ => Icons.brush_outlined,
                         }, size: 15),
                       ),
+                    ),
+                  for (final category in prefs.dockCategories)
+                    TextButton.icon(
+                      onPressed: () => _pickLibraryBrush(category: category),
+                      icon: const Icon(Icons.folder_outlined, size: 16),
+                      label: Text(category),
                     ),
                 ],
               ),

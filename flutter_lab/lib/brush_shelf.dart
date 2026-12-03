@@ -15,9 +15,11 @@ class BrushShelf extends StatefulWidget {
     required this.active,
     this.erasing = false,
     this.forPin = false,
+    this.initialCategory,
   });
   final bool erasing;
   final bool forPin;
+  final String? initialCategory;
   final BrushPreferences library;
   final LibraryBrush? active;
   @override
@@ -26,7 +28,9 @@ class BrushShelf extends StatefulWidget {
 
 class _BrushShelfState extends State<BrushShelf> {
   late LibraryBrush current = widget.active ?? widget.library.brushes.first;
-  late String? group = widget.forPin
+  late String? group = widget.initialCategory != null
+      ? BrushPreferences.categorySection(widget.initialCategory!)
+      : widget.forPin
       ? (shelf.favorites.isEmpty ? '/pins' : '/stars')
       : null;
   final _sampleRevisions = <LibraryBrush, int>{};
@@ -140,6 +144,9 @@ class _BrushShelfState extends State<BrushShelf> {
   Future<void> editCategory(String command, String category) async {
     final members = shelf.categories[category]!;
     switch (command) {
+      case 'dock':
+        if (!shelf.hiddenDockCategories.remove(category))
+          shelf.hiddenDockCategories.add(category);
       case 'rename':
         final next = await name('Rename category', category, 80);
         if (next != null) {
@@ -171,6 +178,7 @@ class _BrushShelfState extends State<BrushShelf> {
         );
         if (remove == true) {
           shelf.categories.remove(category);
+          shelf.hiddenDockCategories.remove(category);
           group = null;
         }
       case 'members':
@@ -319,6 +327,14 @@ class _BrushShelfState extends State<BrushShelf> {
                   onSelected: (key) =>
                       action(() => editCategory(key, category)),
                   itemBuilder: (_) => [
+                    PopupMenuItem(
+                      value: 'dock',
+                      child: Text(
+                        shelf.hiddenDockCategories.contains(category)
+                            ? 'Show in brush dock'
+                            : 'Hide from brush dock',
+                      ),
+                    ),
                     const PopupMenuItem(
                       value: 'members',
                       child: Text('Choose brushes'),
