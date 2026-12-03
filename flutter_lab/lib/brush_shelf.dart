@@ -1,11 +1,14 @@
 import 'dart:typed_data';
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart' show compute;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show rootBundle;
 import 'brush_catalog.dart';
+import 'brush_shelf_layout.dart';
 import 'brush_exchange.dart';
 import 'brush_preferences.dart';
 import 'brush_specimen.dart';
+import 'pixel_tip_preview.dart';
 import 'brush_library_panel.dart';
 import 'export_destination.dart';
 
@@ -18,11 +21,13 @@ class BrushShelf extends StatefulWidget {
     this.forPin = false,
     this.color = defaultSpecimenColor,
     this.initialCategory,
+    this.onTipSaved,
   });
   final int color;
   final bool erasing;
   final bool forPin;
   final String? initialCategory;
+  final ValueChanged<LibraryBrush>? onTipSaved;
   final BrushPreferences library;
   final LibraryBrush? active;
   @override
@@ -36,6 +41,18 @@ class _BrushShelfState extends State<BrushShelf> {
       : widget.forPin
       ? (shelf.favorites.isEmpty ? '/pins' : '/stars')
       : null;
+  final _scroll = ScrollController();
+  final _searchFocus = FocusNode();
+  final _search = TextEditingController();
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    _searchFocus.dispose();
+    _search.dispose();
+    super.dispose();
+  }
+
   final _sampleRevisions = <LibraryBrush, int>{};
   final _samples = <LibraryBrush, Future<Uint8List>>{};
   Future<void> _sampleQueue = Future.value();
@@ -66,10 +83,18 @@ class _BrushShelfState extends State<BrushShelf> {
   String? error;
   String query = '';
   bool busy = false;
+  LibraryBrush? _editedTip;
   BrushPreferences get shelf => widget.library;
+  String authorOf(LibraryBrush brush) {
+    final author = brush.source['author'] as String? ?? '';
+    return author.isEmpty && !shelf.custom.contains(brush.id)
+        ? 'TipStroke'
+        : author;
+  }
+
   bool matches(LibraryBrush brush, String query) =>
       brush.name.toLowerCase().contains(query) ||
-      (brush.source['author'] as String? ?? '').toLowerCase().contains(query);
+      authorOf(brush).toLowerCase().contains(query);
 
   bool favoritesFull(LibraryBrush brush) =>
       shelf.favorites.length >= 200 && !shelf.favorites.contains(brush.id);
@@ -110,11 +135,66 @@ class _BrushShelfState extends State<BrushShelf> {
     try {
       await run();
       await shelf.save();
+      if (mounted && _editedTip != null) widget.onTipSaved?.call(_editedTip!);
     } catch (e) {
       if (mounted) setState(() => error = e.toString());
     } finally {
+      _editedTip = null;
       if (mounted) setState(() => busy = false);
     }
+  }
+
+  Future<void> editMembership(LibraryBrush brush) async {
+    await showDialog<void>(
+      context: context,
+      builder: (dialog) => StatefulBuilder(
+        builder: (dialog, refresh) => AlertDialog(
+          title: Text('Categories for ${brush.name}'),
+          content: SizedBox(
+            width: 360,
+            child: ListView(
+              shrinkWrap: true,
+              children: [
+                if (shelf.categories.isEmpty)
+                  const Text(
+                    'Create a group using Manage tip groups in the library.',
+                  ),
+                for (final entry in shelf.categories.entries)
+                  CheckboxListTile(
+                    title: Text(entry.key),
+                    value: entry.value.contains(brush.id),
+                    onChanged:
+                        !entry.value.contains(brush.id) &&
+                            entry.value.length >= maxBrushPackMembers
+                        ? null
+                        : (include) async {
+                            refresh(() {
+                              if (include == true) {
+                                entry.value.add(brush.id);
+                              } else {
+                                entry.value.remove(brush.id);
+                              }
+                            });
+                            setState(() {});
+                            try {
+                              await shelf.save();
+                            } catch (e) {
+                              if (mounted) setState(() => error = e.toString());
+                            }
+                          },
+                  ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialog),
+              child: const Text('Done'),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   Future<void> editTip(
@@ -153,7 +233,151 @@ class _BrushShelfState extends State<BrushShelf> {
       _samples.remove(brush);
       _sampleRevisions[brush] = (_sampleRevisions[brush] ?? 0) + 1;
     }
+    _editedTip = current;
   }
+
+  Future<void> createCategory({bool open = false}) async {
+    final title = await name('New category', '', 80);
+    if (title == null) return;
+    if (shelf.categories.keys.any(
+      (key) => key.toLowerCase() == title.toLowerCase(),
+    )) {
+      throw const FormatException('A category already uses this name.');
+    }
+    shelf.category(title);
+    if (open) group = BrushPreferences.categorySection(title);
+  }
+
+  Future<void> manageCategories() => showDialog<void>(
+    context: context,
+    builder: (ctx) => StatefulBuilder(
+      builder: (ctx, update) {
+        final names = shelf.categories.keys.toList();
+        Future<void> change(Future<void> Function() operation) async {
+          final saved = action(operation);
+          update(() {});
+          await saved;
+          if (ctx.mounted) update(() {});
+        }
+
+        return Dialog(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 480, maxHeight: 540),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                ListTile(
+                  title: const Text('Brush categories'),
+                  trailing: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      IconButton(
+                        tooltip: 'Create category',
+                        icon: const Icon(Icons.create_new_folder_outlined),
+                        onPressed: busy || names.length >= 64
+                            ? null
+                            : () => change(() => createCategory()),
+                      ),
+                      IconButton(
+                        tooltip: 'Done',
+                        icon: const Icon(Icons.check),
+                        onPressed: busy ? null : () => Navigator.pop(ctx),
+                      ),
+                    ],
+                  ),
+                ),
+                if (error != null) Text(error!),
+                if (names.isEmpty)
+                  const Padding(
+                    padding: EdgeInsets.all(16),
+                    child: Text('No brush categories.'),
+                  ),
+                if (names.isNotEmpty)
+                  Flexible(
+                    child: ReorderableListView.builder(
+                      shrinkWrap: true,
+                      itemCount: names.length,
+                      onReorderItem: (from, to) {
+                        if (!busy && from != to)
+                          change(
+                            () async =>
+                                shelf.moveCategory(names[from], to - from),
+                          );
+                      },
+                      itemBuilder: (_, index) {
+                        final category = names[index];
+                        final visible = !shelf.hiddenDockCategories.contains(
+                          category,
+                        );
+                        return ListTile(
+                          key: ValueKey(category),
+                          title: Text(category),
+                          subtitle: Wrap(
+                            children: [
+                              for (final (key, label, icon, enabled) in [
+                                (
+                                  'members',
+                                  'Choose brushes in $category',
+                                  Icons.checklist,
+                                  true,
+                                ),
+                                (
+                                  'rename',
+                                  'Rename $category',
+                                  Icons.edit_outlined,
+                                  true,
+                                ),
+                                (
+                                  'dock',
+                                  visible
+                                      ? 'Hide $category from dock'
+                                      : 'Show $category in dock',
+                                  visible
+                                      ? Icons.visibility_outlined
+                                      : Icons.visibility_off_outlined,
+                                  true,
+                                ),
+                                (
+                                  'earlier',
+                                  'Move $category earlier',
+                                  Icons.arrow_upward,
+                                  index > 0,
+                                ),
+                                (
+                                  'later',
+                                  'Move $category later',
+                                  Icons.arrow_downward,
+                                  index + 1 < names.length,
+                                ),
+                                (
+                                  'remove',
+                                  'Remove $category',
+                                  Icons.delete_outline,
+                                  true,
+                                ),
+                              ])
+                                IconButton(
+                                  tooltip: label,
+                                  icon: Icon(icon),
+                                  onPressed: busy || !enabled
+                                      ? null
+                                      : () => change(
+                                          () => editCategory(key, category),
+                                        ),
+                                ),
+                            ],
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        );
+      },
+    ),
+  );
 
   Future<void> editCategory(String command, String category) async {
     final members = shelf.categories[category]!;
@@ -165,7 +389,8 @@ class _BrushShelfState extends State<BrushShelf> {
         final next = await name('Rename category', category, 80);
         if (next != null) {
           shelf.renameCategory(category, next);
-          group = BrushPreferences.categorySection(next.trim());
+          if (selectedCategory == category)
+            group = BrushPreferences.categorySection(next.trim());
         }
       case 'earlier':
       case 'later':
@@ -193,7 +418,7 @@ class _BrushShelfState extends State<BrushShelf> {
         if (remove == true) {
           shelf.categories.remove(category);
           shelf.hiddenDockCategories.remove(category);
-          group = null;
+          if (selectedCategory == category) group = null;
         }
       case 'members':
         final draft = {...members};
@@ -300,8 +525,17 @@ class _BrushShelfState extends State<BrushShelf> {
         throw const FormatException('Brush pack exceeds 32 MB.');
       buffer.add(part);
     }
-    current = shelf.importFile(buffer.takeBytes()).first;
-    group = '/custom';
+    final pack = await compute(decodeBrushFile, buffer.takeBytes());
+    if (!mounted) return;
+    current = shelf.installPack(pack).first;
+    final category = pack.group?.trim();
+    group = category != null
+        ? BrushPreferences.categorySection(category)
+        : shelf.pixelTool(current) == null
+        ? '/custom'
+        : null;
+    query = '';
+    _search.clear();
   }
 
   Future<void> export(
@@ -324,7 +558,10 @@ class _BrushShelfState extends State<BrushShelf> {
 
   @override
   Widget build(BuildContext context) {
-    final members = shelf.brushesIn(group);
+    final all = shelf.brushesIn(group);
+    final members = widget.erasing
+        ? all.where((brush) => shelf.pixelTool(brush) == null).toList()
+        : all;
     final visible = query.isEmpty
         ? members
         : members.where((brush) => matches(brush, query)).toList();
@@ -340,6 +577,8 @@ class _BrushShelfState extends State<BrushShelf> {
                   child: Text(
                     widget.erasing ? 'Eraser tips' : 'Brush library',
                     style: Theme.of(context).textTheme.titleLarge,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
                   ),
                 ),
                 PopupMenuButton<String>(
@@ -367,54 +606,18 @@ class _BrushShelfState extends State<BrushShelf> {
                     ),
                   ],
                 ),
-                if (selectedCategory case final category?)
-                  IconButton(
-                    tooltip: 'Export $category pack',
-                    icon: const Icon(Icons.file_upload_outlined),
-                    onPressed: busy || members.isEmpty
-                        ? null
-                        : () => action(() => export(members, label: category)),
-                  ),
-                if (selectedCategory case final category?)
-                  PopupMenuButton<String>(
-                    icon: const Icon(Icons.folder_outlined),
-                    tooltip: 'Manage $category',
-                    enabled: !busy,
-                    onSelected: (key) =>
-                        action(() => editCategory(key, category)),
-                    itemBuilder: (_) => [
-                      PopupMenuItem(
-                        value: 'dock',
-                        child: Text(
-                          shelf.hiddenDockCategories.contains(category)
-                              ? 'Show in brush dock'
-                              : 'Hide from brush dock',
-                        ),
-                      ),
-                      const PopupMenuItem(
-                        value: 'members',
-                        child: Text('Choose brushes'),
-                      ),
-                      const PopupMenuItem(
-                        value: 'rename',
-                        child: Text('Rename category'),
-                      ),
-                      PopupMenuItem(
-                        value: 'earlier',
-                        enabled: shelf.categories.keys.first != category,
-                        child: const Text('Move earlier'),
-                      ),
-                      PopupMenuItem(
-                        value: 'later',
-                        enabled: shelf.categories.keys.last != category,
-                        child: const Text('Move later'),
-                      ),
-                      const PopupMenuItem(
-                        value: 'remove',
-                        child: Text('Remove category'),
-                      ),
-                    ],
-                  ),
+                IconButton(
+                  tooltip: 'Find a brush',
+                  icon: const Icon(Icons.search),
+                  onPressed: () async {
+                    await _scroll.animateTo(
+                      0,
+                      duration: const Duration(milliseconds: 180),
+                      curve: Curves.easeOut,
+                    );
+                    if (mounted) _searchFocus.requestFocus();
+                  },
+                ),
                 PopupMenuButton<String>(
                   enabled: !busy,
                   tooltip: 'Library actions',
@@ -424,19 +627,7 @@ class _BrushShelfState extends State<BrushShelf> {
                     } else if (key == 'new') {
                       await editTip(current, duplicate: true);
                     } else if (key == 'category') {
-                      final title = await name('New category', '', 80);
-                      if (title != null) {
-                        if (shelf.categories.keys.any(
-                          (key) => key.toLowerCase() == title.toLowerCase(),
-                        )) {
-                          throw const FormatException(
-                            'A category already uses this name.',
-                          );
-                        }
-                        shelf.category(title);
-                        group = BrushPreferences.categorySection(title);
-                        shelf.categories[title]!.add(current.id);
-                      }
+                      await createCategory(open: true);
                     } else if (key == 'export') {
                       await export(
                         visible,
@@ -445,7 +636,8 @@ class _BrushShelfState extends State<BrushShelf> {
                     }
                   }),
                   itemBuilder: (_) => [
-                    const PopupMenuItem(
+                    PopupMenuItem(
+                      enabled: shelf.pixelTool(current) == null,
                       value: 'new',
                       child: Text('Create from selected brush'),
                     ),
@@ -464,16 +656,87 @@ class _BrushShelfState extends State<BrushShelf> {
                     ),
                   ],
                 ),
+                IconButton(
+                  tooltip: 'Back to canvas',
+                  onPressed: busy ? null : () => Navigator.pop(context),
+                  icon: const Icon(Icons.close),
+                ),
               ],
             ),
             Expanded(
-              child: ReorderableListView.builder(
+              child: BrushShelfLayout(
+                nameAt: (i) => visible[i].name,
+                scrollController: _scroll,
                 header: Column(
                   children: [
                     SingleChildScrollView(
                       scrollDirection: Axis.horizontal,
                       child: Row(
                         children: [
+                          IconButton(
+                            tooltip: 'Import tip or pack',
+                            icon: const Icon(Icons.file_open_outlined),
+                            onPressed: busy ? null : () => action(load),
+                          ),
+                          IconButton(
+                            tooltip: 'Manage brush categories',
+                            icon: const Icon(Icons.folder_copy_outlined),
+                            onPressed: busy ? null : manageCategories,
+                          ),
+                          if (selectedCategory case final category?)
+                            IconButton(
+                              tooltip: 'Export $category pack',
+                              icon: const Icon(Icons.file_upload_outlined),
+                              onPressed: busy || all.isEmpty
+                                  ? null
+                                  : () => action(
+                                      () => export(all, label: category),
+                                    ),
+                            ),
+                          if (selectedCategory case final category?)
+                            PopupMenuButton<String>(
+                              icon: const Icon(Icons.folder_outlined),
+                              tooltip: 'Manage $category',
+                              enabled: !busy,
+                              onSelected: (key) =>
+                                  action(() => editCategory(key, category)),
+                              itemBuilder: (_) => [
+                                PopupMenuItem(
+                                  value: 'dock',
+                                  child: Text(
+                                    shelf.hiddenDockCategories.contains(
+                                          category,
+                                        )
+                                        ? 'Show in brush dock'
+                                        : 'Hide from brush dock',
+                                  ),
+                                ),
+                                const PopupMenuItem(
+                                  value: 'members',
+                                  child: Text('Choose brushes'),
+                                ),
+                                const PopupMenuItem(
+                                  value: 'rename',
+                                  child: Text('Rename category'),
+                                ),
+                                PopupMenuItem(
+                                  value: 'earlier',
+                                  enabled:
+                                      shelf.categories.keys.first != category,
+                                  child: const Text('Move earlier'),
+                                ),
+                                PopupMenuItem(
+                                  value: 'later',
+                                  enabled:
+                                      shelf.categories.keys.last != category,
+                                  child: const Text('Move later'),
+                                ),
+                                const PopupMenuItem(
+                                  value: 'remove',
+                                  child: Text('Remove category'),
+                                ),
+                              ],
+                            ),
                           for (final e in <(String?, String)>[
                             (null, 'All'),
                             ('/stars', 'Favorites'),
@@ -502,6 +765,8 @@ class _BrushShelfState extends State<BrushShelf> {
                         vertical: 3,
                       ),
                       child: TextField(
+                        controller: _search,
+                        focusNode: _searchFocus,
                         decoration: const InputDecoration(
                           labelText: 'Search brushes',
                           prefixIcon: Icon(Icons.search),
@@ -530,29 +795,33 @@ class _BrushShelfState extends State<BrushShelf> {
                   });
                 },
                 itemCount: visible.length,
-                itemBuilder: (context, index) {
+                itemBuilder: (context, index, wide) {
                   final b = visible[index];
-                  return ListTile(
+                  final author = authorOf(b);
+                  final pixel = shelf.pixelTool(b);
+                  final specimen = pixel != null
+                      ? Center(child: PixelTipPreview(pixel))
+                      : BrushSpecimen(
+                          brush: b,
+                          revision: _sampleRevisions[b] ?? 0,
+                          color: widget.color,
+                          height: wide ? 80 : 28,
+                          sample: _shelfSample,
+                        );
+                  final tile = ListTile(
                     key: ValueKey(b.id),
                     title: Text(b.name),
                     subtitle: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        if (b.source['author'] case final String author
-                            when author.isNotEmpty)
+                        if (author.isNotEmpty)
                           Text(
                             author,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                           ),
-                        BrushSpecimen(
-                          brush: b,
-                          revision: _sampleRevisions[b] ?? 0,
-                          color: widget.color,
-                          height: 28,
-                          sample: _shelfSample,
-                        ),
+                        if (!wide) specimen,
                       ],
                     ),
                     selected: b.id == current.id,
@@ -575,70 +844,91 @@ class _BrushShelfState extends State<BrushShelf> {
                                 shelf.favorites.add(b.id);
                             }),
                     ),
-                    trailing: PopupMenuButton<String>(
-                      tooltip: 'Options for ${b.name}',
-                      enabled: !busy,
-                      onSelected: (value) => action(() async {
-                        if (value == '/new' || value == '/edit') {
-                          await editTip(b, duplicate: value == '/new');
-                        } else if (value == '/delete') {
-                          await delete(b);
-                        } else if (value == '/export' || value == '/share') {
-                          await export([b], share: value == '/share');
-                        } else if (value == '/earlier' || value == '/later') {
-                          shelf.movePin(b.id, value == '/earlier' ? -1 : 1);
-                        } else {
-                          final ids =
-                              shelf.categories[BrushPreferences.categoryName(
-                                value,
-                              )]!;
-                          if (!ids.remove(b.id)) ids.add(b.id);
-                        }
-                      }),
-                      itemBuilder: (_) => [
-                        if (shelf.custom.contains(b.id))
-                          const PopupMenuItem(
-                            value: '/edit',
-                            child: Text('Edit tip'),
-                          ),
-                        const PopupMenuItem(
-                          value: '/new',
-                          child: Text('Duplicate and edit'),
+                    trailing: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        IconButton(
+                          tooltip: 'Categories for ${b.name}',
+                          icon: const Icon(Icons.folder_outlined),
+                          onPressed: busy ? null : () => editMembership(b),
                         ),
-                        const PopupMenuItem(
-                          value: '/share',
-                          child: Text('Share tip'),
+                        PopupMenuButton<String>(
+                          tooltip: 'Options for ${b.name}',
+                          enabled: !busy,
+                          onSelected: (value) => action(() async {
+                            if (value == '/new' || value == '/edit') {
+                              await editTip(b, duplicate: value == '/new');
+                            } else if (value == '/delete') {
+                              await delete(b);
+                            } else if (value == '/export' ||
+                                value == '/share') {
+                              await export([b], share: value == '/share');
+                            } else if (value == '/earlier' ||
+                                value == '/later') {
+                              shelf.movePin(b.id, value == '/earlier' ? -1 : 1);
+                            }
+                          }),
+                          itemBuilder: (_) => [
+                            if (shelf.custom.contains(b.id))
+                              const PopupMenuItem(
+                                value: '/edit',
+                                child: Text('Edit tip'),
+                              ),
+                            if (pixel == null)
+                              const PopupMenuItem(
+                                value: '/new',
+                                child: Text('Duplicate and edit'),
+                              ),
+                            if (pixel == null)
+                              const PopupMenuItem(
+                                value: '/share',
+                                child: Text('Share tip'),
+                              ),
+                            if (pixel == null)
+                              const PopupMenuItem(
+                                value: '/export',
+                                child: Text('Export tip'),
+                              ),
+                            if (shelf.custom.contains(b.id))
+                              const PopupMenuItem(
+                                value: '/delete',
+                                child: Text('Delete tip'),
+                              ),
+                            if (shelf.pinnedTips.indexOf(b) > 0)
+                              const PopupMenuItem(
+                                value: '/earlier',
+                                child: Text('Move pin earlier'),
+                              ),
+                            if (shelf.pinnedTips.indexOf(b) >= 0 &&
+                                shelf.pinnedTips.indexOf(b) + 1 <
+                                    shelf.pinnedTips.length)
+                              const PopupMenuItem(
+                                value: '/later',
+                                child: Text('Move pin later'),
+                              ),
+                          ],
                         ),
-                        const PopupMenuItem(
-                          value: '/export',
-                          child: Text('Export tip'),
+                      ],
+                    ),
+                  );
+                  if (!wide) return tile;
+                  return Card(
+                    child: Column(
+                      children: [
+                        tile,
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+                          child: InkWell(
+                            onTap: busy
+                                ? null
+                                : () => Navigator.pop(context, b),
+                            child: SizedBox(
+                              height: 80,
+                              width: double.infinity,
+                              child: specimen,
+                            ),
+                          ),
                         ),
-                        if (shelf.custom.contains(b.id))
-                          const PopupMenuItem(
-                            value: '/delete',
-                            child: Text('Delete tip'),
-                          ),
-                        if (shelf.pinnedTips.indexOf(b) > 0)
-                          const PopupMenuItem(
-                            value: '/earlier',
-                            child: Text('Move pin earlier'),
-                          ),
-                        if (shelf.pinnedTips.indexOf(b) >= 0 &&
-                            shelf.pinnedTips.indexOf(b) + 1 <
-                                shelf.pinnedTips.length)
-                          const PopupMenuItem(
-                            value: '/later',
-                            child: Text('Move pin later'),
-                          ),
-                        for (final e in shelf.categories.entries)
-                          CheckedPopupMenuItem(
-                            value: BrushPreferences.categorySection(e.key),
-                            checked: e.value.contains(b.id),
-                            enabled:
-                                e.value.contains(b.id) ||
-                                e.value.length < maxBrushPackMembers,
-                            child: Text(e.key),
-                          ),
                       ],
                     ),
                   );

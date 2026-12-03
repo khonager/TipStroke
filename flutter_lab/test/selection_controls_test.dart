@@ -28,7 +28,7 @@ void main() {
         );
         await tester.pump();
       }
-      await tester.tap(find.text('Select'));
+      await tester.tap(find.byKey(const ValueKey('dock-select')));
       await tester.pumpAndSettle();
       final widget = tester.widget<CustomPaint>(
         find.descendant(of: surface, matching: find.byType(CustomPaint)).first,

@@ -232,7 +232,7 @@ void main() {
       expect(find.byTooltip('Colors').hitTestable(), findsOneWidget);
       expect(find.text('Tools').hitTestable(), findsOneWidget);
       if (size.shortestSide >= 600) {
-        expect(tester.getCenter(find.text('Pencil')).dx, lessThan(80));
+        expect(tester.getCenter(find.byKey(const ValueKey('dock-pencil'))).dx, lessThan(80));
       }
       final dockPen = find.byKey(const ValueKey('dock-pen'));
       final penPosition = tester.getCenter(dockPen);
@@ -278,7 +278,7 @@ void main() {
           'Select',
           'Tools',
         ]) {
-          expect(find.text(name).hitTestable(), findsOneWidget);
+          expect(find.byKey(ValueKey('dock-${name.toLowerCase()}')).hitTestable(), findsOneWidget);
         }
         await tester.tap(find.byTooltip('Timeline options'));
         await tester.pumpAndSettle();
@@ -362,7 +362,7 @@ void main() {
         );
       }
       expect(paperRect.contains(size.center(Offset.zero)), true);
-      await tester.tap(find.text('Pencil'));
+      await tester.tap(find.byKey(const ValueKey('dock-pencil')));
       await tester.pumpAndSettle();
       expect(tester.getCenter(dockPen), penPosition);
       await tester.tap(find.byTooltip('Export'));
@@ -377,7 +377,7 @@ void main() {
       await tester.tap(find.byTooltip('Close layers'));
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
-      await tester.tap(find.text('Select'));
+      await tester.tap(find.byKey(const ValueKey('dock-select')));
       await tester.pumpAndSettle();
       expect(tester.getSize(surface).height, greaterThan(size.height / 3));
       for (final label in [

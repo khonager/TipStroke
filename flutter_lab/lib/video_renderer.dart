@@ -50,6 +50,21 @@ Future<ui.Image> _assetFrame(
   }
 }
 
+Future<ui.Image> clipSourceFrame(
+  Sketch doc,
+  Directory project,
+  VideoClip clip,
+  VideoAsset asset,
+  int localUs,
+  int edge,
+) {
+  final file =
+      doc.pendingVideoSources[asset.fileName] ??
+      File('${project.path}/media/${asset.fileName}');
+  final time = (clip.sourceInUs + localUs).clamp(0, asset.durationUs - 1);
+  return _assetFrame(file, asset, time, edge);
+}
+
 /// Placement and alpha for both the native texture and exact raster compositor.
 ({ui.Offset center, double scale, double radians, int alpha}) clipPlacement(
   ClipPose pose,
@@ -101,11 +116,14 @@ Future<ui.Image?> videoFrameImage(
   try {
     for (int i = 0; i < active.length; i++) {
       final sample = active[i], c = sample.clip, a = edit.assets[c.assetId]!;
-      final file =
-          doc.pendingVideoSources[a.fileName] ??
-          File('${project.path}/media/${a.fileName}');
-      final us = (c.sourceInUs + sample.localUs).clamp(0, a.durationUs - 1);
-      final frame = await _assetFrame(file, a, us, math.max(width, height));
+      final frame = await clipSourceFrame(
+        doc,
+        project,
+        c,
+        a,
+        sample.localUs,
+        math.max(width, height),
+      );
       images.add(frame);
       final placement = clipPlacement(
         c.poseAt(sample.localUs),

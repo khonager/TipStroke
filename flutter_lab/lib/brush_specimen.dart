@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart' show compute;
 import 'package:flutter/material.dart';
+import 'package:image/image.dart' as img;
 
 import 'brush_catalog.dart';
 import 'gallery_resample.dart';
@@ -51,6 +52,58 @@ Uint8List _pixels(Sketch doc) {
     }
   }
   return bytes;
+}
+
+// The five built-in pen samples are immutable. Reopening the picker reuses
+// the same encoded samples and Flutter's decoded image cache.
+class PenNibSample extends StatelessWidget {
+  const PenNibSample(this.nib, {super.key});
+  final InkNib nib;
+  static final _samples = <InkNib, Future<Uint8List>>{};
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    width: 70,
+    height: 24,
+    child: FutureBuilder<Uint8List>(
+      future: _samples.putIfAbsent(nib, () => compute(_renderNibSample, nib)),
+      builder: (_, snapshot) => snapshot.hasData
+          ? Image.memory(
+              snapshot.data!,
+              fit: BoxFit.contain,
+              color: Theme.of(context).colorScheme.onSurface,
+            )
+          : const SizedBox.shrink(),
+    ),
+  );
+}
+
+Uint8List _renderNibSample(InkNib nib) {
+  final doc = Sketch(width: _sampleWidth, height: _sampleHeight)
+    ..tool = DrawingTool.pen
+    ..nib = nib
+    ..color = 0xff000000
+    ..size = 18;
+  for (int i = 0; i <= 36; i++) {
+    final t = i / 36, strength = math.sin(math.pi * t);
+    final point = Offset(18 + 180 * t, 30 + 9 * math.sin(t * math.pi * 2));
+    final pressure = .15 + .85 * strength, tilt = 1.15 * strength;
+    if (i == 0) {
+      doc.start(point, pressure, tilt, .4);
+    } else {
+      doc.extend(point, pressure, tilt, .4);
+    }
+  }
+  doc.finish();
+  return img.encodePng(
+    img.Image.fromBytes(
+      width: doc.width,
+      height: doc.height,
+      bytes: _pixels(doc).buffer,
+      numChannels: 4,
+    ),
+    level: 1,
+  );
 }
 
 /// Render a pressure and tilt ramp with the same paint engine as the canvas.

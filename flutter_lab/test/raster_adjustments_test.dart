@@ -10,6 +10,36 @@ import 'package:ink_lab/layer_filters.dart';
 import 'package:ink_lab/sketch.dart';
 
 void main() {
+  test(
+    'bounded preview samples across tile seams and preserves selection over empty paint',
+    () async {
+      final doc = Sketch(width: 649, height: 271);
+      final tile = Uint32List.fromList(
+        List.generate(Sketch.tilePixels, (i) => 0xff000000 | i),
+      );
+      doc.addImportedTiles(0, {0: tile, 1: tile, 8: tile, 17: tile});
+      doc.selection = const Rect.fromLTWH(88, 52, 324, 196);
+      final (w, h, pixels, mask) = (await doc.effectPreview(
+        0,
+        130,
+        stillNeeded: () => true,
+      ))!;
+      expect((w, h), (130, 54));
+      var selectedEmpty = 0;
+      for (var y = 0; y < h; y++) {
+        for (var x = 0; x < w; x++) {
+          final sx = ((x + .5) * doc.width / w).floor();
+          final sy = ((y + .5) * doc.height / h).floor();
+          final pos = y * w + x;
+          expect(pixels[pos], doc.layerPixel(0, sx, sy));
+          expect(mask![pos], doc.region!.contains(sx, sy) ? 1 : 0);
+          if (mask[pos] == 1 && pixels[pos] == 0) selectedEmpty++;
+        }
+      }
+      expect(selectedEmpty, greaterThan(0));
+      expect(await doc.effectPreview(0, 448, stillNeeded: () => false), isNull);
+    },
+  );
   testWidgets(
     'canvas adjustment controls remain reachable in short landscape with large text',
     (t) async {
@@ -48,6 +78,20 @@ void main() {
       expect(find.text('Raster adjustment'), findsNothing);
     },
   );
+  test(
+    'adjacent tiles on a lower layer share the preview budget at maximum blur radius',
+    () {
+      final tile = Uint32List(Sketch.tilePixels)..[0] = 0xff123456;
+      final doc = Sketch(width: 2048, height: 2048)
+        ..addImportedTiles(0, {85: tile, 86: tile, 101: tile, 102: tile})
+        ..addLayer();
+      expect(doc.canOverlayFilterPreview(0), false);
+      expect(doc.canPreviewFilterOnCanvas(0), true);
+      doc.addImportedTiles(0, {170: tile, 171: tile, 186: tile, 187: tile});
+      expect(doc.canPreviewFilterOnCanvas(0), false);
+    },
+  );
+
   testWidgets(
     'Layers previews a large translucent top layer on the canvas and applies once',
     (t) async {
@@ -144,7 +188,7 @@ void main() {
       expect(read(original, left), 0xff0000ff);
       expect(read(original, cover), 0x00ff00ff);
       final history = doc.undoCount;
-      await t.longPress(find.text('Eraser'));
+      await t.longPress(find.byKey(const ValueKey('dock-eraser')));
       await t.pumpAndSettle();
       await t.ensureVisible(find.text('Blur & bloom'));
       await t.tap(find.text('Blur & bloom'));
@@ -272,7 +316,7 @@ void main() {
       await canvas.open(Sketch(width: 32, height: 32));
       final doc = t.widget<TipControls>(find.byType(TipControls)).doc;
       Future<void> openMask() async {
-        await t.longPress(find.text('Eraser'));
+        await t.longPress(find.byKey(const ValueKey('dock-eraser')));
         await t.pumpAndSettle();
         await t.ensureVisible(find.text('Colorize mask'));
         await t.tap(find.text('Colorize mask'));

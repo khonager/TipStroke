@@ -5,6 +5,9 @@ import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter/services.dart';
+import 'package:flutter/material.dart';
+import 'package:ink_lab/video_panel.dart';
+import 'package:ink_lab/video_playback.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ink_lab/sketch.dart';
 import 'package:ink_lab/motion_export.dart';
@@ -44,39 +47,141 @@ Future<Uint8List> solid(int color) async {
 }
 
 void main() {
-  testWidgets('a slow paused video seek never replaces the newer canvas frame', (tester) async {
-    const channel = MethodChannel('dev.tipstroke/media');
-    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
-    final requests = <int, Completer<Uint8List>>{};
-    messenger.setMockMethodCallHandler(channel, (call) async {
-      if (call.method != 'frame') return null;
-      final ms = call.arguments['ms'] as int;
-      return (requests[ms] ??= Completer<Uint8List>()).future;
-    });
-    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
-    final doc = Sketch(width: 128, height: 128)..setVideoEdit(fixture());
-    final view = CanvasSnapshot(tester);
-    await view.open(doc);
-    final paper = view.paper;
-    final live = paper.widget.doc as Sketch;
-    expect(requests, contains(3000));
-    live.seekVideo(200000);
-    paper.requestMedia();
-    final red = (await tester.runAsync(() => solid(0xffff0000)))!;
-    requests[3000]!.complete(red);
-    for (var i = 0; i < 40 && !requests.containsKey(3200); i++) {
-      await view.cycle();
-    }
-    expect(requests, contains(3200));
-    expect(paper.mediaImage, isNull);
-    expect(live.previewBase, isNull);
-    requests[3200]!.complete(red);
-    for (var i = 0; i < 40 && paper.mediaImage == null; i++) {
-      await view.cycle();
-    }
-    expect(paper.mediaImage, isNotNull);
-    expect(live.previewBase, isNotNull);
-  });
+  testWidgets(
+    'a PNG clip moves under the finger at the playhead and Cancel preserves its previous pose',
+    (t) async {
+      await t.binding.setSurfaceSize(const Size(620, 960));
+      addTearDown(() => t.binding.setSurfaceSize(null));
+      final dir = Directory.systemTemp.createTempSync('clip-pose');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final media = Directory('${dir.path}/media')..createSync();
+      await t.runAsync(
+        () async => File(
+          '${media.path}/actor.png',
+        ).writeAsBytes(await solid(0xff229944)),
+      );
+      const duration = 20 * 60 * 1000000;
+      final asset = VideoAsset('png', 'Actor', 'image', 'actor.png', duration);
+      final doc = Sketch(width: 256, height: 128)
+        ..setVideoEdit(
+          VideoEdit(
+            {'png': asset},
+            [
+              VideoClip(
+                'c',
+                'png',
+                'Actor',
+                0,
+                duration,
+                keys: [const ClipKey(0, ClipPose(x: -.25))],
+              ),
+            ],
+          ),
+        )
+        ..seekVideo(duration ~/ 2);
+      final playback = ClipPlayback();
+      addTearDown(playback.dispose);
+      await t.pumpWidget(
+        MaterialApp(
+          home: Builder(
+            builder: (ctx) => Scaffold(
+              body: TextButton(
+                onPressed: () =>
+                    showVideoPanel(ctx, doc, dir, () {}, (_) {}, playback),
+                child: const Text('Open'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await t.tap(find.text('Open'));
+      await t.pumpAndSettle();
+      final edit = find.text('Set transform key');
+      Future<void> move() async {
+        await t.ensureVisible(edit);
+        await t.tap(edit);
+        await t.pump();
+        await t.pump(const Duration(milliseconds: 250));
+        final pad = find.byKey(const ValueKey('clip-placement-pad'));
+        for (
+          int i = 0;
+          i < 80 &&
+              find
+                  .descendant(of: pad, matching: find.byType(RawImage))
+                  .evaluate()
+                  .isEmpty;
+          i++
+        ) {
+          await t.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 10)),
+          );
+          await t.pump();
+        }
+        expect(
+          find.descendant(of: pad, matching: find.byType(RawImage)),
+          findsOneWidget,
+        );
+        await t.drag(pad, const Offset(75, 0));
+        await t.pump();
+      }
+
+      await move();
+      await t.tap(find.text('Cancel'));
+      await t.pumpAndSettle();
+      expect(doc.videoEdit!.clips.single.keys, hasLength(1));
+      await move();
+      await t.tap(find.text('Set key'));
+      await t.pumpAndSettle();
+      final clip = doc.videoEdit!.clips.single;
+      expect(clip.keys.map((k) => k.timeUs), [0, duration ~/ 2]);
+      expect(clip.keys.last.pose.x, greaterThan(clip.keys.first.pose.x + .1));
+      expect(
+        clip.poseAt(duration ~/ 4).x,
+        closeTo((clip.keys.first.pose.x + clip.keys.last.pose.x) / 2, .00001),
+      );
+      expect(doc.frameCount, 1);
+      expect(doc.videoEdit!.assets, hasLength(1));
+      await t.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets(
+    'a slow paused video seek never replaces the newer canvas frame',
+    (tester) async {
+      const channel = MethodChannel('dev.tipstroke/media');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      final requests = <int, Completer<Uint8List>>{};
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        if (call.method != 'frame') return null;
+        final ms = call.arguments['ms'] as int;
+        return (requests[ms] ??= Completer<Uint8List>()).future;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      final doc = Sketch(width: 128, height: 128)..setVideoEdit(fixture());
+      final view = CanvasSnapshot(tester);
+      await view.open(doc);
+      final paper = view.paper;
+      final live = paper.widget.doc as Sketch;
+      expect(requests, contains(3000));
+      live.seekVideo(200000);
+      paper.requestMedia();
+      final red = (await tester.runAsync(() => solid(0xffff0000)))!;
+      requests[3000]!.complete(red);
+      for (var i = 0; i < 40 && !requests.containsKey(3200); i++) {
+        await view.cycle();
+      }
+      expect(requests, contains(3200));
+      expect(paper.mediaImage, isNull);
+      expect(live.previewBase, isNull);
+      requests[3200]!.complete(red);
+      for (var i = 0; i < 40 && paper.mediaImage == null; i++) {
+        await view.cycle();
+      }
+      expect(paper.mediaImage, isNotNull);
+      expect(live.previewBase, isNotNull);
+    },
+  );
 
   test(
     'video export samples the source or drawing rate and preserves its playhead',

@@ -121,7 +121,7 @@ Future<void> main() async {
         'Unexpected movie dimensions, duration or frame rate: $metadata',
       );
     }
-    for (final entry in [(200, true), (1400, false)]) {
+    for (final entry in [(200, true), (1400, false), if (Platform.isAndroid) (ms - 1, false)]) {
       final image = img.decodePng(
         await MediaDecoder.frame(movie.path, entry.$1, 66),
       );

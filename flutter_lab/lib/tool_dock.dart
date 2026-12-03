@@ -233,17 +233,19 @@ class _ToolFace extends StatelessWidget {
             data: IconThemeData(size: 20, color: selected ? _coral : _ink),
             child: glyph,
           ),
-          const SizedBox(height: 3),
-          Text(
-            label,
-            maxLines: 1,
-            style: TextStyle(
-              color: selected ? const Color(0xffffb3a5) : _ink,
-              fontSize: 10.5,
-              height: 1.12,
-              fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+          if (selected || label == 'Tools') ...[
+            const SizedBox(height: 3),
+            Text(
+              label,
+              maxLines: 1,
+              style: TextStyle(
+                color: selected ? const Color(0xffffb3a5) : _ink,
+                fontSize: 10.5,
+                height: 1.12,
+                fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+              ),
             ),
-          ),
+          ],
         ],
       ),
     ),

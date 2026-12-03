@@ -50,7 +50,7 @@ void main() {
           );
           await tester.pump();
         }
-        await tester.tap(find.text('Select'));
+        await tester.tap(find.byKey(const ValueKey('dock-select')));
         await tester.pumpAndSettle();
         dynamic painter() => tester
             .widget<CustomPaint>(
@@ -160,7 +160,7 @@ void main() {
       await view.open(doc);
       final live = view.paper.widget.doc as Sketch;
       live.toggleLayerSelection(1);
-      await t.tap(find.text('Select'));
+      await t.tap(find.byKey(const ValueKey('dock-select')));
       await t.pumpAndSettle();
       Future<void> drag(double x, double y, double endX, double endY) async {
         final pointer = await t.startGesture(

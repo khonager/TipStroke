@@ -106,6 +106,30 @@ void main() {
       expect(d.revisions[0], before[0]);
     },
   );
+  test('a video hold ending invalidates onion-only tiles across the stroke', () {
+    final s = Sketch(width: 512, height: 128);
+    dot(s, 110, 0xffff00ff);
+    dot(s, 190, 0xffff00ff);
+    s.addFrame();
+    dot(s, 350, 0xff225588);
+    s.setFrameMediaTiming(0, sourceTimeUs: 0, durationUs: 100000);
+    s.setFrameMediaTiming(1, sourceTimeUs: 100000, durationUs: 100000);
+    final a = VideoAsset('a', 'A', 'video', 'a.mp4', 1000000);
+    s.setVideoEdit(VideoEdit({'a': a}, [VideoClip('c', 'a', 'A', 0, 1000000)]));
+    s.seekVideo(150000);
+    s.setOnionPreview(true);
+    final before = List.of(s.revisions);
+    expect(s.compositeTile(1, showOnions: true), isNotNull);
+    s.seekVideo(210000);
+    expect(s.compositeTile(1, showOnions: true), isNull);
+    for (final index in [0, 1, 2]) {
+      expect(s.revisions[index], greaterThan(before[index]));
+    }
+    final gap = List.of(s.revisions);
+    s.seekVideo(150000);
+    expect(s.compositeTile(1, showOnions: true), isNotNull);
+    expect(s.revisions[1], greaterThan(gap[1]));
+  });
   test(
     'media gaps show only shared artwork, and drawing in a gap creates a source-timed cel',
     () {

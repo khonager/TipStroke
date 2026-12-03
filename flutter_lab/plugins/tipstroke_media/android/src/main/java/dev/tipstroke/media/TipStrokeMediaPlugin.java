@@ -20,6 +20,8 @@ import java.io.OutputStream;
 import java.nio.file.Files;
 import android.graphics.Bitmap;
 import android.media.MediaMetadataRetriever;
+import android.media.MediaExtractor;
+import android.media.MediaFormat;
 import android.os.Handler;
 import android.os.Looper;
 import java.io.ByteArrayOutputStream;
@@ -189,8 +191,15 @@ public final class TipStrokeMediaPlugin implements FlutterPlugin, MethodChannel.
                     } else {
                         Number at = call.argument("ms"), edge = call.argument("maxEdge");
                         float scale = Math.min(1f, edge.intValue() / (float)Math.max(width, height));
-                        Bitmap bitmap = source.getScaledFrameAtTime(at.longValue()*1000, MediaMetadataRetriever.OPTION_CLOSEST,
-                            Math.max(1, Math.round(width*scale)), Math.max(1, Math.round(height*scale)));
+                        int outWidth = Math.max(1, Math.round(width*scale)), outHeight = Math.max(1, Math.round(height*scale));
+                        long requestedUs = Math.max(0, at.longValue()*1000);
+                        Bitmap bitmap = source.getScaledFrameAtTime(requestedUs, MediaMetadataRetriever.OPTION_CLOSEST, outWidth, outHeight);
+                        if (bitmap == null) {
+                            long sampleUs = nearestVideoSample(path, requestedUs);
+                            if (sampleUs >= 0) {
+                                bitmap = source.getScaledFrameAtTime(sampleUs, MediaMetadataRetriever.OPTION_CLOSEST, outWidth, outHeight);
+                            }
+                        }
                         if (bitmap == null) throw new IllegalStateException("No image at requested time.");
                         try (ByteArrayOutputStream output = new ByteArrayOutputStream()) {
                             if (!bitmap.compress(Bitmap.CompressFormat.PNG, 100, output))
@@ -207,6 +216,31 @@ public final class TipStrokeMediaPlugin implements FlutterPlugin, MethodChannel.
             }
         });
     }
+    // Container duration can include audio after the final video sample.
+    // Retry at a real presentation timestamp without decoding the whole clip.
+    private static long nearestVideoSample(String path, long requestedUs) throws IOException {
+        MediaExtractor extractor = new MediaExtractor();
+        try {
+            extractor.setDataSource(path);
+            for (int track = 0; track < extractor.getTrackCount(); track++) {
+                String mime = extractor.getTrackFormat(track).getString(MediaFormat.KEY_MIME);
+                if (mime == null || !mime.startsWith("video/")) continue;
+                extractor.selectTrack(track);
+                extractor.seekTo(requestedUs, MediaExtractor.SEEK_TO_PREVIOUS_SYNC);
+                long nearest = -1;
+                for (long time = extractor.getSampleTime(); time >= 0; time = extractor.getSampleTime()) {
+                    if (nearest < 0 || Math.abs(time - requestedUs) < Math.abs(nearest - requestedUs)) nearest = time;
+                    if (time == requestedUs || (time > requestedUs && (extractor.getSampleFlags() & MediaExtractor.SAMPLE_FLAG_SYNC) != 0)) break;
+                    if (!extractor.advance()) break;
+                }
+                return nearest;
+            }
+            return -1;
+        } finally {
+            extractor.release();
+        }
+    }
+
     private void saveToLibrary(List<Map<String, String>> files) throws Exception {
         if (files == null || files.isEmpty()) throw new IOException("Missing media files.");
         List<Uri> staged = new ArrayList<>();

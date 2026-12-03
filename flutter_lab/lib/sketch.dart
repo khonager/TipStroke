@@ -255,9 +255,7 @@ class Sketch {
         rowMajor ? key ~/ _stride * columns + key % _stride : key;
     final tiles = rowMajor
         ? {for (final e in layer.existingTiles.entries) index(e.key): e.value}
-        : layer.existingTiles is CelTiles
-            ? (layer.existingTiles as CelTiles).snapshot()
-            : Map.of(layer.existingTiles);
+        : CelTiles.snapshotOf(layer.existingTiles);
     // A save started during the next gesture must contain only finished edits.
     final provisional =
         _selectionEdit?.before[layer] ??
@@ -670,13 +668,17 @@ class Sketch {
   // endpoints by the same transmittance and adds the same foreground color.
   int? get interpolatedOpacityLayer {
     final preview = _layerPreview;
-    if (preview == null || _layers.length < 2 || !preview.layer.visible ||
-        preview.mode != LayerBlendMode.normal || !_canCacheOpacity ||
-        _paperPreview != null || previewBase != null || effectiveBackground >>> 24 != 255 ||
-        _layers.any((layer) => layer.visible && (layer.activePhoto != null ||
-            layer.clipSourceId != null || layer.blendMode != LayerBlendMode.normal))) return null;
-    return _layers.indexOf(preview.layer);
+    if (preview == null || preview.mode != LayerBlendMode.normal) return null;
+    final index = _layers.indexOf(preview.layer);
+    return canInterpolateLayerOpacity(index) ? index : null;
   }
+
+  bool canInterpolateLayerOpacity(int index) =>
+      _validLayer(index) && _layers.length >= 2 && _layers[index].visible &&
+      _canCacheOpacity && _paperPreview == null && previewBase == null &&
+      effectiveBackground >>> 24 == 255 &&
+      !_layers.any((layer) => layer.visible && (layer.activePhoto != null ||
+          layer.clipSourceId != null || layer.blendMode != LayerBlendMode.normal));
 
   (Uint32List, Uint32List)? opacityEndpoints(int index, int layerIndex) {
     final key = index ~/ columns * _stride + index % columns;
@@ -785,8 +787,7 @@ class Sketch {
       _videoEdit == null;
 
   _Layer? _opacityWarmTarget(int layerIndex) {
-    if (layerIndex <= 0 ||
-        !_validLayer(layerIndex) ||
+    if (!_validLayer(layerIndex) ||
         !_canCacheOpacity ||
         _layerPreview != null) {
       return null;
@@ -797,7 +798,7 @@ class Sketch {
         : null;
   }
 
-  List<int> opacityWarmTiles(int layerIndex, Rect visible) {
+  List<int> opacityWarmTiles(int layerIndex, Rect visible, {bool includeForeground = false}) {
     final layer = _opacityWarmTarget(layerIndex);
     if (layer == null || visible.isEmpty) return const [];
     final available = identical(layer, _opacityPrefixLayer)
@@ -812,18 +813,18 @@ class Sketch {
     final lastX = (viewport.right / tileSize).ceil();
     final lastY = (viewport.bottom / tileSize).ceil();
     final target = layer.existingTiles;
-    final lower = [
-      for (final other in _layers.take(layerIndex))
-        if (other.visible &&
+    final neighbors = [
+      for (final other in (includeForeground ? _layers : _layers.take(layerIndex)))
+        if (!identical(other, layer) && other.visible &&
             other.opacity > 0 &&
             other.activePhoto?.coverageOnly != true)
           other.existingTiles,
     ];
     // At high zoom the viewport can be much smaller than either paint map.
-    final lowerCount = lower.fold<int>(0, (sum, map) => sum + map.length);
+    final neighborCount = neighbors.fold<int>(0, (sum, map) => sum + map.length);
     final visibleCount = (lastX - firstX) * (lastY - firstY);
-    final scanViewport = visibleCount < math.min(target.length, lowerCount);
-    final scanTarget = target.length <= lowerCount;
+    final scanViewport = visibleCount < math.min(target.length, neighborCount);
+    final scanTarget = target.length <= neighborCount;
     Iterable<int> visibleKeys() sync* {
       for (var y = firstY; y < lastY; y++) {
         for (var x = firstX; x < lastX; x++) {
@@ -838,7 +839,7 @@ class Sketch {
     } else if (scanTarget) {
       keys = target.keys;
     } else {
-      keys = lower.expand((map) => map.keys);
+      keys = neighbors.expand((map) => map.keys);
     }
     final tiles = <int>{};
     for (final key in keys) {
@@ -849,7 +850,7 @@ class Sketch {
         continue;
       if ((scanViewport || !scanTarget) && !target.containsKey(key)) continue;
       if ((scanViewport || scanTarget) &&
-          !lower.any((map) => map.containsKey(key))) continue;
+          !neighbors.any((map) => map.containsKey(key))) continue;
       tiles.add(y * columns + x);
       if (tiles.length >= available) break;
     }
@@ -866,7 +867,7 @@ class Sketch {
     }
     if (_opacityPrefix.length >= _opacityCacheTileLimit) return false;
     final key = (index ~/ columns) * _stride + index % columns;
-    if (layer.existingTiles.containsKey(key) && !_opacityPrefix.containsKey(key)) {
+    if (layerIndex > 0 && layer.existingTiles.containsKey(key) && !_opacityPrefix.containsKey(key)) {
       final backdrop = _compositeTile(index, beforeLayer: layerIndex);
       if (backdrop != null) _opacityPrefix[key] = backdrop;
     }
@@ -2865,12 +2866,17 @@ class Sketch {
     copy.frameId = source.frameId;
     for (final cel in source.cels.entries) {
       if (source.backgroundTiles != null || cel.key != source.frameId)
-        copy.cels[cel.key] = Map.of(cel.value);
+        copy.cels[cel.key] = CelTiles.snapshotOf(cel.value);
     }
     // The painting engine replaces a committed tile before mutating it.
     // Copy buffers here as independent imported/duplicate layers can outlive history.
-    for (final entry in source.tiles.entries) {
-      copy.tiles[entry.key] = Uint32List.fromList(entry.value);
+    final active = source.existingTiles;
+    if (active is CelTiles && source.backgroundTiles == null) {
+      copy.cels[source.frameId] = active.snapshot(copyEditedPixels: true);
+    } else {
+      for (final entry in active.entries) {
+        copy.tiles[entry.key] = Uint32List.fromList(entry.value);
+      }
     }
     return copy;
   }

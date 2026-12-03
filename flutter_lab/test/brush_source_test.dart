@@ -40,8 +40,12 @@ void main() {
     expect(rotated.coverage, [4, 1, 5, 2, 6, 3]);
     setBrushSource(brush, rotated, grain: false);
     setBrushSource(brush, invertBrushSource(source), grain: true);
-    final copy = LibraryBrush.fromPackage(brush.package());
-    expect(copy.shapePixels, rotated.coverage);
+    final serialized = brush.package();
+    rotated.coverage[0] = 0;
+    expect(brush.shapePixels!.first, 4);
+    expect(() => brush.shapePixels![0] = 0, throwsUnsupportedError);
+    final copy = LibraryBrush.fromPackage(serialized);
+    expect(copy.shapePixels, [4, 1, 5, 2, 6, 3]);
     expect(copy.mask, [254, 253, 252, 251, 250, 249]);
     brush.restore(previous);
     expect(brush.shapePixels, isNull);

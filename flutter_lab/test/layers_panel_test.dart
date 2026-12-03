@@ -165,10 +165,37 @@ void main() {
     expect(doc.opacityWarmTiles(1, visible), isEmpty);
     expect(doc.layerOpacity(1), 1);
     expect(doc.undoCount, 0);
+    for (var i = 0; i < 80 && view.paper.opacityTextures[0].full == null; i++) {
+      await view.cycle();
+    }
+    expect(view.paper.opacityTextures[0].below, isNotNull);
+    expect(view.paper.opacityTextures[0].full, isNotNull);
 
     await t.tap(find.byTooltip('Close layers'));
     await t.pumpAndSettle();
     expect(doc.opacityWarmTiles(1, visible), [0]);
+    expect(view.paper.opacityTextures, isEmpty);
+  });
+
+  testWidgets('opening Layers prepares bottom-layer opacity beneath painted ink', (t) async {
+    final seed = Sketch(width: 256, height: 128);
+    final ink = Uint32List(Sketch.tilePixels)..[0] = 0xff225588;
+    seed.addImportedTiles(0, {0: ink, 1: ink});
+    seed.addLayer();
+    seed.addImportedTiles(1, {1: Uint32List(Sketch.tilePixels)..[0] = 0x80bb3300});
+    seed.selectLayer(0);
+    final view = CanvasSnapshot(t);
+    await view.open(seed);
+    await t.tap(find.bySemanticsIdentifier('editor-layers'));
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 200));
+    await t.pumpAndSettle();
+    for (var i = 0; i < 80 && view.paper.opacityTextures[1]?.full == null; i++) {
+      await view.cycle();
+    }
+    expect(view.paper.opacityTextures.keys, [1]);
+    expect(view.paper.opacityTextures[1].full, isNotNull);
+    expect(view.paper.opacityTextures[1].below, isNotNull);
   });
 
   testWidgets('layer drag and drop reorders and groups at the shown target', (

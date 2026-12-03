@@ -6,6 +6,7 @@ import 'dart:ui';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ink_lab/sketch.dart';
 import 'package:ink_lab/sketch_store.dart';
+import 'package:ink_lab/layer_filters.dart';
 
 void mark(Sketch doc, int x, int y, int color) {
   doc.tool = DrawingTool.pen;
@@ -38,6 +39,77 @@ void main() {
     await CelTiles.prepareFrame([a, b], () => true);
     expect(a.needsPreparation, isFalse);
     expect(b.needsPreparation, isFalse);
+  });
+
+  test('filter previews on a saved cel decode only in the worker and reject superseded paint', () async {
+    final doc = Sketch(width: 128, height: 128);
+    mark(doc, 32, 32, 0xff225588);
+    doc.addFrame();
+    final store = SketchStore(file);
+    await store.save(doc);
+    final reopened = Sketch();
+    await store.open(reopened);
+    final dormant = reopened.snapshotForDisk().layers.single.cels.values.single as CelTiles;
+    final cold = dormant.encoded.values.single;
+    reopened.selectFrame(0);
+    expect(cold.cached, isNull);
+    const settings = FilterSettings(radius: 2);
+    final preview = await reopened.renderFilterPreview(0, settings);
+    expect(preview![0]!.any((p) => p != 0), isTrue);
+    expect(cold.cached, isNull);
+    final stale = reopened.renderFilterPreview(0, settings);
+    mark(reopened, 48, 48, 0xffaa3300);
+    expect(await stale, isNull);
+  });
+
+  test('duplicating a saved layer and frame keeps compressed paint lazy and editable independently', () async {
+    final doc = Sketch(width: 128, height: 128);
+    mark(doc, 32, 32, 0xff225588);
+    doc.addFrame();
+    final store = SketchStore(file);
+    await store.save(doc);
+    final reopened = Sketch();
+    await store.open(reopened);
+    final dormant = reopened.snapshotForDisk().layers.single.cels.values.single as CelTiles;
+    final cold = dormant.encoded.values.single;
+    expect(reopened.duplicateLayer(0), isTrue);
+    expect(cold.cached, isNull);
+    reopened.selectFrame(0);
+    expect(reopened.duplicateLayer(1), isTrue);
+    expect(reopened.addFrame(duplicate: true), isTrue);
+    expect(cold.cached, isNull);
+    mark(reopened, 32, 32, 0xffaa3300);
+    expect(reopened.layerPixel(2, 32, 32), 0xffaa3300);
+    expect(reopened.layerPixel(1, 32, 32), 0xff225588);
+    reopened.selectFrame(0);
+    expect(reopened.layerPixel(2, 32, 32), 0xff225588);
+  });
+
+  test('moving cold animation paint to a layer preserves its frame on undo and redo', () async {
+    final doc = Sketch(width: 128, height: 128);
+    mark(doc, 32, 32, 0xff225588);
+    doc.addFrame();
+    final store = SketchStore(file);
+    await store.save(doc);
+    final reopened = Sketch();
+    await store.open(reopened);
+    final dormant = reopened.snapshotForDisk().layers.single.cels.values.single as CelTiles;
+    final cold = dormant.encoded.values.single;
+    reopened.selectFrame(0);
+    expect(reopened.copyCelToLayer(move: true), isTrue);
+    expect(cold.cached, isNull);
+    expect(reopened.layerPixel(0, 32, 32), 0);
+    reopened.selectFrame(1);
+    reopened.undo();
+    expect(reopened.layerCount, 1);
+    expect(reopened.layerPixel(0, 32, 32), 0);
+    reopened.redo();
+    reopened.selectFrame(0);
+    expect(cold.cached, isNull);
+    expect(reopened.layerPixel(0, 32, 32), 0);
+    expect(reopened.layerPixel(1, 32, 32), 0xff225588);
+    reopened.undo();
+    expect(reopened.layerPixel(0, 32, 32), 0xff225588);
   });
 
   test('unopened editable frames survive save, eviction, edits and a new store', () async {

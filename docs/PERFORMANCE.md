@@ -1166,3 +1166,33 @@ On an opaque background with two normal paint layers, the shared display rendere
 Two alternating Linux widget-test runs per revision sent 128 pointer moves through the actual Layers slider over a 512 × 512 drawing with 16 overlapping, partially transparent tiles. After 20 warm-up moves, the prior renderer uploaded 2,000 textures per run and the revised renderer uploaded zero. The median wall time per move, calculated from eight 32-move batches, fell from 24.1 to 7.2 ms. The harness waited for pending image decodes. These times measure a cloud widget interaction, not display presentation or S25 input latency. At three intermediate opacities, sampled overview pixels differed from the committed render by at most two levels per 8-bit channel, including intermediate alpha rounding. Run `flutter test tool/opacity_drag_benchmark_test.dart -r expanded` from `flutter_lab`.
 
 The same preview now covers the bottom, middle and top of a stack of normal paint layers, including hidden rows. Changing which layer is adjusted invalidates the endpoints. With six densely painted layers, two runs dragging the middle slider over the same 16 tiles recorded 2,000 uploads per run before reuse and zero after warm-up with reuse. Eight batches of 32 pointer moves had median times of 38.8 and 7.7 ms per move, respectively. A four-layer display regression compares reduced-resolution previews to committed artwork when adjusting each visible layer. To run the six-layer case, add `--dart-define=TIPSTROKE_BENCHMARK_LAYERS=6` to the slider benchmark.
+
+### Textured brush library saves
+
+Changing brushes or finishing a size adjustment saves the shared brush preferences. The editor snapshots the settings and reuses the encoded shape and grain for unchanged textures. A worker encodes the JSON and writes it atomically. Saves targeting the same file finish in request order, including across editor instances. Reopening waits for outstanding saves before a worker reads the library and decodes its textures.
+
+The cloud Flutter benchmark uses 24 custom brushes with separate 128 × 128 shape and grain masks, adjusts one brush 15 times, and measures the time until the save call returns. Median caller time fell from 9.48 ms to 0.65 ms on the same runner. The benchmark waits for the file write between samples and excludes that wait from caller time. Run `flutter test tool/brush_preferences_benchmark_test.dart` in `flutter_lab`.
+
+Duplicating a saved animation frame, a video cel or a layer keeps untouched compressed paint shared until an edit needs its pixels. The duplicate keeps its own tile map. The layer and frame regression checks that writing to the copy preserves both the original layer and the previous frame.
+
+The full-resolution filter and colorize workers receive snapshots of compressed saved cels. Checking whether the result still matches the open drawing compares tile identities without decompressing the source again. A regression edits the cel during filtering and checks that the obsolete result is discarded.
+
+Bounded filter previews sample each touched source tile once and yield between tiles after roughly 2 ms of sampling work. A saved cel decodes through a temporary snapshot that releases its tile after sampling. Closing the filter dialog cancels the remaining sampling work.
+
+### Cold layer-opacity drags
+
+The signed Android emulator compared .32 and .33 on the same two-layer 1024² drawing. In the last 120 sampled opacity frames, p95 build time went from 15.4 to 8.0 ms and p95 raster time from 23.3 to 24.0 ms. Frames with either stage over the 16.7 ms budget increased from 70 to 92. The quick-fit gesture restored the same viewport in every trial. FrameTimeline supplied no presentation samples on that emulator. These measurements leave S25 fluidity open. [Signed comparison](https://github.com/khonager/TipStroke/actions/runs/47082223803)
+
+The next implementation starts preparing visible overlapping opacity textures while Layers is open. It starts after the panel transition and prepares at most one pair per frame. For a normal paint stack on opaque paper, preparation includes visible overlap with layers above the selected layer as well as below it. A two-tile regression selects the bottom row and checks that only its one overlapping tile receives both textures. Closing the panel or receiving a memory warning releases those textures. In the 512² widget trial with 16 overlapping tiles and time to locate the slider, the first 20 slider moves went from 72 texture uploads to zero. A signed-device comparison is needed to evaluate frame times.
+
+
+The .33 signed comparison painted 32 bands with native Ink and Flutter Direct round. Android process memory after the drawing workload and process CPU during drawing were as follows. The brushes produce different marks. These trials measure the cost of the two editor workflows and do not establish maximum canvas or history capacity. [Signed Android run](https://github.com/khonager/TipStroke/actions/runs/47082223803)
+
+| Canvas | Painted layers | Native / Flutter memory (MiB PSS) | Native / Flutter CPU (s) |
+| --- | ---: | ---: | ---: |
+| 1024² | 4 | 98.0 / 143.2 | 2.46 / 3.69 |
+| 2048² | 1 | 125.1 / 141.3 | 2.19 / 3.68 |
+| 4096² | 1 | 138.6 / 158.4 | 1.91 / 4.32 |
+| 8192² | 1 | 124.7 / 178.8 | 2.50 / 5.14 |
+
+Flutter restored all 32 sampled bands after redo at each size. On native at 8192² the screenshot check detected paint in 23 bands, two of which returned to baseline during the 32 undo taps. Redo restored the painted appearance of all 23. Both undo and redo controls accepted the 32 taps.

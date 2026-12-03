@@ -20,7 +20,7 @@ import 'artwork_export.dart';
 import 'color_tools.dart';
 import 'color_pick_loupe.dart';
 import 'drawing_palette.dart';
-import 'pixel_tip_preview.dart';
+import 'brush_specimen.dart' show PenNibSample;
 import 'fill_feedback.dart';
 import 'tile_overview.dart';
 import 'sketch_store.dart';
@@ -170,10 +170,11 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     if (_toolChoice != before) previousTool = before;
   }
 
-  void _usePreviousTool() {
+  Future<void> _usePreviousTool() async {
     final previous = previousTool;
     if (previous == null) return;
-    surface.currentState?.placeMove();
+    if (doc.hasFloatingMove && await surface.currentState?.placeMove() != true) return;
+    if (!mounted) return;
     surface.currentState?.abort();
     _changeTool(() {
       doc.tool = previous.tool;
@@ -370,17 +371,22 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     surface.currentState?.abort();
     final erasing = pin == null && doc.tool == DrawingTool.eraser;
     final previousTipSize = doc.activeBrush?.size;
+    Future<void> equip(LibraryBrush brush) =>
+        _equipBrush(brush, erasing: erasing, pin: pin);
     final chosen = await showModalBottomSheet<LibraryBrush>(
       context: context,
+      constraints: const BoxConstraints(maxWidth: 1200),
       showDragHandle: true,
       isScrollControlled: true,
       builder: (_) => BrushShelf(
         color: doc.color,
         library: prefs,
-        active: pin == null ? doc.activeBrush : prefs.pinnedTips[pin],
+        active: pin != null ? prefs.pinnedTips[pin] : doc.activePixelTip == null
+            ? doc.activeBrush : prefs.brushes.where((b) => prefs.pixelTool(b) == doc.activePixelTip).firstOrNull,
         erasing: erasing,
         forPin: pin != null,
         initialCategory: category,
+        onTipSaved: equip,
       ),
     );
     if (!mounted) return;
@@ -399,13 +405,20 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       setState(() {});
       return;
     }
-    if (pin != null) prefs.assignPin(pin, chosen.id);
-    _equipBrush(chosen, erasing: erasing);
+    await equip(chosen);
   }
 
-  void _equipBrush(LibraryBrush brush, {required bool erasing}) {
+  Future<void> _equipBrush(LibraryBrush brush, {required bool erasing, int? pin}) async {
+    if (doc.hasFloatingMove && await surface.currentState?.placeMove() != true) return;
+    if (!mounted) return;
     final prefs = brushPrefs;
     if (prefs == null) return;
+    if (pin != null) prefs.assignPin(pin, brush.id);
+    if (prefs.pixelTool(brush) case final pixel?) {
+      await _selectPixelTip(pixel);
+      if (pin != null) await _saveBrushPreferences();
+      return;
+    }
     surface.currentState?.abort();
     _changeTool(() {
       drawingAction = null;
@@ -1231,9 +1244,11 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
           },
           onCanvasTransform: _transformPhotoLayer,
           onCanvasFilter: _editCanvasFilter,
+          onMediaTrack: _openVideoPanel,
         );
       } finally {
         canvas?.cancelOpacityWarmup();
+        canvas?._clearOpacityTextures();
       }
     } else if (v == 'document') {
       surface.currentState?.abort();
@@ -1290,13 +1305,10 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     );
     final nibPicker = PopupMenuButton<Object>(
       tooltip: 'Pen brushes',
+      constraints: const BoxConstraints(minWidth: 250, maxWidth: 320),
       initialValue:
-          doc.activePixelTip ?? (doc.libraryBrush == null ? doc.nib : null),
+          doc.activePixelTip == null && doc.libraryBrush == null ? doc.nib : null,
       onSelected: (value) {
-        if (value is PixelTip) {
-          _selectPixelTip(value);
-          return;
-        }
         final nib = value as InkNib;
         surface.currentState?.abort();
         _changeTool(() {
@@ -1317,19 +1329,9 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
                 doc.activePixelTip == null &&
                 doc.libraryBrush == null &&
                 entry.key == doc.nib,
-            child: Text(entry.value),
-          ),
-        for (final tip in PixelTip.values)
-          CheckedPopupMenuItem<Object>(
-            value: tip,
-            checked: doc.activePixelTip == tip,
-            child: Row(
-              children: [
-                PixelTipPreview(tip),
-                const SizedBox(width: 8),
-                Text(tip.label),
-              ],
-            ),
+            child: Row(mainAxisSize: MainAxisSize.min, children: [
+              PenNibSample(entry.key), const SizedBox(width: 8), Flexible(child: Text(entry.value)),
+            ]),
           ),
       ],
       child: Padding(
@@ -1428,7 +1430,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
                       message: 'Pinned brush: ${brush.name}',
                       child: TextButton(
                         onPressed: () {
-                          if (doc.libraryBrush?.id == brush.id) {
+                          if ((doc.activePixelTip?.id ?? doc.libraryBrush?.id) == brush.id) {
                             _pickLibraryBrush(pin: index);
                           } else {
                             _equipBrush(brush, erasing: false);
@@ -1438,7 +1440,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
                         style: TextButton.styleFrom(
                           minimumSize: const Size(36, 34),
                           padding: const EdgeInsets.symmetric(horizontal: 6),
-                          foregroundColor: doc.libraryBrush?.id == brush.id
+                          foregroundColor: (doc.activePixelTip?.id ?? doc.libraryBrush?.id) == brush.id
                               ? canvasAccent
                               : null,
                         ),
@@ -2106,6 +2108,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
   final opacityTextures = <int, _OpacityTextures>{};
   (int, int, int, int)? _opacityContext;
   int _preparedOpacityTiles = 0;
+  int? _warmingOpacityLayer;
 
   void _clearOpacityTextures() {
     for (final pair in opacityTextures.values) {
@@ -2145,7 +2148,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
         } else {
           slot.below = result;
         }
-        if (slot.below != null && slot.full != null) _schedule();
+        if (slot.below != null && slot.full != null && doc.previewingLayerOpacity) _schedule();
       }
       slot.below = _uploadTile(endpoints.$1, step, (image) => accept(image, false));
       slot.full = _uploadTile(endpoints.$2, step, (image) => accept(image, true));
@@ -2592,8 +2595,13 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
       final doc = widget.doc;
       final layer = doc.activeLayer, id = doc.layerId(doc.activeLayer);
       final generation = doc.generation;
+      final prepareTextures = doc.canInterpolateLayerOpacity(layer);
+      if (prepareTextures) {
+        _warmingOpacityLayer = layer;
+        _setOpacityContext(layer);
+      }
       final tiles = doc
-          .opacityWarmTiles(layer, _visibleDocumentRect())
+          .opacityWarmTiles(layer, _visibleDocumentRect(), includeForeground: prepareTextures)
           .iterator;
 
       void next(Duration _) {
@@ -2608,6 +2616,17 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
         for (var i = 0; i < 2 && clock.elapsedMicroseconds < 2000; i++) {
           if (!tiles.moveNext() || !doc.warmOpacityTile(layer, tiles.current))
             return;
+          if (prepareTextures) {
+            _setOpacityContext(layer);
+            _preparedOpacityTiles = 0;
+            final step = overviewStep(base * zoom * View.of(context).devicePixelRatio, Sketch.tileSize);
+            _opacityTexturesFor(tiles.current, step);
+            // Upload deduplication only lives for one paint or warmup callback.
+            _uploadPixels = null;
+            _uploadedImage = null;
+            _waitingForUpload = null;
+            break;
+          }
         }
         _opacityWarmFrame = WidgetsBinding.instance.scheduleFrameCallback(next);
       }
@@ -2617,6 +2636,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
   }
 
   void cancelOpacityWarmup() {
+    _warmingOpacityLayer = null;
     _opacityWarmDelay?.cancel();
     if (_opacityWarmFrame case final frame?) {
       WidgetsBinding.instance.cancelFrameCallbackWithId(frame);
@@ -3126,12 +3146,21 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
     ui.Image? image;
     if (tile != null) {
       final requestedGeneration = generation, pressureEpoch = texturePressureEpoch;
+      final requestedFrame = widget.doc.frameId(widget.doc.selectedFrame);
+      final covered = widget.doc.mediaDrawingActive;
       image = _uploadTile(tile, level, (result) {
         if (!mounted || requestedGeneration != generation) {
           result.dispose();
           return;
         }
         pending.remove(index);
+        if (widget.doc.revisions[index] != revision &&
+            (requestedFrame != widget.doc.frameId(widget.doc.selectedFrame) ||
+             covered != widget.doc.mediaDrawingActive)) {
+          result.dispose();
+          _schedule();
+          return;
+        }
         if (pressureEpoch != texturePressureEpoch && !_tileOnScreen(index, _visibleDocumentRect())) {
           result.dispose();
           return;
@@ -3152,15 +3181,19 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
     return image;
   }
 
-  void _beginTilePaint() {
+  void _setOpacityContext(int? layer) {
     final doc = widget.doc;
-    final layer = doc.interpolatedOpacityLayer;
     final contextKey = layer == null ? null :
         (doc.generation, doc.artworkRevision, doc.effectiveBackground, layer);
     if (contextKey != _opacityContext) {
       _clearOpacityTextures();
       _opacityContext = contextKey;
     }
+  }
+
+  void _beginTilePaint() {
+    final doc = widget.doc;
+    _setOpacityContext(doc.interpolatedOpacityLayer ?? _warmingOpacityLayer);
     _preparedOpacityTiles = 0;
     final measures = widget.diagnostics;
     if (measures != null) {

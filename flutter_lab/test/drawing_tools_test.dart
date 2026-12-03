@@ -78,7 +78,7 @@ void main() {
 
     final before = await read();
     expect(before.read(384, 512) >>> 24, 255);
-    expect(find.text('Eraser'), findsOneWidget);
+    expect(find.byKey(const ValueKey('dock-eraser')), findsOneWidget);
     await t.tap(find.text('Tools'));
     await t.pumpAndSettle();
     await t.tap(find.text('Color push'));

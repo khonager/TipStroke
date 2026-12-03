@@ -1,11 +1,12 @@
 part of 'sketch.dart';
 
 enum PixelTip {
-  pencil('Pixel pencil'),
-  line('Pixel line'),
-  dither('Dither');
+  pencil('pixel-pencil-v1', 'Pixel pencil'),
+  line('pixel-line-v1', 'Pixel line'),
+  dither('pixel-dither-v1', 'Dither');
 
-  const PixelTip(this.label);
+  const PixelTip(this.id, this.label);
+  final String id;
   final String label;
 }
 
