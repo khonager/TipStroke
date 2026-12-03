@@ -194,7 +194,13 @@ ClipSource timelineSource(
 ClipSource progressSource(ProgressRecording progress, int width, int height) =>
     (
       count: progress.count,
-      renderVideo: null,
+      renderVideo: progress.androidSource(0) == null
+          ? null
+          : (index, w, h) async {
+              final android = progress.androidSource(index);
+              if (android != null) return android.rgba(index, w, h);
+              return renderClipFrame(await progress.frame(index), w, h);
+            },
       sameRenderedFrame: null,
       fps: ProgressRecording.framesPerSecond,
       width: width,

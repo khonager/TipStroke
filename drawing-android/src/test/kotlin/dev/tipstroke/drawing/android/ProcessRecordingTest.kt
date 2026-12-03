@@ -259,6 +259,19 @@ class ProcessRecordingTest {
                 val actual=replay.frame(data.actionCount-1)
                 assertPixels(expected,actual); actual.recycle()
             }
+            LegacyRecordingBridge(file, file.parentFile!!).use { bridge ->
+                assertEquals(data.actionCount, bridge.info()["count"])
+                for (step in listOf(data.actionCount - 1, 0, data.actionCount - 1)) {
+                    val png = bridge.frame(step, 512)
+                    val bitmap = BitmapFactory.decodeByteArray(png, 0, png.size)
+                    if (step == data.actionCount - 1) assertPixels(expected, bitmap)
+                    bitmap.recycle()
+                }
+                val small = bridge.frame(0, 64)
+                val thumbnail = BitmapFactory.decodeByteArray(small, 0, small.size)
+                assertEquals(64, thumbnail.width)
+                thumbnail.recycle()
+            }
             expected.recycle()
         } finally { file.delete() }
     }

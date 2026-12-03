@@ -11,6 +11,58 @@ import 'package:ink_lab/gallery_export.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   test(
+    'Android progress uses the installed historical renderer for a gallery GIF and releases it',
+    () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+      final project = await Directory.systemTemp.createTemp(
+        'android-replay-export',
+      );
+      addTearDown(() => project.delete(recursive: true));
+      final retained = await Directory(
+        '${project.path}/native-replay',
+      ).create();
+      final source = await File(
+        '${retained.path}/process.tsr',
+      ).writeAsBytes([1, 2]);
+      const channel = MethodChannel('dev.tipstroke/media');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      final requested = <int>[];
+      var closed = false;
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        expect(call.arguments['path'], source.path);
+        if (call.method == 'legacyReplayInfo')
+          return {'width': 32, 'height': 24, 'count': 2, 'bytes': 2};
+        if (call.method == 'closeLegacyReplay') {
+          closed = true;
+          return null;
+        }
+        expect(call.method, 'legacyReplayFrame');
+        expect(call.arguments['edge'], 32);
+        final index = call.arguments['index'] as int;
+        requested.add(index);
+        return img.encodePng(
+          img.Image(width: 32, height: 24)
+            ..clear(img.ColorRgb8(255 * index, 0, 255 * (1 - index))),
+        );
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      final result = await encodeGallerySelection(
+        [GalleryProject(project, 'Legacy', DateTime(2026))],
+        BatchFormat.progressGif,
+        0,
+        (_, _) {},
+      );
+      final gif = img.decodeGif(result.bytes)!;
+      expect([gif.width, gif.height, gif.numFrames], [32, 24, 2]);
+      expect(gif.frames.first.getPixel(0, 0).b, greaterThan(200));
+      expect(gif.frames.last.getPixel(0, 0).r, greaterThan(200));
+      expect(requested, containsAllInOrder([0, 1]));
+      expect(closed, true);
+    },
+  );
+  test(
     'Android progress on iOS is prepared on first replay and kept separate from new edits',
     () async {
       debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
