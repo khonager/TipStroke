@@ -28,6 +28,18 @@ void main() {
   Map<String, dynamic> tileNames() =>
       (manifest()['layers'] as List).first['tiles'] as Map<String, dynamic>;
 
+  test('a scrub cancelled between layers releases newly decoded paint', () async {
+    final packed = Uint8List.fromList(zlib.encode(Uint8List(Sketch.tilePixels * 4)));
+    final first = EncodedCelTile(packed), second = EncodedCelTile(packed);
+    final a = CelTiles({0: first}), b = CelTiles({0: second});
+    await CelTiles.prepareFrame([a, b], () => first.cached == null);
+    expect(a.residentBuffers, isEmpty);
+    expect(b.residentBuffers, isEmpty);
+    await CelTiles.prepareFrame([a, b], () => true);
+    expect(a.needsPreparation, isFalse);
+    expect(b.needsPreparation, isFalse);
+  });
+
   test('unopened editable frames survive save, eviction, edits and a new store', () async {
     final doc = Sketch(width: 128, height: 128);
     for (var i = 0; i < 3; i++) {

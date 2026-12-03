@@ -61,6 +61,29 @@ class CelTiles extends MapBase<int, Uint32List> {
   bool get needsPreparation => _resident.length < encoded.length;
   void evict() => _resident.clear();
 
+  /// A scrub can leave a frame between decoding two layers. Hold the staged
+  /// paint locally until the whole frame is ready and still requested.
+  static Future<void> prepareFrame(
+    List<CelTiles> layers,
+    bool Function() stillNeeded,
+  ) async {
+    final staged = <(CelTiles, CelTiles)>[];
+    for (final layer in layers) {
+      if (!stillNeeded()) return;
+      final draft = CelTiles(Map.of(layer.encoded));
+      await draft.prepare(stillNeeded: stillNeeded);
+      staged.add((layer, draft));
+    }
+    if (!stillNeeded()) return;
+    for (final (layer, draft) in staged) {
+      for (final tile in draft._resident.entries) {
+        if (identical(layer.encoded[tile.key], draft.encoded[tile.key])) {
+          layer._resident[tile.key] = tile.value;
+        }
+      }
+    }
+  }
+
   Future<void> prepare({bool Function()? stillNeeded}) async {
     final missing = <EncodedCelTile, List<int>>{};
     for (final e in encoded.entries) {

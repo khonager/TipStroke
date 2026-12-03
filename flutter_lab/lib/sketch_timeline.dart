@@ -230,16 +230,9 @@ extension SketchTimeline on Sketch {
       for (final layer in _layers)
         if (layer.backgroundTiles == null)
           if (layer.cels[id] case final CelTiles tiles)
-          if (tiles.needsPreparation) tiles,
+            if (tiles.needsPreparation) tiles,
     ];
-    if (cold.isEmpty) return null;
-    Future<void> load() async {
-      for (final cel in cold) {
-        if (!stillNeeded()) return;
-        await cel.prepare(stillNeeded: stillNeeded);
-      }
-    }
-    return load();
+    return cold.isEmpty ? null : CelTiles.prepareFrame(cold, stillNeeded);
   }
 
   bool selectFrame(int index) {
