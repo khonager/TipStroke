@@ -148,7 +148,7 @@ ClipSource progressSource(ProgressRecording progress, int width, int height) =>
     (
       count: progress.count,
       renderVideo: null,
-      fps: 8,
+      fps: ProgressRecording.framesPerSecond,
       width: width,
       height: height,
       frame: progress.frame,

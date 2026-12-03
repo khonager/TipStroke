@@ -93,6 +93,7 @@ void main() {
     await r.drained;
     expect(r.stopped, contains('storage limit'));
     expect(r.count, 0);
+    expect(progressSource(r, 128, 128).fps, 12);
     dab(doc, 0xff123456);
     expect(doc.read(8, 8), 0xff123456);
     final reopened = ProgressRecording(dir);

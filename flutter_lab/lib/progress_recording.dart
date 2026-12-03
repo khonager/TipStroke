@@ -24,6 +24,7 @@ import 'sketch_store.dart';
 }
 
 class ProgressRecording {
+  static const framesPerSecond = 12;
   ProgressRecording(
     this.directory, {
     this.budget = 32 * 1024 * 1024,
