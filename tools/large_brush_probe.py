@@ -332,7 +332,8 @@ def measure_large_brush(package, adb, launch, find):
             try:
                 # CI disables Android animations for deterministic UI tests. Flutter
                 # honors that accessibility setting by fitting the canvas instantly.
-                key = "animator_duration_scale"
+                # Flutter's Android AccessibilityBridge observes TRANSITION_ANIMATION_SCALE.
+                key = "transition_animation_scale"
                 previous_scale = adb("shell", "settings", "get", "global", key).strip()
                 try:
                     adb("shell", "settings", "put", "global", key, "1")
