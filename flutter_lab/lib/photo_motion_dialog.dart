@@ -61,7 +61,10 @@ class _PhotoMotion extends StatefulWidget {
 class _PhotoMotionState extends State<_PhotoMotion>
     with WidgetsBindingObserver {
   late final start = widget.doc.selectedFrame;
-  late PhotoLayer pose = widget.doc.layerPhoto(widget.doc.activeLayer)!;
+  late final original = widget.doc.layerPhoto(widget.doc.activeLayer)!;
+  late PhotoLayer pose = original;
+  bool get changed =>
+      widget.end == null ? !identical(pose, original) : samples.length >= 2;
   late final targets = PhotoSnapping(
     Rect.fromLTWH(
       0,
@@ -141,8 +144,10 @@ class _PhotoMotionState extends State<_PhotoMotion>
     down = widget.toDocument(details.focalPoint, starting: true);
     if (down == null) return;
     initial = pose;
-    if (samples.isEmpty) samples.add((micros: 0, pose: pose));
-    clock.start();
+    if (widget.end != null) {
+      if (samples.isEmpty) samples.add((micros: 0, pose: pose));
+      clock.start();
+    }
   }
 
   void update(ScaleUpdateDetails details) {
@@ -157,6 +162,7 @@ class _PhotoMotionState extends State<_PhotoMotion>
         focal + Offset(c * arm.dx - s * arm.dy, s * arm.dx + c * arm.dy);
     final rawAngle = initial.angle + details.rotation * 180 / math.pi;
     final angle = rawAngle + ((pose.angle - rawAngle) / 360).round() * 360;
+    final previouslyChanged = changed;
     pose = initial.positioned(center.dx, center.dy, scale, angle);
     final settings = widget.gestures;
     if (widget.end == null && settings.imageSnapping) {
@@ -167,16 +173,46 @@ class _PhotoMotionState extends State<_PhotoMotion>
         widget.viewScale(),
       );
     }
-    if (samples.length >= 2048) {
-      final reduced = [for (var i = 0; i < samples.length; i += 2) samples[i]];
-      samples
-        ..clear()
-        ..addAll(reduced);
+    if (widget.end != null) {
+      if (samples.length >= 2048) {
+        final reduced = [
+          for (var i = 0; i < samples.length; i += 2) samples[i],
+        ];
+        samples
+          ..clear()
+          ..addAll(reduced);
+      }
+      samples.add((micros: clock.elapsedMicroseconds, pose: pose));
     }
-    samples.add((micros: clock.elapsedMicroseconds, pose: pose));
     queued = pose;
     showLatest();
-    if (samples.length == 2) setState(() {});
+    if (changed != previouslyChanged) setState(() {});
+  }
+
+  void previewAction(PhotoLayer next) {
+    setState(() {
+      pose = next;
+      error = null;
+    });
+    queued = pose;
+    showLatest();
+  }
+
+  void fitToCanvas() {
+    final bounds = PhotoSnapping.documentBounds(pose);
+    if (bounds.isEmpty) return;
+    final factor = math.min(
+      widget.doc.width / bounds.width,
+      widget.doc.height / bounds.height,
+    );
+    previewAction(
+      pose.positioned(
+        widget.doc.width / 2 + (pose.x - bounds.center.dx) * factor,
+        widget.doc.height / 2 + (pose.y - bounds.center.dy) * factor,
+        pose.scale * factor,
+        pose.angle,
+      ),
+    );
   }
 
   Future<void> snappingSettings() async {
@@ -302,6 +338,56 @@ class _PhotoMotionState extends State<_PhotoMotion>
                       error ?? 'Drag, pinch or turn the image on the canvas.',
                     ),
                     if (applying) const LinearProgressIndicator(),
+                    if (widget.end == null)
+                      Wrap(
+                        alignment: WrapAlignment.center,
+                        children: [
+                          for (final (icon, label, action)
+                              in <(IconData, String, VoidCallback)>[
+                                (
+                                  Icons.flip,
+                                  'Flip image horizontally',
+                                  () => previewAction(
+                                    pose.flipped(horizontal: true),
+                                  ),
+                                ),
+                                (
+                                  Icons.swap_vert,
+                                  'Flip image vertically',
+                                  () => previewAction(
+                                    pose.flipped(horizontal: false),
+                                  ),
+                                ),
+                                (
+                                  Icons.rotate_right,
+                                  'Rotate image 45°',
+                                  () => previewAction(
+                                    pose.positioned(
+                                      pose.x,
+                                      pose.y,
+                                      pose.scale,
+                                      pose.angle + 45,
+                                    ),
+                                  ),
+                                ),
+                                (
+                                  Icons.fit_screen_outlined,
+                                  'Fit image to canvas',
+                                  fitToCanvas,
+                                ),
+                                (
+                                  Icons.restore,
+                                  'Reset image transform',
+                                  () => previewAction(original),
+                                ),
+                              ])
+                            IconButton(
+                              tooltip: label,
+                              icon: Icon(icon),
+                              onPressed: applying ? null : action,
+                            ),
+                        ],
+                      ),
                     Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
@@ -320,8 +406,7 @@ class _PhotoMotionState extends State<_PhotoMotion>
                           child: const Text('Cancel'),
                         ),
                         FilledButton(
-                          onPressed:
-                              applying || samples.length < 2 || error != null
+                          onPressed: applying || !changed || error != null
                               ? null
                               : apply,
                           child: Text(

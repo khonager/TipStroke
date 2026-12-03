@@ -203,6 +203,24 @@ class PhotoLayer {
     });
   }
 
+  PhotoLayer flipped({required bool horizontal}) => PhotoLayer._(
+    original,
+    width,
+    height,
+    encodedLength,
+    masks,
+    x,
+    y,
+    scale,
+    angle,
+    horizontal ? -stretchX : stretchX,
+    horizontal ? stretchY : -stretchY,
+    filtered,
+    crop,
+    warp,
+    coverageOnly,
+  );
+
   bool hasSameArtwork(PhotoLayer other) =>
       identical(original, other.original) &&
       identical(masks, other.masks) &&

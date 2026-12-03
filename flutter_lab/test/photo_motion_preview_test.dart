@@ -225,6 +225,47 @@ void main() {
     expect(live.undoCount, before + 1);
     live.undo();
     expect(live.layerPhoto(1)!.x, original.x);
+    await tester.tap(find.text('Select'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Transform image'));
+    await tester.pumpAndSettle();
+    for (final action in [
+      'Flip image vertically',
+      'Rotate image 45°',
+      'Reset image transform',
+    ]) {
+      await tester.tap(find.byTooltip(action));
+      await view.cycle();
+    }
+    expect(
+      tester
+          .widget<FilledButton>(
+            find.widgetWithText(FilledButton, 'Apply transform'),
+          )
+          .onPressed,
+      isNull,
+    );
+    await tester.tap(find.byTooltip('Flip image horizontally'));
+    await tester.tap(find.byTooltip('Rotate image 45°'));
+    await tester.tap(find.byTooltip('Fit image to canvas'));
+    await view.cycle();
+    expect(live.layerPhoto(1), same(original));
+    await tester.tap(find.text('Apply transform'));
+    for (
+      var i = 0;
+      i < 80 && find.text('Apply transform').evaluate().isNotEmpty;
+      i++
+    ) {
+      await view.cycle();
+    }
+    final fitted = live.layerPhoto(1)!;
+    expect(fitted.stretchX, -original.stretchX);
+    expect(fitted.angle, original.angle + 45);
+    final bounds = PhotoSnapping.documentBounds(fitted);
+    expect(bounds.center.dx, closeTo(live.width / 2, .001));
+    expect(bounds.center.dy, closeTo(live.height / 2, .001));
+    expect(bounds.longestSide, closeTo(live.width.toDouble(), .001));
+    expect(live.undoCount, before + 1);
   });
 
   test(

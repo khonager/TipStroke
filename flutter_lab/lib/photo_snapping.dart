@@ -8,7 +8,7 @@ class PhotoSnapping {
     _addBounds(canvas);
     for (final other in others) {
       _angles.add(other.angle);
-      _addBounds(_bounds(other));
+      _addBounds(documentBounds(other));
     }
   }
 
@@ -19,7 +19,7 @@ class PhotoSnapping {
     _ys.addAll([r.top, r.center.dy, r.bottom]);
   }
 
-  static Rect _bounds(PhotoLayer p) {
+  static Rect documentBounds(PhotoLayer p) {
     final rad = p.angle * math.pi / 180;
     final c = math.cos(rad), s = math.sin(rad);
     final mesh = p.warp ?? const [0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 1.0, 1.0];
@@ -53,7 +53,7 @@ class PhotoSnapping {
         (nearest - raw.angle).abs() < math.min(step * .3, .5 + 5 * strength)
         ? raw.positioned(raw.x, raw.y, raw.scale, nearest)
         : raw;
-    final bounds = _bounds(rotated);
+    final bounds = documentBounds(rotated);
     final tolerance = (2 + 16 * strength) / viewScale;
     double shift(List<double> points, List<double> targets) {
       var best = tolerance, delta = 0.0;
