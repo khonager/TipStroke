@@ -86,7 +86,7 @@ Future<({Uint8List bytes, String name, String mime})> encodeGallerySelection(
 }) async {
   if (projects.isEmpty) throw StateError('Select a drawing to export.');
   final temp = await Directory.systemTemp.createTemp('tipstroke-batch-');
-  final package = <ProjectPackageInput>[];
+  final package = <ProjectPackageInput>[], covers = <int, Uint8List>{};
   ZipFileEncoder? zip;
   try {
     if (projects.length > 1 && format != BatchFormat.editable)
@@ -112,7 +112,7 @@ Future<({Uint8List bytes, String name, String mime})> encodeGallerySelection(
       }
       Uint8List data;
       if (format == BatchFormat.editable) {
-        package.add((drawing: doc.snapshotForDisk(), name: p.name));
+        await addEditableDrawing(package, covers, doc, p.name, p.directory);
         continue;
       } else if (still) {
         final f = switch (format) {
@@ -155,9 +155,12 @@ Future<({Uint8List bytes, String name, String mime})> encodeGallerySelection(
     }
     if (package.isNotEmpty) {
       final bytes = await compute(
-        (request) =>
-            encodeNativePackages(request.projects, stacks: request.stacks),
-        (projects: package, stacks: stacks),
+        (request) => encodeNativePackages(
+          request.projects,
+          stacks: request.stacks,
+          covers: request.covers,
+        ),
+        (projects: package, stacks: stacks, covers: covers),
       );
       return (
         bytes: bytes,
@@ -350,12 +353,18 @@ class _BatchState extends State<_Batch> {
 
       bool saved;
       if (format == BatchFormat.editable) {
-        final drawings = <ProjectPackageInput>[];
+        final drawings = <ProjectPackageInput>[], covers = <int, Uint8List>{};
         for (final (i, project) in widget.projects.indexed) {
           progress(i, project.name);
           final doc = Sketch();
           await SketchStore(project.sketchFile).open(doc);
-          drawings.add((name: project.name, drawing: doc.snapshotForDisk()));
+          await addEditableDrawing(
+            drawings,
+            covers,
+            doc,
+            project.name,
+            project.directory,
+          );
         }
         if (!mounted) return;
         saved = await deliverEditableProjects(
@@ -363,6 +372,7 @@ class _BatchState extends State<_Batch> {
           destination,
           drawings.length == 1 ? drawings.single.name : 'Drawings',
           drawings,
+          covers: covers,
           stacks: widget.stacks,
         );
       } else if (format == BatchFormat.mp4 ||

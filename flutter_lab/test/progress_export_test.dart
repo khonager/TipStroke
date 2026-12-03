@@ -11,6 +11,8 @@ import 'package:ink_lab/progress_recording.dart';
 import 'package:ink_lab/motion_export.dart';
 import 'package:ink_lab/artwork_export.dart';
 import 'package:ink_lab/gallery_thumbnail.dart';
+import 'package:ink_lab/gallery_export.dart';
+import 'package:ink_lab/gallery_store.dart';
 
 void dab(Sketch doc, int color, {double x = 8}) {
   doc
@@ -276,6 +278,20 @@ void main() {
       doc.videoDirectory = dir;
       final file = File('${dir.path}/sketch.bin');
       await SketchStore(file).save(doc);
+      final portable = await encodeGallerySelection(
+        [GalleryProject(dir, 'Scene', DateTime(2026))],
+        BatchFormat.editable,
+        0,
+        (_, _) {},
+      );
+      final archive = ZipDecoder().decodeBytes(portable.bytes, verify: true);
+      final cover = img.decodePng(
+        archive.files
+            .singleWhere((f) => f.name.endsWith('/thumbnail.png'))
+            .content,
+      )!;
+      expect(cover.getPixel(4, 8).g, 200);
+      expect(cover.getPixel(12, 8).b, 255);
       final full = img.decodePng(await galleryArtworkFile(file, 16))!;
       final small = img.decodePng(await galleryArtworkFile(file, 8))!;
       expect(full.getPixel(12, 8).b, 255);

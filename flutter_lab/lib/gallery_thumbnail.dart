@@ -26,21 +26,25 @@ Uint8List _encode(_Preview p) {
 Future<Uint8List> galleryArtworkFile(File file, int maxEdge) async {
   final doc = Sketch();
   await SketchStore(file).readArtwork(doc);
-  return _renderArtwork(doc, file, maxEdge);
+  return renderGalleryCover(doc, file.parent, maxEdge);
 }
 
-Future<Uint8List> _renderArtwork(Sketch doc, File file, int maxEdge) async {
+Future<Uint8List> renderGalleryCover(
+  Sketch doc,
+  Directory directory,
+  int maxEdge,
+) async {
   final scale = math.min(1.0, maxEdge / math.max(doc.width, doc.height));
   final w = math.max(1, (doc.width * scale).round()),
       h = math.max(1, (doc.height * scale).round());
   final painting = doc.snapshotForDisk(currentFrameOnly: true);
   final Uint8List rgba;
   if (doc.videoEdit?.hasPaintLayerPlacement == true) {
-    rgba = (await resampleLayeredPreview(doc, file.parent, painting, w, h))!;
+    rgba = (await resampleLayeredPreview(doc, directory, painting, w, h))!;
   } else {
     final media = await videoFrameRgba(
       doc,
-      file.parent,
+      directory,
       doc.videoPositionUs,
       w,
       h,
@@ -61,7 +65,7 @@ File galleryAreaMarker(Directory project) =>
     File('${project.path}/thumbnail.area-v1');
 
 Future<void> saveGalleryThumbnail(Sketch doc, File project) async {
-  final png = await _renderArtwork(doc, project, 144);
+  final png = await renderGalleryCover(doc, project.parent, 144);
   final file = File('${project.parent.path}/thumbnail.png');
   final temp = File('${file.path}.tmp');
   await temp.writeAsBytes(png, flush: true);

@@ -21,9 +21,10 @@ Uint8List encodeNativePackage(ProjectPackageInput request) {
 Uint8List encodeNativePackages(
   List<ProjectPackageInput> projects, {
   List<ProjectPackageStack> stacks = const [],
+  Map<int, Uint8List> covers = const {},
 }) {
   final memory = OutputMemoryStream();
-  _writePackage(memory, projects, stacks);
+  _writePackage(memory, projects, stacks, covers);
   return memory.getBytes();
 }
 
@@ -31,10 +32,11 @@ void writeNativePackages(
   File file,
   List<ProjectPackageInput> projects, {
   List<ProjectPackageStack> stacks = const [],
+  Map<int, Uint8List> covers = const {},
 }) {
   final output = OutputFileStream(file.path);
   try {
-    _writePackage(output, projects, stacks);
+    _writePackage(output, projects, stacks, covers);
   } finally {
     output.closeSync();
   }
@@ -44,6 +46,7 @@ void _writePackage(
   OutputStream stream,
   List<ProjectPackageInput> projects,
   List<ProjectPackageStack> stacks,
+  Map<int, Uint8List> covers,
 ) {
   if (projects.isEmpty)
     throw const FormatException('Select at least one drawing.');
@@ -67,7 +70,7 @@ void _writePackage(
   final ids = <String>[];
   for (final project in projects) {
     final id = 'drawing-${DateTime.now().microsecondsSinceEpoch}-${ids.length}';
-    _addNativeDrawing(add, id, project);
+    _addNativeDrawing(add, id, project, covers[ids.length]);
     ids.add(id);
   }
   final groups = <int, ProjectPackageStack>{};
@@ -118,6 +121,7 @@ void _addNativeDrawing(
   void Function(ArchiveFile) add,
   String id,
   ProjectPackageInput request,
+  Uint8List? cover,
 ) {
   final image = request.drawing, root = 'drawings/$id';
   void bytes(String path, Uint8List data) => add(ArchiveFile.bytes(path, data));
@@ -375,6 +379,10 @@ void _addNativeDrawing(
     }
   }
   json('$root/manifest.json', manifest);
+  if (cover != null) {
+    bytes('$root/thumbnail.png', cover);
+    return;
+  }
   final doc = Sketch()..restoreFromDisk(image);
   final scale = math.min(1.0, 256 / math.max(image.width, image.height));
   final thumb = img.Image(
