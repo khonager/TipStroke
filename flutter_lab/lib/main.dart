@@ -4042,13 +4042,18 @@ class _CanvasPainter extends CustomPainter {
     endTilePaint();
     final motion = motionOverlay;
     if (motion != null) {
-      // Isolating the source prevents its erasure mask from erasing layers below.
-      canvas.saveLayer(
-        paper,
-        Paint()..color = Colors.white.withValues(alpha: motion.opacity),
-      );
-      motion.pose.drawArtwork(canvas, motion.image);
-      canvas.restore();
+      final photo = motion.pose;
+      // A mesh already contains its source mask. Flat masked pictures still
+      // need an isolated destination so their eraser preserves the artwork below.
+      final isolate = motion.opacity != 1 || (photo.warp == null && photo.masks.isNotEmpty);
+      if (isolate) {
+        canvas.saveLayer(
+          photo.documentBounds.inflate(1 / (scale * devicePixelRatio)).intersect(paper),
+          Paint()..color = Colors.white.withValues(alpha: motion.opacity),
+        );
+      }
+      photo.drawArtwork(canvas, motion.image);
+      if (isolate) canvas.restore();
     }
     fillFeedback.drawPreparation(canvas, scale);
     final path = selection;

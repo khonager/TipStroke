@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
@@ -8,6 +9,39 @@ import 'package:ink_lab/main.dart';
 import 'package:ink_lab/sketch.dart';
 
 void main() {
+  test(
+    'timeline thumbnails and canvas previews skip hidden paint but keep clipping alpha',
+    () {
+      final doc = Sketch(width: 32, height: 32);
+      final mask = Uint32List(Sketch.tilePixels)..[0] = 0xff334455;
+      final paint = Uint32List(Sketch.tilePixels)
+        ..[0] = 0xffff6622
+        ..[1] = 0xffff6622;
+      doc.addImportedTiles(0, {0: mask});
+      doc.addLayer();
+      doc.addImportedTiles(1, {0: paint});
+      doc.setLayerClip(1, 0);
+      doc.setLayerVisible(0, false);
+      doc.addLayer();
+      doc.addImportedTiles(2, {0: paint});
+      doc.setLayerOpacity(2, 0);
+      doc.addFrame();
+      final thumbnail = doc.snapshotForFramePreview(0);
+      doc.selectFrame(0);
+      doc.previewLayerAppearance(2, .5, LayerBlendMode.normal);
+      final shown = doc.snapshotForCanvasPreview();
+      expect(shown.layers[2].tiles, isNotEmpty);
+      doc.clearLayerAppearancePreview();
+      for (final preview in [thumbnail, doc.snapshotForCanvasPreview()]) {
+        expect(preview.layers[0].tiles, isNotEmpty);
+        expect(preview.layers[2].tiles, isEmpty);
+        final rendered = Sketch()..restoreFromDisk(preview);
+        expect(rendered.compositePixel(0, 0), 0xffff6622);
+        expect(rendered.compositePixel(1, 0), doc.effectiveBackground);
+      }
+      expect(doc.snapshotForDisk().layers[2].tiles, isNotEmpty);
+    },
+  );
   testWidgets('canvas preview resizes, tucks, restores, and drops on trash', (
     tester,
   ) async {

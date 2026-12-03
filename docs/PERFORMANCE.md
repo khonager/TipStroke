@@ -1049,3 +1049,13 @@ opacity. Rendering still misses the emulator frame budget, and the two runs
 differ enough that their counts should be reported separately. Android
 FrameTimeline did not report presentation timestamps for the brush gesture.
 [Signed release check](https://github.com/khonager/TipStroke/actions/runs/47038134040)
+
+### Zoomed-out tile preparation after .28
+
+A compiled Dart benchmark converted 200 tiles of 128 × 128 pixels per sample on
+the Linux cloud runner. At a 1:16 overview, median conversion time fell from
+6.66 to 3.11 ms for translucent flat paint and from 4.47 to 3.36 ms for a
+sparse diagonal brush stroke. The seeded noise sample took 6.81 and 6.50 ms
+respectively. The converter checks every pixel before treating a row as one
+color. Tests compare all four output channels against a per-pixel reference
+from half-size through 1:128. These timings measure texture preparation only.

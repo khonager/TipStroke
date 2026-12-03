@@ -99,35 +99,48 @@ void main() {
     },
   );
   test(
-    'half-size tiles match a premultiplied average for flat and mixed paint',
+    'all overview levels match a premultiplied average for flat and mixed paint',
     () {
       final random = Random(5906);
-      final source = Uint32List(128 * 128), expected = <int>[];
-      for (var y = 0; y < 128; y += 2) {
-        for (var x = 0; x < 128; x += 2) {
-          final start = y * 128 + x, flatColor = random.nextInt(1 << 32);
-          final colors = [
-            for (final offset in [0, 1, 128, 129])
-              source[start + offset] = x % 4 == 0
-                  ? flatColor
-                  : random.nextInt(1 << 32),
-          ];
-          for (final shift in [0, 8, 16]) {
-            final sum = colors.fold<int>(
-              0,
-              (s, v) => s + (v >>> 24) * ((v >>> shift) & 255),
-            );
-            expected.add((sum / (255 * 4)).round());
-          }
-          expected.add(
-            (colors.fold<int>(0, (s, v) => s + (v >>> 24)) / 4).round(),
-          );
+      final source = Uint32List(128 * 128);
+      for (var y = 0; y < 128; y++) {
+        final rowColor = random.nextInt(1 << 32);
+        for (var x = 0; x < 128; x++) {
+          source[y * 128 + x] = switch (y % 3) {
+            0 => rowColor,
+            1 when x % 16 != 2 => rowColor,
+            _ => random.nextInt(1 << 32),
+          };
         }
       }
-      expect(tileBgra(source, 128, 2), expected);
+      for (final step in [2, 4, 8, 16, 32, 64, 128]) {
+        final expected = <int>[];
+        for (var y = 0; y < 128; y += step) {
+          for (var x = 0; x < 128; x += step) {
+            final colors = [
+              for (var dy = 0; dy < step; dy++)
+                ...source.sublist(
+                  (y + dy) * 128 + x,
+                  (y + dy) * 128 + x + step,
+                ),
+            ];
+            for (final shift in [0, 8, 16]) {
+              final sum = colors.fold<int>(
+                0,
+                (s, v) => s + (v >>> 24) * ((v >>> shift) & 255),
+              );
+              expected.add((sum / (255 * colors.length)).round());
+            }
+            expected.add(
+              (colors.fold<int>(0, (s, v) => s + (v >>> 24)) / colors.length)
+                  .round(),
+            );
+          }
+        }
+        expect(tileBgra(source, 128, step), expected, reason: 'Step $step');
+      }
     },
   );
-
   test(
     'native-size textures own their bytes and preserve premultiplied edges',
     () {

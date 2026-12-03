@@ -99,7 +99,7 @@ class _PhotoMotionState extends State<_PhotoMotion>
           if (widget.doc.photoAtFrame(i, start) case final photo?) photo,
     ],
   );
-  late PhotoLayer initial;
+  late PhotoLayer initial, unsnapped;
   Offset? down;
   _PhotoTool tool = _PhotoTool.move;
   int grid = 4;
@@ -128,6 +128,7 @@ class _PhotoMotionState extends State<_PhotoMotion>
         : WarpMesh.fromCoordinates(pose.warp!);
     lastPoint = null;
   });
+  final guideRevision = ValueNotifier(0);
   final clock = Stopwatch();
   final samples = <MotionSample>[];
   PhotoLayer? queued;
@@ -158,6 +159,7 @@ class _PhotoMotionState extends State<_PhotoMotion>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     clock.stop();
+    guideRevision.dispose();
     super.dispose();
   }
 
@@ -191,7 +193,7 @@ class _PhotoMotionState extends State<_PhotoMotion>
   void begin(ScaleStartDetails details) {
     down = widget.toDocument(details.focalPoint, starting: true);
     if (down == null) return;
-    initial = pose;
+    initial = unsnapped = pose;
     anchorUV = pose.imageCoordinates(down!);
     lastPoint = down;
     control = null;
@@ -226,18 +228,20 @@ class _PhotoMotionState extends State<_PhotoMotion>
       lastPoint = focal;
       if (previous == focal) return;
       final delta =
-          pose.imageCoordinates(focal) - pose.imageCoordinates(previous);
+          unsnapped.imageCoordinates(focal) -
+          unsnapped.imageCoordinates(previous);
       final factor = math.exp(
         delta.dx.abs() > delta.dy.abs()
             ? delta.dx * (control!.$1 == 0 ? -2 : 2)
             : delta.dy * (control!.$2 == 0 ? -2 : 2),
       );
-      var next = pose.positioned(
-        pose.x,
-        pose.y,
-        (pose.scale * factor).clamp(.001, 1000),
-        pose.angle,
+      unsnapped = unsnapped.positioned(
+        unsnapped.x,
+        unsnapped.y,
+        (unsnapped.scale * factor).clamp(.001, 1000),
+        unsnapped.angle,
       );
+      var next = unsnapped;
       if (widget.gestures.imageSnapping) {
         next = targets.align(
           next,
@@ -318,7 +322,11 @@ class _PhotoMotionState extends State<_PhotoMotion>
     }
     queued = pose;
     showLatest();
-    if (changed != previouslyChanged) setState(() {});
+    if (changed != previouslyChanged) {
+      setState(() {});
+    } else if (widget.end == null) {
+      guideRevision.value++;
+    }
   }
 
   void previewAction(PhotoLayer next) {
@@ -337,7 +345,7 @@ class _PhotoMotionState extends State<_PhotoMotion>
   }
 
   void fitToCanvas() {
-    final bounds = PhotoSnapping.documentBounds(pose);
+    final bounds = pose.documentBounds;
     if (bounds.isEmpty) return;
     final factor = math.min(
       widget.doc.width / bounds.width,
@@ -465,7 +473,9 @@ class _PhotoMotionState extends State<_PhotoMotion>
           Positioned.fill(
             child: IgnorePointer(
               child: CustomPaint(
+                key: const ValueKey('photo-transform-guides'),
                 painter: _PhotoGuides(
+                  guideRevision,
                   mesh,
                   divisions,
                   tool.grid || tool == _PhotoTool.move,
@@ -699,6 +709,7 @@ class _PhotoMotionState extends State<_PhotoMotion>
 
 class _PhotoGuides extends CustomPainter {
   _PhotoGuides(
+    Listenable repaint,
     this.mesh,
     this.divisions,
     this.grid,
@@ -706,7 +717,7 @@ class _PhotoGuides extends CustomPainter {
     this.brushCenter,
     this.toGlobal,
     this.radius,
-  );
+  ) : super(repaint: repaint);
   final WarpMesh mesh;
   final int divisions;
   final bool grid;

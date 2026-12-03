@@ -211,6 +211,28 @@ void main() {
       }
 
       final before = live.undoCount;
+      await open();
+      final resize = await t.startGesture(view.screen(16, 44));
+      await resize.moveTo(view.screen(13, 41));
+      await t.pump();
+      await resize.moveTo(view.screen(9, 38));
+      await t.pump();
+      await resize.up();
+      for (var i = 0; i < 20; i++) await view.cycle();
+      final scaled = view.paper.motionOverlay.pose as PhotoLayer;
+      expect(scaled.scale, greaterThan(original.scale));
+      expect([scaled.x, scaled.y], [original.x, original.y]);
+      await t.tap(find.byTooltip('Reset image shape'));
+      for (var i = 0; i < 20; i++) await view.cycle();
+      final reset = view.paper.motionOverlay.pose as PhotoLayer;
+      expect(reset.warp, isNull);
+      expect(reset.original, same(original.original));
+      expect(reset.crop, original.crop);
+      expect(reset.scale, scaled.scale);
+      await t.tap(find.text('Cancel'));
+      await view.cycle();
+      expect(live.layerPhoto(1), same(original));
+      expect(live.undoCount, before);
       for (final mode in ['Warp', 'Distort', 'Push', 'Bulge', 'Pinch']) {
         await open();
         final corner = mode == 'Distort';
@@ -270,9 +292,19 @@ void main() {
     final gesture = await tester.startGesture(view.screen(28, 56));
     await gesture.moveTo(view.screen(34, 56));
     await tester.pump();
+    final guides = tester.widget<CustomPaint>(
+      find.byKey(const ValueKey('photo-transform-guides')),
+    ).painter!;
+    var repaints = 0;
+    void onRepaint() => repaints++;
+    guides.addListener(onRepaint);
+    await gesture.moveTo(view.screen(44, 56));
+    await tester.pump();
     await gesture.moveTo(view.screen(56, 56));
     await tester.pump();
     await gesture.up();
+    guides.removeListener(onRepaint);
+    expect(repaints, greaterThan(0));
     expect(live.layerPhoto(1)!.x, original.x);
     expect(live.undoCount, before);
     await tester.tap(find.text('Apply transform'));
@@ -348,7 +380,7 @@ void main() {
     expect(fitted.stretchX, lessThan(-original.stretchX));
     expect(fitted.stretchY, original.stretchY);
     expect(fitted.angle, original.angle + 45);
-    final bounds = PhotoSnapping.documentBounds(fitted);
+    final bounds = fitted.documentBounds;
     expect(bounds.center.dx, closeTo(live.width / 2, .001));
     expect(bounds.center.dy, closeTo(live.height / 2, .001));
     expect(bounds.longestSide, closeTo(live.width.toDouble(), .001));
@@ -446,11 +478,14 @@ void main() {
       expect(doc.photoAtFrame(1, 2)!.x, 58);
     },
   );
-  for (final foreground in [false, true]) {
+  for (final (foreground, flat) in [(false, false), (true, false), (false, true)]) {
     testWidgets(
-      'record image motion on the painted frame with foreground=$foreground',
+      'record image motion on the painted frame with foreground=$foreground and flat=$flat',
       (t) async {
         final doc = (await t.runAsync(() => scene(foreground: foreground)))!;
+        if (flat) {
+          await t.runAsync(() => doc.placePhoto(1, doc.layerPhoto(1)!.resetShape()));
+        }
         if (foreground) {
           doc.galleryRotationQuarterTurns = 1;
         } else {
@@ -496,18 +531,18 @@ void main() {
         ); // Painting under the image, on the selected frame.
         expect(at(8, 90), 0xfff0cc57); // Actual paper.
         expect(
-          at(19, 56),
+          at(17, 56),
           blue,
         ); // Original photo position is restored underneath.
         if (foreground) expect(at(51, 56), green);
         expect(live.undoCount, before);
         expect(live.layerPhoto(1)!.x, 28);
-        expect(live.compositePixel(19, 56), red);
+        expect(live.compositePixel(17, 56), red);
         if (!foreground) {
           final moved = view.paper.motionOverlay.pose as PhotoLayer;
           final offset = (moved.x - 28).round();
           expect(at(30 + offset, 56), red);
-          expect(at(24 + offset, 56), blue);
+          expect(at(23 + offset, 56), blue);
           expect(at(41 + offset, 56), blue);
           await t.tap(find.text('Cancel'));
           await t.pumpAndSettle();
@@ -515,7 +550,7 @@ void main() {
           expect(live.isTimelineBackground(1), isTrue);
           expect(live.layerPhoto(1)!.x, 28);
           final restored = await view.pixels();
-          final p = view.screen(19, 56);
+          final p = view.screen(17, 56);
           expect(restored(p.dx.floor(), p.dy.floor()), 0xe73722ff);
         } else {
           await t.tap(find.text('Apply motion'));
@@ -536,7 +571,7 @@ void main() {
             reason: 'Moved photo should be visible.',
           );
           expect(
-            at(24 + offset, 56),
+            at(23 + offset, 56),
             blue,
             reason: 'The warped hole must show the frame beneath.',
           );

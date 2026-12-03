@@ -55,7 +55,25 @@ Uint8List tileBgra(Uint32List tile, int edge, int step) {
       int a = 0, r = 0, g = 0, b = 0;
       for (int dy = 0; dy < step; dy++) {
         final end = (y + dy) * edge + x + step;
-        for (int i = end - step; i < end; i++) {
+        final first = end - step;
+        final color = tile[first];
+        // Count a uniform row once. Checking the endpoints first keeps the
+        // ordinary pixel loop cheap for photographs and noisy paint.
+        if (tile[first + 1] == color && tile[end - 1] == color) {
+          var i = first + 2;
+          while (i < end - 1 && tile[i] == color) {
+            i++;
+          }
+          if (i == end - 1) {
+            final weight = (color >>> 24) * step;
+            a += weight;
+            r += ((color >>> 16) & 255) * weight;
+            g += ((color >>> 8) & 255) * weight;
+            b += (color & 255) * weight;
+            continue;
+          }
+        }
+        for (int i = first; i < end; i++) {
           final c = tile[i], alpha = c >>> 24;
           if (alpha == 0) continue;
           a += alpha;
