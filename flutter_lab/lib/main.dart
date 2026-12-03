@@ -1620,7 +1620,8 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     final drawingSurface = ready
         ? _Paper(
             key: surface,
-            navigationOnly: animationPlaying && !doc.liveRecording,
+            canOnlyNavigate: () => (animationPlaying && !doc.liveRecording) ||
+                (_timelineKey.currentState?.loadingDrawing ?? false),
             edgeAxis: tablet || _controlsHidden ? null : landscapeRails ? Axis.horizontal : Axis.vertical,
             fitViewport: _strokeViewport,
             onStrokeEdge: (viewport) {
@@ -2109,7 +2110,7 @@ class _Paper extends StatefulWidget {
     required this.onChanged,
     required this.onOrientationChanged,
     required this.onPhotoErase,
-    required this.navigationOnly,
+    required this.canOnlyNavigate,
     required this.edgeAxis,
     required this.fitViewport,
     required this.onStrokeEdge,
@@ -2130,7 +2131,8 @@ class _Paper extends StatefulWidget {
     required this.onSelection,
     this.onColorPoint,
   });
-  final bool navigationOnly;
+  final ValueGetter<bool> canOnlyNavigate;
+  bool get navigationOnly => canOnlyNavigate();
   final Axis? edgeAxis;
   final Rect? fitViewport;
   final ValueChanged<Rect?> onStrokeEdge;

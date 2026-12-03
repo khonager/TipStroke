@@ -9,6 +9,7 @@ import 'package:ink_lab/frame_thumbnail.dart';
 import 'package:ink_lab/sketch.dart';
 import 'package:ink_lab/sketch_store.dart';
 import 'package:ink_lab/timeline_panel.dart';
+import 'support/canvas_snapshot.dart';
 
 class _TrackedTile extends EncodedCelTile {
   _TrackedTile(super.bytes);
@@ -57,6 +58,42 @@ void main() {
     expect(doc.read(0, 0), 0xff112200 + 42);
     expect(saves, 1);
     await t.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('a stroke arriving during a cold seek cannot paint the previous drawing', (t) async {
+    final seed = Sketch(width: 128, height: 128);
+    seed.addImportedTiles(0, {0: Uint32List(Sketch.tilePixels)..[0] = 0xff445566});
+    seed.addFrame();
+    final view = CanvasSnapshot(t);
+    await view.open(seed);
+    final doc = view.paper.widget.doc as Sketch;
+    final panel = t.state<TimelinePanelState>(find.byType(TimelinePanel));
+    final slider = t.widget<Slider>(find.byKey(const ValueKey('animation-time-scrubber')));
+    final middle = view.screen(64, 64);
+    final history = doc.undoCount;
+    await t.runAsync(() async {
+      slider.onChanged!(0);
+      slider.onChangeEnd!(0);
+      expect(panel.loadingDrawing, isTrue);
+      expect(doc.selectedFrame, 1);
+      final pen = await t.startGesture(middle, kind: ui.PointerDeviceKind.stylus);
+      expect(doc.wetStroke, isFalse);
+      await pen.up();
+      for (var i = 0; i < 100 && panel.loadingDrawing; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+    });
+    await t.pump();
+    expect(doc.selectedFrame, 0);
+    expect(doc.undoCount, history);
+    expect(doc.read(0, 0), 0xff445566);
+    await t.tapAt(middle);
+    await t.pump();
+    expect(doc.undoCount, history + 1);
+    expect(doc.read(64, 64), isNot(0));
+    doc.selectFrame(1);
+    expect(doc.read(64, 64), 0);
+    for (var i = 0; i < 12; i++) await view.cycle();
   });
 
   testWidgets('the visible scrubber pauses playback and follows a drag in both directions', (t) async {

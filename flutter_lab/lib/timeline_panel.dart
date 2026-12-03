@@ -220,6 +220,15 @@ class TimelinePanelState extends State<TimelinePanel>
   bool get running => ticker.isActive;
   Object? _frameRequest;
   String? _loadingFrame;
+  bool get loadingDrawing => _loadingFrame != null;
+  double get _scrubberPosition {
+    if (scrubTick case final position?) return position;
+    final tick = _playhead.value;
+    if (!running && tick != null && _loadingFrame == doc.frameId(doc.frameAtPlaybackTick(tick))) {
+      return doc.playbackPosition(tick).toDouble();
+    }
+    return doc.playbackPosition(_currentTick).toDouble();
+  }
   VoidCallback? _afterFrame;
   bool _decodingFrame = false;
   VoidCallback? _nextDecode;
@@ -271,6 +280,7 @@ class TimelinePanelState extends State<TimelinePanel>
         if (_frameRequest == request) _loadingFrame = null;
         if (!current()) return;
         if (running) stop();
+        setState(() {});
         ScaffoldMessenger.maybeOf(context)?.showSnackBar(
           SnackBar(content: Text('Could not load animation frame: $error')),
         );
@@ -943,8 +953,7 @@ class TimelinePanelState extends State<TimelinePanel>
               valueListenable: _playhead,
               builder: (_, __, ___) => Slider(
                 key: const ValueKey('animation-time-scrubber'),
-                value: (scrubTick ?? doc.playbackPosition(_currentTick).toDouble())
-                    .clamp(0, doc.totalTicks - 1).toDouble(),
+                value: _scrubberPosition.clamp(0, doc.totalTicks - 1).toDouble(),
                 max: (doc.totalTicks - 1).toDouble(),
                 semanticFormatterCallback: (v) =>
                     'Frame ${doc.frameAtPlaybackTick(v.floor()) + 1} of ${doc.frameCount}',
