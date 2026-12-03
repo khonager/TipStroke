@@ -212,19 +212,22 @@ extension SketchTimeline on Sketch {
     return index == 0 ? 0 : _exposureEnds[math.min(index, frameCount) - 1];
   }
 
-  int frameAtPlaybackTick(int tick) {
+  int playbackPosition(int tick) {
     final count = totalTicks;
-    int position;
     switch (_playbackMode) {
       case PlaybackMode.loop:
-        position = tick % count;
+        return tick % count;
       case PlaybackMode.once:
-        position = tick.clamp(0, count - 1);
+        return tick.clamp(0, count - 1);
       case PlaybackMode.pingPong:
         final end = count - 1;
         final phase = end == 0 ? 0 : tick % (2 * end);
-        position = phase <= end ? phase : 2 * end - phase;
+        return phase <= end ? phase : 2 * end - phase;
     }
+  }
+
+  int frameAtPlaybackTick(int tick) {
+    final position = playbackPosition(tick);
     final ends = _exposureEnds;
     var low = 0, high = ends.length - 1;
     while (low < high) {
@@ -378,14 +381,18 @@ extension SketchTimeline on Sketch {
     swap();
     // Deleted cels retain their maps and unique paint buffers for undo. A
     // uniform layer can reference the same buffer at thousands of positions.
+    _remember(_retainedCelWeight(cels.values), swap);
+    return true;
+  }
+
+  int _retainedCelWeight(Iterable<Map<int, Uint32List>> cels) {
     final buffers = Set<TypedData>.identity();
-    for (final cel in cels.values) {
+    for (final cel in cels) {
       buffers.addAll(cel is CelTiles ? cel.retainedData : cel.values);
     }
     final bytes = buffers.fold<int>(0, (n, data) => n + data.lengthInBytes);
     const tileBytes = Sketch.tilePixels * 4;
-    _remember((bytes + tileBytes - 1) ~/ tileBytes + Sketch._sharedCelHistoryWeight(cels.values), swap);
-    return true;
+    return (bytes + tileBytes - 1) ~/ tileBytes + Sketch._sharedCelHistoryWeight(cels);
   }
 
   bool copyCelToLayer({bool move = false}) {
@@ -611,12 +618,14 @@ extension StrokeReveal on Sketch {
       ..addAll(samples);
   }
 
+  bool get canRecordStrokeReveal => activeLayerVisible &&
+      !isLayerLocked(_active) && mediaDrawingActive &&
+      !isTimelineBackground(_active) && layerPhoto(_active) == null;
+
   void armStrokeReveal(int end, RecordingTiming timing) {
     if (end < _selectedFrame ||
         end >= frameCount ||
-        !activeLayerVisible ||
-        isTimelineBackground(_active) ||
-        layerPhoto(_active) != null)
+        !canRecordStrokeReveal)
       throw StateError('Select a visible drawing layer and frame range.');
     cancel();
     _capture = _RevealCapture(_selectedFrame, end, timing);
@@ -662,9 +671,11 @@ extension StrokeReveal on Sketch {
         start < 0 ||
         end >= frameCount ||
         start > end ||
-        isTimelineBackground(_active) ||
-        layerPhoto(_active) != null)
+        !canRecordStrokeReveal)
       return false;
+    final layer = _layers[_active];
+    final keepAlpha = layer.alphaLocked || layer.reference;
+    if (keepAlpha && tool == DrawingTool.eraser) return false;
     final scratch = Sketch(width: width, height: height)
       ..size = diameter ?? size
       ..tool = tool
@@ -679,9 +690,9 @@ extension StrokeReveal on Sketch {
       ..color = color;
     scratch.aids.mirrorCopies = aids.mirrorCopies;
     scratch.aids.mirrorCenter = aids.mirrorCenter;
-    scratch.aids.paintInside = aids.paintInside;
+    scratch.aids.paintInside = aids.paintInside && !keepAlpha;
     scratch.region = region;
-    if (aids.paintInside)
+    if (scratch.aids.paintInside)
       scratch._layers.first.tiles.addAll(_layers[_active].tiles);
     final first = samples.first;
     scratch.start(first.point, first.pressure, first.tilt, first.direction);
@@ -724,7 +735,31 @@ extension StrokeReveal on Sketch {
       scratch._pressure = lastPressure;
       scratch._tilt = lastTilt;
     }
-    final layer = _layers[_active];
+    if (keepAlpha) {
+      var changed = false;
+      for (final entry in generated.entries.toList()) {
+        final prior = layer.cels[entry.key] ?? const <int, Uint32List>{};
+        final masked = CelTiles.snapshotOf(prior);
+        for (final tile in entry.value.entries) {
+          final base = prior[tile.key];
+          if (base == null) continue;
+          Uint32List? edited;
+          for (var i = 0; i < Sketch.tilePixels; i++) {
+            final coverage = tile.value[i] >>> 24;
+            if (coverage == 0 || base[i] >>> 24 == 0) continue;
+            final value = Sketch._preserveAlpha(base[i], Sketch.blend(base[i], tile.value[i], 1));
+            if (base[i] == value) continue;
+            (edited ??= Uint32List.fromList(base))[i] = value;
+          }
+          if (edited != null) {
+            masked[tile.key] = edited;
+            changed = true;
+          }
+        }
+        generated[entry.key] = masked;
+      }
+      if (!changed) return false;
+    }
     void swap() {
       selectFrame(start);
       layer.tiles.keys.forEach(_touch);
@@ -737,9 +772,9 @@ extension StrokeReveal on Sketch {
       if (_onionPreview) _invalidateNeighbors();
     }
 
-    final weight = generated.values.fold<int>(0, (n, cel) => n + cel.length);
+    final nextWeight = _retainedCelWeight(generated.values);
     swap();
-    _remember(weight, swap);
+    _remember(math.max(nextWeight, _retainedCelWeight(generated.values)), swap);
     return true;
   }
 }
@@ -768,6 +803,10 @@ extension ImageMotion on Sketch {
     final ids = [for (var i = start; i <= end; i++) frameId(i)];
     final nextTiles = <String, Map<int, Uint32List>>{};
     final nextPoses = <String, PhotoLayer?>{};
+    // Keep at most 16 MiB of finished raw motion tiles before storing later
+    // cels in the same compressed, editable format used on reopen.
+    const rawTileLimit = (16 * 1024 * 1024) ~/ (Sketch.tilePixels * 4);
+    var rawTiles = 0;
     var cursor = 0;
     final duration = math.max(1, samples.last.micros - samples.first.micros);
     final source = samples.first.pose;
@@ -789,17 +828,23 @@ extension ImageMotion on Sketch {
             b = samples[math.min(cursor + 1, samples.length - 1)];
         final t = ((wanted - a.micros) / math.max(1, b.micros - a.micros))
             .clamp(0.0, 1.0);
-        final pose = a.pose.positioned(
-          lerpDouble(a.pose.x, b.pose.x, t)!,
-          lerpDouble(a.pose.y, b.pose.y, t)!,
-          lerpDouble(a.pose.scale, b.pose.scale, t)!,
-          lerpDouble(a.pose.angle, b.pose.angle, t)!,
-        );
-        final tiles = await pose.render(w, h, Sketch.tileSize, artwork: image);
-        nextTiles[ids[i]] = {
-          for (final e in tiles.entries)
-            (e.key ~/ columns) * Sketch._stride + e.key % columns: e.value,
-        };
+        final pose = a.pose.interpolateMotion(b.pose, t);
+        final previous = i == 0 ? null : nextPoses[ids[i - 1]];
+        if (identical(pose, previous)) {
+          nextTiles[ids[i]] = CelTiles.snapshotOf(nextTiles[ids[i - 1]]!);
+        } else {
+          final tiles = await pose.render(w, h, Sketch.tileSize, artwork: image);
+          final cel = {
+            for (final e in tiles.entries)
+              (e.key ~/ columns) * Sketch._stride + e.key % columns: e.value,
+          };
+          if (rawTiles + cel.length <= rawTileLimit) {
+            nextTiles[ids[i]] = cel;
+            rawTiles += cel.length;
+          } else {
+            nextTiles[ids[i]] = await CelTiles.packMotionFrame(cel);
+          }
+        }
         nextPoses[ids[i]] = pose;
       }
     } finally {
@@ -809,8 +854,12 @@ extension ImageMotion on Sketch {
         h != height ||
         _active != layerIndex ||
         _layers[_active] != layer ||
-        ids.any((id) => !_frames.any((f) => f.id == id)))
+        layer.locked ||
+        end >= frameCount)
       return false;
+    for (var i = 0; i < ids.length; i++) {
+      if (frameId(start + i) != ids[i]) return false;
+    }
     final shared = layer.backgroundTiles != null;
     Map<int, Uint32List>? alternateBackground;
     void swap() {
@@ -834,9 +883,13 @@ extension ImageMotion on Sketch {
       if (_onionPreview) _invalidateNeighbors();
     }
 
-    final weight = nextTiles.values.fold<int>(0, (n, m) => n + m.length);
+    final nextWeight = _retainedCelWeight(nextTiles.values);
     swap();
-    _remember(weight, swap);
+    final previousWeight = _retainedCelWeight([
+      ...nextTiles.values,
+      if (alternateBackground != null) alternateBackground!,
+    ]);
+    _remember(math.max(nextWeight, previousWeight), swap);
     return true;
   }
 }

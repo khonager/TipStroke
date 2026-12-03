@@ -38,6 +38,30 @@ class TimelinePanelState extends State<TimelinePanel>
   int startTick = 0, videoStart = 0;
   bool expanded = false, scrubber = true;
   double? scrubTick;
+  final _playhead = ValueNotifier<int?>(null);
+  int get _currentTick {
+    final tick = _playhead.value;
+    if (tick != null && doc.frameAtPlaybackTick(tick) == doc.selectedFrame) {
+      return tick;
+    }
+    return doc.tickAtFrame(doc.selectedFrame);
+  }
+  static const _chipWidth = 48.0, _chipGap = 4.0, _stripPadding = 8.0;
+  final _frameStrip = ScrollController();
+
+  void _revealScrubbedFrame(int index) {
+    if (!_frameStrip.hasClients) return;
+    final position = _frameStrip.position;
+    if (!position.hasContentDimensions) return;
+    final start = _stripPadding + index * (_chipWidth + _chipGap);
+    final end = start + _chipWidth;
+    final offset = position.pixels;
+    final target = start < offset ? start : math.max(offset, end - position.viewportDimension);
+    if (target != offset) {
+      _frameStrip.jumpTo(target.clamp(position.minScrollExtent, position.maxScrollExtent));
+    }
+  }
+
   String? draggedFrame, dropFrame;
   Offset? dragPoint;
   EdgeDraggingAutoScroller? dragScroll;
@@ -264,6 +288,7 @@ class TimelinePanelState extends State<TimelinePanel>
       return;
     }
     final tick = startTick + elapsed.inMicroseconds * doc.fps ~/ 1000000;
+    _playhead.value = tick;
     showFrame(doc.frameAtPlaybackTick(tick), widget.preview,
       playback: true, last: doc.playbackMode == PlaybackMode.once && tick >= doc.totalTicks);
   }
@@ -280,9 +305,9 @@ class TimelinePanelState extends State<TimelinePanel>
         : doc.videoPositionUs;
     startTick =
         doc.playbackMode == PlaybackMode.once &&
-            doc.selectedFrame == doc.frameCount - 1
+            _currentTick >= doc.totalTicks - 1
         ? 0
-        : doc.tickAtFrame(doc.selectedFrame);
+        : _currentTick;
     widget.playing(true);
     ticker.start();
   }
@@ -290,7 +315,9 @@ class TimelinePanelState extends State<TimelinePanel>
   @override
   void dispose() {
     dragScroll?.stopAutoScroll();
+    _frameStrip.dispose();
     ticker.dispose();
+    _playhead.dispose();
     _localThumbnails?.dispose();
     super.dispose();
   }
@@ -327,10 +354,11 @@ class TimelinePanelState extends State<TimelinePanel>
     final frameList = SizedBox(
       height: 52,
       child: ListView.separated(
-        padding: const EdgeInsets.symmetric(horizontal: 8),
+        controller: _frameStrip,
+        padding: const EdgeInsets.symmetric(horizontal: _stripPadding),
         scrollDirection: Axis.horizontal,
         itemCount: doc.frameCount,
-        separatorBuilder: (_, __) => const SizedBox(width: 4),
+        separatorBuilder: (_, __) => const SizedBox(width: _chipGap),
         itemBuilder: (context, i) {
           final id = doc.frameId(i);
           final hold = doc.frameHoldTicks(i);
@@ -381,7 +409,7 @@ class TimelinePanelState extends State<TimelinePanel>
               ],
             ),
           );
-          final content = ChoiceChip(
+          final content = SizedBox(width: _chipWidth, child: ChoiceChip(
             showCheckmark: false,
             padding: EdgeInsets.zero,
             labelPadding: EdgeInsets.zero,
@@ -403,10 +431,11 @@ class TimelinePanelState extends State<TimelinePanel>
                       doc.seekVideo(doc.frameSourceTimeUs(i) ?? 0);
                       widget.change();
                     } else {
+                      _playhead.value = doc.tickAtFrame(i);
                       showFrame(i, widget.change);
                     }
                   },
-          );
+          ));
           if (doc.videoEdit != null || doc.frameCount < 2 || running) {
             return content;
           }
@@ -724,9 +753,7 @@ class TimelinePanelState extends State<TimelinePanel>
                           value: 'cancel',
                           child: Text('Cancel stroke recording'),
                         )
-                      else if (!doc.isTimelineBackground(doc.activeLayer) &&
-                          doc.activeLayerVisible &&
-                          doc.layerPhoto(doc.activeLayer) == null)
+                      else if (doc.canRecordStrokeReveal)
                         const PopupMenuItem(
                           value: 'reveal',
                           child: Text('Record stroke reveal'),
@@ -865,26 +892,32 @@ class TimelinePanelState extends State<TimelinePanel>
             ),
           if (expanded) frames,
           if (coverage == null && (expanded || scrubber) && doc.totalTicks > 1)
-            Slider(
-              key: const ValueKey('animation-time-scrubber'),
-              value: (scrubTick ?? doc.tickAtFrame(doc.selectedFrame).toDouble())
-                  .clamp(0, doc.totalTicks - 1).toDouble(),
-              max: (doc.totalTicks - 1).toDouble(),
-              semanticFormatterCallback: (v) =>
-                  'Frame ${doc.frameAtPlaybackTick(v.floor()) + 1} of ${doc.frameCount}',
-              onChangeStart: (_) => pausePlayback(),
-              onChanged: doc.liveRecording ? null : (v) {
-                setState(() => scrubTick = v);
-                showFrame(doc.frameAtPlaybackTick(v.floor()), widget.preview);
-              },
-              onChangeEnd: (v) {
-                setState(() => scrubTick = null);
-                if (_loadingFrame == doc.frameId(doc.frameAtPlaybackTick(v.floor()))) {
-                  _afterFrame = widget.change;
-                } else {
-                  widget.change();
-                }
-              },
+            ValueListenableBuilder<int?>(
+              valueListenable: _playhead,
+              builder: (_, __, ___) => Slider(
+                key: const ValueKey('animation-time-scrubber'),
+                value: (scrubTick ?? doc.playbackPosition(_currentTick).toDouble())
+                    .clamp(0, doc.totalTicks - 1).toDouble(),
+                max: (doc.totalTicks - 1).toDouble(),
+                semanticFormatterCallback: (v) =>
+                    'Frame ${doc.frameAtPlaybackTick(v.floor()) + 1} of ${doc.frameCount}',
+                onChangeStart: (_) => pausePlayback(),
+                onChanged: doc.liveRecording ? null : (v) {
+                  setState(() => scrubTick = v);
+                  final frame = doc.frameAtPlaybackTick(v.floor());
+                  _revealScrubbedFrame(frame);
+                  showFrame(frame, widget.preview);
+                },
+                onChangeEnd: (v) {
+                  _playhead.value = v.floor();
+                  setState(() => scrubTick = null);
+                  if (_loadingFrame == doc.frameId(doc.frameAtPlaybackTick(v.floor()))) {
+                    _afterFrame = widget.change;
+                  } else {
+                    widget.change();
+                  }
+                },
+              ),
             ),
         ],
       ),
@@ -1055,6 +1088,7 @@ class _RecordRangeState extends State<_RecordRange> {
 
   @override
   Widget build(BuildContext context) => AlertDialog(
+    scrollable: true,
     title: const Text('Recording range'),
     content: Column(
       mainAxisSize: MainAxisSize.min,

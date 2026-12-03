@@ -1,5 +1,6 @@
 import 'dart:io';
 import 'dart:ui';
+import 'dart:typed_data';
 import 'package:image/image.dart' as img;
 import 'package:ink_lab/photo_layer.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -31,6 +32,58 @@ void main() {
     doc.redo();
     expect(doc.frameCount, 1);
     expect(doc.read(8191, 8191), 0);
+  });
+
+  test('onion skins use the neighboring cel’s hidden and nested clipping masks', () {
+    final doc = Sketch(width: 32, height: 32);
+    void paint(int layer, List<int> pixels) {
+      final tile = Uint32List(Sketch.tilePixels)..setAll(0, pixels);
+      doc.addImportedTiles(layer, {0: tile});
+    }
+    paint(0, [0xffffffff, 0x80ffffff, 0]);
+    doc.setLayerVisible(0, false);
+    doc.addLayer();
+    paint(1, [0xffffffff, 0x80ffffff, 0xffffffff]);
+    doc.setLayerClip(1, 0);
+    doc.setLayerVisible(1, false);
+    doc.addLayer();
+    paint(2, List.filled(3, 0xffffffff));
+    doc.setLayerClip(2, 1);
+    doc.addFrame();
+    paint(0, [0, 0, 0xffffffff]);
+    doc.setOnionSettings(1, 0, 1);
+    doc.setOnionPreview(true);
+    final ghost = doc.compositeTile(0, showOnions: true)!;
+    expect([for (var i = 0; i < 3; i++) ghost[i] >>> 24], [255, 64, 0]);
+  });
+
+  test('a recorded reveal keeps the alpha of each protected cel', () {
+    final doc = Sketch(width: 48, height: 48)
+      ..tool = DrawingTool.pen
+      ..color = 0xffff0000
+      ..nib = InkNib.direct
+      ..size = 8;
+    void pixel(int x, int paint) => doc.addImportedTiles(0, {
+      0: Uint32List(Sketch.tilePixels)..[20 * Sketch.tileSize + x] = paint,
+    });
+    pixel(10, 0x800000ff);
+    doc.addFrame();
+    pixel(25, 0xff0000ff);
+    doc.selectFrame(0);
+    doc.setAlphaLocked(0, true);
+    final points = [
+      for (final x in [10, 35])
+        (point: Offset(x.toDouble(), 20), pressure: 1.0, tilt: 0.0, direction: 0.0,
+         micros: x * 1000, speed: 0.0),
+    ];
+    expect(doc.recordStrokeReveal(points, 0, 1, RecordingTiming.fitRange), isTrue);
+    expect(doc.read(10, 20), 0x80ff0000);
+    expect(doc.read(15, 20), 0);
+    doc.selectFrame(1);
+    expect(doc.read(25, 20), 0xffff0000);
+    expect(doc.read(10, 20), 0);
+    doc.undo();
+    expect(doc.read(10, 20), 0x800000ff);
   });
 
   test('playback follows exposure edits, reorder, delete and history', () {
@@ -302,6 +355,13 @@ void main() {
             speed: 0.0,
           ),
       ];
+      s.setLayerLocked(0, true);
+      expect(s.canRecordStrokeReveal, isFalse);
+      expect(s.recordStrokeReveal(points, 0, 2, RecordingTiming.fitRange), isFalse);
+      expect(() => s.armStrokeReveal(2, RecordingTiming.fitRange), throwsStateError);
+      expect(s.read(48, 20), 0);
+      s.setLayerLocked(0, false);
+      s.resetHistory();
       expect(
         s.recordStrokeReveal(points, 0, 2, RecordingTiming.fitRange),
         true,
@@ -363,13 +423,19 @@ void main() {
       await s.recordImageMotion(
         [
           (micros: 0, pose: photo),
-          (micros: 100000, pose: photo.positioned(60, 20, 1, 0)),
+          (micros: 100000, pose: photo.positioned(60, 20, 1, 0).withTransformOptions(
+            stretchX: -3, stretchY: 2, filtered: true,
+          )),
         ],
         0,
         2,
         RecordingTiming.fitRange,
       );
-      expect(s.photoAtFrame(0, 1)!.x, 35);
+      final middle = s.photoAtFrame(0, 1)!;
+      expect(middle.x, 35);
+      expect(middle.stretchX, -2);
+      expect(middle.stretchY, 1.5);
+      expect(middle.filtered, true);
       s.selectFrame(1);
       expect(s.read(35, 20), 0xffff0000);
       s.undo();
@@ -384,6 +450,7 @@ void main() {
       await SketchStore(f).open(restored);
       expect(restored.photoAtFrame(0, 1)!.x, 35);
       expect(restored.layerPhoto(0)!.x, 60);
+      expect(restored.layerPhoto(0)!.stretchX, -3);
       expect(
         Directory(
           '${f.path}.tiles',

@@ -182,6 +182,30 @@ class PhotoLayer {
     );
   }
 
+  static final _identityWarp = [
+    for (final point in WarpMesh.identity().points) ...[point.dx, point.dy],
+  ];
+
+  PhotoLayer interpolateMotion(PhotoLayer next, double t) {
+    if (t <= 0 || identical(this, next)) return this;
+    if (t >= 1) return next;
+    final nearest = t < .5 ? this : next;
+    double stretch(double a, double b) =>
+        lerpDouble(a.abs(), b.abs(), t)! * (t < .5 ? a.sign : b.sign);
+    var mesh = warp;
+    if (!identical(mesh, next.warp)) {
+      final left = mesh ?? _identityWarp, right = next.warp ?? _identityWarp;
+      mesh = [for (var i = 0; i < left.length; i++) lerpDouble(left[i], right[i], t)!];
+    }
+    return PhotoLayer._(
+      nearest.original, nearest.width, nearest.height, nearest.encodedLength, nearest.masks,
+      lerpDouble(x, next.x, t)!, lerpDouble(y, next.y, t)!,
+      lerpDouble(scale, next.scale, t)!, lerpDouble(angle, next.angle, t)!,
+      stretch(stretchX, next.stretchX), stretch(stretchY, next.stretchY),
+      nearest.filtered, nearest.crop, mesh, nearest.coverageOnly,
+    );
+  }
+
   Offset imageCoordinates(Offset documentPoint) {
     final radians = angle * math.pi / 180;
     final dx = documentPoint.dx - x, dy = documentPoint.dy - y;

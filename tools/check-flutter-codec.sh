@@ -22,6 +22,22 @@ case "$1" in
         adb shell am start -W -n "$pkg/$activity"
         texture_ready() { adb shell run-as "$pkg" test -f files/texture-preview-ready; }
         capture_texture() {
+            # A stalled Pixel Launcher can cover the running editor on cold API 35
+            # emulators. Dismiss only its system Wait dialog, never an app ANR.
+            if adb shell dumpsys window windows | grep -E 'mCurrentFocus=.*(nexuslauncher|Pixel Launcher)' >/dev/null; then
+                adb shell uiautomator dump /data/local/tmp/codec-window.xml >/dev/null
+                adb exec-out cat /data/local/tmp/codec-window.xml > "$out/launcher-window.xml"
+                python3 - "$out/launcher-window.xml" <<'PYTHON'
+import re, subprocess, sys
+import xml.etree.ElementTree as ET
+nodes = [node.attrib for node in ET.parse(sys.argv[1]).iter("node")]
+if any(n.get("package") == "android" and "Pixel Launcher isn't responding" in n.get("text", "").replace("’", "'") for n in nodes):
+    wait = next(n for n in nodes if n.get("resource-id") == "android:id/aerr_wait")
+    left, top, right, bottom = map(int, re.findall(r"\d+", wait["bounds"]))
+    subprocess.run(["adb", "shell", "input", "tap", str((left + right) // 2), str((top + bottom) // 2)], check=True)
+PYTHON
+                sleep 1
+            fi
             adb exec-out screencap -p > "$out/texture-preview.png"
             adb shell -T "run-as '$pkg' sh -c 'cat >files/texture-preview.tmp && mv files/texture-preview.tmp files/texture-preview.png'" < "$out/texture-preview.png"
         }

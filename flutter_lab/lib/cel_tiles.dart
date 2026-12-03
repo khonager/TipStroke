@@ -14,6 +14,13 @@ Uint32List _expandTile(Uint8List bytes) {
   ).asUnmodifiableView();
 }
 
+Map<int, EncodedCelTile> _packMotionTiles(Map<int, Uint32List> tiles) => {
+  for (final entry in tiles.entries)
+    entry.key: EncodedCelTile(Uint8List.fromList(
+      zlib.encode(Uint8List.sublistView(entry.value)),
+    )),
+};
+
 /// A validated tile from a saved generation. The compressed bytes keep undo
 /// and snapshots usable even after another writer replaces that generation.
 class EncodedCelTile {
@@ -49,6 +56,20 @@ class CelTiles extends MapBase<int, Uint32List> {
         ? {for (final e in _edits.entries) e.key: Uint32List.fromList(e.value)}
         : Map.of(_edits),
   );
+
+  static Future<CelTiles> packMotionFrame(Map<int, Uint32List> tiles) async {
+    final encoded = <int, EncodedCelTile>{};
+    var batch = <int, Uint32List>{};
+    for (final entry in tiles.entries) {
+      batch[entry.key] = entry.value;
+      if (batch.length == 32) {
+        encoded.addAll(await compute(_packMotionTiles, batch));
+        batch = {};
+      }
+    }
+    if (batch.isNotEmpty) encoded.addAll(await compute(_packMotionTiles, batch));
+    return CelTiles(encoded);
+  }
 
   static Map<int, Uint32List> snapshotOf(Map<int, Uint32List> tiles) =>
       tiles is CelTiles ? tiles.snapshot() : Map.of(tiles);
