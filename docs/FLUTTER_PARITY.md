@@ -94,6 +94,15 @@ still need a device comparison.
 [Signed Android comparisons](https://github.com/khonager/TipStroke/actions/runs/47029983842) ·
 [Mobile MP4 and artwork checks](https://github.com/khonager/TipStroke/actions/runs/47029983789)
 
+Core installed the signed Android `.27` package over `.26` using the version
+picker. The 1K, 2K, 4K and 8K Android comparisons passed. Android and iOS
+both encoded and decoded the test movie and matched the reopened brush artwork.
+The first iOS codec run timed out waiting for the simulator screenshot. The
+retry passed on the same release commit.
+[Core upgrade](https://github.com/khonager/TipStroke/actions/runs/47038133534) ·
+[Published APK](https://github.com/khonager/TipStroke/releases/tag/flutter-lab-27) ·
+[Mobile codec checks](https://github.com/khonager/TipStroke/actions/runs/47038134146)
+
 ## Checks for each workflow
 
 Use the same saved artwork, settings, canvas size and action order in both editors. For editable operations, compare before the gesture, during any preview, after confirmation, after Cancel, after Undo and Redo, and after reopening. Record separate results for layouts and platform capabilities that a single emulator run cannot cover.
