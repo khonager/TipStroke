@@ -162,12 +162,22 @@ def _measure_quick_fit(package, find, draw, left, top, side):
         if restored > .02:
             return {"unavailable": "The quick pinch did not restore the fitted paper",
                     "zoom_changed_fraction": round(zoomed, 3), "end_changed_fraction": round(restored, 3)}
-        root = ET.fromstring(device.dump_hierarchy())
-        lines = [line.strip() for n in root.iter("node") for key in ("content-desc", "text")
-                 for line in n.get(key, "").splitlines()]
-        timings = [line for line in lines if line.startswith(("Pinch to fit · p95", "Stroke · p95"))]
+        # Flutter can deliver timings a few seconds after the interaction. Its
+        # overlay refreshes independently, so a stroke row can appear first.
+        deadline = time.monotonic() + 5
+        timings = []
+        while True:
+            root = ET.fromstring(device.dump_hierarchy())
+            lines = [line.strip() for node in root.iter("node") for key in ("content-desc", "text")
+                     for line in node.get(key, "").splitlines()]
+            timings = [line for line in lines if line.startswith(("Pinch to fit · p95", "Stroke · p95"))]
+            fit_timing = next((line for line in timings if line.startswith("Pinch to fit · p95")), None)
+            if fit_timing or time.monotonic() >= deadline:
+                break
+            time.sleep(.25)
         return {"zoom_changed_fraction": round(zoomed, 3), "end_changed_fraction": round(restored, 3),
-                "flutter_stage_timings": timings or {"unavailable": "No Flutter stage timings in the overlay"}}
+                "flutter_stage_timings": timings,
+                "pinch_stage_timing": fit_timing or {"unavailable": "No quick-fit frames reported by Flutter"}}
     finally:
         device.stop_uiautomator()
 
