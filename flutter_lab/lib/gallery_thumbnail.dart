@@ -6,7 +6,7 @@ import 'package:image/image.dart' as img;
 import 'sketch.dart';
 import 'gallery_resample.dart';
 import 'sketch_store.dart';
-import 'motion_export.dart' show renderClipFrame;
+import 'motion_export.dart' show renderClipSnapshot;
 import 'video_renderer.dart';
 
 typedef _Preview = ({int width, int height, Uint8List bytes, int turns});
@@ -33,6 +33,7 @@ Future<Uint8List> _renderArtwork(Sketch doc, File file, int maxEdge) async {
   final scale = math.min(1.0, maxEdge / math.max(doc.width, doc.height));
   final w = math.max(1, (doc.width * scale).round()),
       h = math.max(1, (doc.height * scale).round());
+  final painting = doc.snapshotForDisk(currentFrameOnly: true);
   final media = await videoFrameRgba(
     doc,
     file.parent,
@@ -41,24 +42,13 @@ Future<Uint8List> _renderArtwork(Sketch doc, File file, int maxEdge) async {
     h,
   );
   final rgba = scale < 1
-      ? await resampleGallery(
-          doc.snapshotForDisk(currentFrameOnly: true),
-          w,
-          h,
-          media,
-        )
-      : await renderClipFrame(
-          doc,
-          w,
-          h,
-          video: media,
-          backgroundOnly: doc.videoEdit != null && !doc.mediaDrawingActive,
-        );
+      ? await resampleGallery(painting, w, h, media)
+      : await renderClipSnapshot(painting, w, h, video: media);
   return compute(_encode, (
     width: w,
     height: h,
     bytes: rgba,
-    turns: doc.galleryRotationQuarterTurns,
+    turns: painting.galleryRotationQuarterTurns,
   ));
 }
 

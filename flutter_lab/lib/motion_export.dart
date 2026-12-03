@@ -242,8 +242,15 @@ Future<Uint8List> renderClipFrame(
     currentFrameOnly: true,
     backgroundOnly: backgroundOnly,
   );
-  return compute(_render, (snapshot: visible, w: w, h: h, video: video));
+  return renderClipSnapshot(visible, w, h, video: video);
 }
+
+Future<Uint8List> renderClipSnapshot(
+  SketchDiskImage snapshot,
+  int w,
+  int h, {
+  Uint8List? video,
+}) => compute(_render, (snapshot: snapshot, w: w, h: h, video: video));
 
 typedef RasterFrame = ({int w, int h, Uint8List rgba});
 Uint8List encodeFramePng(RasterFrame frame) => img.encodePng(

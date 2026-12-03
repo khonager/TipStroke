@@ -346,6 +346,43 @@ void main() {
       expect([px.r, px.g, px.b], [30, 90, 160]);
     },
   );
+  test('a gallery thumbnail keeps its original paint and orientation while video decodes', () async {
+    const channel = MethodChannel('dev.tipstroke/media');
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    final encoded = img.encodePng(img.Image(width: 8, height: 8)..clear(img.ColorRgb8(0, 0, 200)));
+    for (final width in [72, 288]) {
+      final started = Completer<void>(), release = Completer<void>();
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        expect(call.method, 'frame');
+        started.complete();
+        await release.future;
+        return encoded;
+      });
+      final asset = VideoAsset('v', 'Video', 'video', 'source.mp4', 1000000);
+      final doc = Sketch(width: width, height: width ~/ 2)
+        ..setVideoEdit(VideoEdit({'v': asset}, [VideoClip('c', 'v', 'Clip', 0, 1000000)]))
+        ..tool = DrawingTool.pen
+        ..nib = InkNib.direct
+        ..size = 16
+        ..color = 0xffdd1100;
+      final center = Offset(width / 2, width / 4);
+      doc.start(center, 1, 0, 0);
+      doc.finish();
+      final save = saveGalleryThumbnail(doc, File('${root.path}/sketch.bin'));
+      await started.future;
+      doc.galleryRotationQuarterTurns = 1;
+      doc.color = 0xff00cc11;
+      doc.start(center, 1, 0, 0);
+      doc.finish();
+      release.complete();
+      await save;
+      final preview = img.decodePng(await File('${root.path}/thumbnail.png').readAsBytes())!;
+      expect(preview.width, preview.height * 2);
+      final px = preview.getPixel(preview.width ~/ 2, preview.height ~/ 2);
+      expect([px.r, px.g, px.b], [221, 17, 0]);
+    }
+  });
   testWidgets(
     'pinned paper sizes keep pin order when a phone hides extra shortcuts',
     (tester) async {
