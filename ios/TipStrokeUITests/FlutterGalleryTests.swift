@@ -1,6 +1,6 @@
 #if TIPSTROKE_FLUTTER_HOST
 import XCTest
-import CoreFoundation
+import LocalAuthentication
 import UIKit
 
 final class FlutterGalleryTests: XCTestCase {
@@ -262,6 +262,13 @@ final class FlutterGalleryTests: XCTestCase {
     #if targetEnvironment(simulator)
     func testVaultRequiresAuthenticationAgainAfterReturningFromHome() {
         continueAfterFailure = false
+        let authentication = LAContext()
+        var policyError: NSError?
+        let enrolled = authentication.canEvaluatePolicy(
+            .deviceOwnerAuthenticationWithBiometrics, error: &policyError)
+        XCTAssertTrue(enrolled, "Simulator biometric enrollment failed: \(String(describing: policyError))")
+        XCTAssertTrue(authentication.canEvaluatePolicy(.deviceOwnerAuthentication, error: &policyError),
+            "Device owner authentication unavailable: \(String(describing: policyError))")
         let app = XCUIApplication()
         let system = XCUIApplication(bundleIdentifier: "com.apple.springboard")
         app.launch()
@@ -293,13 +300,6 @@ final class FlutterGalleryTests: XCTestCase {
                             break
                         }
                     }
-                }
-                // CoreSimulator delivers these matches to LocalAuthentication.
-                // No credential handler or test-only unlock exists in the app.
-                for name in ["com.apple.BiometricKit_Sim.pearl.match",
-                             "com.apple.BiometricKit_Sim.fingerTouch.match"] {
-                    CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(),
-                        CFNotificationName(rawValue: name as CFString), nil, nil, true)
                 }
                 return false
             }, object: nil)
