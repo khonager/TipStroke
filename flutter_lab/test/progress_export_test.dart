@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:archive/archive.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -190,6 +191,54 @@ void main() {
       final second = img.decodePng(zip.findFile('frame-000002.png')!.content)!;
       expect(second.getPixel(8, 8).b, 176);
       expect(doc.selectedFrame, 0);
+    },
+  );
+  test(
+    'file-based PNG sequence writes each held frame and renders only changed poses',
+    () async {
+      final rendered = <int>[], progress = <int>[];
+      final ClipSource source = (
+        count: 20,
+        fps: 24,
+        width: 4,
+        height: 4,
+        frame: (_) => throw StateError('Expected composited media'),
+        ticks: (_) => 1,
+        sameRenderedFrame: (a, b) => a ~/ 10 == b ~/ 10,
+        renderVideo: (i, w, h) async {
+          rendered.add(i);
+          final data = Uint8List(w * h * 4);
+          for (var p = 0; p < data.length; p += 4) {
+            data[p] = i == 0 ? 20 : 200;
+            data[p + 3] = 255;
+          }
+          return data;
+        },
+      );
+      final path = File('${dir.path}/sequence.zip');
+      await writeClipSequence(
+        path,
+        source,
+        progress: (done, _) => progress.add(done),
+      );
+      expect(rendered, [0, 10]);
+      expect(progress, List.generate(20, (i) => i + 1));
+      final zip = ZipDecoder().decodeBytes(
+        await path.readAsBytes(),
+        verify: true,
+      );
+      for (final (i, entry) in zip.files.take(20).indexed) {
+        expect(entry.name, 'frame-${(i + 1).toString().padLeft(6, '0')}.png');
+        expect(
+          img.decodePng(entry.content)!.getPixel(0, 0).r,
+          i < 10 ? 20 : 200,
+        );
+      }
+      expect(zip.length, 21);
+      expect(jsonDecode(utf8.decode(zip.last.content)), {
+        'fps': 24,
+        'exposures': List.filled(20, 1),
+      });
     },
   );
   test(

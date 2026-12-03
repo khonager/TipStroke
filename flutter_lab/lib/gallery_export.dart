@@ -34,6 +34,8 @@ enum BatchFormat {
 
   const BatchFormat(this.label, this.ext, this.mime);
   final String label, ext, mime;
+  bool get isSequence =>
+      this == BatchFormat.sequence || this == BatchFormat.progressSequence;
 }
 
 String safeExportName(String value) {
@@ -232,14 +234,19 @@ Future<bool> deliverSelectedMedia(
           ? ''
           : '${(index + 1).toString().padLeft(3, '0')}-';
       final file = File('${dir.path}/$prefix$name');
-      if (format == BatchFormat.mp4 || format == BatchFormat.progressMp4) {
+      if (format == BatchFormat.mp4 ||
+          format == BatchFormat.progressMp4 ||
+          format.isSequence) {
         progress(index, project.name);
         await _withGalleryClip(
           project,
-          ClipFormat.mp4,
-          format == BatchFormat.progressMp4,
+          format.isSequence ? ClipFormat.sequence : ClipFormat.mp4,
+          format == BatchFormat.progressMp4 ||
+              format == BatchFormat.progressSequence,
           timing,
-          (source) => writeClipMp4(file, source, longEdge: edge),
+          (source) => format.isSequence
+              ? writeClipSequence(file, source, longEdge: edge)
+              : writeClipMp4(file, source, longEdge: edge),
         );
       } else {
         final result = await encodeGallerySelection(
@@ -271,7 +278,7 @@ Future<bool> deliverSelectedMedia(
         format.mime,
       );
     }
-    if (target == ExportDestination.share) {
+    if (target == ExportDestination.share && !format.isSequence) {
       return await shareExportFiles(context, [
         for (final item in files) XFile(item['path']!, mimeType: item['mime']),
       ]);
@@ -281,7 +288,7 @@ Future<bool> deliverSelectedMedia(
       final zip = ZipFileEncoder()..create(archive.path);
       try {
         for (final item in files) {
-          await zip.addFile(File(item['path']!));
+          await zip.addFile(File(item['path']!), null, ZipFileEncoder.store);
         }
       } finally {
         await zip.close();
@@ -289,7 +296,8 @@ Future<bool> deliverSelectedMedia(
       return archive;
     }
 
-    if (target == ExportDestination.files) {
+    if (target == ExportDestination.files ||
+        target == ExportDestination.share) {
       final archive = await archiveFiles();
       if (!context.mounted) return false;
       return await deliverExportFile(
@@ -359,6 +367,7 @@ class _BatchState extends State<_Batch> {
         );
       } else if (format == BatchFormat.mp4 ||
           format == BatchFormat.progressMp4 ||
+          format.isSequence ||
           ((destination == ExportDestination.library ||
                   (share &&
                       (format.mime.startsWith('image/') ||

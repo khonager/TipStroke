@@ -255,49 +255,29 @@ Uint8List encodeFramePng(RasterFrame frame) => img.encodePng(
   ),
 );
 
-typedef _CombineInput = ({
-  String directory,
-  List<int> ticks,
-  int fps,
-  ClipFormat format,
-});
-Future<Uint8List> _combine(_CombineInput input) async {
+typedef _CombineInput = ({String directory, List<int> ticks, int fps});
+Future<Uint8List> _combineGif(_CombineInput input) async {
   final dir = input.directory;
   String path(int i) => '$dir/frame-${(i + 1).toString().padLeft(6, '0')}.png';
-  if (input.format == ClipFormat.gif) {
-    final encoder = img.GifEncoder(
-      repeat: 0,
-      quantizerType: img.QuantizerType.octree,
+  final encoder = img.GifEncoder(
+    repeat: 0,
+    quantizerType: img.QuantizerType.octree,
+  );
+  int elapsed = 0, lastCs = 0;
+  for (int i = 0; i < input.ticks.length; i++) {
+    elapsed += input.ticks[i];
+    final cs = (elapsed * 100 / input.fps).round();
+    encoder.addFrame(
+      img.decodePng(await File(path(i)).readAsBytes())!,
+      duration: math.max(1, cs - lastCs),
     );
-    int elapsed = 0, lastCs = 0;
-    for (int i = 0; i < input.ticks.length; i++) {
-      elapsed += input.ticks[i];
-      final cs = (elapsed * 100 / input.fps).round();
-      encoder.addFrame(
-        img.decodePng(await File(path(i)).readAsBytes())!,
-        duration: math.max(1, cs - lastCs),
+    if ((encoder.output?.length ?? 0) > 128 * 1024 * 1024)
+      throw StateError(
+        'The GIF exceeds the 128 MiB export budget. Choose a smaller size.',
       );
-      if ((encoder.output?.length ?? 0) > 128 * 1024 * 1024)
-        throw StateError(
-          'The GIF exceeds the 128 MiB export budget. Choose a smaller size.',
-        );
-      lastCs = cs;
-    }
-    return encoder.finish()!;
+    lastCs = cs;
   }
-  final zip = ZipFileEncoder()..create('$dir/frames.zip');
-  try {
-    for (int i = 0; i < input.ticks.length; i++)
-      await zip.addFile(File(path(i)));
-    final timing = File('$dir/timing.json');
-    await timing.writeAsString(
-      jsonEncode({'fps': input.fps, 'exposures': input.ticks}),
-    );
-    await zip.addFile(timing);
-  } finally {
-    await zip.close();
-  }
-  return File('$dir/frames.zip').readAsBytes();
+  return encoder.finish()!;
 }
 
 (int, int) _clipSize(ClipSource source, int longEdge, double? scaleFraction) {
@@ -359,6 +339,47 @@ Future<void> writeClipMp4(
   );
 }
 
+/// Writes each PNG directly into the destination ZIP, keeping only the current
+/// encoded frame. The timing manifest preserves holds for sequence importers.
+Future<void> writeClipSequence(
+  File file,
+  ClipSource source, {
+  int longEdge = 0,
+  double? scaleFraction,
+  void Function(int, int)? progress,
+}) async {
+  final (w, h) = _clipSize(source, longEdge, scaleFraction);
+  final zip = ZipFileEncoder()..create(file.path, level: ZipFileEncoder.store);
+  try {
+    Uint8List? png;
+    for (var i = 0; i < source.count; i++) {
+      if (i == 0 || source.sameRenderedFrame?.call(i - 1, i) != true) {
+        png = await compute(encodeFramePng, (
+          w: w,
+          h: h,
+          rgba: await _renderSourceFrame(source, i, w, h),
+        ));
+      }
+      final name = 'frame-${(i + 1).toString().padLeft(6, '0')}.png';
+      zip.addArchiveFile(ArchiveFile.bytes(name, png!));
+      progress?.call(i + 1, source.count);
+      // A long hold can reuse its PNG for thousands of consecutive frames.
+      if (i % 16 == 15) await Future<void>.delayed(Duration.zero);
+    }
+    zip.addArchiveFile(
+      ArchiveFile.string(
+        'timing.json',
+        jsonEncode({
+          'fps': source.fps,
+          'exposures': List.generate(source.count, source.ticks),
+        }),
+      ),
+    );
+  } finally {
+    await zip.close();
+  }
+}
+
 Future<Uint8List> encodeClip(
   ClipSource source,
   ClipFormat format,
@@ -379,6 +400,22 @@ Future<Uint8List> encodeClip(
   }
   final dir = await Directory.systemTemp.createTemp('tipstroke-frames-');
   try {
+    if (format == ClipFormat.sequence) {
+      final file = File('${dir.path}/frames.zip');
+      await writeClipSequence(
+        file,
+        source,
+        longEdge: longEdge,
+        scaleFraction: scaleFraction,
+        progress: progress,
+      );
+      if (await file.length() > 256 * 1024 * 1024) {
+        throw StateError(
+          'The ZIP exceeds the 256 MiB in-memory export budget.',
+        );
+      }
+      return await file.readAsBytes();
+    }
     int temporaryBytes = 0;
     for (int i = 0; i < source.count; i++) {
       final bytes = await compute(encodeFramePng, (
@@ -396,11 +433,10 @@ Future<Uint8List> encodeClip(
       ).writeAsBytes(bytes);
       progress?.call(i + 1, source.count);
     }
-    return await compute(_combine, (
+    return await compute(_combineGif, (
       directory: dir.path,
       ticks: List.generate(source.count, source.ticks),
       fps: source.fps,
-      format: format,
     ));
   } finally {
     await dir.delete(recursive: true);
@@ -487,18 +523,16 @@ class _ClipDialogState extends State<_ClipDialog> {
       }
 
       final bool saved;
-      if (format == ClipFormat.mp4) {
+      if (format == ClipFormat.mp4 || format == ClipFormat.sequence) {
         final scratch = await Directory.systemTemp.createTemp(
-          'tipstroke-movie-',
+          'tipstroke-motion-',
         );
         try {
           final file = File('${scratch.path}/$name');
-          await writeClipMp4(
-            file,
-            source,
-            scaleFraction: scale,
-            progress: progress,
-          );
+          final write = format == ClipFormat.mp4
+              ? writeClipMp4
+              : writeClipSequence;
+          await write(file, source, scaleFraction: scale, progress: progress);
           if (!mounted) return;
           saved = await deliverExportFile(
             context,
