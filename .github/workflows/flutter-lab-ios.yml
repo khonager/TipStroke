@@ -26,7 +26,8 @@ jobs:
           lines = Path(sys.argv[1]).read_text(errors='replace').splitlines()
           for index, line in enumerate(lines):
               if "Test Case '" in line or ("FlutterGalleryTests.swift:" in line and "error:" in line):
-                  for entry in lines[max(0, index-4):index+1]:
+                  end = index + (180 if "error:" in line else 1)
+                  for entry in lines[max(0, index-4):end]:
                       if 'https://' not in entry:
                           print(entry[:600])
           PY
