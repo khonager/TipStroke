@@ -114,6 +114,8 @@ jobs:
 
           The stacked-paper picker shows a layer estimate as you change dimensions. Use From image to open an editable drawing at the photo's size.
 
+          The Layers panel prepares thumbnails for large flat fills faster and reuses completed previews when reopened.
+
           Live opacity reuses the blend across identical overlapping paint tiles. Zooming out prepares flat paint and brush strokes faster. The timeline and canvas previews skip hidden paint while preserving clipping masks.
 
           Photo handles follow the image throughout a drag. Corner resizing keeps its center. Photo previews use a smaller temporary drawing area, and locking a layer cancels a pending photo edit.
