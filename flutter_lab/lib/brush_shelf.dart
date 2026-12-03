@@ -40,10 +40,14 @@ class _BrushShelfState extends State<BrushShelf> {
       : widget.forPin
       ? (shelf.favorites.isEmpty ? '/pins' : '/stars')
       : null;
+  final _scroll = ScrollController();
+  final _searchFocus = FocusNode();
   final _search = TextEditingController();
 
   @override
   void dispose() {
+    _scroll.dispose();
+    _searchFocus.dispose();
     _search.dispose();
     super.dispose();
   }
@@ -601,54 +605,18 @@ class _BrushShelfState extends State<BrushShelf> {
                     ),
                   ],
                 ),
-                if (selectedCategory case final category?)
-                  IconButton(
-                    tooltip: 'Export $category pack',
-                    icon: const Icon(Icons.file_upload_outlined),
-                    onPressed: busy || all.isEmpty
-                        ? null
-                        : () => action(() => export(all, label: category)),
-                  ),
-                if (selectedCategory case final category?)
-                  PopupMenuButton<String>(
-                    icon: const Icon(Icons.folder_outlined),
-                    tooltip: 'Manage $category',
-                    enabled: !busy,
-                    onSelected: (key) =>
-                        action(() => editCategory(key, category)),
-                    itemBuilder: (_) => [
-                      PopupMenuItem(
-                        value: 'dock',
-                        child: Text(
-                          shelf.hiddenDockCategories.contains(category)
-                              ? 'Show in brush dock'
-                              : 'Hide from brush dock',
-                        ),
-                      ),
-                      const PopupMenuItem(
-                        value: 'members',
-                        child: Text('Choose brushes'),
-                      ),
-                      const PopupMenuItem(
-                        value: 'rename',
-                        child: Text('Rename category'),
-                      ),
-                      PopupMenuItem(
-                        value: 'earlier',
-                        enabled: shelf.categories.keys.first != category,
-                        child: const Text('Move earlier'),
-                      ),
-                      PopupMenuItem(
-                        value: 'later',
-                        enabled: shelf.categories.keys.last != category,
-                        child: const Text('Move later'),
-                      ),
-                      const PopupMenuItem(
-                        value: 'remove',
-                        child: Text('Remove category'),
-                      ),
-                    ],
-                  ),
+                IconButton(
+                  tooltip: 'Find a brush',
+                  icon: const Icon(Icons.search),
+                  onPressed: () async {
+                    await _scroll.animateTo(
+                      0,
+                      duration: const Duration(milliseconds: 180),
+                      curve: Curves.easeOut,
+                    );
+                    if (mounted) _searchFocus.requestFocus();
+                  },
+                ),
                 PopupMenuButton<String>(
                   enabled: !busy,
                   tooltip: 'Library actions',
@@ -696,6 +664,7 @@ class _BrushShelfState extends State<BrushShelf> {
             ),
             Expanded(
               child: ReorderableListView.builder(
+                scrollController: _scroll,
                 header: Column(
                   children: [
                     SingleChildScrollView(
@@ -712,6 +681,60 @@ class _BrushShelfState extends State<BrushShelf> {
                             icon: const Icon(Icons.folder_copy_outlined),
                             onPressed: busy ? null : manageCategories,
                           ),
+                          if (selectedCategory case final category?)
+                            IconButton(
+                              tooltip: 'Export $category pack',
+                              icon: const Icon(Icons.file_upload_outlined),
+                              onPressed: busy || all.isEmpty
+                                  ? null
+                                  : () => action(
+                                      () => export(all, label: category),
+                                    ),
+                            ),
+                          if (selectedCategory case final category?)
+                            PopupMenuButton<String>(
+                              icon: const Icon(Icons.folder_outlined),
+                              tooltip: 'Manage $category',
+                              enabled: !busy,
+                              onSelected: (key) =>
+                                  action(() => editCategory(key, category)),
+                              itemBuilder: (_) => [
+                                PopupMenuItem(
+                                  value: 'dock',
+                                  child: Text(
+                                    shelf.hiddenDockCategories.contains(
+                                          category,
+                                        )
+                                        ? 'Show in brush dock'
+                                        : 'Hide from brush dock',
+                                  ),
+                                ),
+                                const PopupMenuItem(
+                                  value: 'members',
+                                  child: Text('Choose brushes'),
+                                ),
+                                const PopupMenuItem(
+                                  value: 'rename',
+                                  child: Text('Rename category'),
+                                ),
+                                PopupMenuItem(
+                                  value: 'earlier',
+                                  enabled:
+                                      shelf.categories.keys.first != category,
+                                  child: const Text('Move earlier'),
+                                ),
+                                PopupMenuItem(
+                                  value: 'later',
+                                  enabled:
+                                      shelf.categories.keys.last != category,
+                                  child: const Text('Move later'),
+                                ),
+                                const PopupMenuItem(
+                                  value: 'remove',
+                                  child: Text('Remove category'),
+                                ),
+                              ],
+                            ),
                           for (final e in <(String?, String)>[
                             (null, 'All'),
                             ('/stars', 'Favorites'),
@@ -741,6 +764,7 @@ class _BrushShelfState extends State<BrushShelf> {
                       ),
                       child: TextField(
                         controller: _search,
+                        focusNode: _searchFocus,
                         decoration: const InputDecoration(
                           labelText: 'Search brushes',
                           prefixIcon: Icon(Icons.search),

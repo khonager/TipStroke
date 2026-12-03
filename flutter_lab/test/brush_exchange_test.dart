@@ -524,6 +524,10 @@ void main() {
       expect(search.hitTestable(), findsNothing);
       expect(find.byTooltip('Create tip').hitTestable(), findsOneWidget);
       expect(find.byType(ListTile).hitTestable(), findsWidgets);
+      await tester.tap(find.byTooltip('Find a brush'));
+      await tester.pumpAndSettle();
+      expect(search.hitTestable(), findsOneWidget);
+      expect(tester.widget<TextField>(search).focusNode!.hasFocus, isTrue);
       expect(tester.takeException(), isNull);
     },
   );
