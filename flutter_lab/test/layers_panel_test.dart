@@ -67,6 +67,41 @@ Future<void> openLayers(
 }
 
 void main() {
+  testWidgets('reopening Layers restores dense 8K row previews immediately after an opacity edit', (t) async {
+    final doc = Sketch(width: 8192, height: 8192);
+    final cache = LayerThumbnailCache();
+    addTearDown(cache.dispose);
+    // Every tile position is painted. A layer shares its solid tile so this
+    // exercises the full document geometry without allocating 4 GiB of paint.
+    for (var layer = 0; layer < 16; layer++) {
+      if (layer > 0) doc.addLayer();
+      final tile = Uint32List(Sketch.tilePixels)
+        ..fillRange(0, Sketch.tilePixels, 0xff102030 + layer);
+      doc.addImportedTiles(layer, {for (var i = 0; i < doc.tileCount; i++) i: tile});
+    }
+    await openLayers(t, doc, const Size(390, 844), thumbnails: cache);
+    final rows = find.byType(LayerArtworkThumbnail);
+    final previews = find.descendant(of: rows, matching: find.byType(RawImage));
+    for (var i = 0; i < 150 && previews.evaluate().length < rows.evaluate().length; i++) {
+      await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 3)));
+      await t.pump(const Duration(milliseconds: 16));
+    }
+    final before = t.widgetList<RawImage>(previews).map((w) => w.image!).toList();
+    expect(before.length, greaterThan(1));
+    expect(before.length, rows.evaluate().length);
+    final slider = find.byType(Slider);
+    await t.tapAt(t.getCenter(slider));
+    await t.pumpAndSettle();
+    expect(doc.layerOpacity(doc.activeLayer), closeTo(.5, .02));
+    await t.tap(find.byTooltip('Close layers'));
+    await t.pumpAndSettle();
+    await t.tap(find.byTooltip('Layers'));
+    await t.pump();
+    expect(t.widgetList<RawImage>(previews).map((w) => w.image), orderedEquals(before));
+    await t.tap(find.byTooltip('Close layers'));
+    await t.pumpAndSettle();
+  });
+
   testWidgets('Layers shows the independently timed actor above the backing scene and opens it by ID', (t) async {
     final asset = VideoAsset('a', 'Artwork', 'image', 'art.png', 1000000);
     final doc = Sketch()..setVideoEdit(VideoEdit({'a': asset}, [
