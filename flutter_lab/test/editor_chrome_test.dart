@@ -366,6 +366,20 @@ void main() {
       await tester.tap(find.byTooltip('Close layers'));
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
+      await tester.tap(find.text('Select'));
+      await tester.pumpAndSettle();
+      expect(tester.getSize(surface).height, greaterThan(size.height / 3));
+      for (final label in [
+        'Lasso selection',
+        'Select all',
+        'Reference strokes',
+      ]) {
+        final action = find.byTooltip(label);
+        await tester.ensureVisible(action);
+        await tester.pumpAndSettle();
+        expect(action.hitTestable(), findsOneWidget);
+      }
+      expect(tester.takeException(), isNull);
       await tester.tap(find.byType(BackButton));
       for (int i = 0; i < 500 && surface.evaluate().isNotEmpty; i++) {
         await tester.runAsync(
