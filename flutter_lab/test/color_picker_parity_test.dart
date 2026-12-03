@@ -1,5 +1,6 @@
 import 'dart:io';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
 import 'package:ink_lab/photo_layer.dart';
@@ -12,6 +13,49 @@ import 'package:ink_lab/sketch.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  for (final platform in ['Android', 'iOS']) {
+    test('$platform saved palette and quick colors migrate once', () async {
+      final dir = await Directory.systemTemp.createTemp('artist-colors');
+      addTearDown(() => dir.delete(recursive: true));
+      const channel = MethodChannel('dev.tipstroke/media');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      var calls = 0;
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        expect(call.method, 'legacyArtistColors');
+        calls++;
+        return {
+          'palette': '0.5,0,1,0.5;broken;1,1,0,1;0.5,0,1,0.5',
+          if (platform == 'Android')
+            'recentHex': 'ff112233,80010203,invalid'
+          else
+            'recentChannels': '0,1,0,1;NaN,0,1,1;1,0,1,0.5',
+          'slots': 16,
+          'recentSource': true,
+        };
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      final colors = ArtistColors();
+      await colors.load(dir);
+      expect(colors.palette, [0x808000ff, 0xffffff00]);
+      expect(
+        colors.recent,
+        platform == 'Android'
+            ? [0xff112233, 0x80010203]
+            : [0xff00ff00, 0x80ff00ff],
+      );
+      expect(colors.slots, 16);
+      expect(colors.quickColors([]), [...colors.palette, ...colors.recent]);
+      colors.clearRecent();
+      colors.toggle(0xffffff00);
+      await colors.flush();
+      final reopened = ArtistColors();
+      await reopened.load(dir);
+      expect(reopened.recent, isEmpty);
+      expect(reopened.palette, [0x808000ff]);
+      expect(calls, 1);
+    });
+  }
   test('saved shelf colors lead either source and survive reopening', () async {
     final directory = await Directory.systemTemp.createTemp('tipstroke-colors');
     addTearDown(() => directory.delete(recursive: true));

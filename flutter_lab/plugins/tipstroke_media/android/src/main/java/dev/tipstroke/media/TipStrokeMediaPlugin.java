@@ -87,6 +87,16 @@ public final class TipStrokeMediaPlugin implements FlutterPlugin, MethodChannel.
             }
             return;
         }
+        if (call.method.equals("legacyArtistColors")) {
+            Map<String, ?> shelf = context.getSharedPreferences("color-shelf", Context.MODE_PRIVATE).getAll();
+            Map<String, Object> values = new HashMap<>();
+            values.put("palette", shelf.get("saved"));
+            values.put("slots", shelf.get("slots"));
+            values.put("recentSource", shelf.get("recent"));
+            values.put("recentHex", context.getSharedPreferences("color-history", Context.MODE_PRIVATE).getAll().get("recent"));
+            result.success(values);
+            return;
+        }
         if (call.method.equals("legacyGalleryCardWidth")) {
             Object width = context.getSharedPreferences("gallery-layout", Context.MODE_PRIVATE).getAll().get("card-width");
             result.success(width instanceof Integer ? width : null);

@@ -67,6 +67,16 @@ public final class TipStrokeMediaPlugin: NSObject, FlutterPlugin {
             result("\(model) · iOS \(UIDevice.current.systemVersion) · \(version) (\(build))")
             return
         }
+        if call.method == "legacyArtistColors" {
+            let defaults = UserDefaults.standard
+            var values = [String: Any]()
+            values["palette"] = defaults.string(forKey: "colors.saved")
+            values["recentChannels"] = defaults.string(forKey: "colors.recent")
+            values["slots"] = defaults.object(forKey: "colors.slots")
+            values["recentSource"] = defaults.object(forKey: "colors.sourceRecent")
+            result(values)
+            return
+        }
         if call.method == "legacyGalleryCardWidth" {
             result(UserDefaults.standard.object(forKey: "gallery.width") as? Int)
             return
