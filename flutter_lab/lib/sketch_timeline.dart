@@ -262,8 +262,8 @@ extension SketchTimeline on Sketch {
         // A duplicated cel shares immutable tile buffers until its first edit.
         // The same buffer at the same coordinate has the same display pixels.
         for (final key in previous.keys) {
-          final prior = previous is CelTiles ? previous.paintIdentity(key) : previous[key];
-          final after = next is CelTiles ? next.paintIdentity(key) : next[key];
+          final prior = CelTiles.identityOf(previous, key);
+          final after = CelTiles.identityOf(next, key);
           if (!identical(prior, after)) _touch(key);
         }
         for (final key in next.keys) {

@@ -173,7 +173,7 @@ class _FramePreview extends ValueNotifier<ui.Image?> {
               after.keys.every(
                 (key) => identical(
                   before[key]?.target,
-                  after is CelTiles ? after.paintIdentity(key) : after[key],
+                  CelTiles.identityOf(after, key),
                 ),
               );
         })) {
@@ -187,9 +187,7 @@ class _FramePreview extends ValueNotifier<ui.Image?> {
         {
           for (final key in layer.tiles.keys)
             key: WeakReference(
-              layer.tiles is CelTiles
-                  ? (layer.tiles as CelTiles).paintIdentity(key)!
-                  : layer.tiles[key]!,
+              CelTiles.identityOf(layer.tiles, key)!,
             ),
         },
     ];

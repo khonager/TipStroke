@@ -200,24 +200,24 @@ extension SketchEffects on Sketch {
     );
   }
 
-  FilterInput _capture(_Layer layer) => FilterInput(
-    width,
-    height,
-    Sketch.tileSize,
-    Sketch._stride,
-    Map.of(layer.tiles),
-    region,
-  );
+  FilterInput _capture(_Layer layer) {
+    final tiles = layer.existingTiles;
+    return FilterInput(
+      width, height, Sketch.tileSize, Sketch._stride,
+      tiles is CelTiles ? tiles.snapshot() : Map.of(tiles), region,
+    );
+  }
   bool _current(_Layer layer, String frame, FilterInput input) =>
       width == input.width &&
       height == input.height &&
       _layers.contains(layer) &&
       layer.frameId == frame &&
       identical(region, input.selection) &&
-      input.tiles.length == layer.tiles.length &&
-      input.tiles.entries.every(
-        (entry) => identical(entry.value, layer.tiles[entry.key]),
-      );
+      input.tiles.length == layer.existingTiles.length &&
+      input.tiles.keys.every((key) => identical(
+        CelTiles.identityOf(input.tiles, key),
+        CelTiles.identityOf(layer.existingTiles, key),
+      ));
 
   Future<bool> applyFilter(
     int index,
@@ -237,9 +237,10 @@ extension SketchEffects on Sketch {
     if (create && layerCount >= Sketch.maxLayers)
       throw const FormatException('The layer limit has been reached.');
     final input = _capture(source), frame = source.frameId;
-    final prior = _capture(layer);
+    final prior = identical(source, layer) ? input : _capture(layer);
     final output = await filterInWorker(input, settings);
-    if (!_current(source, frame, input) || !_current(layer, frame, prior))
+    if (!_current(source, frame, input) ||
+        (!identical(prior, input) && !_current(layer, frame, prior)))
       return false;
     if (create) {
       final result = _Layer(name: '${source.name} · ${settings.kind.label}')

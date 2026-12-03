@@ -44,7 +44,8 @@ class CelTiles extends MapBase<int, Uint32List> {
   final _resident = <int, Uint32List>{};
 
   CelTiles snapshot() => CelTiles(Map.of(encoded), Map.of(_edits));
-  Object? paintIdentity(int key) => encoded[key] ?? _edits[key];
+  static Object? identityOf(Map<int, Uint32List> tiles, int key) =>
+      tiles is CelTiles ? tiles.encoded[key] ?? tiles._edits[key] : tiles[key];
 
   Iterable<TypedData> get retainedData sync* {
     for (final tile in encoded.values) {
