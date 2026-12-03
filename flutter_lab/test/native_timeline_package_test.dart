@@ -415,6 +415,21 @@ void main() {
       expect(legacy.read(4, 6), 0);
     },
   );
+  test('older timelines keep the native onion defaults in editable exchange', () async {
+    final temp = await Directory.systemTemp.createTemp('older-onion-settings');
+    addTearDown(() => temp.delete(recursive: true));
+    final sketch = Sketch(width: 8, height: 8)..addFrame();
+    final drawing = sketch.snapshotForDisk();
+    for (final key in ['onionBefore', 'onionAfter', 'onionOpacity']) {
+      drawing.timeline!.remove(key);
+    }
+    final file = File('${temp.path}/drawing.tipstroke');
+    await file.writeAsBytes(encodeNativePackage((drawing: drawing, name: 'Walk')));
+    final read = (await openNativePackage(file)).single.sketch;
+    expect(read.frameCount, 2);
+    expect([read.onionBefore, read.onionAfter, read.onionOpacity], [1, 1, .3]);
+  });
+
   test('editable exchange preserves an owned single-frame timeline', () async {
     final temp = await Directory.systemTemp.createTemp('single-frame-package');
     addTearDown(() => temp.delete(recursive: true));

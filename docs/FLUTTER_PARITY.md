@@ -8,6 +8,8 @@ Core verified an installed .32 → .33 upgrade through its version picker. The [
 
 ### Animation and the native editor cutover
 
+Older timelines can omit onion-skin settings. Editable package export and import preserve the original editor defaults of one preceding drawing, one following drawing and 30% opacity.
+
 During ordinary timeline playback, one finger pans and two fingers can zoom and rotate. Drawing resumes after pause; live recording keeps its existing input behavior.
 
 The shared clip track accepts movies, animated GIFs and still images. A clip references its source file, trims its visible time range, and stores position, scale, rotation and opacity at transform keys. Splitting a clip preserves its movement curve on both sides. In a new animation, Add timed media in Layers opens the source picker. Once populated, that row opens the clip at the playhead beneath the paint stack. The transform key editor shows the source frame for drag, pinch and rotation. On the development branch, expand placement for a full-screen editor and use the eye to preview the current paint, paper and clip transition at the proposed pose. Cancel discards the pose. Set key saves one change.

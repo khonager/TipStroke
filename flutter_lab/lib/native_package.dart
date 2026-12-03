@@ -330,9 +330,9 @@ void _addNativeDrawing(
             ],
           },
       ],
-      'onionBefore': timeline['onionBefore'] ?? 0,
-      'onionAfter': timeline['onionAfter'] ?? 0,
-      'onionOpacity': timeline['onionOpacity'] ?? .25,
+      'onionBefore': timeline['onionBefore'] ?? 1,
+      'onionAfter': timeline['onionAfter'] ?? 1,
+      'onionOpacity': timeline['onionOpacity'] ?? .3,
     };
     if (timeline['videoEdit'] != null) {
       final edit = VideoEdit.fromJson(
