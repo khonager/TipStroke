@@ -727,3 +727,16 @@ With eight 1024-square frames and 512 distinct tile files, the previous reader t
 This measures opening an already saved drawing with a warm filesystem cache. Run
 `flutter test tool/timeline_open_benchmark_test.dart` from `flutter_lab` to measure
 the current implementation and verify every saved tile's marked pixel across all eight frames.
+
+## Large Direct and Eraser tips
+
+The round brush now visits edge pixels in tile spans. All changes in a span share the
+same writable undo tile and invalidate that tile once. The original coverage calculation
+still determines each edge pixel. Saved-pixel checks include translucent underlying paint,
+pressure changes, selections, undo and redo.
+
+On the Linux Flutter test runner, a 4096-square drawing with twenty pointer updates took
+4.32 ms before and 2.51 ms after for a 256 px Direct pen. The 512 px Direct pen took
+12.42 ms before and 7.19 ms after. A 512 px eraser over existing ink took 13.34 ms before
+and 7.23 ms after. These medians cover stroke processing and exclude display and input delivery.
+Reproduce with `flutter test tool/large_brush_benchmark_test.dart --reporter expanded`.

@@ -1912,28 +1912,45 @@ class Sketch {
       _fillStrokeSpan(tiles, y, solidFrom, solidTo, value, base, opacity);
 
       void paintRim(int start, int end) {
-        for (int x = start; x < end; x++) {
-          final dx = x + .5 - center.dx;
-          final u = (dx * cs + dy * sn) / radius,
-              v = (dy * cs - dx * sn) / radius;
-          final edge = ((1 - math.sqrt(u * u + v * v)) * radius + .5).clamp(
-            0.0,
-            1.0,
-          );
-          if (edge <= 0) continue;
-          if (erase) {
-            _eraseAt(x, y, edge, accumulate: true);
-          } else {
-            final old = read(x, y);
-            final next = base == null
-                ? blend(old, color, edge)
-                : _mixPixels(
-                    old,
-                    blend(_beforePixel(x, y, old), color, opacity),
-                    edge,
-                  );
-            _write(x, y, next);
+        for (int x = start; x < end;) {
+          final key = (y ~/ tileSize) * _stride + x ~/ tileSize;
+          final stop = math.min(end, x + tileSize - x % tileSize);
+          final row = (y % tileSize) * tileSize - (x ~/ tileSize) * tileSize;
+          final tile = tiles[key];
+          final original = base == null
+              ? null
+              : (base.containsKey(key) ? base[key] : tile);
+          Uint32List? writable;
+          for (; x < stop; x++) {
+            final offset = row + x;
+            final old = tile?[offset] ?? 0;
+            if (base == null && old == value) continue;
+            final dx = x + .5 - center.dx;
+            final u = (dx * cs + dy * sn) / radius,
+                v = (dy * cs - dx * sn) / radius;
+            final edge = ((1 - math.sqrt(u * u + v * v)) * radius + .5).clamp(
+              0.0,
+              1.0,
+            );
+            if (edge <= 0) continue;
+            final int next;
+            if (erase) {
+              final alpha = ((old >>> 24) * (1 - edge)).round();
+              next = alpha == 0 ? 0 : (old & 0xffffff) | (alpha << 24);
+            } else if (base == null) {
+              next = blend(old, color, edge);
+            } else {
+              next = _mixPixels(
+                old,
+                blend(original?[offset] ?? 0, color, opacity),
+                edge,
+              );
+            }
+            if (old == next) continue;
+            writable ??= _writableStrokeTile(tiles, key, tile);
+            writable[offset] = next;
           }
+          if (writable != null) _touch(key);
         }
       }
 
