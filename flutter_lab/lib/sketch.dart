@@ -514,6 +514,11 @@ class Sketch {
   late List<int> revisions;
   // Concurrent fill preparations share this token until a displayed tile changes.
   Object? _preparedFillRevision;
+  // Bound the tile scan in sparse fitted views. Once a tile has contributed,
+  // keep its column eligible through undo, erasure and pending texture uploads.
+  late Uint8List _firstTouchedColumn, _pastTouchedColumn;
+  ({int first, int end}) touchedColumns(int row) =>
+      (first: _firstTouchedColumn[row], end: _pastTouchedColumn[row]);
   late List<int> _contentRevisions;
   int contentRevision(int index) => _contentRevisions[index];
   final _layers = [_Layer(name: 'Layer 1')..id = '1'];
@@ -973,6 +978,8 @@ class Sketch {
     generation++;
     _artworkRevision++;
     revisions = List.filled(tileCount, 0);
+    _firstTouchedColumn = Uint8List(rows)..fillRange(0, rows, columns);
+    _pastTouchedColumn = Uint8List(rows);
     _contentRevisions = List.filled(tileCount, 0);
     for (final layer in _layers) {
       for (final key in layer.tiles.keys) {
@@ -985,7 +992,10 @@ class Sketch {
     final x = key % _stride, y = key ~/ _stride;
     if (x < columns && y < rows) {
       final index = y * columns + x;
-      revisions[index]++;
+      if (revisions[index]++ == 0) {
+        if (x < _firstTouchedColumn[y]) _firstTouchedColumn[y] = x;
+        if (x >= _pastTouchedColumn[y]) _pastTouchedColumn[y] = x + 1;
+      }
       _preparedFillRevision = null;
       if (!appearanceOnly) _contentRevisions[index]++;
     }

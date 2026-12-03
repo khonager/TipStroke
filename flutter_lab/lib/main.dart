@@ -3851,7 +3851,9 @@ class _CanvasPainter extends CustomPainter {
               ..addRect(paper)
               ..addOval(circle));
       for (var y = firstY; y < lastY; y++) {
-        for (var x = firstX; x < lastX; x++) {
+        final row = doc.touchedColumns(y);
+        final end = math.min(lastX, row.end);
+        for (var x = math.max(firstX, row.first); x < end; x++) {
           final index = y * doc.columns + x;
           // A zero revision means this tile has never contributed to a
           // displayed layer in this document generation. The paper and video

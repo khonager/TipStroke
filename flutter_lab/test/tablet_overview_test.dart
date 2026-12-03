@@ -39,6 +39,29 @@ Sketch specimen(bool light) {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  test('an 8K view scans touched columns and retains them through undo', () {
+    final doc = Sketch(width: 8192, height: 8192);
+    int candidates() {
+      int count = 0;
+      for (int y = 0; y < doc.rows; y++) {
+        final row = doc.touchedColumns(y);
+        for (int x = row.first; x < row.end; x++) count++;
+      }
+      return count;
+    }
+    expect(candidates(), 0);
+    doc.start(const Offset(8110, 8110), 1, 0, 0);
+    doc.finish();
+    expect(doc.touchedColumns(63), (first: 63, end: 64));
+    expect(candidates(), 1);
+    doc.undo();
+    expect(candidates(), 1);
+    doc.redo();
+    final reopened = Sketch()..restoreFromDisk(doc.snapshotForDisk());
+    expect(reopened.touchedColumns(63), (first: 63, end: 64));
+    reopened.restoreFromDisk(Sketch(width: 129, height: 128).snapshotForDisk());
+    expect(reopened.touchedColumns(0), (first: 2, end: 0));
+  });
   test(
     'full-scale texture bytes match straight alpha conversion for every alpha and channel value',
     () {

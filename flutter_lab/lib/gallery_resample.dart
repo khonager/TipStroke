@@ -132,7 +132,8 @@ Future<Uint8List?> resamplePreview(
       if (row != sourceRow) {
         sourceRow = row;
         tiles.clear();
-        for (int col = 0; col < doc.columns; col++) {
+        final touched = doc.touchedColumns(row);
+        for (int col = touched.first; col < touched.end; col++) {
           final index = row * doc.columns + col;
           if (doc.revisions[index] == 0) continue;
           final pixels = doc.compositeTile(index, includeBackground: true);

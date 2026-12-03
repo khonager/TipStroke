@@ -715,6 +715,11 @@ visible ink also differs. These sparse drawings leave the maximum layer count, m
 history depth, physical pen latency and Galaxy S25 frame pacing unmeasured.
 [Comparison artifacts and workflow](https://github.com/khonager/TipStroke/actions/runs/46989649856)
 
+A fitted 8K square contains 4,096 possible tile positions. The canvas and gallery
+preview track the first and last touched column in each tile row. A single painted
+tile in one corner produces one candidate during repaint. Undo keeps that position
+eligible so the renderer can clear a previously uploaded texture.
+
 ## Editable timeline open
 
 A shared storage worker opens and decompresses the referenced paint tiles one file at a time,
