@@ -34,6 +34,52 @@ typedef ClipSource = ({
   bool Function(int, int)? sameRenderedFrame,
 });
 
+enum ProgressExportSpeed {
+  quarter('0.25×', 3),
+  half('0.5×', 6),
+  normal('1×', ProgressRecording.framesPerSecond),
+  doubleSpeed('2×', 24),
+  quadruple('4×', 48);
+
+  const ProgressExportSpeed(this.label, this.fps);
+  final String label;
+  final int fps;
+}
+
+class ProgressSpeedPicker extends StatelessWidget {
+  const ProgressSpeedPicker({
+    super.key,
+    required this.value,
+    required this.onChanged,
+    this.steps,
+  });
+  final ProgressExportSpeed value;
+  final ValueChanged<ProgressExportSpeed>? onChanged;
+  final int? steps;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      const Text('Playback speed'),
+      DropdownButton<ProgressExportSpeed>(
+        isExpanded: true,
+        value: value,
+        items: [
+          for (final speed in ProgressExportSpeed.values)
+            DropdownMenuItem(
+              value: speed,
+              child: Text('${speed.label} · ${speed.fps} steps/s'),
+            ),
+        ],
+        onChanged: onChanged == null ? null : (speed) => onChanged!(speed!),
+      ),
+      if (steps != null)
+        Text('Duration · ${(steps! / value.fps).toStringAsFixed(2)} s'),
+    ],
+  );
+}
+
 enum VideoExportTiming {
   smooth('Smooth video + held drawings'),
   drawing('Video at drawing FPS');
@@ -210,24 +256,28 @@ ClipSource timelineSource(
   );
 }
 
-ClipSource progressSource(ProgressRecording progress, int width, int height) =>
-    (
-      playbackMode: PlaybackMode.loop,
-      count: progress.count,
-      renderVideo: progress.androidSource(0) == null
-          ? null
-          : (index, w, h) async {
-              final android = progress.androidSource(index);
-              if (android != null) return android.rgba(index, w, h);
-              return renderClipFrame(await progress.frame(index), w, h);
-            },
-      sameRenderedFrame: null,
-      fps: ProgressRecording.framesPerSecond,
-      width: width,
-      height: height,
-      frame: progress.frame,
-      ticks: (_) => 1,
-    );
+ClipSource progressSource(
+  ProgressRecording progress,
+  int width,
+  int height, {
+  ProgressExportSpeed speed = ProgressExportSpeed.normal,
+}) => (
+  playbackMode: PlaybackMode.loop,
+  count: progress.count,
+  renderVideo: progress.androidSource(0) == null
+      ? null
+      : (index, w, h) async {
+          final android = progress.androidSource(index);
+          if (android != null) return android.rgba(index, w, h);
+          return renderClipFrame(await progress.frame(index), w, h);
+        },
+  sameRenderedFrame: null,
+  fps: speed.fps,
+  width: width,
+  height: height,
+  frame: progress.frame,
+  ticks: (_) => 1,
+);
 
 typedef _FrameInput = ({
   SketchDiskImage snapshot,
@@ -644,6 +694,7 @@ Future<void> showClipExport(
   BuildContext context,
   ClipSource source,
   String title, {
+  ClipSource Function(ProgressExportSpeed)? progressAtSpeed,
   Future<void> Function()? exportCurrentFrame,
   ClipSource Function(VideoExportTiming, ClipFormat)? videoSource,
 }) async {
@@ -652,6 +703,7 @@ Future<void> showClipExport(
     builder: (_) => _ClipDialog(
       source: source,
       title: title,
+      progressAtSpeed: progressAtSpeed,
       allowStill: exportCurrentFrame != null,
       videoSource: videoSource,
     ),
@@ -665,17 +717,20 @@ class _ClipDialog extends StatefulWidget {
     required this.source,
     required this.title,
     required this.allowStill,
+    this.progressAtSpeed,
     this.videoSource,
   });
   final ClipSource source;
   final String title;
   final bool allowStill;
+  final ClipSource Function(ProgressExportSpeed)? progressAtSpeed;
   final ClipSource Function(VideoExportTiming, ClipFormat)? videoSource;
   @override
   State<_ClipDialog> createState() => _ClipDialogState();
 }
 
 class _ClipDialogState extends State<_ClipDialog> {
+  var speed = ProgressExportSpeed.normal;
   var format = ClipFormat.gif;
   late String fileName = exportBaseName(widget.title);
   int get longest => math.max(widget.source.width, widget.source.height);
@@ -707,9 +762,10 @@ class _ClipDialogState extends State<_ClipDialog> {
           : await chooseExportDestination(context, format.mime);
       if (destination == null || !mounted) return;
       final source =
-          format == ClipFormat.gif && timing == VideoExportTiming.smooth
-          ? widget.source
-          : widget.videoSource?.call(timing, format) ?? widget.source;
+          widget.progressAtSpeed?.call(speed) ??
+          (format == ClipFormat.gif && timing == VideoExportTiming.smooth
+              ? widget.source
+              : widget.videoSource?.call(timing, format) ?? widget.source);
       setState(() {
         savingTo = destination;
         total = source.count;
@@ -784,6 +840,12 @@ class _ClipDialogState extends State<_ClipDialog> {
             ],
             onChanged: busy ? null : (v) => setState(() => format = v!),
           ),
+          if (widget.progressAtSpeed != null)
+            ProgressSpeedPicker(
+              value: speed,
+              steps: widget.source.count,
+              onChanged: busy ? null : (v) => setState(() => speed = v),
+            ),
           if (widget.videoSource != null)
             VideoTimingPicker(
               value: timing,

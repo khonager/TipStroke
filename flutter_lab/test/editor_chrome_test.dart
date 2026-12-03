@@ -10,7 +10,56 @@ import 'package:ink_lab/main.dart';
 import 'package:ink_lab/sketch.dart';
 import 'package:ink_lab/sketch_store.dart';
 
+import 'support/canvas_snapshot.dart';
+
 void main() {
+  testWidgets('artwork stays visible and drawable between toolbar buttons', (
+    tester,
+  ) async {
+    addTearDown(() => rootBundle.evict('assets/brushes/android_presets.json'));
+    final view = CanvasSnapshot(tester);
+    final seed = Sketch(width: 630, height: 1130)..setBackground(0xff517b67, 1);
+    await view.open(seed);
+    final surface = tester.renderObject(view.canvas);
+    final dynamic paper = view.paper;
+    final Sketch doc = paper.widget.doc;
+    doc
+      ..tool = DrawingTool.pen
+      ..nib = InkNib.direct
+      ..color = 0xffc93722
+      ..size = 5;
+    final before = await view.pixels();
+    final points = <Offset>[];
+    for (final y in [
+      tester.getCenter(find.byTooltip('Undo')).dy,
+      tester.getCenter(find.byKey(const ValueKey('dock-pen'))).dy,
+    ]) {
+      final point = [for (var x = 12; x < 618; x += 2) Offset(x.toDouble(), y)]
+          .firstWhere(
+            (p) =>
+                before(p.dx.round(), p.dy.round()) == 0x517b67ff &&
+                tester
+                    .hitTestOnBinding(p)
+                    .path
+                    .any((entry) => identical(entry.target, surface)),
+          );
+      final gesture = await tester.startGesture(
+        point,
+        kind: PointerDeviceKind.stylus,
+      );
+      await gesture.up();
+      await gesture.removePointer();
+      await tester.pump();
+      points.add(point);
+    }
+    final after = await view.pixels();
+    for (final p in points) {
+      expect(after(p.dx.round(), p.dy.round()), 0xc93722ff);
+    }
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+  });
+
   testWidgets(
     'a half turn swaps landscape rails without moving or rebuilding the canvas state',
     (tester) async {
@@ -237,7 +286,16 @@ void main() {
       final dockPen = find.byKey(const ValueKey('dock-pen'));
       final penPosition = tester.getCenter(dockPen);
       final paperRect = tester.getRect(surface);
-      expect(paperRect.height, greaterThan(size.height * .45));
+      expect(paperRect, Offset.zero & size);
+      final canvasBox = tester.renderObject(surface);
+      bool hitsCanvas(Offset point) => tester
+          .hitTestOnBinding(point)
+          .path
+          .any((entry) => identical(entry.target, canvasBox));
+      expect(hitsCanvas(Offset(2, exit.dy)), isTrue);
+      expect(hitsCanvas(Offset(2, size.height - 2)), isTrue);
+      expect(hitsCanvas(exit), isFalse);
+      expect(hitsCanvas(penPosition), isFalse);
       final landscapePhone =
           size.width > size.height && size.shortestSide < 600;
       if (landscapePhone) {
@@ -255,11 +313,11 @@ void main() {
         expect(fittedSquare(), greaterThan(size.height * .73));
         expect(
           tester.getRect(find.byKey(const ValueKey('dock-tools'))).right,
-          lessThan(paperRect.left),
+          lessThan(paperRect.center.dx),
         );
         expect(
           tester.getRect(find.byTooltip('Colors')).left,
-          greaterThan(paperRect.right),
+          greaterThan(paperRect.center.dx),
         );
         expect(find.byTooltip('Pen brushes').hitTestable(), findsOneWidget);
         expect(find.byTooltip('Adjust tip').hitTestable(), findsOneWidget);

@@ -1,4 +1,6 @@
 import 'dart:io';
+import 'dart:convert';
+import 'package:archive/archive.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -7,6 +9,7 @@ import 'package:ink_lab/sketch.dart';
 import 'package:image/image.dart' as img;
 import 'package:ink_lab/gallery_store.dart';
 import 'package:ink_lab/gallery_export.dart';
+import 'package:ink_lab/motion_export.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -60,9 +63,11 @@ void main() {
         BatchFormat.progressGif,
         0,
         (_, _) {},
+        speed: ProgressExportSpeed.half,
       );
       final gif = img.decodeGif(result.bytes)!;
       expect([gif.width, gif.height, gif.numFrames], [32, 24, 2]);
+      expect(gif.frames.fold(0, (ms, frame) => ms + frame.frameDuration), 330);
       expect(gif.frames.first.getPixel(0, 0).b, greaterThan(200));
       expect(gif.frames.last.getPixel(0, 0).r, greaterThan(200));
       expect(requested, containsAllInOrder([0, 1]));
@@ -149,6 +154,18 @@ void main() {
       expect([gif.width, gif.height, gif.numFrames], [300, 100, 3]);
       expect(gif.frames.last.getPixel(262, 7).b, greaterThan(140));
       expect(gif.frames[1].getPixel(262, 7).b, lessThan(100));
+      final sequence = await encodeGallerySelection(
+        [GalleryProject(project, 'Original', DateTime(2026))],
+        BatchFormat.progressSequence,
+        0,
+        (_, _) {},
+        speed: ProgressExportSpeed.quadruple,
+      );
+      final archive = ZipDecoder().decodeBytes(sequence.bytes);
+      final timing = jsonDecode(utf8.decode(archive.findFile('timing.json')!.content));
+      expect([timing['fps'], timing['frameCount'], timing['durationUs']], [48, 3, 62500]);
+      final last = img.decodePng(archive.findFile('frame-000003.png')!.content)!;
+      expect(last.getPixel(262, 7).b, greaterThan(140));
       final doc = Sketch(width: 300, height: 100);
       final recording = ProgressRecording(local);
       await recording.open(doc);

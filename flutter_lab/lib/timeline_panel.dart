@@ -594,11 +594,14 @@ class TimelinePanelState extends State<TimelinePanel>
       ],
     );
     return Material(
+      borderRadius: BorderRadius.circular(15),
+      clipBehavior: Clip.antiAlias,
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
           if (!expanded && coverage == null)
             Row(
+              mainAxisSize: MainAxisSize.min,
               children: [
                 playButton,
                 action(
@@ -611,7 +614,15 @@ class TimelinePanelState extends State<TimelinePanel>
                   Icons.copy,
                   () => doc.addFrame(duplicate: true),
                 ),
-                Expanded(child: frames),
+                Flexible(
+                  child: SizedBox(
+                    width:
+                        _stripPadding * 2 +
+                        doc.frameCount * (_chipWidth + _chipGap) -
+                        _chipGap,
+                    child: frames,
+                  ),
+                ),
                 if (MediaQuery.sizeOf(context).width >= 360) expandButton,
                 menu,
               ],
