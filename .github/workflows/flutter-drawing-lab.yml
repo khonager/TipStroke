@@ -114,6 +114,8 @@ jobs:
 
           Original custom brushes, favorites, categories and pinned slots carry over. Brushes keep their current settings and reset values. Each category can appear directly in the pen dock.
 
+          Large Smudge strokes reuse the falloff of a repeated pen contact and blend dense pigment faster. Changing pressure and angle continues to adjust the tip.
+
           Saved colors, recent colors and quick shelf preferences carry over. Open Settings from the gear in the gallery to choose where exports are saved.
 
           Opening a drawing with a long progress recording now checks its files on a worker. Recording consecutive edits shares memory for unchanged paint tiles.
