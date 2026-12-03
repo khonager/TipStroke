@@ -1169,6 +1169,6 @@ The same preview now covers the bottom, middle and top of a stack of normal pain
 
 ### Textured brush library saves
 
-Changing brushes or finishing a size adjustment saves the shared brush preferences. The editor snapshots the settings and reuses the encoded shape and grain for unchanged textures. A worker encodes the JSON and writes it atomically. Saves targeting the same file finish in request order, including across editor instances.
+Changing brushes or finishing a size adjustment saves the shared brush preferences. The editor snapshots the settings and reuses the encoded shape and grain for unchanged textures. A worker encodes the JSON and writes it atomically. Saves targeting the same file finish in request order, including across editor instances. Reopening waits for outstanding saves before a worker reads the library and decodes its textures.
 
 The cloud Flutter benchmark uses 24 custom brushes with separate 128 × 128 shape and grain masks, adjusts one brush 15 times, and measures the time until the save call returns. Median caller time fell from 9.48 ms to 0.65 ms on the same runner. The benchmark waits for the file write between samples and excludes that wait from caller time. Run `flutter test tool/brush_preferences_benchmark_test.dart` in `flutter_lab`.

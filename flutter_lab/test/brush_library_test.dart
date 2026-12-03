@@ -37,6 +37,8 @@ void main() {
       final latest = second.save();
       second.tips.sizes['pen'] = 42;
       second.favorites.clear();
+      final reopened = await BrushPreferences.load(file.parent);
+      expect(reopened.tips.sizes['pen'], 21);
       await Future.wait([older, latest]);
       final saved = jsonDecode(file.readAsStringSync()) as Map;
       expect(saved['tipAdjustments']['sizes']['pen'], 21);

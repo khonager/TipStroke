@@ -534,19 +534,13 @@ class BrushPreferences {
     }
   }
 
-  static Future<BrushPreferences> load(Directory directory) async {
-    final source = await rootBundle.loadString(
-      'assets/brushes/android_presets.json',
-    );
-    final result = BrushPreferences(
-      File('${directory.path}/brushes.json'),
-      LibraryBrush.parse(source),
-    );
+  static (BrushPreferences, Map<String, dynamic>, Map<String, dynamic>)
+  _readSaved(File file, String catalog) {
+    final result = BrushPreferences(file, LibraryBrush.parse(catalog));
     Map<String, dynamic> savedGestures = {};
     Map<String, dynamic> prefs = {};
-    if (await result.file.exists()) {
-      prefs =
-          jsonDecode(await result.file.readAsString()) as Map<String, dynamic>;
+    if (file.existsSync()) {
+      prefs = jsonDecode(file.readAsStringSync()) as Map<String, dynamic>;
       if (prefs['finger'] case final bool finger) {
         result.finger = finger;
         savedGestures['drag'] = result.gestures.drag.name;
@@ -610,6 +604,18 @@ class BrushPreferences {
     } else {
       result._addPixelTools();
     }
+    return (result, prefs, savedGestures);
+  }
+
+  static Future<BrushPreferences> load(Directory directory) async {
+    final source = await rootBundle.loadString(
+      'assets/brushes/android_presets.json',
+    );
+    final file = File('${directory.path}/brushes.json');
+    await _pendingWrites[file.absolute.path];
+    final (result, prefs, savedGestures) = await Isolate.run(
+      () => _readSaved(file, source),
+    );
     final readTuning = prefs['checkedNativeTuning'] != true;
     result._checkedNativeTuning = !readTuning;
     result._importedNativeLibrary = prefs['importedNativeLibrary'] == true;
