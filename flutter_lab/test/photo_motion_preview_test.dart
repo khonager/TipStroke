@@ -211,6 +211,28 @@ void main() {
       }
 
       final before = live.undoCount;
+      await open();
+      final resize = await t.startGesture(view.screen(16, 44));
+      await resize.moveTo(view.screen(13, 41));
+      await t.pump();
+      await resize.moveTo(view.screen(9, 38));
+      await t.pump();
+      await resize.up();
+      for (var i = 0; i < 20; i++) await view.cycle();
+      final scaled = view.paper.motionOverlay.pose as PhotoLayer;
+      expect(scaled.scale, greaterThan(original.scale));
+      expect([scaled.x, scaled.y], [original.x, original.y]);
+      await t.tap(find.byTooltip('Reset image shape'));
+      for (var i = 0; i < 20; i++) await view.cycle();
+      final reset = view.paper.motionOverlay.pose as PhotoLayer;
+      expect(reset.warp, isNull);
+      expect(reset.original, same(original.original));
+      expect(reset.crop, original.crop);
+      expect(reset.scale, scaled.scale);
+      await t.tap(find.text('Cancel'));
+      await view.cycle();
+      expect(live.layerPhoto(1), same(original));
+      expect(live.undoCount, before);
       for (final mode in ['Warp', 'Distort', 'Push', 'Bulge', 'Pinch']) {
         await open();
         final corner = mode == 'Distort';
@@ -270,9 +292,19 @@ void main() {
     final gesture = await tester.startGesture(view.screen(28, 56));
     await gesture.moveTo(view.screen(34, 56));
     await tester.pump();
+    final guides = tester.widget<CustomPaint>(
+      find.byKey(const ValueKey('photo-transform-guides')),
+    ).painter!;
+    var repaints = 0;
+    void onRepaint() => repaints++;
+    guides.addListener(onRepaint);
+    await gesture.moveTo(view.screen(44, 56));
+    await tester.pump();
     await gesture.moveTo(view.screen(56, 56));
     await tester.pump();
     await gesture.up();
+    guides.removeListener(onRepaint);
+    expect(repaints, greaterThan(0));
     expect(live.layerPhoto(1)!.x, original.x);
     expect(live.undoCount, before);
     await tester.tap(find.text('Apply transform'));
