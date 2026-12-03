@@ -284,7 +284,11 @@ void main() {
             {'p': asset},
             [
               for (int i = 0; i < 300; i++)
-                VideoClip('c$i', 'p', 'Clip $i', 0, 1000000),
+                VideoClip('c$i', 'p', 'Clip $i', 0, 1000000, keys: [
+                  if (i == 0)
+                    for (int tick = -1; tick <= 100; tick++)
+                      ClipKey(tick * 10000, const ClipPose()),
+                ]),
             ],
           ),
         );
@@ -309,7 +313,26 @@ void main() {
         find.byType(ChoiceChip, skipOffstage: false).evaluate().length,
         lessThan(40),
       );
-      await t.ensureVisible(find.text('2. Clip 1'));
+      final keyStrip = find.byKey(const ValueKey('transform-keys-c0'));
+      final vertical = find.byWidgetPredicate(
+        (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
+      ).last;
+      await t.scrollUntilVisible(keyStrip, 240, scrollable: vertical);
+      await t.pumpAndSettle();
+      expect(find.text('Key 0.00 s'), findsOneWidget);
+      expect(find.text('Key -0.01 s'), findsNothing);
+      expect(find.byType(ActionChip).evaluate().length, lessThan(40));
+      final scroll = find.descendant(of: keyStrip, matching: find.byType(Scrollable));
+      await t.scrollUntilVisible(find.text('Key 0.99 s'), 650, scrollable: scroll);
+      await t.pumpAndSettle();
+      expect(find.text('Key 1.00 s'), findsNothing);
+      await t.tap(find.text('Key 0.99 s'));
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 350));
+      expect(doc.videoPositionUs, 990000);
+      await t.tap(find.text('Cancel'));
+      await t.pumpAndSettle();
+      await t.scrollUntilVisible(find.text('2. Clip 1'), -240, scrollable: vertical);
       await t.tap(find.text('2. Clip 1'));
       await t.pump();
       await t.ensureVisible(find.text('Crossfade 0.00 s'));

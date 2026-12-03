@@ -577,6 +577,9 @@ class _VideoPanelState extends State<_VideoPanel> with SingleTickerProviderState
         ? 0
         : doc.videoPositionUs - edit!.startUs(selected);
     final insideClip = clip != null && local >= 0 && local < clip.durationUs;
+    final firstKey = clip?.firstKeyAtOrAfter(0) ?? 0;
+    final endKey = clip?.firstKeyAtOrAfter(clip.durationUs) ?? 0;
+    final cursorKey = clip?.firstKeyAtOrAfter(local) ?? 0;
     final texturePose = widget.playback.activePose;
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
@@ -814,7 +817,7 @@ class _VideoPanelState extends State<_VideoPanel> with SingleTickerProviderState
                 child: const Text('Set transform key'),
               ),
               TextButton(
-                onPressed: insideClip && clip.keys.any((k) => k.timeUs == local)
+                onPressed: insideClip && cursorKey < endKey && clip.keys[cursorKey].timeUs == local
                     ? () => _commit(
                         edit.replace(selected, clip.withoutKey(local)),
                       )
@@ -830,22 +833,26 @@ class _VideoPanelState extends State<_VideoPanel> with SingleTickerProviderState
               ),
             ],
           ),
-          if (clip.keys.isNotEmpty)
-            Wrap(
-              spacing: 6,
-              children: [
-                for (final k in clip.keys.where(
-                  (k) => k.timeUs >= 0 && k.timeUs < clip.durationUs,
-                ))
-                  ActionChip(
-                    label: Text('Key ${_seconds(k.timeUs)} s'),
+          if (firstKey < endKey)
+            SizedBox(
+              height: math.max(48.0, MediaQuery.textScalerOf(context).scale(16) + 32),
+              child: ListView.separated(
+                key: ValueKey('transform-keys-${clip.id}'),
+                scrollDirection: Axis.horizontal,
+                itemCount: endKey - firstKey,
+                separatorBuilder: (_, _) => const SizedBox(width: 6),
+                itemBuilder: (_, i) {
+                  final key = clip.keys[firstKey + i];
+                  return ActionChip(
+                    label: Text('Key ${_seconds(key.timeUs)} s'),
                     onPressed: () {
                       _stop();
-                      _seek(edit.startUs(selected) + k.timeUs);
-                      _key(edit, clip, k.timeUs);
+                      _seek(edit.startUs(selected) + key.timeUs);
+                      _key(edit, clip, key.timeUs);
                     },
-                  ),
-              ],
+                  );
+                },
+              ),
             ),
         ],
       ],

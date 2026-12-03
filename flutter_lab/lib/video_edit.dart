@@ -167,21 +167,26 @@ class VideoClip {
     abovePaintLayer: j['abovePaintLayer'] as String?,
     keys: [for (final k in (j['keyframes'] ?? []) as List) ClipKey.fromJson(k)],
   );
-  ClipPose poseAt(int us) {
-    if (keys.isEmpty) return const ClipPose();
-    if (us <= keys.first.timeUs) return keys.first.pose;
-    if (us >= keys.last.timeUs) return keys.last.pose;
-    var low = 1, high = keys.length - 1;
+  int firstKeyAtOrAfter(int us) {
+    var low = 0, high = keys.length;
     while (low < high) {
       final mid = (low + high) ~/ 2;
-      if (keys[mid].timeUs <= us) {
+      if (keys[mid].timeUs < us) {
         low = mid + 1;
       } else {
         high = mid;
       }
     }
-    final a = keys[low - 1],
-        b = keys[low],
+    return low;
+  }
+
+  ClipPose poseAt(int us) {
+    if (keys.isEmpty) return const ClipPose();
+    if (us <= keys.first.timeUs) return keys.first.pose;
+    if (us >= keys.last.timeUs) return keys.last.pose;
+    final next = firstKeyAtOrAfter(us + 1);
+    final a = keys[next - 1],
+        b = keys[next],
         t = ((us - a.timeUs) / (b.timeUs - a.timeUs)).clamp(0.0, 1.0);
     return a.pose.lerp(b.pose, switch (a.easing) {
       ClipEasing.linear => t,
