@@ -1180,3 +1180,15 @@ Bounded filter previews sample each touched source tile once and yield between t
 The signed Android emulator compared .32 and .33 on the same two-layer 1024² drawing. In the last 120 sampled opacity frames, p95 build time went from 15.4 to 8.0 ms and p95 raster time from 23.3 to 24.0 ms. Frames with either stage over the 16.7 ms budget increased from 70 to 92. The quick-fit gesture restored the same viewport in every trial. FrameTimeline supplied no presentation samples on that emulator. These measurements leave S25 fluidity open. [Signed comparison](https://github.com/khonager/TipStroke/actions/runs/47082223803)
 
 The next implementation starts preparing visible overlapping opacity textures while Layers is open. It starts after the panel transition and prepares at most one pair per frame. Closing the panel or receiving a memory warning releases those textures. In the 512² widget trial with 16 overlapping tiles and time to locate the slider, the first 20 slider moves went from 72 texture uploads to zero. A signed-device comparison is needed to evaluate frame times.
+
+
+The .33 signed comparison painted 32 bands with native Ink and Flutter Direct round. Android process memory after the drawing workload and process CPU during drawing were as follows. The brushes produce different marks. These trials measure the cost of the two editor workflows and do not establish maximum canvas or history capacity. [Signed Android run](https://github.com/khonager/TipStroke/actions/runs/47082223803)
+
+| Canvas | Painted layers | Native / Flutter memory (MiB PSS) | Native / Flutter CPU (s) |
+| --- | ---: | ---: | ---: |
+| 1024² | 4 | 98.0 / 143.2 | 2.46 / 3.69 |
+| 2048² | 1 | 125.1 / 141.3 | 2.19 / 3.68 |
+| 4096² | 1 | 138.6 / 158.4 | 1.91 / 4.32 |
+| 8192² | 1 | 124.7 / 178.8 | 2.50 / 5.14 |
+
+Flutter restored all 32 sampled bands after redo at each size. On native at 8192² the screenshot check detected paint in 23 bands, two of which returned to baseline during the 32 undo taps. Redo restored the painted appearance of all 23. Both undo and redo controls accepted the 32 taps.
