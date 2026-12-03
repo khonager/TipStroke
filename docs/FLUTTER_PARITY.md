@@ -130,6 +130,8 @@ Core installed the signed `.30` over `.29` from the version picker. Android and 
 
 The signed .31 Android release passed the actual Core upgrade from .30 and the native-to-Flutter edit-copy round trip. [Core upgrade](https://github.com/khonager/TipStroke/actions/runs/47062927474) · [Edit-copy round trip](https://github.com/khonager/TipStroke/actions/runs/47062928888)
 
+The .31 Apple build passed the embedded iPhone and iPad checks and became available as 0.1.1 (63) in all three existing internal TestFlight groups. The iPhone codec retry also passed and the reopened brush scene matched Android byte for byte. [Apple host checks](https://github.com/khonager/TipStroke/actions/runs/47062928814) · [TestFlight delivery](https://github.com/khonager/TipStroke/actions/runs/47062951821) · [Mobile codec and artwork](https://github.com/khonager/TipStroke/actions/runs/47062928786)
+
 ### Brush parity checks
 
 - The shared Studio scratch pad accepts strokes, retains pressure and tilt, and replays strokes after settings change. Clear and Sample affect only this pad. The library uses the canvas color against a contrasting background. Changing size covers 2–65,536 px using a logarithmic slider.
