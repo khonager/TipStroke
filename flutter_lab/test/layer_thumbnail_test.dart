@@ -36,6 +36,55 @@ void main() {
     return bytes!.buffer.asUint8List(bytes.offsetInBytes + offset, 4).toList();
   }
 
+  testWidgets(
+    'hidden thumbnail scans yield to pen input and visible rows can still finish',
+    (t) async {
+      final doc = _CountingSketch(), cache = LayerThumbnailCache();
+      addTearDown(cache.dispose);
+      final ink = Uint32List(Sketch.tilePixels)
+        ..fillRange(0, Sketch.tilePixels, 0xff3366cc);
+      doc.addImportedTiles(0, {0: ink, 1: ink});
+      final ratio = t.view.devicePixelRatio;
+      cache.pauseBackground(true);
+      cache.warm(doc, 0, ratio);
+      expect(doc.snapshots, 0);
+      cache.pauseBackground(false);
+      cache.warm(doc, 0, ratio);
+      expect(doc.snapshots, 1);
+      cache.pauseBackground(true);
+      await t.pump();
+      expect(t.binding.transientCallbackCount, 0);
+      await t.pumpWidget(
+        MaterialApp(
+          home: LayerArtworkThumbnail(
+            doc: doc,
+            index: 0,
+            size: layerThumbnailSize,
+            cache: cache,
+          ),
+        ),
+      );
+      await waitForImage(t);
+      final before = t.widget<RawImage>(find.byType(RawImage)).image!;
+      await t.pumpWidget(const SizedBox.shrink());
+      cache.pauseBackground(false);
+      cache.warm(doc, 0, ratio);
+      await t.pumpWidget(
+        MaterialApp(
+          home: LayerArtworkThumbnail(
+            doc: doc,
+            index: 0,
+            size: layerThumbnailSize,
+            cache: cache,
+          ),
+        ),
+      );
+      expect(t.widget<RawImage>(find.byType(RawImage)).image, same(before));
+      expect(doc.snapshots, 1);
+      await t.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
   testWidgets('reopening or dragging opacity reuses the checked tile map', (
     t,
   ) async {

@@ -132,6 +132,19 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
   final layerThumbnails = LayerThumbnailCache();
   final frameThumbnails = FrameThumbnailCache();
   Timer? _thumbnailWarmup;
+  final _canvasContacts = <int>{};
+
+  void _beginCanvasContact(PointerEvent event) {
+    _canvasContacts.add(event.pointer);
+    _thumbnailWarmup?.cancel();
+    layerThumbnails.pauseBackground(true);
+  }
+
+  void _endCanvasContact(PointerEvent event) {
+    if (_canvasContacts.remove(event.pointer) && _canvasContacts.isEmpty) {
+      _warmLayerThumbnails();
+    }
+  }
   final _previewRevision = ValueNotifier(0);
   bool _previewOpen = false, _controlsHidden = false;
   final _deskKey = GlobalKey();
@@ -815,8 +828,10 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
 
   void _warmLayerThumbnails() {
     _thumbnailWarmup?.cancel();
-    _thumbnailWarmup = Timer(const Duration(milliseconds: 160), () {
+    if (_canvasContacts.isNotEmpty) return;
+    _thumbnailWarmup = Timer(const Duration(milliseconds: 240), () {
       if (!mounted) return;
+      layerThumbnails.pauseBackground(false);
       final ratio = View.of(context).devicePixelRatio;
       final active = doc.activeLayer;
       for (final index in [active, active + 1, active - 1]) {
@@ -1537,7 +1552,14 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       onMove: _hoverColor,
       onLeave: (_) => _clearFillHover(resetAttempt: false),
       onAcceptWithDetails: _dropColor,
-      builder: (_, _, _) => drawingSurface,
+      builder: (_, _, _) => Listener(
+        onPointerDown: _beginCanvasContact,
+        onPointerUp: _endCanvasContact,
+        onPointerCancel: _endCanvasContact,
+        onPointerPanZoomStart: _beginCanvasContact,
+        onPointerPanZoomEnd: _endCanvasContact,
+        child: drawingSurface,
+      ),
     );
     final timeline = TimelinePanel(
       doc: doc,

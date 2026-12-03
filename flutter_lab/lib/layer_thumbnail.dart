@@ -24,6 +24,15 @@ typedef _ThumbnailKey = ({
 class LayerThumbnailCache {
   final _entries = LinkedHashMap<_ThumbnailKey, _LayerPreview>();
   bool _disposed = false;
+  bool _backgroundPaused = false;
+
+  void pauseBackground(bool paused) {
+    if (_backgroundPaused == paused || _disposed) return;
+    _backgroundPaused = paused;
+    for (final entry in _entries.values) {
+      entry._sampler?.setPaused(paused && entry.users == 0);
+    }
+  }
 
   _LayerPreview _prepare(Sketch doc, int index, double size, double ratio) {
     final side = math.max(doc.width, doc.height);
@@ -55,17 +64,19 @@ class LayerThumbnailCache {
     final entry = _prepare(doc, index, size, ratio);
     entry.users++;
     entry.refresh(doc, index, force: force);
+    entry._sampler?.setPaused(false);
     _trim();
     return entry;
   }
 
   void _detach(_LayerPreview entry) {
     entry.users--;
+    if (_backgroundPaused && entry.users == 0) entry._sampler?.setPaused(true);
     _trim();
   }
 
   void warm(Sketch doc, int index, double ratio) {
-    if (_disposed) return;
+    if (_disposed || _backgroundPaused) return;
     _prepare(doc, index, layerThumbnailSize, ratio).refresh(doc, index);
     _trim();
   }
@@ -287,6 +298,19 @@ class _LayerSampler {
     _schedule();
   }
 
+  bool _paused = false, _sampled = false;
+
+  void setPaused(bool paused) {
+    if (_paused == paused || cancelled || _sampled) return;
+    _paused = paused;
+    if (paused) {
+      _queue.remove(this);
+    } else {
+      _queue.addLast(this);
+      _schedule();
+    }
+  }
+
   void cancel() {
     cancelled = true;
     _queue.remove(this);
@@ -311,6 +335,7 @@ class _LayerSampler {
     const tile = Sketch.tileSize;
     if (row >= tile) {
       if (!entries.moveNext()) {
+        _sampled = true;
         _finish();
         return false;
       }
