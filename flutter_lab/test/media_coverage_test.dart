@@ -40,6 +40,11 @@ void main() {
       ]);
       expect(coverage.nextUndrawn(0, 10), 300000);
       expect(coverage.nextUndrawn(900000, 10), 300000);
+      for (var position = 0; position < 1000000; position += 7919) {
+        final next = (position ~/ 100000 + 1) * 100000;
+        final expected = next < 300000 || next >= 600000 ? 300000 : next;
+        expect(coverage.nextUndrawn(position, 10), expected);
+      }
       expect(coverage.painted, {doc.frameId(0), doc.frameId(2)});
       doc
         ..seekVideo(300000)

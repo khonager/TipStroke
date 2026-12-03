@@ -923,10 +923,19 @@ class DrawingCoverage {
 
   int? nextUndrawn(int positionUs, int fps) {
     int? firstGap(int cursor) {
-      for (final span in spans) {
-        if (span.endUs <= cursor) continue;
-        if (span.startUs > cursor) break;
-        cursor = span.endUs;
+      // Adjacent painted holds have already been merged. If the cursor is
+      // inside a painted span, its end is the first possible gap.
+      var low = 0, high = spans.length;
+      while (low < high) {
+        final mid = (low + high) ~/ 2;
+        if (spans[mid].endUs <= cursor) {
+          low = mid + 1;
+        } else {
+          high = mid;
+        }
+      }
+      if (low < spans.length && spans[low].startUs <= cursor) {
+        cursor = spans[low].endUs;
       }
       return cursor < durationUs ? cursor : null;
     }
