@@ -47,6 +47,7 @@ Future<bool> tuneLibraryBrush(
           bool pixels = false,
           bool logarithmic = false,
           String? unit,
+          int digits = 1,
         }) => Column(
           children: [
             Row(
@@ -57,7 +58,7 @@ Future<bool> tuneLibraryBrush(
                   pixels
                       ? '${value.round()} px'
                       : unit != null
-                      ? '${value.toStringAsFixed(1)}$unit'
+                      ? '${value.toStringAsFixed(digits)}$unit'
                       : '${(value * 100).round()}%',
                 ),
               ],
@@ -82,6 +83,39 @@ Future<bool> tuneLibraryBrush(
             ),
           ],
         );
+        Widget pressureResponse(
+          String label,
+          double exponent,
+          ValueChanged<double> change,
+        ) {
+          final selected = exponent < .78
+              ? 'Soft'
+              : exponent < 1.3
+              ? 'Balanced'
+              : 'Firm';
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              slider(label, exponent, .25, 2, change, unit: '', digits: 2),
+              Wrap(
+                spacing: 6,
+                children: [
+                  for (final (name, value) in [
+                    ('Soft', .55),
+                    ('Balanced', 1.0),
+                    ('Firm', 1.65),
+                  ])
+                    ChoiceChip(
+                      label: Text(name),
+                      selected: selected == name,
+                      onSelected: (_) => update(() => change(value)),
+                    ),
+                ],
+              ),
+            ],
+          );
+        }
+
         return FractionallySizedBox(
           heightFactor: .78,
           child: SafeArea(
@@ -162,7 +196,8 @@ Future<bool> tuneLibraryBrush(
                         1,
                         (v) => brush.opacity = v,
                       ),
-                      if (brush.soft || brush.source['stamp'] != null)
+                      if (brush.source['engine'] == 'AIRBRUSH' ||
+                          brush.dynamics != null && brush.shape != 'IMAGE')
                         slider(
                           'Edge hardness',
                           brush.hardness,
@@ -193,18 +228,14 @@ Future<bool> tuneLibraryBrush(
                         1,
                         (v) => brush.minOpacity = v,
                       ),
-                      slider(
+                      pressureResponse(
                         'Size response exponent',
                         brush.widthExponent,
-                        .25,
-                        2,
                         (v) => brush.widthExponent = v,
                       ),
-                      slider(
+                      pressureResponse(
                         'Opacity response exponent',
                         brush.opacityExponent,
-                        .25,
-                        2,
                         (v) => brush.opacityExponent = v,
                       ),
                       if (brush.pencil) ...[
