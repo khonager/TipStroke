@@ -161,6 +161,9 @@ class _CanvasPreviewState extends State<CanvasPreview> {
       );
       final target = Offset(area.width / 2, area.height - 36);
       final bounds = tucked ? handle : frame;
+      final duration = _drag == null && !MediaQuery.disableAnimationsOf(context)
+          ? const Duration(milliseconds: 210)
+          : Duration.zero;
       return Stack(
         children: [
           if (_moving)
@@ -183,9 +186,7 @@ class _CanvasPreviewState extends State<CanvasPreview> {
               ),
             ),
           AnimatedPositioned(
-            duration: _drag == null && !MediaQuery.disableAnimationsOf(context)
-                ? const Duration(milliseconds: 210)
-                : Duration.zero,
+            duration: duration,
             curve: Curves.easeOutCubic,
             left: bounds.left,
             top: bounds.top,
@@ -280,41 +281,49 @@ class _CanvasPreviewState extends State<CanvasPreview> {
                 },
                 onPanEnd: (_) => _finish(),
                 onPanCancel: () => _finish(cancelled: true),
-                child: tucked
-                    ? Align(
-                        alignment: _rightEdge == true
-                            ? Alignment.centerRight
-                            : Alignment.centerLeft,
-                        child: const SizedBox(
-                          width: 11,
-                          height: 28,
-                          child: DecoratedBox(
-                            decoration: ShapeDecoration(
-                              color: Color(0xff66676d),
-                              shape: StadiumBorder(),
+                child: AnimatedSwitcher(
+                  duration: duration,
+                  layoutBuilder: (current, previous) => Stack(
+                    fit: StackFit.expand,
+                    children: [...previous, ?current],
+                  ),
+                  child: tucked
+                      ? Align(
+                          alignment: _rightEdge == true
+                              ? Alignment.centerRight
+                              : Alignment.centerLeft,
+                          child: const SizedBox(
+                            width: 11,
+                            height: 28,
+                            child: DecoratedBox(
+                              decoration: ShapeDecoration(
+                                color: Color(0xff66676d),
+                                shape: StadiumBorder(),
+                              ),
                             ),
                           ),
-                        ),
-                      )
-                    : Material(
-                        color: const Color(0xff45464a),
-                        elevation: 3,
-                        borderRadius: BorderRadius.circular(7),
-                        clipBehavior: Clip.antiAlias,
-                        child: _image == null
-                            ? Center(
-                                child: AspectRatio(
-                                  aspectRatio:
-                                      widget.doc.width / widget.doc.height,
-                                  child: ColoredBox(
-                                    color: Color(
-                                      widget.doc.effectiveBackground,
+                        )
+                      : Material(
+                          key: const ValueKey('canvas-preview-artwork'),
+                          color: const Color(0xff45464a),
+                          elevation: 3,
+                          borderRadius: BorderRadius.circular(7),
+                          clipBehavior: Clip.antiAlias,
+                          child: _image == null
+                              ? Center(
+                                  child: AspectRatio(
+                                    aspectRatio:
+                                        widget.doc.width / widget.doc.height,
+                                    child: ColoredBox(
+                                      color: Color(
+                                        widget.doc.effectiveBackground,
+                                      ),
                                     ),
                                   ),
-                                ),
-                              )
-                            : RawImage(image: _image, fit: BoxFit.contain),
-                      ),
+                                )
+                              : RawImage(image: _image, fit: BoxFit.contain),
+                        ),
+                ),
               ),
             ),
           ),

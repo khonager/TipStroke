@@ -84,8 +84,13 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.getRect(preview).width, greaterThan(first.width + 30));
 
+    final artwork = find.byKey(const ValueKey('canvas-preview-artwork'));
     await tester.drag(preview, const Offset(-90, 0));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(artwork, findsOneWidget);
     await tester.pumpAndSettle();
+    expect(artwork, findsNothing);
     expect(tester.getRect(preview).width, 44);
     expect(find.bySemanticsLabel('Tucked canvas preview'), findsOneWidget);
     await tester.tap(preview);
