@@ -1397,7 +1397,8 @@ class Sketch {
           _hasOnionNeighbors &&
           layer.backgroundTiles == null) {
         void ghost(int frame, int distance, int tint) {
-          final src = layer.cels[frameId(frame)]?[key];
+          final cel = layer.cels[frameId(frame)];
+          final src = cel is CelTiles ? cel.previewTile(key) : cel?[key];
           if (src == null) return;
           if (!owned) {
             result = result == null

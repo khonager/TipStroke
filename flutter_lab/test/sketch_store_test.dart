@@ -29,6 +29,25 @@ void main() {
   Map<String, dynamic> tileNames() =>
       (manifest()['layers'] as List).first['tiles'] as Map<String, dynamic>;
 
+  test('drawing onion ghosts keeps neighboring saved frames pageable', () async {
+    final doc = Sketch(width: 128, height: 128);
+    mark(doc, 32, 32, 0xff225588);
+    doc.addFrame();
+    final store = SketchStore(file);
+    await store.save(doc);
+    final reopened = Sketch();
+    await store.open(reopened);
+    reopened.setOnionPreview(true);
+    final ghost = reopened.compositeTile(0, showOnions: true)![32 * 128 + 32];
+    expect(ghost, 0x4def626c);
+    expect(reopened.read(32, 32), 0);
+    final prepare = reopened.prepareFrame(0, () => true);
+    expect(prepare, isNotNull);
+    await prepare;
+    reopened.selectFrame(0);
+    expect(reopened.read(32, 32), 0xff225588);
+  });
+
   test('a scrub cancelled between layers releases newly decoded paint', () async {
     final packed = Uint8List.fromList(zlib.encode(Uint8List(Sketch.tilePixels * 4)));
     final first = EncodedCelTile(packed), second = EncodedCelTile(packed);

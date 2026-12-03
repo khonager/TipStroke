@@ -68,6 +68,11 @@ class CelTiles extends MapBase<int, Uint32List> {
     yield* _resident.values;
   }
 
+  // Previewing a neighboring cel must not pin its decoded tiles in the
+  // document. EncodedCelTile can still reuse a recently decoded buffer.
+  Uint32List? previewTile(int key) =>
+      _edits[key] ?? _resident[key] ?? encoded[key]?.decode();
+
   bool get needsPreparation => _resident.length < encoded.length;
   void evict() => _resident.clear();
 
