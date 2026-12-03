@@ -43,8 +43,11 @@ void main() {
     doc.addFrame();
     doc.setExposure(1);
     doc.selectFrame(0);
-    await t.pumpWidget(MaterialApp(home: Scaffold(body: TimelinePanel(
-      doc: doc, change: () {}, preview: () {}, playing: (_) {},
+    await t.pumpWidget(MaterialApp(home: Scaffold(body: StatefulBuilder(
+      builder: (_, refresh) => TimelinePanel(
+        doc: doc, change: () => refresh(() {}), preview: () => refresh(() {}),
+        playing: (_) => refresh(() {}),
+      ),
     ))));
     await t.tap(find.byTooltip('Expand timeline'));
     await t.pumpAndSettle();
@@ -55,6 +58,18 @@ void main() {
     await t.pump();
     expect(doc.selectedFrame, 0);
     expect(t.widget<Slider>(finder).value, 6.5);
+    slider.onChangeEnd!(6.5);
+    await t.pump();
+    expect(t.widget<Slider>(finder).value, 6);
+    await t.tap(find.byTooltip('Play animation'));
+    await t.pump();
+    await t.pump(Duration(microseconds: (1000000 / doc.fps).ceil()));
+    expect(t.widget<Slider>(finder).value, 7);
+    expect(doc.selectedFrame, 0);
+    await t.pump(Duration(microseconds: (1000000 / doc.fps).ceil()));
+    expect(doc.selectedFrame, 1);
+    await t.tap(find.byTooltip('Pause animation'));
+    await t.pump();
     slider.onChanged!(8);
     slider.onChangeEnd!(8);
     await t.pump();

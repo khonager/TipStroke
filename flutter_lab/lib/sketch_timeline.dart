@@ -212,19 +212,22 @@ extension SketchTimeline on Sketch {
     return index == 0 ? 0 : _exposureEnds[math.min(index, frameCount) - 1];
   }
 
-  int frameAtPlaybackTick(int tick) {
+  int playbackPosition(int tick) {
     final count = totalTicks;
-    int position;
     switch (_playbackMode) {
       case PlaybackMode.loop:
-        position = tick % count;
+        return tick % count;
       case PlaybackMode.once:
-        position = tick.clamp(0, count - 1);
+        return tick.clamp(0, count - 1);
       case PlaybackMode.pingPong:
         final end = count - 1;
         final phase = end == 0 ? 0 : tick % (2 * end);
-        position = phase <= end ? phase : 2 * end - phase;
+        return phase <= end ? phase : 2 * end - phase;
     }
+  }
+
+  int frameAtPlaybackTick(int tick) {
+    final position = playbackPosition(tick);
     final ends = _exposureEnds;
     var low = 0, high = ends.length - 1;
     while (low < high) {
