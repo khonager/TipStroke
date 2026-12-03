@@ -10,6 +10,33 @@ import 'package:ink_lab/sketch_store.dart';
 import 'package:ink_lab/timeline_panel.dart';
 
 void main() {
+  testWidgets('the visible scrubber pauses playback and follows a drag in both directions', (t) async {
+    final doc = Sketch();
+    for (var i = 0; i < 4; i++) doc.addFrame();
+    final playback = <bool>[];
+    await t.pumpWidget(MaterialApp(home: Scaffold(body: StatefulBuilder(
+      builder: (_, refresh) => TimelinePanel(
+        doc: doc, change: () => refresh(() {}), preview: () => refresh(() {}),
+        playing: (playing) { playback.add(playing); refresh(() {}); },
+      ),
+    ))));
+    await t.tap(find.byTooltip('Play animation'));
+    await t.pump();
+    final bounds = t.getRect(find.byKey(const ValueKey('animation-time-scrubber')));
+    final drag = await t.startGesture(bounds.center);
+    await t.pump();
+    expect(playback, [true, false]);
+    await drag.moveTo(Offset(bounds.right - 4, bounds.center.dy));
+    await t.pump();
+    expect(doc.selectedFrame, 4);
+    await drag.moveTo(Offset(bounds.left + 4, bounds.center.dy));
+    await t.pump();
+    expect(doc.selectedFrame, 0);
+    await drag.up();
+    await t.pump(const Duration(milliseconds: 300));
+    expect(doc.selectedFrame, 0);
+  });
+
   testWidgets('scrubbing follows exposure time through a held drawing', (t) async {
     final doc = Sketch();
     doc.setExposure(8);
@@ -403,15 +430,15 @@ void main() {
       expect(find.byTooltip('Delete frame'), findsNothing);
       expect(
         find.byKey(const ValueKey('animation-time-scrubber')),
-        findsNothing,
+        findsOneWidget,
       );
       await tester.tap(find.byTooltip('Timeline options'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Show scrubber'));
+      await tester.tap(find.text('Hide scrubber'));
       await tester.pumpAndSettle();
       expect(
         find.byKey(const ValueKey('animation-time-scrubber')),
-        findsOneWidget,
+        findsNothing,
       );
       await toggle(animation);
       expect(find.byTooltip('Play animation'), findsNothing);
@@ -479,9 +506,19 @@ void main() {
     await left.up();
     await right.up();
     expect(find.byTooltip('Pause animation'), findsOneWidget);
-    await tester.tap(find.byTooltip('Pause animation'));
+    final doc = editor.doc as Sketch;
+    final history = doc.undoCount;
+    final pausedFrame = doc.selectedFrame;
+    await tester.tapAt(center);
     await tester.pump();
     expect(find.byTooltip('Play animation'), findsOneWidget);
+    expect(doc.undoCount, history);
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(doc.selectedFrame, pausedFrame);
+    await tester.dragFrom(center, const Offset(10, 5));
+    await tester.pump();
+    expect(doc.undoCount, history + 1);
+    expect(doc.selectedFrame, pausedFrame);
     for (var i = 0; i < 12; i++) {
       await tester.runAsync(
         () => Future<void>.delayed(const Duration(milliseconds: 25)),

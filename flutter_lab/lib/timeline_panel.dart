@@ -29,14 +29,14 @@ class TimelinePanel extends StatefulWidget {
   final Future<bool> Function(int, RecordingTiming)? recordMotion;
   final ValueChanged<bool> playing;
   @override
-  State<TimelinePanel> createState() => _TimelineState();
+  State<TimelinePanel> createState() => TimelinePanelState();
 }
 
-class _TimelineState extends State<TimelinePanel>
+class TimelinePanelState extends State<TimelinePanel>
     with SingleTickerProviderStateMixin {
   late final Ticker ticker = createTicker(onTick);
   int startTick = 0, videoStart = 0;
-  bool expanded = false, scrubber = false;
+  bool expanded = false, scrubber = true;
   double? scrubTick;
   String? draggedFrame, dropFrame;
   Offset? dragPoint;
@@ -236,6 +236,10 @@ class _TimelineState extends State<TimelinePanel>
         SnackBar(content: Text('Could not load animation frame: $error')),
       );
     });
+  }
+
+  void pausePlayback() {
+    if (running && !doc.liveRecording) stop();
   }
 
   void stop() {
@@ -504,7 +508,7 @@ class _TimelineState extends State<TimelinePanel>
         if (choice == 'close') widget.close?.call();
       },
       itemBuilder: (_) => [
-        PopupMenuItem(
+        if (coverage == null && doc.totalTicks > 1) PopupMenuItem(
           value: 'scrub',
           child: Text(scrubber ? 'Hide scrubber' : 'Show scrubber'),
         ),
@@ -868,7 +872,8 @@ class _TimelineState extends State<TimelinePanel>
               max: (doc.totalTicks - 1).toDouble(),
               semanticFormatterCallback: (v) =>
                   'Frame ${doc.frameAtPlaybackTick(v.floor()) + 1} of ${doc.frameCount}',
-              onChanged: running ? null : (v) {
+              onChangeStart: (_) => pausePlayback(),
+              onChanged: doc.liveRecording ? null : (v) {
                 setState(() => scrubTick = v);
                 showFrame(doc.frameAtPlaybackTick(v.floor()), widget.preview);
               },

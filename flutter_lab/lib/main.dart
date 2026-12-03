@@ -140,12 +140,21 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
   final _canvasContacts = <int>{};
 
   void _beginCanvasContact(PointerEvent event) {
+    if (animationPlaying && !doc.liveRecording &&
+        event is PointerDownEvent && event.buttons == kPrimaryButton) {
+      _playbackTap.down(event.pointer, event.position, event.timeStamp);
+    } else {
+      _playbackTap.clear();
+    }
     _canvasContacts.add(event.pointer);
     _thumbnailWarmup?.cancel();
     layerThumbnails.pauseBackground(true);
   }
 
   void _endCanvasContact(PointerEvent event) {
+    final taps = _playbackTap.up(event.pointer, event.timeStamp,
+        cancelled: event is! PointerUpEvent);
+    if (taps == 1) _timelineKey.currentState?.pausePlayback();
     if (_canvasContacts.remove(event.pointer) && _canvasContacts.isEmpty) {
       _warmLayerThumbnails();
     }
@@ -281,6 +290,8 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
   final clipPlayback = ClipPlayback();
   Future<void> preferenceWrite = Future.value();
   final surface = GlobalKey<_PaperState>();
+  final _timelineKey = GlobalKey<TimelinePanelState>();
+  final _playbackTap = TouchChord();
   BrushPreferences? brushPrefs;
   bool finger = true;
   SelectionShape selectionShape = SelectionShape.rectangle;
@@ -1650,6 +1661,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       onAcceptWithDetails: _dropColor,
       builder: (_, _, _) => Listener(
         onPointerDown: _beginCanvasContact,
+        onPointerMove: (e) => _playbackTap.move(e.pointer, e.position),
         onPointerUp: _endCanvasContact,
         onPointerCancel: _endCanvasContact,
         onPointerPanZoomStart: _beginCanvasContact,
@@ -1658,6 +1670,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       ),
     );
     final timeline = TimelinePanel(
+      key: _timelineKey,
       doc: doc,
       thumbnails: frameThumbnails,
       editClips: _openVideoPanel,
@@ -1673,6 +1686,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       playing: (v) {
         surface.currentState?.abort();
         setState(() {
+          _playbackTap.clear();
           animationPlaying = v;
           doc.setOnionPreview(!v && timelineVisible);
         });
