@@ -60,6 +60,32 @@ void main() {
       expect(reopened.count, 5);
     },
   );
+  test(
+    'recording charges shared queued paint once and preserves distinct edits',
+    () async {
+      final doc = Sketch(width: 32, height: 32);
+      dab(doc, 0xff123456);
+      final recorder = ProgressRecording(
+        dir,
+        queueBudget: Sketch.tilePixels * 4 + 8192,
+      );
+      await recorder.open(doc);
+      recorder.capture(doc);
+      recorder.capture(doc);
+      expect(recorder.stopped, isNull);
+      await recorder.drained;
+      expect(recorder.count, 3);
+      dab(doc, 0xff227733);
+      recorder.capture(doc);
+      dab(doc, 0xff559933);
+      recorder.capture(doc);
+      await recorder.drained;
+      expect(recorder.stopped, contains('encoding queue'));
+      expect(recorder.count, 4);
+      expect((await recorder.frame(3)).read(8, 8), 0xff227733);
+      expect(doc.read(8, 8), 0xff559933);
+    },
+  );
   test('recording stops on budget and leaves artwork writable', () async {
     final doc = Sketch(width: 32, height: 32);
     final r = ProgressRecording(dir, budget: 5);

@@ -1,6 +1,27 @@
 import 'dart:io';
+import 'dart:typed_data';
+import 'package:flutter/foundation.dart' show compute;
 import 'sketch.dart';
 import 'sketch_store.dart';
+
+// Run the directory traversal and file size queries together off the UI isolate.
+({int frames, int bytes}) _recordingInventory(String path) {
+  final frameName = RegExp(r'^frame-\d{6}\.json$');
+  var frames = 0, bytes = 0;
+  for (final entry in Directory(
+    path,
+  ).listSync(recursive: true, followLinks: false)) {
+    if (entry is! File) continue;
+    final name = entry.uri.pathSegments.last;
+    if (frameName.hasMatch(name)) {
+      frames++;
+    } else if (!name.endsWith('.z') && !name.endsWith('.photo')) {
+      continue;
+    }
+    bytes += entry.lengthSync();
+  }
+  return (frames: frames, bytes: bytes);
+}
 
 class ProgressRecording {
   ProgressRecording(
@@ -32,19 +53,9 @@ class ProgressRecording {
     await store.resumeArchive();
     final reason = File('${directory.path}/stopped.txt');
     if (await reason.exists()) stopped = await reason.readAsString();
-    await for (final entity in directory.list(
-      recursive: true,
-      followLinks: false,
-    )) {
-      if (entity is! File) continue;
-      final name = entity.uri.pathSegments.last;
-      if (RegExp(r'^frame-\d{6}\.json$').hasMatch(name)) {
-        count++;
-        bytes += await entity.length();
-      } else if (name.endsWith('.z') || name.endsWith('.photo')) {
-        bytes += await entity.length();
-      }
-    }
+    final inventory = await compute(_recordingInventory, directory.path);
+    count = inventory.frames;
+    bytes = inventory.bytes;
     _width = doc.width;
     _height = doc.height;
     if (count > 0) {
@@ -81,19 +92,30 @@ class ProgressRecording {
       return;
     }
     final image = doc.snapshotForDisk(currentFrameOnly: true);
-    final weight = image.layers.fold<int>(
-      1024,
-      (n, l) =>
-          n +
-          l.tiles.length * Sketch.tilePixels * 4 +
-          (l.photoBytes?.length ?? 0),
-    );
-    if (_pendingBytes + weight > queueBudget) {
+    // Stroke snapshots share unchanged copy-on-write tile buffers. Charge a
+    // buffer once until the last queued frame that references it is written.
+    final buffers = Set<TypedData>.identity();
+    var metadataBytes = 1024;
+    for (final layer in image.layers) {
+      buffers.addAll(layer.tiles.values);
+      buffers.addAll(layer.maskBytes.values);
+      if (layer.photoBytes case final photo?) buffers.add(photo);
+      metadataBytes += 256 + 64 * (layer.tiles.length + layer.maskBytes.length);
+    }
+    var addedBytes = metadataBytes;
+    for (final buffer in buffers) {
+      if (!_bufferOwners.containsKey(buffer))
+        addedBytes += buffer.lengthInBytes;
+    }
+    if (_pendingBytes + addedBytes > queueBudget) {
       _stop('Recording reached its encoding queue limit.');
       return;
     }
+    for (final buffer in buffers) {
+      _bufferOwners.update(buffer, (n) => n + 1, ifAbsent: () => 1);
+    }
     _queued++;
-    _pendingBytes += weight;
+    _pendingBytes += addedBytes;
     _tail = _tail
         .then((_) async {
           if (_encodeFailed) return;
@@ -118,10 +140,20 @@ class ProgressRecording {
         })
         .whenComplete(() {
           _queued--;
-          _pendingBytes -= weight;
+          _pendingBytes -= metadataBytes;
+          for (final buffer in buffers) {
+            final owners = _bufferOwners[buffer]!;
+            if (owners == 1) {
+              _bufferOwners.remove(buffer);
+              _pendingBytes -= buffer.lengthInBytes;
+            } else {
+              _bufferOwners[buffer] = owners - 1;
+            }
+          }
         });
   }
 
+  final _bufferOwners = Map<TypedData, int>.identity();
   bool _encodeFailed = false;
   int get width => _width;
   int get height => _height;

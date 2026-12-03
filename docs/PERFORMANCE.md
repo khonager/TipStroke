@@ -797,3 +797,16 @@ ranges for 20 pointer updates. Each run reports its median after warmup.
 These timings cover brush processing. Dense 512 px Smudge still averages about
 17 ms per update before rendering. Reproduce with
 `flutter test tool/large_brush_benchmark_test.dart -r expanded`.
+
+
+### Opening a drawing with a long progress recording
+
+The shared recorder counts saved frame manifests and tile files on one background
+worker when the editor opens. On a Linux runner with a warm filesystem cache, a
+recording with 2,000 manifests and 2,000 tile files opened in 36 ms, down from
+279 ms. The fixture checks the frame count and total bytes. Run
+`flutter test tool/recording_open_benchmark_test.dart -r expanded` to reproduce.
+
+The recorder also accounts for shared paint tiles once across pending frames.
+A new version of a tile is charged separately until the older frame finishes
+writing. The archive keeps its existing byte limit.
