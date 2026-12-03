@@ -1965,7 +1965,10 @@ class Sketch {
     final feathered = brush != null && (brush.soft || brush.source['stamp'] != null);
     final hardness = !feathered ? 1.0 : brush.soft && brush.usesInkMesh ? .04 : brush.hardness;
     final customShape = brush?.shape == 'BRISTLES' || brush?.shape == 'IMAGE';
-    final textured = brush != null && brush.grainType != 'NONE';
+    final grain = brush?.stampGrain;
+    final stampGrain = grain != null && !brush!.grainOnCanvas;
+    final grainLeft = stampGrain ? center.dx - radius : 0.0;
+    final grainTop = stampGrain ? center.dy - radius : 0.0;
     final graphite = pencil || shading || brush?.graphite == true;
     final graphiteValley = libraryPencil
         ? const [230, 190, 145, 100][(3 * shade * brush!.pencilGrain).round()] / 255
@@ -2076,7 +2079,7 @@ class Sketch {
               }
               final shapeCoverage = customShape ? brush.shapeAt(u, v)
                   : u.abs() > 1 || v.abs() > 1 ? 0.0 : 1.0;
-              amount *= textured ? shapeCoverage * brush.textureAt(x, y, u: u, v: v) : shapeCoverage;
+              amount *= grain == null ? shapeCoverage : shapeCoverage * grain.sample(x - grainLeft, y - grainTop);
             }
             if (graphite) {
               final grain = ((x * 73856093) ^ grainRow) & 255;
