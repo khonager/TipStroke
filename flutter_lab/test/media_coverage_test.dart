@@ -209,6 +209,37 @@ void main() {
     }
   });
 
+  testWidgets('expanded video step buttons seek adjacent drawing boundaries', (t) async {
+    final doc = videoSketch()..setFps(24);
+    await t.pumpWidget(MaterialApp(home: Scaffold(body: StatefulBuilder(
+      builder: (_, refresh) => TimelinePanel(
+        doc: doc, change: () => refresh(() {}), preview: () => refresh(() {}),
+        playing: (_) => refresh(() {}),
+      ),
+    ))));
+    await t.tap(find.byTooltip('Expand timeline'));
+    await t.pumpAndSettle();
+    Finder step(String label) => find.byWidgetPredicate(
+      (widget) => widget is IconButton && widget.tooltip == label,
+    );
+    final previous = step('Previous drawing step');
+    final next = step('Next drawing step');
+    expect(t.widget<IconButton>(previous).onPressed, isNull);
+    for (final (button, expected) in [(next, 41666), (next, 83333), (previous, 41666)]) {
+      await t.tap(button);
+      await t.pump();
+      expect(doc.videoPositionUs, expected);
+    }
+    doc.seekVideo(999998);
+    await t.tap(next);
+    await t.pump();
+    expect(doc.videoPositionUs, 999999);
+    expect(t.widget<IconButton>(next).onPressed, isNull);
+    await t.tap(previous);
+    await t.pump();
+    expect(doc.videoPositionUs, 958333);
+  });
+
   testWidgets('scrubbing a playing video pauses at the chosen position', (
     t,
   ) async {

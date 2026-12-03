@@ -1028,6 +1028,19 @@ extension MediaDrawings on Sketch {
   bool get _hasActiveCel =>
       mediaDrawingActive || _layers[_active].backgroundTiles != null;
 
+  bool stepVideoDrawing({required bool forward}) {
+    final edit = videoEdit;
+    if (edit == null) return false;
+    final cursor = videoPositionUs;
+    var tick = _drawingTickAt(cursor, fps);
+    if (forward) {
+      tick++;
+    } else if (tick * 1000000 ~/ fps == cursor) {
+      tick--;
+    }
+    return seekVideo(tick * 1000000 ~/ fps);
+  }
+
   int frameHoldTicks(int index) {
     final us = _frames[index].durationUs;
     return _videoEdit == null || us == null
@@ -1078,7 +1091,7 @@ extension MediaDrawings on Sketch {
       // A video gap hides ghosts even on tiles the current cel never painted.
       if (_onionPreview) _invalidateNeighbors();
       for (final layer in _layers) {
-        if (layer.backgroundTiles == null) layer.tiles.keys.forEach(_touch);
+        if (layer.backgroundTiles == null) layer.existingTiles.keys.forEach(_touch);
       }
       _covered = covered;
     }

@@ -582,6 +582,19 @@ class TimelinePanelState extends State<TimelinePanel>
                 children: [
                   expandButton,
                   playButton,
+                  if (coverage != null)
+                    for (final forward in [false, true])
+                      IconButton(
+                        tooltip: forward ? 'Next drawing step' : 'Previous drawing step',
+                        onPressed: running || (forward
+                            ? doc.videoPositionUs >= coverage.durationUs - 1
+                            : doc.videoPositionUs == 0)
+                            ? null
+                            : () {
+                                if (doc.stepVideoDrawing(forward: forward)) widget.change();
+                              },
+                        icon: Icon(forward ? Icons.navigate_next : Icons.navigate_before),
+                      ),
                   if (widget.editClips != null)
                     IconButton(
                       tooltip: 'Edit clips and keyframes',
