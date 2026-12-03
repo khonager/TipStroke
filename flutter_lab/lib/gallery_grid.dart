@@ -132,18 +132,23 @@ extension _GalleryGrid on _GalleryPageState {
         1,
         ((c.maxWidth - gap) / (layout.cardWidth + gap)).floor(),
       );
-      final imageHeight = math.min(
-        layout.cardWidth * .78,
-        c.maxHeight < 500 ? math.max(56.0, c.maxHeight * .32) : 280.0,
+      final width = (c.maxWidth - (columns + 1) * gap) / columns;
+      final ratios = [
+        for (final id in ids)
+          (byId[id]?.aspectRatio ?? 1.4).clamp(.5, 3.2).toDouble(),
+      ];
+      final caption = math.max(
+        48.0,
+        MediaQuery.textScalerOf(context).scale(36) + 6,
       );
       final grid = GridView.builder(
         key: PageStorageKey('drawings-${trash ? 'trash' : stack ?? 'home'}'),
         padding: EdgeInsets.all(gap),
-        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-          crossAxisCount: columns,
-          mainAxisSpacing: gap,
-          crossAxisSpacing: gap,
-          mainAxisExtent: imageHeight + 60 + (reordering ? 40 : 0),
+        gridDelegate: GalleryMasonryDelegate(
+          columns,
+          gap,
+          caption + (reordering ? 40 : 0),
+          ratios,
         ),
         itemCount: ids.length,
         itemBuilder: (context, index) {
@@ -202,7 +207,7 @@ extension _GalleryGrid on _GalleryPageState {
               enabled: !busy,
             );
           } else if (project != null) {
-            face = artworkImage(galleryThumbnail(project));
+            face = artworkImage(galleryThumbnail(project), fit: BoxFit.cover);
           } else if (members.isEmpty) {
             face = const Center(child: Icon(Icons.folder_outlined));
           } else {
@@ -234,17 +239,38 @@ extension _GalleryGrid on _GalleryPageState {
               ),
             );
           }
+          if (project != null &&
+              !trash &&
+              !selecting &&
+              !reordering &&
+              (project.aspectRatio < .5 || project.aspectRatio > 3.2)) {
+            face = Stack(
+              fit: StackFit.expand,
+              children: [
+                face,
+                Positioned(
+                  right: 0,
+                  bottom: 0,
+                  child: IconButton.filledTonal(
+                    tooltip: 'View full drawing',
+                    onPressed: busy ? null : inspect,
+                    icon: const Icon(Icons.open_in_full, size: 18),
+                  ),
+                ),
+              ],
+            );
+          }
           final card = Material(
             key: ValueKey(id),
-            color: Theme.of(context).colorScheme.surfaceContainer,
+            color: Colors.transparent,
             clipBehavior: Clip.antiAlias,
             shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(12),
+              borderRadius: BorderRadius.circular(3),
             ),
             child: Column(
               children: [
                 SizedBox(
-                  height: imageHeight,
+                  height: width / ratios[index],
                   width: double.infinity,
                   child: ColoredBox(
                     color: const Color(0xff292b30),
@@ -403,7 +429,7 @@ extension _GalleryGrid on _GalleryPageState {
                             width: 3,
                             color: Theme.of(context).colorScheme.primary,
                           ),
-                    borderRadius: BorderRadius.circular(12),
+                    borderRadius: BorderRadius.circular(3),
                   ),
                   child: child,
                 ),

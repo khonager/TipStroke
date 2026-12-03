@@ -2,6 +2,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ink_lab/gallery_page.dart';
+import 'package:ink_lab/gallery_masonry.dart';
 import 'package:ink_lab/gallery_layout.dart';
 import 'package:ink_lab/gallery_store.dart';
 import 'package:ink_lab/gallery_thumbnail.dart';
@@ -9,6 +10,69 @@ import 'package:ink_lab/sketch.dart';
 import 'package:ink_lab/sketch_store.dart';
 
 void main() {
+  testWidgets(
+    'portraits and strips pack by height and extreme crops open full artwork',
+    (t) async {
+      await t.binding.setSurfaceSize(const Size(400, 900));
+      addTearDown(() => t.binding.setSurfaceSize(null));
+      final support = Directory.systemTemp.createTempSync(
+        'tipstroke-gallery-ratios',
+      );
+      addTearDown(() => support.deleteSync(recursive: true));
+      final store = GalleryStore(Directory('${support.path}/flutter-ink-lab'));
+      final items = <GalleryProject>[];
+      await t.runAsync(() async {
+        await store.initialize();
+        for (final (name, width, height) in [
+          ('Portrait', 40, 80),
+          ('Wide', 80, 40),
+          ('Strip', 1600, 16),
+        ]) {
+          items.add(
+            await store.create(
+              name,
+              initializeDrawing: (file) async {
+                final sketch = Sketch(width: width, height: height);
+                await SketchStore(file).save(sketch);
+                await saveGalleryThumbnail(sketch, file);
+              },
+            ),
+          );
+        }
+        await (GalleryLayout(
+          store.root,
+        )..order.addAll(items.map((p) => p.id))).save();
+      });
+      await t.pumpWidget(
+        MaterialApp(
+          home: GalleryPage(
+            supportDirectory: support,
+            editor: (_) => const Scaffold(),
+          ),
+        ),
+      );
+      final keys = [
+        for (final p in items) find.byKey(ValueKey('thumbnail-${p.id}')),
+      ];
+      for (var n = 0; n < 100 && keys.last.evaluate().isEmpty; n++) {
+        await t.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 15)),
+        );
+        await t.pump();
+      }
+      final rects = keys.map(t.getRect).toList();
+      expect(rects[0].width / rects[0].height, closeTo(.5, .001));
+      expect(rects[1].width / rects[1].height, closeTo(2, .001));
+      expect(rects[2].left, rects[1].left);
+      expect(rects[2].top, lessThan(rects[0].bottom));
+      expect(rects[2].width / rects[2].height, closeTo(3.2, .001));
+      await t.tap(find.byTooltip('View full drawing'));
+      await t.pumpAndSettle();
+      expect(find.byTooltip('Close preview'), findsOneWidget);
+      expect(t.takeException(), isNull);
+      await t.pumpWidget(const SizedBox());
+    },
+  );
   testWidgets(
     'gallery persists size, opens projects and reorders by arrows and dragging',
     (t) async {
@@ -240,9 +304,8 @@ void main() {
       t.view.physicalSize = const Size(780, 380);
       await t.pumpAndSettle();
       final grid = t.widget<GridView>(find.byType(GridView));
-      final delegate =
-          grid.gridDelegate as SliverGridDelegateWithFixedCrossAxisCount;
-      expect(delegate.crossAxisCount, 4);
+      final delegate = grid.gridDelegate as GalleryMasonryDelegate;
+      expect(delegate.columns, 4);
       expect(find.text('New drawing'), findsOneWidget);
       expect(t.takeException(), isNull);
       await t.pumpWidget(const SizedBox.shrink());

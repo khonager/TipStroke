@@ -1,13 +1,20 @@
 import 'dart:io';
 import 'dart:math';
+import 'dart:typed_data';
 
 import 'native_import.dart' show isNativeDrawingId;
 
 class GalleryProject {
-  GalleryProject(this.directory, this.name, this.modified);
+  GalleryProject(
+    this.directory,
+    this.name,
+    this.modified, {
+    this.aspectRatio = 1,
+  });
   final Directory directory;
   final String name;
   final DateTime modified;
+  final double aspectRatio;
   File get sketchFile => File('${directory.path}/sketch.bin');
   String get id => directory.uri.pathSegments.where((s) => s.isNotEmpty).last;
 }
@@ -57,7 +64,46 @@ class GalleryStore {
     final timestamp = await manifest.exists()
         ? await manifest.lastModified()
         : await name.lastModified();
-    return GalleryProject(dir, title, timestamp);
+    return GalleryProject(
+      dir,
+      title,
+      timestamp,
+      aspectRatio: await _aspect(dir, manifest),
+    );
+  }
+
+  Future<double> _aspect(Directory dir, File manifest) async {
+    // The preview already incorporates the orientation chosen in the editor.
+    final png = File('${dir.path}/thumbnail.png');
+    if (await png.exists()) {
+      final input = await png.open();
+      try {
+        final bytes = await input.read(24);
+        if (bytes.length == 24) {
+          final header = ByteData.sublistView(bytes);
+          if (header.getUint32(0) == 0x89504e47 &&
+              header.getUint32(12) == 0x49484452) {
+            final width = header.getUint32(16), height = header.getUint32(20);
+            if (width > 0 && height > 0) return width / height;
+          }
+        }
+      } finally {
+        await input.close();
+      }
+    }
+    if (!await manifest.exists()) return 1;
+    final input = await manifest.open();
+    try {
+      final prefix = String.fromCharCodes(await input.read(512));
+      final size = RegExp(r'"width":(\d+),"height":(\d+)').firstMatch(prefix);
+      if (size != null) {
+        final w = int.tryParse(size[1]!), h = int.tryParse(size[2]!);
+        if (w != null && h != null && w > 0 && h > 0) return w / h;
+      }
+    } finally {
+      await input.close();
+    }
+    return 1;
   }
 
   Future<List<GalleryProject>> list({bool trash = false}) =>
