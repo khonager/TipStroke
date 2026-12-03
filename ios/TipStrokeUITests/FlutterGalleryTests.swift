@@ -89,13 +89,13 @@ final class FlutterGalleryTests: XCTestCase {
         item("Share").tap()
         // Complete a real, local share activity. The phone sheet can change
         // detents while its remote view loads, so a dismissal drag is ambiguous.
-        let copy = app.cells.matching(NSPredicate(format: "label == %@", "Copy")).firstMatch
+        let copyActivity = app.cells.matching(NSPredicate(format: "label == %@", "Copy")).firstMatch
         let copyButton = app.buttons["Copy"].firstMatch
         let copyReady = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-            (copy.exists && copy.isHittable) || (copyButton.exists && copyButton.isHittable)
+            (copyActivity.exists && copyActivity.isHittable) || (copyButton.exists && copyButton.isHittable)
         }, object: nil)
         XCTAssertEqual(XCTWaiter.wait(for: [copyReady], timeout: 30), .completed, app.debugDescription)
-        if copy.exists && copy.isHittable { copy.tap() } else { copyButton.tap() }
+        if copyActivity.exists && copyActivity.isHittable { copyActivity.tap() } else { copyButton.tap() }
         let dismissed = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
             !item("ActivityListView").exists && !item("ShareSheet.RemoteContainerView").exists
         }, object: nil)
