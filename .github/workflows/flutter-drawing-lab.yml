@@ -116,6 +116,8 @@ jobs:
 
           Studio sizes reach 65,536 px. Stamp tilt survives reopening and scales the whole mark. Oval, bristle and rotated square tips preserve their shapes. Ink tips support roundness, texture, separate stamps and overlapping flow.
 
+          The live layer opacity slider stays in place as its percentage changes.
+
           For GIF export, Settings → Export destination offers Ask every time, Gallery or Files.
           NOTES
           if [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/experiment/flutter-drawing" --jq .object.sha)" != "$GITHUB_SHA" ]]; then
