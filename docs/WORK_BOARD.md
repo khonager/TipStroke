@@ -11,8 +11,8 @@
 
 | Work | Current status |
 | --- | --- |
-| Next bundle | Bucket Fill and the eyedropper stay legible on white paper. A failed video seek clears the old frame and its sampled colors. Moving photos reuse decoded sources during export. The shared suite passed 511 tests. A separate check passed the Android → Flutter → Android editable round trip and replayed the result in Flutter. [Development review](https://github.com/khonager/TipStroke/pull/6) · [Native file exchange](https://github.com/khonager/TipStroke/actions/runs/47217554624) |
-| Animation parity | Reopened split PNGs and videos respect paint layer order and onion skins. Export omits the ghosts. Dense, continuously changing scenes still need sustained playback measurements. [Animation checklist](FLUTTER_PARITY.md#animation-and-the-native-editor-cutover) |
+| Next bundle | Bucket Fill and the eyedropper stay legible on white paper. A failed video seek clears the old frame and its sampled colors. Moving photos reuse decoded sources during export. Gallery drops preview their destination, onion controls avoid redundant redraws, and paged exports discard tile lookup entries from earlier cels. The shared suite passed 513 tests. A separate check passed the Android → Flutter → Android editable round trip and replayed the result in Flutter. [Development review](https://github.com/khonager/TipStroke/pull/6) · [Native file exchange](https://github.com/khonager/TipStroke/actions/runs/47217554624) |
+| Animation parity | Reopened split PNGs and videos respect paint layer order and onion skins. Export omits the ghosts. Android and iPhone also exported a moving video over a second video with 24 changing paint cels and verified three positions from the MP4. Sustained playback on physical devices remains open. [Measurements](PERFORMANCE.md#changing-paint-over-two-video-layers) [Animation checklist](FLUTTER_PARITY.md#animation-and-the-native-editor-cutover) |
 
 ## Next milestones
 

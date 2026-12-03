@@ -1210,3 +1210,14 @@ Both cloud hosts exported 28,800 frames at 24 fps and reopened the MP4 to check 
 The fixture measures long holds and a pose change. Sustained drawing changes, multiple moving source videos and physical-device memory pressure remain separate tests. [Mobile export trial](https://github.com/khonager/TipStroke/actions/runs/47130302815)
 
 Gallery animation export keeps a lookup of decoded tile files for the current drawing so consecutive cels can share unchanged paint. Visiting an unrelated cel drops the previous filenames from that lookup. A regression retains the earlier cel, revisits it after another drawing, and checks that its pixels reload correctly. The timeline manifest still scales with project length.
+
+## Changing paint over two video layers
+
+A one-second 256 × 256 scene uses two MP4 sources sampled at different times. The upper clip moves beneath a paint layer with 24 distinct cels. The gallery exporter reopened the saved project and encoded 24 frames. Both hosts decoded three positions from the output and verified the background, moving clip and pen mark.
+
+| Cloud host | MP4 export | Starting RSS | Sampled peak RSS |
+| --- | ---: | ---: | ---: |
+| Android emulator | 5.28 s | 268.5 MiB | 277.8 MiB |
+| iPhone simulator | 1.99 s | 481.3 MiB | 538.8 MiB |
+
+Timing covers export. Memory samples were taken as frames were written. Sustained interactive playback and long-scene memory on physical hardware remain open. [Mobile run](https://github.com/khonager/TipStroke/actions/runs/47221645203)
