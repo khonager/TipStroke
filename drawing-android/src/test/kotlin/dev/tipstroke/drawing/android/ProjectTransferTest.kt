@@ -35,6 +35,9 @@ class ProjectTransferTest {
         val ids = List(2) { library.newId() }
         try {
             ids.forEachIndexed { index, id -> ProjectPersistence.save(context.contentResolver, library, id, "Drawing $index", snapshot).getOrThrow() }
+            val companion = requireNotNull(javaClass.getResourceAsStream("/recording/v1.tsr")).use { it.readBytes() }
+            for (id in ids) File(library.projectDirectory(id), "process-portable.tsr").writeBytes(companion)
+            File(library.projectDirectory(ids.first()), "process.tsr").writeText("Unsupported recording")
             val stack = library.stackDrawing(ids[0], "drawing:${ids[1]}")!!
             library.renameStack(stack, "My animation")
             val bytes = ByteArrayOutputStream().also { ProjectTransfer.exportProjects(library, ids, it) }.toByteArray()
@@ -44,6 +47,7 @@ class ProjectTransferTest {
             val imported = library.list().filter { it.id !in ids }
             imported.forEach { drawing ->
                 val original = library.list().first { it.id in ids && it.name == drawing.name }
+                assertArrayEquals(companion, File(library.projectDirectory(drawing.id), "process-portable.tsr").readBytes())
                 val relative = "animation/cels/paint/frame/0_0.png"
                 assertArrayEquals(File(library.projectDirectory(original.id), relative).readBytes(), File(library.projectDirectory(drawing.id), relative).readBytes())
                 val loaded = ProjectPersistence.load(library.projectDirectory(drawing.id)).getOrThrow()
