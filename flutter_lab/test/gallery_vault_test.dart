@@ -22,7 +22,7 @@ void main() {
         return store.create(
           'Private sketch',
           initializeDrawing: (f) =>
-              SketchStore(f).save(Sketch(width: 64, height: 64)),
+              SketchStore(f).save(Sketch(width: 6400, height: 64)),
         );
       }))!;
       const channel = MethodChannel('dev.tipstroke/media');
@@ -124,6 +124,34 @@ void main() {
       await pull();
       await waitFor(() => find.text('Private sketch').evaluate().isNotEmpty);
       expect(host, [true]);
+      final cover = find.bySemanticsLabel('Open Private sketch');
+      expect(cover, findsOneWidget);
+      final coverSize = t.getSize(cover);
+      expect(coverSize.aspectRatio, closeTo(3.2, .02));
+      final center = t.getCenter(cover);
+      final left = await t.startGesture(
+        center - const Offset(4, 0),
+        pointer: 5,
+      );
+      final right = await t.startGesture(
+        center + const Offset(4, 0),
+        pointer: 6,
+      );
+      await left.moveBy(const Offset(-64, 0));
+      await right.moveBy(const Offset(64, 0));
+      await left.up();
+      await right.up();
+      await advance();
+      expect(find.byTooltip('Close preview'), findsOneWidget);
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      await t.pump();
+      expect(find.byTooltip('Close preview'), findsNothing);
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await t.pump();
+      await t.tap(find.text('Unlock vault'));
+      await advance();
+      await t.tap(find.byTooltip('Close preview'));
+      await advance();
       await t.tap(find.text('Private sketch'));
       await advance();
       expect(find.text('Canvas for Private sketch'), findsOneWidget);

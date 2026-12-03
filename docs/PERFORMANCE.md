@@ -1196,3 +1196,15 @@ The .33 signed comparison painted 32 bands with native Ink and Flutter Direct ro
 | 8192² | 1 | 124.7 / 178.8 | 2.50 / 5.14 |
 
 Flutter restored all 32 sampled bands after redo at each size. On native at 8192² the screenshot check detected paint in 23 bands, two of which returned to baseline during the 32 undo taps. Redo restored the painted appearance of all 23. Both undo and redo controls accepted the 32 taps.
+
+
+## Twenty-minute 1080p animation export
+
+Both cloud hosts exported 28,800 frames at 24 fps and reopened the MP4 to check its duration, dimensions and the position of a held photo across a transform key.
+
+| Host | Export and verification | Starting process RSS | Sampled peak RSS | MP4 size |
+| --- | ---: | ---: | ---: | ---: |
+| Android emulator | 38 min 30 s | 250 MiB | 273 MiB | 28.9 MiB |
+| iPhone simulator | 9 min 6 s | 507 MiB | 1.18 GiB | 7.0 MiB |
+
+The fixture measures long holds and a pose change. Sustained drawing changes, multiple moving source videos and physical-device memory pressure remain separate tests. [Mobile export trial](https://github.com/khonager/TipStroke/actions/runs/47130302815)

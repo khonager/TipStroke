@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'gallery_store.dart';
+import 'gallery_masonry.dart';
 import 'gallery_inspection.dart';
 
 Future<bool> authenticateVault() async =>
@@ -209,7 +210,13 @@ class _VaultPullState extends State<VaultPull> {
 }
 
 class PrivateDrawings extends StatefulWidget {
-  const PrivateDrawings({super.key, required this.store, required this.editor});
+  const PrivateDrawings({
+    super.key,
+    required this.store,
+    required this.editor,
+    required this.cardWidth,
+  });
+  final int cardWidth;
   final GalleryStore store;
   final Widget Function(GalleryProject) editor;
   @override
@@ -224,6 +231,17 @@ class _PrivateDrawingsState extends State<PrivateDrawings> {
     setState(() {
       items = updated;
     });
+  }
+
+  final inspection = InspectionCache();
+
+  Future<void> open(GalleryProject project) async {
+    await Navigator.push<void>(
+      context,
+      MaterialPageRoute(builder: (_) => widget.editor(project)),
+    );
+    await galleryThumbnail(project).evict();
+    if (mounted) refresh();
   }
 
   Future<void> restore(GalleryProject p) async {
@@ -260,31 +278,68 @@ class _PrivateDrawingsState extends State<PrivateDrawings> {
         final projects = state.data!;
         if (projects.isEmpty)
           return const Center(child: Text('No drawings in the vault'));
-        return ListView.builder(
-          itemCount: projects.length,
-          itemBuilder: (_, i) {
-            final p = projects[i];
-            return ListTile(
-              leading: SizedBox(
-                width: 56,
-                child: artworkImage(galleryThumbnail(p)),
-              ),
-              title: Text(p.name),
-              trailing: IconButton(
-                tooltip: 'Return to gallery',
-                icon: const Icon(Icons.drive_file_move_outlined),
-                onPressed: busy ? null : () => restore(p),
-              ),
-              onTap: busy
-                  ? null
-                  : () async {
-                      await Navigator.push<void>(
-                        context,
-                        MaterialPageRoute(builder: (_) => widget.editor(p)),
-                      );
-                      await galleryThumbnail(p).evict();
-                      if (mounted) refresh();
-                    },
+        return LayoutBuilder(
+          builder: (context, bounds) {
+            final masonry = GalleryMasonryDelegate.forViewport(
+              bounds,
+              preferredWidth: widget.cardWidth,
+              scaledCaption: MediaQuery.textScalerOf(context).scale(36),
+              artworkRatios: projects.map((p) => p.aspectRatio),
+            );
+            return GridView.builder(
+              padding: EdgeInsets.all(masonry.gap),
+              gridDelegate: masonry,
+              itemCount: projects.length,
+              itemBuilder: (_, index) {
+                final project = projects[index];
+                return Material(
+                  clipBehavior: Clip.antiAlias,
+                  borderRadius: BorderRadius.circular(12),
+                  color: Theme.of(context).colorScheme.surfaceContainer,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Expanded(
+                        child: PinchArtwork(
+                          key: ValueKey(project.id),
+                          project: project,
+                          open: () => open(project),
+                          inspect: () =>
+                              inspectDrawing(context, project, inspection),
+                          enabled: !busy,
+                        ),
+                      ),
+                      SizedBox(
+                        height: masonry.caption,
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: InkWell(
+                                onTap: busy ? null : () => open(project),
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                  ),
+                                  child: Text(
+                                    project.name,
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                              ),
+                            ),
+                            IconButton(
+                              tooltip: 'Return to gallery',
+                              icon: const Icon(Icons.drive_file_move_outlined),
+                              onPressed: busy ? null : () => restore(project),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              },
             );
           },
         );

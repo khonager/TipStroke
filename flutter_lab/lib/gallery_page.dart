@@ -466,7 +466,7 @@ class _GalleryPageState extends State<GalleryPage> {
   Future<void> _openVault() => _perform(() async {
     final shield = VaultShield.of(context);
     if (shield == null || !await authenticateVault() || !mounted) return;
-    final route = MaterialPageRoute<void>(builder: (_) => PrivateDrawings(store: store, editor: widget.editor));
+    final route = MaterialPageRoute<void>(builder: (_) => PrivateDrawings(store: store, editor: widget.editor, cardWidth: layout.cardWidth));
     await shield.begin();
     try {
       if (!mounted) return;
