@@ -8,6 +8,26 @@ import 'support/canvas_snapshot.dart';
 const dark = 0xff242328;
 
 void main() {
+  testWidgets('a shared solid fill uploads once and detaches an edited tile', (t) async {
+    final doc = Sketch(width: 384, height: 128)..color = 0xff337755;
+    await doc.fillAt(0, 0);
+    final view = CanvasSnapshot(t);
+    await view.open(doc);
+    await view.pixels();
+    final first = view.paper.images[0];
+    final second = view.paper.images[1];
+    expect(first.isCloneOf(second), isTrue);
+    final dynamic page = t.state(find.byType(DrawingPage));
+    final Sketch live = page.doc;
+    live..tool = DrawingTool.pen..nib = InkNib.direct..size = 12..color = 0xff992222;
+    live.start(const Offset(64, 64), 1, 0, 0);
+    live.finish();
+    page.setState(() {});
+    final read = await view.pixels();
+    expect(view.paper.images[0].isCloneOf(view.paper.images[1]), isFalse);
+    final untouched = view.screen(192, 64);
+    expect(read(untouched.dx.floor(), untouched.dy.floor()), 0x337755ff);
+  });
   testWidgets(
     'a sparse layer reuses isolated tiles while overlapping paint blends live',
     (t) async {

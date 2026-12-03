@@ -159,7 +159,9 @@ void main() {
         ..fillRange(0, Sketch.tilePixels, 0xff27558a);
       final tiles = {
         for (var y = 31; y <= 32; y++)
-          for (var x = 26; x < 38; x++) y * sketch.columns + x: tile,
+          for (var x = 26; x < 38; x++)
+            y * sketch.columns + x: Uint32List.fromList(tile)
+              ..[0] = 0xff275580 + x + y,
       };
       sketch.addImportedTiles(0, tiles);
       final view = CanvasSnapshot(tester);

@@ -1,3 +1,4 @@
+import 'dart:typed_data';
 import 'export_destination.dart';
 import 'dart:async';
 import 'dart:io';
@@ -2909,6 +2910,50 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
     return isolated?.index == layer ? isolated!.opacity : widget.doc.layerOpacity(layer);
   }
 
+  // During a single paint, repeated tile buffers have identical pixels. Cloned
+  // image handles let each canvas position keep its independent cache lifetime.
+  Uint32List? _uploadPixels;
+  int _uploadSide = 0;
+  ui.Image? _uploadedImage;
+  List<void Function(ui.Image)>? _waitingForUpload;
+
+  ui.Image? _uploadTile(
+    Uint32List tile, int level, void Function(ui.Image) receive,
+  ) {
+    final side = Sketch.tileSize ~/ level;
+    if (identical(tile, _uploadPixels) && side == _uploadSide) {
+      if (_uploadedImage case final image?) return image.clone();
+      if (_waitingForUpload case final listeners?) {
+        listeners.add(receive);
+        return null;
+      }
+    }
+    _uploadPixels = tile;
+    _uploadSide = side;
+    _uploadedImage = null;
+    _waitingForUpload = null;
+    if (widget.diagnostics case final measurements?) measurements.textures++;
+    final bytes = tileBgra(tile, Sketch.tileSize, level);
+    if (syncImagesSupported) {
+      try {
+        return _uploadedImage = ui.decodeImageFromPixelsSync(
+          bytes, side, side, ui.PixelFormat.bgra8888,
+        );
+      } catch (reason) {
+        if (!reason.toString().contains('not implemented on Skia')) rethrow;
+        syncImagesSupported = false;
+      }
+    }
+    final listeners = _waitingForUpload = [receive];
+    ui.decodeImageFromPixels(bytes, side, side, ui.PixelFormat.bgra8888, (result) {
+      for (final deliver in listeners) {
+        deliver(result.clone());
+      }
+      result.dispose();
+    });
+    return null;
+  }
+
   ui.Image? imageFor(int index, int step, bool includeBackground, int? isolatedLayer) {
     final isolated = isolatedLayer != null;
     final fitting = fitStart != null;
@@ -2950,43 +2995,25 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
     }
     ui.Image? image;
     if (tile != null) {
-      if (widget.diagnostics case final measurements?) measurements.textures++;
-      final bytes = tileBgra(tile, Sketch.tileSize, level);
-      if (syncImagesSupported) {
-        try {
-          image = ui.decodeImageFromPixelsSync(
-            bytes,
-            side,
-            side,
-            ui.PixelFormat.bgra8888,
-          );
-        } catch (reason) {
-          // Flutter currently implements synchronous pixel images only on Impeller.
-          if (!reason.toString().contains('not implemented on Skia')) rethrow;
-          syncImagesSupported = false;
+      final requestedGeneration = generation, pressureEpoch = texturePressureEpoch;
+      image = _uploadTile(tile, level, (result) {
+        if (!mounted || requestedGeneration != generation) {
+          result.dispose();
+          return;
         }
-      }
-      if (!syncImagesSupported) {
+        pending.remove(index);
+        if (pressureEpoch != texturePressureEpoch && !_tileOnScreen(index, _visibleDocumentRect())) {
+          result.dispose();
+          return;
+        }
+        images.remove(index)?.dispose();
+        images[index] = result;
+        markReady();
+        _schedule();
+      });
+      if (image == null) {
         pending.add(index);
-        final requestedGeneration = generation, pressureEpoch = texturePressureEpoch;
-        ui.decodeImageFromPixels(bytes, side, side, ui.PixelFormat.bgra8888, (
-          result,
-        ) {
-          if (!mounted || requestedGeneration != generation) {
-            result.dispose();
-            return;
-          }
-          pending.remove(index);
-          if (pressureEpoch != texturePressureEpoch && !_tileOnScreen(index, _visibleDocumentRect())) {
-            result.dispose();
-            return;
-          }
-          images.remove(index)?.dispose();
-          images[index] = result;
-          markReady();
-          _schedule();
-        });
-        return images[index];
+        return cached;
       }
     }
     images.remove(index)?.dispose();
@@ -3010,6 +3037,9 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
   }
 
   void _endTilePaint() {
+    _uploadPixels = null;
+    _uploadedImage = null;
+    _waitingForUpload = null;
     if (_fitTileStep == null || fitStart != null) return;
     if (!_fitTilesDeferred) {
       _fitTileStep = null;
