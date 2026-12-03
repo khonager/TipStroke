@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:isolate';
 import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
@@ -85,10 +86,9 @@ class _FilterState extends State<_FilterEditor> {
                   if (v != null)
                     setState(() {
                       kind = v;
-                      radius = radius.clamp(
-                        1,
-                        v == RasterFilter.motion ? 128 : 32,
-                      );
+                      radius = v == RasterFilter.motion
+                          ? math.max(32, radius)
+                          : math.min(32, radius);
                     });
                 },
               ),
@@ -102,12 +102,16 @@ class _FilterState extends State<_FilterEditor> {
               ),
               if (kind == RasterFilter.motion)
                 _ValueSlider(
-                  'Angle',
-                  angle,
-                  -180,
+                  'Direction',
+                  angle < 0 ? angle + 180 : angle,
+                  0,
                   180,
-                  '${angle.round()}°',
+                  '${(angle < 0 ? angle + 180 : angle).round()}°',
                   (v) => setState(() => angle = v),
+                  leading: Transform.rotate(
+                    angle: angle * math.pi / 180,
+                    child: const Icon(Icons.horizontal_rule, size: 24),
+                  ),
                 ),
               if (kind == RasterFilter.perspective) ...[
                 _ValueSlider(
@@ -141,7 +145,7 @@ class _FilterState extends State<_FilterEditor> {
                   intensity,
                   0,
                   3,
-                  intensity.toStringAsFixed(1),
+                  '${(intensity * 100).round()}%',
                   (v) => setState(() => intensity = v),
                 ),
               ],
@@ -207,8 +211,12 @@ class _ValueSlider extends StatelessWidget {
     this.min,
     this.max,
     this.formatted,
-    this.setValue,
-  );
+    this.setValue, {
+    this.leading,
+    this.divisions,
+  });
+  final Widget? leading;
+  final int? divisions;
   final String title, formatted;
   final double value, min, max;
   final ValueChanged<double> setValue;
@@ -216,8 +224,23 @@ class _ValueSlider extends StatelessWidget {
   Widget build(BuildContext context) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
-      Text('$title  $formatted'),
-      Slider(value: value, min: min, max: max, onChanged: setValue),
+      if (leading == null)
+        Text('$title  $formatted')
+      else
+        Row(
+          children: [
+            leading!,
+            const SizedBox(width: 8),
+            Flexible(child: Text('$title  $formatted')),
+          ],
+        ),
+      Slider(
+        value: value,
+        min: min,
+        max: max,
+        divisions: divisions,
+        onChanged: setValue,
+      ),
     ],
   );
 }
@@ -237,8 +260,10 @@ class _FilterPreview extends StatefulWidget {
 
 class _PreviewState extends State<_FilterPreview> {
   ui.Image? image;
-  Timer? timer;
+  bool previewFailed = false;
   int revision = 0;
+  bool rendering = false;
+  int? frame;
   late final source = widget.doc.effectPreview(widget.index, 128);
   @override
   void initState() {
@@ -253,38 +278,54 @@ class _PreviewState extends State<_FilterPreview> {
   }
 
   void refresh() {
-    final version = ++revision;
-    timer?.cancel();
-    timer = Timer(const Duration(milliseconds: 80), () {
-      if (!mounted) return;
-      final (w, h, pixels) = source;
-      final v = widget.settings;
-      final scaled = FilterSettings(
-        kind: v.kind,
-        radius: math.max(1, (v.radius * w / widget.doc.width).round()),
-        angle: v.angle,
-        centerX: v.centerX,
-        centerY: v.centerY,
-        threshold: v.threshold,
-        intensity: v.intensity,
-      );
-      final rendered = filterPatch(pixels, w, h, scaled, width: w, height: h);
-      _decodePreview(w, h, rendered, (result) {
-        if (!mounted || version != revision) {
-          result.dispose();
-          return;
-        }
-        setState(() {
-          image?.dispose();
-          image = result;
-        });
-      });
+    revision++;
+    if (rendering || frame != null) return;
+    frame = WidgetsBinding.instance.scheduleFrameCallback((_) {
+      frame = null;
+      if (mounted) unawaited(_render());
     });
+  }
+
+  Future<void> _render() async {
+    rendering = true;
+    final version = revision;
+    final (w, h, pixels) = source;
+    final v = widget.settings;
+    final scaled = FilterSettings(
+      kind: v.kind,
+      radius: math.max(1, (v.radius * w / widget.doc.width).round()),
+      angle: v.angle,
+      centerX: v.centerX,
+      centerY: v.centerY,
+      threshold: v.threshold,
+      intensity: v.intensity,
+    );
+    try {
+      final result = await _renderFilterPreview(pixels, w, h, scaled);
+      if (!mounted) {
+        result.dispose();
+        return;
+      }
+      setState(() {
+        image?.dispose();
+        image = result;
+        previewFailed = false;
+      });
+    } catch (_) {
+      if (mounted) setState(() => previewFailed = true);
+    } finally {
+      rendering = false;
+      // Show each completed preview during a continuous drag, then jump to
+      // the most recent settings without queueing the intervening positions.
+      if (mounted && revision != version) refresh();
+    }
   }
 
   @override
   void dispose() {
-    timer?.cancel();
+    if (frame case final callback?) {
+      WidgetsBinding.instance.cancelFrameCallbackWithId(callback);
+    }
     image?.dispose();
     super.dispose();
   }
@@ -294,17 +335,35 @@ class _PreviewState extends State<_FilterPreview> {
     height: 112,
     child: ColoredBox(
       color: Color(widget.doc.effectiveBackground),
-      child: RawImage(image: image, fit: BoxFit.contain),
+      child: previewFailed
+          ? const Center(child: Text('Preview unavailable'))
+          : RawImage(image: image, fit: BoxFit.contain),
     ),
   );
 }
 
-void _decodePreview(
+Future<ui.Image> _renderFilterPreview(
+  Uint32List pixels,
   int w,
   int h,
-  Uint32List rendered,
-  void Function(ui.Image) complete,
-) {
+  FilterSettings settings,
+) async {
+  final bytes = await Isolate.run(() {
+    final rendered = filterPatch(pixels, w, h, settings, width: w, height: h);
+    return _previewRgba(rendered, w, h);
+  });
+  final result = Completer<ui.Image>();
+  ui.decodeImageFromPixels(
+    bytes,
+    w,
+    h,
+    ui.PixelFormat.rgba8888,
+    result.complete,
+  );
+  return result.future;
+}
+
+Uint8List _previewRgba(Uint32List rendered, int w, int h) {
   final bytes = Uint8List(w * h * 4);
   for (int i = 0; i < rendered.length; i++) {
     final c = rendered[i], a = c >>> 24;
@@ -313,7 +372,7 @@ void _decodePreview(
     bytes[i * 4 + 2] = (c & 255) * a ~/ 255;
     bytes[i * 4 + 3] = a;
   }
-  ui.decodeImageFromPixels(bytes, w, h, ui.PixelFormat.rgba8888, complete);
+  return bytes;
 }
 
 class _ColorizeEditor extends StatefulWidget {
@@ -422,8 +481,9 @@ class _ColorizeState extends State<_ColorizeEditor> {
                   gap,
                   0,
                   4,
-                  '${gap.round()}',
+                  '${gap.round()} analysis pixels',
                   (v) => change(() => gap = v),
+                  divisions: 4,
                 ),
                 _ValueSlider(
                   'Ink threshold',

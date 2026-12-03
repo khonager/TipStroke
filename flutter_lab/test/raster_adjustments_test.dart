@@ -5,10 +5,60 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ink_lab/tip_controls.dart';
 import 'support/canvas_snapshot.dart';
+import 'package:ink_lab/filter_dialogs.dart';
 import 'package:ink_lab/layer_filters.dart';
 import 'package:ink_lab/sketch.dart';
 
 void main() {
+  testWidgets('motion blur shows its axis and refreshes during a slider drag', (
+    t,
+  ) async {
+    final doc = Sketch(width: 32, height: 32)
+      ..addImportedTiles(0, {
+        0: Uint32List(Sketch.tilePixels)..[16] = 0xff334466,
+      });
+    await t.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) => TextButton(
+            onPressed: () => editFilter(context, doc, 0),
+            child: const Text('Open'),
+          ),
+        ),
+      ),
+    );
+    await t.tap(find.text('Open'));
+    await t.pumpAndSettle();
+    await t.tap(find.byType(DropdownButton<RasterFilter>));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Motion blur').last);
+    await t.pumpAndSettle();
+    expect(find.text('Radius  32 px'), findsOneWidget);
+    expect(find.byIcon(Icons.horizontal_rule), findsOneWidget);
+    final direction = find.byType(Slider).last;
+    expect(t.widget<Slider>(direction).min, 0);
+    expect(t.widget<Slider>(direction).max, 180);
+    final picture = find.descendant(
+      of: find.byType(AlertDialog),
+      matching: find.byType(RawImage),
+    );
+    final snapshots = <ui.Image>{};
+    for (var i = 0; i < 50; i++) {
+      t.widget<Slider>(direction).onChanged!(i.toDouble());
+      await t.pump(const Duration(milliseconds: 12));
+      await t.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 8)),
+      );
+      final image = t.widget<RawImage>(picture).image;
+      if (image != null) snapshots.add(image);
+      if (snapshots.length >= 3) break;
+    }
+    expect(snapshots.length, greaterThanOrEqualTo(3));
+    await t.tap(find.text('Cancel'));
+    await t.pumpAndSettle();
+    expect(doc.layerFilter(0), isNull);
+  });
+
   testWidgets(
     'Drawing tools creates hints and previews colors without changing the saved layers',
     (t) async {
