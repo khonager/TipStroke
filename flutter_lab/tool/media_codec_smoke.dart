@@ -47,8 +47,15 @@ Future<void> main() async {
     if (ms < 1500 || ms > 2550)
       throw StateError('Unexpected encoded duration: $ms');
     final metadata = await MediaDecoder.videoInfo(movie.path);
-    if (metadata != (durationMs: ms, width: 66, height: 66)) {
-      throw StateError('Unexpected dimensions or duration: $metadata');
+    final rate = metadata.frameRate;
+    if (metadata.durationMs != ms ||
+        metadata.width != 66 ||
+        metadata.height != 66 ||
+        rate == null ||
+        (rate - 6).abs() > .05) {
+      throw StateError(
+        'Unexpected movie dimensions, duration or frame rate: $metadata',
+      );
     }
     for (final entry in [(200, true), (1400, false)]) {
       final image = img.decodePng(
