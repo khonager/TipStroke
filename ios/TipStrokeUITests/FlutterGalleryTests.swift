@@ -92,12 +92,12 @@ final class FlutterGalleryTests: XCTestCase {
         XCTAssertEqual(XCTWaiter.wait(for: [canSave], timeout: 10), .completed, app.debugDescription)
         keep(app.screenshot(), "Editable project in Files")
         filesSave.tap()
-        let backInEditor = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-            !filesSave.exists && export.isHittable
-        }, object: nil)
-        XCTAssertEqual(XCTWaiter.wait(for: [backInEditor], timeout: 20), .completed, app.debugDescription)
-
-        item("Canvas actions").tap()
+        // A remote Files picker can dismiss before Flutter rebuilds its
+        // accessibility tree. Wait for dismissal, then use a fresh button query.
+        XCTAssertTrue(filesSave.waitForNonExistence(timeout: 90), app.debugDescription)
+        let canvasActions = app.buttons["Canvas actions"]
+        XCTAssertTrue(canvasActions.waitForExistence(timeout: 30), app.debugDescription)
+        canvasActions.tap()
         item("Animation timeline").tap()
         item("Add blank frame").tap()
         export.tap()
