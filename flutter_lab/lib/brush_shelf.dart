@@ -6,6 +6,7 @@ import 'brush_catalog.dart';
 import 'brush_exchange.dart';
 import 'brush_preferences.dart';
 import 'brush_specimen.dart';
+import 'pixel_tip_preview.dart';
 import 'brush_library_panel.dart';
 import 'export_destination.dart';
 
@@ -314,7 +315,7 @@ class _BrushShelfState extends State<BrushShelf> {
       buffer.add(part);
     }
     current = shelf.importFile(buffer.takeBytes()).first;
-    group = '/custom';
+    group = shelf.pixelTool(current) == null ? '/custom' : null;
   }
 
   Future<void> export(
@@ -337,7 +338,10 @@ class _BrushShelfState extends State<BrushShelf> {
 
   @override
   Widget build(BuildContext context) {
-    final members = shelf.brushesIn(group);
+    final all = shelf.brushesIn(group);
+    final members = widget.erasing
+        ? all.where((brush) => shelf.pixelTool(brush) == null).toList()
+        : all;
     final visible = query.isEmpty
         ? members
         : members.where((brush) => matches(brush, query)).toList();
@@ -384,9 +388,9 @@ class _BrushShelfState extends State<BrushShelf> {
                   IconButton(
                     tooltip: 'Export $category pack',
                     icon: const Icon(Icons.file_upload_outlined),
-                    onPressed: busy || members.isEmpty
+                    onPressed: busy || all.isEmpty
                         ? null
-                        : () => action(() => export(members, label: category)),
+                        : () => action(() => export(all, label: category)),
                   ),
                 if (selectedCategory case final category?)
                   PopupMenuButton<String>(
@@ -458,7 +462,8 @@ class _BrushShelfState extends State<BrushShelf> {
                     }
                   }),
                   itemBuilder: (_) => [
-                    const PopupMenuItem(
+                    PopupMenuItem(
+                      enabled: shelf.pixelTool(current) == null,
                       value: 'new',
                       child: Text('Create from selected brush'),
                     ),
@@ -546,6 +551,7 @@ class _BrushShelfState extends State<BrushShelf> {
                 itemBuilder: (context, index) {
                   final b = visible[index];
                   final author = authorOf(b);
+                  final pixel = shelf.pixelTool(b);
                   return ListTile(
                     key: ValueKey(b.id),
                     title: Text(b.name),
@@ -559,13 +565,16 @@ class _BrushShelfState extends State<BrushShelf> {
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                           ),
-                        BrushSpecimen(
-                          brush: b,
-                          revision: _sampleRevisions[b] ?? 0,
-                          color: widget.color,
-                          height: 28,
-                          sample: _shelfSample,
-                        ),
+                        if (pixel != null)
+                          PixelTipPreview(pixel)
+                        else
+                          BrushSpecimen(
+                            brush: b,
+                            revision: _sampleRevisions[b] ?? 0,
+                            color: widget.color,
+                            height: 28,
+                            sample: _shelfSample,
+                          ),
                       ],
                     ),
                     selected: b.id == current.id,
@@ -614,18 +623,21 @@ class _BrushShelfState extends State<BrushShelf> {
                             value: '/edit',
                             child: Text('Edit tip'),
                           ),
-                        const PopupMenuItem(
-                          value: '/new',
-                          child: Text('Duplicate and edit'),
-                        ),
-                        const PopupMenuItem(
-                          value: '/share',
-                          child: Text('Share tip'),
-                        ),
-                        const PopupMenuItem(
-                          value: '/export',
-                          child: Text('Export tip'),
-                        ),
+                        if (pixel == null)
+                          const PopupMenuItem(
+                            value: '/new',
+                            child: Text('Duplicate and edit'),
+                          ),
+                        if (pixel == null)
+                          const PopupMenuItem(
+                            value: '/share',
+                            child: Text('Share tip'),
+                          ),
+                        if (pixel == null)
+                          const PopupMenuItem(
+                            value: '/export',
+                            child: Text('Export tip'),
+                          ),
                         if (shelf.custom.contains(b.id))
                           const PopupMenuItem(
                             value: '/delete',

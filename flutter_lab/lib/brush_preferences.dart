@@ -9,6 +9,7 @@ import 'gesture_options.dart';
 import 'tip_adjustments.dart';
 import 'package:flutter/services.dart';
 import 'brush_catalog.dart';
+import 'sketch.dart' show PixelTip;
 
 class BrushPreferences {
   BrushPreferences(this.file, this.brushes);
@@ -329,30 +330,37 @@ class BrushPreferences {
 
   List<LibraryBrush> importFile(Uint8List bytes) {
     final incoming = decodeBrushFile(bytes);
-    if (custom.length + incoming.brushes.length > 200)
+    final existing = {for (final brush in brushes) brush.id: brush};
+    final installed = <LibraryBrush>[];
+    final members = <LibraryBrush>[];
+    for (final brush in incoming.brushes) {
+      final previous = existing[brush.id];
+      if (previous != null && pixelTool(previous) != null) {
+        members.add(previous);
+      } else {
+        final copy = previous == null
+            ? brush
+            : LibraryBrush.fromPackage({...brush.package(), 'id': _id()});
+        installed.add(copy);
+        members.add(copy);
+      }
+    }
+    if (custom.length + installed.length > 200)
       throw const FormatException('The library holds 200 custom tips.');
-    final ids = brushes.map((b) => b.id).toSet();
-    final added = [
-      for (final b in incoming.brushes)
-        if (ids.add(b.id))
-          b
-        else
-          LibraryBrush.fromPackage({...b.package(), 'id': _id()}),
-    ];
     final group = incoming.group?.trim();
+    final memberIds = members.map((brush) => brush.id);
     if (group != null) {
-      if ((categories[group]?.length ?? 0) + added.length >
-          maxBrushPackMembers) {
+      if ({...?categories[group], ...memberIds}.length > maxBrushPackMembers) {
         throw FormatException(
           'Import would exceed the 200-brush limit for $group.',
         );
       }
       category(group);
     }
-    brushes.addAll(added);
-    custom.addAll(added.map((b) => b.id));
-    if (group != null) categories[group]!.addAll(added.map((b) => b.id));
-    return added;
+    brushes.addAll(installed);
+    custom.addAll(installed.map((brush) => brush.id));
+    if (group != null) categories[group]!.addAll(memberIds);
+    return members;
   }
 
   Future<void> _lastWrite = Future.value();
@@ -503,6 +511,27 @@ class BrushPreferences {
       );
   }
 
+  PixelTip? pixelTool(LibraryBrush? brush) =>
+      brush == null || custom.contains(brush.id)
+      ? null
+      : PixelTip.values.where((tip) => tip.id == brush.id).firstOrNull;
+
+  void _addPixelTools() {
+    final ink = brushes.firstWhere((brush) => brush.id == 'ink-v1');
+    for (final tip in PixelTip.values) {
+      // Preserve older imported brushes that already own one of these IDs.
+      if (brushes.any((brush) => brush.id == tip.id)) continue;
+      brushes.add(
+        LibraryBrush.fromPackage({
+          ...ink.source,
+          'id': tip.id,
+          'name': tip.label,
+          'size': 1.0,
+        }),
+      );
+    }
+  }
+
   static Future<BrushPreferences> load(Directory directory) async {
     final source = await rootBundle.loadString(
       'assets/brushes/android_presets.json',
@@ -537,6 +566,7 @@ class BrushPreferences {
         result.brushes.add(brush);
         result.custom.add(brush.id);
       }
+      result._addPixelTools();
       result._ownedDefaults.addAll(
         (prefs['ownedDefaults'] as List? ?? []).whereType<String>().where(
           result.custom.contains,
@@ -575,6 +605,8 @@ class BrushPreferences {
           )..restore(values);
         }
       }
+    } else {
+      result._addPixelTools();
     }
     final readTuning = prefs['checkedNativeTuning'] != true;
     result._checkedNativeTuning = !readTuning;

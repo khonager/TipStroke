@@ -33,7 +33,26 @@ void main() {
       expect(find.byTooltip('Pixel tips'), findsOneWidget);
       await tester.tap(find.byTooltip('Pixel tips'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Dither'));
+      await tester.tap(find.text('Pixel line'));
+      await tester.pumpAndSettle();
+      final library = find.byWidgetPredicate(
+        (w) => w is IconButton && w.tooltip == 'Brush library',
+      );
+      for (
+        var i = 0;
+        i < 80 && tester.widget<IconButton>(library).onPressed == null;
+        i++
+      ) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 15)),
+        );
+        await tester.pump();
+      }
+      await tester.tap(library);
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), 'dither');
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('pixel-dither-v1')));
       await tester.pumpAndSettle();
       expect(find.text('Dither'), findsOneWidget);
       final c = tester.getCenter(surface);

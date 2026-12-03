@@ -13,6 +13,8 @@ sharing, export, duplicate/delete, description, and favorite reordering inline.
 The preview itself selects the tip. All card content remains scrollable at large
 font sizes and in split windows.
 
+Pixel pencil, Pixel line and Dither are available in the drawing brush library. They use the pixel renderer and can be favorited, categorized, reordered and assigned to dock slots. Previously saved native slot and category references resolve by their original tip IDs.
+
 You can find stock brushes by searching for their author, TipStroke. Imported tips retain their supplied author.
 
 Saving a created or edited tip equips it for drawing and keeps the library open. Opening the library from a dock slot also assigns the saved tip to that slot.

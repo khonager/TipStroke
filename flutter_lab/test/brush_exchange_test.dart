@@ -518,7 +518,7 @@ void main() {
     () async {
       final dir = Directory.systemTemp.createTempSync('tipstroke-brush-order');
       addTearDown(() => dir.deleteSync(recursive: true));
-      final prefs = BrushPreferences(File('${dir.path}/brushes.json'), stock);
+      final prefs = await BrushPreferences.load(dir);
       final ids = stock.take(3).map((b) => b.id).toList();
       prefs.favorites.addAll(ids);
       prefs.category('Ink');
@@ -545,6 +545,60 @@ void main() {
           prefs.brushesIn(section).map((b) => b.id),
         );
       }
+    },
+  );
+  test(
+    'previous pixel favorites, category and dock assignments resolve on upgrade',
+    () async {
+      final dir = Directory.systemTemp.createTempSync('pixel-upgrade');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final file = File('${dir.path}/brushes.json');
+      await file.writeAsString(
+        jsonEncode({
+          'favorites': ['pixel-dither-v1'],
+          'categories': {
+            'Pixel art': ['pixel-line-v1'],
+          },
+          'pins': ['pixel-pencil-v1'],
+        }),
+      );
+      final prefs = await BrushPreferences.load(dir);
+      expect(
+        prefs.pixelTool(prefs.brushesIn('/stars').single),
+        PixelTip.dither,
+      );
+      expect(
+        prefs.pixelTool(prefs.brushesIn('Pixel art').single),
+        PixelTip.line,
+      );
+      expect(prefs.pixelTool(prefs.pinnedTips.first), PixelTip.pencil);
+      final pencil = prefs.pinnedTips.first;
+      final pack = encodeBrushFile([pencil], group: 'Pixel art');
+      expect(prefs.importFile(pack).single, same(pencil));
+      expect(prefs.importFile(pack).single, same(pencil));
+      expect(prefs.categories['Pixel art'], [
+        'pixel-line-v1',
+        'pixel-pencil-v1',
+      ]);
+      expect(prefs.custom, isEmpty);
+      // Older Flutter versions allowed a custom import to own this ID.
+      await file.writeAsString(
+        jsonEncode({
+          'custom': [
+            {
+              ...stock.first.package(),
+              'id': 'pixel-dither-v1',
+              'name': 'My brush',
+            },
+          ],
+        }),
+      );
+      final upgraded = await BrushPreferences.load(dir);
+      final custom = upgraded.brushes.singleWhere(
+        (b) => b.id == 'pixel-dither-v1',
+      );
+      expect(custom.name, 'My brush');
+      expect(upgraded.pixelTool(custom), isNull);
     },
   );
   testWidgets('Share tip hands the selected editable brush to the system', (

@@ -380,7 +380,8 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       builder: (_) => BrushShelf(
         color: doc.color,
         library: prefs,
-        active: pin == null ? doc.activeBrush : prefs.pinnedTips[pin],
+        active: pin != null ? prefs.pinnedTips[pin] : doc.activePixelTip == null
+            ? doc.activeBrush : prefs.brushes.where((b) => prefs.pixelTool(b) == doc.activePixelTip).firstOrNull,
         erasing: erasing,
         forPin: pin != null,
         initialCategory: category,
@@ -412,6 +413,11 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     final prefs = brushPrefs;
     if (prefs == null) return;
     if (pin != null) prefs.assignPin(pin, brush.id);
+    if (prefs.pixelTool(brush) case final pixel?) {
+      await _selectPixelTip(pixel);
+      if (pin != null) await _saveBrushPreferences();
+      return;
+    }
     surface.currentState?.abort();
     _changeTool(() {
       drawingAction = null;
@@ -1434,7 +1440,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
                       message: 'Pinned brush: ${brush.name}',
                       child: TextButton(
                         onPressed: () {
-                          if (doc.libraryBrush?.id == brush.id) {
+                          if ((doc.activePixelTip?.id ?? doc.libraryBrush?.id) == brush.id) {
                             _pickLibraryBrush(pin: index);
                           } else {
                             _equipBrush(brush, erasing: false);
@@ -1444,7 +1450,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
                         style: TextButton.styleFrom(
                           minimumSize: const Size(36, 34),
                           padding: const EdgeInsets.symmetric(horizontal: 6),
-                          foregroundColor: doc.libraryBrush?.id == brush.id
+                          foregroundColor: (doc.activePixelTip?.id ?? doc.libraryBrush?.id) == brush.id
                               ? canvasAccent
                               : null,
                         ),
