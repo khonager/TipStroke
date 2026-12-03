@@ -792,17 +792,17 @@ extension ImageMotion on Sketch {
             b = samples[math.min(cursor + 1, samples.length - 1)];
         final t = ((wanted - a.micros) / math.max(1, b.micros - a.micros))
             .clamp(0.0, 1.0);
-        final pose = a.pose.positioned(
-          lerpDouble(a.pose.x, b.pose.x, t)!,
-          lerpDouble(a.pose.y, b.pose.y, t)!,
-          lerpDouble(a.pose.scale, b.pose.scale, t)!,
-          lerpDouble(a.pose.angle, b.pose.angle, t)!,
-        );
-        final tiles = await pose.render(w, h, Sketch.tileSize, artwork: image);
-        nextTiles[ids[i]] = {
-          for (final e in tiles.entries)
-            (e.key ~/ columns) * Sketch._stride + e.key % columns: e.value,
-        };
+        final pose = a.pose.interpolateMotion(b.pose, t);
+        final previous = i == 0 ? null : nextPoses[ids[i - 1]];
+        if (identical(pose, previous)) {
+          nextTiles[ids[i]] = Map.of(nextTiles[ids[i - 1]]!);
+        } else {
+          final tiles = await pose.render(w, h, Sketch.tileSize, artwork: image);
+          nextTiles[ids[i]] = {
+            for (final e in tiles.entries)
+              (e.key ~/ columns) * Sketch._stride + e.key % columns: e.value,
+          };
+        }
         nextPoses[ids[i]] = pose;
       }
     } finally {
@@ -812,8 +812,12 @@ extension ImageMotion on Sketch {
         h != height ||
         _active != layerIndex ||
         _layers[_active] != layer ||
-        ids.any((id) => !_frames.any((f) => f.id == id)))
+        layer.locked ||
+        end >= frameCount)
       return false;
+    for (var i = 0; i < ids.length; i++) {
+      if (frameId(start + i) != ids[i]) return false;
+    }
     final shared = layer.backgroundTiles != null;
     Map<int, Uint32List>? alternateBackground;
     void swap() {

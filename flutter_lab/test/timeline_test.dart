@@ -387,13 +387,19 @@ void main() {
       await s.recordImageMotion(
         [
           (micros: 0, pose: photo),
-          (micros: 100000, pose: photo.positioned(60, 20, 1, 0)),
+          (micros: 100000, pose: photo.positioned(60, 20, 1, 0).withTransformOptions(
+            stretchX: -3, stretchY: 2, filtered: true,
+          )),
         ],
         0,
         2,
         RecordingTiming.fitRange,
       );
-      expect(s.photoAtFrame(0, 1)!.x, 35);
+      final middle = s.photoAtFrame(0, 1)!;
+      expect(middle.x, 35);
+      expect(middle.stretchX, -2);
+      expect(middle.stretchY, 1.5);
+      expect(middle.filtered, true);
       s.selectFrame(1);
       expect(s.read(35, 20), 0xffff0000);
       s.undo();
@@ -408,6 +414,7 @@ void main() {
       await SketchStore(f).open(restored);
       expect(restored.photoAtFrame(0, 1)!.x, 35);
       expect(restored.layerPhoto(0)!.x, 60);
+      expect(restored.layerPhoto(0)!.stretchX, -3);
       expect(
         Directory(
           '${f.path}.tiles',

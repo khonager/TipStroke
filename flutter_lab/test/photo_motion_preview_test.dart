@@ -70,6 +70,21 @@ Future<Sketch> scene({required bool foreground}) async {
 }
 
 void main() {
+  test('recorded image motion blends a flat mesh into a warp and switches crops at halfway', () async {
+    final doc = await scene(foreground: false);
+    final warped = doc.layerPhoto(1)!;
+    final flat = warped.resetShape().croppedToCanvasRect(const Rect.fromLTWH(8, 8, 16, 16));
+    final early = flat.interpolateMotion(warped, .25);
+    final middle = flat.interpolateMotion(warped, .5);
+    expect(early.crop, same(flat.crop));
+    expect(middle.crop, same(warped.crop));
+    expect(early.warp![0], closeTo(.03125, 1e-8));
+    expect(middle.warp![0], closeTo(.0625, 1e-8));
+    expect(warped.interpolateMotion(flat, .5).warp, middle.warp);
+    expect(flat.interpolateMotion(warped, 0), same(flat));
+    expect(flat.interpolateMotion(warped, 1), same(warped));
+  });
+
   test(
     'photo snapping follows warped bounds, zoom and neighboring rotation',
     () async {
