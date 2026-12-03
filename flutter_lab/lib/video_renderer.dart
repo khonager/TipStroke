@@ -66,6 +66,54 @@ Future<ui.Image> clipSourceFrame(
   return _assetFrame(file, asset, time, edge);
 }
 
+/// Retains source frames for a single placement session at a fixed playhead.
+class ClipPlacementFrames {
+  final _images = <(String, int, int), ui.Image>{};
+  bool _closed = false;
+
+  Future<ui.Image> load(
+    Sketch doc,
+    Directory project,
+    VideoClip clip,
+    VideoAsset asset,
+    int localUs,
+    int edge,
+  ) async {
+    final key = (
+      asset.id,
+      asset.kind == 'image' ? 0 : clip.sourceInUs + localUs,
+      edge,
+    );
+    final hit = _images.remove(key);
+    if (hit != null) {
+      _images[key] = hit;
+      return hit.clone();
+    }
+    final image = await clipSourceFrame(
+      doc,
+      project,
+      clip,
+      asset,
+      localUs,
+      edge,
+    );
+    if (!_closed) {
+      _images.remove(key)?.dispose();
+      if (_images.length >= 8) _images.remove(_images.keys.first)?.dispose();
+      _images[key] = image.clone();
+    }
+    return image;
+  }
+
+  void dispose() {
+    _closed = true;
+    for (final image in _images.values) {
+      image.dispose();
+    }
+    _images.clear();
+  }
+}
+
 /// Placement and alpha for both the native texture and exact raster compositor.
 ({ui.Offset center, double scale, double radians, int alpha}) clipPlacement(
   ClipPose pose,
@@ -111,6 +159,7 @@ Future<ui.Image?> videoFrameImage(
   int height, {
   VideoEdit? editOverride,
   Set<String>? includedClips,
+  ClipPlacementFrames? placementFrames,
 }) async {
   final edit = editOverride ?? doc.videoEdit;
   if (edit == null) return null;
@@ -125,7 +174,7 @@ Future<ui.Image?> videoFrameImage(
       if (includedClips != null && !includedClips.contains(c.id)) continue;
       final pose = c.poseAt(sample.localUs);
       if (sample.opacity * pose.opacity * 255 < 1) continue;
-      final frame = await clipSourceFrame(
+      final frame = await (placementFrames?.load ?? clipSourceFrame)(
         doc,
         project,
         c,
@@ -255,6 +304,7 @@ Future<Uint8List?> videoFrameRgba(
   int height, {
   VideoEdit? editOverride,
   Set<String>? includedClips,
+  ClipPlacementFrames? placementFrames,
 }) async {
   final image = await videoFrameImage(
     doc,
@@ -264,6 +314,7 @@ Future<Uint8List?> videoFrameRgba(
     height,
     editOverride: editOverride,
     includedClips: includedClips,
+    placementFrames: placementFrames,
   );
   if (image == null) return null;
   try {

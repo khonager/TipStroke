@@ -297,6 +297,7 @@ Future<Uint8List> renderLayeredClipSnapshot(
   int? lastDepth,
   Set<String>? clipsAtBoundary,
   int? boundaryDepth,
+  ClipPlacementFrames? placementFrames,
 }) async {
   final ids = [
     for (final layer in paint.layers) layer.metadata['id'] as String,
@@ -322,6 +323,7 @@ Future<Uint8List> renderLayeredClipSnapshot(
       height,
       editOverride: edit,
       includedClips: groups[depth] ?? const {},
+      placementFrames: placementFrames,
     );
     previous = await compute(_renderDepth, (
       paint: paint,
