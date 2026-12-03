@@ -37,9 +37,12 @@ private final class EditorDisplayRotation: NSObject, FlutterStreamHandler {
 }
 
 private final class SharedEditorController: FlutterViewController, UIPencilInteractionDelegate {
-    private var focusedDrawing = false
+    private var drawingFocus: Bool?
+    override var prefersStatusBarHidden: Bool {
+        drawingFocus != nil || super.prefersStatusBarHidden
+    }
     override var prefersHomeIndicatorAutoHidden: Bool {
-        focusedDrawing || super.prefersHomeIndicatorAutoHidden
+        drawingFocus == true || super.prefersHomeIndicatorAutoHidden
     }
     let displayRotation = EditorDisplayRotation()
     private lazy var rotationChannel = FlutterEventChannel(
@@ -62,7 +65,9 @@ private final class SharedEditorController: FlutterViewController, UIPencilInter
         view.addInteraction(pencil)
         stylusCommands.setMethodCallHandler { [weak self] call, result in
             if call.method == "setDrawingFocus" {
-                self?.focusedDrawing = (call.arguments as? Bool) == true
+                self?.drawingFocus = call.arguments as? Bool
+                self?.setNeedsStatusBarAppearanceUpdate()
+                self?.navigationController?.setNeedsStatusBarAppearanceUpdate()
                 self?.setNeedsUpdateOfHomeIndicatorAutoHidden()
                 result(nil)
                 return
@@ -234,6 +239,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 }
 
 private final class GalleryNavigationController: UINavigationController {
+    override var childForStatusBarHidden: UIViewController? { topViewController }
     override var childForHomeIndicatorAutoHidden: UIViewController? { topViewController }
 }
 

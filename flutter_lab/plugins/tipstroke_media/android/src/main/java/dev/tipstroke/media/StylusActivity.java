@@ -68,7 +68,7 @@ public final class StylusActivity extends FlutterActivity {
                     result.success(null);
                     break;
                 case "setDrawingFocus":
-                    setDrawingFocus(Boolean.TRUE.equals(call.arguments));
+                    setDrawingFocus((Boolean) call.arguments);
                     result.success(null);
                     break;
                 case "legacyDrawingPreferences":
@@ -98,7 +98,7 @@ public final class StylusActivity extends FlutterActivity {
         if (stylus != null) stylus.setMethodCallHandler(null);
         stylus = null;
         editorActive = false;
-        setDrawingFocus(false);
+        setDrawingFocus(null);
         restoreRefreshRate();
         heldKeys.clear();
         super.cleanUpFlutterEngine(engine);
@@ -134,39 +134,47 @@ public final class StylusActivity extends FlutterActivity {
         return saved;
     }
 
-    private boolean focusRequested;
-    private boolean focusedDrawing;
+    // null is the gallery; false is a canvas with navigation controls visible.
+    private Boolean drawingFocus;
+    private boolean drawingBarsApplied;
+    private boolean previousStatusVisible;
     private boolean previousNavigationVisible;
     private int previousBarBehavior;
     private int previousLegacyFlags;
 
     @SuppressWarnings("deprecation")
-    private void setDrawingFocus(boolean focused) {
-        focusRequested = focused;
-        if (!focused && !focusedDrawing) return;
+    private void setDrawingFocus(Boolean focus) {
+        drawingFocus = focus;
+        boolean drawing = focus != null;
+        if (!drawing && !drawingBarsApplied) return;
         View decor = getWindow().getDecorView();
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             WindowInsetsController controller = getWindow().getInsetsController();
             if (controller == null) return;
-            if (focused) {
-                if (!focusedDrawing) {
-                    WindowInsets insets = decor.getRootWindowInsets();
-                    previousNavigationVisible = insets == null || insets.isVisible(WindowInsets.Type.navigationBars());
-                    previousBarBehavior = controller.getSystemBarsBehavior();
-                }
-                controller.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
-                controller.hide(WindowInsets.Type.navigationBars());
-            } else {
-                controller.setSystemBarsBehavior(previousBarBehavior);
-                if (previousNavigationVisible) controller.show(WindowInsets.Type.navigationBars());
+            int status = WindowInsets.Type.statusBars(), navigation = WindowInsets.Type.navigationBars();
+            if (!drawingBarsApplied) {
+                WindowInsets insets = decor.getRootWindowInsets();
+                previousStatusVisible = insets == null || insets.isVisible(status);
+                previousNavigationVisible = insets == null || insets.isVisible(navigation);
+                previousBarBehavior = controller.getSystemBarsBehavior();
             }
+            controller.setSystemBarsBehavior(drawing
+                    ? WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE : previousBarBehavior);
+            if (drawing || !previousStatusVisible) controller.hide(status);
+            else controller.show(status);
+            if (Boolean.TRUE.equals(focus) || !previousNavigationVisible) controller.hide(navigation);
+            else controller.show(navigation);
         } else {
-            int mask = View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY;
+            int navigation = View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY;
+            int mask = View.SYSTEM_UI_FLAG_FULLSCREEN | navigation;
             int flags = decor.getSystemUiVisibility();
-            if (focused && !focusedDrawing) previousLegacyFlags = flags & mask;
-            decor.setSystemUiVisibility((flags & ~mask) | (focused ? mask : previousLegacyFlags));
+            if (!drawingBarsApplied) previousLegacyFlags = flags & mask;
+            int requested = previousLegacyFlags;
+            if (drawing) requested |= View.SYSTEM_UI_FLAG_FULLSCREEN;
+            if (Boolean.TRUE.equals(focus)) requested |= navigation;
+            decor.setSystemUiVisibility((flags & ~mask) | requested);
         }
-        focusedDrawing = focused;
+        drawingBarsApplied = drawing;
     }
 
     private float requestedRefreshRate;
@@ -254,7 +262,7 @@ public final class StylusActivity extends FlutterActivity {
 
     @Override public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
-        if (hasFocus && focusRequested) setDrawingFocus(true);
+        if (hasFocus && drawingFocus != null) setDrawingFocus(drawingFocus);
         if (!hasFocus) { heldKeys.clear(); penDevice = -1; penTime = -1; restoreRefreshRate(); }
     }
 

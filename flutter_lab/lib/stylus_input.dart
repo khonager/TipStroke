@@ -49,7 +49,7 @@ class StylusHost {
     if (enabled == null && !identical(_focusOwner, this)) return;
     _focusOwner = enabled != null ? this : null;
     try {
-      await channel.invokeMethod<void>('setDrawingFocus', enabled == true);
+      await channel.invokeMethod<void>('setDrawingFocus', enabled);
     } on MissingPluginException {
       // Desktop hosts do not expose a system navigation bar.
     }

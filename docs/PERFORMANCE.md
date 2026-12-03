@@ -1141,3 +1141,16 @@ Three alternating runs compared .31 with this change on the same Linux Flutter r
 | 512 px changing pressure and position | 226.6 ms | 178.8 ms |
 
 All three stroke outputs retained their reference pixel digests. These measurements cover CPU processing, including stroke start and commit. S25 and Apple Pencil input-to-display latency are still unmeasured. To repeat, run `flutter test tool/large_brush_benchmark_test.dart --plain-name 'large smudge over fully painted'` in `flutter_lab`.
+
+### Signed Android two-layer gestures, .30 and .31
+
+Both builds ran the same gestures on a 60 Hz Android virtual device. Times are the final rolling 95th percentiles. The late-frame count uses a 16.7 ms budget.
+
+| Gesture | Build | Build p95 | Raster p95 | Late frames |
+| --- | --- | ---: | ---: | ---: |
+| Pinch to fit | .30 | 2.4 ms | 17.2 ms | 12 / 56 |
+| Pinch to fit | .31 | 3.1 ms | 18.0 ms | 11 / 56 |
+| Two-layer opacity | .30 | 10.0 ms | 17.7 ms | 11 / 120 |
+| Two-layer opacity | .31 | 14.2 ms | 19.6 ms | 18 / 120 |
+
+Both builds restored the original framing and rendered the expected final opacity. The single-layer optimization did not improve this two-layer comparison. Neither build consistently met the frame budget. Physical S25 input-to-display latency remains unmeasured. [Signed Android comparison](https://github.com/khonager/TipStroke/actions/runs/47062928942)
