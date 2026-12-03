@@ -45,7 +45,7 @@ jobs:
           export TIPSTROKE_KEYSTORE_FILE="$RUNNER_TEMP/lab.jks"
           printf '%s' "${SIGNING_KEY:?Missing signing key}" | base64 -d > "$TIPSTROKE_KEYSTORE_FILE"
           export TIPSTROKE_VERSION_CODE=$(( $(date -u +%s) - 1577836800 ))
-          export TIPSTROKE_VERSION_NAME=0.1.0-flutter.25
+          export TIPSTROKE_VERSION_NAME=0.1.0-flutter.26
           ./gradlew -Ptipstroke.flutterLab=true :app:assembleRelease
           cp app/build/outputs/apk/release/app-release.apk TipStroke-Flutter-Lab.apk
           signer=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
@@ -65,7 +65,7 @@ jobs:
         run: |
           gh release download flutter-lab-3 --pattern 'TipStroke-Flutter-Lab.apk*' --dir original-lab
           (cd original-lab && sha256sum -c TipStroke-Flutter-Lab.apk.sha256)
-          gh release download flutter-lab-20 --pattern 'TipStroke-Flutter-Lab.apk*' --dir previous-lab
+          gh release download flutter-lab-25 --pattern 'TipStroke-Flutter-Lab.apk*' --dir previous-lab
           (cd previous-lab && sha256sum -c TipStroke-Flutter-Lab.apk.sha256)
       - run: python3 -m pip install Pillow uiautomator2==3.7.1 perfetto
       - run: sudo chmod a+rw /dev/kvm
@@ -108,26 +108,20 @@ jobs:
         run: |
           sha256sum -c TipStroke-Flutter-Lab.apk.sha256
           cat > release-notes.md <<'NOTES'
-          Version: 0.1.0-flutter.25
+          Version: 0.1.0-flutter.26
 
-          In Core, open TipStroke, choose Development → Other versions, select 0.1.0-flutter.25, and tap Install. The update opens the shared Flutter gallery and keeps drawings saved in earlier versions.
+          In Core, open TipStroke, choose Development → Other versions, select 0.1.0-flutter.26, and tap Install. The update opens the shared Flutter gallery and keeps drawings saved in earlier versions.
 
-          This update carries forward original brush settings, custom brushes, favorite categories, the pen dock, and saved colors. Open Settings from the gallery gear to choose Files or Photos/Gallery, or to ask at each export.
+          Slow smudge strokes now move pigment even when a pen sends several samples per canvas pixel. Trackpad zoom keeps the canvas point under your cursor in place.
 
-          Large Smudge strokes reuse repeated pen contacts. Layer rows retain their previews, the timeline shows frame artwork, and frame drags can scroll the strip. The shared editor also restores your native gesture preferences.
+          Layer opacity updates both the canvas and the selected row percentage as you drag. Paint tiles with no overlapping artwork can reuse the same texture through the drag, release and undo. Dragging a layer shows whether it will join a group or move past it.
 
-          ColorDrop on a transparency-locked layer preserves the painted edge and lets you adjust or cancel the fill. Duplicating animation frames now leaves more room for undo when the frames share paint data.
+          Gallery export keeps drawings from offscreen animation frames available for backup recovery after the next save. Video exports load paint by frame and preserve shared backgrounds through gaps. Exporting a drawing-progress recording can recover the completed steps independently of the editable drawing.
 
-          The editor carries over pen and eraser tuning from the original app. Drawing progress plays at 12 steps per second and keeps playback controls in place while you scrub.
-
-          A quick pinch now follows the original editor’s zoom and rotation curve. On single-layer drawings, finishing an opacity drag and undoing it reuse the same paint texture.
-
-          Exporting the current frame includes its underlying media. Hidden layer previews pause while you draw or move the canvas.
-
-          Gallery exports now read paint animations frame by frame from disk. Progress replay keeps the intact steps if a recording has a gap. Open Crash and debug log from the gallery settings to view or copy the device log.
+          For GIF export, Settings → Export destination offers Ask every time, Gallery or Files.
           NOTES
           if [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/experiment/flutter-drawing" --jq .object.sha)" != "$GITHUB_SHA" ]]; then
             echo "A newer candidate is being tested."
             exit 0
           fi
-          gh release create flutter-lab-25 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false --title 'TipStroke Flutter migration 0.1.0-flutter.25' --notes-file release-notes.md TipStroke-Flutter-Lab.apk TipStroke-Flutter-Lab.apk.sha256
+          gh release create flutter-lab-26 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false --title 'TipStroke Flutter migration 0.1.0-flutter.26' --notes-file release-notes.md TipStroke-Flutter-Lab.apk TipStroke-Flutter-Lab.apk.sha256
