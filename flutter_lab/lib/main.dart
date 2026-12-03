@@ -3026,11 +3026,21 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
           mediaError = null;
           setState(() {});
         } catch (e) {
-          if (mounted && !hadTexture && revision == mediaRevision && mediaError != e.toString()) {
-            mediaError = e.toString();
-            ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-              SnackBar(content: Text('Could not open video frame: $e')),
-            );
+          if (!identical(next, mediaImage)) next?.dispose();
+          if (mounted && !hadTexture && revision == mediaRevision) {
+            // Paint and sampling must stop using the previous video position.
+            mediaImage?.dispose();
+            mediaImage = null;
+            doc.previewBase = null;
+            doc.previewMediaAbove = const {};
+            versions.clear();
+            final message = e.toString();
+            if (message != mediaError) {
+              ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+                const SnackBar(content: Text('Couldn’t load this video frame. Try a nearby frame.')),
+              );
+            }
+            setState(() => mediaError = message);
           }
         }
         if (revision == mediaRevision) break;

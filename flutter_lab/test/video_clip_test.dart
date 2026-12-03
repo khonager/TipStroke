@@ -1247,6 +1247,23 @@ void main() {
       }
       expect(paper.mediaImage, isNotNull);
       expect(live.previewBase, isNotNull);
+      live.seekVideo(300000);
+      paper.requestMedia();
+      requests[3300]!.completeError(PlatformException(code: 'decode'));
+      for (var i = 0; i < 40 && paper.mediaError == null; i++) {
+        await view.cycle();
+      }
+      expect(paper.mediaError, contains('decode'));
+      expect(paper.mediaImage, isNull);
+      expect(live.previewBase, isNull);
+      live.seekVideo(400000);
+      paper.requestMedia();
+      requests[3400]!.complete(red);
+      for (var i = 0; i < 40 && paper.mediaImage == null; i++) {
+        await view.cycle();
+      }
+      expect(paper.mediaImage, isNotNull);
+      expect(paper.mediaError, isNull);
     },
   );
 
