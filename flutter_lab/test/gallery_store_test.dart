@@ -61,6 +61,29 @@ void main() {
     },
   );
 
+  test(
+    'vault preserves whole projects and excludes them from gallery and trash after restart',
+    () async {
+      final old = File('${root.path}/sketch.bin');
+      await old.writeAsBytes([1, 2, 3]);
+      await gallery.initialize();
+      final recovered = (await gallery.list()).single;
+      final media = File('${recovered.directory.path}/media/film.mp4');
+      await media.parent.create();
+      await media.writeAsBytes([4, 5]);
+      final hidden = await gallery.moveVault(recovered, intoVault: true);
+      final reopened = GalleryStore(root);
+      await reopened.initialize();
+      expect(await reopened.list(), isEmpty);
+      expect(await reopened.list(trash: true), isEmpty);
+      expect((await reopened.listVault()).single.id, recovered.id);
+      final restored = await reopened.moveVault(hidden, intoVault: false);
+      expect(await restored.sketchFile.readAsBytes(), [1, 2, 3]);
+      expect(await media.readAsBytes(), [4, 5]);
+      expect(await reopened.listVault(), isEmpty);
+    },
+  );
+
   test('incomplete imports stay outside the gallery', () async {
     await gallery.initialize();
     await expectLater(

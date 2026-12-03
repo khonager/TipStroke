@@ -17,15 +17,18 @@ class GalleryStore {
   final Directory root;
   Directory get _projects => Directory('${root.path}/projects');
   Directory get _trash => Directory('${root.path}/trash');
+  Directory get _vault => Directory('${root.path}/vault');
   final _random = Random.secure();
 
   Future<void> initialize() async {
     await _projects.create(recursive: true);
     await _trash.create(recursive: true);
+    await _vault.create(recursive: true);
     final old = File('${root.path}/sketch.bin');
     const id = 'original-lab-sketch';
     if (await Directory('${_projects.path}/$id').exists() ||
         await Directory('${_trash.path}/$id').exists() ||
+        await Directory('${_vault.path}/$id').exists() ||
         !await old.exists())
       return;
     await _stage('Lab sketch', id, (dir) async {
@@ -57,7 +60,12 @@ class GalleryStore {
     return GalleryProject(dir, title, timestamp);
   }
 
-  Future<List<GalleryProject>> list({bool trash = false}) async {
+  Future<List<GalleryProject>> list({bool trash = false}) =>
+      _listDirectory(trash ? _trash : _projects);
+
+  Future<List<GalleryProject>> listVault() => _listDirectory(_vault);
+
+  Future<List<GalleryProject>> _listDirectory(Directory directory) async {
     final results = <GalleryProject>[];
     final batch = <Directory>[];
     Future<GalleryProject?> summary(Directory dir) async =>
@@ -69,9 +77,7 @@ class GalleryStore {
       batch.clear();
     }
 
-    await for (final entry in (trash ? _trash : _projects).list(
-      followLinks: false,
-    )) {
+    await for (final entry in directory.list(followLinks: false)) {
       if (entry is! Directory || entry.path.split('/').last.startsWith('.'))
         continue;
       batch.add(entry);
@@ -114,6 +120,9 @@ class GalleryStore {
     Future<void> Function(File) initializeDrawing,
   ) async {
     final id = nativeCopyId(sourceId);
+    if (await Directory('${_vault.path}/$id').exists()) {
+      throw const FormatException('An editable copy already exists.');
+    }
     final existing = await nativeCopy(sourceId);
     if (existing != null) return existing;
     if (await nativeCopy(sourceId, trash: true) != null) {
@@ -180,6 +189,22 @@ class GalleryStore {
     } finally {
       if (await staging.exists()) await staging.delete();
     }
+  }
+
+  Future<GalleryProject> moveVault(
+    GalleryProject p, {
+    required bool intoVault,
+  }) async {
+    final source = intoVault ? _projects : _vault;
+    final destination = intoVault ? _vault : _projects;
+    if (p.directory.parent.path != source.path) {
+      throw const FormatException('This drawing has moved.');
+    }
+    final path = '${destination.path}/${p.id}';
+    if (await Directory(path).exists()) {
+      throw const FormatException('A drawing with this ID already exists.');
+    }
+    return _read(await p.directory.rename(path));
   }
 
   Future<GalleryProject> move(GalleryProject p, {required bool toTrash}) async {
