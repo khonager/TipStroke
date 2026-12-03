@@ -74,6 +74,72 @@ Future<void> checkSavedVideoExport(
   }
 }
 
+Future<String> checkMovingVideoLayers(Directory project, File movie) async {
+  final media = await Directory('${project.path}/media').create();
+  await movie.copy('${media.path}/base.mp4');
+  await movie.copy('${media.path}/actor.mp4');
+  final doc = Sketch(width: 256, height: 256)..setFps(24);
+  final anchor = doc.layerId(0);
+  doc.addLayer();
+  // Give every frame its own drawing above the moving blue actor.
+  for (var i = 0; i < 24; i++) {
+    if (i > 0) doc.addFrame();
+    doc
+      ..tool = DrawingTool.pen
+      ..nib = InkNib.direct
+      ..size = 20
+      ..color = 0xff00ff00
+      ..start(Offset(36.0 + 8 * i, 128), 1, 0, 0)
+      ..finish();
+  }
+  final assets = {
+    for (final id in ['base', 'actor'])
+      id: VideoAsset(id, id, 'video', '$id.mp4', 2000000,
+          nativeMetadata: {'frameRate': 6}),
+  };
+  doc.setVideoEdit(VideoEdit(assets, [
+    VideoClip('back', 'base', 'Background', 0, 1000000),
+    VideoClip('front', 'actor', 'Actor', 1000000, 1000000,
+        abovePaintLayer: anchor, keys: const [
+      ClipKey(0, ClipPose(x: -.375, scale: .25)),
+      ClipKey(1000000, ClipPose(x: .375, scale: .25)),
+    ]),
+  ], overlayStarts: {'front': 0}));
+  final store = SketchStore(File('${project.path}/scene.bin'));
+  await store.save(doc);
+  final file = File('${project.path}/moving-layers.mp4');
+  final start = ProcessInfo.currentRss;
+  var peak = start, rendered = 0;
+  final watch = Stopwatch()..start();
+  await store.withAnimationFrames((drawing, read) async {
+    if (read == null) throw StateError('Expected paged paint frames.');
+    final source = timelineSource(drawing, project: project, readFrame: read,
+        format: ClipFormat.mp4);
+    await writeClipMp4(file, source, progress: (done, total) {
+      rendered = done;
+      final rss = ProcessInfo.currentRss;
+      if (rss > peak) peak = rss;
+    });
+  });
+  watch.stop();
+  if (rendered != 24) throw StateError('Expected 24 frames, got $rendered.');
+  for (final i in [3, 10, 18]) {
+    final ms = ((i + .15) * 1000 / 24).round();
+    final frame = img.decodePng(await MediaDecoder.frame(file.path, ms, 256))!;
+    final x = 32 + 8 * i;
+    final actor = frame.getPixel(x, 109);
+    final ink = frame.getPixel(x + 4, 128);
+    final back = frame.getPixel(128, 24);
+    if (actor.b - actor.r < 100 || ink.g - ink.b < 100 ||
+        ink.g - ink.r < 100 || back.r - back.b < 100) {
+      throw StateError('Wrong media order or cel at $ms ms: $back, $actor, $ink');
+    }
+  }
+  return '24 changing paint cels and two video layers at 256x256: '
+      '${watch.elapsedMilliseconds} ms export, $start bytes starting RSS, '
+      '$peak bytes sampled peak RSS';
+}
+
 Future<void> checkProgressSpeed(Directory project) async {
   final doc = Sketch(width: 64, height: 64)..setBackground(0xffcc2222, 1);
   final recording = ProgressRecording(Directory('${project.path}/sketch.bin.progress'));
@@ -341,6 +407,13 @@ Future<void> main() async {
     } finally {
       await episode.delete(recursive: true);
     }
+    final layers = await root.createTemp('moving-video-layers-');
+    late final String layersReport;
+    try {
+      layersReport = await checkMovingVideoLayers(layers, movie);
+    } finally {
+      await layers.delete(recursive: true);
+    }
     String episodeReport = '';
     if (const bool.fromEnvironment('TIPSTROKE_EPISODE_EXPORT')) {
       final scratch = await root.createTemp('full-episode-export-');
@@ -360,7 +433,7 @@ Future<void> main() async {
       if (saved != true) throw StateError('The Files export did not finish.');
     }
     await report.writeAsString(
-      'passed $ms ms ${mp4.length} bytes, native photo copy and outside pen stroke reopened, paged gallery MP4 preserved paint and video gaps, 20-minute scene reopened and sought across 28,800 frames, $episodeReport $texture',
+      'passed $ms ms ${mp4.length} bytes, native photo copy and outside pen stroke reopened, paged gallery MP4 preserved paint and video gaps, 20-minute scene reopened and sought across 28,800 frames, $layersReport, $episodeReport $texture',
       flush: true,
     );
   } catch (e, stack) {
