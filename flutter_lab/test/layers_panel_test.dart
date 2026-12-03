@@ -208,7 +208,8 @@ void main() {
     expect(doc.layerGroup(1), doc.layerGroup(0));
     expect(doc.layerName(1), 'Layer 1');
     expect(doc.undoCount, steps + 2);
-    await t.tap(find.text('Select group'));
+    expect(find.text('Group · 2 layers'), findsOneWidget);
+    await t.tap(find.byTooltip('Select group'));
     await t.pumpAndSettle();
     expect(doc.selectedLayerCount, 2);
 
@@ -224,6 +225,14 @@ void main() {
     expect(doc.layerGroup(0), isNull);
     doc.redo();
     expect(doc.layerName(1), 'Layer 1');
+    await t.tap(find.byTooltip('Ungroup'));
+    await t.pumpAndSettle();
+    expect(doc.layerGroup(0), isNull);
+    expect(find.byTooltip('Select group'), findsNothing);
+    expect(doc.undoCount, steps + 3);
+    doc.undo();
+    expect(doc.layerGroup(1), isNotNull);
+    expect(doc.layerGroup(0), doc.layerGroup(1));
   });
 
   testWidgets('reopening Layers immediately shows the cached preview', (

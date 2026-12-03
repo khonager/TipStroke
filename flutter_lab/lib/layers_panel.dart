@@ -137,7 +137,7 @@ class _LayerControlsState extends State<_LayerControls>
   static const accent = Color(0xffff836d);
   static const dropColor = Color(0xff75a7ff);
   static const rowHeight = 58.0;
-  static const groupHeadingHeight = 28.0;
+  static const groupHeadingHeight = 44.0;
   Sketch get doc => widget.doc;
   late final scroll = ScrollController(
     initialScrollOffset: _layerTop(doc.activeLayer),
@@ -521,6 +521,52 @@ class _LayerControlsState extends State<_LayerControls>
     ),
   );
 
+  Widget _groupHeading(int index) {
+    final group = doc.layerGroup(index);
+    var count = 0, selected = true;
+    for (int i = 0; i < doc.layerCount; i++) {
+      if (doc.layerGroup(i) != group) continue;
+      count++;
+      if (!doc.isLayerSelected(i)) selected = false;
+    }
+    return SizedBox(
+      height: groupHeadingHeight,
+      child: Row(
+        children: [
+          Expanded(
+            child: Semantics(
+              selected: selected,
+              child: Tooltip(
+                message: 'Select group',
+                child: TextButton.icon(
+                  style: TextButton.styleFrom(
+                    alignment: AlignmentDirectional.centerStart,
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                  ),
+                  onPressed: () => update(doc.selectLayerGroup(index)),
+                  icon: Icon(
+                    selected ? Icons.check : Icons.folder_outlined,
+                    size: 16,
+                  ),
+                  label: Text(
+                    'Group · $count layers',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ),
+            ),
+          ),
+          actionIcon(
+            'Ungroup',
+            Icons.layers_clear_outlined,
+            () => update(doc.ungroup(index)),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget row(int i) {
     final id = doc.layerId(i);
     return Column(
@@ -528,21 +574,7 @@ class _LayerControlsState extends State<_LayerControls>
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (_startsGroup(i))
-          SizedBox(
-            height: groupHeadingHeight,
-            child: TextButton.icon(
-              style: TextButton.styleFrom(
-                alignment: AlignmentDirectional.centerStart,
-                padding: const EdgeInsets.symmetric(horizontal: 14),
-                visualDensity: VisualDensity.compact,
-                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-              ),
-              onPressed: () => update(doc.selectLayerGroup(i)),
-              icon: const Icon(Icons.folder_outlined, size: 15),
-              label: const Text('Select group'),
-            ),
-          ),
+        if (_startsGroup(i)) _groupHeading(i),
         SizedBox(
           height: rowHeight,
           child: _LayerDragGesture(
@@ -1005,7 +1037,7 @@ class _LayerControlsState extends State<_LayerControls>
       ),
       PopupMenuItem(
         value: 'delete',
-        enabled: doc.layerCount > 1,
+        enabled: doc.layerCount > 1 && !doc.isLayerLocked(i),
         child: const Text('Delete layer'),
       ),
     ],
