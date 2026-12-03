@@ -1,20 +1,29 @@
-name: Measure quick-fit in the signed Flutter .20 and .25 APKs
+name: Measure multilayer gestures in signed Flutter .25 and .26 APKs
 on:
   push:
-    branches: [verify/flutter25-repeated-gestures]
+    branches: [verify/flutter26-multilayer-gestures]
 permissions:
   contents: read
   actions: read
 jobs:
   measure:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 65
     steps:
       - uses: actions/checkout@v4
+      - name: Wait for the signed candidate APK
+        timeout-minutes: 45
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          while ! gh api "repos/$GITHUB_REPOSITORY/actions/runs/47029983842/artifacts" --jq '.artifacts[].name' | grep -qx tipstroke-flutter-lab; do
+            [[ "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/47029983842" --jq .status)" != completed ]] || exit 1
+            sleep 30
+          done
       - uses: actions/download-artifact@v4
         with:
           name: tipstroke-flutter-lab
-          run-id: 47020109076
+          run-id: 47029983842
           github-token: ${{ github.token }}
       - name: Verify signed inputs
         env:
@@ -23,7 +32,7 @@ jobs:
           sha256sum -c TipStroke-Flutter-Lab.apk.sha256
           gh release download flutter-lab-3 --pattern 'TipStroke-Flutter-Lab.apk*' --dir original-lab
           (cd original-lab && sha256sum -c TipStroke-Flutter-Lab.apk.sha256)
-          gh release download flutter-lab-20 --pattern 'TipStroke-Flutter-Lab.apk*' --dir previous-lab
+          gh release download flutter-lab-25 --pattern 'TipStroke-Flutter-Lab.apk*' --dir previous-lab
           (cd previous-lab && sha256sum -c TipStroke-Flutter-Lab.apk.sha256)
           python3 -m pip install Pillow uiautomator2==3.7.1 perfetto
           sudo chmod a+rw /dev/kvm
@@ -33,7 +42,7 @@ jobs:
           arch: x86_64
           target: google_apis
           disable-animations: true
-          script: TIPSTROKE_REPEAT_GESTURES=1 python3 tools/test-flutter-lab.py
+          script: TIPSTROKE_MULTILAYER_GESTURES=1 TIPSTROKE_REPEAT_GESTURES=1 python3 tools/test-flutter-lab.py
       - uses: actions/upload-artifact@v4
         if: always()
         with:

@@ -187,6 +187,16 @@ def _measure_quick_fit(package, adb, find, draw, left, top, side):
         if not diagnostics.exists:
             return {"unavailable": "Diagnostics did not appear after scrolling Canvas actions"}
         diagnostics.click()
+        # Paint the measured stroke over an existing, partly transparent
+        # layer. Overlapping paint must continue to blend during the slider drag.
+        multilayer = os.environ.get("TIPSTROKE_MULTILAYER_GESTURES") == "1"
+        if multilayer:
+            layers = device(resourceIdMatches=".*editor-layers$")
+            layers.click(timeout=6)
+            device(description="Add layer").click(timeout=6)
+            if not device(descriptionContains="Layers (2)").exists(timeout=4):
+                raise RuntimeError("The second paint layer did not appear")
+            device(description="Close layers").click(timeout=6)
         # Capture Flutter stages separately from the uninstrumented CPU trial.
         draw(top + round(side * .77))
         time.sleep(.6)
@@ -249,13 +259,13 @@ def _measure_quick_fit(package, adb, find, draw, left, top, side):
         opacity_trials = []
         try:
             point = (center, top + round(side * .70))
-            opacity = _opacity_stage_timings(device, point)
+            opacity = _opacity_stage_timings(device, point, increase=not multilayer)
             if repeated and "unavailable" not in opacity:
-                for increase in (False, True, False, True):
+                for increase in (multilayer, not multilayer, multilayer, not multilayer):
                     opacity_trials.append(_opacity_stage_timings(device, point, increase=increase))
         except Exception as error:
             opacity = {"unavailable": str(error)}
-        return {"zoom_changed_fraction": round(zoomed, 3), "end_changed_fraction": round(restored, 3),
+        return {"layers": 2 if multilayer else 1, "zoom_changed_fraction": round(zoomed, 3), "end_changed_fraction": round(restored, 3),
                 "flutter_stage_timings": timings, "pinch_stage_timing": fit_timing,
                 "presentation": presentation, "instrumented_opacity": opacity,
                 "repeated_fits": fit_trials, "repeated_opacity": opacity_trials}
