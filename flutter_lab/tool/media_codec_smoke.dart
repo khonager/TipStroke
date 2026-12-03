@@ -7,8 +7,72 @@ import 'package:image/image.dart' as img;
 import 'package:path_provider/path_provider.dart';
 import 'package:tipstroke_media/tipstroke_media.dart';
 import 'package:ink_lab/mp4_export.dart';
+import 'package:ink_lab/motion_export.dart';
+import 'package:ink_lab/sketch.dart';
+import 'package:ink_lab/sketch_store.dart';
 import 'recorded_brush_scene.dart';
 import 'texture_preview_smoke.dart';
+
+Future<void> checkSavedVideoExport(
+  Directory project,
+  File input,
+  int durationMs,
+) async {
+  final media = await Directory('${project.path}/media').create();
+  await input.copy('${media.path}/source.mp4');
+  final duration = durationMs * 1000;
+  final asset = VideoAsset(
+    'source',
+    'Source',
+    'video',
+    'source.mp4',
+    duration,
+    nativeMetadata: {'frameRate': 6},
+  );
+  final doc = Sketch(width: 66, height: 66)
+    ..setVideoEdit(
+      VideoEdit(
+        {'source': asset},
+        [VideoClip('clip', 'source', 'Source', 0, duration)],
+      ),
+    )
+    ..setFps(6)
+    ..setFrameMediaTiming(0, sourceTimeUs: 0, durationUs: 500000)
+    ..tool = DrawingTool.pen
+    ..nib = InkNib.direct
+    ..color = 0xff12ea10
+    ..size = 26
+    ..start(const Offset(33, 33), 1, 0, 0)
+    ..finish()
+    ..seekVideo(1400000);
+  final store = SketchStore(File('${project.path}/sketch.bin'));
+  await store.save(doc);
+  final bytes = await store.withAnimationFrames((drawing, read) {
+    if (read == null) throw StateError('Expected paged source-video export');
+    final source = timelineSource(
+      drawing,
+      project: project,
+      readFrame: read,
+      format: ClipFormat.mp4,
+    );
+    return encodeClip(source, ClipFormat.mp4, 0);
+  });
+  final result = await File(
+    '${project.path}/gallery.mp4',
+  ).writeAsBytes(bytes, flush: true);
+  for (final (ms, expected) in [(200, 1), (750, 0), (1400, 2)]) {
+    final frame = img.decodePng(await MediaDecoder.frame(result.path, ms, 66));
+    if (frame == null)
+      throw StateError('Could not decode gallery export at $ms ms');
+    final pixel = frame.getPixel(33, 33);
+    final channels = [pixel.r, pixel.g, pixel.b];
+    if (channels[expected] < 150 ||
+        channels[expected] - channels[(expected + 1) % 3] < 60 ||
+        channels[expected] - channels[(expected + 2) % 3] < 60) {
+      throw StateError('Unexpected gallery export color at $ms ms: $pixel');
+    }
+  }
+}
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -67,9 +131,15 @@ Future<void> main() async {
       if (entry.$2 ? pixel.r <= pixel.b + 32 : pixel.b <= pixel.r + 32)
         throw StateError('Incorrect video color at ${entry.$1}: $pixel');
     }
+    final project = await root.createTemp('saved-video-export-');
+    try {
+      await checkSavedVideoExport(project, movie, ms);
+    } finally {
+      await project.delete(recursive: true);
+    }
     final texture = await checkTexturePlayback(movie, ms);
     await report.writeAsString(
-      'passed $ms ms ${mp4.length} bytes, native photo copy and outside pen stroke reopened, $texture',
+      'passed $ms ms ${mp4.length} bytes, native photo copy and outside pen stroke reopened, paged gallery MP4 preserved paint and video gaps, $texture',
       flush: true,
     );
   } catch (e, stack) {

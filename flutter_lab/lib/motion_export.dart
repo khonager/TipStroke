@@ -102,8 +102,27 @@ ClipSource timelineSource(
     );
     final count = math.max(1, (media.durationUs * fps / 1000000).ceil());
     int time(int index) => (index * 1000000 / fps).round();
+    int? lastCel;
+    Future<Sketch>? lastPainting;
     Future<Sketch> frame(int index) async {
       final position = time(index);
+      if (readFrame != null) {
+        final cel = document.drawingFrameAtUs(position);
+        if (cel != lastCel) {
+          lastCel = cel;
+          lastPainting = cel >= 0
+              ? readFrame(cel)
+              : Future.value(
+                  Sketch()..restoreFromDisk(
+                    document.snapshotForDisk(
+                      currentFrameOnly: true,
+                      backgroundOnly: true,
+                    ),
+                  ),
+                );
+        }
+        return lastPainting!;
+      }
       copy.seekVideo(position);
       final n = copy.drawingFrameAtUs(position);
       if (n >= 0 && copy.selectedFrame != n) copy.selectFrame(n);
@@ -118,10 +137,10 @@ ClipSource timelineSource(
       ticks: (_) => 1,
       frame: frame,
       renderVideo: (i, w, h) async {
-        await frame(i);
+        final painting = await frame(i);
         final video = await videoFrameRgba(document, project, time(i), w, h);
         return renderClipFrame(
-          copy,
+          painting,
           w,
           h,
           video: video,

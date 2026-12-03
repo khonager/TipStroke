@@ -306,7 +306,7 @@ class SketchStore {
   });
 
   /// Keep the saved generation available throughout export. Ordinary animation
-  /// cels are decoded one frame at a time; video retains its source-time lookup.
+  /// cels are decoded one frame at a time, including cels held over source video.
   Future<T> withAnimationFrames<T>(
     Future<T> Function(Sketch, Future<Sketch> Function(int)? readFrame) encode,
   ) => _exclusive(() async {
@@ -321,7 +321,7 @@ class SketchStore {
     Future<T> from(File source) async {
       final manifest = await read(_manifest(source));
       final timeline = manifest?['timeline'];
-      final paged = timeline is Map && timeline['videoEdit'] == null;
+      final paged = timeline is Map;
       final initial = Sketch();
       final selectedTiles = paged ? <String, Uint32List>{} : null;
       await read(
@@ -334,7 +334,10 @@ class SketchStore {
         ),
       );
       Future<Sketch> readFrame(int index) async {
-        if (index == initial.selectedFrame) return initial;
+        // A media playhead can rest in an uncovered gap while its selected
+        // painting still has ink. Return that cel independent of the playhead.
+        if (index == initial.selectedFrame && initial.videoEdit == null)
+          return initial;
         final frame = Sketch();
         await read(
           _load(

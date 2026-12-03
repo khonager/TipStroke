@@ -5,6 +5,7 @@ import 'package:archive/archive.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
 import 'package:ink_lab/sketch.dart';
+import 'package:ink_lab/sketch_store.dart';
 import 'package:ink_lab/progress_recording.dart';
 import 'package:ink_lab/motion_export.dart';
 
@@ -191,6 +192,62 @@ void main() {
       expect(doc.selectedFrame, 0);
     },
   );
+  test(
+    'paged video export preserves held cels and shared paint across gaps',
+    () async {
+      final media = await Directory('${dir.path}/media').create();
+      final blue = img.Image(width: 16, height: 16)
+        ..clear(img.ColorRgb8(16, 32, 237));
+      await File('${media.path}/blue.png').writeAsBytes(img.encodePng(blue));
+      final asset = VideoAsset('blue', 'Blue', 'image', 'blue.png', 500000);
+      final doc = Sketch(width: 16, height: 16)
+        ..setVideoEdit(
+          VideoEdit(
+            {'blue': asset},
+            [VideoClip('c', 'blue', 'Blue', 0, 500000)],
+          ),
+        )
+        ..setFps(10)
+        ..setFrameMediaTiming(0, sourceTimeUs: 0, durationUs: 200000);
+      dab(doc, 0xffee0000, x: 4);
+      doc.seekVideo(300000);
+      dab(doc, 0xff00ee00, x: 4);
+      expect(doc.frameCount, 2);
+      doc.addLayer();
+      doc.setTimelineBackground(1, true);
+      dab(doc, 0xff555555, x: 12);
+      doc.seekVideo(450000);
+      expect(doc.mediaDrawingActive, isFalse);
+      final store = SketchStore(File('${dir.path}/sketch.bin'));
+      await store.save(doc);
+      final editor = timelineSource(doc, project: dir);
+      await store.withAnimationFrames((selected, read) async {
+        expect(selected.videoPositionUs, 450000);
+        expect(selected.snapshotForDisk().layers.first.cels, isEmpty);
+        final requested = <int>[];
+        final gallery = timelineSource(
+          selected,
+          project: dir,
+          readFrame: (i) {
+            requested.add(i);
+            return read!(i);
+          },
+        );
+        for (final i in [0, 1, 2, 3, 4, 0]) {
+          final actual = await gallery.renderVideo!(i, 16, 16);
+          expect(actual, await editor.renderVideo!(i, 16, 16));
+          int channel(int x, int c) => actual[(8 * 16 + x) * 4 + c];
+          expect(channel(12, 0), 0x55);
+          if (i == 0 || i == 1) expect(channel(4, 0), 0xee);
+          if (i == 3) expect(channel(4, 1), 0xee);
+          if (i == 2 || i == 4) expect(channel(4, 2), 237);
+        }
+        expect(requested, [0, 1, 0]);
+        expect(selected.videoPositionUs, 450000);
+      });
+    },
+  );
+
   test(
     'document-size export composes the video clip beneath the ink and honors a media-timed cel gap',
     () async {
