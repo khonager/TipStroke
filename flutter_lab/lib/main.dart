@@ -507,6 +507,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       try {
         final history = ProgressRecording(Directory('${file.path}.progress'));
         await history.open(doc);
+        doc.progressDirectory = history.directory;
         recording = history;
       } catch (e) {
         recordingError = 'Drawing progress could not be opened. $e';
@@ -1194,6 +1195,8 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       setState(() => colorAction = v);
     } else if (v == 'projectExport') {
       surface.currentState?.abort();
+      await recording?.drained;
+      if (!mounted) return;
       await exportEditableProject(context, doc, widget.title);
     } else if (v == 'export') {
       surface.currentState?.abort();

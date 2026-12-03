@@ -110,7 +110,7 @@ Future<List<({String name, Sketch sketch})>> openNativePackage(
   } else if (drawings.any(
     (d) =>
         d.sketch.pendingVideoSources.isNotEmpty ||
-        d.sketch.nativeReplayDirectory != null,
+        d.sketch.nativeReplayDirectory != null || d.sketch.progressDirectory != null,
   )) {
     throw const FormatException(
       'Use the gallery importer to keep media and drawing progress with a project.',
