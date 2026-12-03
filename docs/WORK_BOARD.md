@@ -4,15 +4,16 @@
 
 ## What you can install
 
-- **Android via Core · .38 verified.** In TipStroke, choose Development → Other versions → 0.1.0-flutter.38. The cloud emulator installed it over .37 using the Core picker. [Core upgrade check](https://github.com/khonager/TipStroke/actions/runs/47138022485) · [Signed APK](https://github.com/khonager/TipStroke/releases/tag/flutter-lab-38)
+- **Android via Core · .39 verified.** In TipStroke, choose Development → Other versions → 0.1.0-flutter.39. The cloud emulator installed it through the Core picker. [Core upgrade check](https://github.com/khonager/TipStroke/actions/runs/47152391777) · [Signed APK](https://github.com/khonager/TipStroke/releases/tag/flutter-lab-39)
 - **Apple via TestFlight · 0.1.1 (69).** Apple confirmed the .36 build is available to all three existing internal tester groups. [Apple confirmation](https://github.com/khonager/TipStroke/actions/runs/47119977009)
 
 ## In progress
 
 - **Animation scrubbing and tap to pause · .40 candidate.** Drag the scrubber below the frame thumbnails to move backward or forward, including across held frames. Tap the canvas during playback to pause and draw on that frame with your next stroke. Two fingers still pan and zoom during playback. The .40 shared suite passed 481 tests. One exchange test requires the Android writer and runs in separate CI. [Android build](https://github.com/khonager/TipStroke/actions/runs/47160807239) · [Core picker](https://github.com/khonager/TipStroke/actions/runs/47160805558) · [iPhone and iPad](https://github.com/khonager/TipStroke/actions/runs/47160807494) · [Native exchange](https://github.com/khonager/TipStroke/actions/runs/47160807246). [Implementation and tests](https://github.com/khonager/TipStroke/commit/e836bcc)
 
-- **Get .39 into Core.** The signed Android upgrade passed on the emulator, including entering the vault with an app passcode, posting and cancelling the system recovery notification, and unlocking again with the original code. Both mobile hosts passed the codec round trip and matched the reopened artwork. All four canvas comparisons passed, including the 1K four-layer retry. The signed .39 APK is published. [Release](https://github.com/khonager/TipStroke/releases/tag/flutter-lab-39). [Android release checks](https://github.com/khonager/TipStroke/actions/runs/47152353858) · [Cross-platform artwork](https://github.com/khonager/TipStroke/actions/runs/47152353517) · [Core upgrade](https://github.com/khonager/TipStroke/actions/runs/47152391777)
 - **Verify Apple vault access before TestFlight.** The Apple device archive passed. The earlier iPhone and iPad tests completed drawing and export but timed out opening the vault. The .39 retry checks that the simulator has an enrolled biometric and sends the match from the simulator host. Physical Face ID still needs a device. [iPad result](https://github.com/khonager/TipStroke/actions/runs/47138639425) · [.39 Apple release checks](https://github.com/khonager/TipStroke/actions/runs/47152353589) · [Simulator biometric check](https://github.com/khonager/TipStroke/actions/runs/47153102086)
+
+After the .40 cutoff, the frame strip keeps the scrubbed thumbnail visible in long animations. Releasing inside a held drawing preserves the exact tick for playback. Shared tests scrub between frames 1 and 50 and resume from inside an eight-tick hold.
 
 ## Next milestones
 
@@ -23,6 +24,7 @@
 <details>
 <summary>Verification and changes in testing</summary>
 
+- **.39 release verified on Android.** The signed Android upgrade passed on the emulator, including entering the vault with an app passcode, posting and cancelling the system recovery notification, and unlocking again with the original code. Both mobile hosts passed the codec round trip and matched the reopened artwork. All four canvas comparisons passed, including the 1K four-layer retry. The signed .39 APK is published. [Release](https://github.com/khonager/TipStroke/releases/tag/flutter-lab-39). [Android release checks](https://github.com/khonager/TipStroke/actions/runs/47152353858) · [Cross-platform artwork](https://github.com/khonager/TipStroke/actions/runs/47152353517) · [Core upgrade](https://github.com/khonager/TipStroke/actions/runs/47152391777)
 - .38 passed 469 shared tests, the native exchange test, all four Android canvas comparisons and the Core installation check. [Android](https://github.com/khonager/TipStroke/actions/runs/47137992426) · [Native exchange](https://github.com/khonager/TipStroke/actions/runs/47137992330)
 - The gallery vault passed Android system PIN authentication, relocking after Home, and restoring a drawing. The iPhone test timed out waiting for biometric authentication. The .38 retry starts the pull from the gallery scroll area and handles privacy consent from either the app or SpringBoard. Physical Face ID still needs a device. [Android vault](https://github.com/khonager/TipStroke/actions/runs/47107208243) · [Apple vault](https://github.com/khonager/TipStroke/actions/runs/47129835068)
 - **Full-HD export verified.** Both mobile hosts exported and verified a 20-minute 1080p held-photo MP4. Android took 38 min 30 s and peaked at 273 MiB of sampled process memory. The iPhone simulator took 9 min 6 s and peaked at 1.18 GiB. [Export trial](https://github.com/khonager/TipStroke/actions/runs/47130302815)

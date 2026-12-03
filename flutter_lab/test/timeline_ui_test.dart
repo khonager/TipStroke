@@ -12,7 +12,7 @@ import 'package:ink_lab/timeline_panel.dart';
 void main() {
   testWidgets('the visible scrubber pauses playback and follows a drag in both directions', (t) async {
     final doc = Sketch();
-    for (var i = 0; i < 4; i++) doc.addFrame();
+    for (var i = 0; i < 49; i++) doc.addFrame();
     final playback = <bool>[];
     await t.pumpWidget(MaterialApp(home: Scaffold(body: StatefulBuilder(
       builder: (_, refresh) => TimelinePanel(
@@ -28,10 +28,12 @@ void main() {
     expect(playback, [true, false]);
     await drag.moveTo(Offset(bounds.right - 4, bounds.center.dy));
     await t.pump();
-    expect(doc.selectedFrame, 4);
+    expect(doc.selectedFrame, 49);
+    expect(t.getRect(find.byType(ListView)).contains(t.getCenter(find.text('50'))), isTrue);
     await drag.moveTo(Offset(bounds.left + 4, bounds.center.dy));
     await t.pump();
     expect(doc.selectedFrame, 0);
+    expect(t.getRect(find.byType(ListView)).contains(t.getCenter(find.text('1'))), isTrue);
     await drag.up();
     await t.pump(const Duration(milliseconds: 300));
     expect(doc.selectedFrame, 0);
