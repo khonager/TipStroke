@@ -10,6 +10,53 @@ import 'package:ink_lab/layer_filters.dart';
 import 'package:ink_lab/sketch.dart';
 
 void main() {
+  testWidgets('adjustment preview protects pixels outside the selection', (
+    t,
+  ) async {
+    final tile = Uint32List(Sketch.tilePixels);
+    for (var y = 0; y < 32; y++) {
+      tile[y * Sketch.tileSize + 16] = 0xff225588;
+    }
+    final doc = Sketch(width: 32, height: 32)
+      ..addImportedTiles(0, {0: tile})
+      ..selection = const Rect.fromLTWH(0, 0, 16, 32);
+    await t.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) => TextButton(
+            onPressed: () => editFilter(context, doc, 0),
+            child: const Text('Open'),
+          ),
+        ),
+      ),
+    );
+    await t.tap(find.text('Open'));
+    await t.pumpAndSettle();
+    final preview = find.descendant(
+      of: find.byType(AlertDialog),
+      matching: find.byType(RawImage),
+    );
+    ui.Image? image;
+    for (var i = 0; i < 80 && image == null; i++) {
+      await t.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 8)),
+      );
+      await t.pump();
+      image = t.widget<RawImage>(preview).image;
+    }
+    expect(image, isNotNull);
+    final bytes = await t.runAsync(
+      () => image!.toByteData(format: ui.ImageByteFormat.rawStraightRgba),
+    );
+    int pixel(int x) => bytes!.getUint32((16 * 32 + x) * 4);
+    expect(pixel(15) & 255, greaterThan(0));
+    expect(pixel(16), 0x225588ff);
+    expect(pixel(17), 0);
+    await t.tap(find.text('Cancel'));
+    await t.pumpAndSettle();
+    expect(doc.read(15, 16), 0);
+  });
+
   testWidgets('motion blur shows its axis and refreshes during a slider drag', (
     t,
   ) async {

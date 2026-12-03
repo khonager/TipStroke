@@ -289,7 +289,7 @@ class _PreviewState extends State<_FilterPreview> {
   Future<void> _render() async {
     rendering = true;
     final version = revision;
-    final (w, h, pixels) = source;
+    final (w, h, pixels, mask) = source;
     final v = widget.settings;
     final scaled = FilterSettings(
       kind: v.kind,
@@ -301,7 +301,7 @@ class _PreviewState extends State<_FilterPreview> {
       intensity: v.intensity,
     );
     try {
-      final result = await _renderFilterPreview(pixels, w, h, scaled);
+      final result = await _renderFilterPreview(pixels, mask, w, h, scaled);
       if (!mounted) {
         result.dispose();
         return;
@@ -344,12 +344,18 @@ class _PreviewState extends State<_FilterPreview> {
 
 Future<ui.Image> _renderFilterPreview(
   Uint32List pixels,
+  Uint8List? mask,
   int w,
   int h,
   FilterSettings settings,
 ) async {
   final bytes = await Isolate.run(() {
     final rendered = filterPatch(pixels, w, h, settings, width: w, height: h);
+    if (mask != null) {
+      for (var i = 0; i < rendered.length; i++) {
+        if (mask[i] == 0) rendered[i] = pixels[i];
+      }
+    }
     return _previewRgba(rendered, w, h);
   });
   final result = Completer<ui.Image>();
