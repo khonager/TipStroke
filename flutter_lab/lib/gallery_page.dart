@@ -870,7 +870,7 @@ class _GalleryPageState extends State<GalleryPage> {
                           : trash ? const Text('Trash is empty')
                           : stack != null ? const Text('No drawings yet')
                           : FutureBuilder<bool>(
-                              future: _hasOriginals ??= _legacyChoices().then((items) => items.available.isNotEmpty),
+                              future: _hasOriginals ??= LegacyGallery(support).hasUncopiedDrawings(store),
                               builder: (_, result) => result.data == true
                                   ? FilledButton.icon(onPressed: _chooseImport,
                                       icon: const Icon(Icons.collections_bookmark_outlined),

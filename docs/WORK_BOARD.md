@@ -9,7 +9,7 @@
 
 ## In progress
 
-- **Verify .38 for TestFlight.** The previous iPhone and iPad runs timed out opening the vault. The corrected iPad check is running. TestFlight delivery waits for both simulators. [Apple checks](https://github.com/khonager/TipStroke/actions/runs/47138639425) · [TestFlight](https://github.com/khonager/TipStroke/actions/runs/47138700727)
+- **Verify .38 for TestFlight.** The previous iPhone and iPad runs timed out opening the vault. The corrected iPad check is running. GitHub did not allocate runners for the iPhone, archive or delivery job in time. Those checks need a retry. [Apple checks](https://github.com/khonager/TipStroke/actions/runs/47138639425) · [TestFlight](https://github.com/khonager/TipStroke/actions/runs/47138700727)
 - **Test the .39 bundle.** Check the separate vault passcode and cancel its recovery notification on both hosts. Verify blended clip placement, private gallery covers and opening older drawings from the original editor. [Android device check](https://github.com/khonager/TipStroke/actions/runs/47143521158) · [Apple device checks](https://github.com/khonager/TipStroke/actions/runs/47143860961)
 
 ## Next milestones

@@ -40,28 +40,31 @@ Future<Map<String, dynamic>> _readJson(File f) async {
 Future<List<({String name, Directory directory})>> listNativeDrawings(
   Directory support,
 ) async {
+  final result = await nativeDrawingEntries(support).toList();
+  return result..sort((a, b) => a.name.compareTo(b.name));
+}
+
+Stream<({String name, Directory directory})> nativeDrawingEntries(
+  Directory support, {Set<String> exclude = const {}}
+) async* {
   final root = Directory('${support.path}/drawings');
-  final result = <({String name, Directory directory})>[];
-  if (!await root.exists()) return result;
+  if (!await root.exists()) return;
   await for (final entry in root.list(followLinks: false)) {
-    if (entry is! Directory ||
-        !_id.hasMatch(
-          entry.uri.pathSegments.where((part) => part.isNotEmpty).last,
-        ))
-      continue;
+    if (entry is! Directory) continue;
+    final id = entry.uri.pathSegments.lastWhere((part) => part.isNotEmpty);
+    if (!_id.hasMatch(id) || exclude.contains(id)) continue;
     final manifest = File('${entry.path}/manifest.json');
     if (!await manifest.exists()) continue;
     try {
       final m = await _readJson(manifest);
       if (m['name'] is String)
-        result.add((name: m['name'] as String, directory: entry));
+        yield (name: m['name'] as String, directory: entry);
     } on FormatException {
       continue;
     } on FileSystemException {
       continue;
     }
   }
-  return result..sort((a, b) => a.name.compareTo(b.name));
 }
 
 /// Read editable artwork and retain any native replay alongside its source.
