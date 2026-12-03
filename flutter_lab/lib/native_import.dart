@@ -327,6 +327,7 @@ Future<({String name, Sketch sketch})> importNativeDrawing(
             li,
             source.withPoseMetadata(_pose(f)),
             importing: true,
+            importBudget: fi != selectedFrame || shared ? celBudget : null,
             backgroundCel: shared,
           );
         } else {
@@ -354,6 +355,7 @@ Future<({String name, Sketch sketch})> importNativeDrawing(
     sketch.selectFrame(selectedFrame);
     if (animation['media'] != null)
       await _readMedia(directory, animation, sketch);
+    await sketch.prepareFrame(sketch.selectedFrame, () => true);
   }
   sketch.selectLayer(selected);
   sketch.resetHistory();

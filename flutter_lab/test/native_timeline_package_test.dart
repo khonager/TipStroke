@@ -50,6 +50,46 @@ void main() {
     expect(reopened.read(200, 200), 0xff152541);
   });
 
+  test('moving native photos compact late poses and reuse a held pose', () async {
+    final dir = await Directory.systemTemp.createTemp('native-moving-photo');
+    addTearDown(() => dir.delete(recursive: true));
+    final assets = await Directory('${dir.path}/assets').create();
+    final png = img.encodePng(img.Image(width: 16, height: 16, numChannels: 4)
+      ..clear(img.ColorRgba8(90, 25, 210, 255)));
+    await File('${assets.path}/photo.source').writeAsBytes(png);
+    Map<String, dynamic> pose(int i) => {
+      'centerX': 230 + i.clamp(0, 20), 'centerY': 240, 'scale': 28,
+    };
+    await File('${dir.path}/manifest.json').writeAsString(jsonEncode({
+      'schemaVersion': 14, 'widthPx': 512, 'heightPx': 512, 'name': 'Moving actor',
+      'layers': [{'id': 'photo', 'kind': 'image', 'name': 'Actor',
+        'originalWidthPx': 16, 'originalHeightPx': 16, ...pose(0)}],
+      'animation': {
+        'frames': [for (var i = 0; i <= 21; i++) {'id': 'f$i'}],
+        'selectedIndex': 0,
+        'imageCels': [{'layerId': 'photo', 'frames': [
+          for (var i = 0; i <= 21; i++) {'frameId': 'f$i', ...pose(i)},
+        ]}],
+      },
+    }));
+    final sketch = (await importNativeDrawing(dir)).sketch;
+    final cels = sketch.snapshotForDisk().layers.single.cels;
+    expect(cels['f20'], isA<CelTiles>());
+    final moving = cels['f20'] as CelTiles, held = cels['f21'] as CelTiles;
+    expect(moving.encoded, isNotEmpty);
+    expect(held.encoded.values.first, same(moving.encoded.values.first));
+    expect(held.residentBuffers, isEmpty);
+    await sketch.prepareFrame(21, () => true);
+    sketch.selectFrame(21);
+    final pose21 = sketch.layerPhoto(0)!;
+    expect(pose21.x, 250);
+    expect(sketch.read(150, 150), 0xff5a19d2);
+    await sketch.placePhoto(0, pose21.positioned(1000, 240, 28, 0));
+    expect(sketch.read(150, 150), 0);
+    sketch.selectFrame(20);
+    expect(sketch.read(150, 150), 0xff5a19d2);
+  });
+
   test('a flat photo cel survives exchange with a cropped warped cel selected', () async {
     final directory = await Directory.systemTemp.createTemp('native-flat-photo');
     addTearDown(() => directory.delete(recursive: true));

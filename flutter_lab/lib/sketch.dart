@@ -3524,6 +3524,7 @@ class Sketch {
     int index,
     PhotoLayer next, {
     bool importing = false,
+    AnimationCelBudget? importBudget,
     bool backgroundCel = false,
     bool Function()? prepareCommit,
   }) async {
@@ -3542,9 +3543,10 @@ class Sketch {
         previousTiles = layer.cels[previous];
       }
     }
-    final painted = previousTiles == null
+    var painted = previousTiles == null
         ? _layerTileKeys(await next.render(w, h, tileSize))
         : CelTiles.snapshotOf(previousTiles);
+    if (previousTiles == null && importBudget != null) painted = await importBudget.retain(painted);
     if (!_layers.contains(layer) ||
         !identical(layer.photo, prior) ||
         (layer.backgroundTiles != null) != sharedBackground ||
@@ -3554,9 +3556,15 @@ class Sketch {
         height != h ||
         (prepareCommit != null && !prepareCommit()))
       return false;
-    if (backgroundCel) {
-      if (!importing || layer.backgroundTiles == null)
-        throw StateError('Expected an imported background cel');
+    if (backgroundCel && (!importing || !sharedBackground)) {
+      throw StateError('Expected an imported background cel');
+    }
+    if (importing && (backgroundCel || !sharedBackground)) {
+      if (!backgroundCel) {
+        layer.existingTiles.keys.forEach(_touch);
+        painted.keys.forEach(_touch);
+        layer.photo = next;
+      }
       layer.cels[frame] = painted;
       layer.photoPoses[frame] = next;
       _mediaCoverage = null;
