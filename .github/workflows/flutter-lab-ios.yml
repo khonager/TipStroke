@@ -24,6 +24,9 @@ jobs:
           from pathlib import Path
           import sys
           lines = Path(sys.argv[1]).read_text(errors='replace').splitlines()
+          for line in lines[-500:]:
+              if ("coreauthd" in line or "LocalAuthentication" in line) and 'https://' not in line:
+                  print(line[:900])
           for index, line in enumerate(lines):
               if "Test Case '" in line or ("FlutterGalleryTests.swift:" in line and "error:" in line):
                   end = index + (180 if "error:" in line else 1)
