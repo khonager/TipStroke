@@ -4,6 +4,8 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ink_lab/main.dart';
+import 'package:ink_lab/brush_specimen.dart';
+import 'package:ink_lab/sketch.dart' show InkNib;
 import 'package:ink_lab/stroke_filter.dart';
 
 void main() {
@@ -83,6 +85,11 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.text('Touch pen to measure tilt'), findsOneWidget);
+      final sample = find.descendant(
+        of: find.byTooltip('Brush library'),
+        matching: find.byType(PenNibSample),
+      );
+      expect(tester.widget<PenNibSample>(sample).nib, InkNib.tiltShading);
       final p = tester.getCenter(find.byKey(const ValueKey('drawing-surface')));
       const kind = PointerDeviceKind.stylus;
       await tester.sendEventToBinding(

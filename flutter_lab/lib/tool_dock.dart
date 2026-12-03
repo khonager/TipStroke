@@ -317,6 +317,7 @@ Future<String?> showDrawingToolsTray(
   BuildContext context, {
   DrawingAction? action,
   PixelTip? pixel,
+  bool showPixelTips = true,
 }) => showModalBottomSheet<String>(
   context: context,
   showDragHandle: true,
@@ -421,7 +422,7 @@ Future<String?> showDrawingToolsTray(
                         selected: action == item,
                       ),
                     ),
-                  for (final tip in PixelTip.values)
+                  if (showPixelTips) for (final tip in PixelTip.values)
                     SizedBox(
                       width: width,
                       child: choice(

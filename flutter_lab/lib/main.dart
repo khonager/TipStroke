@@ -20,7 +20,8 @@ import 'artwork_export.dart';
 import 'color_tools.dart';
 import 'color_pick_loupe.dart';
 import 'drawing_palette.dart';
-import 'brush_specimen.dart' show PenNibSample;
+import 'brush_specimen.dart' show BrushSpecimen, PenNibSample;
+import 'pixel_tip_preview.dart';
 import 'fill_feedback.dart';
 import 'tile_overview.dart';
 import 'sketch_store.dart';
@@ -131,6 +132,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     ..color = 0xff25232b;
   final tiltDegrees = ValueNotifier<int?>(null);
   final pixelShortcut = ValueNotifier(false);
+  int brushPreviewRevision = 0;
   final zoomPercent = ValueNotifier(100);
   final layerThumbnails = LayerThumbnailCache();
   final frameThumbnails = FrameThumbnailCache();
@@ -392,6 +394,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       ),
     );
     if (!mounted) return;
+    brushPreviewRevision++;
     finger = prefs.finger;
     if (doc.activeBrush?.size != previousTipSize) doc.size = doc.preferredSize;
     final pen = doc.libraryBrush, eraser = doc.eraserBrush;
@@ -449,7 +452,10 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       finger,
       (v) => brushPrefs!.finger = finger = v,
       () {
-        setState(() => doc.size = brush.size);
+        setState(() {
+          doc.size = brush.size;
+          brushPreviewRevision++;
+        });
       },
       color: doc.color,
       canReplaceDefault: doc.tool != DrawingTool.eraser && brushPrefs!.ownsDefault(brush),
@@ -940,6 +946,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       context,
       action: drawingAction,
       pixel: doc.activePixelTip,
+      showPixelTips: !pixelShortcut.value,
     );
     if (mounted && choice != null) await _chooseDrawingTool(choice);
   }
@@ -1401,7 +1408,20 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
                 tooltip: doc.tool == DrawingTool.eraser
                     ? 'Eraser tips'
                     : 'Brush library',
-                icon: const Icon(Icons.brush_outlined, size: 19),
+                icon: SizedBox(
+                  width: 40,
+                  height: 22,
+                  child: switch ((doc.activePixelTip, doc.activeBrush, doc.tool)) {
+                    (final tip?, _, _) => Center(child: PixelTipPreview(tip)),
+                    (_, final brush?, _) => BrushSpecimen(
+                      brush: brush,
+                      revision: brushPreviewRevision,
+                      height: 22,
+                    ),
+                    (_, _, DrawingTool.eraser) => const Icon(Icons.circle_outlined, size: 19),
+                    _ => PenNibSample(doc.nib),
+                  },
+                ),
                 onPressed: brushPrefs == null ? null : _pickLibraryBrush,
               ),
               ConstrainedBox(
