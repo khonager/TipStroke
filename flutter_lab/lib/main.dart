@@ -3921,6 +3921,11 @@ class _CanvasPainter extends CustomPainter {
       final lastX = (visible.right / Sketch.tileSize).ceil();
       final lastY = (visible.bottom / Sketch.tileSize).ceil();
       final circle = fillFeedback.revealedCircle;
+      final center = circle?.center ?? Offset.zero;
+      final margin = 1 / (scale * devicePixelRatio);
+      final radius = (circle?.width ?? 0) / 2;
+      final inner = math.max(0.0, radius - margin), outer = radius + margin;
+      final innerSquared = inner * inner, outerSquared = outer * outer;
       final inside = circle == null ? null : (Path()..addOval(circle));
       final outside = circle == null
           ? null
@@ -3956,21 +3961,35 @@ class _CanvasPainter extends CustomPainter {
             (y * Sketch.tileSize).toDouble(),
           );
           if (revealing) {
+            // Only tiles crossing the moving circle need a path clip. Keep a
+            // device-pixel margin so the antialiased rim is always clipped.
+            const halfTile = Sketch.tileSize / 2;
+            final dx = (offset.dx + halfTile - center.dx).abs();
+            final dy = (offset.dy + halfTile - center.dy).abs();
+            final nearX = math.max(0.0, dx - halfTile);
+            final nearY = math.max(0.0, dy - halfTile);
+            final farX = dx + halfTile, farY = dy + halfTile;
+            final fullyInside = farX * farX + farY * farY < innerSquared;
+            final fullyOutside = nearX * nearX + nearY * nearY > outerSquared;
             final old = fillFeedback.beforeTile(index);
-            if (old != null) {
-              canvas.save();
-              canvas.clipPath(outside);
+            if (!fullyInside && old != null) {
+              if (!fullyOutside) {
+                canvas.save();
+                canvas.clipPath(outside);
+              }
               final currentColor = ink.color;
               ink.color = Colors.white.withValues(alpha: old.opacity);
               paintTile(old.image, offset);
               ink.color = currentColor;
-              canvas.restore();
+              if (!fullyOutside) canvas.restore();
             }
-            if (image != null) {
-              canvas.save();
-              canvas.clipPath(inside);
+            if (!fullyOutside && image != null) {
+              if (!fullyInside) {
+                canvas.save();
+                canvas.clipPath(inside);
+              }
               paintTile(image, offset);
-              canvas.restore();
+              if (!fullyInside) canvas.restore();
             }
           } else if (image != null) {
             paintTile(image, offset);

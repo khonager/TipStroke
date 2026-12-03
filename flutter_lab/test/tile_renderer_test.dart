@@ -128,10 +128,10 @@ void main() {
   testWidgets('ColorDrop reveal keeps committed layer opacity on both sides', (
     t,
   ) async {
-    final doc = Sketch(width: 128, height: 128);
+    final doc = Sketch(width: 512, height: 128);
     doc.addImportedTiles(0, {
-      0: Uint32List(Sketch.tilePixels)
-        ..fillRange(0, Sketch.tilePixels, 0xff000000),
+      for (var i = 0; i < doc.tileCount; i++)
+        i: Uint32List(Sketch.tilePixels)..fillRange(0, Sketch.tilePixels, 0xff000000),
     });
     doc.setLayerOpacity(0, .5);
     final view = CanvasSnapshot(t);
@@ -139,7 +139,7 @@ void main() {
     final dynamic page = t.state(find.byType(DrawingPage));
     final Sketch active = page.doc;
     final paper = view.paper;
-    final near = view.screen(64, 64), far = view.screen(120, 120);
+    final near = view.screen(64, 64), far = view.screen(352, 64);
     final before = await view.pixels();
     final grey = before(far.dx.floor(), far.dy.floor());
     expect(grey >>> 24, closeTo(128, 1));
@@ -160,6 +160,11 @@ void main() {
     final during = await view.pixels();
     expect(during(far.dx.floor(), far.dy.floor()), grey);
     final red = during(near.dx.floor(), near.dy.floor());
+    // At 25% the reveal crosses the second tile. Check both sides of that
+    // boundary as well as the fully covered and untouched tiles above.
+    final inside = view.screen(160, 64), outside = view.screen(190, 64);
+    expect(during(inside.dx.floor(), inside.dy.floor()), red);
+    expect(during(outside.dx.floor(), outside.dy.floor()), grey);
     expect(red >>> 24, 255);
     expect((red >>> 16) & 255, closeTo(128, 1));
     await t.pump(const Duration(milliseconds: 800));
