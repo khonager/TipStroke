@@ -129,6 +129,17 @@ class _TimelineState extends State<TimelinePanel>
                           style: Theme.of(context).textTheme.titleMedium,
                         ),
                       ),
+                      Semantics(
+                        label: 'Show onion skins',
+                        child: Switch(
+                          value: doc.onionBefore > 0 || doc.onionAfter > 0,
+                          onChanged: (enabled) => preview(
+                            enabled ? 1 : 0,
+                            enabled ? 1 : 0,
+                            doc.onionOpacity,
+                          ),
+                        ),
+                      ),
                       IconButton(
                         tooltip: 'Done',
                         onPressed: () => Navigator.pop(context),

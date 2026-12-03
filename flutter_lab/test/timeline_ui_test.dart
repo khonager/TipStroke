@@ -68,6 +68,13 @@ void main() {
     await t.tap(settings);
     await t.pumpAndSettle();
     final initialSaves = saves;
+    final toggle = find.bySemanticsLabel('Show onion skins');
+    await t.tap(toggle);
+    await t.pump();
+    expect((doc.onionBefore, doc.onionAfter, alpha()), (0, 0, 0));
+    await t.tap(toggle);
+    await t.pump();
+    expect((doc.onionBefore, doc.onionAfter, alpha()), (1, 1, initial));
     await t.tap(find.byTooltip('Fewer previous frames'));
     await t.pump();
     expect(alpha(), 0);
