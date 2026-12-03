@@ -20,6 +20,51 @@ void dot(Sketch doc) {
 }
 
 void main() {
+  test('attaching media preserves held paint frames, exact boundaries and undo', () {
+    final doc = Sketch(width: 16, height: 16)
+      ..tool = DrawingTool.pen
+      ..nib = InkNib.direct
+      ..setFps(12);
+    doc.color = 0xff224466;
+    dot(doc);
+    doc.setExposure(2);
+    doc.addFrame();
+    doc.color = 0xff884422;
+    dot(doc);
+    final edit = videoSketch().videoEdit!;
+    doc.setVideoEdit(edit);
+    expect(doc.read(6, 6), 0xff224466);
+    expect(doc.frameSourceTimeUs(1), 166666);
+    doc.seekVideo(166665);
+    expect(doc.read(6, 6), 0xff224466);
+    doc.seekVideo(166666);
+    expect(doc.read(6, 6), 0xff884422);
+    doc.seekVideo(249999);
+    expect(doc.mediaDrawingActive, isTrue);
+    doc.seekVideo(250000);
+    expect(doc.mediaDrawingActive, isFalse);
+    expect(doc.drawingCoverage.spans, [(startUs: 0, endUs: 250000)]);
+    final image = doc.snapshotForDisk();
+    // Early Flutter builds stored ordinary frame exposures but omitted
+    // individual source times when attaching the first clip.
+    for (final frame in image.timeline!['frames'] as List) {
+      frame.remove('sourceTimeUs');
+      frame.remove('durationUs');
+    }
+    final reopened = Sketch()..restoreFromDisk(image);
+    reopened.seekVideo(249999);
+    expect(reopened.read(6, 6), 0xff884422);
+    expect(reopened.drawingCoverage.spans, doc.drawingCoverage.spans);
+    doc.undo();
+    expect(doc.videoEdit, isNull);
+    expect(doc.frameSourceTimeUs(1), isNull);
+    expect(doc.selectedFrame, 1);
+    expect(doc.frameExposure(0), 2);
+    doc.redo();
+    expect(doc.frameSourceTimeUs(1), 166666);
+    expect(doc.drawingCoverage.spans, reopened.drawingCoverage.spans);
+  });
+
   test(
     'painted holds stop at empty markers and navigation wraps to the first gap',
     () {

@@ -141,6 +141,20 @@ extension SketchTimeline on Sketch {
     return true;
   }
 
+  bool get _hasUntimedSequence => frameCount > 1 &&
+      _frames.every((frame) => frame.sourceTimeUs == null && frame.durationUs == null);
+
+  void _timeSequenceByExposure() {
+    var ticks = 0, startUs = 0;
+    for (final frame in _frames) {
+      ticks += frame.exposure;
+      final endUs = ticks * 1000000 ~/ fps;
+      frame.sourceTimeUs = startUs;
+      frame.durationUs = endUs - startUs;
+      startUs = endUs;
+    }
+  }
+
   int drawingFrameAtUs(int timeUs) {
     var low = 0, high = frameCount;
     while (low < high) {
@@ -543,6 +557,7 @@ extension SketchTimeline on Sketch {
       1,
     );
     _fps = fps;
+    if (_videoEdit != null && _hasUntimedSequence) _timeSequenceByExposure();
     _selectedFrame = selected;
     _playbackMode = mode;
   }
