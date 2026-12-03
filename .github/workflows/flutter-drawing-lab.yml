@@ -45,7 +45,7 @@ jobs:
           export TIPSTROKE_KEYSTORE_FILE="$RUNNER_TEMP/lab.jks"
           printf '%s' "${SIGNING_KEY:?Missing signing key}" | base64 -d > "$TIPSTROKE_KEYSTORE_FILE"
           export TIPSTROKE_VERSION_CODE=$(( $(date -u +%s) - 1577836800 ))
-          export TIPSTROKE_VERSION_NAME=0.1.0-flutter.20
+          export TIPSTROKE_VERSION_NAME=0.1.0-flutter.21
           ./gradlew -Ptipstroke.flutterLab=true :app:assembleRelease
           cp app/build/outputs/apk/release/app-release.apk TipStroke-Flutter-Lab.apk
           signer=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
@@ -65,7 +65,7 @@ jobs:
         run: |
           gh release download flutter-lab-3 --pattern 'TipStroke-Flutter-Lab.apk*' --dir original-lab
           (cd original-lab && sha256sum -c TipStroke-Flutter-Lab.apk.sha256)
-          gh release download flutter-lab-19 --pattern 'TipStroke-Flutter-Lab.apk*' --dir previous-lab
+          gh release download flutter-lab-20 --pattern 'TipStroke-Flutter-Lab.apk*' --dir previous-lab
           (cd previous-lab && sha256sum -c TipStroke-Flutter-Lab.apk.sha256)
       - run: python3 -m pip install Pillow uiautomator2==3.7.1
       - run: sudo chmod a+rw /dev/kvm
@@ -108,20 +108,18 @@ jobs:
         run: |
           sha256sum -c TipStroke-Flutter-Lab.apk.sha256
           cat > release-notes.md <<'NOTES'
-          Version: 0.1.0-flutter.20
+          Version: 0.1.0-flutter.21
 
-          In Core, open TipStroke, choose Development → Other versions, select 0.1.0-flutter.20, and tap Install. The update opens the shared Flutter gallery and keeps drawings saved in earlier versions.
+          In Core, open TipStroke, choose Development → Other versions, select 0.1.0-flutter.21, and tap Install. The update opens the shared Flutter gallery and keeps drawings saved in earlier versions.
 
-          On phones, drawing near the toolbar moves it aside while keeping the paper under your pen. Lift the pen or draw back toward the center to bring the controls back.
+          Hold Eraser and slide directly to a tool. Release in the center to open the full tool tray.
 
-          Settings includes a separate Image import picker for new photo drawings and photo layers. Choose Gallery or Files. Export destination still defaults to Ask every time.
+          In Settings, one-finger drag can pick a color or undo or redo a stroke. The sample follows your finger and applies when you lift. A second finger cancels the sample and starts canvas navigation.
 
-          Pinned paper sizes show their dimensions in a single row. Wider windows reveal more of your saved pins in the order you chose them.
-
-          When adjusting layer opacity, the canvas can reuse textures where the layer has no overlapping artwork. Reopening Layers reuses unchanged previews. Android requests the display's higher refresh rate during editor input when the current resolution and power settings allow it.
+          Focused drawing mode hides the system navigation controls while the canvas is open. Existing finger shortcuts, smudge strength, timing, hover, rotation and snapping preferences carry over when you open the shared editor.
           NOTES
           if [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/experiment/flutter-drawing" --jq .object.sha)" != "$GITHUB_SHA" ]]; then
             echo "A newer candidate is being tested."
             exit 0
           fi
-          gh release create flutter-lab-20 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false --title 'TipStroke Flutter migration 0.1.0-flutter.20' --notes-file release-notes.md TipStroke-Flutter-Lab.apk TipStroke-Flutter-Lab.apk.sha256
+          gh release create flutter-lab-21 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false --title 'TipStroke Flutter migration 0.1.0-flutter.21' --notes-file release-notes.md TipStroke-Flutter-Lab.apk TipStroke-Flutter-Lab.apk.sha256
