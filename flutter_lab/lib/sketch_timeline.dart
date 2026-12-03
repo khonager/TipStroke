@@ -803,6 +803,10 @@ extension ImageMotion on Sketch {
     final ids = [for (var i = start; i <= end; i++) frameId(i)];
     final nextTiles = <String, Map<int, Uint32List>>{};
     final nextPoses = <String, PhotoLayer?>{};
+    // Keep at most 16 MiB of finished raw motion tiles before storing later
+    // cels in the same compressed, editable format used on reopen.
+    const rawTileLimit = (16 * 1024 * 1024) ~/ (Sketch.tilePixels * 4);
+    var rawTiles = 0;
     var cursor = 0;
     final duration = math.max(1, samples.last.micros - samples.first.micros);
     final source = samples.first.pose;
@@ -827,13 +831,19 @@ extension ImageMotion on Sketch {
         final pose = a.pose.interpolateMotion(b.pose, t);
         final previous = i == 0 ? null : nextPoses[ids[i - 1]];
         if (identical(pose, previous)) {
-          nextTiles[ids[i]] = Map.of(nextTiles[ids[i - 1]]!);
+          nextTiles[ids[i]] = CelTiles.snapshotOf(nextTiles[ids[i - 1]]!);
         } else {
           final tiles = await pose.render(w, h, Sketch.tileSize, artwork: image);
-          nextTiles[ids[i]] = {
+          final cel = {
             for (final e in tiles.entries)
               (e.key ~/ columns) * Sketch._stride + e.key % columns: e.value,
           };
+          if (rawTiles + cel.length <= rawTileLimit) {
+            nextTiles[ids[i]] = cel;
+            rawTiles += cel.length;
+          } else {
+            nextTiles[ids[i]] = await CelTiles.packMotionFrame(cel);
+          }
         }
         nextPoses[ids[i]] = pose;
       }

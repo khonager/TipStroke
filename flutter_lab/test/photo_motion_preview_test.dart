@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
 import 'package:ink_lab/photo_layer.dart';
+import 'package:ink_lab/cel_tiles.dart';
 import 'package:ink_lab/photo_scale_slider.dart';
 import 'package:ink_lab/photo_snapping.dart';
 import 'package:ink_lab/gesture_options.dart';
@@ -70,6 +71,49 @@ Future<Sketch> scene({required bool foreground}) async {
 }
 
 void main() {
+  test('long moving photos keep late cels compressed and editable', () async {
+    final doc = Sketch(width: 640, height: 640);
+    final src = img.Image(width: 32, height: 32, numChannels: 4)
+      ..clear(img.ColorRgba8(220, 30, 45, 255));
+    final png = img.encodePng(src);
+    final photo = PhotoLayer.fromMetadata({
+      'width': 32, 'height': 32, 'imageBytes': png.length, 'masks': [],
+      'x': 300, 'y': 320, 'scale': 18, 'angle': 0, 'filtered': false,
+      'stretchX': 1, 'stretchY': 1,
+    }, png);
+    doc.configureImportedTimeline(
+      [for (var i = 0; i < 16; i++) (id: 'cel-$i', exposure: 1)],
+      fps: 12, mode: PlaybackMode.loop, selected: 0,
+    );
+    await doc.placePhoto(0, photo);
+    final end = photo.positioned(340, 320, 18, 0);
+    expect(await doc.recordImageMotion(
+      [(micros: 0, pose: photo), (micros: 10000, pose: end)],
+      0, 15, RecordingTiming.fitRange,
+    ), isTrue);
+    final cold = doc.snapshotForDisk().layers.single.cels[doc.frameId(15)] as CelTiles;
+    expect(cold.encoded, isNotEmpty);
+    expect(cold.residentBuffers, isEmpty);
+    final directory = Directory.systemTemp.createTempSync('cold-photo-motion');
+    addTearDown(() => directory.deleteSync(recursive: true));
+    final store = SketchStore(File('${directory.path}/sketch'));
+    await store.save(doc);
+    final reopened = Sketch();
+    await store.open(reopened);
+    await reopened.prepareFrame(15, () => true);
+    reopened.selectFrame(15);
+    expect(reopened.layerPhoto(0)!.x, 340);
+    expect(reopened.read(320, 320), 0xffdc1e2d);
+    await doc.prepareFrame(15, () => true);
+    doc.selectFrame(15);
+    expect(doc.read(320, 320), 0xffdc1e2d);
+    expect(doc.layerPhoto(0)!.x, 340);
+    doc.undo();
+    expect(doc.layerPhoto(0)!.x, 300);
+    doc.redo();
+    doc.selectFrame(15);
+    expect(doc.read(320, 320), 0xffdc1e2d);
+  });
   test('a held photo motion across 300 cels keeps prior undo history', () async {
     final doc = Sketch(width: 96, height: 96);
     doc.configureImportedTimeline(
