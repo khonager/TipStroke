@@ -112,11 +112,21 @@ jobs:
           xcode-project use-profiles --project "$XCODE_PROJECT"
 
       - name: Archive and export signed IPA
+        id: archive
         run: |
           build=$((7 + GITHUB_RUN_NUMBER))
           if (( GITHUB_RUN_ATTEMPT > 1 )); then build="$build.$GITHUB_RUN_ATTEMPT"; fi
           xcode-project build-ipa "--$XCODE_CONTAINER_KIND" "$XCODE_CONTAINER" --scheme TipStroke \
             --archive-xcargs "CURRENT_PROJECT_VERSION=$build"
+
+      - name: Report Xcode archive and export errors
+        if: failure() && steps.archive.outcome == 'failure'
+        run: |
+          log="/tmp/xcodebuild_logs/TipStrokeFlutter.log"
+          if [[ -f "$log" ]]; then
+            grep -Ei 'error:|error distributing|exportArchive|No space left on device' "$log" | tail -25 || true
+          fi
+          df -h "$RUNNER_TEMP"
 
       - name: Verify the SDK in the signed app
         run: |
