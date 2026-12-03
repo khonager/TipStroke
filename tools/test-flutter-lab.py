@@ -432,11 +432,21 @@ if adb("shell", "getprop", "ro.kernel.qemu").strip() == "1":
             adb("shell", "pm", "grant", PACKAGE, "android.permission.POST_NOTIFICATIONS")
         find("Start 24-hour wait", tap=True, device=device)
         find("Cancel reset", device=device)
-        notice_key = f"|{PACKAGE}|27845|"
-        assert notice_key in adb("shell", "cmd", "notification", "list"), "Missing recovery notification"
+        def wait_for_recovery_notice(posted):
+            key = f"|{PACKAGE}|27845|"
+            deadline = time.monotonic() + 10
+            while True:
+                notices = adb("shell", "cmd", "notification", "list")
+                if (key in notices) == posted:
+                    return
+                if time.monotonic() >= deadline:
+                    raise AssertionError(f"Expected recovery notice posted={posted}. Active keys: {notices!r}")
+                time.sleep(0.25)
+
+        wait_for_recovery_notice(True)
         find("Cancel reset", tap=True, device=device)
         find("Start 24-hour wait", device=device)
-        assert notice_key not in adb("shell", "cmd", "notification", "list"), "Recovery notification remained after cancel"
+        wait_for_recovery_notice(False)
         find("Cancel", tap=True, device=device)
         find("Unlock vault", tap=True, device=device)
         find("Forgot passcode?", device=device)
