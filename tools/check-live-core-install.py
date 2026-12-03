@@ -123,7 +123,7 @@ def install():
             raise
         hour, minute, second = map(int, adb("shell", "date", "+%H:%M:%S").split(":"))
         wait = ((int(reset[1]) * 60 + int(reset[2]) - hour * 60 - minute + 1) * 60 - second) % 86400
-        if wait > 22 * 60:
+        if wait > 61 * 60:
             raise
         print(f"Core reported a public API reset; waiting {wait}s before refresh.", flush=True)
         time.sleep(wait + 2)

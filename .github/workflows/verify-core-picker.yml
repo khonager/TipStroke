@@ -34,7 +34,7 @@ jobs:
   install-from-core:
     needs: wait-for-release
     runs-on: ubuntu-latest
-    timeout-minutes: 32
+    timeout-minutes: 78
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
