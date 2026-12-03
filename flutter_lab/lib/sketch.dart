@@ -175,6 +175,10 @@ class _Layer {
   PhotoLayer? get activePhoto =>
       backgroundTiles == null ? photoPoses[frameId] ?? photo : photo;
   Map<int, Uint32List>? backgroundTiles;
+  Iterable<Map<int, Uint32List>> get paintStores sync* {
+    if (backgroundTiles case final shared?) yield shared;
+    yield* cels.values;
+  }
   String frameId = 'frame-1';
   final cels = <String, Map<int, Uint32List>>{};
   Map<int, Uint32List> get tiles =>
@@ -464,6 +468,12 @@ class Sketch {
   static const maxDimension = 8192;
   static const maxLayers = 64;
   static const historyTileBudget = 256;
+  static const _tileReferenceBytes = 32;
+  static int _sharedCelHistoryWeight(Iterable<Map<int, Uint32List>> cels) {
+    final references = cels.fold<int>(0, (n, cel) => n + cel.length);
+    const tileBytes = tilePixels * 4;
+    return (references * _tileReferenceBytes + tileBytes - 1) ~/ tileBytes;
+  }
   int? layerMemoryAllowance;
   bool _receivedMemoryPressure = false;
 
@@ -478,11 +488,11 @@ class Sketch {
     // than every empty tile position of a large canvas.
     var remaining = allowance * 6 - 32 * mib - math.min(tileCount * tileBytes, 16 * mib);
     final countedPhotos = Set<Uint8List>.identity();
+    var references = 0;
     for (final layer in _layers) {
-      remaining -= (layer.backgroundTiles?.length ?? 0) * tileBytes;
+      references += layer.backgroundTiles?.length ?? 0;
       for (final cel in layer.cels.values) {
-        remaining -= cel.length * tileBytes;
-        if (remaining <= minimum * tileBytes) return minimum;
+        references += cel.length;
       }
       void chargePhoto(PhotoLayer? photo) {
         if (photo != null && countedPhotos.add(photo.original)) {
@@ -493,7 +503,21 @@ class Sketch {
       for (final pose in layer.photoPoses.values) {
         chargePhoto(pose);
       }
-      if (remaining <= minimum * tileBytes) return minimum;
+    }
+    // Each cel owns its map, while duplicated frames share paint buffers
+    // until a stroke changes a tile. Avoid traversing pixels when even the
+    // pessimistic buffer count leaves the full history allowance available.
+    remaining -= references * _tileReferenceBytes;
+    if (remaining - references * tileBytes >= maximum * tileBytes) return maximum;
+    if (remaining <= minimum * tileBytes) return minimum;
+    final counted = Set<Uint32List>.identity();
+    for (final layer in _layers) {
+      for (final tiles in layer.paintStores) {
+        for (final tile in tiles.values) {
+          if (counted.add(tile)) remaining -= tileBytes;
+          if (remaining <= minimum * tileBytes) return minimum;
+        }
+      }
     }
     return (remaining ~/ tileBytes).clamp(minimum, maximum);
   }
@@ -3398,7 +3422,7 @@ class Sketch {
           {for (final e in layer.photoPoses.entries) e.key: moved(e.value)},
         );
       }
-      for (final store in [...layer.cels.values, ?layer.backgroundTiles]) {
+      for (final store in layer.paintStores) {
         if (changes.containsKey(store)) continue;
         final next =
             photoTiles[store] ??

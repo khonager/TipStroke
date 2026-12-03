@@ -10,6 +10,35 @@ void paintPixel(Sketch doc, int index, int pixel, {int offset = 0}) {
 
 void main() {
   test(
+    'duplicated timeline frames retain undo without charging shared paint twice',
+    () {
+      final doc = Sketch(width: 2048, height: 2048)
+        ..layerMemoryAllowance = 16 * 1024 * 1024;
+      doc.addImportedTiles(0, {
+        for (int i = 0; i < 32; i++)
+          i: Uint32List(Sketch.tilePixels)..[0] = 0xff202020,
+      });
+      final originalBudget = doc.undoBudgetTiles;
+      for (int i = 0; i < 64; i++) {
+        expect(doc.addFrame(duplicate: true), isTrue);
+      }
+      expect(doc.undoBudgetTiles, originalBudget - 1);
+      expect(doc.undoCount, 64);
+      expect(doc.undoTileWeight, 64);
+      for (int i = 0; i < 64; i++) {
+        doc.undo();
+      }
+      expect(doc.frameCount, 1);
+      expect(doc.read(0, 0), 0xff202020);
+      for (int i = 0; i < 64; i++) {
+        doc.redo();
+      }
+      expect(doc.frameCount, 65);
+      expect(doc.read(0, 0), 0xff202020);
+    },
+  );
+
+  test(
     'undo uses the host allowance and preserves available undo on a memory warning',
     () {
       const mib = 1024 * 1024;
@@ -36,7 +65,9 @@ void main() {
       final large = Sketch(width: 8192, height: 8192)
         ..layerMemoryAllowance = 16 * mib;
       expect(large.undoBudgetTiles * Sketch.tilePixels * 4, 48 * mib);
-      large.addImportedTiles(0, {for (var i = 0; i < 1024; i++) i: tile});
+      large.addImportedTiles(0, {
+        for (var i = 0; i < 640; i++) i: Uint32List.fromList(tile),
+      });
       expect(large.undoBudgetTiles * Sketch.tilePixels * 4, 8 * mib);
     },
   );

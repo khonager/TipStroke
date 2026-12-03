@@ -272,7 +272,7 @@ extension SketchTimeline on Sketch {
     }
 
     swap();
-    _remember(cels.values.fold(0, (n, m) => n + m.length), swap);
+    _remember(Sketch._sharedCelHistoryWeight(cels.values), swap);
     return true;
   }
 
@@ -1018,7 +1018,7 @@ extension MediaDrawings on Sketch {
     }
 
     swap();
-    _remember(copies.values.fold(0, (n, m) => n + m.length), swap);
+    _remember(Sketch._sharedCelHistoryWeight(copies.values), swap);
     return true;
   }
 

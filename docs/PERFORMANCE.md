@@ -826,3 +826,9 @@ ends. Both versions produced the same saved pixels on the three dense fixtures.
 A separate test covers translucent paint, empty tiles, the edge of the canvas and
 undo/redo. These are brush-processing measurements. Physical S25 presentation
 timing and stylus latency still need device measurements.
+
+Duplicating timeline frames shares the existing paint until a stroke changes
+it. Undo budgeting counts each allocated paint buffer once and allows 32 bytes
+per tile reference for the separate frame maps. A 2048-square regression drawing
+with 32 painted tiles duplicates its frame 64 times, undoes all 64 duplications
+and redoes them, retaining the original pixels.
