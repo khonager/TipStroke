@@ -17,14 +17,20 @@ Future<void> _writeTiles(List<_Blob> batch) async {
   }
 }
 
-Future<Map<String, Uint32List>> _readTiles(Map<String, String> paths) async {
+// This callback runs on a worker isolate. Read one compressed file at a time
+// and return the finished map through the isolate's ownership transfer.
+Map<String, Uint32List> _readTiles(
+  ({String directory, List<String> names}) blobs,
+) {
   final result = <String, Uint32List>{};
-  for (final entry in paths.entries) {
-    final decoded = zlib.decode(await File(entry.value).readAsBytes());
+  for (final name in blobs.names) {
+    final decoded = zlib.decode(
+      File('${blobs.directory}/$name').readAsBytesSync(),
+    );
     if (decoded.length != Sketch.tilePixels * 4)
       throw const FormatException('Invalid tile payload');
     final bytes = decoded is Uint8List ? decoded : Uint8List.fromList(decoded);
-    result[entry.key] = Uint32List.sublistView(bytes);
+    result[name] = Uint32List.sublistView(bytes);
   }
   return result;
 }
@@ -171,15 +177,10 @@ class SketchStore {
       }
       selected = (frames[active] as Map)['id'] as String;
     }
-    final tiles = <String, Uint32List>{};
     final names = references.where((n) => n.endsWith('.z')).toList();
-    for (int i = 0; i < names.length; i += _batchSize) {
-      final paths = {
-        for (final name in names.skip(i).take(_batchSize))
-          name: '${_blobs.path}/$name',
-      };
-      tiles.addAll(await compute(_readTiles, paths));
-    }
+    final tiles = names.isEmpty
+        ? <String, Uint32List>{}
+        : await compute(_readTiles, (directory: _blobs.path, names: names));
     // Duplicated photo layers can refer to the same immutable attachment.
     // Keep ownership shared after reopening, as it was before saving.
     final attachments = <String, Uint8List>{};

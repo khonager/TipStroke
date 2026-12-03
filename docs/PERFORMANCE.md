@@ -714,3 +714,16 @@ The runner detected 23 painted native bands at 8K and 32 for Flutter, so the amo
 visible ink also differs. These sparse drawings leave the maximum layer count, maximum
 history depth, physical pen latency and Galaxy S25 frame pacing unmeasured.
 [Comparison artifacts and workflow](https://github.com/khonager/TipStroke/actions/runs/46989649856)
+
+## Editable timeline open
+
+A shared storage worker opens and decompresses the referenced paint tiles one file at a time,
+then transfers ownership of the resulting map to the editor. Empty sketches skip this worker.
+Gallery artwork still opens just the saved frame and shared layers. Editable opens still
+materialize the full timeline and validate the tiles before replacing the live document.
+
+With eight 1024-square frames and 512 distinct tile files, the previous reader took a median
+122 ms and the single-worker reader took 53 ms in seven alternating, warmed Linux trials.
+This measures opening an already saved drawing with a warm filesystem cache. Run
+`flutter test tool/timeline_open_benchmark_test.dart` from `flutter_lab` to measure
+the current implementation and verify every saved tile's marked pixel across all eight frames.
