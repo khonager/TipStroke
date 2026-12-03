@@ -174,9 +174,9 @@ class BrushPreferences {
 
   LibraryBrush create(String name, LibraryBrush base) {
     final title = name.trim();
-    if (title.isEmpty || title.length > 60 || brushes.length >= 200)
+    if (title.isEmpty || title.length > 60 || custom.length >= 200)
       throw const FormatException(
-        'Use a brush name of 1–60 characters. The library holds 200 tips.',
+        'Use a brush name of 1–60 characters. The library holds 200 custom tips.',
       );
     final b = LibraryBrush.fromPackage({
       ...base.package(),
@@ -266,8 +266,8 @@ class BrushPreferences {
 
   List<LibraryBrush> importFile(Uint8List bytes) {
     final incoming = decodeBrushFile(bytes);
-    if (brushes.length + incoming.brushes.length > 200)
-      throw const FormatException('The library holds 200 tips.');
+    if (custom.length + incoming.brushes.length > 200)
+      throw const FormatException('The library holds 200 custom tips.');
     final ids = brushes.map((b) => b.id).toSet();
     final added = [
       for (final b in incoming.brushes)
@@ -311,7 +311,7 @@ class BrushPreferences {
         result.tips.restore(saved);
       }
       final entries = prefs['custom'] as List? ?? [];
-      if (entries.length > 200 - result.brushes.length)
+      if (entries.length > 200)
         throw const FormatException('Too many saved tips.');
       for (final item in entries.cast<Map<String, dynamic>>()) {
         final brush = LibraryBrush.fromPackage(item);

@@ -204,6 +204,30 @@ void main() {
     );
   }
 
+  test(
+    'all 200 native custom slots remain available alongside bundled tips',
+    () async {
+      final directory = Directory.systemTemp.createTempSync(
+        'tipstroke-full-library',
+      );
+      addTearDown(() => directory.deleteSync(recursive: true));
+      final prefs = BrushPreferences(
+        File('${directory.path}/brushes.json'),
+        brushes,
+      );
+      final base = brush('ink-v1');
+      for (var i = 0; i < 200; i++) {
+        prefs.create('Custom tip $i', base);
+      }
+      expect(() => prefs.create('Overflow', base), throwsFormatException);
+      await prefs.save();
+      final restored = await BrushPreferences.load(directory);
+      expect(restored.custom, hasLength(200));
+      expect(restored.brushesIn('/custom').last.name, 'Custom tip 199');
+      expect(restored.brushesIn(null).length, greaterThan(200));
+    },
+  );
+
   test('pinning restores the last available tip in the former slot', () async {
     final directory = Directory.systemTemp.createTempSync('tipstroke-pins');
     addTearDown(() => directory.deleteSync(recursive: true));
