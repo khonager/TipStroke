@@ -29,7 +29,7 @@ class CanvasPreview extends StatefulWidget {
 
 class _CanvasPreviewState extends State<CanvasPreview> {
   ui.Image? _image;
-  Timer? _timer;
+  bool _scheduled = false;
   PreviewWork? _work;
   bool _rendering = false;
   bool _pending = false;
@@ -55,18 +55,27 @@ class _CanvasPreviewState extends State<CanvasPreview> {
       oldWidget.changes.removeListener(_schedule);
       widget.changes.addListener(_schedule);
     }
-    if (widget.doc != oldWidget.doc) _schedule();
+    if (widget.doc != oldWidget.doc) {
+      _work?.cancel();
+      _image?.dispose();
+      _image = null;
+      _schedule();
+    }
   }
 
   void _schedule() {
     _pending = true;
-    if (!_rendering && _timer == null && _rightEdge == null) {
-      _timer = Timer(const Duration(milliseconds: 100), _refresh);
-    }
+    if (_rendering || _scheduled || _rightEdge != null) return;
+    _scheduled = true;
+    final binding = WidgetsBinding.instance;
+    binding.addPostFrameCallback((_) {
+      _scheduled = false;
+      if (mounted) unawaited(_refresh());
+    });
+    binding.ensureVisualUpdate();
   }
 
   Future<void> _refresh() async {
-    _timer = null;
     if (!_pending || _rightEdge != null) return;
     _pending = false;
     _rendering = true;
@@ -87,7 +96,7 @@ class _CanvasPreviewState extends State<CanvasPreview> {
       final rgba = await resamplePreview(still, w, h, video, previewWork: work);
       if (!mounted || rgba == null) return;
       final image = await decodePreviewPixels(rgba, w, h);
-      if (!mounted) {
+      if (!mounted || work.cancelled) {
         image.dispose();
         return;
       }
@@ -106,7 +115,6 @@ class _CanvasPreviewState extends State<CanvasPreview> {
   @override
   void dispose() {
     widget.changes.removeListener(_schedule);
-    _timer?.cancel();
     _work?.cancel();
     _image?.dispose();
     super.dispose();

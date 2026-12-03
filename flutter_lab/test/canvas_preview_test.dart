@@ -8,6 +8,17 @@ import 'package:ink_lab/canvas_preview.dart';
 import 'package:ink_lab/main.dart';
 import 'package:ink_lab/sketch.dart';
 
+class _CountingSketch extends Sketch {
+  _CountingSketch() : super(width: 16, height: 16);
+  int captures = 0;
+
+  @override
+  SketchDiskImage snapshotForCanvasPreview() {
+    captures++;
+    return super.snapshotForCanvasPreview();
+  }
+}
+
 void main() {
   test(
     'timeline thumbnails and canvas previews skip hidden paint but keep clipping alpha',
@@ -89,7 +100,7 @@ void main() {
   });
 
   testWidgets('canvas preview updates on artwork changes', (tester) async {
-    final doc = Sketch(width: 16, height: 16);
+    final doc = _CountingSketch();
     final changes = ValueNotifier(0);
     addTearDown(changes.dispose);
     await tester.pumpWidget(
@@ -120,7 +131,13 @@ void main() {
       ..size = 4
       ..start(const Offset(8, 8), 1, 0, 0)
       ..finish();
-    changes.value++;
+    final previousCaptures = doc.captures;
+    for (var i = 0; i < 10; i++) {
+      changes.value++;
+    }
+    expect(doc.captures, previousCaptures);
+    await tester.pump(const Duration(milliseconds: 8));
+    expect(doc.captures, previousCaptures + 1);
     final updated = await waitForImage(first);
     final bytes = await tester.runAsync(
       () => updated.toByteData(format: ui.ImageByteFormat.rawStraightRgba),
