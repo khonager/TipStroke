@@ -62,7 +62,7 @@ class _TransformPageState extends State<_TransformPage> {
   PixelTransform get transform => PixelTransform(
     center: source.center,
     sourceBounds: source,
-    mesh: mesh,
+    mesh: identical(mesh, WarpMesh.identity()) ? null : mesh,
     offset: offset,
     scaleX: sx,
     scaleY: sy,
@@ -265,7 +265,7 @@ class _TransformPageState extends State<_TransformPage> {
       offset = saved.offset;
       sx = saved.scaleX;
       sy = saved.scaleY;
-      mesh = saved.mesh!;
+      mesh = saved.mesh ?? WarpMesh.identity();
     });
     changed = changedBeforeDrag;
   }

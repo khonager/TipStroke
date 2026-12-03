@@ -380,11 +380,11 @@ extension SelectionEdits on Sketch {
       var tile = base[key];
       if (!before.containsKey(key)) {
         before[key] = tile;
+        _touch(key);
         if (tile != null) base[key] = tile = Uint32List.fromList(tile);
       }
       tile ??= base[key] = Uint32List(Sketch.tilePixels);
       tile[index] = Sketch.blend(tile[index], pixel, 1);
-      _touch(key);
     }
 
     for (final entry in original.remaining.entries) {
