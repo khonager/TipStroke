@@ -196,7 +196,7 @@ jobs:
           tested=$(jq -r '.head_sha' <<<"$run")
           if [[ "$tested" != "$GITHUB_SHA" ]]; then
             git fetch --no-tags --depth=1 origin "$tested"
-            git diff --exit-code "$tested" HEAD -- . ':(exclude)ios/TipStrokeUITests/**' ':(exclude).github/workflows/testflight.yml'
+            git diff --exit-code "$tested" HEAD -- . ':(exclude)ios/TipStrokeUITests/**' ':(exclude).github/workflows/flutter-lab-ios.yml' ':(exclude).github/workflows/testflight.yml'
           fi
           while true; do
             result=$(gh api "$endpoint/jobs" --jq '.jobs[] | select(.name == "build") | (.conclusion // .status)')

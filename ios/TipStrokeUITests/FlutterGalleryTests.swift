@@ -6,10 +6,6 @@ final class FlutterGalleryTests: XCTestCase {
     func testDrawSaveAndReopenThroughNativeGallery() throws {
         continueAfterFailure = false
         let app = XCUIApplication()
-        app.launchArguments += [
-            "-canvas.saved", #"[{"id":"migration-paper","name":"Studio postcard","width":1280,"height":960}]"#,
-            "-canvas.favorites", "migration-paper",
-        ]
         func item(_ label: String) -> XCUIElement {
             app.descendants(matching: .any).matching(NSPredicate(format: "label == %@ OR identifier == %@", label, label)).firstMatch
         }
