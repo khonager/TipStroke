@@ -395,6 +395,68 @@ void main() {
       isTrue,
     );
   });
+  testWidgets(
+    'manage empty groups, reorder and change dock visibility without changing the open category',
+    (tester) async {
+      final dir = Directory.systemTemp.createTempSync('brush-groups');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final prefs = BrushPreferences(File('${dir.path}/brushes.json'), stock);
+      prefs.category('Paint');
+      prefs.categories['Paint']!.add(stock.first.id);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: BrushShelf(
+              library: prefs,
+              active: stock.first,
+              initialCategory: 'Paint',
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.byTooltip('Manage brush categories'));
+      await tester.pumpAndSettle();
+      Future<void> waitForSave() async {
+        final done = find.byWidgetPredicate(
+          (w) => w is IconButton && w.tooltip == 'Done' && w.onPressed != null,
+        );
+        for (var i = 0; i < 80; i++) {
+          await tester.pump(const Duration(milliseconds: 25));
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 4)),
+          );
+          if (done.evaluate().isNotEmpty) break;
+        }
+        await tester.pumpAndSettle();
+      }
+
+      await tester.tap(find.byTooltip('Create category'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+      await tester.enterText(find.byType(TextFormField), 'Fine tips');
+      await tester.tap(find.text('Save'));
+      await waitForSave();
+      expect(prefs.categories['Fine tips'], isEmpty);
+      await tester.tap(find.byTooltip('Move Fine tips earlier'));
+      await waitForSave();
+      await tester.tap(find.byTooltip('Hide Paint from dock'));
+      await waitForSave();
+      await tester.tap(find.byTooltip('Done'));
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widget<ChoiceChip>(find.widgetWithText(ChoiceChip, 'Paint'))
+            .selected,
+        true,
+      );
+      final reopened = (await tester.runAsync(
+        () => BrushPreferences.load(dir),
+      ))!;
+      expect(reopened.categories.keys, ['Fine tips', 'Paint']);
+      expect(reopened.dockCategories, isEmpty);
+      expect(reopened.categories['Paint'], [stock.first.id]);
+    },
+  );
   testWidgets('search finds an imported author and reports an empty result', (
     tester,
   ) async {

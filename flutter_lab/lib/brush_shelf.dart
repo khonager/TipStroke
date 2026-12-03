@@ -178,6 +178,149 @@ class _BrushShelfState extends State<BrushShelf> {
     _editedTip = current;
   }
 
+  Future<void> createCategory({bool open = false}) async {
+    final title = await name('New category', '', 80);
+    if (title == null) return;
+    if (shelf.categories.keys.any(
+      (key) => key.toLowerCase() == title.toLowerCase(),
+    )) {
+      throw const FormatException('A category already uses this name.');
+    }
+    shelf.category(title);
+    if (open) group = BrushPreferences.categorySection(title);
+  }
+
+  Future<void> manageCategories() => showDialog<void>(
+    context: context,
+    builder: (ctx) => StatefulBuilder(
+      builder: (ctx, update) {
+        final names = shelf.categories.keys.toList();
+        Future<void> change(Future<void> Function() operation) async {
+          final saved = action(operation);
+          update(() {});
+          await saved;
+          if (ctx.mounted) update(() {});
+        }
+
+        return Dialog(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 480, maxHeight: 540),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                ListTile(
+                  title: const Text('Brush categories'),
+                  trailing: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      IconButton(
+                        tooltip: 'Create category',
+                        icon: const Icon(Icons.create_new_folder_outlined),
+                        onPressed: busy || names.length >= 64
+                            ? null
+                            : () => change(() => createCategory()),
+                      ),
+                      IconButton(
+                        tooltip: 'Done',
+                        icon: const Icon(Icons.check),
+                        onPressed: busy ? null : () => Navigator.pop(ctx),
+                      ),
+                    ],
+                  ),
+                ),
+                if (error != null) Text(error!),
+                if (names.isEmpty)
+                  const Padding(
+                    padding: EdgeInsets.all(16),
+                    child: Text('No brush categories.'),
+                  ),
+                if (names.isNotEmpty)
+                  Flexible(
+                    child: ReorderableListView.builder(
+                      shrinkWrap: true,
+                      itemCount: names.length,
+                      onReorderItem: (from, to) {
+                        if (!busy && from != to)
+                          change(
+                            () async =>
+                                shelf.moveCategory(names[from], to - from),
+                          );
+                      },
+                      itemBuilder: (_, index) {
+                        final category = names[index];
+                        final visible = !shelf.hiddenDockCategories.contains(
+                          category,
+                        );
+                        return ListTile(
+                          key: ValueKey(category),
+                          title: Text(category),
+                          subtitle: Wrap(
+                            children: [
+                              for (final (key, label, icon, enabled) in [
+                                (
+                                  'members',
+                                  'Choose brushes in $category',
+                                  Icons.checklist,
+                                  true,
+                                ),
+                                (
+                                  'rename',
+                                  'Rename $category',
+                                  Icons.edit_outlined,
+                                  true,
+                                ),
+                                (
+                                  'dock',
+                                  visible
+                                      ? 'Hide $category from dock'
+                                      : 'Show $category in dock',
+                                  visible
+                                      ? Icons.visibility_outlined
+                                      : Icons.visibility_off_outlined,
+                                  true,
+                                ),
+                                (
+                                  'earlier',
+                                  'Move $category earlier',
+                                  Icons.arrow_upward,
+                                  index > 0,
+                                ),
+                                (
+                                  'later',
+                                  'Move $category later',
+                                  Icons.arrow_downward,
+                                  index + 1 < names.length,
+                                ),
+                                (
+                                  'remove',
+                                  'Remove $category',
+                                  Icons.delete_outline,
+                                  true,
+                                ),
+                              ])
+                                IconButton(
+                                  tooltip: label,
+                                  icon: Icon(icon),
+                                  onPressed: busy || !enabled
+                                      ? null
+                                      : () => change(
+                                          () => editCategory(key, category),
+                                        ),
+                                ),
+                            ],
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        );
+      },
+    ),
+  );
+
   Future<void> editCategory(String command, String category) async {
     final members = shelf.categories[category]!;
     switch (command) {
@@ -188,7 +331,8 @@ class _BrushShelfState extends State<BrushShelf> {
         final next = await name('Rename category', category, 80);
         if (next != null) {
           shelf.renameCategory(category, next);
-          group = BrushPreferences.categorySection(next.trim());
+          if (selectedCategory == category)
+            group = BrushPreferences.categorySection(next.trim());
         }
       case 'earlier':
       case 'later':
@@ -216,7 +360,7 @@ class _BrushShelfState extends State<BrushShelf> {
         if (remove == true) {
           shelf.categories.remove(category);
           shelf.hiddenDockCategories.remove(category);
-          group = null;
+          if (selectedCategory == category) group = null;
         }
       case 'members':
         final draft = {...members};
@@ -375,6 +519,8 @@ class _BrushShelfState extends State<BrushShelf> {
                   child: Text(
                     widget.erasing ? 'Eraser tips' : 'Brush library',
                     style: Theme.of(context).textTheme.titleLarge,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
                   ),
                 ),
                 PopupMenuButton<String>(
@@ -459,19 +605,7 @@ class _BrushShelfState extends State<BrushShelf> {
                     } else if (key == 'new') {
                       await editTip(current, duplicate: true);
                     } else if (key == 'category') {
-                      final title = await name('New category', '', 80);
-                      if (title != null) {
-                        if (shelf.categories.keys.any(
-                          (key) => key.toLowerCase() == title.toLowerCase(),
-                        )) {
-                          throw const FormatException(
-                            'A category already uses this name.',
-                          );
-                        }
-                        shelf.category(title);
-                        group = BrushPreferences.categorySection(title);
-                        shelf.categories[title]!.add(current.id);
-                      }
+                      await createCategory(open: true);
                     } else if (key == 'export') {
                       await export(
                         visible,
@@ -500,6 +634,11 @@ class _BrushShelfState extends State<BrushShelf> {
                     ),
                   ],
                 ),
+                IconButton(
+                  tooltip: 'Back to canvas',
+                  onPressed: busy ? null : () => Navigator.pop(context),
+                  icon: const Icon(Icons.close),
+                ),
               ],
             ),
             Expanded(
@@ -514,6 +653,11 @@ class _BrushShelfState extends State<BrushShelf> {
                             tooltip: 'Import tip or pack',
                             icon: const Icon(Icons.file_open_outlined),
                             onPressed: busy ? null : () => action(load),
+                          ),
+                          IconButton(
+                            tooltip: 'Manage brush categories',
+                            icon: const Icon(Icons.folder_copy_outlined),
+                            onPressed: busy ? null : manageCategories,
                           ),
                           for (final e in <(String?, String)>[
                             (null, 'All'),

@@ -55,6 +55,11 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('pixel-dither-v1')));
       await tester.pumpAndSettle();
       expect(find.text('Dither'), findsOneWidget);
+      await tester.tap(library);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Back to canvas'));
+      await tester.pumpAndSettle();
+      expect(find.text('Dither'), findsOneWidget);
       final c = tester.getCenter(surface);
       // At the fitted 10x scale this covers document x=13..18 on row 16.
       await tester.dragFrom(c + const Offset(-25, 5), const Offset(50, 0));
