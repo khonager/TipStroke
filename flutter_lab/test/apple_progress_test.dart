@@ -22,8 +22,12 @@ void main() {
       final retained = await Directory(
         '${project.path}/native-replay',
       ).create();
+      final broken = await File('${retained.path}/process.tsr').writeAsBytes([0]);
+      final index = File('${retained.path}/ios-progress/index.json');
+      await index.parent.create();
+      await index.writeAsString('invalid JSON');
       final source = await File(
-        '${retained.path}/process.tsr',
+        '${retained.path}/process-portable.tsr',
       ).writeAsBytes([1, 2]);
       const channel = MethodChannel('dev.tipstroke/media');
       final messenger =
@@ -31,6 +35,9 @@ void main() {
       final requested = <int>[];
       var closed = false;
       messenger.setMockMethodCallHandler(channel, (call) async {
+        if (call.arguments['path'] == broken.path && call.method == 'legacyReplayInfo') {
+          throw PlatformException(code: 'decode');
+        }
         expect(call.arguments['path'], source.path);
         if (call.method == 'legacyReplayInfo')
           return {'width': 32, 'height': 24, 'count': 2, 'bytes': 2};

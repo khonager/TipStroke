@@ -192,11 +192,19 @@ enum AndroidProcess {
         if fm.fileExists(atPath: ReplayFiles.indexURL(destination).path) { return }
         let originals = project.appendingPathComponent("native-replay", isDirectory: true)
         let portable = originals.appendingPathComponent("process-portable.tsr")
-        let source = fm.fileExists(atPath: portable.path) ? portable : originals.appendingPathComponent("process.tsr")
-        let staging = project.appendingPathComponent(".replay-" + UUID().uuidString, isDirectory: true)
-        defer { try? fm.removeItem(at: staging) }
-        try importRecording(source, to: staging)
-        try fm.moveItem(at: staging, to: destination)
+        var lastError: Error = invalid
+        for source in [portable, originals.appendingPathComponent("process.tsr")] where fm.fileExists(atPath: source.path) {
+            let staging = project.appendingPathComponent(".replay-" + UUID().uuidString, isDirectory: true)
+            defer { try? fm.removeItem(at: staging) }
+            do { try importRecording(source, to: staging) }
+            catch { lastError = error; continue }
+            do { try fm.moveItem(at: staging, to: destination) }
+            catch {
+                if !fm.fileExists(atPath: ReplayFiles.indexURL(destination).path) { throw error }
+            }
+            return
+        }
+        throw lastError
     }
 
     static func importRecording(_ file: URL, to folder: URL) throws {
