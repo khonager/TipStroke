@@ -51,7 +51,7 @@ class _GalleryPageState extends State<GalleryPage> {
   final inspectionCache = InspectionCache();
   EdgeDraggingAutoScroller? dragScroller;
   Offset? _dragPoint;
-  final _dropHighlight = ValueNotifier<String?>(null);
+  final _dropHighlight = ValueNotifier<({String id, bool group, bool after})?>(null);
   void _stopDragScroll() {
     dragScroller?.stopAutoScroll();
     dragScroller = null;

@@ -179,6 +179,8 @@ Flutter editable exports now preserve completed Flutter recording steps and thei
 
 Native progress recordings travel with editable copies on the development branch. Gallery import and re-export preserve the original Android TSR, its portable companion when supplied, and Apple replay steps. Opening an older editable copy from its original gallery entry can recover the recording. Flutter replays original Apple steps on either host. Shared tests seek backward and forward, verify tile deletion and resets, export a three-frame GIF directly from the gallery, and reopen with a later Flutter step. On Apple hosts the shared replay screen and gallery export can request conversion of Android TSR actions with the existing AndroidProcess reader. Opening the drawing skips conversion. On Android the embedded app reads TSR with the frozen native brush renderer. The dialog requests screen-sized previews and exports request the selected dimensions. The native comparison tests the last step against the archived v1 PNG before and after a backward seek.
 
+While dragging a gallery card, its target shows a top edge for insertion before, a bottom edge for insertion after, or a full outline for stacking. Preview and release use the same hit test, including inside existing stacks.
+
 ## Checks for each workflow
 
 Use the same saved artwork, settings, canvas size and action order in both editors. For editable operations, compare before the gesture, during any preview, after confirmation, after Cancel, after Undo and Redo, and after reopening. Record separate results for layouts and platform capabilities that a single emulator run cannot cover.

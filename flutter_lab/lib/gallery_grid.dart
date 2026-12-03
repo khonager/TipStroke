@@ -83,7 +83,7 @@ extension _GalleryGrid on _GalleryPageState {
     }
   }
 
-  ({String id, bool group, bool after})? _cardAt(Offset global) {
+  ({String id, bool group, bool after})? _cardAt(Offset global, String source) {
     final hit = HitTestResult();
     WidgetsBinding.instance.hitTestInView(hit, global, View.of(context).viewId);
     for (final entry in hit.path.whereType<BoxHitTestEntry>()) {
@@ -98,7 +98,7 @@ extension _GalleryGrid on _GalleryPageState {
           );
           return (
             id: key.value,
-            group: group.contains(p),
+            group: stack == null && !layout.stacks.containsKey(source) && group.contains(p),
             after: p.dy > size.height / 2 || p.dx > size.width / 2,
           );
         }
@@ -110,8 +110,8 @@ extension _GalleryGrid on _GalleryPageState {
   void _updateDragTarget(String source) {
     final point = _dragPoint, scroller = dragScroller;
     if (!mounted || point == null || scroller == null) return;
-    final target = _cardAt(point)?.id;
-    _dropHighlight.value = target == source ? null : target;
+    final target = _cardAt(point, source);
+    _dropHighlight.value = target == null || target.id == source ? null : target;
     final box = scroller.scrollable.context.findRenderObject()! as RenderBox;
     scroller.startAutoScrollIfNecessary(
       Rect.fromCenter(
@@ -417,22 +417,27 @@ extension _GalleryGrid on _GalleryPageState {
                 ),
               ),
               childWhenDragging: Opacity(opacity: .4, child: card),
-              child: ValueListenableBuilder<String?>(
+              child: ValueListenableBuilder(
                 valueListenable: _dropHighlight,
                 child: card,
-                builder: (_, target, child) => DecoratedBox(
-                  position: DecorationPosition.foreground,
-                  decoration: BoxDecoration(
-                    border: target != id
-                        ? null
-                        : Border.all(
-                            width: 3,
-                            color: Theme.of(context).colorScheme.primary,
-                          ),
-                    borderRadius: BorderRadius.circular(3),
-                  ),
-                  child: child,
-                ),
+                builder: (_, target, child) {
+                  Border? border;
+                  if (target != null && target.id == id) {
+                    final side = BorderSide(
+                      width: 3,
+                      color: Theme.of(context).colorScheme.primary,
+                    );
+                    border = target.group
+                        ? Border.fromBorderSide(side)
+                        : target.after ? Border(bottom: side) : Border(top: side);
+                  }
+                  return DecoratedBox(
+                    key: ValueKey('drop-indicator-$id'),
+                    position: DecorationPosition.foreground,
+                    decoration: BoxDecoration(border: border),
+                    child: child,
+                  );
+                },
               ),
             ),
           );
@@ -452,7 +457,7 @@ extension _GalleryGrid on _GalleryPageState {
         },
         onAcceptWithDetails: (d) {
           // The card underneath a stationary finger can change as the grid scrolls.
-          final target = _cardAt(d.offset);
+          final target = _cardAt(d.offset, d.data);
           _stopDragScroll();
           if (target != null) {
             _dropCard(

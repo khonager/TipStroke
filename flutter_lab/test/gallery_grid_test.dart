@@ -253,6 +253,14 @@ void main() {
       await t.pump(const Duration(milliseconds: 600));
       await drag.moveTo(target);
       await t.pump();
+      Border dropBorder() {
+        final indicator = t.widget<DecoratedBox>(
+          find.byKey(ValueKey('drop-indicator-${projects[1].id}')),
+        );
+        return (indicator.decoration as BoxDecoration).border! as Border;
+      }
+      expect(dropBorder().top.width, 3);
+      expect(dropBorder().bottom, BorderSide.none);
       final preview = find.byKey(const ValueKey('gallery-drag-preview'));
       expect(t.getSize(preview), cardBounds.size);
       expect(t.getTopLeft(preview), cardBounds.topLeft + target - start);
@@ -264,6 +272,12 @@ void main() {
         find.descendant(of: preview, matching: find.byType(Image)),
         findsOneWidget,
       );
+      await drag.moveTo(t.getBottomRight(find.byKey(ValueKey('drop-${projects[1].id}'))) - const Offset(5, 5));
+      await t.pump();
+      expect(dropBorder().bottom.width, 3);
+      expect(dropBorder().top, BorderSide.none);
+      await drag.moveTo(target);
+      await t.pump();
       await drag.up();
       await ready();
       expect(
@@ -276,6 +290,8 @@ void main() {
         t.getCenter(find.byKey(ValueKey('drop-${projects[1].id}'))),
       );
       await t.pump();
+      expect(dropBorder().isUniform, true);
+      expect(dropBorder().top.width, 3);
       await groupDrag.up();
       await ready();
       expect(find.text('2 drawings'), findsOneWidget);
