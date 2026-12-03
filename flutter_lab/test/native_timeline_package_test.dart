@@ -49,6 +49,31 @@ void main() {
     expect(retained.count, 3);
     expect(retained.stopped, isNull);
   });
+  test('missing replay pixels leave no partial imported recording', () async {
+    final temp = await Directory.systemTemp.createTemp('missing-progress');
+    addTearDown(() => temp.delete(recursive: true));
+    final replay = Directory('${temp.path}/import/flutter-progress-v1');
+    await replay.create(recursive: true);
+    final manifest = {
+      'format': 'tipstroke.tiles',
+      'version': 1,
+      'revision': 'ab',
+      'width': 32,
+      'height': 32,
+      'layers': [
+        {'tiles': <String, String>{}},
+      ],
+    };
+    await File('${replay.path}/frame-000000.json').writeAsString(jsonEncode(manifest));
+    manifest['layers'] = [
+      {'tiles': {'0': '0123456789abcdef01234567-0.z'}},
+    ];
+    await File('${replay.path}/frame-000001.json').writeAsString(jsonEncode(manifest));
+    final project = Directory('${temp.path}/project');
+    final sketch = Sketch()..progressDirectory = replay;
+    await expectLater(persistImportedMedia(sketch, project), throwsFormatException);
+    expect(await project.list().toList(), isEmpty);
+  });
   test(
     'editable copies keep native Android and Apple replay files across reopen and re-export',
     () async {
