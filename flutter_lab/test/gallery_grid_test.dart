@@ -314,8 +314,24 @@ void main() {
         'Page 1 copy',
       });
 
-      await t.tap(find.byTooltip('Back to drawings'));
+      await t.tap(find.byTooltip('Options for Page 0'));
       await t.pumpAndSettle();
+      await t.tap(find.text('Move out of stack'));
+      await ready();
+      expect(find.text('Page 0'), findsNothing);
+      expect(find.text('Page 1'), findsOneWidget);
+      await menu('Rename stack');
+      await t.enterText(find.byType(TextField), 'Studies');
+      await t.tap(find.text('Rename'));
+      await ready();
+      expect(find.text('Studies'), findsOneWidget);
+      await t.tap(find.byTooltip('Gallery options'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Unstack'));
+      await ready();
+      expect(find.text('Page 0'), findsOneWidget);
+      expect(find.text('Page 1'), findsOneWidget);
+      expect(find.byTooltip('Back to drawings'), findsNothing);
       t.view.physicalSize = const Size(780, 380);
       await t.pumpAndSettle();
       final grid = t.widget<GridView>(find.byType(GridView));

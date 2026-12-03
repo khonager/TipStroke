@@ -476,6 +476,7 @@ class _GalleryPageState extends State<GalleryPage> {
       await _perform(() async {
         layout.unstack(id);
         await layout.save();
+        if (stack == id) stack = null;
       });
     }
   }
@@ -514,6 +515,13 @@ class _GalleryPageState extends State<GalleryPage> {
     }
     if (action == 'move') {
       await _moveToStack(p);
+      return;
+    }
+    if (action == 'moveOut') {
+      await _perform(() async {
+        layout.move(p.id, null);
+        await layout.save();
+      });
       return;
     }
     if (action == 'rename') {
@@ -633,7 +641,7 @@ class _GalleryPageState extends State<GalleryPage> {
     return PopScope<void>(
       canPop: !selecting && !reordering && !trash && stack == null,
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) _back();
+        if (!didPop && !busy) _back();
       },
       child: Scaffold(
         appBar: AppBar(
@@ -743,7 +751,7 @@ class _GalleryPageState extends State<GalleryPage> {
                     ? 'Clear visible selection'
                     : 'Select visible drawings',
                 icon: const Icon(Icons.select_all),
-                onPressed: () => setState(() {
+                onPressed: busy ? null : () => setState(() {
                   if (allSelected) {
                     selected.removeAll(visibleDrawings);
                   } else {
@@ -754,7 +762,7 @@ class _GalleryPageState extends State<GalleryPage> {
               IconButton(
                 tooltip: 'Export selected drawings',
                 icon: const Icon(Icons.ios_share),
-                onPressed: selected.isEmpty
+                onPressed: busy || selected.isEmpty
                     ? null
                     : () => exportGallerySelection(
                         context,
@@ -784,7 +792,9 @@ class _GalleryPageState extends State<GalleryPage> {
                 tooltip: 'Gallery options',
                 enabled: !busy,
                 onSelected: (s) {
-                  if (s == 'select') {
+                  if ((s == 'rename' || s == 'unstack') && stack != null) {
+                    _stackAction(stack!, s);
+                  } else if (s == 'select') {
                     setState(() {
                       selecting = true;
                       reordering = false;
@@ -803,6 +813,10 @@ class _GalleryPageState extends State<GalleryPage> {
                   }
                 },
                 itemBuilder: (_) => [
+                  if (stack != null) ...[
+                    const PopupMenuItem(value: 'rename', child: Text('Rename stack')),
+                    const PopupMenuItem(value: 'unstack', child: Text('Unstack')),
+                  ],
                   const PopupMenuItem(
                     value: 'size',
                     child: Text('Preview size'),
