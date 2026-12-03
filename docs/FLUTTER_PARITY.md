@@ -107,6 +107,13 @@ back an animated GIF from Photos. App Store Connect confirmed build 0.1.1
 [Apple simulator checks](https://github.com/khonager/TipStroke/actions/runs/47038133980) ·
 [TestFlight distribution](https://github.com/khonager/TipStroke/actions/runs/47038167063)
 
+Core upgraded the signed Android app from `.27` to `.28`. Android trials passed at 1K, 2K, 4K and 8K. iPhone and iPad passed the embedded drawing and Photos checks, and App Store Connect confirmed build 0.1.1 (60) in all three internal groups. The MP4 and artwork comparison passed after the host screenshot watcher was moved before app launch. The replacement check used the same application source.
+[Core upgrade](https://github.com/khonager/TipStroke/actions/runs/47044991762) ·
+[Android trials](https://github.com/khonager/TipStroke/actions/runs/47044992834) ·
+[Apple drawing checks](https://github.com/khonager/TipStroke/actions/runs/47044992927) ·
+[Codec and saved artwork](https://github.com/khonager/TipStroke/actions/runs/47048314005) ·
+[TestFlight distribution](https://github.com/khonager/TipStroke/actions/runs/47045024976)
+
 ## Checks for each workflow
 
 Use the same saved artwork, settings, canvas size and action order in both editors. For editable operations, compare before the gesture, during any preview, after confirmation, after Cancel, after Undo and Redo, and after reopening. Record separate results for layouts and platform capabilities that a single emulator run cannot cover.
