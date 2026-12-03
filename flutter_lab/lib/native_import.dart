@@ -308,10 +308,7 @@ Future<({String name, Sketch sketch})> importNativeDrawing(
           }
           await sketch.placePhoto(
             li,
-            PhotoLayer.fromMetadata({
-              ...source.metadata,
-              ..._pose(f),
-            }, source.original),
+            source.withPoseMetadata(_pose(f)),
             importing: true,
             backgroundCel: shared,
           );
@@ -513,8 +510,8 @@ Map<String, dynamic> _pose(Map<String, dynamic> layer) {
     'stretchX': layer['stretchX'] ?? 1,
     'stretchY': layer['stretchY'] ?? 1,
     'filtered': layer['filtered'] ?? true,
-    if (layer['crop'] != null) 'crop': layer['crop'],
-    if (layer['warp'] != null) 'warp': layer['warp'],
+    'crop': layer['crop'],
+    'warp': layer['warp'],
     'coverageOnly': layer['coverageOnly'] ?? false,
   };
 }

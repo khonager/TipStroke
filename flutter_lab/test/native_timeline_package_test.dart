@@ -6,6 +6,8 @@ import 'package:flutter/services.dart';
 import 'package:ink_lab/media_import.dart';
 import 'package:image/image.dart' as img;
 import 'package:ink_lab/native_import.dart';
+import 'package:ink_lab/photo_layer.dart';
+import 'package:ink_lab/warp_mesh.dart';
 import 'package:ink_lab/native_package.dart';
 import 'package:ink_lab/progress_recording.dart';
 import 'package:ink_lab/native_package_picker.dart';
@@ -14,6 +16,35 @@ import 'package:ink_lab/sketch_store.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  test('a flat photo cel survives exchange with a cropped warped cel selected', () async {
+    final directory = await Directory.systemTemp.createTemp('native-flat-photo');
+    addTearDown(() => directory.delete(recursive: true));
+    final png = img.encodePng(img.Image(width: 8, height: 8, numChannels: 4)
+      ..clear(img.ColorRgba8(255, 0, 0, 255)));
+    final flat = PhotoLayer.fromMetadata({
+      'width': 8, 'height': 8, 'imageBytes': png.length, 'masks': [],
+      'x': 12, 'y': 12, 'scale': 1, 'angle': 0, 'filtered': false,
+      'stretchX': 1, 'stretchY': 1,
+    }, png);
+    final sketch = Sketch(width: 32, height: 32);
+    await sketch.placePhoto(0, flat);
+    sketch.addFrame();
+    final shaped = flat.withMesh(WarpMesh.identity())
+        .croppedToCanvasRect(const Rect.fromLTWH(12, 8, 4, 8));
+    await sketch.placePhoto(0, shaped);
+    final file = File('${directory.path}/photo.tipstroke');
+    writeNativePackages(file, [(name: 'Photo animation', drawing: sketch.snapshotForDisk())]);
+    await visitNativePackage(file, (_, _, copy, _) async {
+      expect(copy.selectedFrame, 1);
+      expect(copy.layerPhoto(0)!.crop, shaped.crop);
+      expect(copy.layerPhoto(0)!.warp, shaped.warp);
+      expect(copy.read(9, 10), 0);
+      copy.selectFrame(0);
+      expect(copy.layerPhoto(0)!.crop, isNull);
+      expect(copy.layerPhoto(0)!.warp, isNull);
+      expect(copy.read(9, 10), 0xffff0000);
+    });
+  });
   test('editable transfer replays Flutter pixels and continues recording', () async {
     final temp = await Directory.systemTemp.createTemp('editable-progress');
     addTearDown(() => temp.delete(recursive: true));

@@ -155,6 +155,10 @@ class PhotoLayer {
       data['coverageOnly'] == true,
     );
   }
+  PhotoLayer withPoseMetadata(Map<String, dynamic> pose) => PhotoLayer._fromPose(
+    original, width, height, encodedLength, masks, {...poseMetadata, ...pose},
+  );
+
   PhotoLayer positioned(double x, double y, double scale, double angle) {
     if (!x.isFinite ||
         !y.isFinite ||
@@ -621,14 +625,7 @@ class PhotoFrameSources {
         ...pose,
       }, source.original);
     }
-    return PhotoLayer._fromPose(
-      source.original,
-      source.width,
-      source.height,
-      source.encodedLength,
-      source.masks,
-      {...source.poseMetadata, ...pose},
-    );
+    return source.withPoseMetadata(pose);
   }
 }
 
