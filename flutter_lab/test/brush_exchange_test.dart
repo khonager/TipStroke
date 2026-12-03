@@ -531,58 +531,114 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
-  testWidgets('hold and drag reorders and saves the brush library', (
-    tester,
-  ) async {
-    final dir = Directory.systemTemp.createTempSync('brush-order');
-    addTearDown(() => dir.deleteSync(recursive: true));
-    final items = stock.take(4).toList();
-    final prefs = BrushPreferences(File('${dir.path}/brushes.json'), items);
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: BrushShelf(library: prefs, active: items.first),
-        ),
-      ),
+  for (final width in [390.0, 800.0]) {
+    testWidgets(
+      'hold and drag reorders and saves the brush library at ${width}px',
+      (tester) async {
+        tester.view.physicalSize = Size(width, 720);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        final dir = Directory.systemTemp.createTempSync('brush-order');
+        addTearDown(() => dir.deleteSync(recursive: true));
+        final items = stock.take(4).toList();
+        final prefs = BrushPreferences(File('${dir.path}/brushes.json'), items);
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: BrushShelf(library: prefs, active: items.first),
+            ),
+          ),
+        );
+        final from = find.byKey(ValueKey(items[0].id));
+        final wide = width >= 688;
+        final targetIndex = wide ? 3 : 2;
+        final to = find.byKey(ValueKey(items[targetIndex].id));
+        final start = tester.getCenter(from), end = tester.getCenter(to);
+        if (wide) {
+          expect(end.dx, greaterThan(start.dx + 320));
+          expect(end.dy, greaterThan(start.dy + 80));
+        } else {
+          expect(end.dx, start.dx);
+        }
+        final drag = await tester.startGesture(start);
+        await tester.pump(const Duration(milliseconds: 600));
+        await drag.moveBy(const Offset(0, 4));
+        await tester.pump();
+        for (var step = 1; step <= 12; step++) {
+          await drag.moveTo(
+            Offset.lerp(start, end + const Offset(0, 25), step / 12)!,
+          );
+          await tester.pump(const Duration(milliseconds: 40));
+        }
+        await tester.pump(const Duration(milliseconds: 300));
+        await drag.up();
+        await tester.pump(const Duration(milliseconds: 400));
+        for (
+          var i = 0;
+          i < 50 && prefs.brushesIn(null).first.id == items[0].id;
+          i++
+        ) {
+          await tester.pump(const Duration(milliseconds: 20));
+        }
+        expect(prefs.brushesIn(null).map((b) => b.id), [
+          items[1].id,
+          items[2].id,
+          if (wide) items[3].id,
+          items[0].id,
+          if (!wide) items[3].id,
+        ]);
+        for (var i = 0; !prefs.file.existsSync() && i < 100; i++) {
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 10)),
+          );
+          await tester.pump();
+        }
+        final saved = jsonDecode(prefs.file.readAsStringSync());
+        expect(saved['libraryOrder'], prefs.brushesIn(null).map((b) => b.id));
+      },
     );
-    final from = find.byKey(ValueKey(items[0].id));
-    final to = find.byKey(ValueKey(items[2].id));
-    final start = tester.getCenter(from), end = tester.getCenter(to);
-    final drag = await tester.startGesture(start);
-    await tester.pump(const Duration(milliseconds: 600));
-    await drag.moveBy(const Offset(0, 4));
-    await tester.pump();
-    for (var step = 1; step <= 12; step++) {
+  }
+  testWidgets(
+    'a tablet brush drag scrolls to later tips and releases outside without reordering',
+    (tester) async {
+      tester.view.physicalSize = const Size(800, 600);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final dir = Directory.systemTemp.createTempSync('brush-grid-edge');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final prefs = BrushPreferences(File('${dir.path}/brushes.json'), stock);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: BrushShelf(library: prefs, active: stock.first),
+          ),
+        ),
+      );
+      final scroll = tester.widget<CustomScrollView>(
+        find.byType(CustomScrollView),
+      );
+      final original = prefs.brushesIn(null).map((b) => b.id).toList();
+      final finder = find.byKey(ValueKey(stock.first.id));
+      final drag = await tester.startGesture(tester.getCenter(finder));
+      await tester.pump(const Duration(milliseconds: 600));
       await drag.moveTo(
-        Offset.lerp(start, end + const Offset(0, 25), step / 12)!,
+        tester.getBottomRight(find.byType(CustomScrollView)) -
+            const Offset(36, 2),
       );
-      await tester.pump(const Duration(milliseconds: 40));
-    }
-    await tester.pump(const Duration(milliseconds: 300));
-    await drag.up();
-    await tester.pump(const Duration(milliseconds: 400));
-    for (
-      var i = 0;
-      i < 50 && prefs.brushesIn(null).first.id == items[0].id;
-      i++
-    ) {
-      await tester.pump(const Duration(milliseconds: 20));
-    }
-    expect(prefs.brushesIn(null).map((b) => b.id), [
-      items[1].id,
-      items[2].id,
-      items[0].id,
-      items[3].id,
-    ]);
-    for (var i = 0; !prefs.file.existsSync() && i < 100; i++) {
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 10)),
-      );
+      for (var i = 0; i < 40; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      expect(scroll.controller!.offset, greaterThan(160));
+      await drag.moveTo(const Offset(2, 2));
       await tester.pump();
-    }
-    final saved = jsonDecode(prefs.file.readAsStringSync());
-    expect(saved['libraryOrder'], prefs.brushesIn(null).map((b) => b.id));
-  });
+      await drag.up();
+      await tester.pumpAndSettle();
+      expect(prefs.brushesIn(null).map((b) => b.id), original);
+      expect(tester.takeException(), isNull);
+    },
+  );
   test(
     'favorite, category and pinned orders move independently and reopen',
     () async {

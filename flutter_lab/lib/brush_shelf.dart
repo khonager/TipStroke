@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart' show compute;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show rootBundle;
 import 'brush_catalog.dart';
+import 'brush_shelf_layout.dart';
 import 'brush_exchange.dart';
 import 'brush_preferences.dart';
 import 'brush_specimen.dart';
@@ -663,7 +664,8 @@ class _BrushShelfState extends State<BrushShelf> {
               ],
             ),
             Expanded(
-              child: ReorderableListView.builder(
+              child: BrushShelfLayout(
+                nameAt: (i) => visible[i].name,
                 scrollController: _scroll,
                 header: Column(
                   children: [
@@ -793,11 +795,20 @@ class _BrushShelfState extends State<BrushShelf> {
                   });
                 },
                 itemCount: visible.length,
-                itemBuilder: (context, index) {
+                itemBuilder: (context, index, wide) {
                   final b = visible[index];
                   final author = authorOf(b);
                   final pixel = shelf.pixelTool(b);
-                  return ListTile(
+                  final specimen = pixel != null
+                      ? Center(child: PixelTipPreview(pixel))
+                      : BrushSpecimen(
+                          brush: b,
+                          revision: _sampleRevisions[b] ?? 0,
+                          color: widget.color,
+                          height: wide ? 80 : 28,
+                          sample: _shelfSample,
+                        );
+                  final tile = ListTile(
                     key: ValueKey(b.id),
                     title: Text(b.name),
                     subtitle: Column(
@@ -810,16 +821,7 @@ class _BrushShelfState extends State<BrushShelf> {
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                           ),
-                        if (pixel != null)
-                          PixelTipPreview(pixel)
-                        else
-                          BrushSpecimen(
-                            brush: b,
-                            revision: _sampleRevisions[b] ?? 0,
-                            color: widget.color,
-                            height: 28,
-                            sample: _shelfSample,
-                          ),
+                        if (!wide) specimen,
                       ],
                     ),
                     selected: b.id == current.id,
@@ -905,6 +907,27 @@ class _BrushShelfState extends State<BrushShelf> {
                                 child: Text('Move pin later'),
                               ),
                           ],
+                        ),
+                      ],
+                    ),
+                  );
+                  if (!wide) return tile;
+                  return Card(
+                    child: Column(
+                      children: [
+                        tile,
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+                          child: InkWell(
+                            onTap: busy
+                                ? null
+                                : () => Navigator.pop(context, b),
+                            child: SizedBox(
+                              height: 80,
+                              width: double.infinity,
+                              child: specimen,
+                            ),
+                          ),
                         ),
                       ],
                     ),

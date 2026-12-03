@@ -375,6 +375,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
         _equipBrush(brush, erasing: erasing, pin: pin);
     final chosen = await showModalBottomSheet<LibraryBrush>(
       context: context,
+      constraints: const BoxConstraints(maxWidth: 1200),
       showDragHandle: true,
       isScrollControlled: true,
       builder: (_) => BrushShelf(
