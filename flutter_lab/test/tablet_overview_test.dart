@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:math' show Random;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
@@ -49,6 +50,7 @@ void main() {
       }
       return count;
     }
+
     expect(candidates(), 0);
     doc.start(const Offset(8110, 8110), 1, 0, 0);
     doc.finish();
@@ -96,6 +98,36 @@ void main() {
       expect(overviewStep(1, 128), 1);
     },
   );
+  test(
+    'half-size tiles match a premultiplied average for flat and mixed paint',
+    () {
+      final random = Random(5906);
+      final source = Uint32List(128 * 128), expected = <int>[];
+      for (var y = 0; y < 128; y += 2) {
+        for (var x = 0; x < 128; x += 2) {
+          final start = y * 128 + x, flatColor = random.nextInt(1 << 32);
+          final colors = [
+            for (final offset in [0, 1, 128, 129])
+              source[start + offset] = x % 4 == 0
+                  ? flatColor
+                  : random.nextInt(1 << 32),
+          ];
+          for (final shift in [0, 8, 16]) {
+            final sum = colors.fold<int>(
+              0,
+              (s, v) => s + (v >>> 24) * ((v >>> shift) & 255),
+            );
+            expected.add((sum / (255 * 4)).round());
+          }
+          expected.add(
+            (colors.fold<int>(0, (s, v) => s + (v >>> 24)) / 4).round(),
+          );
+        }
+      }
+      expect(tileBgra(source, 128, 2), expected);
+    },
+  );
+
   test(
     'native-size textures own their bytes and preserve premultiplied edges',
     () {

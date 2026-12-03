@@ -47,6 +47,7 @@ Uint8List tileBgra(Uint32List tile, int edge, int step) {
     }
     return output;
   }
+  if (step == 2) return _halfSizeBgra(tile, edge, output);
   final area = step * step, divisor = 255 * area;
   int dst = 0;
   for (int y = 0; y < edge; y += step) {
@@ -70,4 +71,39 @@ Uint8List tileBgra(Uint32List tile, int edge, int step) {
     }
   }
   return output;
+}
+
+Uint8List _halfSizeBgra(Uint32List pixels, int edge, Uint8List result) {
+  var dst = 0;
+  for (var y = 0; y < edge; y += 2) {
+    final end = (y + 1) * edge;
+    for (var i = y * edge; i < end; i += 2) {
+      final topLeft = pixels[i], topRight = pixels[i + 1];
+      final bottomLeft = pixels[i + edge], bottomRight = pixels[i + edge + 1];
+      final alphaTL = topLeft >>> 24;
+      if (topLeft == topRight &&
+          topLeft == bottomLeft &&
+          topLeft == bottomRight) {
+        result[dst++] = ((topLeft & 255) * alphaTL + 127) ~/ 255;
+        result[dst++] = (((topLeft >>> 8) & 255) * alphaTL + 127) ~/ 255;
+        result[dst++] = (((topLeft >>> 16) & 255) * alphaTL + 127) ~/ 255;
+        result[dst++] = alphaTL;
+        continue;
+      }
+      final alphaTR = topRight >>> 24,
+          alphaBL = bottomLeft >>> 24,
+          alphaBR = bottomRight >>> 24;
+      // Four source pixels at full alpha have a total weight of 1020.
+      for (var shift = 0; shift <= 16; shift += 8) {
+        final sum =
+            ((topLeft >>> shift) & 255) * alphaTL +
+            ((topRight >>> shift) & 255) * alphaTR +
+            ((bottomLeft >>> shift) & 255) * alphaBL +
+            ((bottomRight >>> shift) & 255) * alphaBR;
+        result[dst++] = (sum + 510) ~/ 1020;
+      }
+      result[dst++] = (alphaTL + alphaTR + alphaBL + alphaBR + 2) ~/ 4;
+    }
+  }
+  return result;
 }
