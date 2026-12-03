@@ -1,3 +1,4 @@
+import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
@@ -426,6 +427,10 @@ void main() {
       final steps = doc.undoCount;
       final slider = find.byType(Slider);
       final trackBefore = t.getRect(slider);
+      final trackBoundary = t.renderObject<RenderRepaintBoundary>(
+        find.byKey(const ValueKey('opacity-track-Active layer opacity')),
+      );
+      trackBoundary.debugResetMetrics();
       final start = trackBefore.center;
       final gesture = await t.startGesture(start);
       await gesture.moveBy(const Offset(-35, 0));
@@ -435,6 +440,7 @@ void main() {
       expect(previews, 1);
       final percent = (t.widget<Slider>(slider).value * 100).round();
       expect(t.getRect(slider), trackBefore);
+      expect(trackBoundary.debugAsymmetricPaintCount, greaterThan(0));
       expect(find.text('Opacity $percent%'), findsOneWidget);
       expect(find.text('$percent%'), findsOneWidget);
       final live = doc.compositeTile(0, showAppearancePreview: true)!;
