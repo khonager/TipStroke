@@ -157,6 +157,7 @@ class SketchStore {
     bool openingForChanges = false,
     Map<String, dynamic>? manifest,
     int? artworkFrame,
+    Map<String, Uint32List>? selectedFrameTiles,
   }) async {
     doc.videoDirectory = file.parent;
     var index = manifest ?? await _manifest(source);
@@ -198,9 +199,25 @@ class SketchStore {
     }
     final references = _references(index, preview: preview);
     final names = references.where((n) => n.endsWith('.z')).toList();
-    final tiles = names.isEmpty
+    final missing = selectedFrameTiles == null || selectedFrameTiles.isEmpty
+        ? names
+        : names.where((name) => !selectedFrameTiles.containsKey(name)).toList();
+    final tiles = missing.isEmpty
         ? <String, Uint32List>{}
-        : await compute(_readTiles, (directory: _blobs.path, names: names));
+        : await compute(_readTiles, (directory: _blobs.path, names: missing));
+    if (selectedFrameTiles != null) {
+      if (artworkFrame == null) {
+        // The encoder retains the selected drawing for the duration of export.
+        // Reuse just those buffers for shared backgrounds and duplicated cels.
+        tiles.updateAll((_, pixels) => pixels.asUnmodifiableView());
+        selectedFrameTiles.addAll(tiles);
+      } else {
+        for (final name in names) {
+          if (selectedFrameTiles[name] case final retained?)
+            tiles[name] = retained;
+        }
+      }
+    }
     // Duplicated photo layers can refer to the same immutable attachment.
     // Keep ownership shared after reopening, as it was before saving.
     final attachments = <String, Uint8List>{};
@@ -306,7 +323,16 @@ class SketchStore {
       final timeline = manifest?['timeline'];
       final paged = timeline is Map && timeline['videoEdit'] == null;
       final initial = Sketch();
-      await read(_load(initial, source, manifest: manifest, preview: paged));
+      final selectedTiles = paged ? <String, Uint32List>{} : null;
+      await read(
+        _load(
+          initial,
+          source,
+          manifest: manifest,
+          preview: paged,
+          selectedFrameTiles: selectedTiles,
+        ),
+      );
       Future<Sketch> readFrame(int index) async {
         if (index == initial.selectedFrame) return initial;
         final frame = Sketch();
@@ -317,6 +343,7 @@ class SketchStore {
             manifest: manifest,
             preview: true,
             artworkFrame: index,
+            selectedFrameTiles: selectedTiles,
           ),
         );
         return frame;

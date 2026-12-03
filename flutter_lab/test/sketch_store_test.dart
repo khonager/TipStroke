@@ -93,36 +93,69 @@ void main() {
     },
   );
   for (final animation in [false, true]) {
-    test('gallery read (animation: $animation) retains all backup cels on the next save', () async {
-      final doc = Sketch(width: 128, height: 128);
-      final store = SketchStore(file);
-      mark(doc, 32, 32, 0xffee0000);
-      doc.addFrame();
-      mark(doc, 32, 32, 0xff0000ee);
-      await store.save(doc);
-      // Both cels belong to the primary and the backup.
-      doc.renameLayer(0, 'Ink');
-      await store.save(doc);
-      if (animation) {
-        await store.withAnimationFrames((selected, read) async {
-          expect((await read!(0)).read(32, 32), 0xffee0000);
-        });
-        doc.selectFrame(1);
-      } else {
-        await store.readArtwork(Sketch());
-        doc.selectFrame(0);
-      }
-      mark(doc, 32, 32, 0xff332211);
-      await store.save(doc);
-      await file.writeAsString('{damaged');
-      final recovered = Sketch();
-      expect(await SketchStore(file).open(recovered), isTrue);
-      for (final (frame, color) in [(0, 0xffee0000), (1, 0xff0000ee)]) {
-        recovered.selectFrame(frame);
-        expect(recovered.read(32, 32), color);
-      }
-    });
+    test(
+      'gallery read (animation: $animation) retains all backup cels on the next save',
+      () async {
+        final doc = Sketch(width: 128, height: 128);
+        final store = SketchStore(file);
+        mark(doc, 32, 32, 0xffee0000);
+        doc.addFrame();
+        mark(doc, 32, 32, 0xff0000ee);
+        await store.save(doc);
+        // Both cels belong to the primary and the backup.
+        doc.renameLayer(0, 'Ink');
+        await store.save(doc);
+        if (animation) {
+          await store.withAnimationFrames((selected, read) async {
+            expect((await read!(0)).read(32, 32), 0xffee0000);
+          });
+          doc.selectFrame(1);
+        } else {
+          await store.readArtwork(Sketch());
+          doc.selectFrame(0);
+        }
+        mark(doc, 32, 32, 0xff332211);
+        await store.save(doc);
+        await file.writeAsString('{damaged');
+        final recovered = Sketch();
+        expect(await SketchStore(file).open(recovered), isTrue);
+        for (final (frame, color) in [(0, 0xffee0000), (1, 0xff0000ee)]) {
+          recovered.selectFrame(frame);
+          expect(recovered.read(32, 32), color);
+        }
+      },
+    );
   }
+
+  test(
+    'export frames reuse shared paint and isolate edits to a duplicate',
+    () async {
+      final doc = Sketch(width: 128, height: 128);
+      mark(doc, 32, 32, 0xffee0000);
+      doc.addFrame(duplicate: true);
+      doc.addLayer();
+      doc.setTimelineBackground(1, true);
+      mark(doc, 64, 64, 0xff00ee00);
+      final store = SketchStore(file);
+      await store.save(doc);
+      await store.withAnimationFrames((selected, read) async {
+        final earlier = await read!(0);
+        final earlierLayers = earlier.snapshotForDisk().layers;
+        final selectedLayers = selected.snapshotForDisk().layers;
+        for (var i = 0; i < 2; i++) {
+          expect(
+            earlierLayers[i].tiles.values.single,
+            same(selectedLayers[i].tiles.values.single),
+          );
+        }
+        earlier.selectLayer(0);
+        mark(earlier, 32, 32, 0xff0000ee);
+        expect(earlier.layerPixel(0, 32, 32), 0xff0000ee);
+        expect(selected.layerPixel(0, 32, 32), 0xffee0000);
+        expect((await read(0)).layerPixel(0, 32, 32), 0xffee0000);
+      });
+    },
+  );
 
   test(
     'a damaged dormant cel restarts the whole export from the backup',
