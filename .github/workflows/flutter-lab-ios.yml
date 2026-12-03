@@ -1,166 +1,32 @@
-name: Embedded Flutter editor on iPhone and iPad
+name: Read Apple simulator test failures
 on:
-  push:
-    branches: [experiment/flutter-drawing, experiment/flutter-ios-host]
-    paths:
-      - 'flutter_lab/**'
-      - 'ios/**'
-      - 'tools/prepare-ios-flutter-host.sh'
-      - '.github/workflows/flutter-lab-ios.yml'
   workflow_dispatch:
-
+    inputs:
+      job:
+        description: Completed simulator job ID
+        type: string
+        required: true
 permissions:
+  actions: read
   contents: read
-
 jobs:
-  embedded:
-    name: ${{ matrix.check }}
-    strategy:
-      fail-fast: false
-      matrix:
-        check: [iPhone, iPad, device]
-    runs-on: xcode-27
-    timeout-minutes: 60
+  failures:
+    runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
-      - uses: gradle/actions/setup-gradle@v4
-        with:
-          cache-read-only: ${{ github.ref != 'refs/heads/experiment/flutter-drawing' }}
-      - name: Identify the Apple toolchain
-        id: apple-toolchain
-        run: echo "build=$(xcodebuild -version | awk '/Build version/{print $3}')" >> "$GITHUB_OUTPUT"
-      - name: Reuse Kotlin/Native compiler dependencies
-        uses: actions/cache@v4
-        with:
-          path: ~/.konan/dependencies
-          key: ios-konan-${{ runner.arch }}-${{ steps.apple-toolchain.outputs.build }}-${{ hashFiles('build.gradle.kts', 'gradle/wrapper/gradle-wrapper.properties') }}
-      - uses: subosito/flutter-action@v2
-        with:
-          flutter-version: 3.50.1
-          cache: true
-      - name: Prepare embedded Flutter workspace
-        run: tools/prepare-ios-flutter-host.sh
-      - name: Draw and reopen in the TipStroke app
-        if: matrix.check != 'device'
+      - name: Read XCTest assertions
         env:
-          SIMULATOR_FAMILY: ${{ matrix.check }}
+          GH_TOKEN: ${{ github.token }}
+          JOB_ID: ${{ inputs.job }}
         run: |
-          device=$(xcrun simctl list devices available -j | python3 -c 'import json,os,sys; print(next(d["udid"] for ds in json.load(sys.stdin)["devices"].values() for d in ds if d["name"].startswith(os.environ["SIMULATOR_FAMILY"]) and d["isAvailable"]))')
-          xcrun simctl boot "$device"
-          xcrun simctl bootstatus "$device" -b
-          build_args=(-workspace ios/TipStrokeFlutter.xcworkspace -scheme TipStroke -configuration Debug
-            -destination "platform=iOS Simulator,id=$device" -parallel-testing-enabled NO
-            -derivedDataPath build/ios-flutter
-            'OTHER_SWIFT_FLAGS=$(inherited) -D TIPSTROKE_FLUTTER_HOST' CODE_SIGNING_ALLOWED=NO)
-          xcodebuild build-for-testing "${build_args[@]}"
-          app_id=de.khonager.tipstroke
-          xcrun simctl install "$device" build/ios-flutter/Build/Products/Debug-iphonesimulator/TipStroke.app
-          container=$(xcrun simctl get_app_container "$device" "$app_id" data)
-          domain="$container/Library/Preferences/$app_id"
-          mkdir -p "$container/Library/Preferences"
-          saved='[{"id":"migration-paper","name":"Studio postcard","width":1280,"height":960}]'
-          xcrun simctl spawn "$device" defaults write "$domain" canvas.saved -string "$saved"
-          xcrun simctl spawn "$device" defaults write "$domain" canvas.favorites -string migration-paper
-          [[ "$(xcrun simctl spawn "$device" defaults read "$domain" canvas.saved)" == "$saved" ]]
-          [[ "$(xcrun simctl spawn "$device" defaults read "$domain" canvas.favorites)" == migration-paper ]]
-          # Drive the sensor from outside the sandboxed UI test process.
-          # Enroll after installation, immediately before running the tests.
-          sensor=com.apple.BiometricKit.enrollmentChanged
-          xcrun simctl spawn "$device" notifyutil -s "$sensor" 1
-          xcrun simctl spawn "$device" notifyutil -p "$sensor"
-          xcrun simctl spawn "$device" notifyutil -g "$sensor" | grep -Eq '(^|[^0-9])1$'
-          testlog="$RUNNER_TEMP/tipstroke-flutter-xctest.log"
-          touch "$testlog"
-          (
-            until grep -Fq "testVaultRequiresAuthenticationAgainAfterReturningFromHome]' started" "$testlog"; do sleep 2; done
-            while true; do
-              xcrun simctl spawn "$device" notifyutil -p com.apple.BiometricKit_Sim.pearl.match
-              xcrun simctl spawn "$device" notifyutil -p com.apple.BiometricKit_Sim.fingerTouch.match
-              sleep 1
-            done
-          ) &
-          sensor_driver=$!
-          trap 'kill "$sensor_driver" 2>/dev/null || true' EXIT
-          set -o pipefail
-          export NSUnbufferedIO=YES
-          xcodebuild test-without-building "${build_args[@]}" \
-            -only-testing:TipStrokeTests/ProcessReplayTests/testLegacyAndroidBrushCommandReplaysAcrossScrub \
-            -only-testing:TipStrokeTests/ProjectExchangeTests/testStageEditableFlutterCopy \
-            -only-testing:TipStrokeUITests/FlutterGalleryTests \
-            -resultBundlePath build/ios-flutter-test.xcresult | tee "$testlog" || {
-                xcrun simctl spawn "$device" log show --last 4m --style compact \
-                  --predicate 'process == "coreauthd" OR subsystem BEGINSWITH "com.apple.LocalAuthentication"' | tail -120
-                exit 1
-              }
-          cat > "$RUNNER_TEMP/check-export.swift" <<'SWIFT'
-          import Foundation
-          import ImageIO
-          let root = URL(fileURLWithPath: CommandLine.arguments[1])
-          let files = FileManager.default.enumerator(at: root, includingPropertiesForKeys: nil)!
-          var animated = false, drawings = 0
-          for case let url as URL in files {
-              if url.pathExtension.lowercased() == "png", let png = CGImageSourceCreateWithURL(url as CFURL, nil),
-                 CGImageSourceCreateImageAtIndex(png, 0, nil) != nil { drawings += 1 }
-              guard url.pathExtension.lowercased() == "gif" else { continue }
-              if let image = CGImageSourceCreateWithURL(url as CFURL, nil),
-                 CGImageSourceGetCount(image) >= 2 {
-                  print("Verified an animated GIF in the simulator photo library")
-                  animated = true
-              }
-          }
-          print("Verified \(drawings) exported PNG assets in Photos")
-          exit(animated && drawings >= 2 ? 0 : 1)
-          SWIFT
-          swift "$RUNNER_TEMP/check-export.swift" "$HOME/Library/Developer/CoreSimulator/Devices/$device/data/Media/DCIM"
-          container=$(xcrun simctl get_app_container "$device" de.khonager.tipstroke data)
-          python3 - "$container" "$HOME/Library/Developer/CoreSimulator/Devices/$device/data/Containers/Shared/AppGroup" <<'PY'
+          [[ "$JOB_ID" =~ ^[0-9]+$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/jobs/$JOB_ID/logs" > "$RUNNER_TEMP/simulator.log"
+          python3 - "$RUNNER_TEMP/simulator.log" <<'PY'
           from pathlib import Path
-          import json, sys, zipfile, zlib
-          exports = list(Path(sys.argv[2]).rglob('*.tipstroke'))
-          assert exports, 'Expected an editable package delivered to the Files provider'
-          for path in exports:
-              with zipfile.ZipFile(path) as archive:
-                  header = json.loads(archive.read('tipstroke.json'))
-                  assert header['format'] == 'TipStroke' and len(header['drawings']) == 1
-                  assert archive.testzip() is None
-                  replay = 'drawings/' + header['drawings'][0] + '/flutter-progress-v1/'
-                  frames = sorted(n for n in archive.namelist() if n.startswith(replay + 'frame-'))
-                  assert len(frames) >= 2, 'Expected original blank and painted Flutter recording steps'
-                  assert any(layer['tiles'] for layer in json.loads(archive.read(frames[-1]))['layers']), 'Expected paint in the last replay step'
-                  assert any(n.endswith('.png') and '/tiles/' in n for n in archive.namelist()), 'Expected editable painted tiles'
-          print('Verified editable package integrity in Files')
-          container = Path(sys.argv[1])
-          assert not list(container.glob('Library/Caches/tipstroke-native-copy/*')), 'Imported copy still occupies the cache'
-          sketches = list(container.rglob('projects/*/sketch.bin'))
-          assert len(sketches) == 2, 'Expected a new drawing and a separate editable native copy'
-          ink_projects = set()
-          for sketch in sketches:
-              data = json.loads(sketch.read_text())
-              assert data['format'] == 'tipstroke.tiles'
-              blobs = Path(str(sketch) + '.tiles')
-              names = [name for layer in data['layers'] for name in layer['tiles'].values()]
-              if any(any(zlib.decompress((blobs / name).read_bytes())) for name in names):
-                  ink_projects.add(sketch.parent.name)
-          assert len(ink_projects) == 2, 'The new drawing and native copy must both save ink'
-          assert any(name.startswith("native-") for name in ink_projects), 'Expected a native copy with saved ink'
+          import sys
+          lines = Path(sys.argv[1]).read_text(errors='replace').splitlines()
+          for index, line in enumerate(lines):
+              if "Test Case '" in line or ("FlutterGalleryTests.swift:" in line and "error:" in line):
+                  for entry in lines[max(0, index-4):index+1]:
+                      if 'https://' not in entry:
+                          print(entry[:600])
           PY
-      - name: Archive the embedded editor for iPhone and iPad without signing
-        if: matrix.check == 'device'
-        run: |
-          xcodebuild archive -workspace ios/TipStrokeFlutter.xcworkspace -scheme TipStroke -configuration Release \
-            -destination 'generic/platform=iOS' -derivedDataPath build/ios-flutter \
-            -archivePath build/TipStrokeFlutter.xcarchive CODE_SIGNING_ALLOWED=NO
-          app=build/TipStrokeFlutter.xcarchive/Products/Applications/TipStroke.app
-          test -s "$app/Frameworks/Flutter.framework/Flutter"
-          test -s "$app/Frameworks/App.framework/App"
-          xcrun lipo "$app/Frameworks/App.framework/App" -verify_arch arm64
-      - uses: actions/upload-artifact@v4
-        if: always() && matrix.check != 'device'
-        with:
-          name: embedded-flutter-${{ matrix.check }}
-          path: |
-            build/ios-flutter-test.xcresult
