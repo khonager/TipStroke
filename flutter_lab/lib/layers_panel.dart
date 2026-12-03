@@ -749,12 +749,14 @@ class _LayerControlsState extends State<_LayerControls>
               if (doc.isLayerLocked(i))
                 Icon(Icons.lock_outline, size: 13, color: secondary),
               if (active)
-                ValueListenableBuilder<double?>(
-                  valueListenable: draftOpacity,
-                  builder: (_, draft, _) => opacityLabel(
-                    opacityLayer == doc.layerId(i) && draft != null
-                        ? draft
-                        : doc.layerOpacity(i),
+                RepaintBoundary(
+                  child: ValueListenableBuilder<double?>(
+                    valueListenable: draftOpacity,
+                    builder: (_, draft, _) => opacityLabel(
+                      opacityLayer == doc.layerId(i) && draft != null
+                          ? draft
+                          : doc.layerOpacity(i),
+                    ),
                   ),
                 )
               else
@@ -1084,7 +1086,7 @@ class _LayerControlsState extends State<_LayerControls>
 
   Widget _opacitySlider(int index, {required String label}) {
     final id = doc.layerId(index);
-    return ValueListenableBuilder<double?>(
+    final controls = ValueListenableBuilder<double?>(
       valueListenable: draftOpacity,
       builder: (context, draft, _) {
         final opacity = opacityLayer == id
@@ -1148,6 +1150,10 @@ class _LayerControlsState extends State<_LayerControls>
           ),
         );
       },
+    );
+    return RepaintBoundary(
+      key: ValueKey('opacity-track-$label'),
+      child: controls,
     );
   }
 

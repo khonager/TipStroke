@@ -163,6 +163,9 @@ void main() {
         t.getTopLeft(find.text('Page 1')).dx,
         lessThan(t.getTopLeft(find.text('Page 0')).dx),
       );
+      final cardBounds = t.getRect(
+        find.byKey(ValueKey('drop-${projects[0].id}')),
+      );
       final start = t.getCenter(find.text('Page 0'));
       final target =
           t.getTopLeft(find.byKey(ValueKey('drop-${projects[1].id}'))) +
@@ -171,6 +174,17 @@ void main() {
       await t.pump(const Duration(milliseconds: 600));
       await drag.moveTo(target);
       await t.pump();
+      final preview = find.byKey(const ValueKey('gallery-drag-preview'));
+      expect(t.getSize(preview), cardBounds.size);
+      expect(t.getTopLeft(preview), cardBounds.topLeft + target - start);
+      expect(
+        find.descendant(of: preview, matching: find.text('Page 0')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: preview, matching: find.byType(Image)),
+        findsOneWidget,
+      );
       await drag.up();
       await ready();
       expect(

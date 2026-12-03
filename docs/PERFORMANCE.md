@@ -1113,3 +1113,5 @@ The .28 and .29 packages ran consecutively in the same Android 60 Hz emulator jo
 
 Both versions returned to the reference framing and produced RGB (175, 175, 178) at low opacity. This run showed smoother fit timing and no improvement in live opacity. Earlier runs of .28 varied. The presentation trace again supplied no app-surface timestamps. Physical S25 high-refresh frame delivery and input-to-display latency are still open.
 [Signed .29 comparison](https://github.com/khonager/TipStroke/actions/runs/47049155938)
+
+On the development branch a single normal layer retains its raw textures throughout an opacity drag, including with the timeline open on a lone frame. In a Linux Flutter test, 120 opacity updates to a fully painted 8K single layer took a median 5.14 ms total on .30 and 0.33 ms after skipping redundant tile invalidation. The benchmark times only updating the document. It excludes drawing the slider, GPU rasterization and display presentation. A separate screen test checks the displayed color after each adjustment. Run `flutter test tool/opacity_preview_benchmark_test.dart --plain-name '120 single-layer'` from `flutter_lab`.

@@ -71,6 +71,19 @@ void main() {
     }
   });
   test(
+    'Ink taper follows tip widths per second and stamp taper follows document speed',
+    () {
+      final ink = brushes.firstWhere((b) => b.usesInkMesh)..speedTaper = 1;
+      final stamp = brushes.firstWhere((b) => b.dynamics != null)
+        ..speedTaper = 1;
+      expect(ink.widthAtSpeed(180, 10), closeTo(.2, 1e-8));
+      expect(ink.widthAtSpeed(180, 20), closeTo(.6, 1e-8));
+      expect(stamp.widthAtSpeed(1250, 10), .5);
+      expect(stamp.widthAtSpeed(1250, 20), .5);
+      expect(stamp.widthAtSpeed(5000, 20), closeTo(.15, 1e-8));
+    },
+  );
+  test(
     'Ink roundness, texture, distinct stamps and overlap affect the actual pixels',
     () {
       final brush = brushes.firstWhere((b) => b.id == 'jetpack-round-v1')

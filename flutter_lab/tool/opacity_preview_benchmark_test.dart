@@ -7,6 +7,29 @@ import 'package:ink_lab/sketch.dart';
 import 'package:ink_lab/tile_overview.dart';
 
 void main() {
+  test('120 single-layer opacity slider updates at 8K', () {
+    final doc = Sketch(width: 8192, height: 8192);
+    final tile = Uint32List(Sketch.tilePixels)
+      ..fillRange(0, Sketch.tilePixels, 0xff442255);
+    doc.addImportedTiles(0, {for (int i = 0; i < doc.tileCount; i++) i: tile});
+    final times = <int>[];
+    for (int pass = 0; pass < 15; pass++) {
+      final clock = Stopwatch()..start();
+      for (int i = 0; i < 120; i++) {
+        doc.previewLayerAppearance(0, i / 120, LayerBlendMode.normal);
+      }
+      clock.stop();
+      if (pass > 3) times.add(clock.elapsedMicroseconds);
+      expect(
+        doc.compositeTile(0, showAppearancePreview: true)!.first >>> 24,
+        253,
+      );
+      doc.clearLayerAppearancePreview();
+    }
+    times.sort();
+    print('120 updates median microseconds: ${times[times.length ~/ 2]}');
+  });
+
   test('visible opacity preparation on a zoomed dense 8K canvas', () {
     final doc = Sketch(width: 8192, height: 8192);
     final ink = Uint32List(Sketch.tilePixels)..[0] = 0xff224466;

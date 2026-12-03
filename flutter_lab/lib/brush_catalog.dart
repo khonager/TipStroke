@@ -288,6 +288,20 @@ class LibraryBrush {
     }
   }
 
+  double widthAtSpeed(double pixelsPerSecond, double diameter) {
+    if (speedTaper == 0) return 1;
+    if (dynamics != null) {
+      return 1 - speedTaper * (pixelsPerSecond / 2500).clamp(0, .85);
+    }
+    if (usesInkMesh) {
+      return 1 -
+          .8 * speedTaper * (pixelsPerSecond / (18 * diameter)).clamp(0, 1);
+    }
+    return 1 - .65 * speedTaper * (pixelsPerSecond / 1800).clamp(0, 1);
+  }
+
+  double get stabilizationMs => 30 * stabilization;
+
   double number(String name) => (source[name] as num).toDouble();
   void reset() {
     _setTip(source);

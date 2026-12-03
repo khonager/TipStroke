@@ -9,6 +9,23 @@ void paintPixel(Sketch doc, int index, int pixel, {int offset = 0}) {
 }
 
 void main() {
+  test('opening the timeline retains the opacity fast path until a neighbor can contribute', () {
+    final doc = Sketch(width: 128, height: 128);
+    paintPixel(doc, 0, 0xffc04020);
+    doc.setOnionSettings(1, 0, .5);
+    doc.setOnionPreview(true);
+    doc.previewLayerAppearance(0, .5, LayerBlendMode.normal);
+    expect(doc.isolatedPaint, (index: 0, opacity: .5));
+    doc.clearLayerAppearancePreview();
+    doc.addFrame();
+    expect(doc.isolatedPaint, isNull);
+    expect(doc.compositeTile(0, showOnions: true)!.first >>> 24, greaterThan(0));
+    doc.setOnionSettings(1, 0, 0);
+    expect(doc.isolatedPaint, isNotNull);
+    doc.selectFrame(0);
+    doc.setOnionSettings(1, 0, .5);
+    expect(doc.isolatedPaint, isNotNull);
+  });
   test('equal overlapping fill tiles share one exact result per opacity value', () async {
     final doc = Sketch(width: 384, height: 128)..color = 0xff123456;
     await doc.fillAt(1, 1);

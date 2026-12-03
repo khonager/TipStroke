@@ -98,10 +98,13 @@ void main() {
       expect(await red(), 0);
       final initialImage = view.paper.images[0];
       expect(initialImage, isNotNull);
+      int? firstPreviewRevision;
       for (final opacity in [.2, .8, .4]) {
         active.previewLayerAppearance(0, opacity, LayerBlendMode.normal);
         page.setState(() {});
         expect(await red(), closeTo(255 * (1 - opacity), 1));
+        firstPreviewRevision ??= active.revisions[0];
+        expect(active.revisions[0], firstPreviewRevision);
         expect(view.paper.images[0], same(initialImage));
         expect(active.layerOpacity(0), 1);
       }

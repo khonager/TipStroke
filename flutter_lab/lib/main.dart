@@ -3276,12 +3276,10 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
     }
   }
 
-  Duration _sampleTime = Duration.zero;
-  Offset _samplePoint = Offset.zero;
   double _lastPressure = 1, _lastTilt = 0, _lastDirection = 0;
   double get smoothMs {
     if (widget.doc.activeBrush case final brush?)
-      return 30 * brush.stabilization;
+      return brush.stabilizationMs;
     if (widget.doc.tool != DrawingTool.pen || widget.doc.activePixelTip != null)
       return 0;
     return widget.doc.nib == InkNib.stabilized ? 48 : 0;
@@ -3420,8 +3418,6 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
     anchor = p;
     recordTilt(e);
     filter.start(p, e.timeStamp);
-    _sampleTime = e.timeStamp;
-    _samplePoint = p;
     _lastPressure = pressure(e);
     _lastTilt = e.tilt.abs();
     _lastDirection = e.orientation - rotation;
@@ -3584,18 +3580,11 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
       moveShadow(raw - anchor!);
       return;
     }
-    final elapsed = (e.timeStamp - _sampleTime).inMicroseconds;
-    if (elapsed > 0)
-      widget.doc.strokeSpeed =
-          (raw - _samplePoint).distance * 1000000 / elapsed;
-    _samplePoint = raw;
-    _sampleTime = e.timeStamp;
     _lastPressure = pressure(e);
     _lastTilt = e.tilt.abs();
     _lastDirection = e.orientation - rotation;
-    final p = smoothMs > 0
-        ? filter.sample(raw, e.timeStamp, milliseconds: smoothMs)
-        : raw;
+    final p = filter.sample(raw, e.timeStamp, milliseconds: smoothMs);
+    widget.doc.strokeSpeed = filter.speed;
     if (widget.doc.tool == DrawingTool.select) {
       if (moving) {
         dragMove(p);

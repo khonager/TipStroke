@@ -635,11 +635,15 @@ class Sketch {
   bool get previewingLayerOpacity =>
       _layerPreview != null && _layerPreview!.opacity != _layerPreview!.layer.opacity;
 
+  bool get _hasOnionNeighbors => _onionPreview && _onionOpacity > 0 &&
+      ((_onionBefore > 0 && _selectedFrame > 0) ||
+       (_onionAfter > 0 && _selectedFrame + 1 < frameCount));
+
   /// A normal paint layer can fade directly on tiles where it is the only ink.
   /// The stored pixels and export compositor continue to use straight ARGB.
   ({int index, double opacity})? get isolatedPaint {
     final preview = _layerPreview;
-    if (_onionPreview || _videoEdit != null || _motionLayer != null ||
+    if (_hasOnionNeighbors || _videoEdit != null || _motionLayer != null ||
         displayNeedsBackgroundInTiles) return null;
     final layer = preview?.layer ?? _layers[_active];
     if (_layers.length > 1 && layer.existingTiles.isEmpty) return null;
@@ -691,11 +695,11 @@ class Sketch {
   void _touchLayerAppearance(_Layer layer, {bool preview = false}) {
     void touch(int key) => _touch(key, appearanceOnly: preview);
     layer.existingTiles.keys.forEach(touch);
-    if (_onionPreview && layer.backgroundTiles == null) {
+    if (_hasOnionNeighbors && layer.backgroundTiles == null) {
       final start = math.max(0, _selectedFrame - _onionBefore);
       final end = math.min(frameCount - 1, _selectedFrame + _onionAfter);
       for (var i = start; i <= end; i++) {
-        layer.cels[frameId(i)]?.keys.forEach(touch);
+        if (i != _selectedFrame) layer.cels[frameId(i)]?.keys.forEach(touch);
       }
     }
   }
@@ -715,6 +719,10 @@ class Sketch {
     }
     final usedBackdrop = displayNeedsBackgroundInTiles;
     _layerPreview = next;
+    // A one-layer normal preview draws cached raw tiles with the new alpha.
+    // Once that path is active, moving the slider changes no tile image.
+    if (_layers.length == 1 && previous?.mode == LayerBlendMode.normal &&
+        mode == LayerBlendMode.normal && isolatedPaint != null) return;
     if (usedBackdrop != displayNeedsBackgroundInTiles) {
       _touchDisplay();
     } else {
@@ -750,7 +758,7 @@ class Sketch {
 
   bool get _canCacheOpacity =>
       !displayNeedsBackgroundInTiles &&
-      !_onionPreview &&
+      !_hasOnionNeighbors &&
       _motionLayer == null &&
       _videoEdit == null;
 
@@ -1307,9 +1315,8 @@ class Sketch {
           layer.activePhoto?.coverageOnly == true)
         continue;
       if (showOnions &&
-          _onionPreview &&
-          layer.backgroundTiles == null &&
-          _onionOpacity > 0) {
+          _hasOnionNeighbors &&
+          layer.backgroundTiles == null) {
         void ghost(int frame, int distance, int tint) {
           final src = layer.cels[frameId(frame)]?[key];
           if (src == null) return;
@@ -1815,8 +1822,7 @@ class Sketch {
     final chisel =
         brush == null && tool == DrawingTool.pen && nib == InkNib.chisel;
     final shade = brush?.pencil == true ? brush!.shadeAt(tilt) : 0.0;
-    final taper =
-        1 - (brush?.speedTaper ?? 0) * .65 * (strokeSpeed / 1800).clamp(0, 1);
+    final taper = brush?.widthAtSpeed(strokeSpeed, _strokeDiameter) ?? 1.0;
     final widthFactor =
         brush?.widthAt(pressure) ?? (fixed ? 1.0 : .22 + .78 * pressure);
     final libraryPencil = brush?.pencil == true;

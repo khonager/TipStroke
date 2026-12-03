@@ -114,6 +114,18 @@ Core upgraded the signed Android app from `.27` to `.28`. Android trials passed 
 [Codec and saved artwork](https://github.com/khonager/TipStroke/actions/runs/47048314005) ·
 [TestFlight distribution](https://github.com/khonager/TipStroke/actions/runs/47045024976)
 
+Core installed `.29` over `.28` from the version picker. The signed Android 1K through 8K trials passed, and both mobile platforms passed the MP4 and reopened-artwork comparison. The fit and opacity frame timings are recorded in [PERFORMANCE.md](PERFORMANCE.md#signed-29-comparison).
+[Core upgrade](https://github.com/khonager/TipStroke/actions/runs/47049153954) ·
+[Signed Android build](https://github.com/khonager/TipStroke/releases/tag/flutter-lab-29) ·
+[Cross-platform media and artwork](https://github.com/khonager/TipStroke/actions/runs/47049155899)
+
+### Brush parity checks
+
+- The shared Studio scratch pad accepts strokes, retains pressure and tilt, and replays strokes after settings change. Clear and Sample affect only this pad. The library uses the canvas color against a contrasting background. Changing size covers 2–65,536 px using a logarithmic slider.
+- Both blank creator templates are checked byte-for-byte against the Kotlin serializer. Widget coverage opens the library, creates both types, cancels a draft and reloads the saved tips. Pixel tests cover imported stamp tilt, oval and bristle footprints, rotated square corners, rounded Ink nibs, soft falloff, continuous strokes, spaced particles and overlapping flow.
+- The development pad uses the same time-based smoothing and raw pointer speed calculation as the canvas. Studio includes the Soft, Balanced and Firm pressure choices from Android.
+- The pinned Flutter 3.50.1 Android embedding already calls `requestUnbufferedDispatch` in `FlutterView.onTouchEvent`. The original Jetpack live preview also consumes predicted stylus events. The shared canvas currently paints received samples. Compare touch-to-display time on the S25 and Apple Pencil contact on iPad. Any predicted preview should be replaced as real samples arrive and leave saved pixels and undo history intact.
+
 ## Checks for each workflow
 
 Use the same saved artwork, settings, canvas size and action order in both editors. For editable operations, compare before the gesture, during any preview, after confirmation, after Cancel, after Undo and Redo, and after reopening. Record separate results for layouts and platform capabilities that a single emulator run cannot cover.
