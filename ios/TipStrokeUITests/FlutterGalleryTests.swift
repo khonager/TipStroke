@@ -283,9 +283,18 @@ final class FlutterGalleryTests: XCTestCase {
         let create = item("New drawing")
         XCTAssertTrue(create.waitForExistence(timeout: 25), app.debugDescription)
         let vault = item("Vault")
-        func authenticate(until completed: @escaping () -> Bool) {
+        func authenticate(retryAfterFailure: (() -> Void)? = nil, until completed: @escaping () -> Bool) {
+            var retry = retryAfterFailure
             let opened = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
                 if completed() { return true }
+                // On a cold simulator the OS may time out launching its own
+                // authentication UI. Retry the user action once after the app
+                // reports the failure. Only the actual vault transition passes.
+                if let action = retry, item("Authentication failure.").exists {
+                    retry = nil
+                    action()
+                    return false
+                }
                 // Privacy consent can belong to the app or SpringBoard. Its Face ID
                 // explanation may be a child label of an otherwise unnamed alert.
                 for host in [app, system] {
@@ -321,13 +330,16 @@ final class FlutterGalleryTests: XCTestCase {
         let sameName = app.descendants(matching: .any).matching(
             NSPredicate(format: "label == %@", drawingLabel))
         let originalCount = sameName.count
-        drawingOptions.tap()
-        let move = item("Move to vault")
-        XCTAssertTrue(move.waitForExistence(timeout: 8), app.debugDescription)
-        move.tap()
-        // Authenticate a normal button action first. Failure here isolates the
-        // native prompt from the gallery's pull-and-hold recognizer.
-        authenticate { sameName.count == originalCount - 1 && create.exists && create.isHittable }
+        func moveDrawing() {
+            sameName.firstMatch.tap()
+            let move = item("Move to vault")
+            XCTAssertTrue(move.waitForExistence(timeout: 8), app.debugDescription)
+            move.tap()
+        }
+        moveDrawing()
+        authenticate(retryAfterFailure: moveDrawing) {
+            sameName.count == originalCount - 1 && create.exists && create.isHittable
+        }
         // The empty gallery has no scroll view. The gesture belongs to the
         // gallery body immediately below the toolbar in either layout.
         let start = app.coordinate(withNormalizedOffset: .zero).withOffset(
