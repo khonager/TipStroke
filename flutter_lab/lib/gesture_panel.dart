@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'gesture_options.dart';
+import 'editor_log.dart';
 import 'export_destination.dart';
 import 'photo_import.dart';
 
@@ -42,6 +43,15 @@ Future<void> showGestureSettings(
                 contentPadding: EdgeInsets.zero,
                 title: const Text('Image import picker'),
                 onTap: () => showImageImportSettings(context),
+              ),
+              ListTile(
+                leading: const Icon(Icons.bug_report_outlined),
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Crash and debug log'),
+                onTap: () => showDialog<void>(
+                  context: context,
+                  builder: (_) => const EditorLogDialog(),
+                ),
               ),
               Text(
                 'Gestures and pen',

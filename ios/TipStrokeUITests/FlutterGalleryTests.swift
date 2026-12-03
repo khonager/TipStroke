@@ -212,6 +212,26 @@ final class FlutterGalleryTests: XCTestCase {
         XCTAssertEqual(XCTWaiter.wait(for: [batchSaved], timeout: 40), .completed, app.debugDescription)
     }
 
+    func testGallerySettingsReadDeviceLog() {
+        let app = XCUIApplication()
+        app.launch()
+        func item(_ label: String) -> XCUIElement {
+            app.descendants(matching: .any).matching(NSPredicate(format: "label == %@ OR identifier == %@", label, label)).firstMatch
+        }
+        let gear = item("Settings")
+        XCTAssertTrue(gear.waitForExistence(timeout: 25), app.debugDescription)
+        gear.tap()
+        let log = item("Crash and debug log")
+        XCTAssertTrue(log.waitForExistence(timeout: 8), app.debugDescription)
+        log.tap()
+        let copy = item("Copy log")
+        let loaded = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            copy.exists && copy.isEnabled && copy.isHittable
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [loaded], timeout: 12), .completed, app.debugDescription)
+        item("Close").tap()
+    }
+
     private func countDarkCenterPixels(_ source: XCUIScreenshot) throws -> Int {
         let image = try XCTUnwrap(source.image.cgImage)
         let width = CGFloat(image.width), height = CGFloat(image.height)

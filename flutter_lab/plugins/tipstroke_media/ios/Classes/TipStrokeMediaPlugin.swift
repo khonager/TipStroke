@@ -67,6 +67,24 @@ public final class TipStrokeMediaPlugin: NSObject, FlutterPlugin {
             result("\(model) · iOS \(UIDevice.current.systemVersion) · \(version) (\(build))")
             return
         }
+        if ["readEditorLog", "clearEditorLog", "recordEditorError"].contains(call.method) {
+            let defaults = UserDefaults.standard
+            let entries = defaults.stringArray(forKey: "drawing.errors") ?? []
+            switch call.method {
+            case "readEditorLog":
+                result(entries.isEmpty ? "No drawing errors recorded." : entries.joined(separator: "\n\n"))
+            case "clearEditorLog":
+                defaults.removeObject(forKey: "drawing.errors")
+                result(nil)
+            default:
+                if let event = (call.arguments as? [String: Any])?["event"] as? String {
+                    let line = "\(ISO8601DateFormatter().string(from: Date())) \(event.prefix(8192))"
+                    defaults.set(Array(entries.suffix(39)) + [line], forKey: "drawing.errors")
+                }
+                result(nil)
+            }
+            return
+        }
         if call.method == "legacyBrushLibrary" {
             let defaults = UserDefaults.standard
             var saved = [String: Any]()

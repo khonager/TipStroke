@@ -2,6 +2,9 @@ package dev.tipstroke.media;
 
 import android.app.ActivityManager;
 import android.content.ContentResolver;
+import android.content.BroadcastReceiver;
+import android.content.Intent;
+import android.os.Bundle;
 import android.content.Context;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
@@ -75,6 +78,19 @@ public final class TipStrokeMediaPlugin implements FlutterPlugin, MethodChannel.
                     ui.post(() -> result.error("save_media", e.getMessage(), null));
                 }
             });
+            return;
+        }
+        if (call.method.equals("readEditorLog") || call.method.equals("clearEditorLog") || call.method.equals("recordEditorError")) {
+            Intent request = new Intent(call.method).setClassName(context.getPackageName(), "dev.tipstroke.app.FlutterDiagnosticsReceiver");
+            String event = call.argument("event");
+            if (event != null) request.putExtra("event", event);
+            context.sendOrderedBroadcast(request, null, new BroadcastReceiver() {
+                @Override public void onReceive(Context app, Intent completed) {
+                    Bundle values = getResultExtras(false);
+                    if (values != null && values.getBoolean("handled")) result.success(values.getString("report"));
+                    else result.notImplemented();
+                }
+            }, ui, 0, null, null);
             return;
         }
         if (call.method.equals("diagnosticDevice")) {

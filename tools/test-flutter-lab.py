@@ -311,3 +311,11 @@ for _ in range(40):
     time.sleep(1)
 else:
     raise AssertionError("The selected drawings did not reach Gallery as separate images")
+
+# The embedded build reads the same app-private diagnostic log as the original editor.
+adb("shell", "am", "force-stop", PACKAGE)
+launch()
+find("Settings", tap=True)
+find("Crash and debug log", tap=True)
+find("TIPSTROKE LOCAL DIAGNOSTICS")
+find("Close", tap=True)

@@ -44,6 +44,7 @@ import 'editor_chrome.dart';
 import 'canvas_preview.dart';
 import 'canvas_presets.dart';
 import 'canvas_diagnostics.dart';
+import 'editor_log.dart';
 import 'brush_aids_panel.dart';
 import 'document_settings.dart';
 import 'filter_dialogs.dart';
@@ -521,6 +522,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     } catch (failure, stack) {
       pendingSave = true;
       debugPrint('Saving sketch failed: $failure\n$stack');
+      unawaited(recordEditorError('Saving sketch', failure, stack));
       if (mounted) setState(() => error = 'Sketch could not be saved.');
       rethrow;
     }
