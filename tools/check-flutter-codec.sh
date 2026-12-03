@@ -15,6 +15,7 @@ case "$1" in
         adb shell run-as "$pkg" rm -f files/codec-smoke.txt files/texture-preview-ready files/texture-preview.png
         adb shell run-as "$pkg" mkdir -p files
         adb shell -T "run-as '$pkg' sh -c 'cat >files/video-with-longer-audio.mp4'" < tools/fixtures/video-with-longer-audio.mp4
+        adb shell -T "run-as '$pkg' sh -c 'cat >files/three-colors-20min.mp4'" < tools/fixtures/three-colors-20min.mp4
         adb shell am start -W -n "$pkg/$activity"
         texture_ready() { adb shell run-as "$pkg" test -f files/texture-preview-ready; }
         capture_texture() {
@@ -35,6 +36,8 @@ case "$1" in
         xcrun simctl install "$device" "$app"
         sandbox=$(xcrun simctl get_app_container "$device" "$pkg" data)
         support="$sandbox/Library/Application Support"
+        mkdir -p "$support"
+        cp tools/fixtures/three-colors-20min.mp4 "$support/"
         rm -f "$support/codec-smoke.txt" "$support/texture-preview-ready" "$support/texture-preview.png"
         texture_ready() { test -f "$support/texture-preview-ready"; }
         capture_texture() {

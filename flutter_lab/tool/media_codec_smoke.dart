@@ -1,6 +1,5 @@
 // Flutter application entry point for the device codec smoke test.
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter/services.dart';
@@ -8,6 +7,7 @@ import 'package:image/image.dart' as img;
 import 'package:path_provider/path_provider.dart';
 import 'package:tipstroke_media/tipstroke_media.dart';
 import 'package:ink_lab/mp4_export.dart';
+import 'package:ink_lab/media_import.dart';
 import 'package:ink_lab/motion_export.dart';
 import 'package:ink_lab/sketch.dart';
 import 'package:ink_lab/sketch_store.dart';
@@ -71,6 +71,32 @@ Future<void> checkSavedVideoExport(
       throw StateError('Unexpected gallery export color at $ms ms: $pixel');
     }
   }
+}
+
+Future<void> checkLongTimeline(Directory project, File movie) async {
+  final incoming = await ImportedClip.read(movie, 'Episode.mp4');
+  await incoming.copyInto(project);
+  final doc = Sketch(width: 32, height: 32)
+    ..setFps(24)
+    ..setVideoEdit(incoming.appendTo(null))
+    ..seekVideo(600000000);
+  final store = SketchStore(File('${project.path}/sketch.bin'));
+  await store.save(doc);
+  await store.withAnimationFrames((reopened, read) async {
+    if (reopened.frameCount != 1 || reopened.videoPositionUs != 600000000) {
+      throw StateError('The sparse 20-minute scene did not reopen at its saved time.');
+    }
+    final source = timelineSource(reopened, project: project, readFrame: read, format: ClipFormat.mp4);
+    if (source.count != 28800) throw StateError('Unexpected frame count: ${source.count}');
+    for (final (index, channel) in [(28776, 2), (24, 0), (14400, 1), (28776, 2)]) {
+      final rgba = await source.renderVideo!(index, 32, 32);
+      const center = 4 * (16 * 32 + 16);
+      if (rgba[center + channel] < 160 || rgba[center + (channel + 1) % 3] > 80 ||
+          rgba[center + (channel + 2) % 3] > 80) {
+        throw StateError('Incorrect composited episode color at frame $index.');
+      }
+    }
+  });
 }
 
 Future<void> main() async {
@@ -145,6 +171,12 @@ Future<void> main() async {
     } finally {
       await project.delete(recursive: true);
     }
+    final episode = await root.createTemp('long-timeline-');
+    try {
+      await checkLongTimeline(episode, File('${root.path}/three-colors-20min.mp4'));
+    } finally {
+      await episode.delete(recursive: true);
+    }
     final texture = await checkTexturePlayback(movie, ms);
     if (Platform.isAndroid) {
       final saved = await const MethodChannel('dev.tipstroke/media').invokeMethod<bool>(
@@ -153,7 +185,7 @@ Future<void> main() async {
       if (saved != true) throw StateError('The Files export did not finish.');
     }
     await report.writeAsString(
-      'passed $ms ms ${mp4.length} bytes, native photo copy and outside pen stroke reopened, paged gallery MP4 preserved paint and video gaps, $texture',
+      'passed $ms ms ${mp4.length} bytes, native photo copy and outside pen stroke reopened, paged gallery MP4 preserved paint and video gaps, 20-minute scene reopened and sought across 28,800 frames, $texture',
       flush: true,
     );
   } catch (e, stack) {

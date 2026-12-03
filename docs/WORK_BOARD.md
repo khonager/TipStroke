@@ -8,11 +8,11 @@
 
 | Work | Latest result | What closes it |
 | --- | --- | --- |
-| Verify .34 in Core and TestFlight | Signed .34 is published on GitHub. All four Android comparison runs, native editable-copy, mobile codec and iPhone checks passed. | Install the published candidate over .33 through Core. Confirm the new TestFlight build is valid and available to the existing internal groups. |
+| Verify .34 in Core and TestFlight | Signed .34 is published on GitHub. All four Android comparison runs, native editable-copy, mobile codec and iPhone checks passed. | The first Core upgrade check hit GitHub’s anonymous API rate limit. A fresh run now allows time for the full reset before retrying. Verify installation over .33. Confirm the new TestFlight build is valid and available to the existing internal groups. |
 | Keep long animations practical | The shared editor uses timed clips and transform keys. A regression covers a 20-minute still with two keys. Android passed a synthetic reproduction of the 19.17-second seek into an audio tail. | Verify disk-based export and reopen for editable projects and finished movies, then assess memory across a full-length production. |
-| Next bundle regression | The gallery and photo-scale checks passed in the full 436-test run. Editable package export now streams media to disk. A separate regression covers importing video over 512 MiB and the 2 GiB interchange limit. | Verify the exported Android Files document in the system picker's actual destination and rerun the complete suite against the bundled changes. |
+| Next bundle regression | The gallery and photo-scale checks passed in the full 436-test run. Editable package export now streams media to disk. A separate regression covers importing video over 512 MiB and the 2 GiB interchange limit. | Android saved a real movie through the system Files picker and its bytes matched the encoder output. The Apple check and bundled suite are running. |
 
-**Live release checks** · [Android build and comparison](https://github.com/khonager/TipStroke/actions/runs/47092881685) · [Core picker upgrade](https://github.com/khonager/TipStroke/actions/runs/47092786660) · [iPhone and iPad](https://github.com/khonager/TipStroke/actions/runs/47092881458) · [TestFlight delivery](https://github.com/khonager/TipStroke/actions/runs/47092931278) · [Next bundle’s mobile export check](https://github.com/khonager/TipStroke/actions/runs/47096768352)
+**Live release checks** · [Android build and comparison](https://github.com/khonager/TipStroke/actions/runs/47092881685) · [Core picker upgrade](https://github.com/khonager/TipStroke/actions/runs/47098209660) · [iPhone and iPad](https://github.com/khonager/TipStroke/actions/runs/47092881458) · [TestFlight delivery](https://github.com/khonager/TipStroke/actions/runs/47092931278) · [Next bundle’s mobile export check](https://github.com/khonager/TipStroke/actions/runs/47096768352)
 
 ### Implemented and awaiting release
 
