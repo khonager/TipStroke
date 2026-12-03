@@ -3584,8 +3584,10 @@ class Sketch {
     var alternate = painted;
     PhotoLayer? other = next, otherPose = next;
     return () {
-      final fi = _frames.indexWhere((f) => f.id == frame);
-      if (fi >= 0) selectFrame(fi);
+      if (frameId(_selectedFrame) != frame) {
+        final fi = _frames.indexWhere((f) => f.id == frame);
+        if (fi >= 0) selectFrame(fi);
+      }
       if (layer.backgroundTiles == null) {
         final previousPose = layer.photoPoses.remove(frame);
         if (otherPose != null) layer.photoPoses[frame] = otherPose!;
