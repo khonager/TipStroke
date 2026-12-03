@@ -189,13 +189,7 @@ Uint8List _render(_FrameInput input) {
             tiles[sx ~/ tile]?[(sy % tile) * tile + sx % tile] ??
             doc.effectiveBackground;
       } else {
-        final videoPixel =
-            (v[i + 3] << 24) | (v[i] << 16) | (v[i + 1] << 8) | v[i + 2];
-        p = doc.compositePixel(
-          sx,
-          sy,
-          baseColor: Sketch.blend(doc.effectiveBackground, videoPixel, 1),
-        );
+        p = compositeMediaPixel(doc, sx, sy, v, i, doc.effectiveBackground);
       }
       bytes[i] = p >> 16 & 255;
       bytes[i + 1] = p >> 8 & 255;

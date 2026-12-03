@@ -11,6 +11,7 @@ import 'package:image/image.dart' as img;
 
 import 'sketch.dart';
 import 'native_package.dart';
+import 'video_renderer.dart';
 
 enum ArtworkFormat {
   png('PNG', 'png', 'image/png'),
@@ -50,8 +51,40 @@ class _PngChunks implements Sink<List<int>> {
   void close() => chunk('IEND', []);
 }
 
+Future<Uint8List> encodeCurrentArtwork(
+  Sketch doc,
+  ArtworkFormat format, {
+  required int divisor,
+  required bool includePaper,
+  int? quality,
+}) async {
+  final request = (
+    document: doc.snapshotForDisk(currentFrameOnly: true),
+    format: format,
+    divisor: divisor,
+    whitePaper: includePaper,
+    quality: quality,
+  );
+  if (doc.videoEdit == null) return compute(encodeArtwork, request);
+  final project = doc.videoDirectory;
+  if (project == null)
+    throw StateError('The media files for this project are unavailable.');
+  final media = await videoFrameRgba(
+    doc,
+    project,
+    doc.videoPositionUs,
+    (doc.width + divisor - 1) ~/ divisor,
+    (doc.height + divisor - 1) ~/ divisor,
+  );
+  return compute(_encodeMediaArtwork, (request: request, media: media));
+}
+
+Uint8List _encodeMediaArtwork(
+  ({ExportRequest request, Uint8List? media}) input,
+) => encodeArtwork(input.request, input.media);
+
 /// Compose one tile row at a time. PNG additionally streams scanlines through zlib.
-Uint8List encodeArtwork(ExportRequest request) {
+Uint8List encodeArtwork(ExportRequest request, [Uint8List? media]) {
   final doc = Sketch()..restoreFromDisk(request.document);
   final step = request.divisor;
   if (![1, 2, 4].contains(step)) throw ArgumentError.value(step, 'divisor');
@@ -75,22 +108,32 @@ Uint8List encodeArtwork(ExportRequest request) {
     compressor = ZLibEncoder().startChunkedConversion(png);
   }
   const size = Sketch.tileSize;
+  final backdrop = request.whitePaper ? doc.effectiveBackground : 0;
   for (int ty = 0; ty < doc.rows; ty++) {
-    final tiles = List.generate(
-      doc.columns,
-      (tx) => doc.compositeTile(
-        ty * doc.columns + tx,
-        includeBackground: request.whitePaper,
-      ),
-    );
+    final tiles = media == null
+        ? List.generate(
+            doc.columns,
+            (tx) => doc.compositeTile(
+              ty * doc.columns + tx,
+              includeBackground: request.whitePaper,
+            ),
+          )
+        : null;
     for (int row = 0; row < size && ty * size + row < doc.height; row += step) {
       final scanline = png == null ? null : Uint8List(1 + width * channels);
       final y = (ty * size + row) ~/ step;
       for (int x = 0; x < width; x++) {
         final sx = x * step;
-        final p =
-            tiles[sx ~/ size]?[row * size + sx % size] ??
-            (request.whitePaper ? doc.effectiveBackground : 0);
+        final p = media == null
+            ? (tiles![sx ~/ size]?[row * size + sx % size] ?? backdrop)
+            : compositeMediaPixel(
+                doc,
+                sx,
+                ty * size + row,
+                media,
+                (y * width + x) * 4,
+                backdrop,
+              );
         final alpha = p >>> 24;
         int channel(int shift) {
           final c = (p >>> shift) & 255;
@@ -160,13 +203,13 @@ class _ExportDialogState extends State<_ExportDialog> {
           ? ExportDestination.share
           : await chooseExportDestination(context, format.mime);
       if (destination == null || !mounted) return;
-      final bytes = await compute(encodeArtwork, (
-        document: widget.doc.snapshotForDisk(currentFrameOnly: true),
-        format: format,
+      final bytes = await encodeCurrentArtwork(
+        widget.doc,
+        format,
         divisor: divisor,
+        includePaper: format == ArtworkFormat.jpeg || white,
         quality: format == ArtworkFormat.webp && losslessWebP ? null : quality,
-        whitePaper: format == ArtworkFormat.jpeg || white,
-      ));
+      );
       if (!mounted) return;
       final saved = await deliverExport(
         context,

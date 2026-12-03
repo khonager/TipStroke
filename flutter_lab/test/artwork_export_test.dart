@@ -1,10 +1,60 @@
 import 'dart:ui';
+import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
 import 'package:ink_lab/artwork_export.dart';
 import 'package:ink_lab/sketch.dart';
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  test(
+    'still export composites the selected media time and keeps transparent margins',
+    () async {
+      final project = await Directory.systemTemp.createTemp('media-still-');
+      addTearDown(() => project.delete(recursive: true));
+      final media = await Directory('${project.path}/media').create();
+      final blue = img.Image(width: 16, height: 8)
+        ..clear(img.ColorRgb8(16, 32, 237));
+      await File('${media.path}/blue.png').writeAsBytes(img.encodePng(blue));
+      final doc = Sketch(width: 16, height: 16)..videoDirectory = project;
+      doc.setVideoEdit(
+        VideoEdit(
+          {'blue': VideoAsset('blue', 'Blue', 'image', 'blue.png', 200000)},
+          [VideoClip('clip', 'blue', 'Blue', 0, 200000)],
+        ),
+      );
+      doc.setFrameMediaTiming(0, sourceTimeUs: 0, durationUs: 100000);
+      doc
+        ..tool = DrawingTool.pen
+        ..size = 3
+        ..color = 0xffee1122
+        ..start(const Offset(4, 8), 1, 0, 0)
+        ..finish();
+      final artwork = img.decodePng(
+        await encodeCurrentArtwork(
+          doc,
+          ArtworkFormat.png,
+          divisor: 1,
+          includePaper: false,
+        ),
+      )!;
+      expect(artwork.getPixel(4, 8).r, 238);
+      expect(artwork.getPixel(14, 8).b, 237);
+      expect(artwork.getPixel(14, 0).a, 0);
+      doc.seekVideo(150000);
+      final gap = img.decodeWebP(
+        await encodeCurrentArtwork(
+          doc,
+          ArtworkFormat.webp,
+          divisor: 2,
+          includePaper: true,
+        ),
+      )!;
+      expect([gap.width, gap.height], [8, 8]);
+      expect(gap.getPixel(2, 4).b, 237);
+      expect(gap.getPixel(7, 0).r, 255);
+    },
+  );
   test('JPEG and WebP quality reach their encoders', () {
     final doc = Sketch(width: 64, height: 64)
       ..tool = DrawingTool.pen

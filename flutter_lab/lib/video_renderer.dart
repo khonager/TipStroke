@@ -68,6 +68,22 @@ Future<ui.Image> _assetFrame(
   alpha: (255 * pose.opacity * weight).floor().clamp(0, 255),
 );
 
+int compositeMediaPixel(
+  Sketch doc,
+  int x,
+  int y,
+  Uint8List rgba,
+  int offset,
+  int paper,
+) {
+  final pixel =
+      (rgba[offset + 3] << 24) |
+      (rgba[offset] << 16) |
+      (rgba[offset + 1] << 8) |
+      rgba[offset + 2];
+  return doc.compositePixel(x, y, baseColor: Sketch.blend(paper, pixel, 1));
+}
+
 /// The same clip compositor supplies both the tablet canvas and video exports.
 Future<ui.Image?> videoFrameImage(
   Sketch doc,

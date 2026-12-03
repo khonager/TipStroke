@@ -65,10 +65,14 @@ Future<({Uint8List bytes, String name, String mime})> encodeGallerySelection(
         BatchFormat.jpeg,
         BatchFormat.webp,
       }.contains(format);
+      final process =
+          format == BatchFormat.progressSequence ||
+          format == BatchFormat.progressGif ||
+          format == BatchFormat.progressMp4;
       final store = SketchStore(p.sketchFile);
       if (still) {
         await store.readArtwork(doc);
-      } else {
+      } else if (!process) {
         await store.open(doc);
       }
       Uint8List data;
@@ -81,18 +85,13 @@ Future<({Uint8List bytes, String name, String mime})> encodeGallerySelection(
           BatchFormat.jpeg => ArtworkFormat.jpeg,
           _ => ArtworkFormat.webp,
         };
-        data = await compute(encodeArtwork, (
-          document: doc.snapshotForDisk(currentFrameOnly: true),
-          format: f,
+        data = await encodeCurrentArtwork(
+          doc,
+          f,
           divisor: 1,
-          whitePaper: true,
-          quality: null,
-        ));
+          includePaper: true,
+        );
       } else {
-        final process =
-            format == BatchFormat.progressSequence ||
-            format == BatchFormat.progressGif ||
-            format == BatchFormat.progressMp4;
         final f = switch (format) {
           BatchFormat.mp4 || BatchFormat.progressMp4 => ClipFormat.mp4,
           BatchFormat.sequence ||

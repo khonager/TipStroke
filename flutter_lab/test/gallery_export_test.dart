@@ -7,9 +7,52 @@ import 'package:ink_lab/gallery_export.dart';
 import 'package:ink_lab/gallery_store.dart';
 import 'package:ink_lab/native_package_picker.dart';
 import 'package:ink_lab/sketch.dart';
+import 'package:ink_lab/progress_recording.dart';
 import 'package:ink_lab/sketch_store.dart';
 
 void main() {
+  test(
+    'gallery exports a progress GIF directly from its recorded steps',
+    () async {
+      final root = await Directory.systemTemp.createTemp('gallery-recording');
+      addTearDown(() => root.delete(recursive: true));
+      final gallery = GalleryStore(root);
+      await gallery.initialize();
+      final doc = Sketch(width: 16, height: 16);
+      final project = await gallery.create(
+        'Progress',
+        initializeDrawing: (file) => SketchStore(file).save(doc),
+      );
+      final archive = ProgressRecording(
+        Directory('${project.sketchFile.path}.progress'),
+      );
+      await archive.open(doc);
+      doc
+        ..tool = DrawingTool.pen
+        ..color = 0xff0000ff
+        ..size = 4
+        ..start(const Offset(8, 8), 1, 0, 0)
+        ..finish();
+      archive.capture(doc);
+      await archive.drained;
+      // Timeline cels are independent of the already recorded images.
+      await project.sketchFile.writeAsString('unavailable working drawing');
+      final result = await encodeGallerySelection(
+        [project],
+        BatchFormat.progressGif,
+        0,
+        (_, _) {},
+      );
+      final gif = img.decodeGif(result.bytes)!;
+      expect([gif.width, gif.height, gif.numFrames], [16, 16, 2]);
+      expect(gif.frames.first.getPixel(8, 8).r, greaterThan(200));
+      expect(gif.frames.last.getPixel(8, 8).r, lessThan(50));
+      expect(
+        await project.sketchFile.readAsString(),
+        'unavailable working drawing',
+      );
+    },
+  );
   test(
     'editable export keeps stack name, member order and saved pixels',
     () async {
