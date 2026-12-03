@@ -141,9 +141,14 @@ class ProgressRecording {
       if (_original != null || _android != null) return;
       final project = directory.parent;
       final retained = Directory('${project.path}/$nativeReplayFolder');
-      var original = await AppleProgress.open(
-        Directory('${retained.path}/ios-progress'),
-      );
+      AppleProgress? original;
+      String? issue;
+      try {
+        original = await AppleProgress.open(Directory('${retained.path}/ios-progress'));
+        if (original?.count == 0) original = null;
+      } on FormatException {
+        issue = 'Earlier drawing progress could not be opened.';
+      }
       if (original == null &&
           convertAndroid &&
           defaultTargetPlatform == TargetPlatform.iOS &&
@@ -161,7 +166,7 @@ class ProgressRecording {
           defaultTargetPlatform == TargetPlatform.android) {
         _android = await AndroidProgress.open(retained);
       }
-      originalIssue = _android?.note;
+      originalIssue = _android?.note ?? (original == null && _android == null ? issue : null);
       _original = original;
       if (_width == 0) {
         _width = original?.width ?? _android?.width ?? 0;

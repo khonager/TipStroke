@@ -243,7 +243,7 @@ void main() {
       ),
     );
     final surface = find.byKey(const ValueKey('drawing-surface'));
-    final library = find.widgetWithIcon(IconButton, Icons.brush_outlined);
+    final library = find.byWidgetPredicate((w) => w is IconButton && w.tooltip == 'Brush library');
     for (var i = 0; i < 100; i++) {
       if (surface.evaluate().isNotEmpty &&
           library.evaluate().isNotEmpty &&

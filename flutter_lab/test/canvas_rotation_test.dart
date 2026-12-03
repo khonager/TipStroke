@@ -46,7 +46,7 @@ void main() {
         for (var i = 0; i < 100 && surface.evaluate().isEmpty; i++) {
           await cycle();
         }
-        final library = find.widgetWithIcon(IconButton, Icons.brush_outlined);
+        final library = find.byWidgetPredicate((w) => w is IconButton && w.tooltip == 'Brush library');
         bool loaded() => tester.widget<IconButton>(library).onPressed != null;
         for (var i = 0; i < 80 && !loaded(); i++) {
           await cycle();

@@ -110,6 +110,7 @@ void main() {
                       final choice = await showDrawingToolsTray(
                         context,
                         action: action,
+                        showPixelTips: !pixels.value,
                       );
                       if (choice != null)
                         refresh(
@@ -149,6 +150,13 @@ void main() {
       pixels.value = true;
       await tester.pump();
       expect(find.byTooltip('Pixel tips'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('dock-tools')));
+      await tester.pumpAndSettle();
+      for (final tip in PixelTip.values) {
+        expect(find.text(tip.label), findsNothing);
+      }
+      await tester.tap(find.byTooltip('Close drawing tools'));
+      await tester.pumpAndSettle();
       final dock = tester.getRect(find.byType(ToolDock));
       for (final key in keys) {
         final center = tester.getCenter(find.byKey(key));

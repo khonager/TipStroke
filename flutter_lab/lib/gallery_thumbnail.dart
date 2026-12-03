@@ -15,6 +15,7 @@ Uint8List _encode(_Preview p) {
     width: p.width,
     height: p.height,
     bytes: p.bytes.buffer,
+    bytesOffset: p.bytes.offsetInBytes,
     numChannels: 4,
     order: img.ChannelOrder.rgba,
   );

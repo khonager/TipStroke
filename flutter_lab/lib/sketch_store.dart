@@ -133,7 +133,7 @@ class SketchStore {
     return 'legacy-${stat.size}-${stat.modified.microsecondsSinceEpoch}';
   }
 
-  Set<String> _references(Map<String, dynamic>? index, {bool preview = false}) {
+  static Set<String> manifestReferences(Map<String, dynamic>? index, {bool preview = false}) {
     if (index == null) return {};
     final names = <String>{};
     void add(Object? value) {
@@ -177,6 +177,7 @@ class SketchStore {
     int? artworkFrame,
     Map<String, WeakReference<Uint32List>>? frameTiles,
   }) async {
+    doc.progressDirectory = Directory('${file.path}.progress');
     doc.videoDirectory = file.parent;
     doc.nativeReplayDirectory = Directory('${file.parent.path}/$nativeReplayFolder');
     var index = manifest ?? await _manifest(source);
@@ -216,12 +217,12 @@ class SketchStore {
       }
       index = {...index, 'layers': rasterLayers};
     }
-    final references = _references(index, preview: preview);
+    final references = manifestReferences(index, preview: preview);
     final names = references.where((n) => n.endsWith('.z')).toList();
     final tiles = <String, Uint32List>{};
     final dormant = <String, EncodedCelTile>{};
     if (openingForChanges && timeline != null) {
-      final activeNames = _references(index, preview: true);
+      final activeNames = manifestReferences(index, preview: true);
       final dormantNames = names.where((n) => !activeNames.contains(n)).toList();
       if (dormantNames.isNotEmpty) {
         dormant.addAll(await compute(_readDormantTiles, (directory: _blobs.path, names: dormantNames)));
@@ -435,7 +436,7 @@ class SketchStore {
     _previousBlobs = recovered ? _currentBlobs : {};
     if (!recovered && await _previous.exists()) {
       try {
-        _previousBlobs = _references(await _manifest(_previous));
+        _previousBlobs = manifestReferences(await _manifest(_previous));
       } on FormatException {
         // A valid primary generation is sufficient to repair the backup on the next write.
       }

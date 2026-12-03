@@ -6,6 +6,7 @@ import 'package:archive/archive_io.dart';
 import 'package:image/image.dart' as img;
 import 'photo_layer.dart';
 import 'native_replay_files.dart';
+import 'progress_package.dart';
 import 'sketch.dart';
 
 const nativePackageByteLimit = 2 * 1024 * 1024 * 1024;
@@ -173,17 +174,23 @@ void _addNativeDrawing(
   }
 
   final replay = image.nativeReplayDirectory;
+  final progress = image.progressDirectory;
+  void addReplayFile(String name, File file) {
+    final input = InputFileStream(file.path);
+    try {
+      add(ArchiveFile.stream('$root/$name', input)..compression = CompressionType.none);
+    } finally {
+      input.closeSync();
+    }
+  }
   if (replay != null) {
     for (final entry in nativeReplayFiles(replay)) {
-      final input = InputFileStream(entry.file.path);
-      try {
-        add(
-          ArchiveFile.stream('$root/${entry.name}', input)
-            ..compression = CompressionType.none,
-        );
-      } finally {
-        input.closeSync();
-      }
+      addReplayFile(entry.name, entry.file);
+    }
+  }
+  if (progress != null) {
+    for (final entry in progressPackageFiles(progress)) {
+      addReplayFile('$packagedProgressFolder/${entry.name}', entry.file);
     }
   }
 

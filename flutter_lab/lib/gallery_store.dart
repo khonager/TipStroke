@@ -32,17 +32,20 @@ class GalleryStore {
     await _trash.create(recursive: true);
     await _vault.create(recursive: true);
     final old = File('${root.path}/sketch.bin');
+    final backup = File('${old.path}.previous');
     const id = 'original-lab-sketch';
     if (await Directory('${_projects.path}/$id').exists() ||
         await Directory('${_trash.path}/$id').exists() ||
         await Directory('${_vault.path}/$id').exists() ||
-        !await old.exists())
+        (!await old.exists() && !await backup.exists()))
       return;
     await _stage('Lab sketch', id, (dir) async {
-      final tiles = Directory('${old.path}.tiles');
-      if (await tiles.exists())
-        await _copy(tiles, Directory('${dir.path}/sketch.bin.tiles'));
-      await old.copy('${dir.path}/sketch.bin');
+      for (final name in ['sketch.bin.tiles', 'sketch.bin.progress', 'media']) {
+        final source = Directory('${root.path}/$name');
+        if (await source.exists()) await _copy(source, Directory('${dir.path}/$name'));
+      }
+      if (await backup.exists()) await backup.copy('${dir.path}/sketch.bin.previous');
+      if (await old.exists()) await old.copy('${dir.path}/sketch.bin');
     });
   }
 
@@ -91,14 +94,26 @@ class GalleryStore {
         await input.close();
       }
     }
-    if (!await manifest.exists()) return 1;
-    final input = await manifest.open();
+    final source = await manifest.exists() ? manifest : File('${manifest.path}.previous');
+    if (!await source.exists()) return 1;
+    final input = await source.open();
     try {
       final prefix = String.fromCharCodes(await input.read(512));
       final size = RegExp(r'"width":(\d+),"height":(\d+)').firstMatch(prefix);
       if (size != null) {
         final w = int.tryParse(size[1]!), h = int.tryParse(size[2]!);
-        if (w != null && h != null && w > 0 && h > 0) return w / h;
+        if (w != null && h != null && w > 0 && h > 0) {
+          // SketchStore writes orientation after the potentially large layer and timeline arrays.
+          var footer = prefix;
+          if (prefix.length == 512) {
+            final length = await input.length();
+            await input.setPosition(max(0, length - 256));
+            footer = String.fromCharCodes(await input.read(256));
+          }
+          final turns = RegExp(r'"galleryRotationQuarterTurns":(-?\d+)').firstMatch(footer);
+          final rotated = int.tryParse(turns?[1] ?? '')?.isOdd ?? false;
+          return rotated ? h / w : w / h;
+        }
       }
     } finally {
       await input.close();

@@ -7,12 +7,73 @@ import 'package:ink_lab/media_import.dart';
 import 'package:image/image.dart' as img;
 import 'package:ink_lab/native_import.dart';
 import 'package:ink_lab/native_package.dart';
+import 'package:ink_lab/progress_recording.dart';
 import 'package:ink_lab/native_package_picker.dart';
 import 'package:ink_lab/sketch.dart';
 import 'package:ink_lab/sketch_store.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  test('editable transfer replays Flutter pixels and continues recording', () async {
+    final temp = await Directory.systemTemp.createTemp('editable-progress');
+    addTearDown(() => temp.delete(recursive: true));
+    final sketch = Sketch(width: 32, height: 32);
+    final recording = ProgressRecording(Directory('${temp.path}/original/sketch.bin.progress'));
+    await recording.open(sketch);
+    sketch
+      ..tool = DrawingTool.pen
+      ..color = 0xffab1234
+      ..size = 3
+      ..start(const Offset(8, 8), 1, 0, 0)
+      ..finish();
+    recording.capture(sketch);
+    await recording.drained;
+    sketch.progressDirectory = recording.directory;
+    final file = File('${temp.path}/transfer.tipstroke');
+    writeNativePackages(file, [(name: 'With replay', drawing: sketch.snapshotForDisk())]);
+    final saved = SketchStore(File('${temp.path}/copy/sketch.bin'));
+    await visitNativePackage(file, (_, _, copy, _) async {
+      await persistImportedMedia(copy, saved.file.parent);
+      await saved.save(copy);
+    });
+    await recording.directory.delete(recursive: true);
+    final reopened = Sketch();
+    await saved.open(reopened);
+    final retained = ProgressRecording(reopened.progressDirectory!);
+    await retained.open(reopened);
+    expect(retained.count, 2);
+    expect((await retained.frame(0)).read(8, 8), 0);
+    expect((await retained.frame(1)).read(8, 8), 0xffab1234);
+    retained.capture(reopened);
+    await retained.drained;
+    expect(retained.count, 3);
+    expect(retained.stopped, isNull);
+  });
+  test('missing replay pixels leave no partial imported recording', () async {
+    final temp = await Directory.systemTemp.createTemp('missing-progress');
+    addTearDown(() => temp.delete(recursive: true));
+    final replay = Directory('${temp.path}/import/flutter-progress-v1');
+    await replay.create(recursive: true);
+    final manifest = {
+      'format': 'tipstroke.tiles',
+      'version': 1,
+      'revision': 'ab',
+      'width': 32,
+      'height': 32,
+      'layers': [
+        {'tiles': <String, String>{}},
+      ],
+    };
+    await File('${replay.path}/frame-000000.json').writeAsString(jsonEncode(manifest));
+    manifest['layers'] = [
+      {'tiles': {'0': '0123456789abcdef01234567-0.z'}},
+    ];
+    await File('${replay.path}/frame-000001.json').writeAsString(jsonEncode(manifest));
+    final project = Directory('${temp.path}/project');
+    final sketch = Sketch()..progressDirectory = replay;
+    await expectLater(persistImportedMedia(sketch, project), throwsFormatException);
+    expect(await project.list().toList(), isEmpty);
+  });
   test(
     'editable copies keep native Android and Apple replay files across reopen and re-export',
     () async {

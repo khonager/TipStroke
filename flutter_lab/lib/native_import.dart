@@ -7,6 +7,7 @@ import 'dart:ui' as ui;
 import 'sketch.dart';
 import 'photo_layer.dart';
 import 'native_replay_files.dart';
+import 'progress_package.dart';
 
 final _id = RegExp(r'^[a-zA-Z0-9_-]+$');
 final _tileName = RegExp(r'^(\d+)_(\d+)\.png$');
@@ -338,6 +339,8 @@ Future<({String name, Sketch sketch})> importNativeDrawing(
   }
   sketch.selectLayer(selected);
   sketch.resetHistory();
+  final progress = Directory('${directory.path}/$packagedProgressFolder');
+  if (await progress.exists()) sketch.progressDirectory = progress;
   if (await hasNativeReplay(directory))
     sketch.nativeReplayDirectory = directory;
   return (name: name, sketch: sketch);
@@ -514,6 +517,11 @@ Map<String, dynamic> _pose(Map<String, dynamic> layer) {
 }
 
 Future<void> persistImportedMedia(Sketch doc, Directory project) async {
+  final progress = doc.progressDirectory;
+  if (progress != null && progress.path != '${project.path}/sketch.bin.progress') {
+    await installPackagedProgress(progress, project);
+    doc.progressDirectory = Directory('${project.path}/sketch.bin.progress');
+  }
   final replay = doc.nativeReplayDirectory;
   if (replay != null) {
     doc.nativeReplayDirectory = await retainNativeReplay(replay, project);

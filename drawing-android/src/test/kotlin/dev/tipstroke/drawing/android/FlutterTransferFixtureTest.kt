@@ -48,6 +48,9 @@ class FlutterTransferFixtureTest {
             assertEquals(36f,image.transform.centerX,0f)
             assertEquals(255, Color.alpha(image.maskTiles.getValue(TileCoordinate(0, 0)).getPixel(2,3)))
             assertEquals(Color.BLUE, android.graphics.BitmapFactory.decodeFile(image.assetFile.path).getPixel(1,1))
+            System.getenv("TIPSTROKE_NATIVE_RETURN_PACKAGE")?.let { output ->
+                File(output).outputStream().use { ProjectTransfer.exportProjects(library, listOf(copy.id), it) }
+            }
         } finally { library.delete(copy.id) }
     }
     @Test fun nativeProjectWithPartialTileAndTranslucentPixel() {

@@ -28,7 +28,7 @@ jobs:
       - name: Generate layered project with the Android persistence engine
         env:
           TIPSTROKE_FLUTTER_FIXTURE_DIR: ${{ runner.temp }}/native-raster
-        run: ./gradlew :drawing-android:testDebugUnitTest --tests '*FlutterTransferFixtureTest.nativeProjectWithPartialTileAndTranslucentPixel' --tests '*ProcessRecordingTest.frozenV1RecordingKeepsItsOriginalPixels'
+        run: ./gradlew :drawing-android:testDebugUnitTest --tests '*FlutterTransferFixtureTest.nativeProjectWithPartialTileAndTranslucentPixel' --tests '*ProcessRecordingTest.frozenV1RecordingKeepsItsOriginalPixels' --tests '*ProjectTransferTest.batchRoundTripPreservesProjectBytesAnimationAndStacksWithoutReplacingOriginals'
       - name: Import, edit, and reopen the Flutter copy
         working-directory: flutter_lab
         env:
@@ -37,5 +37,11 @@ jobs:
 
       - name: Reopen the edited Flutter package with Android's native project importer
         env:
+          TIPSTROKE_NATIVE_RETURN_PACKAGE: ${{ runner.temp }}/returned.tipstroke
           TIPSTROKE_EDITED_PACKAGE: ${{ runner.temp }}/native-raster_edited.tipstroke
         run: ./gradlew :drawing-android:testDebugUnitTest --tests '*FlutterTransferFixtureTest.readFlutterPackageInNativeEditor'
+      - name: Replay the native re-export in Flutter
+        working-directory: flutter_lab
+        env:
+          TIPSTROKE_NATIVE_RETURN_PACKAGE: ${{ runner.temp }}/returned.tipstroke
+        run: flutter test test/native_import_test.dart --plain-name 'Flutter reads its recording after Android imports and re-exports the project'

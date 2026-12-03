@@ -20,7 +20,8 @@ import 'artwork_export.dart';
 import 'color_tools.dart';
 import 'color_pick_loupe.dart';
 import 'drawing_palette.dart';
-import 'brush_specimen.dart' show PenNibSample;
+import 'brush_specimen.dart' show BrushSpecimen, PenNibSample;
+import 'pixel_tip_preview.dart';
 import 'fill_feedback.dart';
 import 'tile_overview.dart';
 import 'sketch_store.dart';
@@ -131,6 +132,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     ..color = 0xff25232b;
   final tiltDegrees = ValueNotifier<int?>(null);
   final pixelShortcut = ValueNotifier(false);
+  int brushPreviewRevision = 0;
   final zoomPercent = ValueNotifier(100);
   final layerThumbnails = LayerThumbnailCache();
   final frameThumbnails = FrameThumbnailCache();
@@ -285,7 +287,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
   SelectionOperation selectionOperation = SelectionOperation.replace;
   final initialGestures = GestureOptions();
   void _shortcut(PenShortcut action, Offset point) {
-    if (_blockingFill || committingPhoto) return;
+    if (_blockingFill || committingPhoto || _transformingPhoto) return;
     switch (action) {
       case PenShortcut.none:
         return;
@@ -392,6 +394,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       ),
     );
     if (!mounted) return;
+    brushPreviewRevision++;
     finger = prefs.finger;
     if (doc.activeBrush?.size != previousTipSize) doc.size = doc.preferredSize;
     final pen = doc.libraryBrush, eraser = doc.eraserBrush;
@@ -449,7 +452,10 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       finger,
       (v) => brushPrefs!.finger = finger = v,
       () {
-        setState(() => doc.size = brush.size);
+        setState(() {
+          doc.size = brush.size;
+          brushPreviewRevision++;
+        });
       },
       color: doc.color,
       canReplaceDefault: doc.tool != DrawingTool.eraser && brushPrefs!.ownsDefault(brush),
@@ -507,6 +513,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       try {
         final history = ProgressRecording(Directory('${file.path}.progress'));
         await history.open(doc);
+        doc.progressDirectory = history.directory;
         recording = history;
       } catch (e) {
         recordingError = 'Drawing progress could not be opened. $e';
@@ -844,9 +851,16 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     final start = edit.startUs(index);
     final offset = doc.videoPositionUs - start;
     final local = offset >= 0 && offset < clip.durationUs ? offset : 0;
-    final key = await showClipPlacement(
-      context, doc, project, edit, index, local, expanded: true,
-    );
+    final paper = surface.currentState;
+    if (paper == null || _transformingPhoto) return;
+    setState(() => _transformingPhoto = true);
+    final ClipKey? key;
+    try {
+      key = await showClipPlacement(context, doc, project, edit, index, local,
+          expanded: true, onCanvas: paper.placeMediaClip);
+    } finally {
+      if (mounted) setState(() => _transformingPhoto = false);
+    }
     if (!mounted || key == null || !identical(doc.videoEdit, edit)) return;
     try {
       if (doc.setVideoEdit(edit.replace(index, clip.withKey(key)), positionUs: start + local)) {
@@ -939,6 +953,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       context,
       action: drawingAction,
       pixel: doc.activePixelTip,
+      showPixelTips: !pixelShortcut.value,
     );
     if (mounted && choice != null) await _chooseDrawingTool(choice);
   }
@@ -1194,6 +1209,8 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       setState(() => colorAction = v);
     } else if (v == 'projectExport') {
       surface.currentState?.abort();
+      await recording?.drained;
+      if (!mounted) return;
       await exportEditableProject(context, doc, widget.title);
     } else if (v == 'export') {
       surface.currentState?.abort();
@@ -1398,7 +1415,20 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
                 tooltip: doc.tool == DrawingTool.eraser
                     ? 'Eraser tips'
                     : 'Brush library',
-                icon: const Icon(Icons.brush_outlined, size: 19),
+                icon: SizedBox(
+                  width: 40,
+                  height: 22,
+                  child: switch ((doc.activePixelTip, doc.activeBrush, doc.tool)) {
+                    (final tip?, _, _) => Center(child: PixelTipPreview(tip)),
+                    (_, final brush?, _) => BrushSpecimen(
+                      brush: brush,
+                      revision: brushPreviewRevision,
+                      height: 22,
+                    ),
+                    (_, _, DrawingTool.eraser) => const Icon(Icons.circle_outlined, size: 19),
+                    _ => PenNibSample(doc.nib),
+                  },
+                ),
                 onPressed: brushPrefs == null ? null : _pickLibraryBrush,
               ),
               ConstrainedBox(
@@ -1698,6 +1728,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       canPop: false,
       onPopInvokedWithResult: (didPop, _) {
         if (didPop || committingPhoto) return;
+        if (surface.currentState?.finishClipPlacement(null) == true) return;
         if (_controlsHidden) {
           setState(() => _controlsHidden = false);
           return;
@@ -3013,6 +3044,28 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
   Future<bool> recordMotion(int end, RecordingTiming timing) =>
       _photoGesture(end, timing);
 
+  ClipCanvasEditor? _clipEditor;
+  Completer<ClipKey?>? _clipResult;
+
+  Future<ClipKey?> placeMediaClip(ClipCanvasEditor editor) {
+    final current = _clipResult;
+    if (current != null) return current.future;
+    abort();
+    _interruptFit();
+    final result = _clipResult = Completer<ClipKey?>();
+    setState(() => _clipEditor = editor);
+    return result.future;
+  }
+
+  bool finishClipPlacement(ClipKey? key) {
+    final result = _clipResult;
+    if (result == null) return false;
+    _clipResult = null;
+    setState(() => _clipEditor = null);
+    result.complete(key);
+    return true;
+  }
+
   Future<bool> transformPhoto() =>
       _photoGesture(null, RecordingTiming.fitRange);
 
@@ -3286,6 +3339,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
 
   @override
   void dispose() {
+    _clipResult?.complete(null);
     if (_hoverPointer case final pointer?) {
       WidgetsBinding.instance.pointerRouter.removeRoute(pointer, _trackStylusExit);
     }
@@ -3981,6 +4035,13 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
             widget.pixelShortcut.value = highZoom;
           if (_reportedZoom == percent) widget.zoomPercent.value = percent;
         });
+      }
+      if (_clipEditor case final editor?) {
+        return editor((
+          origin: origin,
+          paper: Size(widget.doc.width * base * zoom, widget.doc.height * base * zoom),
+          rotation: rotation, navigate: _navigate, finishNavigation: saveOrientation,
+        ), finishClipPlacement);
       }
       final texture = widget.clipPlayback.active;
       final doc = widget.doc;

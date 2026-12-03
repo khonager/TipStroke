@@ -21,32 +21,46 @@ class AndroidProgress {
   final String? note;
 
   static Future<AndroidProgress?> open(Directory retained) async {
+    Exception? failure;
+    AndroidProgress? empty;
     for (final name in ['process.tsr', 'process-portable.tsr']) {
       final file = File('${retained.path}/$name');
       if (!await file.exists()) continue;
-      final info = await _host.invokeMapMethod<String, dynamic>(
-        'legacyReplayInfo',
-        {'path': file.path},
-      );
-      if (info case {
-        'width': final int w,
-        'height': final int h,
-        'count': final int n,
-        'bytes': final int b,
-      }) {
-        final note = info['note'];
-        return AndroidProgress._(
-          file.path,
-          w,
-          h,
-          n,
-          b,
-          note is String && note.isNotEmpty ? note : null,
-        );
+      try {
+        final recording = await _openFile(file.path);
+        if (recording.count > 0) return recording;
+        empty ??= recording;
+      } on Exception catch (e) {
+        failure = e;
       }
-      throw const FormatException('Invalid Android drawing progress.');
     }
+    if (empty != null) return empty;
+    if (failure != null) throw failure;
     return null;
+  }
+
+  static Future<AndroidProgress> _openFile(String path) async {
+    final info = await _host.invokeMapMethod<String, dynamic>(
+      'legacyReplayInfo',
+      {'path': path},
+    );
+    if (info case {
+      'width': final int w,
+      'height': final int h,
+      'count': final int n,
+      'bytes': final int b,
+    }) {
+      final note = info['note'];
+      return AndroidProgress._(
+        path,
+        w,
+        h,
+        n,
+        b,
+        note is String && note.isNotEmpty ? note : null,
+      );
+    }
+    throw const FormatException('Invalid Android drawing progress.');
   }
 
   Future<void> close() =>

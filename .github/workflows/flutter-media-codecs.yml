@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
     inputs:
       episode_export:
-        description: Measure 20-minute 1080p motion seeks and a held-photo MP4 export
+        description: Measure 20-minute 1080p motion seeks and a full-HD held-photo MP4 export
         type: boolean
         default: false
 
@@ -39,7 +39,7 @@ jobs:
     needs: motion-fixture
     if: ${{ !cancelled() && !failure() }}
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: ${{ inputs.episode_export && 120 || 30 }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -79,7 +79,7 @@ jobs:
     needs: motion-fixture
     if: ${{ !cancelled() && !failure() }}
     runs-on: xcode-27
-    timeout-minutes: 35
+    timeout-minutes: ${{ inputs.episode_export && 120 || 35 }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4

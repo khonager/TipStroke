@@ -29,6 +29,24 @@ def shell(*args):
     return adb("shell", *map(str, args)).strip()
 
 
+def connect_root_emulator():
+    # A restarting adbd can close the root request before reporting success.
+    for attempt in range(3):
+        adb("wait-for-device")
+        if shell("id", "-u") == "0":
+            return
+        result = subprocess.run(["adb", "root"], capture_output=True, text=True, timeout=30)
+        if result.returncode:
+            if "closed" not in result.stderr.lower() or attempt == 2:
+                raise RuntimeError(f"Could not restart adbd as root: {result.stderr.strip()}")
+        else:
+            adb("wait-for-device")
+            if shell("id", "-u") == "0":
+                return
+        time.sleep(2)
+    raise RuntimeError("The comparison emulator did not grant root access.")
+
+
 def screenshot():
     data = subprocess.check_output(["adb", "exec-out", "screencap", "-p"], timeout=30)
     return Image.open(io.BytesIO(data)).convert("RGB")
@@ -365,8 +383,7 @@ def main():
     if os.environ.get("GITHUB_ACTIONS") != "true" or "1" not in {shell("getprop", "ro.kernel.qemu"), shell("getprop", "ro.boot.qemu")}:
         raise RuntimeError("This test requires a disposable GitHub Actions emulator")
     OUTPUT.mkdir(exist_ok=True)
-    adb("root")
-    adb("wait-for-device")
+    connect_root_emulator()
     assert shell("id", "-u") == "0", "The Google APIs emulator must support root for fixture setup"
     adb("install", "-r", "TipStroke-Flutter-Lab.apk")
     shell("wm", "size", f"{SCREEN[0]}x{SCREEN[1]}")

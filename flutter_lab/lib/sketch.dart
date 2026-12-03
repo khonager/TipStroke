@@ -226,13 +226,14 @@ class SketchDiskImage {
     this.backgroundOpacity = 1,
     this.videoSources = const {},
     this.nativeReplayDirectory,
+    this.progressDirectory,
   });
   final Map<String, dynamic>? timeline;
   final int galleryRotationQuarterTurns;
   final int backgroundColor;
   final double backgroundOpacity;
   final Map<String, File> videoSources;
-  final Directory? nativeReplayDirectory;
+  final Directory? nativeReplayDirectory, progressDirectory;
   final int width, height, active;
   final List<SketchDiskLayer> layers;
 }
@@ -392,6 +393,7 @@ class Sketch {
       _active,
       layers,
       timeline: currentFrameOnly ? null : _timelineMetadata,
+      progressDirectory: currentFrameOnly ? null : progressDirectory,
       nativeReplayDirectory: currentFrameOnly ? null : nativeReplayDirectory,
       videoSources: currentFrameOnly
           ? const {}
@@ -599,7 +601,7 @@ class Sketch {
   int get videoPositionUs => _videoPositionUs;
   final Map<String, File> pendingVideoSources = {};
   Directory? videoDirectory;
-  Directory? nativeReplayDirectory;
+  Directory? nativeReplayDirectory, progressDirectory;
   int Function(int, int)? previewBase;
   Map<String, int Function(int, int)> previewMediaAbove = const {};
 
