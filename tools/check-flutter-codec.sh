@@ -58,6 +58,7 @@ case "$1" in
     *) exit 2 ;;
 esac
 captured=
+saved_movie=
 report_polls=90
 # Allow the iOS app to finish its screenshot wait and write the pixel report.
 if [[ "$1" == ios ]]; then report_polls=330; fi
@@ -66,8 +67,29 @@ for ((i=0; i<report_polls; i++)); do
         capture_texture
         captured=yes
     fi
+    if [[ "$1" == android && -n "$captured" && -z "$saved_movie" ]] &&
+        adb shell dumpsys window | grep -Ei 'mCurrentFocus.*documentsui' > /dev/null; then
+        adb shell uiautomator dump /sdcard/codec-files.xml > /dev/null
+        button=$(adb exec-out cat /sdcard/codec-files.xml | python3 -c '
+import re, sys, xml.etree.ElementTree as ET
+for node in ET.parse(sys.stdin).iter("node"):
+    if node.get("text", "").lower() == "save" and node.get("enabled") == "true":
+        x, y, right, bottom = map(int, re.findall(r"-?\d+", node.get("bounds")))
+        print((x + right) // 2, (y + bottom) // 2)
+        break')
+        if [[ -n "$button" ]]; then
+            read -r x y <<< "$button"
+            adb shell input tap "$x" "$y"
+            saved_movie=yes
+        fi
+    fi
     read_report > "$out/report.txt" || true
     if grep -q '^passed ' "$out/report.txt"; then
+        if [[ "$1" == android ]]; then
+            adb exec-out run-as "$pkg" cat files/codec-smoke.mp4 > "$out/source.mp4"
+            adb exec-out cat /sdcard/Download/tipstroke-codec-export.mp4 > "$out/exported.mp4"
+            cmp "$out/source.mp4" "$out/exported.mp4"
+        fi
         read_scene > "$out/brush-scene.argb"
         test "$(wc -c < "$out/brush-scene.argb")" -eq $((256 * 416 * 4))
         cat "$out/report.txt"

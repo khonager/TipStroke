@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter/widgets.dart';
+import 'package:flutter/services.dart';
 import 'package:image/image.dart' as img;
 import 'package:path_provider/path_provider.dart';
 import 'package:tipstroke_media/tipstroke_media.dart';
@@ -47,7 +48,8 @@ Future<void> checkSavedVideoExport(
     ..seekVideo(1400000);
   final store = SketchStore(File('${project.path}/sketch.bin'));
   await store.save(doc);
-  final bytes = await store.withAnimationFrames((drawing, read) {
+  final result = File('${project.path}/gallery.mp4');
+  await store.withAnimationFrames((drawing, read) {
     if (read == null) throw StateError('Expected paged source-video export');
     final source = timelineSource(
       drawing,
@@ -55,11 +57,8 @@ Future<void> checkSavedVideoExport(
       readFrame: read,
       format: ClipFormat.mp4,
     );
-    return encodeClip(source, ClipFormat.mp4, 0);
+    return writeClipMp4(result, source);
   });
-  final result = await File(
-    '${project.path}/gallery.mp4',
-  ).writeAsBytes(bytes, flush: true);
   for (final (ms, expected) in [(200, 1), (750, 0), (1400, 2)]) {
     final frame = img.decodePng(await MediaDecoder.frame(result.path, ms, 66));
     if (frame == null)
@@ -147,6 +146,12 @@ Future<void> main() async {
       await project.delete(recursive: true);
     }
     final texture = await checkTexturePlayback(movie, ms);
+    if (Platform.isAndroid) {
+      final saved = await const MethodChannel('dev.tipstroke/media').invokeMethod<bool>(
+        'saveFileFromPath', {'path': movie.path, 'name': 'tipstroke-codec-export.mp4', 'mime': 'video/mp4'},
+      );
+      if (saved != true) throw StateError('The Files export did not finish.');
+    }
     await report.writeAsString(
       'passed $ms ms ${mp4.length} bytes, native photo copy and outside pen stroke reopened, paged gallery MP4 preserved paint and video gaps, $texture',
       flush: true,
