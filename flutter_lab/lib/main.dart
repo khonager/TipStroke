@@ -1511,6 +1511,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
             tiltDegrees: tiltDegrees,
             gestures: gestures,
             onShortcut: _shortcut,
+            originalImageColors: colors.originalImageColors,
             selectionShape: selectionShape,
             selectionOperation: selectionOperation,
             drawingAction: drawingAction,
@@ -1975,6 +1976,7 @@ class _Paper extends StatefulWidget {
     required this.tiltDegrees,
     required this.gestures,
     required this.onShortcut,
+    required this.originalImageColors,
     required this.selectionShape,
     required this.selectionOperation,
     required this.drawingAction,
@@ -1997,6 +1999,7 @@ class _Paper extends StatefulWidget {
   final GestureOptions gestures;
   final Future<void> Function() saveGestures;
   final void Function(PenShortcut, Offset) onShortcut;
+  final bool originalImageColors;
   final VoidCallback onSelection;
   final ValueChanged<Offset>? onColorPoint;
   final VoidCallback onChanged, onOrientationChanged, onPhotoErase;
@@ -2022,6 +2025,25 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
   final filter = StrokeFilter();
   final chord = TouchChord();
   Timer? holdTimer;
+  ({int pointer, PenShortcut action})? fingerDragShortcut;
+  final fingerSample = ValueNotifier<({Offset at, int color})?>(null);
+  void previewFingerSample(Offset position) {
+    final p = logical(position);
+    final doc = widget.doc;
+    if (p.dx < 0 || p.dy < 0 || p.dx >= doc.width || p.dy >= doc.height) {
+      fingerSample.value = null;
+      return;
+    }
+    fingerSample.value = (
+      at: position,
+      color: doc.compositePixel(
+        p.dx.floor(),
+        p.dy.floor(),
+        originalImageColors: widget.originalImageColors,
+      ),
+    );
+  }
+
   late final shapeHold = ShapeHold((samples) {
     if (!mounted || active == null || !widget.doc.wetStroke) return;
     widget.doc.replaceProvisionalStroke(samples, canvasScale: base * zoom);
@@ -2962,6 +2984,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
     clearPushFrame();
     _hideTipStamp?.cancel();
     cancelOpacityWarmup();
+    fingerSample.dispose();
     fillFeedback.dispose();
     fitAnimation.dispose();
     if (_fitTileFrame case final frame?) {
@@ -3080,6 +3103,8 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
   }
 
   void abort() {
+    fingerDragShortcut = null;
+    fingerSample.value = null;
     _finishStrokeEdge();
     selectionMoveArmed = false;
     placingPointer = null;
@@ -3193,7 +3218,12 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
           if (!mounted || chord.moved || chord.peak != 1) return;
           abort();
           chord.moved = true;
-          widget.onShortcut(widget.gestures.hold, logical(e.localPosition));
+          if (widget.gestures.hold == PenShortcut.pick) {
+            fingerDragShortcut = (pointer: e.pointer, action: PenShortcut.pick);
+            previewFingerSample(e.localPosition);
+          } else {
+            widget.onShortcut(widget.gestures.hold, logical(e.localPosition));
+          }
           setState(() {});
         });
       }
@@ -3228,6 +3258,16 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
     if (e.kind == PointerDeviceKind.touch &&
         widget.doc.tool != DrawingTool.select &&
         widget.onColorPoint == null) {
+      final shortcut = switch (widget.gestures.drag) {
+        FingerDrag.pick => PenShortcut.pick,
+        FingerDrag.undo => PenShortcut.undo,
+        FingerDrag.redo => PenShortcut.redo,
+        _ => null,
+      };
+      if (shortcut != null) {
+        fingerDragShortcut = (pointer: e.pointer, action: shortcut);
+        return;
+      }
       if (widget.gestures.drag == FingerDrag.navigate ||
           widget.gestures.drag == FingerDrag.disabled)
         return;
@@ -3389,6 +3429,12 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
       }
       return;
     }
+    if (fingerDragShortcut?.pointer == e.pointer) {
+      if (fingerDragShortcut?.action == PenShortcut.pick && chord.moved) {
+        previewFingerSample(e.localPosition);
+      }
+      return;
+    }
     if (active != e.pointer &&
         !navigating &&
         e.kind == PointerDeviceKind.touch &&
@@ -3478,6 +3524,14 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
     if (didFit) {
       chord.moved = true;
       fit();
+    }
+    final shortcut = fingerDragShortcut;
+    if (shortcut != null && shortcut.pointer == e.pointer) {
+      fingerDragShortcut = null;
+      fingerSample.value = null;
+      if (!cancel && chord.moved && chord.peak == 1) {
+        widget.onShortcut(shortcut.action, logical(e.localPosition));
+      }
     }
     final tapCount = e.kind == PointerDeviceKind.touch
         ? chord.up(e.pointer, e.timeStamp, cancelled: cancel)
@@ -3682,6 +3736,37 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
                 List.of(polygonCorners),
                 widget.diagnostics,
               ),
+            ),
+            ValueListenableBuilder<({Offset at, int color})?>(
+              valueListenable: fingerSample,
+              builder: (context, sample, _) {
+                if (sample == null) return const SizedBox.shrink();
+                return Positioned(
+                  left: (sample.at.dx - 13)
+                      .clamp(0, math.max(0.0, area.width - 26))
+                      .toDouble(),
+                  top:
+                      (sample.at.dy > 50
+                              ? sample.at.dy - 48
+                              : sample.at.dy + 12)
+                          .clamp(0, math.max(0.0, area.height - 26))
+                          .toDouble(),
+                  child: IgnorePointer(
+                    child: DecoratedBox(
+                      key: const ValueKey('finger-color-preview'),
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: Color(sample.color),
+                        border: Border.all(color: Colors.white, width: 2),
+                        boxShadow: const [
+                          BoxShadow(color: Colors.black54, blurRadius: 3),
+                        ],
+                      ),
+                      child: const SizedBox.square(dimension: 26),
+                    ),
+                  ),
+                );
+              },
             ),
             if (tipStamp) TipAdjustmentStamp(doc: doc, canvasScale: base * zoom, angle: rotation),
           ],

@@ -4,6 +4,9 @@ enum FingerDrag {
   draw('Draw'),
   navigate('Navigate canvas'),
   smudge('Smudge'),
+  pick('Pick color'),
+  undo('Undo'),
+  redo('Redo'),
   disabled('Disabled');
 
   const FingerDrag(this.label);

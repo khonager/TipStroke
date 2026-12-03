@@ -78,6 +78,18 @@ private final class SharedEditorController: FlutterViewController, UIPencilInter
                 ] {
                     if let value = defaults.object(forKey: old) as? NSNumber { preferences[key] = value }
                 }
+                for (key, binding) in [("drag", FingerBinding.drag), ("hold", .hold), ("two", .two), ("three", .three)] {
+                    guard defaults.object(forKey: "finger." + binding.rawValue) != nil else { continue }
+                    switch binding.command {
+                    case .draw: preferences[key] = "draw"
+                    case .navigate: preferences[key] = "navigate"
+                    case .smudge: preferences[key] = "smudge"
+                    case .pick: preferences[key] = "pick"
+                    case .undo: preferences[key] = "undo"
+                    case .redo: preferences[key] = "redo"
+                    case .disabled: preferences[key] = binding == .drag ? "disabled" : "none"
+                    }
+                }
                 if let angle = defaults.object(forKey: "photoSnapAngle") as? NSNumber {
                     preferences["imageSnapAngle"] = angle.intValue
                 }

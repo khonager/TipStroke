@@ -35,6 +35,8 @@ void main() {
           'imageSnapAngle': 30,
           'smudge': .8,
           'holdMs': 620,
+          'drag': 'redo',
+          'three': 'none',
           'rotationLocked': true,
         };
       }
@@ -128,6 +130,8 @@ void main() {
     expect(initial.smudge, .8);
     expect(initial.holdMs, 620);
     expect(initial.rotationLocked, isTrue);
+    expect(initial.drag, FingerDrag.redo);
+    expect(initial.three, PenShortcut.none);
     await File('${dir.path}/brushes.json').writeAsString(
       jsonEncode({
         'gestures': {'focusedDrawing': true, 'smudge': .2},
@@ -138,6 +142,13 @@ void main() {
     expect(saved.holdToolPicker, isFalse);
     expect(saved.smudge, .2);
     expect(saved.holdMs, 620);
+    await File(
+      '${dir.path}/brushes.json',
+    ).writeAsString(jsonEncode({'finger': false}));
+    expect(
+      (await BrushPreferences.load(dir)).gestures.drag,
+      FingerDrag.navigate,
+    );
   });
 
   test(

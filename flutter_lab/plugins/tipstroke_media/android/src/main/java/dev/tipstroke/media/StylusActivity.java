@@ -119,6 +119,15 @@ public final class StylusActivity extends FlutterActivity {
             if (value instanceof Float) value = ((Float) value).doubleValue();
             if (value instanceof Boolean || value instanceof Number) saved.put(key[0], value);
         }
+        for (String[] key : new String[][]{{"drag", "one_drag"}, {"hold", "one_hold"},
+                {"two", "two_tap"}, {"three", "three_tap"}}) {
+            Object action = gestures.get(key[1]);
+            if (!(action instanceof String)) continue;
+            String name = ((String) action).toLowerCase(java.util.Locale.ROOT);
+            if (name.equals("pick_color")) name = "pick";
+            if (name.equals("disabled") && !key[0].equals("drag")) name = "none";
+            saved.put(key[0], name);
+        }
         SharedPreferences drawing = getSharedPreferences("drawing-ui", MODE_PRIVATE);
         if (drawing.contains("hold-tool-picker"))
             saved.put("holdToolPicker", drawing.getBoolean("hold-tool-picker", true));

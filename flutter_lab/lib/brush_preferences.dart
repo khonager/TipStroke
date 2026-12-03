@@ -297,9 +297,12 @@ class BrushPreferences {
     if (await result.file.exists()) {
       final prefs =
           jsonDecode(await result.file.readAsString()) as Map<String, dynamic>;
-      result.finger = prefs['finger'] as bool? ?? true;
+      if (prefs['finger'] case final bool finger) {
+        result.finger = finger;
+        savedGestures['drag'] = result.gestures.drag.name;
+      }
       if (prefs['gestures'] case final Map<String, dynamic> saved) {
-        savedGestures = saved;
+        savedGestures.addAll(saved);
         result.gestures.restore(saved);
       }
       if (prefs['tipAdjustments'] case final Map<String, dynamic> saved) {
@@ -359,6 +362,10 @@ class BrushPreferences {
       });
     }
     const nativeDrawingKeys = [
+      'drag',
+      'hold',
+      'two',
+      'three',
       'focusedDrawing',
       'holdToolPicker',
       'rotationLocked',
