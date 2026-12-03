@@ -182,10 +182,28 @@ class PhotoLayer {
     );
   }
 
+  Offset imageCoordinates(Offset documentPoint) {
+    final radians = angle * math.pi / 180;
+    final dx = documentPoint.dx - x, dy = documentPoint.dy - y;
+    final c = math.cos(radians), s = math.sin(radians);
+    return Offset(
+      (dx * c + dy * s) / (width * scale * stretchX) + .5,
+      (dy * c - dx * s) / (height * scale * stretchY) + .5,
+    );
+  }
+
+  PhotoLayer stretchFrom(Offset anchor, Offset previous, Offset current) {
+    final delta = imageCoordinates(current) - imageCoordinates(previous);
+    double stretch(double value, double drag, double start) =>
+        value.sign * (value.abs() * math.exp(drag * (start < .5 ? -2 : 2))).clamp(.02, 50.0);
+    return withTransformOptions(
+      stretchX: stretch(stretchX, delta.dx, anchor.dx),
+      stretchY: stretch(stretchY, delta.dy, anchor.dy),
+    );
+  }
+
   /// Crop is applied after the mesh in image space, before affine placement.
   PhotoLayer croppedToCanvasRect(Rect bounds) {
-    final radians = angle * math.pi / 180;
-    final c = math.cos(radians), s = math.sin(radians);
     final points = <double>[];
     for (final point in [
       bounds.topLeft,
@@ -193,9 +211,8 @@ class PhotoLayer {
       bounds.bottomRight,
       bounds.bottomLeft,
     ]) {
-      final dx = point.dx - x, dy = point.dy - y;
-      points.add((dx * c + dy * s) / (width * scale * stretchX) + .5);
-      points.add((dy * c - dx * s) / (height * scale * stretchY) + .5);
+      final uv = imageCoordinates(point);
+      points.addAll([uv.dx, uv.dy]);
     }
     return PhotoLayer._fromPose(original, width, height, encodedLength, masks, {
       ...poseMetadata,
@@ -206,6 +223,8 @@ class PhotoLayer {
   PhotoLayer withTransformOptions({
     bool flipX = false,
     bool flipY = false,
+    double? stretchX,
+    double? stretchY,
     bool? filtered,
   }) => PhotoLayer._(
     original,
@@ -217,8 +236,8 @@ class PhotoLayer {
     y,
     scale,
     angle,
-    flipX ? -stretchX : stretchX,
-    flipY ? -stretchY : stretchY,
+    (stretchX ?? this.stretchX) * (flipX ? -1 : 1),
+    (stretchY ?? this.stretchY) * (flipY ? -1 : 1),
     filtered ?? this.filtered,
     crop,
     warp,

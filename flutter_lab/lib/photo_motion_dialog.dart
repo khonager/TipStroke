@@ -80,6 +80,8 @@ class _PhotoMotionState extends State<_PhotoMotion>
   );
   late PhotoLayer initial;
   Offset? down;
+  bool stretching = false;
+  Offset? stretchAnchor, lastStretchPoint;
   final clock = Stopwatch();
   final samples = <MotionSample>[];
   PhotoLayer? queued;
@@ -144,6 +146,8 @@ class _PhotoMotionState extends State<_PhotoMotion>
     down = widget.toDocument(details.focalPoint, starting: true);
     if (down == null) return;
     initial = pose;
+    stretchAnchor = pose.imageCoordinates(down!);
+    lastStretchPoint = down;
     if (widget.end != null) {
       if (samples.isEmpty) samples.add((micros: 0, pose: pose));
       clock.start();
@@ -154,6 +158,14 @@ class _PhotoMotionState extends State<_PhotoMotion>
     final anchor = down,
         focal = widget.toDocument(details.focalPoint, starting: false);
     if (anchor == null || focal == null) return;
+    if (stretching && details.pointerCount == 1) {
+      final previous = lastStretchPoint;
+      lastStretchPoint = focal;
+      if (previous != null && previous != focal) {
+        previewAction(pose.stretchFrom(stretchAnchor!, previous, focal));
+      }
+      return;
+    }
     final scale = (initial.scale * details.scale).clamp(.001, 1000.0);
     final arm =
         (Offset(initial.x, initial.y) - anchor) * (scale / initial.scale);
@@ -335,13 +347,19 @@ class _PhotoMotionState extends State<_PhotoMotion>
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Text(
-                      error ?? 'Drag, pinch or turn the image on the canvas.',
+                      error ?? (stretching ? 'Drag a side or corner to stretch the image.' : 'Drag, pinch or turn the image on the canvas.'),
                     ),
                     if (applying) const LinearProgressIndicator(),
                     if (widget.end == null)
                       Wrap(
                         alignment: WrapAlignment.center,
                         children: [
+                          IconButton(
+                            tooltip: 'Stretch image',
+                            icon: const Icon(Icons.aspect_ratio),
+                            isSelected: stretching,
+                            onPressed: applying ? null : () => setState(() => stretching = !stretching),
+                          ),
                           IconButton(
                             tooltip: pose.filtered
                                 ? 'Bilinear sampling'

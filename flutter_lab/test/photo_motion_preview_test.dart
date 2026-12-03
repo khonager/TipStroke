@@ -245,6 +245,16 @@ void main() {
           .onPressed,
       isNull,
     );
+    await tester.tap(find.byTooltip('Stretch image'));
+    await tester.pump();
+    final stretch = await tester.startGesture(view.screen(32, 56));
+    await stretch.moveTo(view.screen(39, 56));
+    await tester.pump();
+    await stretch.moveTo(view.screen(47, 56));
+    await tester.pump();
+    await stretch.up();
+    await view.cycle();
+    expect(live.layerPhoto(1), same(original));
     await tester.tap(find.byTooltip('Nearest pixel sampling'));
     await view.cycle();
     expect(find.byTooltip('Bilinear sampling'), findsOneWidget);
@@ -263,7 +273,8 @@ void main() {
     }
     final fitted = live.layerPhoto(1)!;
     expect(fitted.filtered, isTrue);
-    expect(fitted.stretchX, -original.stretchX);
+    expect(fitted.stretchX, lessThan(-original.stretchX));
+    expect(fitted.stretchY, original.stretchY);
     expect(fitted.angle, original.angle + 45);
     final bounds = PhotoSnapping.documentBounds(fitted);
     expect(bounds.center.dx, closeTo(live.width / 2, .001));
