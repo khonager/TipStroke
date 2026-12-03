@@ -2813,11 +2813,17 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
       hadTexture = true;
       return;
     }
-    if (!hadTexture &&
-        identical(edit, lastEdit) &&
-        lastPosition == doc.videoPositionUs &&
-        lastMediaSize == dims)
-      return;
+    if (!hadTexture && identical(edit, lastEdit) && lastMediaSize == dims) {
+      if (lastPosition == doc.videoPositionUs) return;
+      if (mediaImage != null &&
+          !decodingMedia &&
+          mediaError == null &&
+          edit != null &&
+          edit.sameStillFrame(lastPosition, doc.videoPositionUs)) {
+        lastPosition = doc.videoPositionUs;
+        return;
+      }
+    }
     hadTexture = false;
     lastEdit = edit;
     lastPosition = doc.videoPositionUs;

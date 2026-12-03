@@ -48,6 +48,54 @@ Future<Uint8List> solid(int color) async {
 
 void main() {
   test(
+    'held stills and empty gaps reuse the preview while changed media redraws',
+    () {
+      final photo = VideoAsset('p', 'Photo', 'image', 'photo.png', 1000000);
+      final clip = VideoClip(
+        'a',
+        'p',
+        'Actor',
+        0,
+        1000000,
+        keys: const [
+          ClipKey(0, ClipPose(x: -.5), ClipEasing.hold),
+          ClipKey(500000, ClipPose()),
+          ClipKey(750000, ClipPose(x: .5)),
+        ],
+      );
+      final edit = VideoEdit(
+        {'p': photo},
+        [clip],
+        overlayStarts: {'a': 250000},
+      );
+      expect(edit.sameStillFrame(0, 249999), isTrue);
+      expect(edit.sameStillFrame(249999, 250000), isFalse);
+      expect(edit.sameStillFrame(250000, 749999), isTrue);
+      expect(edit.sameStillFrame(749999, 750000), isFalse);
+      expect(edit.sameStillFrame(750000, 800000), isFalse);
+      expect(edit.sameStillFrame(1100000, 1000000), isTrue);
+      final sequence = VideoEdit(
+        {'p': photo},
+        [
+          VideoClip('a', 'p', 'First', 0, 1000000),
+          VideoClip('b', 'p', 'Second', 0, 1000000, transitionUs: 200000),
+        ],
+      );
+      expect(sequence.sameStillFrame(850000, 900000), isFalse);
+      for (final kind in ['video', 'gif']) {
+        final movie = VideoAsset('v', 'Moving', kind, 'v.bin', 1000000);
+        expect(
+          VideoEdit(
+            {'v': movie},
+            [VideoClip('c', 'v', 'Clip', 0, 1000000)],
+          ).sameStillFrame(0, 100),
+          isFalse,
+        );
+      }
+    },
+  );
+
+  test(
     'timed overlays composite in layer order, split independently and survive gaps and undo',
     () async {
       final dir = Directory.systemTemp.createTempSync('layered-clip');
@@ -238,6 +286,44 @@ void main() {
       expect(doc.frameCount, 1);
       expect(doc.videoEdit!.assets, hasLength(1));
       await t.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets(
+    'a held photo keeps its decoded canvas image when the playhead moves',
+    (tester) async {
+      final dir = Directory.systemTemp.createTempSync('held-photo');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final photo = File('${dir.path}/actor.png');
+      await tester.runAsync(
+        () async => photo.writeAsBytes(await solid(0xff1368af)),
+      );
+      final asset = VideoAsset('p', 'Actor', 'image', 'actor.png', 1000000);
+      final seed = Sketch(width: 32, height: 32)
+        ..setVideoEdit(
+          VideoEdit(
+            {'p': asset},
+            [VideoClip('c', 'p', 'Held pose', 0, 1200000000)],
+          ),
+        );
+      seed.pendingVideoSources['actor.png'] = photo;
+      final view = CanvasSnapshot(tester);
+      await view.open(seed);
+      final paper = view.paper;
+      for (var i = 0; i < 80 && paper.mediaImage == null; i++) {
+        await view.cycle();
+      }
+      final first = paper.mediaImage;
+      expect(first, isNotNull);
+      final live = paper.widget.doc as Sketch;
+      expect(live.previewBase!(16, 16), 0xff1368af);
+      for (final time in [500000, 1199000000, 100000]) {
+        live.seekVideo(time);
+        paper.requestMedia();
+        expect(paper.decodingMedia, false);
+        expect(paper.mediaImage, same(first));
+        expect(live.previewBase!(16, 16), 0xff1368af);
+      }
     },
   );
 

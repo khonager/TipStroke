@@ -319,6 +319,29 @@ class VideoEdit {
     return math.max(0, lo - 1);
   }
 
+  /// A held still or empty gap can reuse the composited preview across ticks.
+  /// Moving sources and changing crossfades always request their next frame.
+  bool sameStillFrame(int previousUs, int nextUs) {
+    if (previousUs == nextUs) return true;
+    final previous = samples(previousUs), next = samples(nextUs);
+    if (previous.length != next.length) return false;
+    for (var i = 0; i < next.length; i++) {
+      final a = previous[i], b = next[i], clip = b.clip;
+      if (!identical(a.clip, clip) ||
+          a.opacity != b.opacity ||
+          assets[clip.assetId]!.kind != 'image')
+        return false;
+      final p = clip.poseAt(a.localUs), q = clip.poseAt(b.localUs);
+      if (p.x != q.x ||
+          p.y != q.y ||
+          p.rotation != q.rotation ||
+          p.scale != q.scale ||
+          p.opacity != q.opacity)
+        return false;
+    }
+    return true;
+  }
+
   Map<String, dynamic> get json => {
     'assets': [for (final a in assets.values) a.json],
     'clips': [for (final c in clips) c.json],
