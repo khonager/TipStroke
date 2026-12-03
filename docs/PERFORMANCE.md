@@ -1101,3 +1101,15 @@ trial and restored all 23 after redo. The brushes produced different coverage,
 and neither the layer counts nor the 32 undo taps represent measured limits.
 The Flutter 8K drawing used 368 paint tiles. Dense photos and many filled
 layers have a different memory profile.
+
+### Signed .29 comparison
+
+The .28 and .29 packages ran consecutively in the same Android 60 Hz emulator job. Each row is the final rolling sample. Times are the 95th percentile in milliseconds. Over-budget counts record a Flutter build or raster stage exceeding 16.7 ms.
+
+| Gesture | .28 build / raster | .29 build / raster | .28 over budget | .29 over budget |
+| --- | ---: | ---: | ---: | ---: |
+| Pinch to fit | 2.2 / 17.2 | 2.8 / 7.6 | 4 / 58 | 0 / 59 |
+| Live layer opacity | 10.4 / 17.4 | 10.2 / 17.5 | 11 / 120 | 14 / 120 |
+
+Both versions returned to the reference framing and produced RGB (175, 175, 178) at low opacity. This run showed smoother fit timing and no improvement in live opacity. Earlier runs of .28 varied. The presentation trace again supplied no app-surface timestamps. Physical S25 high-refresh frame delivery and input-to-display latency are still open.
+[Signed .29 comparison](https://github.com/khonager/TipStroke/actions/runs/47049155938)

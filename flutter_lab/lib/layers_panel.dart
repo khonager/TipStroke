@@ -106,6 +106,24 @@ Future<void> showLayersPanel(
   );
 }
 
+/// Keep the track and adjacent controls fixed as the percentage changes.
+class _OpacityLabel extends StatelessWidget {
+  const _OpacityLabel(this.value, this.style, {this.prefix = ''});
+  final double value;
+  final TextStyle style;
+  final String prefix;
+
+  @override
+  Widget build(BuildContext context) => IndexedStack(
+    index: 1,
+    alignment: AlignmentDirectional.centerStart,
+    children: [
+      Text('${prefix}100%', style: style),
+      Text('$prefix${(value * 100).round()}%', style: style),
+    ],
+  );
+}
+
 class _LayerControls extends StatefulWidget {
   const _LayerControls({
     required this.doc,
@@ -346,7 +364,9 @@ class _LayerControlsState extends State<_LayerControls>
       if (target.lineY == null) {
         hint = group == null ? 'Group with $name' : "Add to $name’s group";
       } else {
-        final unit = group != null && group != doc.layerGroup(from) ? '$name’s group' : name;
+        final unit = group != null && group != doc.layerGroup(from)
+            ? '$name’s group'
+            : name;
         hint = 'Move ${target.above ? 'above' : 'below'} $unit';
       }
     }
@@ -609,10 +629,8 @@ class _LayerControlsState extends State<_LayerControls>
         ? const Color(0xffbdbbc1)
         : scheme.onSurfaceVariant;
     final marker = floating ? accent : scheme.primary;
-    Text opacityLabel(double value) => Text(
-      '${(value * 100).round()}%',
-      style: TextStyle(color: secondary, fontSize: 11),
-    );
+    Widget opacityLabel(double value) =>
+        _OpacityLabel(value, TextStyle(color: secondary, fontSize: 11));
     final kind = doc.layerPhoto(i) == null ? 'Paint' : 'Image';
     final mode = doc.layerBlendMode(i);
     final indented = doc.layerGroup(i) != null;
@@ -1076,9 +1094,10 @@ class _LayerControlsState extends State<_LayerControls>
           padding: const EdgeInsets.fromLTRB(8, 3, 5, 0),
           child: Row(
             children: [
-              Text(
-                'Opacity ${(opacity * 100).round()}%',
-                style: const TextStyle(fontSize: 12, color: Color(0xffd5d3d5)),
+              _OpacityLabel(
+                opacity,
+                const TextStyle(fontSize: 12, color: Color(0xffd5d3d5)),
+                prefix: 'Opacity ',
               ),
               Expanded(
                 child: Semantics(
