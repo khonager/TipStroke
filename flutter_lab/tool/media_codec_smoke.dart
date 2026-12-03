@@ -89,7 +89,9 @@ Future<void> checkProgressSpeed(Directory project) async {
     await writeClipMp4(movie, progressSource(recording, 64, 64, speed: speed));
     final metadata = await MediaDecoder.videoInfo(movie.path);
     final expectedMs = 24000 ~/ speed.fps;
-    if (metadata.frameRate == null || (metadata.frameRate! - speed.fps).abs() > 0.1 ||
+    // AVFoundation reports the average rate. Its 502 ms timeline for a
+    // 24-frame, 48 fps movie rounds to 47.84 fps.
+    if (metadata.frameRate == null || (metadata.frameRate! / speed.fps - 1).abs() > .005 ||
         (metadata.durationMs - expectedMs).abs() > 1000 / speed.fps + 2) {
       throw StateError('Unexpected ${speed.label} progress movie timing: $metadata');
     }
