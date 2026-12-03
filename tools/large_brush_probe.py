@@ -44,6 +44,20 @@ def _presented_frames(output):
 
 
 def _measure_presentation(package, adb, draw):
+    def frame_timeline():
+        from frame_timeline import measure_gesture
+        performed = False
+        def replay():
+            nonlocal performed
+            performed = True
+            draw()
+        try:
+            return measure_gesture(replay)
+        except Exception as error:
+            if not performed:
+                draw()
+            return {"unavailable": str(error)}
+
     names = adb("shell", "dumpsys", "SurfaceFlinger", "--list").splitlines()
     surfaces = [name for name in names if package in name and "SurfaceView" in name]
     # Modern Android also lists parent and background container layers. Only
@@ -51,12 +65,12 @@ def _measure_presentation(package, adb, draw):
     buffers = [name for name in surfaces if "(BLAST)" in name]
     candidates = buffers or [name for name in surfaces if "Background" not in name]
     if len(candidates) != 1:
-        return {"unavailable": "Could not identify one Flutter buffer surface"}
+        return frame_timeline()
 
     command = "dumpsys SurfaceFlinger --latency " + shlex.quote(candidates[0])
     period, before = _presented_frames(adb("shell", command))
     if period <= 0 or not before:
-        return {"unavailable": "SurfaceFlinger did not report presentation history"}
+        return frame_timeline()
     draw()
     time.sleep(.12)
     final_period, after = _presented_frames(adb("shell", command))
@@ -128,7 +142,10 @@ def _interaction_timings(device, activity):
 def _opacity_stage_timings(device, point):
     # Replay a drag after enabling diagnostics, separately from the CPU trial.
     before = _screen().getpixel(point)
-    device(description="Layers").click(timeout=6)
+    layers = device(resourceIdMatches=".*editor-layers$")
+    if not layers.exists:
+        layers = device(descriptionContains="Layers")
+    layers.click(timeout=6)
     try:
         slider = device(descriptionContains="Active layer opacity")
         if not slider.exists:
@@ -315,7 +332,8 @@ def measure_large_brush(package, adb, launch, find):
             try:
                 # CI disables Android animations for deterministic UI tests. Flutter
                 # honors that accessibility setting by fitting the canvas instantly.
-                key = "animator_duration_scale"
+                # Flutter's Android AccessibilityBridge observes TRANSITION_ANIMATION_SCALE.
+                key = "transition_animation_scale"
                 previous_scale = adb("shell", "settings", "get", "global", key).strip()
                 try:
                     adb("shell", "settings", "put", "global", key, "1")
