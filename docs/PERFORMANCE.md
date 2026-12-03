@@ -877,3 +877,18 @@ Pinch still exceeded the 60 Hz raster budget. Android FrameTimeline yielded
 one surface transaction across the opacity samples and none for the pinch.
 Those traces cannot establish on-screen cadence or input-to-ink latency on the S25.
 [Signed Android comparison](https://github.com/khonager/TipStroke/actions/runs/47014343939)
+
+### Signed Flutter .25 pinch and opacity comparison
+
+On the same 60 Hz emulator, .20 used 4.0 / 22.0 ms at p95 for build and raster
+during a quick fit. Six of 14 frames exceeded the 16.7 ms stage budget. The
+.25 candidate used 5.4 / 15.3 ms with zero of 14 frames over budget. The
+ending image matched the starting fit for both builds. For a live opacity
+drag, .20 used 5.0 / 25.4 ms with 34 of 54 frames over budget, and .25 used
+6.4 / 18.5 ms with eight of 21 frames over budget. Sampling windows differ.
+Six large-brush swipes used 1.86 and 1.85 CPU seconds. The uninstrumented
+opacity drags used 0.40 and 0.41 CPU seconds. This .25 comparison includes the
+new camera path and single-layer opacity handling. It predates the scheduling
+change that pauses hidden layer thumbnails during gestures. S25 input latency
+and 120 Hz frame delivery remain unmeasured.
+[Signed Android comparison](https://github.com/khonager/TipStroke/actions/runs/47018032502)
