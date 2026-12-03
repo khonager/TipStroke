@@ -685,6 +685,21 @@ end colors. Six 256 px Direct strokes used 1.39 and 1.53 CPU seconds. These
 workload totals cannot measure input-to-screen delay.
 [Signed .19 and .20 comparison](https://github.com/khonager/TipStroke/actions/runs/47003971373)
 
+The signed .20 capacity comparison used 32 strokes, then 32 undo and redo
+taps. The sampled Flutter canvas matched its starting pixels after undo and
+its painted pixels after redo at every size. The native brush was Ink and the
+Flutter brush was Direct round. CPU is the sum across application threads.
+Memory is resident PSS sampled after drawing.
+
+| Canvas | Painted layers | Native / Flutter CPU | Native / Flutter memory |
+| --- | ---: | ---: | ---: |
+| 1024² | 4 | 2.65 / 3.28 s | 100.1 / 137.6 MiB |
+| 2048² | 1 | 1.96 / 3.71 s | 117.9 / 139.9 MiB |
+| 4096² | 1 | 1.77 / 4.04 s | 143.3 / 156.3 MiB |
+| 8192² | 1 | 1.97 / 4.42 s | 134.4 / 173.7 MiB |
+
+[Matched signed .20 workloads](https://github.com/khonager/TipStroke/actions/runs/47001223691)
+
 ## Shared photo frames
 
 Editable frame transforms share their source photo's validated mask descriptors.

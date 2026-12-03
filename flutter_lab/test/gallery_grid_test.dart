@@ -302,6 +302,23 @@ void main() {
       final target = find.byKey(ValueKey('thumbnail-${candidate.id}'));
       final center = t.getCenter(target);
       final before = t.getTopLeft(target);
+      final cancelled = await t.startGesture(
+        center - const Offset(8, 0),
+        pointer: 17,
+      );
+      final remaining = await t.startGesture(
+        center + const Offset(8, 0),
+        pointer: 18,
+      );
+      await cancelled.moveTo(center - const Offset(54, 0));
+      await remaining.moveTo(center + const Offset(54, 0));
+      await cancelled.cancel();
+      final replacement = await t.startGesture(center, pointer: 19);
+      await remaining.up();
+      await replacement.up();
+      await t.pumpAndSettle();
+      expect(find.byTooltip('Close preview'), findsNothing);
+      expect(t.getTopLeft(target), before);
       final a = await t.startGesture(center - const Offset(8, 0), pointer: 21);
       final b = await t.startGesture(center + const Offset(8, 0), pointer: 22);
       await a.moveTo(center - const Offset(54, 0));

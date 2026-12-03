@@ -190,6 +190,12 @@ class _PinchArtworkState extends State<PinchArtwork> {
     if (!widget.enabled) return;
     if (points.isEmpty) pinched = false;
     points[e.pointer] = e.position;
+    if (pinched) {
+      // A third contact or a replacement finger ends this preview. Wait for
+      // every finger to lift before starting another one on the same card.
+      clear();
+      return;
+    }
     if (points.length != 2) return;
     final viewport = MediaQuery.sizeOf(context);
     final box = context.findRenderObject()! as RenderBox;
@@ -241,10 +247,14 @@ class _PinchArtworkState extends State<PinchArtwork> {
   }
 
   void end(PointerEvent e, bool cancel) {
-    points.remove(e.pointer);
+    if (points.remove(e.pointer) == null) return;
+    if (cancel) {
+      clear();
+      return;
+    }
     if (points.isNotEmpty || overlay == null) return;
     clear();
-    if (!cancel && zoom >= .5 && zoom > initial) widget.inspect();
+    if (zoom >= .5 && zoom > initial) widget.inspect();
   }
 
   @override
