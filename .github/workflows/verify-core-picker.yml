@@ -7,7 +7,12 @@ on:
         description: Flutter development release number to install over its predecessor
         type: number
         required: true
+      previous:
+        description: Installed Flutter release number (defaults to the preceding number)
+        type: string
+        required: false
 env:
+  PREVIOUS_NUMBER: ${{ inputs.previous }}
   RELEASE_NUMBER: ${{ inputs.version }}
 permissions:
   contents: read
@@ -41,7 +46,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release download dev --repo khonager/core --pattern app-x86_64-release.apk --dir core
-          gh release download "flutter-lab-$((RELEASE_NUMBER-1))" --pattern 'TipStroke-Flutter-Lab.apk*' --dir previous
+          previous=${PREVIOUS_NUMBER:-$((RELEASE_NUMBER-1))}
+          [[ "$previous" =~ ^[1-9][0-9]*$ ]] && (( previous < RELEASE_NUMBER )) || exit 1
+          gh release download "flutter-lab-$previous" --pattern 'TipStroke-Flutter-Lab.apk*' --dir previous
           (cd previous && sha256sum -c TipStroke-Flutter-Lab.apk.sha256)
           gh release download "flutter-lab-$RELEASE_NUMBER" --pattern TipStroke-Flutter-Lab.apk.sha256 --dir expected
           sudo chmod a+rw /dev/kvm

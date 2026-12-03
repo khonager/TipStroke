@@ -11,7 +11,8 @@ import xml.etree.ElementTree as ET
 CORE = "dev.khonager.core.dev"
 TIPSTROKE = "dev.tipstroke.app"
 RELEASE_NUMBER = int(os.environ["RELEASE_NUMBER"])
-PREVIOUS = f"0.1.0-flutter.{RELEASE_NUMBER - 1}"
+previous_number = int(os.environ.get("PREVIOUS_NUMBER") or (RELEASE_NUMBER - 1))
+PREVIOUS = f"0.1.0-flutter.{previous_number}"
 TARGET = f"0.1.0-flutter.{RELEASE_NUMBER}"
 PROOF = Path("core-proof")
 
