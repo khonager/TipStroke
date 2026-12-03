@@ -24,6 +24,7 @@
         <key>UTTypeConformsTo</key><array><string>public.json</string></array>
         <key>UTTypeTagSpecification</key><dict><key>public.filename-extension</key><array><string>tipbrushpack</string></array></dict>
     </dict></array>
+    <key>NSFaceIDUsageDescription</key><string>Unlock drawings you put in the TipStroke vault.</string>
     <key>NSPhotoLibraryAddUsageDescription</key><string>Save exported drawings and animations to Photos.</string>
     <key>LSRequiresIPhoneOS</key><true/>
     <key>UIApplicationSceneManifest</key>

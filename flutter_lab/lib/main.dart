@@ -52,6 +52,7 @@ import 'filter_dialogs.dart';
 import 'selection_geometry.dart';
 import 'selection_panel.dart';
 import 'gallery_page.dart';
+import 'gallery_vault.dart';
 import 'gallery_thumbnail.dart';
 import 'progress_recording.dart';
 import 'progress_replay.dart';
@@ -76,6 +77,7 @@ class InkLab extends StatelessWidget {
     return MaterialApp(
       debugShowCheckedModeBanner: false,
       title: 'TipStroke',
+      builder: (_, child) => VaultShield(child: child!),
       theme: tipStrokeTheme(),
       // Both mobile hosts can launch the editor with a native-copy route.
       // Give that request to the one gallery instead of expanding URL segments.
