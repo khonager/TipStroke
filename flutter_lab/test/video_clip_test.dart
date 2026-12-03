@@ -1,3 +1,4 @@
+import 'package:ink_lab/canvas_preview.dart';
 import 'dart:async';
 import 'support/canvas_snapshot.dart';
 import 'dart:io';
@@ -1081,6 +1082,85 @@ void main() {
       await seekPose(0);
       expect(live.previewBase!(16, 16), 0xff1368af);
       expect(counted.reads, greaterThan(0));
+    },
+  );
+
+  testWidgets(
+    'floating canvas preview reuses moving photo pixels and releases them on memory pressure',
+    (t) async {
+      final dir = Directory.systemTemp.createTempSync('floating-preview');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final file = File('${dir.path}/actor.png');
+      await t.runAsync(() async => file.writeAsBytes(await solid(0xff1368af)));
+      final counted = _CountedPhoto(file);
+      final doc = Sketch(width: 32, height: 32)..videoDirectory = dir;
+      final asset = VideoAsset('p', 'Actor', 'image', 'actor.png', 1000000);
+      final clip = VideoClip(
+        'c',
+        'p',
+        'Actor',
+        0,
+        1000000,
+        keys: const [
+          ClipKey(0, ClipPose(scale: .5)),
+          ClipKey(500000, ClipPose(x: .4, scale: .5)),
+        ],
+      );
+      doc.setVideoEdit(VideoEdit({'p': asset}, [clip]));
+      doc.pendingVideoSources['actor.png'] = counted;
+      final changes = ValueNotifier(0);
+      addTearDown(changes.dispose);
+      await t.pumpWidget(
+        MaterialApp(
+          home: CanvasPreview(doc: doc, changes: changes, onRemove: () {}),
+        ),
+      );
+      ui.Image? shown;
+      Future<void> waitForPose(int x) async {
+        for (var i = 0; i < 80; i++) {
+          await t.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 4)),
+          );
+          await t.pump(const Duration(milliseconds: 16));
+          final images = t.widgetList<RawImage>(find.byType(RawImage));
+          if (images.isEmpty) continue;
+          final image = images.first.image;
+          if (image == null || identical(image, shown)) continue;
+          final bytes = await t.runAsync(
+            () => image.toByteData(format: ui.ImageByteFormat.rawStraightRgba),
+          );
+          if (bytes!.getUint32((16 * 32 + x) * 4) == 0x1368afff) {
+            shown = image;
+            return;
+          }
+        }
+        fail('The preview did not display the actor at x=$x.');
+      }
+
+      await waitForPose(10);
+      final reads = counted.reads;
+      expect(reads, greaterThan(0));
+      doc.seekVideo(500000);
+      changes.value++;
+      await waitForPose(30);
+      expect(counted.reads, reads);
+      t.binding.handleMemoryPressure();
+      doc.seekVideo(0);
+      changes.value++;
+      await waitForPose(10);
+      expect(counted.reads, greaterThan(reads));
+      final afterWarning = counted.reads;
+      doc.setVideoEdit(
+        VideoEdit(
+          {'p': asset},
+          [clip.placedAbove(doc.layerId(0))],
+          overlayStarts: {'c': 0},
+        ),
+      );
+      doc.seekVideo(500000);
+      changes.value++;
+      await waitForPose(30);
+      expect(counted.reads, afterWarning);
     },
   );
 

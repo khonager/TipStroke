@@ -81,6 +81,7 @@ Future<Uint8List?> resampleLayeredPreview(
   int width,
   int height, {
   PreviewWork? previewWork,
+  ClipPlacementFrames? placementFrames,
 }) async {
   final layers = await layeredMediaPreview(
     doc,
@@ -89,6 +90,7 @@ Future<Uint8List?> resampleLayeredPreview(
     doc.videoPositionUs,
     width,
     height,
+    placementFrames: placementFrames,
   );
   layers.image.dispose();
   return resamplePreview(

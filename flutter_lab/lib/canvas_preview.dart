@@ -28,7 +28,9 @@ class CanvasPreview extends StatefulWidget {
   State<CanvasPreview> createState() => _CanvasPreviewState();
 }
 
-class _CanvasPreviewState extends State<CanvasPreview> {
+class _CanvasPreviewState extends State<CanvasPreview>
+    with WidgetsBindingObserver {
+  var _sourceFrames = ClipPlacementFrames(onlyStills: true, maxEntries: 2);
   ui.Image? _image;
   bool _scheduled = false;
   PreviewWork? _work;
@@ -45,6 +47,7 @@ class _CanvasPreviewState extends State<CanvasPreview> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     widget.changes.addListener(_schedule);
     _schedule();
   }
@@ -57,6 +60,7 @@ class _CanvasPreviewState extends State<CanvasPreview> {
       widget.changes.addListener(_schedule);
     }
     if (widget.doc != oldWidget.doc) {
+      _releaseSources();
       _work?.cancel();
       _image?.dispose();
       _image = null;
@@ -99,11 +103,19 @@ class _CanvasPreviewState extends State<CanvasPreview> {
           w,
           h,
           previewWork: work,
+          placementFrames: _sourceFrames,
         );
       } else {
         final video = directory == null || doc.videoEdit == null
             ? null
-            : await videoFrameRgba(doc, directory, doc.videoPositionUs, w, h);
+            : await videoFrameRgba(
+                doc,
+                directory,
+                doc.videoPositionUs,
+                w,
+                h,
+                placementFrames: _sourceFrames,
+              );
         if (!mounted) return;
         rgba = await resamplePreview(still, w, h, video, previewWork: work);
       }
@@ -125,8 +137,18 @@ class _CanvasPreviewState extends State<CanvasPreview> {
     }
   }
 
+  void _releaseSources() {
+    _sourceFrames.dispose();
+    _sourceFrames = ClipPlacementFrames(onlyStills: true, maxEntries: 2);
+  }
+
+  @override
+  void didHaveMemoryPressure() => _releaseSources();
+
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _sourceFrames.dispose();
     widget.changes.removeListener(_schedule);
     _work?.cancel();
     _image?.dispose();
@@ -147,6 +169,10 @@ class _CanvasPreviewState extends State<CanvasPreview> {
       _dropEdge = null;
       if (edge != null) _rightEdge = edge;
     });
+    if (edge != null) {
+      _work?.cancel();
+      _releaseSources();
+    }
     if (remove) widget.onRemove();
   }
 
