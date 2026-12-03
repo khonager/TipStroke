@@ -1,0 +1,37 @@
+# TipStroke work board
+
+**Goal** · Make Flutter the everyday editor on Android, iPhone and iPad, with existing artwork still editable. Linux uses the Android app.
+
+**Last updated** · 3 December 2026. **Current verified release** · Flutter .33 in Core and TestFlight 0.1.1 (65). **Next release being verified** · .34. The gallery redesign is in the following bundle.
+
+### In progress
+
+| Work | Latest result | What closes it |
+| --- | --- | --- |
+| Verify .34 in Core and TestFlight | Android build, native editable-copy and mobile codec checks passed. | Install the published candidate over .33 through Core. Confirm the new TestFlight build is valid and available to the existing internal groups. |
+| Keep long animations practical | The shared editor uses timed clips and transform keys. A regression covers a 20-minute still with two keys. Android passed a synthetic reproduction of the 19.17-second seek into an audio tail. | Verify disk-based export and reopen for editable projects and finished movies, then assess memory across a full-length production. |
+| Next bundle regression | The new gallery tests passed. The wider suite exposed a photo-scale test that taps an old position after the Layers panel scrolls. | Recheck the slider after cancellation and rerun the suite. Verify the exported Android Files document in the system picker's actual destination. |
+
+**Live release checks** · [Android build and comparison](https://github.com/khonager/TipStroke/actions/runs/47092881685) · [Core picker upgrade](https://github.com/khonager/TipStroke/actions/runs/47092786660) · [iPhone and iPad](https://github.com/khonager/TipStroke/actions/runs/47092881458) · [TestFlight delivery](https://github.com/khonager/TipStroke/actions/runs/47092931278) · [Next bundle’s mobile export check](https://github.com/khonager/TipStroke/actions/runs/47096768352)
+
+### Implemented and awaiting release
+
+| Bundle | Changes |
+| --- | --- |
+| .34 candidate | Brush-tip previews, removal of duplicate pixel tools from the pen picker, an onion-skin tile fix and touch placement of animation transform keys. |
+| Following bundle | Masonry gallery with proportional previews and full inspection for extreme shapes. Pan and pinch during timeline playback. Add timed media from Layers and set a still image’s visible duration. |
+
+### Next milestones
+
+1. **Animation layers.** Support independently timed, overlapping images and videos, position them among paint layers and verify splits, poses, transparency, undo, reopening and export together.
+2. **Close native feature gaps.** Compare the remaining brush, fill, selection, layer, gesture and gallery workflows against the originals. The detailed checklist records each area and its acceptance checks. [Native parity checklist](FLUTTER_PARITY.md)
+3. **Private gallery vault.** Project storage and restore tests are in place. The access gesture, authentication, optional in-app passcode and its 24-hour recovery flow are still open. Keep the distinction between device credentials and the app passcode.
+4. **Retire the original editor.** Verify migration of existing drawings, media and editable exports, then verify installable Android and Apple releases before switching away from the legacy editor.
+
+### Device checks that can wait
+
+Physical stylus tilt and pressure, palm rejection, and perceived latency on the Galaxy S25 and tablet still need hands-on confirmation. Cloud tests cover replayed pen samples, saved pixels and emulator or simulator behavior. No device check is currently assigned to you.
+
+### How this stays current
+
+Update the board during normal development when a milestone changes, a release reaches testers, or a blocker changes what can ship. The linked jobs show the running CI status directly. Board updates are bundled with development and use no scheduled Codex task.
