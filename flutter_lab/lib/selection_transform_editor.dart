@@ -227,94 +227,87 @@ class _TransformPageState extends State<_TransformPage> {
     viewport = canvas;
   }
 
-  Offset? start, startOffset, last;
-  Offset? fixedDest;
+  final pointers = <int>{};
+  Offset? last;
   int col = 0, row = 0;
-  bool handle = false;
-  double startX = 1, startY = 1;
-  WarpMesh? beginMesh;
-  PixelTransform? initialTransform;
-  void down(ScaleStartDetails d) {
-    if (d.pointerCount != 1) return;
-    start = last = toDoc(d.localFocalPoint);
-    startOffset = offset;
-    startX = sx;
-    startY = sy;
-    beginMesh = mesh;
-    initialTransform = transform;
+  bool handle = false, changedBeforeDrag = false;
+  PixelTransform? beforeDrag;
+
+  void down(PointerDownEvent event) {
+    pointers.add(event.pointer);
+    if (pointers.length > 1) {
+      cancelDrag();
+      return;
+    }
+    last = toDoc(event.localPosition);
+    beforeDrag = transform;
+    changedBeforeDrag = changed;
     handle = false;
     final points = handles;
-    var limit = 28.0 / scale;
+    var limit = 36.0 / scale;
     for (int k = 0; k < points.length; k++) {
-      final distance = (points[k] - start!).distance;
-      if (distance <= limit) {
+      final distance = (points[k] - last!).distance;
+      if (distance < limit) {
         limit = distance;
         handle = true;
         col = k % (grid + 1);
         row = k ~/ (grid + 1);
       }
     }
-    fixedDest = initialTransform!.forward(vertex(grid - col, grid - row));
   }
 
-  void move(ScaleUpdateDetails d) {
-    if (start == null) return;
-    if (d.pointerCount != 1) {
-      edit(() {
-        offset = startOffset!;
-        sx = startX;
-        sy = startY;
-        mesh = beginMesh!;
-      });
-      start = null;
-      return;
-    }
-    final point = toDoc(d.localFocalPoint), initial = initialTransform!;
-    final from = uv(initial.inverseAffine(start!)),
-        at = uv(initial.inverseAffine(point));
-    final delta = at - from;
+  void cancelDrag() {
+    final saved = beforeDrag;
+    if (saved == null) return;
+    beforeDrag = null;
+    last = null;
+    edit(() {
+      offset = saved.offset;
+      sx = saved.scaleX;
+      sy = saved.scaleY;
+      mesh = saved.mesh!;
+    });
+    changed = changedBeforeDrag;
+  }
+
+  void move(PointerMoveEvent event) {
+    final previous = last;
+    if (previous == null || pointers.length != 1) return;
+    final point = toDoc(event.localPosition);
+    if (point == previous) return;
+    final current = transform;
+    final from = uv(current.inverseAffine(previous));
+    final step = uv(current.inverseAffine(point)) - from;
     if (local) {
-      final previous = uv(transform.inverseAffine(last!)), step = at - previous;
-      if (step.distanceSquared > 0)
-        edit(() {
-          mesh = mesh.deform(
-            mode,
-            previous,
-            step,
-            radius,
-            source.width / source.height,
-          );
-        });
+      edit(() {
+        mesh = mesh.deform(
+          mode,
+          from,
+          step,
+          radius,
+          source.width * sx / (source.height * sy),
+        );
+      });
     } else if (mode == SelectionTransformMode.distort ||
         mode == SelectionTransformMode.warp) {
-      if (handle)
+      if (handle) {
         edit(() {
           mesh = mode == SelectionTransformMode.distort
-              ? beginMesh!.distortCorner(col, row, delta)
-              : beginMesh!.moveControl(col, row, grid, delta);
+              ? mesh.distortCorner(col, row, step)
+              : mesh.moveControl(col, row, grid, step);
         });
+      }
     } else if (!handle) {
-      edit(() {
-        offset = startOffset! + point - start!;
-      });
+      edit(() => offset += point - previous);
     } else {
-      final opposite = uv(vertex(grid - col, grid - row));
-      double ratio(double a, double b) =>
-          b.abs() < .001 ? 1 : (a / b).clamp(.05, 32);
+      final x = math.exp(step.dx * (col == 0 ? -2 : 2));
+      final y = math.exp(step.dy * (row == 0 ? -2 : 2));
+      final uniform = step.dx.abs() > step.dy.abs() ? x : y;
       edit(() {
-        final rx = ratio(at.dx - opposite.dx, from.dx - opposite.dx),
-            ry = ratio(at.dy - opposite.dy, from.dy - opposite.dy);
-        final uniform = ratio(
-          (at - opposite).distance,
-          (from - opposite).distance,
-        );
-        sx = (startX * (mode == SelectionTransformMode.uniform ? uniform : rx))
-            .clamp(.05, 32);
-        sy = (startY * (mode == SelectionTransformMode.uniform ? uniform : ry))
-            .clamp(.05, 32);
-        offset = startOffset!;
-        offset +=
-            fixedDest! - transform.forward(vertex(grid - col, grid - row));
+        sx = (sx * (mode == SelectionTransformMode.uniform ? uniform : x))
+            .clamp(.01, 8);
+        sy = (sy * (mode == SelectionTransformMode.uniform ? uniform : y))
+            .clamp(.01, 8);
       });
     }
     last = point;
@@ -351,13 +344,19 @@ class _TransformPageState extends State<_TransformPage> {
               builder: (_, c) {
                 screen = c.biggest;
                 final pts = handles.map((p) => origin + p * scale).toList();
-                return GestureDetector(
+                return Listener(
                   key: const ValueKey('selection-transform-surface'),
                   behavior: HitTestBehavior.opaque,
-                  onScaleStart: down,
-                  onScaleUpdate: move,
-                  onScaleEnd: (_) {
-                    start = null;
+                  onPointerDown: down,
+                  onPointerMove: move,
+                  onPointerCancel: (e) {
+                    pointers.remove(e.pointer);
+                    cancelDrag();
+                  },
+                  onPointerUp: (e) {
+                    pointers.remove(e.pointer);
+                    beforeDrag = null;
+                    last = null;
                     preview();
                   },
                   child: CustomPaint(
