@@ -112,7 +112,45 @@ def _measure_layer_opacity(package, adb, find, cpu, point):
             "before_rgb": before, "after_rgb": after, "presentation": timing}
 
 
-def _measure_quick_fit(package, find, draw, left, top, side):
+def _interaction_timings(device, activity):
+    deadline = time.monotonic() + 5
+    while True:
+        root = ET.fromstring(device.dump_hierarchy())
+        lines = [line.strip() for node in root.iter("node") for key in ("content-desc", "text")
+                 for line in node.get(key, "").splitlines()]
+        timings = [line for line in lines if " · p95 " in line]
+        matching = next((line for line in timings if line.startswith(activity + " · p95 ")), None)
+        if matching or time.monotonic() >= deadline:
+            return timings, matching or {"unavailable": f"No {activity} frames reported by Flutter"}
+        time.sleep(.25)
+
+
+def _opacity_stage_timings(device, point):
+    # Replay a drag after enabling diagnostics, separately from the CPU trial.
+    before = _screen().getpixel(point)
+    device(description="Layers").click(timeout=6)
+    try:
+        slider = device(descriptionContains="Active layer opacity")
+        if not slider.exists:
+            slider = device(className="android.widget.SeekBar")
+        if slider.count != 1:
+            return {"unavailable": "Could not identify one layer opacity slider"}
+        bounds = slider.info["bounds"]
+        width = bounds["right"] - bounds["left"]
+        y = (bounds["top"] + bounds["bottom"]) // 2
+        device.swipe(bounds["left"] + width // 4, y, bounds["left"] + width * 9 // 10, y, duration=.45)
+    finally:
+        device(description="Close layers").click(timeout=6)
+    time.sleep(.35)
+    after = _screen().getpixel(point)
+    if max(after) + 35 >= min(before):
+        return {"unavailable": "Increasing layer opacity did not darken the test stroke",
+                "before_rgb": before, "after_rgb": after}
+    _, timing = _interaction_timings(device, "Layer opacity")
+    return {"before_rgb": before, "after_rgb": after, "flutter_stage_timing": timing}
+
+
+def _measure_quick_fit(package, adb, find, draw, left, top, side):
     import uiautomator2
 
     find("Canvas actions", tap=True)
@@ -156,7 +194,14 @@ def _measure_quick_fit(package, find, draw, left, top, side):
             return {"unavailable": "The outward gesture did not visibly zoom the paper"}
         # This inward ratio would leave the paper enlarged with ordinary pinch
         # zoom. Only the quick-fit recognizer can return it to the baseline.
-        pinch(large, round(large * .61), 10)
+        injected = False
+        def quick_pinch():
+            nonlocal injected
+            pinch(large, round(large * .61), 10)
+            injected = True
+        presentation = _measure_presentation(package, adb, quick_pinch)
+        if not injected:
+            quick_pinch()
         time.sleep(.75)
         restored = changed()
         if restored > .02:
@@ -164,20 +209,14 @@ def _measure_quick_fit(package, find, draw, left, top, side):
                     "zoom_changed_fraction": round(zoomed, 3), "end_changed_fraction": round(restored, 3)}
         # Flutter can deliver timings a few seconds after the interaction. Its
         # overlay refreshes independently, so a stroke row can appear first.
-        deadline = time.monotonic() + 5
-        timings = []
-        while True:
-            root = ET.fromstring(device.dump_hierarchy())
-            lines = [line.strip() for node in root.iter("node") for key in ("content-desc", "text")
-                     for line in node.get(key, "").splitlines()]
-            timings = [line for line in lines if line.startswith(("Pinch to fit · p95", "Stroke · p95"))]
-            fit_timing = next((line for line in timings if line.startswith("Pinch to fit · p95")), None)
-            if fit_timing or time.monotonic() >= deadline:
-                break
-            time.sleep(.25)
+        timings, fit_timing = _interaction_timings(device, "Pinch to fit")
+        try:
+            opacity = _opacity_stage_timings(device, (center, top + round(side * .70)))
+        except Exception as error:
+            opacity = {"unavailable": str(error)}
         return {"zoom_changed_fraction": round(zoomed, 3), "end_changed_fraction": round(restored, 3),
-                "flutter_stage_timings": timings,
-                "pinch_stage_timing": fit_timing or {"unavailable": "No quick-fit frames reported by Flutter"}}
+                "flutter_stage_timings": timings, "pinch_stage_timing": fit_timing,
+                "presentation": presentation, "instrumented_opacity": opacity}
     finally:
         device.stop_uiautomator()
 
@@ -280,7 +319,7 @@ def measure_large_brush(package, adb, launch, find):
                 previous_scale = adb("shell", "settings", "get", "global", key).strip()
                 try:
                     adb("shell", "settings", "put", "global", key, "1")
-                    result["quick_fit"] = _measure_quick_fit(package, find, draw, left, top, side)
+                    result["quick_fit"] = _measure_quick_fit(package, adb, find, draw, left, top, side)
                 finally:
                     if previous_scale == "null":
                         adb("shell", "settings", "delete", "global", key)
