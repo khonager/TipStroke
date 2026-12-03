@@ -288,7 +288,7 @@ class LibraryBrush {
     }
   }
 
-  double widthAtSpeed(double pixelsPerSecond, double diameter) {
+  double widthAtSpeed(double pixelsPerSecond, double diameter, {bool erasing = false}) {
     if (speedTaper == 0) return 1;
     if (dynamics != null) {
       return 1 - speedTaper * (pixelsPerSecond / 2500).clamp(0, .85);
@@ -297,7 +297,8 @@ class LibraryBrush {
       return 1 -
           .8 * speedTaper * (pixelsPerSecond / (18 * diameter)).clamp(0, 1);
     }
-    return 1 - .65 * speedTaper * (pixelsPerSecond / 1800).clamp(0, 1);
+    final strength = !erasing && source['engine'] == 'INK' ? .28 : .65;
+    return 1 - strength * speedTaper * (pixelsPerSecond / 2500).clamp(0, 1);
   }
 
   double get stabilizationMs => 30 * stabilization;

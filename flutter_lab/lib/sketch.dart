@@ -1822,7 +1822,11 @@ class Sketch {
     final chisel =
         brush == null && tool == DrawingTool.pen && nib == InkNib.chisel;
     final shade = brush?.pencil == true ? brush!.shadeAt(tilt) : 0.0;
-    final taper = brush?.widthAtSpeed(strokeSpeed, _strokeDiameter) ?? 1.0;
+    final taper = brush?.widthAtSpeed(
+      strokeSpeed,
+      _strokeDiameter,
+      erasing: tool == DrawingTool.eraser,
+    ) ?? 1.0;
     final widthFactor =
         brush?.widthAt(pressure) ?? (fixed ? 1.0 : .22 + .78 * pressure);
     final libraryPencil = brush?.pencil == true;

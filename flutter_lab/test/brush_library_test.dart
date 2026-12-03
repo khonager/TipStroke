@@ -13,6 +13,7 @@ import 'package:ink_lab/sketch.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   late List<LibraryBrush> brushes;
+  LibraryBrush brush(String id) => brushes.singleWhere((b) => b.id == id);
   setUp(() {
     brushes = LibraryBrush.parse(
       File('assets/brushes/android_presets.json').readAsStringSync(),
@@ -81,6 +82,11 @@ void main() {
       expect(stamp.widthAtSpeed(1250, 10), .5);
       expect(stamp.widthAtSpeed(1250, 20), .5);
       expect(stamp.widthAtSpeed(5000, 20), closeTo(.15, 1e-8));
+      final legacyInk = brush('ink-v1')..speedTaper = 1;
+      final graphite = brush('pencil-v1')..speedTaper = 1;
+      expect(legacyInk.widthAtSpeed(1250, 20), closeTo(.86, 1e-8));
+      expect(legacyInk.widthAtSpeed(2500, 20, erasing: true), closeTo(.35, 1e-8));
+      expect(graphite.widthAtSpeed(1250, 20), closeTo(.675, 1e-8));
     },
   );
   test(
@@ -413,7 +419,6 @@ void main() {
     },
   );
 
-  LibraryBrush brush(String id) => brushes.singleWhere((b) => b.id == id);
   test(
     'Pencil contact follows point size, side contact and graphite grain',
     () {
