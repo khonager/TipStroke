@@ -23,6 +23,7 @@ enum ClipFormat {
 }
 
 typedef ClipSource = ({
+  PlaybackMode playbackMode,
   int count,
   int fps,
   int width,
@@ -134,6 +135,7 @@ ClipSource timelineSource(
     }
 
     return (
+      playbackMode: copy.playbackMode,
       count: count,
       fps: fps,
       width: copy.width,
@@ -192,6 +194,7 @@ ClipSource timelineSource(
     }
   }
   return (
+    playbackMode: copy.playbackMode,
     count: order.length,
     renderVideo: null,
     sameRenderedFrame: null,
@@ -209,6 +212,7 @@ ClipSource timelineSource(
 
 ClipSource progressSource(ProgressRecording progress, int width, int height) =>
     (
+      playbackMode: PlaybackMode.loop,
       count: progress.count,
       renderVideo: progress.androidSource(0) == null
           ? null
@@ -413,7 +417,7 @@ Uint8List encodeFramePng(RasterFrame frame) => img.encodePng(
   ),
 );
 
-typedef _CombineInput = ({String directory, List<int> ticks, int fps});
+typedef _CombineInput = ({String directory, List<int> ticks, int fps, bool loop});
 Future<Uint8List> _combineGif(_CombineInput input) async {
   final dir = input.directory;
   String path(int i) => '$dir/frame-${(i + 1).toString().padLeft(6, '0')}.png';
@@ -438,7 +442,21 @@ Future<Uint8List> _combineGif(_CombineInput input) async {
     }
     lastCs = cs;
   }
-  return encoder.finish()!;
+  final bytes = encoder.finish()!;
+  if (input.loop) return bytes;
+
+  // GifEncoder emits this loop extension even when a GIF should play once.
+  // Its header has no global palette. Move just the header so the image
+  // payload can be returned as a view without copying a large animation.
+  const header = 13;
+  final loopExtension = [0x21, 0xff, 11, ...'NETSCAPE2.0'.codeUnits, 3, 1, 0, 0, 0];
+  for (var i = 0; i < loopExtension.length; i++) {
+    if (bytes[header + i] != loopExtension[i]) {
+      throw StateError('Unexpected GIF loop extension.');
+    }
+  }
+  bytes.setRange(loopExtension.length, loopExtension.length + header, bytes);
+  return Uint8List.sublistView(bytes, loopExtension.length);
 }
 
 (int, int) _clipSize(ClipSource source, int longEdge, double? scaleFraction) {
@@ -536,6 +554,11 @@ Future<void> writeClipSequence(
         'timing.json',
         jsonEncode({
           'fps': source.fps,
+          'playbackMode': switch (source.playbackMode) {
+            PlaybackMode.once => 'ONCE',
+            PlaybackMode.loop => 'LOOP',
+            PlaybackMode.pingPong => 'PING_PONG',
+          },
           'frameCount': written,
           'durationUs': written * 1000000 ~/ source.fps,
           'exposures': List.filled(written, 1),
@@ -608,6 +631,7 @@ Future<Uint8List> encodeClip(
     }
     return await compute(_combineGif, (
       directory: dir.path,
+      loop: source.playbackMode != PlaybackMode.once,
       ticks: ticks,
       fps: source.fps,
     ));
