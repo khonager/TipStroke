@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
 import 'media_import.dart';
 import 'gallery_resample.dart' show decodePreviewPixels;
 import 'motion_export.dart'
@@ -237,9 +238,10 @@ class _VideoPanel extends StatefulWidget {
   State<_VideoPanel> createState() => _VideoPanelState();
 }
 
-class _VideoPanelState extends State<_VideoPanel> {
+class _VideoPanelState extends State<_VideoPanel> with SingleTickerProviderStateMixin {
   Sketch get doc => widget.doc;
-  Timer? timer;
+  late final Ticker _ticker = createTicker(_advance);
+  int _playFromUs = 0, _lastTick = 0;
   String? error;
   String? previewError;
   bool busy = false, seekDirty = false;
@@ -325,7 +327,7 @@ class _VideoPanelState extends State<_VideoPanel> {
           next?.dispose();
           break;
         }
-        if (version != revision && timer == null) {
+        if (version != revision && !_ticker.isActive) {
           next?.dispose();
           continue;
         }
@@ -357,16 +359,15 @@ class _VideoPanelState extends State<_VideoPanel> {
     if (drawing >= 0 && drawing != doc.selectedFrame) doc.selectFrame(drawing);
     if (trackSelection && !doc.videoEdit!.isOverlay(selected))
       selected = doc.videoEdit!.indexAt(doc.videoPositionUs);
-    widget.playback.sync(doc, playing: timer != null);
-    widget.preview(timer != null);
+    widget.playback.sync(doc, playing: _ticker.isActive);
+    widget.preview(_ticker.isActive);
     setState(() {});
     _preview();
   }
 
   void _stop() {
-    timer?.cancel();
-    final wasPlaying = timer != null;
-    timer = null;
+    final wasPlaying = _ticker.isActive;
+    _ticker.stop();
     if (wasPlaying) {
       widget.playback.sync(doc, playing: false);
       widget.preview(false);
@@ -379,37 +380,39 @@ class _VideoPanelState extends State<_VideoPanel> {
   }
 
   void _play() {
-    if (timer != null) {
+    if (_ticker.isActive) {
       _stop();
       setState(() {});
       return;
     }
-    final edit = doc.videoEdit!,
-        origin = doc.videoPositionUs == edit.durationUs - 1
-            ? 0
-            : doc.videoPositionUs;
-    final clock = Stopwatch()..start();
-    timer = Timer.periodic(const Duration(milliseconds: 67), (timer) {
-      final pos = origin + clock.elapsedMicroseconds;
-      _seek(pos, trackSelection: true);
-      if (pos >= edit.durationUs) {
-        _stop();
-        setState(() {});
-      }
-    });
-    widget.playback.sync(doc, playing: true);
-    widget.preview(true);
-    setState(() {});
+    final last = doc.videoEdit!.durationUs - 1;
+    _playFromUs = doc.videoPositionUs == last ? 0 : doc.videoPositionUs;
+    _lastTick = 0;
+    _ticker.start();
+    _seek(_playFromUs, trackSelection: true);
+  }
+
+  void _advance(Duration elapsed) {
+    final last = doc.videoEdit!.durationUs - 1;
+    final position = _playFromUs + elapsed.inMicroseconds;
+    final tick = elapsed.inMicroseconds * math.max(30, doc.fps) ~/ 1000000;
+    if (tick == _lastTick && position < last) return;
+    _lastTick = tick;
+    _seek(position, trackSelection: true);
+    if (position >= last) {
+      _stop();
+      setState(() {});
+    }
   }
 
   @override
   void dispose() {
     widget.playback.removeListener(_playbackChanged);
-    if (timer != null) {
-      timer?.cancel();
+    if (_ticker.isActive) {
       final update = widget.preview;
       WidgetsBinding.instance.addPostFrameCallback((_) => update(false));
     }
+    _ticker.dispose();
     image?.dispose();
     if (seekDirty) widget.changed();
     super.dispose();
@@ -626,7 +629,7 @@ class _VideoPanelState extends State<_VideoPanel> {
             height: 150,
             child: GestureDetector(
               behavior: HitTestBehavior.opaque,
-              onTap: timer == null ? null : _play,
+              onTap: !_ticker.isActive ? null : _play,
               child: ColoredBox(
                 color: Colors.black,
                 child: texturePose != null
@@ -647,8 +650,8 @@ class _VideoPanelState extends State<_VideoPanel> {
             children: [
               IconButton(
                 onPressed: _play,
-                tooltip: timer == null ? 'Play video' : 'Pause video',
-                icon: Icon(timer == null ? Icons.play_arrow : Icons.pause),
+                tooltip: !_ticker.isActive ? 'Play video' : 'Pause video',
+                icon: Icon(!_ticker.isActive ? Icons.play_arrow : Icons.pause),
               ),
               Expanded(
                 child: Slider(
@@ -656,7 +659,7 @@ class _VideoPanelState extends State<_VideoPanel> {
                   min: 0,
                   max: math.max(1, edit.durationUs - 1).toDouble(),
                   onChangeStart: (_) {
-                    if (timer != null) _stop();
+                    if (_ticker.isActive) _stop();
                   },
                   onChanged: (v) => _seek(v.round(), trackSelection: true),
                   onChangeEnd: (_) {

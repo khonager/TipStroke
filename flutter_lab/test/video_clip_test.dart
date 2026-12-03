@@ -244,8 +244,12 @@ void main() {
     }
     expect(t.widget<RawImage>(find.byType(RawImage).first).image, isNotNull);
     final reads = photoFile.reads;
+    doc.seekVideo(2999999);
     await t.tap(find.byTooltip('Play video'));
     await t.pump();
+    expect(doc.videoPositionUs, 0);
+    await t.pump(const Duration(milliseconds: 34));
+    expect(doc.videoPositionUs, 34000);
     final slider = find.byType(Slider).first;
     await t.tapAt(t.getCenter(slider));
     await t.pump();
