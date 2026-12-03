@@ -28,6 +28,16 @@ jobs:
           distribution: temurin
           java-version: '17'
       - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: ${{ github.ref != 'refs/heads/experiment/flutter-drawing' }}
+      - name: Identify the Apple toolchain
+        id: apple-toolchain
+        run: echo "build=$(xcodebuild -version | awk '/Build version/{print $3}')" >> "$GITHUB_OUTPUT"
+      - name: Reuse Kotlin/Native compiler dependencies
+        uses: actions/cache@v4
+        with:
+          path: ~/.konan/dependencies
+          key: ios-konan-${{ runner.arch }}-${{ steps.apple-toolchain.outputs.build }}-${{ hashFiles('build.gradle.kts', 'gradle/wrapper/gradle-wrapper.properties') }}
       - uses: subosito/flutter-action@v2
         with:
           flutter-version: 3.50.1
