@@ -666,6 +666,9 @@ class Sketch {
 
   static const _opacityCacheTileLimit = 128;
   _Layer? _opacityPrefixLayer;
+  // Solid fills share tile buffers. During one opacity adjustment neighboring
+  // tiles with the same two inputs also share the exact composed pixels.
+  ({Uint32List below, Uint32List above, Uint32List pixels})? _lastOpacityBlend;
   final _opacityPrefix = <int, Uint32List>{};
   (int, double)? _paperPreview;
 
@@ -705,6 +708,7 @@ class Sketch {
     final previous = _layerPreview;
     final next = (layer: layer, opacity: opacity.clamp(0.0, 1.0), mode: mode);
     if (previous == next) return;
+    _lastOpacityBlend = null;
     if (!identical(_opacityPrefixLayer, layer)) {
       _opacityPrefix.clear();
       _opacityPrefixLayer = layer;
@@ -726,6 +730,7 @@ class Sketch {
     if (previous == null) return false;
     final usedBackdrop = displayNeedsBackgroundInTiles;
     _layerPreview = null;
+    _lastOpacityBlend = null;
     if (usedBackdrop != needsBackgroundInTiles) {
       _touchDisplay();
     } else {
@@ -738,6 +743,7 @@ class Sketch {
   bool hasMemoryWarning = false;
 
   void releaseOpacityPreviewCache() {
+    _lastOpacityBlend = null;
     _opacityPrefix.clear();
     _opacityPrefixLayer = null;
   }
@@ -1082,6 +1088,7 @@ class Sketch {
       _preparedFillRevision = null;
       if (!appearanceOnly) _contentRevisions[index]++;
     }
+    if (!appearanceOnly) _lastOpacityBlend = null;
     if (!appearanceOnly && _opacityPrefix.isNotEmpty) {
       _opacityPrefix.remove(key);
     }
@@ -1358,6 +1365,20 @@ class Sketch {
           continue;
         }
       }
+      final reusableBackdrop = !owned &&
+              index == opacityLayer &&
+              index == end - 1 &&
+              masks == null &&
+              mode == LayerBlendMode.normal
+          ? result
+          : null;
+      final cachedBlend = _lastOpacityBlend;
+      if (reusableBackdrop != null &&
+          cachedBlend != null &&
+          identical(cachedBlend.below, reusableBackdrop) &&
+          identical(cachedBlend.above, tile)) {
+        return cachedBlend.pixels;
+      }
       if (!owned) {
         if (result == null) {
           result = Uint32List(tilePixels);
@@ -1401,6 +1422,9 @@ class Sketch {
               output[++i] = value;
             }
           }
+        }
+        if (reusableBackdrop != null) {
+          _lastOpacityBlend = (below: reusableBackdrop, above: tile, pixels: output);
         }
         continue;
       }
