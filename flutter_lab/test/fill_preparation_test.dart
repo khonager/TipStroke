@@ -5,6 +5,35 @@ import 'package:ink_lab/sketch.dart';
 
 void main() {
   test(
+    'an alpha-locked fill prepares without touching paint, preserves alpha and can cancel',
+    () async {
+      final doc = Sketch(width: 1024, height: 128)..color = 0x80556070;
+      await doc.fillAt(0, 0);
+      doc.setAlphaLocked(0, true);
+      final old = doc.read(20, 20);
+      final undo = doc.undoCount;
+      doc.color = 0xd0204060;
+      final preview = doc.prepareFill(20, 20, doc.color)!;
+      await preview.warm();
+      expect(doc.read(20, 20), old);
+      expect(doc.undoCount, undo);
+      preview.cancel();
+      expect(preview.commit(), isFalse);
+      final editable = doc.beginEditableFill(20, 20)!;
+      expect(await editable.finish(), isTrue);
+      expect(doc.read(20, 20), 0x80204060);
+      expect(doc.undoCount, undo + 1);
+      doc.undo();
+      expect(doc.read(20, 20), old);
+      final stale = doc.prepareFill(20, 20, doc.color)!;
+      final abandoned = doc.beginEditableFill(20, 20)!;
+      doc.setAlphaLocked(0, false);
+      expect(await abandoned.finish(), isFalse);
+      expect(stale.matches(doc, doc.color, 0), isFalse);
+    },
+  );
+
+  test(
     'ColorDrop explains a reference, hidden or locked target and keeps its pixels',
     () async {
       final doc = Sketch(width: 16, height: 16);

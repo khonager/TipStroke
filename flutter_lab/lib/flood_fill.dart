@@ -24,7 +24,6 @@ extension FloodFill on Sketch {
     if (_before != null ||
         !_hasActiveCel ||
         colorDropUnavailableReason != null ||
-        layer.alphaLocked ||
         x < 0 ||
         y < 0 ||
         x >= width ||
@@ -198,6 +197,7 @@ class EditableFill {
         doc.generation == _initial.generation &&
         identical(doc._layers[doc._active], _initial.layer) &&
         _initial.layer.frameId == _initial.frame &&
+        _initial.layer.alphaLocked == _initial.alphaLocked &&
         identical(doc.region, _initial.selection);
   }
 
@@ -265,6 +265,8 @@ class PreparedFill {
     this.tolerance,
     this.gap,
   ) : source = Map.of(layer.tiles),
+      alphaLocked = layer.alphaLocked,
+      erasingLockedLayer = layer.alphaLocked && doc.tool == DrawingTool.eraser,
       generation = doc.generation,
       frame = layer.frameId,
       selection = doc.region,
@@ -272,10 +274,15 @@ class PreparedFill {
       width = doc.width,
       height = doc.height,
       target = doc.read(x, y) {
-    if (target != ink || tolerance != 0) pending.add(y * width + x);
+    if ((target != ink || tolerance != 0) &&
+        !erasingLockedLayer &&
+        (!alphaLocked || source.isNotEmpty)) {
+      pending.add(y * width + x);
+    }
   }
   final Sketch doc;
   final _Layer layer;
+  final bool alphaLocked, erasingLockedLayer;
   final int x, y, ink, tolerance, gap, width, height, generation, target;
   final String frame;
   final PixelSelection? selection;
@@ -379,7 +386,8 @@ class PreparedFill {
         layer.frameId != frame ||
         !identical(selection, doc.region) ||
         doc.colorDropUnavailableReason != null ||
-        layer.alphaLocked ||
+        layer.alphaLocked != alphaLocked ||
+        (alphaLocked && doc.tool == DrawingTool.eraser) != erasingLockedLayer ||
         color != ink ||
         tolerance != margin ||
         gap != gapSize ||
@@ -419,7 +427,9 @@ class PreparedFill {
 
   void _setPixel(int key, int bit, int value) {
     final tile = source[key];
-    if ((tile?[bit] ?? 0) != value) {
+    final old = tile?[bit] ?? 0;
+    if (alphaLocked) value = Sketch._preserveAlpha(old, value);
+    if (old != value) {
       (_after[key] ??= tile == null
               ? Uint32List(Sketch.tilePixels)
               : Uint32List.fromList(tile))[bit] =

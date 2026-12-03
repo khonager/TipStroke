@@ -1388,13 +1388,18 @@ class Sketch {
     }
     if (layer.alphaLocked || (strokeCoverage && layer.reference)) {
       final old = tile?[offset] ?? 0;
-      if (old == 0 || tool == DrawingTool.eraser || value >>> 24 == 0) return;
-      value = (old & 0xff000000) | (value & 0xffffff);
+      if (tool == DrawingTool.eraser) return;
+      value = _preserveAlpha(old, value);
     }
     if ((tile?[offset] ?? 0) == value) return;
     tile = _writableStrokeTile(layer.tiles, key, tile);
     tile[offset] = value;
     _touch(key);
+  }
+
+  static int _preserveAlpha(int original, int replacement) {
+    if (original == 0 || replacement >>> 24 == 0) return original;
+    return (original & 0xff000000) | (replacement & 0xffffff);
   }
 
   Uint32List _writableStrokeTile(
