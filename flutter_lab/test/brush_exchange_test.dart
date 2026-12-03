@@ -335,6 +335,7 @@ void main() {
       File('${dir.path}/brushes.json'),
       stock.take(2).toList(),
     );
+    prefs.category('Inks');
     prefs.category('Studio');
     final members = prefs.categories['Studio']!;
     members.addAll(
@@ -349,46 +350,49 @@ void main() {
       ),
     );
     Future<void> open(LibraryBrush brush) async {
-      await tester.tap(find.byTooltip('Options for ${brush.name}'));
+      await tester.tap(find.byTooltip('Categories for ${brush.name}'));
       await tester.pumpAndSettle();
     }
 
-    Finder category() =>
-        find.widgetWithText(CheckedPopupMenuItem<String>, 'Studio');
+    Future<void> done() async {
+      await tester.tap(find.widgetWithText(TextButton, 'Done'));
+      await tester.pumpAndSettle();
+    }
+
+    Finder category(String name) => find.widgetWithText(CheckboxListTile, name);
     await open(stock[1]);
     expect(
-      tester.widget<CheckedPopupMenuItem<String>>(category()).enabled,
-      isFalse,
+      tester.widget<CheckboxListTile>(category('Studio')).onChanged,
+      isNull,
     );
-    await tester.tapAt(const Offset(2, 2));
-    await tester.pumpAndSettle();
+    await done();
     await open(stock.first);
-    expect(
-      tester.widget<CheckedPopupMenuItem<String>>(category()).enabled,
-      isTrue,
-    );
-    await tester.tap(category());
-    for (var i = 0; i < 60; i++) {
-      await tester.pump(const Duration(milliseconds: 25));
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 4)),
-      );
-      if (members.length < maxBrushPackMembers &&
-          find.byType(LinearProgressIndicator).evaluate().isEmpty)
-        break;
-    }
-    await tester.pumpAndSettle();
+    expect(tester.widget<CheckboxListTile>(category('Studio')).value, isTrue);
+    await tester.tap(category('Studio'));
+    await tester.pump();
+    expect(members.length, maxBrushPackMembers - 1);
+    await done();
     await open(stock[1]);
-    await tester.tap(category());
-    for (var i = 0; i < 60; i++) {
-      await tester.pump(const Duration(milliseconds: 25));
+    await tester.tap(category('Studio'));
+    await tester.pump();
+    await tester.tap(category('Inks'));
+    await tester.pump();
+    expect(tester.widget<CheckboxListTile>(category('Studio')).value, isTrue);
+    expect(tester.widget<CheckboxListTile>(category('Inks')).value, isTrue);
+    await done();
+    for (var i = 0; i < 100; i++) {
       await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 4)),
+        () => Future<void>.delayed(const Duration(milliseconds: 5)),
       );
-      if (members.contains(stock[1].id) &&
-          find.byType(LinearProgressIndicator).evaluate().isEmpty)
-        break;
+      await tester.pump();
+      if (prefs.file.existsSync()) {
+        final saved = jsonDecode(prefs.file.readAsStringSync());
+        if ((saved['categories']['Inks'] as List).contains(stock[1].id)) break;
+      }
     }
+    final saved = jsonDecode(prefs.file.readAsStringSync());
+    expect(saved['categories']['Studio'], contains(stock[1].id));
+    expect(saved['categories']['Inks'], contains(stock[1].id));
     expect(members.last, stock[1].id);
     expect(
       tester.widget<ListTile>(find.byKey(ValueKey(stock.first.id))).selected,

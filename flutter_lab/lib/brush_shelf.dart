@@ -139,6 +139,59 @@ class _BrushShelfState extends State<BrushShelf> {
     }
   }
 
+  Future<void> editMembership(LibraryBrush brush) async {
+    await showDialog<void>(
+      context: context,
+      builder: (dialog) => StatefulBuilder(
+        builder: (dialog, refresh) => AlertDialog(
+          title: Text('Categories for ${brush.name}'),
+          content: SizedBox(
+            width: 360,
+            child: ListView(
+              shrinkWrap: true,
+              children: [
+                if (shelf.categories.isEmpty)
+                  const Text(
+                    'Create a group using Manage tip groups in the library.',
+                  ),
+                for (final entry in shelf.categories.entries)
+                  CheckboxListTile(
+                    title: Text(entry.key),
+                    value: entry.value.contains(brush.id),
+                    onChanged:
+                        !entry.value.contains(brush.id) &&
+                            entry.value.length >= maxBrushPackMembers
+                        ? null
+                        : (include) async {
+                            refresh(() {
+                              if (include == true) {
+                                entry.value.add(brush.id);
+                              } else {
+                                entry.value.remove(brush.id);
+                              }
+                            });
+                            setState(() {});
+                            try {
+                              await shelf.save();
+                            } catch (e) {
+                              if (mounted) setState(() => error = e.toString());
+                            }
+                          },
+                  ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialog),
+              child: const Text('Done'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Future<void> editTip(
     LibraryBrush base, {
     required bool duplicate,
@@ -765,73 +818,70 @@ class _BrushShelfState extends State<BrushShelf> {
                                 shelf.favorites.add(b.id);
                             }),
                     ),
-                    trailing: PopupMenuButton<String>(
-                      tooltip: 'Options for ${b.name}',
-                      enabled: !busy,
-                      onSelected: (value) => action(() async {
-                        if (value == '/new' || value == '/edit') {
-                          await editTip(b, duplicate: value == '/new');
-                        } else if (value == '/delete') {
-                          await delete(b);
-                        } else if (value == '/export' || value == '/share') {
-                          await export([b], share: value == '/share');
-                        } else if (value == '/earlier' || value == '/later') {
-                          shelf.movePin(b.id, value == '/earlier' ? -1 : 1);
-                        } else {
-                          final ids =
-                              shelf.categories[BrushPreferences.categoryName(
-                                value,
-                              )]!;
-                          if (!ids.remove(b.id)) ids.add(b.id);
-                        }
-                      }),
-                      itemBuilder: (_) => [
-                        if (shelf.custom.contains(b.id))
-                          const PopupMenuItem(
-                            value: '/edit',
-                            child: Text('Edit tip'),
-                          ),
-                        if (pixel == null)
-                          const PopupMenuItem(
-                            value: '/new',
-                            child: Text('Duplicate and edit'),
-                          ),
-                        if (pixel == null)
-                          const PopupMenuItem(
-                            value: '/share',
-                            child: Text('Share tip'),
-                          ),
-                        if (pixel == null)
-                          const PopupMenuItem(
-                            value: '/export',
-                            child: Text('Export tip'),
-                          ),
-                        if (shelf.custom.contains(b.id))
-                          const PopupMenuItem(
-                            value: '/delete',
-                            child: Text('Delete tip'),
-                          ),
-                        if (shelf.pinnedTips.indexOf(b) > 0)
-                          const PopupMenuItem(
-                            value: '/earlier',
-                            child: Text('Move pin earlier'),
-                          ),
-                        if (shelf.pinnedTips.indexOf(b) >= 0 &&
-                            shelf.pinnedTips.indexOf(b) + 1 <
-                                shelf.pinnedTips.length)
-                          const PopupMenuItem(
-                            value: '/later',
-                            child: Text('Move pin later'),
-                          ),
-                        for (final e in shelf.categories.entries)
-                          CheckedPopupMenuItem(
-                            value: BrushPreferences.categorySection(e.key),
-                            checked: e.value.contains(b.id),
-                            enabled:
-                                e.value.contains(b.id) ||
-                                e.value.length < maxBrushPackMembers,
-                            child: Text(e.key),
-                          ),
+                    trailing: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        IconButton(
+                          tooltip: 'Categories for ${b.name}',
+                          icon: const Icon(Icons.folder_outlined),
+                          onPressed: busy ? null : () => editMembership(b),
+                        ),
+                        PopupMenuButton<String>(
+                          tooltip: 'Options for ${b.name}',
+                          enabled: !busy,
+                          onSelected: (value) => action(() async {
+                            if (value == '/new' || value == '/edit') {
+                              await editTip(b, duplicate: value == '/new');
+                            } else if (value == '/delete') {
+                              await delete(b);
+                            } else if (value == '/export' ||
+                                value == '/share') {
+                              await export([b], share: value == '/share');
+                            } else if (value == '/earlier' ||
+                                value == '/later') {
+                              shelf.movePin(b.id, value == '/earlier' ? -1 : 1);
+                            }
+                          }),
+                          itemBuilder: (_) => [
+                            if (shelf.custom.contains(b.id))
+                              const PopupMenuItem(
+                                value: '/edit',
+                                child: Text('Edit tip'),
+                              ),
+                            if (pixel == null)
+                              const PopupMenuItem(
+                                value: '/new',
+                                child: Text('Duplicate and edit'),
+                              ),
+                            if (pixel == null)
+                              const PopupMenuItem(
+                                value: '/share',
+                                child: Text('Share tip'),
+                              ),
+                            if (pixel == null)
+                              const PopupMenuItem(
+                                value: '/export',
+                                child: Text('Export tip'),
+                              ),
+                            if (shelf.custom.contains(b.id))
+                              const PopupMenuItem(
+                                value: '/delete',
+                                child: Text('Delete tip'),
+                              ),
+                            if (shelf.pinnedTips.indexOf(b) > 0)
+                              const PopupMenuItem(
+                                value: '/earlier',
+                                child: Text('Move pin earlier'),
+                              ),
+                            if (shelf.pinnedTips.indexOf(b) >= 0 &&
+                                shelf.pinnedTips.indexOf(b) + 1 <
+                                    shelf.pinnedTips.length)
+                              const PopupMenuItem(
+                                value: '/later',
+                                child: Text('Move pin later'),
+                              ),
+                          ],
+                        ),
                       ],
                     ),
                   );
