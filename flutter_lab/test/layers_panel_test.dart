@@ -171,6 +171,20 @@ void main() {
     await t.pumpAndSettle();
     expect(doc.videoEdit!.clips.last.abovePaintLayer, doc.layerId(0));
     expect(t.getTopLeft(find.text('Actor')).dy, lessThan(t.getTopLeft(paint).dy));
+    final row = find.ancestor(of: paint, matching: find.byType(Stack)).first;
+    final destination = t.getBottomLeft(row) + Offset(t.getSize(row).width / 2, -3);
+    final toBottom = await t.startGesture(t.getCenter(handle));
+    await toBottom.moveBy(const Offset(0, 20));
+    await t.pump();
+    await toBottom.moveTo(destination);
+    await t.pump();
+    await toBottom.up();
+    await t.pumpAndSettle();
+    expect(doc.videoEdit!.clips.last.abovePaintLayer, isNull);
+    expect(doc.videoEdit!.overlayStarts, edit.overlayStarts);
+    expect(t.getTopLeft(find.text('Actor')).dy, greaterThan(t.getTopLeft(paint).dy));
+    doc.undo();
+    expect(doc.videoEdit!.clips.last.abovePaintLayer, doc.layerId(0));
   });
   testWidgets('empty animation accepts timed media from the layer stack', (t) async {
     var opened = 0;

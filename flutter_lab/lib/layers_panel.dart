@@ -1544,22 +1544,33 @@ class _LayerControlsState extends State<_LayerControls>
     Widget paintRow(int i) {
       final child = row(i);
       if (anchors.isEmpty) return child;
-      return DragTarget<VideoClip>(
-        onWillAcceptWithDetails: (details) => details.data.abovePaintLayer != doc.layerId(i),
-        onAcceptWithDetails: (details) {
-          final current = doc.videoEdit;
-          if (current == null) return;
-          final from = current.clips.indexWhere((c) => c.id == details.data.id);
-          if (from < current.sequenceLength) return;
-          setState(() => doc.setVideoEdit(current.replace(from,
-              current.clips[from].placedAbove(doc.layerId(i)))));
-          widget.onChanged();
-        },
-        builder: (_, candidates, _) => ColoredBox(
-          color: candidates.isEmpty ? Colors.transparent : dropColor.withValues(alpha: .2),
-          child: child,
-        ),
-      );
+      Widget dropHalf(bool above) {
+        final anchor = above ? doc.layerId(i) : (i > 0 ? doc.layerId(i - 1) : null);
+        return Expanded(
+          child: DragTarget<VideoClip>(
+            onWillAcceptWithDetails: (details) => details.data.abovePaintLayer != anchor,
+            onAcceptWithDetails: (details) {
+              final current = doc.videoEdit;
+              if (current == null) return;
+              final from = current.clips.indexWhere((c) => c.id == details.data.id);
+              if (from < current.sequenceLength) return;
+              setState(() => doc.setVideoEdit(current.replace(from,
+                  current.clips[from].placedAbove(anchor))));
+              widget.onChanged();
+            },
+            builder: (_, candidates, _) => IgnorePointer(
+              child: Align(
+                alignment: above ? Alignment.topCenter : Alignment.bottomCenter,
+                child: candidates.isEmpty ? null : Container(height: 3, color: dropColor),
+              ),
+            ),
+          ),
+        );
+      }
+      return Stack(children: [
+        child,
+        Positioned.fill(child: Column(children: [dropHalf(true), dropHalf(false)])),
+      ]);
     }
     final entries = <({int index, bool media})>[
       for (int i = doc.layerCount - 1; i >= 0; i--) ...[
