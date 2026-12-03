@@ -187,7 +187,7 @@ Future<String> checkEpisodeExport(Directory project) async {
     ClipKey(0, ClipPose(x: -.25, scale: .25), ClipEasing.hold),
     ClipKey(600000000, ClipPose(x: .25, scale: .25)),
   ]);
-  final doc = Sketch(width: 192, height: 108)
+  final doc = Sketch(width: 1920, height: 1080)
     ..setFps(24)
     ..setVideoEdit(VideoEdit({'p': asset}, [clip]));
   final store = SketchStore(File('${project.path}/sketch.bin'));
@@ -207,7 +207,11 @@ Future<String> checkEpisodeExport(Directory project) async {
       }
     });
   });
-  final ms = await MediaDecoder.durationMs(file.path);
+  final output = await MediaDecoder.videoInfo(file.path);
+  if (output.width != doc.width || output.height != doc.height) {
+    throw StateError('Expected full-HD episode, got ${output.width} × ${output.height}.');
+  }
+  final ms = output.durationMs;
   if (last != 28800 || (ms - 1200000).abs() > 100) {
     throw StateError('Incomplete episode: $last frames, $ms ms');
   }
@@ -220,7 +224,7 @@ Future<String> checkEpisodeExport(Directory project) async {
     }
     if (!magenta(x) || magenta(192 - x)) throw StateError('Incorrect actor pose at $ms');
   }
-  return '20-minute 192x108 MP4: $last frames, ${await file.length()} bytes, '
+  return '20-minute 1920x1080 held-photo MP4: $last frames, ${await file.length()} bytes, '
       '${clock.elapsedMilliseconds} ms export and verification, '
       '$startRss bytes starting RSS, $peak bytes sampled peak RSS';
 }
