@@ -213,7 +213,8 @@ void main() {
     await hide();
     expect(toolbar, findsNothing);
     expect(handle, findsOneWidget);
-    expect(tester.getSize(surface).width, greaterThan(visibleSize.width));
+    expect(visibleSize, const Size(736, 360));
+    expect(tester.getSize(surface), visibleSize);
     await tester.tapAt(tester.getCenter(surface));
     await tester.pump();
     await tester.binding.handlePopRoute();

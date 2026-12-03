@@ -1693,10 +1693,9 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
         });
       },
     );
-    final paintArea = Stack(
+    final canvasOverlays = Stack(
       fit: StackFit.expand,
       children: [
-        paper,
         if (_previewOpen && !_transformingPhoto)
           CanvasPreview(
             doc: doc,
@@ -1739,6 +1738,11 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
             onPressed: () => setState(() => doc.region = null),
           )
         : null;
+    Widget workspace(Widget controls) => Stack(
+      key: _deskKey,
+      fit: StackFit.expand,
+      children: [paper, SafeArea(child: controls)],
+    );
     final editor = PopScope<void>(
       canPop: false,
       onPopInvokedWithResult: (didPop, _) {
@@ -1767,9 +1771,8 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
         },
         child: Scaffold(
           backgroundColor: canvasDesk,
-          body: SafeArea(
-            child: Column(
-              key: _deskKey,
+          body: workspace(
+            Column(
               children: [
                 if (!_controlsHidden && _strokeViewport == null)
                   _drawingChrome(CanvasHeader(
@@ -1991,7 +1994,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
                     child: LandscapeCanvasWorkspace(
                       hideRails: _strokeViewport != null,
                       showTools: !_transformingPhoto,
-                      canvas: paintArea,
+                      canvas: canvasOverlays,
                       tools: tools,
                       colors: inkControls,
                       brush: preset,
@@ -2005,7 +2008,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
                     child: Stack(
                       fit: StackFit.expand,
                       children: [
-                        paintArea,
+                        canvasOverlays,
                         if (!_controlsHidden && !_transformingPhoto && tablet && selection == null)
                           Align(
                             alignment: Alignment.centerRight,
