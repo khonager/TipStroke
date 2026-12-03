@@ -18,7 +18,7 @@ Future<Uint8List> recordedBrushScene(Directory directory) async {
   final tips = LibraryBrush.parse(
     await rootBundle.loadString('assets/brushes/android_presets.json'),
   );
-  final sketch = Sketch(width: 256, height: 336)..tool = DrawingTool.pen;
+  final sketch = Sketch(width: 256, height: 416)..tool = DrawingTool.pen;
   void stroke(double y, {bool stabilized = false}) {
     final filter = StrokeFilter();
     final initial = Offset(18, y);
@@ -103,6 +103,32 @@ Future<Uint8List> recordedBrushScene(Directory directory) async {
     ..inkBuildup = true
     ..spacing = .16;
   sampleCustom(customInk, 328);
+
+  stamp
+    ..shape = 'ROUND'
+    ..grainDepth = .6
+    ..grainScale = 32;
+  for (final (index, kind) in ['LINES', 'PAPER', 'NOISE'].indexed) {
+    stamp.grainType = kind;
+    stamp.grainOnCanvas = index != 1;
+    sampleCustom(stamp, 344.0 + index * 16);
+  }
+
+  // Put the opaque swatch in a new tile row of the same layer.
+  sketch.addImportedTiles(1, {
+    for (var col = 0; col < 2; col++)
+      6 + col: Uint32List.fromList(
+        List.generate(
+          Sketch.tilePixels,
+          (i) => 0xff000000 | ((i * 0x7f4a7c15 + col * 31) & 0x00ffffff),
+        ),
+      ),
+  });
+  sketch
+    ..libraryBrush = null
+    ..tool = DrawingTool.smudge
+    ..size = 32;
+  stroke(400);
 
   final project = File('${directory.path}/recorded-brush-sketch');
   // Save on an empty frame so the recorded artwork reopens as dormant paint.

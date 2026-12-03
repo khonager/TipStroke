@@ -288,7 +288,7 @@ class LibraryBrush {
     }
   }
 
-  double widthAtSpeed(double pixelsPerSecond, double diameter) {
+  double widthAtSpeed(double pixelsPerSecond, double diameter, {bool erasing = false}) {
     if (speedTaper == 0) return 1;
     if (dynamics != null) {
       return 1 - speedTaper * (pixelsPerSecond / 2500).clamp(0, .85);
@@ -297,7 +297,8 @@ class LibraryBrush {
       return 1 -
           .8 * speedTaper * (pixelsPerSecond / (18 * diameter)).clamp(0, 1);
     }
-    return 1 - .65 * speedTaper * (pixelsPerSecond / 1800).clamp(0, 1);
+    final strength = !erasing && source['engine'] == 'INK' ? .28 : .65;
+    return 1 - strength * speedTaper * (pixelsPerSecond / 2500).clamp(0, 1);
   }
 
   double get stabilizationMs => 30 * stabilization;
@@ -408,27 +409,69 @@ class LibraryBrush {
     return texture[y * shapeWidth + x] / 255;
   }
 
-  double textureAt(int x, int y, {double u = 0, double v = 0}) {
-    if (grainType == 'NONE') return 1;
-    final px = grainOnCanvas ? x : (u * grainScale).floor(),
-        py = grainOnCanvas ? y : (v * grainScale).floor();
-    final texture = mask;
-    double sample;
-    if (grainType == 'IMAGE' && texture != null) {
-      final xx = (px / grainScale * maskWidth).floor() % maskWidth,
-          yy = (py / grainScale * maskHeight).floor() % maskHeight;
-      sample = texture[yy * maskWidth + xx] / 255;
-    } else if (grainType == 'LINES') {
-      sample = ((px + py) % 8) < 2 ? 1 : .2;
-    } else {
-      final noise = (((px * 73856093) ^ (py * 19349663)) & 255) / 255;
-      sample = grainType == 'PAPER' ? .35 + .65 * noise : noise;
+  // The native BrushTip uses a repeating 64-pixel tile for procedural grains.
+  // Cache its unscaled samples so changing depth never regenerates the pattern.
+  static final _proceduralGrains = <String, Float32List>{};
+
+  static Float32List _grainTile(String kind) {
+    const side = 64;
+    final values = Float32List(side * side);
+    for (var index = 0; index < values.length; index++) {
+      final x = index % side, y = index ~/ side;
+      final noise = ((index * 1103515245 + 12345) >> 16 & 255) / 255;
+      values[index] = switch (kind) {
+        'LINES' => y % 8 < 3 ? .15 : 1,
+        'PAPER' => (.25 + .5 * noise + .25 * math.sin(x * .9) * math.sin(y * .7)).clamp(0, 1),
+        _ => noise,
+      };
     }
-    return 1 - grainDepth * (1 - sample);
+    return values;
   }
+
+  (String, double, double, Uint8List?, int, int)? _grainSettings;
+  StampGrainTile? _cachedGrain;
+
+  StampGrainTile? get stampGrain {
+    if (grainType == 'NONE' || grainDepth == 0) return null;
+    final image = grainType == 'IMAGE' ? mask : null;
+    final width = image == null ? 64 : maskWidth;
+    final height = image == null ? 64 : maskHeight;
+    final settings = (grainType, grainDepth, grainScale, image, width, height);
+    if (settings == _grainSettings) return _cachedGrain;
+    final Uint8List samples;
+    if (image != null && grainDepth == 1) {
+      samples = image;
+    } else {
+      final procedural = image == null
+          ? _proceduralGrains.putIfAbsent(grainType, () => _grainTile(grainType))
+          : null;
+      samples = Uint8List(width * height);
+      for (var i = 0; i < samples.length; i++) {
+        final value = image == null ? procedural![i] : image[i] / 255;
+        samples[i] = ((1 - grainDepth + grainDepth * value) * 255).round();
+      }
+    }
+    _grainSettings = settings;
+    return _cachedGrain = StampGrainTile(samples, width, height, grainScale);
+  }
+
+  double textureAt(int x, int y) => stampGrain?.sample(x.toDouble(), y.toDouble()) ?? 1;
 
   static List<LibraryBrush> parse(String json) => (jsonDecode(json) as List)
       .cast<Map<String, dynamic>>()
       .map(LibraryBrush._)
       .toList();
+}
+
+class StampGrainTile {
+  StampGrainTile(this.samples, this.width, this.height, this.period);
+  final Uint8List samples;
+  final int width, height;
+  final double period;
+
+  double sample(double x, double y) {
+    final col = (x / period * width).floor() % width;
+    final row = (y / period * height).floor() % height;
+    return samples[row * width + col] / 255;
+  }
 }

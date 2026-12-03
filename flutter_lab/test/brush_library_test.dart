@@ -13,6 +13,7 @@ import 'package:ink_lab/sketch.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   late List<LibraryBrush> brushes;
+  LibraryBrush brush(String id) => brushes.singleWhere((b) => b.id == id);
   setUp(() {
     brushes = LibraryBrush.parse(
       File('assets/brushes/android_presets.json').readAsStringSync(),
@@ -81,6 +82,11 @@ void main() {
       expect(stamp.widthAtSpeed(1250, 10), .5);
       expect(stamp.widthAtSpeed(1250, 20), .5);
       expect(stamp.widthAtSpeed(5000, 20), closeTo(.15, 1e-8));
+      final legacyInk = brush('ink-v1')..speedTaper = 1;
+      final graphite = brush('pencil-v1')..speedTaper = 1;
+      expect(legacyInk.widthAtSpeed(1250, 20), closeTo(.86, 1e-8));
+      expect(legacyInk.widthAtSpeed(2500, 20, erasing: true), closeTo(.35, 1e-8));
+      expect(graphite.widthAtSpeed(1250, 20), closeTo(.675, 1e-8));
     },
   );
   test(
@@ -413,7 +419,27 @@ void main() {
     },
   );
 
-  LibraryBrush brush(String id) => brushes.singleWhere((b) => b.id == id);
+  test('portable Pencil samples the original paper for upright and side contact', () {
+    final pencil = brush('pencil-v1')
+      ..opacity = .5
+      ..flow = 1
+      ..shadeOpacity = 1
+      ..pencilGrain = 1;
+    // Original Graphite.grain, the permanent renderer's .38 scale,
+    // quantized contact alpha, and upright/fully tilted valley masks.
+    for (final (tilt, expected) in [
+      (0.0, [124, 122, 125, 122, 122, 119, 119]),
+      (1.3, [107, 94, 113, 94, 96, 73, 79]),
+    ]) {
+      final doc = Sketch(width: 160, height: 160)
+        ..tool = DrawingTool.pen
+        ..libraryBrush = pencil
+        ..size = 128;
+      doc.start(const Offset(80.5, 80.5), 1, tilt, 0);
+      doc.finish();
+      expect([for (var x = 77; x <= 83; x++) doc.read(x, 80) >>> 24], expected);
+    }
+  });
   test(
     'Pencil contact follows point size, side contact and graphite grain',
     () {
@@ -658,6 +684,52 @@ void main() {
     pencil.reset();
     expect(pencil.shadeStart, defaultStart);
   });
+  test('procedural grains repeat the original Kotlin BrushTip coverage tile', () {
+    final stamp = brush('calligraphy-v1');
+    // Full 64 × 64 coverage digests from BrushTip.grain on the JVM.
+    const expected = {
+      'LINES': [2222956545, 1358184449],
+      'NOISE': [384663222, 3600443464],
+      'PAPER': [2495488227, 3829700389],
+    };
+    for (final entry in expected.entries) {
+      stamp.grainType = entry.key;
+      for (final (index, depth) in [1.0, .6].indexed) {
+        stamp.grainDepth = depth;
+        stamp.grainScale = 64;
+        var digest = 1;
+        for (var y = 0; y < 64; y++) {
+          for (var x = 0; x < 64; x++) {
+            digest = (31 * digest + (stamp.textureAt(x, y) * 255).round()) & 0xffffffff;
+          }
+        }
+        expect(digest, entry.value[index], reason: '${entry.key} at $depth');
+        final value = stamp.textureAt(11, 5);
+        stamp.grainScale = 128;
+        expect(stamp.textureAt(22, 10), value);
+        expect(stamp.textureAt(-106, 138), value);
+      }
+    }
+  });
+  test('line grain can follow the stamp or stay fixed across the canvas', () {
+    final tip = brush('manga-lines-v1')
+      ..grainType = 'LINES'
+      ..grainDepth = 1
+      ..grainScale = 64;
+    int sample(bool onCanvas, int centerY) {
+      tip.grainOnCanvas = onCanvas;
+      final doc = Sketch()
+        ..tool = DrawingTool.pen
+        ..libraryBrush = tip
+        ..size = 32;
+      doc.start(Offset(80, centerY.toDouble()), 1, 0, 0);
+      doc.finish();
+      return doc.read(80, centerY) >>> 24;
+    }
+    expect(sample(false, 80), sample(false, 84));
+    expect(sample(true, 80), lessThan(sample(true, 84)));
+  });
+
   test(
     'the native preset packages cover all engines and all bundled manga masks',
     () {

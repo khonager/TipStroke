@@ -12,6 +12,7 @@ import 'layer_filters.dart';
 export 'layer_filters.dart' show RasterFilter, FilterSettings, ColorizeInputs;
 export 'layer_blend.dart' show LayerBlendMode;
 import 'brush_catalog.dart';
+import 'native_graphite_grain.g.dart';
 import 'brush_aids.dart';
 export 'brush_aids.dart';
 import 'tip_adjustments.dart';
@@ -1822,7 +1823,11 @@ class Sketch {
     final chisel =
         brush == null && tool == DrawingTool.pen && nib == InkNib.chisel;
     final shade = brush?.pencil == true ? brush!.shadeAt(tilt) : 0.0;
-    final taper = brush?.widthAtSpeed(strokeSpeed, _strokeDiameter) ?? 1.0;
+    final taper = brush?.widthAtSpeed(
+      strokeSpeed,
+      _strokeDiameter,
+      erasing: tool == DrawingTool.eraser,
+    ) ?? 1.0;
     final widthFactor =
         brush?.widthAt(pressure) ?? (fixed ? 1.0 : .22 + .78 * pressure);
     final libraryPencil = brush?.pencil == true;
@@ -1860,11 +1865,17 @@ class Sketch {
     // Keep a subpixel point visible between pixel centers at its original density.
     final areaCoverage = libraryPencil ? (rawMinor * rawWide) / (minor * wide) : 1.0;
     final opacity = tipOpacity;
-    final baseOpacity = brush == null
+    final pencilDensity = libraryPencil
+        ? 1 + .015 * math.sin(center.dx * .047 + center.dy * .031)
+        : 1.0;
+    final pigmentOpacity = brush == null
         ? 1.0
         : brush.opacityAt(pressure) *
-              brush.flow * areaCoverage *
+              brush.flow * pencilDensity *
               (pencil ? 1 - shade * (1 - brush.shadeOpacity) : 1);
+    final baseOpacity = libraryPencil
+        ? (pigmentOpacity * 255).round().clamp(0, 255) / 255 * areaCoverage
+        : pigmentOpacity * areaCoverage;
     direction = aids.copyAngle(direction, copy);
     final reflected = aids.mirrorCopies == 2 && copy == 1;
     final sn = math.sin(direction), cs = math.cos(direction);
@@ -1965,11 +1976,14 @@ class Sketch {
     final feathered = brush != null && (brush.soft || brush.source['stamp'] != null);
     final hardness = !feathered ? 1.0 : brush.soft && brush.usesInkMesh ? .04 : brush.hardness;
     final customShape = brush?.shape == 'BRISTLES' || brush?.shape == 'IMAGE';
-    final textured = brush != null && brush.grainType != 'NONE';
+    final grain = brush?.stampGrain;
+    final stampGrain = grain != null && !brush!.grainOnCanvas;
+    final grainLeft = stampGrain ? center.dx - radius : 0.0;
+    final grainTop = stampGrain ? center.dy - radius : 0.0;
     final graphite = pencil || shading || brush?.graphite == true;
     final graphiteValley = libraryPencil
-        ? const [230, 190, 145, 100][(3 * shade * brush!.pencilGrain).round()] / 255
-        : 0.0;
+        ? const [230, 190, 145, 100][(3 * shade * brush!.pencilGrain).round()]
+        : 0;
     final pigment = strokeColor ?? color;
     final skipPainted = brush != null && tool == DrawingTool.pen &&
         unrestricted && pigment >>> 24 == 255;
@@ -2010,6 +2024,8 @@ class Sketch {
         rowRight = math.min(right, (middle + half).ceil() + 2);
       }
       final grainRow = y * 19349663;
+      // Android draws the permanent Pencil grain at .38 document px per texel.
+      final paperRow = libraryPencil ? ((y * 50 + 25) ~/ 19 & 255) * 256 : 0;
       final pickupRow = (y - top) * pickupWidth - left;
       for (int span = rowLeft; span < rowRight;) {
         final key = (y ~/ tileSize) * _stride + span ~/ tileSize;
@@ -2076,11 +2092,16 @@ class Sketch {
               }
               final shapeCoverage = customShape ? brush.shapeAt(u, v)
                   : u.abs() > 1 || v.abs() > 1 ? 0.0 : 1.0;
-              amount *= textured ? shapeCoverage * brush.textureAt(x, y, u: u, v: v) : shapeCoverage;
+              amount *= grain == null ? shapeCoverage : shapeCoverage * grain.sample(x - grainLeft, y - grainTop);
             }
-            if (graphite) {
+            if (libraryPencil) {
+              final col = (x * 50 + 25) ~/ 19 & 255;
+              final tooth = nativeGraphiteGrain[paperRow + col];
+              final coverage = graphiteValley + ((255 - graphiteValley) * tooth + 127) ~/ 255;
+              amount *= coverage / 255;
+            } else if (graphite) {
               final grain = ((x * 73856093) ^ grainRow) & 255;
-              amount *= libraryPencil ? graphiteValley + (1 - graphiteValley) * grain / 255 : _pencilGrainCoverage(grain, pressure);
+              amount *= _pencilGrainCoverage(grain, pressure);
             }
             if (tool == DrawingTool.eraser) {
               _eraseAt(x, y, amount, accumulate: true);
@@ -2448,6 +2469,24 @@ class Sketch {
 
   static int _mixPixels(int old, int target, double amount) {
     if (amount == 1 || old == target) return target;
+    if ((old & target) >>> 24 == 255) {
+      // For opaque pixels the alpha factors cancel. Truncating the weight
+      // changes each channel by less than 255 / 65536. Use the original
+      // calculation below whenever that could change the rounded result.
+      const unit = 1 << 16;
+      final weight = (amount * unit).toInt();
+      int channel(int shift) {
+        final start = (old >> shift) & 255, end = (target >> shift) & 255;
+        final rounded = start * unit + (end - start) * weight + unit ~/ 2;
+        final fraction = rounded & (unit - 1);
+        if (fraction < 256 || fraction >= unit - 256) return -1;
+        return rounded >> 16;
+      }
+      final red = channel(16), green = channel(8), blue = channel(0);
+      if (red >= 0 && green >= 0 && blue >= 0) {
+        return 0xff000000 | (red << 16) | (green << 8) | blue;
+      }
+    }
     final a = (old >>> 24) * (1 - amount), b = (target >>> 24) * amount;
     final alpha = a + b;
     if (alpha < .5) return 0;

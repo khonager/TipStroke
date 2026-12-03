@@ -168,17 +168,22 @@ void main() {
     await tester.pumpAndSettle();
   });
 
-  for (final size in [
-    const Size(320, 568),
-    const Size(360, 700),
-    const Size(640, 320),
-    const Size(736, 360),
-    const Size(768, 1024),
-    const Size(1024, 768),
+  for (final (size, textScale) in [
+    (const Size(320, 568), 1.0),
+    (const Size(360, 700), 1.0),
+    (const Size(640, 320), 1.0),
+    (const Size(736, 360), 1.0),
+    (const Size(768, 1024), 1.0),
+    (const Size(1024, 768), 1.0),
+    (const Size(320, 568), 2.0),
+    (const Size(640, 320), 2.0),
   ]) {
-    testWidgets('canvas controls stay reachable and anchored at $size', (
+    final viewport = '$size with ${textScale}x text';
+    testWidgets('canvas controls stay reachable and anchored at $viewport', (
       tester,
     ) async {
+      tester.platformDispatcher.textScaleFactorTestValue = textScale;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = size;
       addTearDown(tester.view.resetDevicePixelRatio);
@@ -277,6 +282,7 @@ void main() {
         }
         await tester.tap(find.byTooltip('Timeline options'));
         await tester.pumpAndSettle();
+        await tester.ensureVisible(find.text('Close timeline'));
         await tester.tap(find.text('Close timeline'));
         await tester.pumpAndSettle();
       } else {
@@ -303,6 +309,11 @@ void main() {
         doc.tool = DrawingTool.pen;
         doc.nib = InkNib.direct;
         final startCamera = camera();
+        void expectSameCamera() {
+          final current = camera();
+          expect((current.$1 - startCamera.$1).distance, lessThan(1e-8));
+          expect(current.$2, closeTo(startCamera.$2, 1e-12));
+        }
         final edge = landscapePhone
             ? Offset(original.left + 12, original.center.dy)
             : Offset(original.center.dx, original.top + 12);
@@ -314,12 +325,12 @@ void main() {
         await tester.pump();
         expect(find.byTooltip('Canvas actions'), findsNothing);
         expect(tester.getRect(surface).size, size);
-        expect(camera(), startCamera);
+        expectSameCamera();
         final returnPoint = original.center + const Offset(38, 28);
         await gesture.moveTo(returnPoint);
         await tester.pump();
         expect(find.byTooltip('Canvas actions'), findsOneWidget);
-        expect(camera(), startCamera);
+        expectSameCamera();
         await gesture.moveTo(edge);
         await tester.pump();
         await gesture.up();
@@ -338,7 +349,7 @@ void main() {
         await cancelled.cancel();
         await tester.pump();
         expect(find.byTooltip('Canvas actions'), findsOneWidget);
-        expect(camera(), startCamera);
+        expectSameCamera();
         expect(
           tester
               .widget<IconButton>(

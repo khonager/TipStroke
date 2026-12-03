@@ -64,7 +64,7 @@ for ((i=0; i<90; i++)); do
     read_report > "$out/report.txt" || true
     if grep -q '^passed ' "$out/report.txt"; then
         read_scene > "$out/brush-scene.argb"
-        test "$(wc -c < "$out/brush-scene.argb")" -eq $((256 * 336 * 4))
+        test "$(wc -c < "$out/brush-scene.argb")" -eq $((256 * 416 * 4))
         cat "$out/report.txt"
         exit 0
     fi
