@@ -45,7 +45,7 @@ jobs:
           export TIPSTROKE_KEYSTORE_FILE="$RUNNER_TEMP/lab.jks"
           printf '%s' "${SIGNING_KEY:?Missing signing key}" | base64 -d > "$TIPSTROKE_KEYSTORE_FILE"
           export TIPSTROKE_VERSION_CODE=$(( $(date -u +%s) - 1577836800 ))
-          export TIPSTROKE_VERSION_NAME=0.1.0-flutter.39
+          export TIPSTROKE_VERSION_NAME=0.1.0-flutter.40
           ./gradlew -Ptipstroke.flutterLab=true :app:assembleRelease
           cp app/build/outputs/apk/release/app-release.apk TipStroke-Flutter-Lab.apk
           signer=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
@@ -65,7 +65,7 @@ jobs:
         run: |
           gh release download flutter-lab-3 --pattern 'TipStroke-Flutter-Lab.apk*' --dir original-lab
           (cd original-lab && sha256sum -c TipStroke-Flutter-Lab.apk.sha256)
-          gh release download flutter-lab-38 --pattern 'TipStroke-Flutter-Lab.apk*' --dir previous-lab
+          gh release download flutter-lab-39 --pattern 'TipStroke-Flutter-Lab.apk*' --dir previous-lab
           (cd previous-lab && sha256sum -c TipStroke-Flutter-Lab.apk.sha256)
       - run: python3 -m pip install Pillow uiautomator2==3.7.1 perfetto
       - run: sudo chmod a+rw /dev/kvm
@@ -108,18 +108,18 @@ jobs:
         run: |
           sha256sum -c TipStroke-Flutter-Lab.apk.sha256
           cat > release-notes.md <<'NOTES'
-          Version: 0.1.0-flutter.39
+          Version: 0.1.0-flutter.40
 
-          In Core, open TipStroke, choose Development → Other versions, select 0.1.0-flutter.39, and tap Install. The update opens the shared Flutter gallery and keeps drawings saved in earlier versions.
+          In Core, open TipStroke, choose Development → Other versions, select 0.1.0-flutter.40, and tap Install. The update opens the shared Flutter gallery and keeps drawings saved in earlier versions.
 
-          Moving a timed image or movie previews its crossfade and surrounding paint blend modes. Dragging at a fixed time can reuse the decoded source frame. Cancel preserves the saved pose.
+          Drag the scrubber beneath the animation thumbnails to move backward or forward through drawings and holds. Tap the canvas during playback to pause on that frame. Your next stroke draws there. Two fingers still pan and zoom during playback.
 
-          The vault uses the gallery’s staggered covers and pinch preview. Pull down near the top of Drawings and hold to open your vault. Inside it, the passcode icon lets you choose a separate app passcode. Forgot passcode starts a 24-hour reset with a notification you can cancel. A device restart may extend the wait.
+          Adjust onion-skin opacity and frame counts with live previews. Adding a first video preserves existing drawing exposures. Ping-pong exports follow the preview, Play Once GIFs stop after one pass, and PNG sequences include a numbered image for each timeline tick.
 
-          When an empty gallery finds drawings from the original editor, Bring in existing drawings opens the copy picker. Opening an older drawing directly preserves its stack and reuses the editable copy.
+          Gallery stack actions are available from inside the stack.
           NOTES
           if [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/experiment/flutter-drawing" --jq .object.sha)" != "$GITHUB_SHA" ]]; then
             echo "A newer candidate is being tested."
             exit 0
           fi
-          gh release create flutter-lab-39 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false --title 'TipStroke Flutter migration 0.1.0-flutter.39' --notes-file release-notes.md TipStroke-Flutter-Lab.apk TipStroke-Flutter-Lab.apk.sha256
+          gh release create flutter-lab-40 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false --title 'TipStroke Flutter migration 0.1.0-flutter.40' --notes-file release-notes.md TipStroke-Flutter-Lab.apk TipStroke-Flutter-Lab.apk.sha256
