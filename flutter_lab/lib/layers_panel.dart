@@ -154,7 +154,7 @@ class _LayerControlsState extends State<_LayerControls>
     with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   static const accent = Color(0xffff836d);
   static const dropColor = Color(0xff75a7ff);
-  static const rowHeight = 58.0;
+  double rowHeight = 58;
   static const groupHeadingHeight = 44.0;
   Sketch get doc => widget.doc;
   late final scroll = ScrollController(
@@ -181,6 +181,13 @@ class _LayerControlsState extends State<_LayerControls>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final scaler = MediaQuery.textScalerOf(context);
+    rowHeight = math.max(58, (scaler.scale(13) + scaler.scale(11)) * 1.5 + 6);
   }
 
   @override
@@ -1092,61 +1099,72 @@ class _LayerControlsState extends State<_LayerControls>
         final opacity = opacityLayer == id
             ? draft ?? doc.layerOpacity(index)
             : doc.layerOpacity(index);
+        final percentage = _OpacityLabel(
+          opacity,
+          const TextStyle(fontSize: 12, color: Color(0xffd5d3d5)),
+          prefix: 'Opacity ',
+        );
+        final slider = Semantics(
+          label: label,
+          child: Listener(
+            onPointerCancel: (_) => clearOpacity(),
+            child: Slider(
+              value: opacity,
+              activeColor: accent,
+              inactiveColor: const Color(0xff49484e),
+              onChangeStart: (_) => opacityLayer = id,
+              onChanged: (v) {
+                if (opacityLayer != id ||
+                    index >= doc.layerCount ||
+                    doc.layerId(index) != id)
+                  return;
+                draftOpacity.value = v;
+                _opacityFrame.schedule(() {
+                  final draft = draftOpacity.value;
+                  if (opacityLayer != id ||
+                      index >= doc.layerCount ||
+                      doc.layerId(index) != id ||
+                      draft == null) {
+                    return;
+                  }
+                  doc.previewLayerAppearance(
+                    index,
+                    draft,
+                    doc.layerBlendMode(index),
+                  );
+                  widget.onPreview?.call();
+                });
+              },
+              onChangeEnd: (v) {
+                final target = opacityLayer;
+                clearOpacity();
+                if (target == id &&
+                    index < doc.layerCount &&
+                    doc.layerId(index) == id) {
+                  update(doc.setLayerOpacity(index, v));
+                }
+              },
+            ),
+          ),
+        );
         return Padding(
           padding: const EdgeInsets.fromLTRB(8, 3, 5, 0),
-          child: Row(
-            children: [
-              _OpacityLabel(
-                opacity,
-                const TextStyle(fontSize: 12, color: Color(0xffd5d3d5)),
-                prefix: 'Opacity ',
-              ),
-              Expanded(
-                child: Semantics(
-                  label: label,
-                  child: Listener(
-                    onPointerCancel: (_) => clearOpacity(),
-                    child: Slider(
-                      value: opacity,
-                      activeColor: accent,
-                      inactiveColor: const Color(0xff49484e),
-                      onChangeStart: (_) => opacityLayer = id,
-                      onChanged: (v) {
-                        if (opacityLayer != id ||
-                            index >= doc.layerCount ||
-                            doc.layerId(index) != id)
-                          return;
-                        draftOpacity.value = v;
-                        _opacityFrame.schedule(() {
-                          final draft = draftOpacity.value;
-                          if (opacityLayer != id ||
-                              index >= doc.layerCount ||
-                              doc.layerId(index) != id ||
-                              draft == null) {
-                            return;
-                          }
-                          doc.previewLayerAppearance(
-                            index,
-                            draft,
-                            doc.layerBlendMode(index),
-                          );
-                          widget.onPreview?.call();
-                        });
-                      },
-                      onChangeEnd: (v) {
-                        final target = opacityLayer;
-                        clearOpacity();
-                        if (target == id &&
-                            index < doc.layerCount &&
-                            doc.layerId(index) == id) {
-                          update(doc.setLayerOpacity(index, v));
-                        }
-                      },
-                    ),
-                  ),
-                ),
-              ),
-            ],
+          child: LayoutBuilder(
+            builder: (context, bounds) {
+              final labelSize = MediaQuery.textScalerOf(context).scale(12);
+              if (bounds.maxWidth < labelSize * 'Opacity 100%'.length + 96) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [percentage, slider],
+                );
+              }
+              return Row(
+                children: [
+                  percentage,
+                  Expanded(child: slider),
+                ],
+              );
+            },
           ),
         );
       },

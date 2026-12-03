@@ -128,8 +128,14 @@ class ToolDock extends StatelessWidget {
               ? (available / slot).floor().clamp(1, entries.length)
               : entries.length;
           final cell = math.min(slot, available / across);
+          // A horizontal row only needs the height of its icon and label.
+          // Keep the wider cells for large type without making them square.
+          final rowHeight = math.max(
+            extent,
+            20 + 3 + MediaQuery.textScalerOf(context).scale(10.5) * 1.12 + 8,
+          );
           final crossCell = math.min(
-            slot,
+            vertical ? slot : rowHeight,
             cross / (entries.length / across).ceil(),
           );
           return Align(

@@ -344,7 +344,18 @@ class CanvasFooter extends StatelessWidget {
             if (selection != null)
               Padding(
                 padding: const EdgeInsets.only(bottom: 4),
-                child: ChromeIsland(child: selection!),
+                child: ChromeIsland(
+                  child:
+                      !besideDock &&
+                          MediaQuery.textScalerOf(context).scale(12) > 16
+                      ? ConstrainedBox(
+                          constraints: BoxConstraints(
+                            maxHeight: MediaQuery.sizeOf(context).height * .18,
+                          ),
+                          child: SingleChildScrollView(child: selection!),
+                        )
+                      : selection!,
+                ),
               ),
             if (besideDock)
               Row(children: [dock, const SizedBox(width: 8), options])
@@ -408,66 +419,32 @@ class LandscapeCanvasWorkspace extends StatelessWidget {
           return Row(
             textDirection: reverse ? TextDirection.rtl : TextDirection.ltr,
             children: [
-              Opacity(opacity: showTools ? 1 : 0, child: Offstage(
-                offstage: hideRails,
-                child: SizedBox(
-                  width: gutter,
-                  child: Padding(
-                    padding: EdgeInsets.fromLTRB(
-                      reverse ? 0 : 6,
-                      3,
-                      reverse ? 6 : 0,
-                      5,
-                    ),
-                    child: Align(
-                      alignment: reverse
-                          ? Alignment.centerRight
-                          : Alignment.centerLeft,
-                      child: ConstrainedBox(
-                        constraints: BoxConstraints(
-                          maxWidth: dockWidth,
-                          maxHeight: 350,
-                        ),
-                        child: ChromeIsland(
-                          child: Padding(
-                            padding: const EdgeInsets.all(2),
-                            child: tools,
-                          ),
-                        ),
+              Opacity(
+                opacity: showTools ? 1 : 0,
+                child: Offstage(
+                  offstage: hideRails,
+                  child: SizedBox(
+                    width: gutter,
+                    child: Padding(
+                      padding: EdgeInsets.fromLTRB(
+                        reverse ? 0 : 6,
+                        3,
+                        reverse ? 6 : 0,
+                        5,
                       ),
-                    ),
-                  ),
-                ),
-              )),
-              Expanded(child: canvas),
-              Opacity(opacity: showTools ? 1 : 0, child: Offstage(
-                offstage: hideRails,
-                child: SizedBox(
-                  width: gutter,
-                  child: Padding(
-                    padding: EdgeInsets.fromLTRB(
-                      reverse ? 6 : 2,
-                      4,
-                      reverse ? 2 : 6,
-                      5,
-                    ),
-                    child: Align(
-                      alignment: reverse
-                          ? Alignment.centerLeft
-                          : Alignment.centerRight,
-                      child: SingleChildScrollView(
-                        child: ChromeIsland(
-                          child: Padding(
-                            padding: const EdgeInsets.all(3),
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                colors,
-                                if (brush != null) brush!,
-                                if (tip != null) tip!,
-                                if (deselect != null) deselect!,
-                                if (selection != null) selection!,
-                              ],
+                      child: Align(
+                        alignment: reverse
+                            ? Alignment.centerRight
+                            : Alignment.centerLeft,
+                        child: ConstrainedBox(
+                          constraints: BoxConstraints(
+                            maxWidth: dockWidth,
+                            maxHeight: 350,
+                          ),
+                          child: ChromeIsland(
+                            child: Padding(
+                              padding: const EdgeInsets.all(2),
+                              child: tools,
                             ),
                           ),
                         ),
@@ -475,7 +452,47 @@ class LandscapeCanvasWorkspace extends StatelessWidget {
                     ),
                   ),
                 ),
-              )),
+              ),
+              Expanded(child: canvas),
+              Opacity(
+                opacity: showTools ? 1 : 0,
+                child: Offstage(
+                  offstage: hideRails,
+                  child: SizedBox(
+                    width: gutter,
+                    child: Padding(
+                      padding: EdgeInsets.fromLTRB(
+                        reverse ? 6 : 2,
+                        4,
+                        reverse ? 2 : 6,
+                        5,
+                      ),
+                      child: Align(
+                        alignment: reverse
+                            ? Alignment.centerLeft
+                            : Alignment.centerRight,
+                        child: SingleChildScrollView(
+                          child: ChromeIsland(
+                            child: Padding(
+                              padding: const EdgeInsets.all(3),
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  colors,
+                                  if (brush != null) brush!,
+                                  if (tip != null) tip!,
+                                  if (deselect != null) deselect!,
+                                  if (selection != null) selection!,
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
             ],
           );
         },
