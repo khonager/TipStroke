@@ -5,6 +5,8 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart' show compute;
 import 'gallery_order.dart';
 import 'native_import.dart';
+import 'native_package.dart'
+    show nativePackageByteLimit, nativePackageEntryLimit;
 import 'sketch.dart';
 
 Future<List<String>> _unpack(({String file, String dest}) request) async {
@@ -12,7 +14,7 @@ Future<List<String>> _unpack(({String file, String dest}) request) async {
   try {
     final archive = ZipDecoder().decodeStream(input, throwOnError: true);
     var total = 0;
-    if (archive.length > 100000)
+    if (archive.length > nativePackageEntryLimit)
       throw const FormatException('Too many project files.');
     final names = <String>{};
     for (final entry in archive) {
@@ -31,7 +33,7 @@ Future<List<String>> _unpack(({String file, String dest}) request) async {
           !names.add(entry.name))
         throw const FormatException('Invalid project file path.');
       total += entry.size;
-      if (entry.size < 0 || total > 2 * 1024 * 1024 * 1024)
+      if (entry.size < 0 || total > nativePackageByteLimit)
         throw const FormatException(
           'Project package exceeds the native 2 GiB limit.',
         );

@@ -8,9 +8,9 @@
 
 | Work | Latest result | What closes it |
 | --- | --- | --- |
-| Verify .34 in Core and TestFlight | Android build, native editable-copy and mobile codec checks passed. | Install the published candidate over .33 through Core. Confirm the new TestFlight build is valid and available to the existing internal groups. |
+| Verify .34 in Core and TestFlight | Signed .34 is published on GitHub. All four Android comparison runs, native editable-copy, mobile codec and iPhone checks passed. | Install the published candidate over .33 through Core. Confirm the new TestFlight build is valid and available to the existing internal groups. |
 | Keep long animations practical | The shared editor uses timed clips and transform keys. A regression covers a 20-minute still with two keys. Android passed a synthetic reproduction of the 19.17-second seek into an audio tail. | Verify disk-based export and reopen for editable projects and finished movies, then assess memory across a full-length production. |
-| Next bundle regression | The new gallery tests passed. The wider suite exposed a photo-scale test that taps an old position after the Layers panel scrolls. | Recheck the slider after cancellation and rerun the suite. Verify the exported Android Files document in the system picker's actual destination. |
+| Next bundle regression | The gallery and photo-scale checks passed in the full 436-test run. Editable package export now streams media to disk. A separate regression covers importing video over 512 MiB and the 2 GiB interchange limit. | Verify the exported Android Files document in the system picker's actual destination and rerun the complete suite against the bundled changes. |
 
 **Live release checks** · [Android build and comparison](https://github.com/khonager/TipStroke/actions/runs/47092881685) · [Core picker upgrade](https://github.com/khonager/TipStroke/actions/runs/47092786660) · [iPhone and iPad](https://github.com/khonager/TipStroke/actions/runs/47092881458) · [TestFlight delivery](https://github.com/khonager/TipStroke/actions/runs/47092931278) · [Next bundle’s mobile export check](https://github.com/khonager/TipStroke/actions/runs/47096768352)
 

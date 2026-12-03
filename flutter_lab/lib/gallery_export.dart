@@ -341,7 +341,23 @@ class _BatchState extends State<_Batch> {
       }
 
       bool saved;
-      if (format == BatchFormat.mp4 ||
+      if (format == BatchFormat.editable) {
+        final drawings = <ProjectPackageInput>[];
+        for (final (i, project) in widget.projects.indexed) {
+          progress(i, project.name);
+          final doc = Sketch();
+          await SketchStore(project.sketchFile).open(doc);
+          drawings.add((name: project.name, drawing: doc.snapshotForDisk()));
+        }
+        if (!mounted) return;
+        saved = await deliverEditableProjects(
+          context,
+          destination,
+          drawings.length == 1 ? drawings.single.name : 'Drawings',
+          drawings,
+          stacks: widget.stacks,
+        );
+      } else if (format == BatchFormat.mp4 ||
           format == BatchFormat.progressMp4 ||
           ((destination == ExportDestination.library ||
                   (share &&

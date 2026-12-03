@@ -123,6 +123,7 @@ void main() {
         matching: find.byType(Slider),
       );
       await t.ensureVisible(finder);
+      await t.pumpAndSettle();
       final center = t.getCenter(finder);
       final canceled = await t.startGesture(center);
       await canceled.moveBy(const Offset(24, 0));
@@ -132,7 +133,7 @@ void main() {
       expect(live.undoCount, before);
       expect(live.layerPhoto(1)!.scale, original.scale);
       expect(t.widget<Slider>(finder).value, original.scale);
-      final gesture = await t.startGesture(center);
+      final gesture = await t.startGesture(t.getCenter(finder));
       await gesture.moveBy(const Offset(30, 0));
       await t.pump();
       final scale = t.widget<Slider>(finder).value;

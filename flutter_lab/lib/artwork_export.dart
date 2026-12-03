@@ -4,7 +4,6 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:archive/archive.dart' show getCrc32;
-import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart' show compute;
 import 'package:flutter/material.dart';
 import 'package:image/image.dart' as img;
@@ -316,22 +315,45 @@ class _ExportDialogState extends State<_ExportDialog> {
   );
 }
 
+Future<bool> deliverEditableProjects(
+  BuildContext context,
+  ExportDestination destination,
+  String title,
+  List<ProjectPackageInput> projects, {
+  List<ProjectPackageStack> stacks = const [],
+}) async {
+  final dir = await Directory.systemTemp.createTemp(
+    'tipstroke-project-export-',
+  );
+  try {
+    final name = '${exportBaseName(title)}.tipstroke';
+    final file = File('${dir.path}/$name');
+    await compute(
+      (r) => writeNativePackages(r.file, r.projects, stacks: r.stacks),
+      (file: file, projects: projects, stacks: stacks),
+    );
+    if (!context.mounted) return false;
+    return await deliverExportFile(
+      context,
+      destination,
+      file,
+      name,
+      'application/octet-stream',
+    );
+  } finally {
+    await dir.delete(recursive: true);
+  }
+}
+
 Future<void> exportEditableProject(
   BuildContext context,
   Sketch doc,
   String title,
 ) async {
   try {
-    final result = await compute(encodeNativePackage, (
-      drawing: doc.snapshotForDisk(),
-      name: title,
-    ));
-    final name = title.replaceAll(RegExp(r'[/\\\x00-\x1f]'), '_').trim();
-    await FilePicker.saveFile(
-      fileName: '${name.isEmpty ? "Drawing" : name}.tipstroke',
-      bytes: result,
-      mimeType: 'application/octet-stream',
-    );
+    await deliverEditableProjects(context, ExportDestination.files, title, [
+      (drawing: doc.snapshotForDisk(), name: title),
+    ]);
   } catch (error) {
     if (context.mounted)
       ScaffoldMessenger.of(

@@ -50,7 +50,8 @@ class ImportedClip {
     }
 
     final size = await file.length();
-    if (size <= 0 || size > (kind == 'gif' ? 32 : 512) * 1024 * 1024) {
+    if (size <= 0 ||
+        (kind != 'video' && size > (kind == 'gif' ? 32 : 512) * 1024 * 1024)) {
       throw const FormatException('The media file is empty or too large.');
     }
     late final int duration, width, height;

@@ -12,10 +12,11 @@ Future<ui.Image> _assetFrame(
   int sourceUs,
   int edge,
 ) async {
-  final bytes = asset.kind == 'video'
-      ? await MediaDecoder.frame(file.path, sourceUs ~/ 1000, edge)
-      : await file.readAsBytes();
-  final buffer = await ui.ImmutableBuffer.fromUint8List(bytes);
+  final buffer = asset.kind == 'video'
+      ? await ui.ImmutableBuffer.fromUint8List(
+          await MediaDecoder.frame(file.path, sourceUs ~/ 1000, edge),
+        )
+      : await ui.ImmutableBuffer.fromFilePath(file.path);
   try {
     final descriptor = await ui.ImageDescriptor.encoded(buffer);
     try {
