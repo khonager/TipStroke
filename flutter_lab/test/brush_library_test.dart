@@ -419,6 +419,27 @@ void main() {
     },
   );
 
+  test('portable Pencil samples the original paper for upright and side contact', () {
+    final pencil = brush('pencil-v1')
+      ..opacity = .5
+      ..flow = 1
+      ..shadeOpacity = 1
+      ..pencilGrain = 1;
+    // Original Graphite.grain, the permanent renderer's .38 scale,
+    // quantized contact alpha, and upright/fully tilted valley masks.
+    for (final (tilt, expected) in [
+      (0.0, [124, 122, 125, 122, 122, 119, 119]),
+      (1.3, [107, 94, 113, 94, 96, 73, 79]),
+    ]) {
+      final doc = Sketch(width: 160, height: 160)
+        ..tool = DrawingTool.pen
+        ..libraryBrush = pencil
+        ..size = 128;
+      doc.start(const Offset(80.5, 80.5), 1, tilt, 0);
+      doc.finish();
+      expect([for (var x = 77; x <= 83; x++) doc.read(x, 80) >>> 24], expected);
+    }
+  });
   test(
     'Pencil contact follows point size, side contact and graphite grain',
     () {

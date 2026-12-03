@@ -1,7 +1,9 @@
 package dev.tipstroke.core.brush
 
+import dev.tipstroke.core.drawing.Graphite
 import dev.tipstroke.core.model.BrushPreset
 import java.io.File
+import java.util.Base64
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -22,6 +24,28 @@ class FlutterCatalogTest {
         }
         if (System.getenv("TIPSTROKE_EXPORT_BRUSHES") == "1") templates.writeText(blanks)
         assertEquals(blanks, templates.readText())
+    }
+
+    @Test
+    fun sharedPencilUsesNativePaperGrain() {
+        val repository = generateSequence(File("").absoluteFile) { it.parentFile }
+            .first { File(it, "flutter_lab/pubspec.yaml").isFile }
+        val destination = File(repository, "flutter_lab/lib/native_graphite_grain.g.dart")
+        val grain = Graphite.grain()
+        val pixels = ByteArray(grain.width * grain.height) { grain.coverage(it).toByte() }
+        val encoded = Base64.getEncoder().encodeToString(pixels).chunked(96)
+        // Keep the texture synchronous for input, replay and offline exports.
+        val expected = buildString {
+            appendLine("// Generated from Graphite.grain() by FlutterCatalogTest.")
+            appendLine("import 'dart:convert';")
+            appendLine("import 'dart:typed_data';")
+            appendLine()
+            appendLine("final Uint8List nativeGraphiteGrain = base64Decode(")
+            for (line in encoded) appendLine("  '$line'")
+            appendLine(");")
+        }
+        if (System.getenv("TIPSTROKE_EXPORT_BRUSHES") == "1") destination.writeText(expected)
+        assertEquals(expected, destination.readText())
     }
 
     @Test
