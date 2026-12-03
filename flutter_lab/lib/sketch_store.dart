@@ -224,7 +224,7 @@ class SketchStore {
       if (dormantNames.isNotEmpty) {
         dormant.addAll(await compute(_readDormantTiles, (directory: _blobs.path, names: dormantNames)));
         for (final tile in dormant.entries) {
-          _stored[tile.value] = tile.key;
+          _stored[tile.value.bytes] = tile.key;
         }
       }
     }
@@ -466,7 +466,8 @@ class SketchStore {
       (_) => random.nextInt(256).toRadixString(16).padLeft(2, '0'),
     ).join();
     final fresh = <Uint32List, String>{};
-    final photos = <Uint8List, String>{};
+    final verbatim = <Uint8List, String>{};
+    var serial = 0;
     final layers = <Map<String, dynamic>>[];
     final references = <String>{};
     bool known(String? name) =>
@@ -474,40 +475,37 @@ class SketchStore {
         (retainVersions ||
             _currentBlobs.contains(name) ||
             _previousBlobs.contains(name));
+    String fileForBytes(Uint8List bytes, String extension) {
+      final old = _stored[bytes];
+      final name = known(old)
+          ? old!
+          : verbatim.putIfAbsent(bytes, () => '$revision-${serial++}.$extension');
+      references.add(name);
+      return name;
+    }
+
     Map<String, String> tileMap(Map<int, Uint32List> tiles) {
       final names = <String, String>{};
       for (final key in tiles.keys) {
-        if (tiles is CelTiles && tiles.encoded.containsKey(key)) {
-          final name = _stored[tiles.encoded[key]!];
-          if (known(name)) {
-            names[key.toString()] = name!;
-            references.add(name);
-            continue;
-          }
+        final encoded = tiles is CelTiles ? tiles.encoded[key] : null;
+        if (encoded != null) {
+          names[key.toString()] = fileForBytes(encoded.bytes, 'z');
+          continue;
         }
-        final e = MapEntry(key, tiles[key]!);
-        final old = _stored[e.value];
+        final pixels = tiles[key]!;
+        final old = _stored[pixels];
         final name = known(old)
             ? old!
-            : fresh.putIfAbsent(e.value, () => '$revision-${fresh.length}.z');
-        names[e.key.toString()] = name;
+            : fresh.putIfAbsent(pixels, () => '$revision-${serial++}.z');
+        names[key.toString()] = name;
         references.add(name);
       }
       return names;
     }
 
-    String photoFile(Uint8List bytes) {
-      final old = _stored[bytes];
-      final name = known(old)
-          ? old!
-          : photos.putIfAbsent(bytes, () => '$revision-${photos.length}.photo');
-      references.add(name);
-      return name;
-    }
-
     for (final layer in image.layers) {
       final bytes = layer.photoBytes;
-      final photo = bytes == null ? null : photoFile(bytes);
+      final photo = bytes == null ? null : fileForBytes(bytes, 'photo');
       layers.add({
         'metadata': layer.metadata,
         'tiles': tileMap(layer.tiles),
@@ -515,17 +513,17 @@ class SketchStore {
         if (layer.maskBytes.isNotEmpty)
           'photoMaskFiles': {
             for (final entry in layer.maskBytes.entries)
-              entry.key: photoFile(entry.value),
+              entry.key: fileForBytes(entry.value, 'photo'),
           },
         if (layer.cels.isNotEmpty)
           'cels': {for (final e in layer.cels.entries) e.key: tileMap(e.value)},
       });
     }
     try {
-      for (final photo in photos.entries) {
+      for (final blob in verbatim.entries) {
         await File(
-          '${_blobs.path}/${photo.value}',
-        ).writeAsBytes(photo.key, flush: true);
+          '${_blobs.path}/${blob.value}',
+        ).writeAsBytes(blob.key, flush: true);
       }
       final pending = fresh.entries.toList();
       for (int i = 0; i < pending.length; i += _batchSize) {
@@ -553,7 +551,7 @@ class SketchStore {
       );
       if (remainingBytes != null) {
         archiveBytes = await _staging.length();
-        for (final name in [...fresh.values, ...photos.values]) {
+        for (final name in [...fresh.values, ...verbatim.values]) {
           archiveBytes += await File('${_blobs.path}/$name').length();
         }
         if (archiveBytes > remainingBytes)
@@ -567,7 +565,7 @@ class SketchStore {
     } catch (_) {
       _needsSweep = true;
       if (retainVersions) {
-        for (final name in [...fresh.values, ...photos.values]) {
+        for (final name in [...fresh.values, ...verbatim.values]) {
           final orphan = File('${_blobs.path}/$name');
           if (await orphan.exists()) await orphan.delete();
         }
@@ -580,7 +578,7 @@ class SketchStore {
     _currentBlobs = references;
     _base = revision;
     fresh.forEach((pixels, name) => _stored[pixels] = name);
-    photos.forEach((bytes, name) => _stored[bytes] = name);
+    verbatim.forEach((bytes, name) => _stored[bytes] = name);
     if (retainVersions) return archiveBytes;
     // Garbage collection follows the atomic commit and retains the previous generation.
     // A crash before or during cleanup cannot delete a referenced tile.

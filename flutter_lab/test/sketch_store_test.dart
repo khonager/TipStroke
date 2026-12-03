@@ -62,8 +62,11 @@ void main() {
     expect(loading, isNotNull);
     await loading;
     expect(reopened.prepareFrame(0, () => true), isNull);
+    final cold = (reopened.snapshotForDisk().layers.single.cels[reopened.frameId(1)] as CelTiles).encoded.values.single;
+    expect(cold.cached, isNull);
     final copy = SketchStore(File('${file.path}-portable'));
     await copy.save(reopened);
+    expect(cold.cached, isNull);
     reopened.renameLayer(0, 'Saved while inactive');
     await store.save(reopened);
     reopened.selectFrame(0);
