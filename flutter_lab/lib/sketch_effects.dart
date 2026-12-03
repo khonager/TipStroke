@@ -10,8 +10,23 @@ extension SketchEffects on Sketch {
     final source = _filterSource(layer);
     // Even the widest motion kernel reaches at most two neighboring tiles on
     // either side. Keep the transient full-resolution replacement under 3 MiB.
-    return source.existingTiles.isNotEmpty &&
-        math.min(tileCount, source.existingTiles.length * 25) <= 48;
+    final tiles = source.existingTiles;
+    const limit = 48;
+    if (tiles.isEmpty || tiles.length > limit) return false;
+    if (math.min(tileCount, tiles.length * 25) <= limit) return true;
+    if (canOverlayFilterPreview(index)) return false;
+    // Adjacent source tiles share their halo. Count distinct output tiles before
+    // sending lower, clipped or blended artwork to an isolated preview.
+    final input = FilterInput(
+      width,
+      height,
+      Sketch.tileSize,
+      Sketch._stride,
+      tiles,
+    );
+    const widest = FilterSettings(kind: RasterFilter.motion);
+    return input.targetTiles(widest.maxRadius + 2, limit: limit).length <=
+        limit;
   }
 
   bool canOverlayFilterPreview(int index) {

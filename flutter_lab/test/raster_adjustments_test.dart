@@ -48,6 +48,20 @@ void main() {
       expect(find.text('Raster adjustment'), findsNothing);
     },
   );
+  test(
+    'adjacent tiles on a lower layer share the preview budget at maximum blur radius',
+    () {
+      final tile = Uint32List(Sketch.tilePixels)..[0] = 0xff123456;
+      final doc = Sketch(width: 2048, height: 2048)
+        ..addImportedTiles(0, {85: tile, 86: tile, 101: tile, 102: tile})
+        ..addLayer();
+      expect(doc.canOverlayFilterPreview(0), false);
+      expect(doc.canPreviewFilterOnCanvas(0), true);
+      doc.addImportedTiles(0, {170: tile, 171: tile, 186: tile, 187: tile});
+      expect(doc.canPreviewFilterOnCanvas(0), false);
+    },
+  );
+
   testWidgets(
     'Layers previews a large translucent top layer on the canvas and applies once',
     (t) async {
