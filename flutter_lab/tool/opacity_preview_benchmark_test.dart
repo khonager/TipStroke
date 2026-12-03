@@ -1,11 +1,35 @@
 // flutter test tool/opacity_preview_benchmark_test.dart -r expanded
 import 'dart:typed_data';
+import 'dart:ui';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ink_lab/sketch.dart';
 import 'package:ink_lab/tile_overview.dart';
 
 void main() {
+  test('visible opacity preparation on a zoomed dense 8K canvas', () {
+    final doc = Sketch(width: 8192, height: 8192);
+    final ink = Uint32List(Sketch.tilePixels)..[0] = 0xff224466;
+    final tiles = {for (var i = 0; i < doc.tileCount; i++) i: ink};
+    doc.addImportedTiles(0, tiles);
+    doc.addLayer();
+    doc.addImportedTiles(1, tiles);
+    const viewport = Rect.fromLTWH(1792, 1792, 256, 256);
+    final samples = <int>[];
+    for (var pass = 0; pass < 12; pass++) {
+      final clock = Stopwatch()..start();
+      var count = 0;
+      for (var i = 0; i < 1000; i++) {
+        count += doc.opacityWarmTiles(1, viewport).length;
+      }
+      final elapsed = clock.elapsedMicroseconds;
+      expect(count, 4000);
+      if (pass >= 2) samples.add(elapsed);
+    }
+    samples.sort();
+    print('8K visible tile lookup: ${samples[samples.length ~/ 2]} µs per 1000');
+  });
+
   test('cost of rebuilding 16 visible tiles during an opacity preview', () {
     const cache = String.fromEnvironment(
       'TIPSTROKE_OPACITY_CACHE',

@@ -934,3 +934,12 @@ asynchronously, so the fit windows cover fewer than the 70 expected animation
 frames and the capped opacity windows cover only the latest reported frames.
 This repeated run also leaves S25 smoothness open.
 [Five gesture comparisons per signed APK](https://github.com/khonager/TipStroke/actions/runs/47022847764)
+
+On the development branch, opacity preparation for a zoomed-in canvas can
+search the tiles inside the viewport directly. With two painted layers on an
+8K document and four visible tiles, 1,000 lookups on the same Flutter test
+runner took a median 30.5 ms before the change and 3.0 ms afterward
+(ten batches after two warmups). This measures finding the tiles to prepare.
+The cost of compositing overlapping layers and delivering frames during a
+slider drag still needs separate measurement. Reproduce the lookup in
+`flutter_lab/tool/opacity_preview_benchmark_test.dart`.
