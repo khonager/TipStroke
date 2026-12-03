@@ -262,6 +262,24 @@ void main() {
     expect(doc.videoPositionUs, 958333);
   });
 
+  testWidgets('play resumes near the end and replays after the final position', (t) async {
+    final doc = videoSketch()..seekVideo(999000);
+    await t.pumpWidget(MaterialApp(home: Scaffold(body: StatefulBuilder(
+      builder: (_, refresh) => TimelinePanel(
+        doc: doc, change: () => refresh(() {}), preview: () => refresh(() {}),
+        playing: (_) => refresh(() {}),
+      ),
+    ))));
+    await t.tap(find.byTooltip('Play animation'));
+    await t.pump();
+    expect(doc.videoPositionUs, 999000);
+    await t.pump(const Duration(milliseconds: 1));
+    expect(doc.videoPositionUs, 999999);
+    await t.tap(find.byTooltip('Play animation'));
+    await t.pump();
+    expect(doc.videoPositionUs, 0);
+  });
+
   testWidgets('scrubbing a video reveals its drawing thumbnail in both directions', (t) async {
     final doc = videoSketch()..setFps(60);
     for (var tick = 1; tick < 60; tick++) {

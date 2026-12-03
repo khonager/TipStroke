@@ -307,7 +307,7 @@ class TimelinePanelState extends State<TimelinePanel>
     }
     videoStart =
         doc.videoEdit != null &&
-            doc.videoPositionUs >= doc.videoEdit!.durationUs - 2000
+            doc.videoPositionUs >= doc.videoEdit!.durationUs - 1
         ? 0
         : doc.videoPositionUs;
     startTick =
