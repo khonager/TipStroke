@@ -848,3 +848,21 @@ it. Undo budgeting counts each allocated paint buffer once and allows 32 bytes
 per tile reference for the separate frame maps. A 2048-square regression drawing
 with 32 painted tiles duplicates its frame 64 times, undoes all 64 duplications
 and redoes them, retaining the original pixels.
+
+### Signed Flutter .20 and .24 on the same Android emulator
+
+Six 250 ms drags with a 256 px Direct round brush on a 1024 px canvas used
+1.65 CPU seconds on .20 and 1.52 on .24. A 450 ms opacity drag used 0.33 CPU
+seconds on each. Both changed the sampled stroke from RGB (37, 35, 43) to
+(211, 210, 212). Both pinches restored the baseline image exactly.
+
+| Interaction | .20 p95 build / raster | .24 p95 build / raster | Frames over 16.7 ms, .20 then .24 |
+| --- | --- | --- | --- |
+| Pinch to fit | 3.5 / 17.3 ms | 2.8 / 18.9 ms | 6/14 and 8/14 |
+| Live layer opacity | 3.8 / 18.4 ms | 12.9 / 17.8 ms | 19/40 and 6/19 |
+
+The opacity sample had fewer over-budget frames and fewer reported frames overall.
+Pinch still exceeded the 60 Hz raster budget. Android FrameTimeline yielded
+one surface transaction across the opacity samples and none for the pinch.
+Those traces cannot establish on-screen cadence or input-to-ink latency on the S25.
+[Signed Android comparison](https://github.com/khonager/TipStroke/actions/runs/47014343939)
