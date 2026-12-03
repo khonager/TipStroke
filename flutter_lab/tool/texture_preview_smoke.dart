@@ -77,8 +77,11 @@ Future<String> checkTexturePlayback(File movie, int durationMs) async {
     await ready.writeAsString('ready', flush: true);
     final screenshot = File('${movie.parent.path}/texture-preview.png');
     final wait = Stopwatch()..start();
+    // A cold iOS simulator can take over two minutes to capture the paused
+    // display. Playback timing above is measured before this host-side wait.
+    final screenshotTimeout = Duration(seconds: Platform.isIOS ? 240 : 90);
     while (!await screenshot.exists() &&
-        wait.elapsed < const Duration(seconds: 90)) {
+        wait.elapsed < screenshotTimeout) {
       await Future<void>.delayed(const Duration(milliseconds: 150));
     }
     if (!await screenshot.exists()) {
