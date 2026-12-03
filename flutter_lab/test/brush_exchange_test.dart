@@ -322,6 +322,38 @@ void main() {
     await tester.pump();
     expect(find.text('No matching brushes.'), findsOneWidget);
   });
+  testWidgets(
+    'compact landscape can scroll filters away to reach brush previews',
+    (tester) async {
+      tester.view.physicalSize = const Size(640, 280);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final dir = Directory.systemTemp.createTempSync('brush-landscape');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: BrushShelf(
+              library: BrushPreferences(
+                File('${dir.path}/brushes.json'),
+                stock,
+              ),
+              active: stock.first,
+            ),
+          ),
+        ),
+      );
+      final search = find.byType(TextField);
+      expect(search.hitTestable(), findsOneWidget);
+      await tester.dragFrom(tester.getCenter(search), const Offset(0, -180));
+      await tester.pumpAndSettle();
+      expect(search.hitTestable(), findsNothing);
+      expect(find.byTooltip('Create tip').hitTestable(), findsOneWidget);
+      expect(find.byType(ListTile).hitTestable(), findsWidgets);
+      expect(tester.takeException(), isNull);
+    },
+  );
   testWidgets('hold and drag reorders and saves the brush library', (
     tester,
   ) async {

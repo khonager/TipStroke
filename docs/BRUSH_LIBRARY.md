@@ -13,6 +13,8 @@ sharing, export, duplicate/delete, description, and favorite reordering inline.
 The preview itself selects the tip. All card content remains scrollable at large
 font sizes and in split windows.
 
+In the Flutter library, open a category and tap its export icon to save the complete pack in shelf order. Search only changes which brushes are shown. **Export visible brushes** in Library actions saves the filtered selection.
+
 ## Original tips
 
 Create tip offers **Custom tip** (the existing shape-and-grain creator) and
