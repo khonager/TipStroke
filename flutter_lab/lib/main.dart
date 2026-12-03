@@ -370,6 +370,10 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     surface.currentState?.abort();
     final erasing = pin == null && doc.tool == DrawingTool.eraser;
     final previousTipSize = doc.activeBrush?.size;
+    void equip(LibraryBrush brush) {
+      if (pin != null) prefs.assignPin(pin, brush.id);
+      _equipBrush(brush, erasing: erasing);
+    }
     final chosen = await showModalBottomSheet<LibraryBrush>(
       context: context,
       showDragHandle: true,
@@ -381,6 +385,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
         erasing: erasing,
         forPin: pin != null,
         initialCategory: category,
+        onTipSaved: equip,
       ),
     );
     if (!mounted) return;
@@ -399,8 +404,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       setState(() {});
       return;
     }
-    if (pin != null) prefs.assignPin(pin, chosen.id);
-    _equipBrush(chosen, erasing: erasing);
+    equip(chosen);
   }
 
   void _equipBrush(LibraryBrush brush, {required bool erasing}) {

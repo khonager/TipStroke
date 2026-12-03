@@ -13,6 +13,8 @@ sharing, export, duplicate/delete, description, and favorite reordering inline.
 The preview itself selects the tip. All card content remains scrollable at large
 font sizes and in split windows.
 
+Saving a created or edited tip equips it for drawing and keeps the library open. Opening the library from a dock slot also assigns the saved tip to that slot.
+
 In the Flutter library, open a category and tap its export icon to save the complete pack in shelf order. Search only changes which brushes are shown. **Export visible brushes** in Library actions saves the filtered selection. Each category holds up to 200 brushes. At capacity, existing members can still be removed. Importing a pack that would overflow an existing category leaves the library intact.
 
 ## Original tips

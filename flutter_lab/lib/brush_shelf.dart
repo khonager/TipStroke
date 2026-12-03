@@ -18,11 +18,13 @@ class BrushShelf extends StatefulWidget {
     this.forPin = false,
     this.color = defaultSpecimenColor,
     this.initialCategory,
+    this.onTipSaved,
   });
   final int color;
   final bool erasing;
   final bool forPin;
   final String? initialCategory;
+  final ValueChanged<LibraryBrush>? onTipSaved;
   final BrushPreferences library;
   final LibraryBrush? active;
   @override
@@ -66,6 +68,7 @@ class _BrushShelfState extends State<BrushShelf> {
   String? error;
   String query = '';
   bool busy = false;
+  LibraryBrush? _editedTip;
   BrushPreferences get shelf => widget.library;
   bool matches(LibraryBrush brush, String query) =>
       brush.name.toLowerCase().contains(query) ||
@@ -110,9 +113,11 @@ class _BrushShelfState extends State<BrushShelf> {
     try {
       await run();
       await shelf.save();
+      if (mounted && _editedTip != null) widget.onTipSaved?.call(_editedTip!);
     } catch (e) {
       if (mounted) setState(() => error = e.toString());
     } finally {
+      _editedTip = null;
       if (mounted) setState(() => busy = false);
     }
   }
@@ -153,6 +158,7 @@ class _BrushShelfState extends State<BrushShelf> {
       _samples.remove(brush);
       _sampleRevisions[brush] = (_sampleRevisions[brush] ?? 0) + 1;
     }
+    _editedTip = current;
   }
 
   Future<void> editCategory(String command, String category) async {

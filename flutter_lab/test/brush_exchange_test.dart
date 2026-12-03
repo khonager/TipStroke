@@ -24,10 +24,15 @@ void main() {
       final dir = Directory.systemTemp.createTempSync('tip-templates');
       addTearDown(() => dir.deleteSync(recursive: true));
       final prefs = BrushPreferences(File('${dir.path}/brushes.json'), stock);
+      final equipped = <LibraryBrush>[];
       await tester.pumpWidget(
         MaterialApp(
           home: Scaffold(
-            body: BrushShelf(library: prefs, active: stock.first),
+            body: BrushShelf(
+              library: prefs,
+              active: stock.first,
+              onTipSaved: equipped.add,
+            ),
           ),
         ),
       );
@@ -53,7 +58,12 @@ void main() {
           );
           await tester.pump(const Duration(milliseconds: 40));
         }
-        if (!accept) expect(prefs.custom, isEmpty);
+        if (!accept) {
+          expect(prefs.custom, isEmpty);
+          expect(equipped, isEmpty);
+        } else {
+          expect(equipped.last.id, prefs.custom.last);
+        }
       }
       final saved = (await tester.runAsync(() => BrushPreferences.load(dir)))!;
       final tips = saved.brushes
