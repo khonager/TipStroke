@@ -2080,6 +2080,19 @@ class _Paper extends StatefulWidget {
   State<_Paper> createState() => _PaperState();
 }
 
+class _OpacityTextures {
+  _OpacityTextures(this.revision, this.step);
+  final int revision, step;
+  ui.Image? below, full;
+  bool disposed = false;
+
+  void dispose() {
+    disposed = true;
+    below?.dispose();
+    full?.dispose();
+  }
+}
+
 class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBindingObserver {
   String? initialPaintLayer;
   late final fillFeedback = FillFeedback(this);
@@ -2090,6 +2103,57 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
   final images = <int, ui.Image>{};
   final versions = <int, int>{};
   final rawVersions = <int, (int, int)>{};
+  final opacityTextures = <int, _OpacityTextures>{};
+  (int, int, int)? _opacityContext;
+  int _preparedOpacityTiles = 0;
+
+  void _clearOpacityTextures() {
+    for (final pair in opacityTextures.values) {
+      pair.dispose();
+    }
+    opacityTextures.clear();
+    _opacityContext = null;
+  }
+
+  (ui.Image, ui.Image)? _opacityTexturesFor(int index, int step) {
+    if (_opacityContext == null) return null;
+    final doc = widget.doc;
+    final revision = doc.contentRevision(index);
+    var pair = opacityTextures[index];
+    if (pair != null && (pair.revision != revision || pair.step != step)) {
+      pair.dispose();
+      opacityTextures.remove(index);
+      pair = null;
+    }
+    if (pair == null) {
+      // At full resolution 64 pairs occupy 8 MiB. Spread first uploads over
+      // frames; cold tiles continue to use the normal display compositor.
+      if (_preparedOpacityTiles >= 2 || opacityTextures.length >= 64) return null;
+      final endpoints = doc.opacityEndpoints(index);
+      if (endpoints == null) return null;
+      _preparedOpacityTiles++;
+      final slot = _OpacityTextures(revision, step);
+      opacityTextures[index] = slot;
+      void accept(ui.Image result, bool full) {
+        if (slot.disposed || !mounted) {
+          result.dispose();
+          return;
+        }
+        if (full) {
+          slot.full = result;
+        } else {
+          slot.below = result;
+        }
+        if (slot.below != null && slot.full != null) _schedule();
+      }
+      slot.below = _uploadTile(endpoints.$1, step, (image) => accept(image, false));
+      slot.full = _uploadTile(endpoints.$2, step, (image) => accept(image, true));
+      pair = slot;
+    }
+    final below = pair.below, full = pair.full;
+    return below != null && full != null ? (below, full) : null;
+  }
+
   final pending = <int>{};
   int texturePressureEpoch = 0;
   bool syncImagesSupported = true;
@@ -2506,6 +2570,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
   void didHaveMemoryPressure() {
     widget.doc.reportMemoryPressure();
     texturePressureEpoch++;
+    _clearOpacityTextures();
     cancelOpacityWarmup();
     widget.doc.releaseOpacityPreviewCache();
     final visible = area.isEmpty ? Rect.zero : _visibleDocumentRect();
@@ -2824,6 +2889,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
     if (old.fitViewport != widget.fitViewport) _edgeInputTransform = null;
     requestMedia();
     if (generation != widget.doc.generation) {
+      _clearOpacityTextures();
       _interruptFit();
       quickFit.cancel();
       polygonCorners.clear();
@@ -3086,6 +3152,14 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
   }
 
   void _beginTilePaint() {
+    final doc = widget.doc;
+    final contextKey = doc.canInterpolateTopOpacity
+        ? (doc.generation, doc.artworkRevision, doc.effectiveBackground) : null;
+    if (contextKey != _opacityContext) {
+      _clearOpacityTextures();
+      _opacityContext = contextKey;
+    }
+    _preparedOpacityTiles = 0;
     final measures = widget.diagnostics;
     if (measures != null) {
       final activity = fitStart != null ? 'Pinch to fit' :
@@ -3131,6 +3205,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
       WidgetsBinding.instance.cancelFrameCallbackWithId(frame);
     }
     widget.doc.previewBase = null;
+    _clearOpacityTextures();
     filterOverlay?.image.dispose();
     mediaImage?.dispose();
     holdTimer?.cancel();
@@ -3854,6 +3929,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
                   motionOverlay,
                   filterOverlay,
                   imageFor,
+                  _opacityTexturesFor,
                   (index) => rawVersions[index]?.$1,
                   _beginTilePaint,
                   _endTilePaint,
@@ -3895,6 +3971,7 @@ class _CanvasPainter extends CustomPainter {
     this.motionOverlay,
     this.filterOverlay,
     this.imageFor,
+    this.opacityTexturesFor,
     this.rawImageLayer,
     this.beginTilePaint,
     this.endTilePaint,
@@ -3916,6 +3993,7 @@ class _CanvasPainter extends CustomPainter {
   final FillFeedback fillFeedback;
   final Sketch doc;
   final ui.Image? Function(int, int, bool, int?) imageFor;
+  final (ui.Image, ui.Image)? Function(int, int) opacityTexturesFor;
   final int? Function(int) rawImageLayer;
   final VoidCallback beginTilePaint, endTilePaint;
   final Offset origin;
@@ -4001,6 +4079,20 @@ class _CanvasPainter extends CustomPainter {
           if (revision == 0) continue;
           final rawLayer = isolated != null && doc.isIsolatedPaintTile(index, isolated.index)
               ? isolated.index : null;
+          final offset = Offset(
+            (x * Sketch.tileSize).toDouble(),
+            (y * Sketch.tileSize).toDouble(),
+          );
+          if (circle == null && rawLayer == null && isolated?.index == 1) {
+            final endpoints = opacityTexturesFor(index, step);
+            if (endpoints != null) {
+              ink.color = Colors.white;
+              paintTile(endpoints.$1, offset);
+              ink.color = rawTint;
+              paintTile(endpoints.$2, offset);
+              continue;
+            }
+          }
           final image = imageFor(index, step, includeBackground, rawLayer);
           // On Skia a previous texture can remain visible during its asynchronous
           // replacement. Apply opacity only to images that actually hold raw ink.
@@ -4012,10 +4104,6 @@ class _CanvasPainter extends CustomPainter {
           final revealing =
               inside != null && outside != null && fillFeedback.affects(index, revision);
           if (image == null && !revealing) continue;
-          final offset = Offset(
-            (x * Sketch.tileSize).toDouble(),
-            (y * Sketch.tileSize).toDouble(),
-          );
           if (revealing) {
             // Only tiles crossing the moving circle need a path clip. Keep a
             // device-pixel margin so the antialiased rim is always clipped.

@@ -666,6 +666,26 @@ class Sketch {
     return true;
   }
 
+  // Over opaque paper, normal top-layer opacity interpolates between the
+  // same two opaque colors at every pixel, including in a box-filtered tile.
+  bool get canInterpolateTopOpacity {
+    final preview = _layerPreview;
+    return preview != null && _layers.length == 2 &&
+        identical(preview.layer, _layers.last) && preview.mode == LayerBlendMode.normal &&
+        _canCacheOpacity && _paperPreview == null && previewBase == null && effectiveBackground >>> 24 == 255 &&
+        _layers.every((layer) => layer.visible && layer.activePhoto == null &&
+            layer.clipSourceId == null && layer.blendMode == LayerBlendMode.normal);
+  }
+
+  (Uint32List, Uint32List)? opacityEndpoints(int index) {
+    final key = index ~/ columns * _stride + index % columns;
+    if (!_layers[0].existingTiles.containsKey(key) ||
+        !_layers[1].existingTiles.containsKey(key)) return null;
+    final below = _compositeTile(index, includeBackground: true, beforeLayer: 1);
+    final full = _compositeTile(index, includeBackground: true, fullOpacityLayer: 1);
+    return below == null || full == null ? null : (below, full);
+  }
+
   Uint32List? isolatedPaintTile(int index, int layerIndex) =>
       _layers[layerIndex].existingTiles[index ~/ columns * _stride + index % columns];
 
@@ -1256,6 +1276,7 @@ class Sketch {
     bool showPhotoPreview = false,
     bool showAppearancePreview = false,
     int? beforeLayer,
+    int? fullOpacityLayer,
   }) {
     final key = (index ~/ columns) * _stride + index % columns;
     Uint32List? result;
@@ -1308,7 +1329,7 @@ class Sketch {
       final preview = identical(layer, layerPreview?.layer)
           ? layerPreview
           : null;
-      final opacity = preview?.opacity ?? layer.opacity;
+      final opacity = index == fullOpacityLayer ? 1.0 : preview?.opacity ?? layer.opacity;
       final mode = preview?.mode ?? layer.blendMode;
       if ((!mediaDrawingActive && layer.backgroundTiles == null) ||
           !layer.visible ||

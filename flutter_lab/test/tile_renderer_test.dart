@@ -8,7 +8,38 @@ import 'support/canvas_snapshot.dart';
 const dark = 0xff242328;
 
 void main() {
-  testWidgets('a shared solid fill uploads once and detaches an edited tile', (t) async {
+  test(
+    'opacity interpolation is reserved for ordinary overlapping paint over opaque paper',
+    () {
+      final tile = Uint32List(Sketch.tilePixels)..[0] = 0xff44aa77;
+      final doc = Sketch(width: 128, height: 128)
+        ..addImportedTiles(0, {0: tile})
+        ..addLayer()
+        ..addImportedTiles(1, {0: tile});
+      void preview(int layer, [LayerBlendMode mode = LayerBlendMode.normal]) =>
+          doc.previewLayerAppearance(layer, .75, mode);
+      preview(0);
+      expect(doc.canInterpolateTopOpacity, isFalse);
+      preview(1);
+      expect(doc.canInterpolateTopOpacity, isTrue);
+      preview(1, LayerBlendMode.multiply);
+      expect(doc.canInterpolateTopOpacity, isFalse);
+      preview(1);
+      doc.setBackground(0xffabcdef, .5);
+      expect(doc.canInterpolateTopOpacity, isFalse);
+      doc.setBackground(0xffabcdef, 1);
+      doc.setLayerBlendMode(0, LayerBlendMode.multiply);
+      expect(doc.canInterpolateTopOpacity, isFalse);
+      doc.setLayerBlendMode(0, LayerBlendMode.normal);
+      expect(doc.canInterpolateTopOpacity, isTrue);
+      doc.clearLayerAppearancePreview();
+      expect(doc.canInterpolateTopOpacity, isFalse);
+    },
+  );
+
+  testWidgets('a shared solid fill uploads once and detaches an edited tile', (
+    t,
+  ) async {
     final doc = Sketch(width: 384, height: 128)..color = 0xff337755;
     await doc.fillAt(0, 0);
     final view = CanvasSnapshot(t);
@@ -19,7 +50,11 @@ void main() {
     expect(first.isCloneOf(second), isTrue);
     final dynamic page = t.state(find.byType(DrawingPage));
     final Sketch live = page.doc;
-    live..tool = DrawingTool.pen..nib = InkNib.direct..size = 12..color = 0xff992222;
+    live
+      ..tool = DrawingTool.pen
+      ..nib = InkNib.direct
+      ..size = 12
+      ..color = 0xff992222;
     live.start(const Offset(64, 64), 1, 0, 0);
     live.finish();
     page.setState(() {});
@@ -45,7 +80,7 @@ void main() {
       await view.pixels();
       final isolatedTexture = view.paper.images[0];
       expect(isolatedTexture, isNotNull);
-      Object? mixedTexture;
+      Object? belowTexture, aboveTexture;
       for (final opacity in [.25, .75]) {
         active.previewLayerAppearance(1, opacity, LayerBlendMode.normal);
         page.setState(() {});
@@ -58,25 +93,94 @@ void main() {
         expect((b >>> 16) & 255, 0);
         expect((b >>> 8) & 255, closeTo(255 * (1 - opacity), 1));
         expect(view.paper.images[0], same(isolatedTexture));
-        if (mixedTexture != null) {
-          expect(view.paper.images[1], isNot(same(mixedTexture)));
-        }
-        mixedTexture = view.paper.images[1];
+        final pair = view.paper.opacityTextures[1];
+        expect(pair.below, isNotNull);
+        expect(pair.full, isNotNull);
+        belowTexture ??= pair.below;
+        aboveTexture ??= pair.full;
+        expect(pair.below, same(belowTexture));
+        expect(pair.full, same(aboveTexture));
       }
       active.clearLayerAppearancePreview();
       page.setState(() {});
       final finalPixels = await view.pixels();
+      expect(view.paper.opacityTextures, isEmpty);
       expect(finalPixels(right.dx.floor(), right.dy.floor()), 0xff0000ff);
       expect(view.paper.images[0], same(isolatedTexture));
       active.setLayerOpacity(1, .5);
       page.setState(() {});
       final committed = await view.pixels();
-      expect(committed(left.dx.floor(), left.dy.floor()) >>> 16 & 255, closeTo(128, 1));
+      expect(
+        committed(left.dx.floor(), left.dy.floor()) >>> 16 & 255,
+        closeTo(128, 1),
+      );
       expect(view.paper.images[0], same(isolatedTexture));
       active.undo();
       page.setState(() {});
       await view.pixels();
       expect(view.paper.images[0], same(isolatedTexture));
+    },
+  );
+
+  testWidgets(
+    'overlapping translucent ink matches committed color at reduced resolution',
+    (t) async {
+      t.view.devicePixelRatio = 1;
+      addTearDown(t.view.resetDevicePixelRatio);
+      const edge = Sketch.tileSize;
+      final bottom = Uint32List(Sketch.tilePixels),
+          top = Uint32List(Sketch.tilePixels);
+      for (var y = 0; y < edge; y++) {
+        for (var x = 0; x < edge; x++) {
+          final i = y * edge + x;
+          bottom[i] = ((x * 19 + y * 7) & 255) << 24 | 0x24aad5;
+          top[i] =
+              ((x * 3 + y * 23) & 255) << 24 | (x.isEven ? 0xdf360f : 0x474491);
+        }
+      }
+      const key = 3 * 8 + 3;
+      final doc = Sketch(width: 1024, height: 1024)
+        ..setBackground(0xff3d2c19, 1)
+        ..addImportedTiles(0, {key: bottom})
+        ..setLayerOpacity(0, .61)
+        ..addLayer()
+        ..addImportedTiles(1, {key: top});
+      final view = CanvasSnapshot(t);
+      await view.open(doc);
+      final dynamic page = t.state(find.byType(DrawingPage));
+      final Sketch live = page.doc;
+      for (final opacity in [.17, .49, .86]) {
+        live.previewLayerAppearance(1, opacity, LayerBlendMode.normal);
+        page.setState(() {});
+        final preview = await view.pixels();
+        expect(view.paper.opacityTextures[key].step, greaterThan(1));
+        live.clearLayerAppearancePreview();
+        live.setLayerOpacity(1, opacity);
+        page.setState(() {});
+        final committed = await view.pixels();
+        expect(view.paper.opacityTextures, isEmpty);
+        final origin = view.screen(384, 384);
+        final dx = view.screen(385, 384) - origin,
+            dy = view.screen(384, 385) - origin;
+        var largestDifference = 0;
+        for (var y = 3; y < 126; y += 3) {
+          for (var x = 3; x < 126; x += 3) {
+            final point = origin + dx * x.toDouble() + dy * y.toDouble();
+            final a = preview(point.dx.floor(), point.dy.floor());
+            final b = committed(point.dx.floor(), point.dy.floor());
+            for (final shift in [0, 8, 16, 24]) {
+              final delta = (((a >>> shift) & 255) - ((b >>> shift) & 255))
+                  .abs();
+              if (delta > largestDifference) largestDifference = delta;
+            }
+          }
+        }
+        expect(
+          largestDifference,
+          lessThanOrEqualTo(2),
+          reason: 'top opacity $opacity',
+        );
+      }
     },
   );
 
@@ -134,7 +238,8 @@ void main() {
     final doc = Sketch(width: 512, height: 128);
     doc.addImportedTiles(0, {
       for (var i = 0; i < doc.tileCount; i++)
-        i: Uint32List(Sketch.tilePixels)..fillRange(0, Sketch.tilePixels, 0xff000000),
+        i: Uint32List(Sketch.tilePixels)
+          ..fillRange(0, Sketch.tilePixels, 0xff000000),
     });
     doc.setLayerOpacity(0, .5);
     final view = CanvasSnapshot(t);
