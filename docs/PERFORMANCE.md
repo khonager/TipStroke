@@ -1010,3 +1010,18 @@ was RGB (175, 175, 178) on .26 and (176, 176, 179) on .27. These are separate
 touch drags. The shared compositor regression uses identical numeric opacity
 and compares all pixel channels. S25 and Apple hardware timings remain open.
 [Signed Android comparison](https://github.com/khonager/TipStroke/actions/runs/47035750691)
+
+### Uniform ColorDrop layers and animation playback after .27
+
+A five-pass cloud Dart engine check on a blank 1024-square paint layer measured
+319 ms per fill before sharing solid tiles and 0.52 ms after the change. The
+8192-square case took 4.8 ms with one 128-square paint buffer for all 4096 tile
+positions. These timings cover the document operation. They exclude gesture
+recognition, screen rendering and writing the project to disk.
+
+The shared editor also reuses a display texture for consecutive identical tiles
+within one paint pass. Tests cover independent edits, history, edge padding,
+editable reopen and the reveal boundary on a partially transparent layer.
+Animation export shares immutable paint between frames while an encoder holds
+them, and ordinary timeline playback looks up exposure boundaries by binary
+search. Galaxy S25 frame pacing and physical pen latency remain unmeasured.
