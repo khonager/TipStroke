@@ -21,6 +21,7 @@ extension SketchTimeline on Sketch {
       i++
     ) {
       for (final l in _layers) {
+        if (l.backgroundTiles != null) continue;
         for (final key in l.cels[frameId(i)]?.keys ?? const <int>[]) {
           _touch(key);
         }
@@ -94,7 +95,8 @@ extension SketchTimeline on Sketch {
     final visible = Map<int, Uint32List>.of(layer.tiles);
     var applied = false;
     void swap() {
-      layer.tiles.keys.forEach(_touch);
+      layer.existingTiles.keys.forEach(_touch);
+      if (_onionPreview) _invalidateNeighbors();
       if (!applied) {
         if (enabled) layer.photo = activePhoto;
         layer.backgroundTiles = enabled ? visible : null;
@@ -109,7 +111,8 @@ extension SketchTimeline on Sketch {
         }
       }
       applied = !applied;
-      layer.tiles.keys.forEach(_touch);
+      layer.existingTiles.keys.forEach(_touch);
+      if (_onionPreview) _invalidateNeighbors();
     }
 
     swap();
@@ -214,14 +217,18 @@ extension SketchTimeline on Sketch {
     cancel();
     if (_onionPreview) _invalidateNeighbors();
     final id = frameId(index);
-    for (final l in _layers) {
-      for (final key in l.tiles.keys) {
-        _touch(key);
+    _preparedFillRevision = null;
+    final sourceVideo = _videoEdit != null || previewBase != null;
+    for (final layer in _layers) {
+      if (layer.backgroundTiles != null && !sourceVideo) {
+        // Shared artwork stays on screen. Changed cels and onion ghosts still
+        // invalidate their own tiles, including wherever they overlap it.
+        layer.frameId = id;
+        continue;
       }
-      l.frameId = id;
-      for (final key in l.tiles.keys) {
-        _touch(key);
-      }
+      layer.existingTiles.keys.forEach(_touch);
+      layer.frameId = id;
+      layer.existingTiles.keys.forEach(_touch);
     }
     _selectedFrame = index;
     if (_onionPreview) _invalidateNeighbors();

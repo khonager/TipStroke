@@ -16,6 +16,30 @@ void dot(Sketch s, int x, int color) {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   test(
+    'changing cels reuses static background tiles and refreshes overlapping paint',
+    () {
+      final s = Sketch(width: 384, height: 128);
+      dot(s, 16, 0xff224466);
+      dot(s, 180, 0xff224466);
+      s.setTimelineBackground(0, true);
+      s.addLayer();
+      dot(s, 180, 0xffaa2211);
+      s.addFrame();
+      for (final onions in [false, true]) {
+        s.setOnionPreview(onions);
+        final backgroundRevision = s.contentRevision(0);
+        final overlapRevision = s.contentRevision(1);
+        s.selectFrame(0);
+        expect(s.contentRevision(0), backgroundRevision);
+        expect(s.contentRevision(1), greaterThan(overlapRevision));
+        expect(s.compositePixel(180, 20), 0xffaa2211);
+        s.selectFrame(1);
+        expect(s.contentRevision(0), backgroundRevision);
+        expect(s.compositePixel(180, 20), 0xff224466);
+      }
+    },
+  );
+  test(
     'media gaps show only shared artwork, and drawing in a gap creates a source-timed cel',
     () {
       final s = Sketch();
