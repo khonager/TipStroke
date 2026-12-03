@@ -87,6 +87,15 @@ public final class TipStrokeMediaPlugin implements FlutterPlugin, MethodChannel.
             }
             return;
         }
+        if (call.method.equals("legacyCanvasPresets")) {
+            Map<String, ?> values = context.getSharedPreferences("canvas-presets", Context.MODE_PRIVATE).getAll();
+            Map<String, Object> saved = new HashMap<>();
+            if (values.get("saved") instanceof String) saved.put("custom", values.get("saved"));
+            if (values.get("favorites") instanceof String) saved.put("favorites", values.get("favorites"));
+            if (values.get("default-id") instanceof String) saved.put("default", values.get("default-id"));
+            result.success(saved);
+            return;
+        }
         if (call.method.equals("canvasLayerBytes")) {
             result.success(canvasLayerBytes);
             return;

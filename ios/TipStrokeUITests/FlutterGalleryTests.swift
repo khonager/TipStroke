@@ -6,6 +6,10 @@ final class FlutterGalleryTests: XCTestCase {
     func testDrawSaveAndReopenThroughNativeGallery() throws {
         continueAfterFailure = false
         let app = XCUIApplication()
+        app.launchArguments += [
+            "-canvas.saved", #"[{"id":"migration-paper","name":"Studio postcard","width":1280,"height":960}]"#,
+            "-canvas.favorites", "migration-paper",
+        ]
         func item(_ label: String) -> XCUIElement {
             app.descendants(matching: .any).matching(NSPredicate(format: "label == %@ OR identifier == %@", label, label)).firstMatch
         }
@@ -25,6 +29,10 @@ final class FlutterGalleryTests: XCTestCase {
         let create = item("Create")
         XCTAssertTrue(create.waitForExistence(timeout: 8))
         XCTAssertTrue(item("Choose your paper").exists, app.debugDescription)
+        let migratedPaper = app.descendants(matching: .any).matching(
+            NSPredicate(format: "label CONTAINS %@", "Studio postcard")
+        ).firstMatch
+        XCTAssertTrue(migratedPaper.waitForExistence(timeout: 8), app.debugDescription)
         keep(app.screenshot(), "Stacked paper canvas sizes")
         create.tap()
         let pen = item("Pen")

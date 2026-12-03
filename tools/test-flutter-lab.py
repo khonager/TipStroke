@@ -1,9 +1,11 @@
 """Upgrade an installed Flutter lab, open its ink, then draw and reopen a new project."""
 from io import BytesIO
 from pathlib import Path
+import json
 import re
 import subprocess
 import time
+from tempfile import TemporaryDirectory
 import xml.etree.ElementTree as ET
 
 from PIL import Image
@@ -120,6 +122,32 @@ adb("shell", "am", "force-stop", PACKAGE)
 
 measure_large_brush(PACKAGE, adb, launch, find)
 
+# Seed the old native preference format on this disposable CI emulator.
+adb("shell", "am", "force-stop", PACKAGE)
+adb("root")
+adb("wait-for-device")
+app_path = "/data/user/0/" + PACKAGE
+prefs_path = app_path + "/shared_prefs"
+paper_path = prefs_path + "/canvas-presets.xml"
+owner = adb("shell", "stat", "-c", "%u:%g", app_path).strip()
+with TemporaryDirectory() as directory:
+    local = Path(directory) / "canvas-presets.xml"
+    existing = adb("shell", "sh", "-c", "'if test -f " + paper_path + "; then cat " + paper_path + "; fi'").strip()
+    prefs = ET.fromstring(existing) if existing else ET.Element("map")
+    for key, value in {
+        "saved": json.dumps([{"id": "migration-paper", "name": "Studio postcard", "width": 1280, "height": 960}]),
+        "favorites": json.dumps(["migration-paper"]),
+    }.items():
+        entry = prefs.find(f"string[@name='{key}']")
+        if entry is None:
+            entry = ET.SubElement(prefs, "string", name=key)
+        entry.text = value
+    local.write_bytes(ET.tostring(prefs))
+    adb("shell", "mkdir", "-p", prefs_path)
+    adb("push", str(local), paper_path)
+    adb("shell", "chown", owner, prefs_path, paper_path)
+    adb("shell", "restorecon", "-RF", prefs_path)
+
 # Verify the new release opens both generations of user data.
 adb("install", "-r", "TipStroke-Flutter-Lab.apk")
 launch()
@@ -215,6 +243,7 @@ find("Close layers", tap=True)
 adb("shell", "input", "keyevent", "BACK")
 find("New drawing", tap=True)
 find("Choose your paper")
+find("Studio postcard")
 find("Create")
 Path("flutter-paper-chooser.png").write_bytes(
     subprocess.check_output(["adb", "exec-out", "screencap", "-p"], timeout=30)

@@ -67,6 +67,17 @@ public final class TipStrokeMediaPlugin: NSObject, FlutterPlugin {
             result("\(model) · iOS \(UIDevice.current.systemVersion) · \(version) (\(build))")
             return
         }
+        if call.method == "legacyCanvasPresets" {
+            let defaults = UserDefaults.standard
+            var saved = [String: Any]()
+            saved["custom"] = defaults.string(forKey: "canvas.saved")
+            saved["default"] = defaults.string(forKey: "canvas.default")
+            if let pins = defaults.string(forKey: "canvas.favorites") {
+                saved["favorites"] = pins.split(separator: "|").map(String.init)
+            }
+            result(saved)
+            return
+        }
         if call.method == "canvasLayerBytes" {
             let bytes = min(UInt64(512 / 3 * 256 * 256 * 4), ProcessInfo.processInfo.physicalMemory / 128)
             result(Int64(bytes))
