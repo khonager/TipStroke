@@ -72,14 +72,7 @@ public final class StylusActivity extends FlutterActivity {
                     result.success(null);
                     break;
                 case "legacyDrawingPreferences":
-                    SharedPreferences gestures = getSharedPreferences("gesture-settings", MODE_PRIVATE);
-                    SharedPreferences drawing = getSharedPreferences("drawing-ui", MODE_PRIVATE);
-                    Map<String, Boolean> saved = new HashMap<>();
-                    if (gestures.contains("hide_navigation_bar"))
-                        saved.put("focusedDrawing", gestures.getBoolean("hide_navigation_bar", true));
-                    if (drawing.contains("hold-tool-picker"))
-                        saved.put("holdToolPicker", drawing.getBoolean("hold-tool-picker", true));
-                    result.success(saved);
+                    result.success(legacyDrawingPreferences());
                     break;
                 case "legacyButtons":
                     SharedPreferences prefs = getSharedPreferences("gesture-settings", MODE_PRIVATE);
@@ -109,6 +102,27 @@ public final class StylusActivity extends FlutterActivity {
         restoreRefreshRate();
         heldKeys.clear();
         super.cleanUpFlutterEngine(engine);
+    }
+
+    private Map<String, Object> legacyDrawingPreferences() {
+        Map<String, ?> gestures = getSharedPreferences("gesture-settings", MODE_PRIVATE).getAll();
+        Map<String, Object> saved = new HashMap<>();
+        String[][] keys = {
+            {"focusedDrawing", "hide_navigation_bar"}, {"rotationLocked", "rotation_locked"},
+            {"hover", "show_stylus_hover_preview"}, {"holdMs", "hold_delay"},
+            {"fillAnimationMs", "fill_animation_ms"}, {"smudge", "smudge_strength"},
+            {"imageSnapping", "image_snapping"}, {"imageSnapAngle", "image_snap_angle"},
+            {"imageSnapStrength", "image_snap_strength"}
+        };
+        for (String[] key : keys) {
+            Object value = gestures.get(key[1]);
+            if (value instanceof Float) value = ((Float) value).doubleValue();
+            if (value instanceof Boolean || value instanceof Number) saved.put(key[0], value);
+        }
+        SharedPreferences drawing = getSharedPreferences("drawing-ui", MODE_PRIVATE);
+        if (drawing.contains("hold-tool-picker"))
+            saved.put("holdToolPicker", drawing.getBoolean("hold-tool-picker", true));
+        return saved;
     }
 
     private boolean focusRequested;

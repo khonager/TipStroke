@@ -29,7 +29,14 @@ void main() {
       if (call.method == 'setDrawingFocus')
         focusChanges.add(call.arguments as bool);
       if (call.method == 'legacyDrawingPreferences') {
-        return {'focusedDrawing': false, 'holdToolPicker': false};
+        return {
+          'focusedDrawing': false,
+          'holdToolPicker': false,
+          'imageSnapAngle': 30,
+          'smudge': .8,
+          'holdMs': 620,
+          'rotationLocked': true,
+        };
       }
       if (call.method == 'legacyButtons') return {'secondary': 'redo'};
       return null;
@@ -117,14 +124,20 @@ void main() {
     final initial = (await BrushPreferences.load(dir)).gestures;
     expect(initial.focusedDrawing, isFalse);
     expect(initial.holdToolPicker, isFalse);
+    expect(initial.imageSnapAngle, 30);
+    expect(initial.smudge, .8);
+    expect(initial.holdMs, 620);
+    expect(initial.rotationLocked, isTrue);
     await File('${dir.path}/brushes.json').writeAsString(
       jsonEncode({
-        'gestures': {'focusedDrawing': true},
+        'gestures': {'focusedDrawing': true, 'smudge': .2},
       }),
     );
     final saved = (await BrushPreferences.load(dir)).gestures;
     expect(saved.focusedDrawing, isTrue);
     expect(saved.holdToolPicker, isFalse);
+    expect(saved.smudge, .2);
+    expect(saved.holdMs, 620);
   });
 
   test(

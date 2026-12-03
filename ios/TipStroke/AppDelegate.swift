@@ -69,9 +69,20 @@ private final class SharedEditorController: FlutterViewController, UIPencilInter
             }
             if call.method == "legacyDrawingPreferences" {
                 let defaults = UserDefaults.standard
-                var preferences = [String: Bool]()
-                for (key, old) in [("focusedDrawing", "canvas.focused"), ("holdToolPicker", "holdDrawingTools")] {
-                    if defaults.object(forKey: old) != nil { preferences[key] = defaults.bool(forKey: old) }
+                var preferences = [String: Any]()
+                for (key, old) in [
+                    ("focusedDrawing", "canvas.focused"), ("holdToolPicker", "holdDrawingTools"),
+                    ("rotationLocked", "canvas.rotationLocked"), ("hover", "canvas.hoverPreview"),
+                    ("holdMs", "finger.holdDelay"), ("smudge", "finger.smudgeStrength"),
+                    ("imageSnapping", "photoSnap"), ("imageSnapStrength", "photoSnapStrength")
+                ] {
+                    if let value = defaults.object(forKey: old) as? NSNumber { preferences[key] = value }
+                }
+                if let angle = defaults.object(forKey: "photoSnapAngle") as? NSNumber {
+                    preferences["imageSnapAngle"] = angle.intValue
+                }
+                if defaults.object(forKey: "fillSeconds") != nil {
+                    preferences["fillAnimationMs"] = Int((defaults.fillSeconds * 1000).rounded())
                 }
                 result(preferences)
                 return

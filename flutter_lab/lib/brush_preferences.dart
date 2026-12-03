@@ -358,11 +358,22 @@ class BrushPreferences {
             key: legacy[key],
       });
     }
-    if (!savedGestures.containsKey('focusedDrawing') ||
-        !savedGestures.containsKey('holdToolPicker')) {
+    const nativeDrawingKeys = [
+      'focusedDrawing',
+      'holdToolPicker',
+      'rotationLocked',
+      'hover',
+      'holdMs',
+      'fillAnimationMs',
+      'smudge',
+      'imageSnapping',
+      'imageSnapAngle',
+      'imageSnapStrength',
+    ];
+    if (nativeDrawingKeys.any((key) => !savedGestures.containsKey(key))) {
       final legacy = await StylusHost.legacyDrawingPreferences();
       result.gestures.restore({
-        for (final key in ['focusedDrawing', 'holdToolPicker'])
+        for (final key in nativeDrawingKeys)
           if (!savedGestures.containsKey(key) && legacy.containsKey(key))
             key: legacy[key],
       });
