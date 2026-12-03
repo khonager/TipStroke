@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
 import 'package:ink_lab/copy_paint_layer.dart';
+import 'package:ink_lab/gallery_layout.dart';
 import 'package:ink_lab/gallery_page.dart';
 import 'package:ink_lab/gallery_store.dart';
 import 'package:ink_lab/main.dart';
@@ -101,19 +102,21 @@ void main() {
           ),
         ),
       );
-      Future<void> openPicker() async {
-        await t.tap(find.byTooltip('Import'));
-        await t.pumpAndSettle();
-        await t.tap(find.text('Copy existing drawings'));
+      Future<void> openPicker({bool fromEmptyGallery = false}) async {
+        if (fromEmptyGallery) {
+          final shortcut = find.text('Bring in existing drawings');
+          await waitFor(t, () => shortcut.evaluate().isNotEmpty);
+          await t.tap(shortcut);
+        } else {
+          await t.tap(find.byTooltip('Import'));
+          await t.pumpAndSettle();
+          await t.tap(find.text('Copy existing drawings'));
+        }
         await waitFor(t, () => find.text('Select all').evaluate().isNotEmpty);
         await t.pump(const Duration(milliseconds: 350));
       }
 
-      await waitFor(
-        t,
-        () => find.text('No drawings yet').evaluate().isNotEmpty,
-      );
-      await openPicker();
+      await openPicker(fromEmptyGallery: true);
       await t.tap(find.text('Select all'));
       await t.pump();
       await t.tap(find.text('Copy 3'));
@@ -137,6 +140,74 @@ void main() {
         () => find.bySemanticsLabel('Open Two').evaluate().isNotEmpty,
       );
       expect(find.bySemanticsLabel('Open Three'), findsOneWidget);
+    },
+  );
+  testWidgets(
+    'opening an old drawing from the native editor keeps its original stack and reuses the edited copy',
+    (t) async {
+      final root = Directory.systemTemp.createTempSync('native-legacy-route');
+      addTearDown(() => root.deleteSync(recursive: true));
+      await t.runAsync(() async {
+        await nativeProject(root, [paint('ink')], 'ink');
+        await File('${root.path}/drawings/gallery.json').writeAsString(
+          jsonEncode({
+            'items': [
+              {
+                'kind': 'stack',
+                'id': 'album',
+                'name': 'Studies',
+                'drawingIds': ['fixture'],
+              },
+            ],
+          }),
+        );
+      });
+      final opened = <String>[];
+      Future<void> launch() async {
+        await t.pumpWidget(
+          MaterialApp(
+            key: UniqueKey(),
+            home: GalleryPage(
+              supportDirectory: root,
+              initialRoute: '/native-copy/fixture',
+              editor: (p) {
+                if (opened.isEmpty || opened.last != p.directory.path)
+                  opened.add(p.directory.path);
+                return const Scaffold(body: Text('Editing original copy'));
+              },
+            ),
+          ),
+        );
+        await waitFor(
+          t,
+          () => find.text('Editing original copy').evaluate().isNotEmpty,
+        );
+        await t.binding.handlePopRoute();
+        await t.pump(const Duration(milliseconds: 350));
+        await waitFor(
+          t,
+          () =>
+              find.byType(LinearProgressIndicator).evaluate().isEmpty &&
+              find.text('Editing original copy').evaluate().isEmpty,
+        );
+      }
+
+      await launch();
+      final store = GalleryStore(Directory('${root.path}/flutter-ink-lab'));
+      final layout = GalleryLayout(store.root);
+      await t.runAsync(() async {
+        await layout.load();
+        expect(layout.membership['native-fixture'], 'native-stack-album');
+        layout.move('native-fixture', null);
+        await layout.save();
+      });
+      await launch();
+      expect(opened, hasLength(1));
+      await t.runAsync(() async {
+        await layout.load();
+        expect(layout.membership['native-fixture'], isNull);
+        expect((await store.list()).single.id, 'native-fixture');
+      });
     },
   );
   for (final theme in [TargetPlatform.android, TargetPlatform.iOS]) {

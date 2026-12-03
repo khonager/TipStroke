@@ -127,29 +127,17 @@ extension _GalleryGrid on _GalleryPageState {
     Map<String, GalleryProject> byId,
   ) => LayoutBuilder(
     builder: (context, c) {
-      final gap = c.maxWidth < 600 || c.maxHeight < 500 ? 8.0 : 16.0;
-      final columns = math.max(
-        1,
-        ((c.maxWidth - gap) / (layout.cardWidth + gap)).floor(),
+      final masonry = GalleryMasonryDelegate.forViewport(c,
+        preferredWidth: layout.cardWidth,
+        scaledCaption: MediaQuery.textScalerOf(context).scale(36),
+        artworkRatios: ids.map((id) => byId[id]?.aspectRatio ?? 1.4),
+        extraCaption: reordering ? 40 : 0,
       );
-      final width = (c.maxWidth - (columns + 1) * gap) / columns;
-      final ratios = [
-        for (final id in ids)
-          (byId[id]?.aspectRatio ?? 1.4).clamp(.5, 3.2).toDouble(),
-      ];
-      final caption = math.max(
-        48.0,
-        MediaQuery.textScalerOf(context).scale(36) + 6,
-      );
+      final width = masonry.cardWidth(c.maxWidth);
       final grid = GridView.builder(
         key: PageStorageKey('drawings-${trash ? 'trash' : stack ?? 'home'}'),
-        padding: EdgeInsets.all(gap),
-        gridDelegate: GalleryMasonryDelegate(
-          columns,
-          gap,
-          caption + (reordering ? 40 : 0),
-          ratios,
-        ),
+        padding: EdgeInsets.all(masonry.gap),
+        gridDelegate: masonry,
         itemCount: ids.length,
         itemBuilder: (context, index) {
           final id = ids[index],
@@ -271,7 +259,7 @@ extension _GalleryGrid on _GalleryPageState {
             child: Column(
               children: [
                 SizedBox(
-                  height: width / ratios[index],
+                  height: width / masonry.ratios[index],
                   width: double.infinity,
                   child: ColoredBox(
                     color: const Color(0xff292b30),

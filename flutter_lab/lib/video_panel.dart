@@ -7,7 +7,11 @@ import 'package:flutter/material.dart';
 import 'media_import.dart';
 import 'gallery_resample.dart' show decodePreviewPixels;
 import 'motion_export.dart'
-    show renderClipSnapshot, renderLayeredClipSnapshot, encodeFramePng;
+    show
+        renderClipSnapshot,
+        renderLayeredClipSnapshot,
+        encodeFramePng,
+        RasterFrame;
 import 'package:flutter/foundation.dart' show compute;
 import 'dart:typed_data';
 import 'sketch.dart';
@@ -65,8 +69,18 @@ Future<ClipKey?> showClipPlacement(
   final clip = edit.clips[index];
   final position = edit.startUs(index) + local;
   final paint = doc.snapshotForMediaPreview(position);
-  Future<Uint8List> previewFrame(ClipKey key) async {
-    final ratio = math.min(1.0, 640 / math.max(doc.width, doc.height));
+  final frames = ClipPlacementFrames();
+  final samples = edit.samples(position);
+  final crossfading =
+      !edit.isOverlay(index) &&
+      samples
+              .where(
+                (sample) => !edit.overlayStarts.containsKey(sample.clip.id),
+              )
+              .length >
+          1;
+  Future<RasterFrame> renderedPose(ClipKey key, int edge) async {
+    final ratio = math.min(1.0, edge / math.max(doc.width, doc.height));
     final w = math.max(1, (doc.width * ratio).round());
     final h = math.max(1, (doc.height * ratio).round());
     if (edit.hasPaintLayerPlacement) {
@@ -78,8 +92,9 @@ Future<ClipKey?> showClipPlacement(
         w,
         h,
         editOverride: edit.replace(index, clip.withKey(key)),
+        placementFrames: frames,
       );
-      return compute(encodeFramePng, (w: w, h: h, rgba: pixels));
+      return (w: w, h: h, rgba: pixels);
     }
     final video = await videoFrameRgba(
       doc,
@@ -88,9 +103,10 @@ Future<ClipKey?> showClipPlacement(
       w,
       h,
       editOverride: edit.replace(index, clip.withKey(key)),
+      placementFrames: frames,
     );
     final rgba = await renderClipSnapshot(paint, w, h, video: video);
-    return compute(encodeFramePng, (w: w, h: h, rgba: rgba));
+    return (w: w, h: h, rgba: rgba);
   }
 
   Future<ui.Image?> contextFrame(bool foreground) async {
@@ -158,37 +174,44 @@ Future<ClipKey?> showClipPlacement(
     }
   }
 
-  Widget editor(ClipCanvasViewport? viewport, ValueChanged<ClipKey?> finish) =>
-      _PoseDialog(
-        local,
-        clip,
-        doc.width / doc.height,
-        () => clipSourceFrame(
-          doc,
-          project,
-          clip,
-          edit.assets[clip.assetId]!,
-          local,
-          640,
-        ),
-        previewFrame,
-        contextFrame,
-        edit
-                .samples(position)
-                .where((sample) => sample.clip.id == clip.id)
-                .firstOrNull
-                ?.opacity ??
-            1.0,
-        Color(doc.effectiveBackground),
-        expanded,
-        viewport,
-        finish,
-      );
-  if (onCanvas != null) return onCanvas(editor);
+  Widget editor(
+    ClipCanvasViewport? viewport,
+    ValueChanged<ClipKey?> finish,
+  ) => _PoseDialog(
+    local,
+    clip,
+    doc.width / doc.height,
+    () => clipSourceFrame(
+      doc,
+      project,
+      clip,
+      edit.assets[clip.assetId]!,
+      local,
+      640,
+    ),
+    (key) async => compute(encodeFramePng, await renderedPose(key, 640)),
+    doc.needsBackgroundInTiles || crossfading
+        ? (key) async {
+            final result = await renderedPose(key, 320);
+            return decodePreviewPixels(result.rgba, result.w, result.h);
+          }
+        : null,
+    contextFrame,
+    samples.where((sample) => sample.clip.id == clip.id).firstOrNull?.opacity ??
+        1.0,
+    // The lower plane already includes paper when media sits between paint layers.
+    edit.hasPaintLayerPlacement
+        ? Colors.transparent
+        : Color(doc.effectiveBackground),
+    expanded,
+    viewport,
+    finish,
+  );
+  if (onCanvas != null) return onCanvas(editor).whenComplete(frames.dispose);
   return showDialog<ClipKey>(
     context: context,
     builder: (dialog) => editor(null, (key) => Navigator.pop(dialog, key)),
-  );
+  ).whenComplete(frames.dispose);
 }
 
 String _seconds(int us) => (us / 1000000).toStringAsFixed(2);
@@ -1044,6 +1067,7 @@ class _PoseDialog extends StatefulWidget {
     this.aspect,
     this.load,
     this.previewFrame,
+    this.blendedFrame,
     this.contextFrame,
     this.transitionWeight,
     this.paper,
@@ -1052,6 +1076,7 @@ class _PoseDialog extends StatefulWidget {
     this.finish,
   );
   final Future<ui.Image?> Function(bool foreground) contextFrame;
+  final Future<ui.Image> Function(ClipKey)? blendedFrame;
   final double transitionWeight;
   final Color paper;
   final bool expanded;
@@ -1079,7 +1104,8 @@ class _PoseState extends State<_PoseDialog> {
           .firstOrNull
           ?.easing ??
       ClipEasing.linear;
-  ui.Image? image, behind, inFront;
+  ui.Image? image, behind, inFront, blended;
+  bool rendering = false, poseChanged = false;
   bool failed = false;
   late bool expanded = widget.expanded;
   bool navigating = false;
@@ -1139,9 +1165,48 @@ class _PoseState extends State<_PoseDialog> {
   @override
   void initState() {
     super.initState();
-    _loadFrame();
-    _loadContext(false);
-    _loadContext(true);
+    if (widget.blendedFrame != null) {
+      _renderBlend();
+    } else {
+      _loadFrame();
+      _loadContext(false);
+      _loadContext(true);
+    }
+  }
+
+  Future<void> _renderBlend() async {
+    final render = widget.blendedFrame;
+    if (render == null) return;
+    poseChanged = true;
+    if (rendering) return;
+    rendering = true;
+    try {
+      while (mounted && poseChanged) {
+        poseChanged = false;
+        try {
+          final result = await render(draft);
+          if (!mounted) {
+            result.dispose();
+            return;
+          }
+          blended?.dispose();
+          setState(() {
+            blended = result;
+            failed = false;
+          });
+        } catch (error) {
+          debugPrint('Could not preview blended clip: $error');
+          if (mounted) setState(() => failed = true);
+        }
+      }
+    } finally {
+      rendering = false;
+    }
+  }
+
+  void updatePose(VoidCallback change) {
+    setState(change);
+    _renderBlend();
   }
 
   Future<void> _loadContext(bool foreground) async {
@@ -1179,6 +1244,7 @@ class _PoseState extends State<_PoseDialog> {
 
   @override
   void dispose() {
+    blended?.dispose();
     behind?.dispose();
     inFront?.dispose();
     image?.dispose();
@@ -1218,7 +1284,7 @@ class _PoseState extends State<_PoseDialog> {
                       arm.dx * math.cos(delta) - arm.dy * math.sin(delta),
                       arm.dx * math.sin(delta) + arm.dy * math.cos(delta),
                     );
-                setState(() {
+                updatePose(() {
                   x = (position.dx / size.width - .5).clamp(-4.0, 4.0);
                   y = (position.dy / size.height - .5).clamp(-4.0, 4.0);
                   s = scale;
@@ -1226,48 +1292,58 @@ class _PoseState extends State<_PoseDialog> {
                 });
               },
               child: ClipRect(
-                child: ColoredBox(
-                  color: widget.paper,
-                  child: Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      if (behind != null)
-                        RawImage(
-                          key: const ValueKey("placement-behind"),
-                          image: behind,
-                          fit: BoxFit.fill,
-                        ),
-                      image == null
-                          ? Center(
-                              child: failed
-                                  ? const Text('Preview unavailable')
-                                  : const CircularProgressIndicator(),
+                child: widget.blendedFrame != null
+                    ? failed
+                          ? const Center(child: Text('Preview unavailable'))
+                          : blended == null
+                          ? const Center(child: CircularProgressIndicator())
+                          : RawImage(
+                              key: const ValueKey('placement-composed'),
+                              image: blended,
+                              fit: BoxFit.fill,
                             )
-                          : Transform.translate(
-                              offset: center - size.center(Offset.zero),
-                              child: Transform.rotate(
-                                angle: r * math.pi / 180,
-                                child: Transform.scale(
-                                  scale: s,
-                                  child: Opacity(
-                                    opacity: o * widget.transitionWeight,
-                                    child: RawImage(
-                                      image: image,
-                                      fit: BoxFit.contain,
+                    : ColoredBox(
+                        color: widget.paper,
+                        child: Stack(
+                          fit: StackFit.expand,
+                          children: [
+                            if (behind != null)
+                              RawImage(
+                                key: const ValueKey("placement-behind"),
+                                image: behind,
+                                fit: BoxFit.fill,
+                              ),
+                            image == null
+                                ? Center(
+                                    child: failed
+                                        ? const Text('Preview unavailable')
+                                        : const CircularProgressIndicator(),
+                                  )
+                                : Transform.translate(
+                                    offset: center - size.center(Offset.zero),
+                                    child: Transform.rotate(
+                                      angle: r * math.pi / 180,
+                                      child: Transform.scale(
+                                        scale: s,
+                                        child: Opacity(
+                                          opacity: o * widget.transitionWeight,
+                                          child: RawImage(
+                                            image: image,
+                                            fit: BoxFit.contain,
+                                          ),
+                                        ),
+                                      ),
                                     ),
                                   ),
-                                ),
+                            if (inFront != null)
+                              RawImage(
+                                key: const ValueKey("placement-in-front"),
+                                image: inFront,
+                                fit: BoxFit.fill,
                               ),
-                            ),
-                      if (inFront != null)
-                        RawImage(
-                          key: const ValueKey("placement-in-front"),
-                          image: inFront,
-                          fit: BoxFit.fill,
+                          ],
                         ),
-                    ],
-                  ),
-                ),
+                      ),
               ),
             );
           },
@@ -1290,7 +1366,7 @@ class _PoseState extends State<_PoseDialog> {
         value: v,
         min: lo,
         max: hi,
-        onChanged: (v) => setState(() => change(v)),
+        onChanged: (v) => updatePose(() => change(v)),
       ),
     ],
   );

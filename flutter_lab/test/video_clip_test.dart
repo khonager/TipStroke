@@ -266,6 +266,9 @@ void main() {
               name,
               0,
               1000000,
+              keys: !overlay && name == 'foreground'
+                  ? const [ClipKey(0, ClipPose(scale: .5))]
+                  : const [],
               transitionUs: !overlay && name == 'actor' ? 500000 : 0,
             ),
           );
@@ -314,6 +317,52 @@ void main() {
         await t.tap(key);
         await t.pump();
         await t.pump(const Duration(milliseconds: 300));
+        if (!overlay) {
+          final composite = find.byKey(const ValueKey('placement-composed'));
+          Future<ByteData?> read() async {
+            if (composite.evaluate().isEmpty) return null;
+            return t.runAsync<ByteData?>(
+              () => t
+                  .widget<RawImage>(composite)
+                  .image!
+                  .toByteData(format: ui.ImageByteFormat.rawStraightRgba),
+            );
+          }
+
+          Future<void> cycle() async {
+            await t.runAsync(
+              () => Future<void>.delayed(const Duration(milliseconds: 10)),
+            );
+            await t.pump();
+          }
+
+          for (var i = 0; i < 80 && composite.evaluate().isEmpty; i++) {
+            await cycle();
+          }
+          final initial = (await read())!;
+          // A half-blue, half-green crossfade stays opaque over the white paper.
+          expect(initial.getUint8(0), lessThan(3));
+          expect(initial.getUint8(1), closeTo(128, 1));
+          expect(initial.getUint8(2), closeTo(128, 1));
+          expect(initial.getUint8(3), 255);
+          final center = 4 * (16 * 32 + 16);
+          expect(initial.getUint32(center), 0xaa33ccff);
+          await t.drag(
+            find.byKey(const ValueKey('clip-placement-pad')),
+            const Offset(34, 0),
+          );
+          for (var i = 0; i < 80 && (await read())!.getUint8(0) < 100; i++) {
+            await cycle();
+          }
+          final moved = (await read())!;
+          expect(moved.getUint8(0), closeTo(128, 1));
+          expect(moved.getUint8(2), 255);
+          expect(moved.getUint32(center), 0xaa33ccff);
+          await t.tap(find.text('Cancel'));
+          await t.pumpAndSettle();
+          expect(doc.videoEdit!.clips[1].keys, isEmpty);
+          return;
+        }
         final lower = find.byKey(const ValueKey('placement-behind'));
         final upper = find.byKey(const ValueKey('placement-in-front'));
         for (
@@ -336,17 +385,12 @@ void main() {
           return rgba!.buffer.asUint8List().sublist(offset, offset + 4);
         }
 
-        expect(await t.runAsync(() => pixel(back)), [
-          0,
-          0,
-          255,
-          overlay ? 255 : 127,
-        ]);
+        expect(await t.runAsync(() => pixel(back)), [0, 0, 255, 255]);
         final moving = find.descendant(
           of: find.byKey(const ValueKey('clip-placement-pad')),
           matching: find.byType(Opacity),
         );
-        expect(t.widget<Opacity>(moving).opacity, overlay ? 1 : .5);
+        expect(t.widget<Opacity>(moving).opacity, 1);
         expect(await t.runAsync(() => pixel(front)), [255, 0, 0, 255]);
         expect(await t.runAsync(() => pixel(front, 16, 16)), [
           170,
@@ -748,7 +792,7 @@ void main() {
       addTearDown(() => dir.deleteSync(recursive: true));
       final photo = File('${dir.path}/actor.png');
       await t.runAsync(() async => photo.writeAsBytes(await solid(0xff1368af)));
-      final doc = Sketch(width: 32, height: 32);
+      final doc = Sketch(width: 32, height: 32)..setBackground(0xff654321, .5);
       void paint(int x, int color) {
         doc
           ..tool = DrawingTool.pen
@@ -790,6 +834,59 @@ void main() {
         final center = view.screen(x + .5, 16.5);
         expect(pixels(center.dx.round(), center.dy.round()), rgba);
       }
+      await t.tap(find.byTooltip('Layers'));
+      await t.pumpAndSettle();
+      final move = find.byTooltip('Transform Actor');
+      await t.ensureVisible(move);
+      await t.tap(move);
+      await t.pump(const Duration(milliseconds: 350));
+      final lower = find.byKey(const ValueKey('placement-behind'));
+      for (var i = 0; i < 80 && lower.evaluate().isEmpty; i++) {
+        await view.cycle();
+      }
+      final background = t.widget<RawImage>(lower).image!;
+      final rgba = await t.runAsync(
+        () => background.toByteData(format: ui.ImageByteFormat.rawStraightRgba),
+      );
+      expect(rgba!.getUint8(3), 128);
+      final paperBox = find
+          .ancestor(of: lower, matching: find.byType(ColoredBox))
+          .first;
+      expect(t.widget<ColoredBox>(paperBox).color.a, 0);
+      await t.tap(find.text('Cancel'));
+      await t.pumpAndSettle();
+      live.setBackground(0xffffffff, 1);
+      live.setLayerBlendMode(1, LayerBlendMode.multiply);
+      final shift = view.screen(0, 0) - view.screen(18, 0);
+      final original = live.videoEdit;
+      await t.tap(find.byTooltip('Layers'));
+      await t.pumpAndSettle();
+      await t.ensureVisible(move);
+      await t.tap(move);
+      await t.pump(const Duration(milliseconds: 350));
+      final composed = find.byKey(const ValueKey('placement-composed'));
+      Future<int?> sample() async {
+        if (composed.evaluate().isEmpty) return null;
+        final im = t.widget<RawImage>(composed).image!;
+        final bytes = await t.runAsync(
+          () => im.toByteData(format: ui.ImageByteFormat.rawStraightRgba),
+        );
+        return bytes!.getUint32((16 * im.width + 24) * 4);
+      }
+
+      for (var i = 0; i < 80 && composed.evaluate().isEmpty; i++) {
+        await view.cycle();
+      }
+      expect(await sample(), 0x006800ff);
+      await t.drag(find.byKey(const ValueKey('clip-placement-pad')), shift);
+      for (var i = 0; i < 80 && await sample() != 0x00ff00ff; i++) {
+        await view.cycle();
+      }
+      expect(await sample(), 0x00ff00ff);
+      expect(live.videoEdit, same(original));
+      await t.tap(find.text('Cancel'));
+      await t.pumpAndSettle();
+      expect(live.videoEdit, same(original));
     },
   );
 
@@ -991,7 +1088,16 @@ void main() {
             VideoClip('clip-A', 'red', 'Clip A', 3000000, 5000000),
           ),
         );
-      final bytes = await videoFrameRgba(doc, dir, 4500000, 8, 8);
+      final cache = ClipPlacementFrames();
+      addTearDown(cache.dispose);
+      final bytes = await videoFrameRgba(
+        doc,
+        dir,
+        4500000,
+        8,
+        8,
+        placementFrames: cache,
+      );
       expect(positions, [7500]);
       final off = 4 * (4 * 8 + 4);
       expect(bytes![off], closeTo(128, 2));
@@ -1002,6 +1108,18 @@ void main() {
         doc.videoEdit!.clips[1].withKey(const ClipKey(0, ClipPose(x: 2))),
       );
       doc.setVideoEdit(moved);
+      final shifted = await videoFrameRgba(
+        doc,
+        dir,
+        4500000,
+        8,
+        8,
+        placementFrames: cache,
+      );
+      expect(shifted![off + 2], 0);
+      expect(positions, [7500]);
+      await videoFrameRgba(doc, dir, 4600000, 8, 8, placementFrames: cache);
+      expect(positions, [7500, 7600]);
       final outside = await videoFrameRgba(doc, dir, 6000000, 8, 8);
       expect(outside!.every((v) => v == 0), true);
     },

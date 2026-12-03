@@ -2,9 +2,20 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'gallery_store.dart';
+import 'vault_passcode.dart';
+import 'vault_passcode_prompt.dart';
+import 'gallery_masonry.dart';
 import 'gallery_inspection.dart';
 
-Future<bool> authenticateVault() async =>
+Future<bool> authenticateVault(BuildContext context, GalleryStore store) async {
+  final code = VaultPasscode(store.root);
+  if (await code.enabled) {
+    return context.mounted && await promptVaultPasscode(context, code);
+  }
+  return authenticateDevice();
+}
+
+Future<bool> authenticateDevice() async =>
     await const MethodChannel(
       'dev.tipstroke/media',
     ).invokeMethod<bool>('authenticateVault') ??
@@ -25,6 +36,16 @@ class VaultShieldState extends State<VaultShield> with WidgetsBindingObserver {
   bool active = false, locked = false, prompting = false;
   String? error;
   int session = 0;
+  VaultPasscode? code;
+  Completer<bool>? pinPrompt;
+
+  void closePin(bool success) {
+    final prompt = pinPrompt;
+    if (prompt == null) return;
+    pinPrompt = null;
+    prompt.complete(success);
+  }
+
   @override
   void initState() {
     super.initState();
@@ -33,12 +54,18 @@ class VaultShieldState extends State<VaultShield> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    closePin(false);
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (pinPrompt != null &&
+        (state == AppLifecycleState.paused ||
+            state == AppLifecycleState.hidden)) {
+      closePin(false);
+    }
     if (active && state != AppLifecycleState.resumed && !locked) {
       setState(() => locked = true);
     } else if (active && state == AppLifecycleState.resumed) {
@@ -53,13 +80,14 @@ class VaultShieldState extends State<VaultShield> with WidgetsBindingObserver {
         state == AppLifecycleState.detached;
   }
 
-  Future<void> begin() async {
+  Future<void> begin(GalleryStore store) async {
     await const MethodChannel(
       'dev.tipstroke/media',
     ).invokeMethod<void>('setVaultActive', true);
     if (!mounted) return;
     session++;
     setState(() {
+      code = VaultPasscode(store.root);
       active = true;
       locked = backgrounded;
       error = null;
@@ -75,6 +103,8 @@ class VaultShieldState extends State<VaultShield> with WidgetsBindingObserver {
       if (mounted) {
         session++;
         setState(() {
+          closePin(false);
+          code = null;
           active = locked = prompting = false;
           error = null;
         });
@@ -90,7 +120,16 @@ class VaultShieldState extends State<VaultShield> with WidgetsBindingObserver {
       error = null;
     });
     try {
-      final success = await authenticateVault();
+      final usePin = await code!.enabled;
+      if (!mounted || id != session || backgrounded) return;
+      final bool success;
+      if (usePin) {
+        final response = Completer<bool>();
+        setState(() => pinPrompt = response);
+        success = await response.future;
+      } else {
+        success = await authenticateDevice();
+      }
       if (mounted && id == session && success && !backgrounded)
         setState(() => locked = false);
     } on PlatformException catch (e) {
@@ -128,6 +167,18 @@ class VaultShieldState extends State<VaultShield> with WidgetsBindingObserver {
                     ),
                     if (error != null) Text(error!),
                   ],
+                ),
+              ),
+            ),
+          ),
+        if (covered && pinPrompt != null)
+          HeroControllerScope.none(
+            child: Navigator(
+              onGenerateRoute: (_) => MaterialPageRoute<void>(
+                builder: (_) => Material(
+                  child: Center(
+                    child: VaultPasscodeDialog(code!, false, onClose: closePin),
+                  ),
                 ),
               ),
             ),
@@ -209,7 +260,13 @@ class _VaultPullState extends State<VaultPull> {
 }
 
 class PrivateDrawings extends StatefulWidget {
-  const PrivateDrawings({super.key, required this.store, required this.editor});
+  const PrivateDrawings({
+    super.key,
+    required this.store,
+    required this.editor,
+    required this.cardWidth,
+  });
+  final int cardWidth;
   final GalleryStore store;
   final Widget Function(GalleryProject) editor;
   @override
@@ -224,6 +281,17 @@ class _PrivateDrawingsState extends State<PrivateDrawings> {
     setState(() {
       items = updated;
     });
+  }
+
+  final inspection = InspectionCache();
+
+  Future<void> open(GalleryProject project) async {
+    await Navigator.push<void>(
+      context,
+      MaterialPageRoute(builder: (_) => widget.editor(project)),
+    );
+    await galleryThumbnail(project).evict();
+    if (mounted) refresh();
   }
 
   Future<void> restore(GalleryProject p) async {
@@ -244,7 +312,22 @@ class _PrivateDrawingsState extends State<PrivateDrawings> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Vault')),
+    appBar: AppBar(
+      title: const Text('Vault'),
+      actions: [
+        IconButton(
+          tooltip: 'Vault passcode',
+          icon: const Icon(Icons.password),
+          onPressed: busy
+              ? null
+              : () => promptVaultPasscode(
+                  context,
+                  VaultPasscode(widget.store.root),
+                  configure: true,
+                ),
+        ),
+      ],
+    ),
     body: FutureBuilder<List<GalleryProject>>(
       future: items,
       builder: (_, state) {
@@ -260,31 +343,68 @@ class _PrivateDrawingsState extends State<PrivateDrawings> {
         final projects = state.data!;
         if (projects.isEmpty)
           return const Center(child: Text('No drawings in the vault'));
-        return ListView.builder(
-          itemCount: projects.length,
-          itemBuilder: (_, i) {
-            final p = projects[i];
-            return ListTile(
-              leading: SizedBox(
-                width: 56,
-                child: artworkImage(galleryThumbnail(p)),
-              ),
-              title: Text(p.name),
-              trailing: IconButton(
-                tooltip: 'Return to gallery',
-                icon: const Icon(Icons.drive_file_move_outlined),
-                onPressed: busy ? null : () => restore(p),
-              ),
-              onTap: busy
-                  ? null
-                  : () async {
-                      await Navigator.push<void>(
-                        context,
-                        MaterialPageRoute(builder: (_) => widget.editor(p)),
-                      );
-                      await galleryThumbnail(p).evict();
-                      if (mounted) refresh();
-                    },
+        return LayoutBuilder(
+          builder: (context, bounds) {
+            final masonry = GalleryMasonryDelegate.forViewport(
+              bounds,
+              preferredWidth: widget.cardWidth,
+              scaledCaption: MediaQuery.textScalerOf(context).scale(36),
+              artworkRatios: projects.map((p) => p.aspectRatio),
+            );
+            return GridView.builder(
+              padding: EdgeInsets.all(masonry.gap),
+              gridDelegate: masonry,
+              itemCount: projects.length,
+              itemBuilder: (_, index) {
+                final project = projects[index];
+                return Material(
+                  clipBehavior: Clip.antiAlias,
+                  borderRadius: BorderRadius.circular(12),
+                  color: Theme.of(context).colorScheme.surfaceContainer,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Expanded(
+                        child: PinchArtwork(
+                          key: ValueKey(project.id),
+                          project: project,
+                          open: () => open(project),
+                          inspect: () =>
+                              inspectDrawing(context, project, inspection),
+                          enabled: !busy,
+                        ),
+                      ),
+                      SizedBox(
+                        height: masonry.caption,
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: InkWell(
+                                onTap: busy ? null : () => open(project),
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                  ),
+                                  child: Text(
+                                    project.name,
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                              ),
+                            ),
+                            IconButton(
+                              tooltip: 'Return to gallery',
+                              icon: const Icon(Icons.drive_file_move_outlined),
+                              onPressed: busy ? null : () => restore(project),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              },
             );
           },
         );

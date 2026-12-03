@@ -49,11 +49,16 @@ public final class TipStrokeMediaPlugin: NSObject, FlutterPlugin, UIDocumentPick
     public static func register(with registrar: FlutterPluginRegistrar) {
         let channel = FlutterMethodChannel(name: "dev.tipstroke/media", binaryMessenger: registrar.messenger())
         let plugin = TipStrokeMediaPlugin()
+        VaultResetNotice.shared.install()
         NotificationCenter.default.addObserver(plugin, selector: #selector(coverVault), name: UIApplication.willResignActiveNotification, object: nil)
         NotificationCenter.default.addObserver(plugin, selector: #selector(uncoverVault), name: UIApplication.didBecomeActiveNotification, object: nil)
         registrar.addMethodCallDelegate(plugin, channel: channel)
     }
     public func handle(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
+        if call.method.hasPrefix("vaultReset") {
+            VaultResetNotice.shared.handle(call, result)
+            return
+        }
         if call.method == "setVaultActive" {
             vaultActive = call.arguments as? Bool == true
             if !vaultActive { uncoverVault() }

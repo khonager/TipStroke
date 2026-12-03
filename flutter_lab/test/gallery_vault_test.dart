@@ -22,7 +22,7 @@ void main() {
         return store.create(
           'Private sketch',
           initializeDrawing: (f) =>
-              SketchStore(f).save(Sketch(width: 64, height: 64)),
+              SketchStore(f).save(Sketch(width: 6400, height: 64)),
         );
       }))!;
       const channel = MethodChannel('dev.tipstroke/media');
@@ -124,6 +124,37 @@ void main() {
       await pull();
       await waitFor(() => find.text('Private sketch').evaluate().isNotEmpty);
       expect(host, [true]);
+      final cover = find.bySemanticsLabel('Open Private sketch');
+      expect(cover, findsOneWidget);
+      final coverSize = t.getSize(cover);
+      expect(coverSize.aspectRatio, closeTo(3.2, .02));
+      final center = t.getCenter(cover);
+      final left = await t.startGesture(
+        center - const Offset(4, 0),
+        pointer: 5,
+      );
+      final right = await t.startGesture(
+        center + const Offset(4, 0),
+        pointer: 6,
+      );
+      await left.moveBy(const Offset(-64, 0));
+      await right.moveBy(const Offset(64, 0));
+      await left.up();
+      await right.up();
+      await advance();
+      expect(find.byTooltip('Close preview'), findsOneWidget);
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      await t.pump();
+      expect(find.byTooltip('Close preview'), findsNothing);
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await t.pump();
+      await t.tap(find.text('Unlock vault'));
+      await advance();
+      await waitFor(
+        () => find.byTooltip('Close preview').evaluate().isNotEmpty,
+      );
+      await t.tap(find.byTooltip('Close preview'));
+      await advance();
       await t.tap(find.text('Private sketch'));
       await advance();
       expect(find.text('Canvas for Private sketch'), findsOneWidget);
@@ -136,12 +167,46 @@ void main() {
       await t.tap(find.text('Unlock vault'));
       await advance();
       expect(find.text('Canvas for Private sketch'), findsNothing);
+      await waitFor(
+        () => !t.state<VaultShieldState>(find.byType(VaultShield)).prompting,
+      );
       allow = true;
       await t.tap(find.text('Unlock vault'));
       await advance();
-      expect(find.text('Canvas for Private sketch'), findsOneWidget);
+      await waitFor(
+        () => find.text('Canvas for Private sketch').evaluate().isNotEmpty,
+      );
       await t.pageBack();
       await advance();
+      await waitFor(
+        () => find.byTooltip('Return to gallery').evaluate().isNotEmpty,
+      );
+      await t.tap(find.byTooltip('Vault passcode'));
+      await advance();
+      await waitFor(
+        () => find.text('Choose vault passcode').evaluate().isNotEmpty,
+      );
+      Future<void> enter(String value, String action) async {
+        await t.enterText(find.byType(TextField), value);
+        await t.tap(find.widgetWithText(FilledButton, action));
+        await advance();
+      }
+
+      await enter('024681', 'Continue');
+      await enter('024681', 'Save');
+      await waitFor(() => find.byType(TextField).evaluate().isEmpty);
+      // The separate passcode must unlock even when native authentication is denied.
+      allow = false;
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await t.pump();
+      await t.tap(find.text('Unlock vault'));
+      await waitFor(() => find.byType(TextField).evaluate().isNotEmpty);
+      await enter('333333', 'Unlock');
+      await waitFor(
+        () => find.text('Incorrect passcode.').evaluate().isNotEmpty,
+      );
+      await enter('024681', 'Unlock');
       await waitFor(
         () => find.byTooltip('Return to gallery').evaluate().isNotEmpty,
       );

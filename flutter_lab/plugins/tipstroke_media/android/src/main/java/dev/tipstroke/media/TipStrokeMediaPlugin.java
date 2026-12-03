@@ -46,8 +46,22 @@ import io.flutter.embedding.engine.plugins.activity.ActivityAware;
 import io.flutter.embedding.engine.plugins.activity.ActivityPluginBinding;
 
 /** The platform decodes one requested video frame at a time, off the UI thread. */
-public final class TipStrokeMediaPlugin implements FlutterPlugin, MethodChannel.MethodCallHandler, ActivityAware, ActivityResultListener {
+public final class TipStrokeMediaPlugin implements FlutterPlugin, MethodChannel.MethodCallHandler, ActivityAware, ActivityResultListener, io.flutter.plugin.common.PluginRegistry.RequestPermissionsResultListener {
     private MethodChannel channel;
+    private MethodChannel.Result recoveryPermission;
+    private String recoveryToken;
+    @Override public boolean onRequestPermissionsResult(int code, String[] permissions, int[] grants) {
+        if (code != VaultResetNotice.PERMISSION || recoveryPermission == null) return false;
+        MethodChannel.Result result = recoveryPermission;
+        recoveryPermission = null;
+        if (grants.length > 0 && grants[0] == PackageManager.PERMISSION_GRANTED) {
+            VaultResetNotice.post(context, recoveryToken, result);
+        } else {
+            result.error("notifications", "Allow notifications to start the 24-hour reset.", null);
+        }
+        recoveryToken = null;
+        return true;
+    }
     private long canvasLayerBytes;
     private ContentResolver resolver;
     private Context context;
@@ -132,12 +146,16 @@ public final class TipStrokeMediaPlugin implements FlutterPlugin, MethodChannel.
         activity = binding;
         protectVaultWindow(vaultActive);
         binding.addActivityResultListener(this);
+        binding.addRequestPermissionsResultListener(this);
     }
 
     @Override public void onDetachedFromActivityForConfigChanges() {
         protectVaultWindow(false);
         if (vaultPrompt != null) vaultPrompt.cancel();
-        if (activity != null) activity.removeActivityResultListener(this);
+        if (activity != null) {
+            activity.removeActivityResultListener(this);
+            activity.removeRequestPermissionsResultListener(this);
+        }
         activity = null;
     }
 
@@ -148,6 +166,9 @@ public final class TipStrokeMediaPlugin implements FlutterPlugin, MethodChannel.
     @Override public void onDetachedFromActivity() {
         onDetachedFromActivityForConfigChanges();
         vaultActive = false;
+        if (recoveryPermission != null) recoveryPermission.error("cancelled", "Recovery request interrupted.", null);
+        recoveryPermission = null;
+        recoveryToken = null;
         if (pendingExport != null) pendingExport.success(false);
         pendingExport = null;
         exportSource = null;
@@ -194,6 +215,28 @@ public final class TipStrokeMediaPlugin implements FlutterPlugin, MethodChannel.
     }
 
     @Override public void onMethodCall(MethodCall call, MethodChannel.Result result) {
+        if (call.method.startsWith("vaultReset")) {
+            if (!(call.arguments instanceof String)) { result.error("argument", "Missing recovery ID.", null); return; }
+            String token = (String)call.arguments;
+            switch (call.method) {
+                case "vaultResetCheck":
+                    result.success(VaultResetNotice.active(context, token) ? android.os.SystemClock.elapsedRealtime() : null);
+                    return;
+                case "vaultResetClear":
+                    result.success(VaultResetNotice.clear(context, token));
+                    return;
+                case "vaultResetStart":
+                    if (activity == null || recoveryPermission != null) {
+                        result.error("unavailable", "Open TipStroke to request a reset.", null);
+                    } else if (Build.VERSION.SDK_INT >= 33 && context.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                        recoveryToken = token;
+                        recoveryPermission = result;
+                        activity.getActivity().requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS}, VaultResetNotice.PERMISSION);
+                    } else VaultResetNotice.post(context, token, result);
+                    return;
+                default: result.notImplemented(); return;
+            }
+        }
         if (call.method.equals("legacyReplayInfo") || call.method.equals("legacyReplayFrame") ||
                 call.method.equals("closeLegacyReplay")) {
             legacyReplay(call, result);
