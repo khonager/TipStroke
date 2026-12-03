@@ -185,6 +185,86 @@ void main() {
     },
   );
 
+  test('adjacent 24 fps drawings cover every microsecond before the next tick', () {
+    final doc = videoSketch()..setFps(24);
+    for (var tick = 0; tick < 24; tick++) {
+      doc.seekVideo(tick * 1000000 ~/ 24);
+      if (tick > 0) expect(doc.addMediaDrawing(), isTrue);
+      dot(doc);
+    }
+    expect(doc.drawingCoverage.spans, [(startUs: 0, endUs: 1000000)]);
+    expect(doc.drawingCoverage.nextUndrawn(0, 24), isNull);
+  });
+
+  test('next undrawn advances a full drawing tick at fractional frame times', () {
+    final coverage = videoSketch().drawingCoverage;
+    for (final fps in [12, 24, 30]) {
+      var cursor = 0;
+      for (var tick = 1; tick < fps; tick++) {
+        final next = coverage.nextUndrawn(cursor, fps);
+        expect(next, tick * 1000000 ~/ fps);
+        cursor = next!;
+      }
+      expect(coverage.nextUndrawn(cursor, fps), 0);
+    }
+  });
+
+  testWidgets('expanded video step buttons seek adjacent drawing boundaries', (t) async {
+    final doc = videoSketch()..setFps(24);
+    await t.pumpWidget(MaterialApp(home: Scaffold(body: StatefulBuilder(
+      builder: (_, refresh) => TimelinePanel(
+        doc: doc, change: () => refresh(() {}), preview: () => refresh(() {}),
+        playing: (_) => refresh(() {}),
+      ),
+    ))));
+    await t.tap(find.byTooltip('Expand timeline'));
+    await t.pumpAndSettle();
+    Finder step(String label) => find.byWidgetPredicate(
+      (widget) => widget is IconButton && widget.tooltip == label,
+    );
+    final previous = step('Previous drawing step');
+    final next = step('Next drawing step');
+    expect(t.widget<IconButton>(previous).onPressed, isNull);
+    for (final (button, expected) in [(next, 41666), (next, 83333), (previous, 41666)]) {
+      await t.tap(button);
+      await t.pump();
+      expect(doc.videoPositionUs, expected);
+    }
+    doc.seekVideo(999998);
+    await t.tap(next);
+    await t.pump();
+    expect(doc.videoPositionUs, 999999);
+    expect(t.widget<IconButton>(next).onPressed, isNull);
+    await t.tap(previous);
+    await t.pump();
+    expect(doc.videoPositionUs, 958333);
+  });
+
+  testWidgets('scrubbing a video reveals its drawing thumbnail in both directions', (t) async {
+    final doc = videoSketch()..setFps(60);
+    for (var tick = 1; tick < 60; tick++) {
+      doc.seekVideo(tick * 1000000 ~/ 60);
+      doc.addMediaDrawing();
+    }
+    doc.seekVideo(0);
+    await t.pumpWidget(MaterialApp(home: Scaffold(body: StatefulBuilder(
+      builder: (_, refresh) => TimelinePanel(
+        doc: doc, change: () => refresh(() {}), preview: () => refresh(() {}),
+        playing: (_) => refresh(() {}),
+      ),
+    ))));
+    await t.tap(find.byTooltip('Expand timeline'));
+    await t.pumpAndSettle();
+    final slider = t.widget<Slider>(find.byType(Slider));
+    for (final (us, frame) in [(990000.0, 60), (0.0, 1)]) {
+      slider.onChanged!(us);
+      await t.pump();
+      expect(doc.selectedFrame, frame - 1);
+      final selected = find.byWidgetPredicate((w) => w is ChoiceChip && w.selected);
+      expect(t.getRect(find.byType(ListView)).contains(t.getCenter(selected)), isTrue);
+    }
+  });
+
   testWidgets('scrubbing a playing video pauses at the chosen position', (
     t,
   ) async {

@@ -14,6 +14,18 @@ import 'package:ink_lab/motion_export.dart';
 import 'package:ink_lab/sketch_store.dart';
 import 'package:ink_lab/video_renderer.dart';
 
+class _CountedPhoto extends Fake implements File {
+  _CountedPhoto(this.file);
+  final File file;
+  int reads = 0;
+
+  @override
+  String get path {
+    reads++;
+    return file.path;
+  }
+}
+
 VideoEdit fixture() {
   final red = VideoAsset('red', 'A', 'video', 'red.mp4', 15000000),
       blue = VideoAsset('blue', 'B', 'image', 'blue.png', 3000000);
@@ -170,6 +182,51 @@ void main() {
       expect(keyed.clips[1].keys, edit.clips.first.keys);
     },
   );
+
+  testWidgets('scrubbing or tapping the clip preview pauses playback', (t) async {
+    final dir = Directory.systemTemp.createTempSync('clip-preview-pause');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final media = Directory('${dir.path}/media')..createSync();
+    await t.runAsync(() async =>
+        File('${media.path}/photo.png').writeAsBytes(await solid(0xff22aa66)));
+    final photo = VideoAsset('p', 'Photo', 'image', 'photo.png', 3000000);
+    final doc = Sketch(width: 16, height: 16)..setVideoEdit(
+      VideoEdit({'p': photo}, [VideoClip('c', 'p', 'Clip', 0, 3000000)]),
+    );
+    final photoFile = _CountedPhoto(File('${media.path}/photo.png'));
+    doc.pendingVideoSources['photo.png'] = photoFile;
+    final playback = ClipPlayback();
+    addTearDown(playback.dispose);
+    await t.pumpWidget(MaterialApp(home: Builder(builder: (ctx) => Scaffold(
+      body: TextButton(onPressed: () => showVideoPanel(
+        ctx, doc, dir, () {}, (_) {}, playback,
+      ), child: const Text('Open')),
+    ))));
+    await t.tap(find.text('Open'));
+    await t.pumpAndSettle();
+    for (var attempt = 0; attempt < 80 && t.widget<RawImage>(find.byType(RawImage).first).image == null; attempt++) {
+      await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
+      await t.pump();
+    }
+    expect(t.widget<RawImage>(find.byType(RawImage).first).image, isNotNull);
+    final reads = photoFile.reads;
+    await t.tap(find.byTooltip('Play video'));
+    await t.pump();
+    final slider = find.byType(Slider).first;
+    await t.tapAt(t.getCenter(slider));
+    await t.pump();
+    final chosen = doc.videoPositionUs;
+    expect(chosen, closeTo(1500000, 5000));
+    expect(find.byTooltip('Play video'), findsOneWidget);
+    await t.pump(const Duration(milliseconds: 200));
+    expect(doc.videoPositionUs, chosen);
+    expect(photoFile.reads, reads, reason: 'The still photo has the same pose at both times.');
+    await t.tap(find.byTooltip('Play video'));
+    await t.pump();
+    await t.tap(find.byType(RawImage).first);
+    await t.pump();
+    expect(find.byTooltip('Play video'), findsOneWidget);
+  });
 
   testWidgets(
     'a long sequence builds visible clips and accepts an exact crossfade',

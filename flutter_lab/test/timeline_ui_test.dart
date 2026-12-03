@@ -39,6 +39,26 @@ void main() {
     expect(doc.selectedFrame, 0);
   });
 
+  testWidgets('pausing after playback reveals the current drawing in the frame strip', (t) async {
+    final doc = Sketch();
+    for (var i = 0; i < 49; i++) doc.addFrame();
+    doc.selectFrame(0);
+    final key = GlobalKey<TimelinePanelState>();
+    await t.pumpWidget(MaterialApp(home: Scaffold(body: StatefulBuilder(
+      builder: (_, refresh) => TimelinePanel(
+        key: key, doc: doc, change: () => refresh(() {}), preview: () => refresh(() {}),
+        playing: (_) => refresh(() {}),
+      ),
+    ))));
+    await t.tap(find.byTooltip('Play animation'));
+    await t.pump();
+    await t.pump(Duration(microseconds: (48000000 / doc.fps).ceil()));
+    key.currentState!.pausePlayback();
+    await t.pump();
+    expect(doc.selectedFrame, 48);
+    expect(t.getRect(find.byType(ListView)).contains(t.getCenter(find.text('49'))), isTrue);
+  });
+
   testWidgets('scrubbing follows exposure time through a held drawing', (t) async {
     final doc = Sketch();
     doc.setExposure(8);

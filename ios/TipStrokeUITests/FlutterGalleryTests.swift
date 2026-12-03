@@ -302,7 +302,19 @@ final class FlutterGalleryTests: XCTestCase {
             XCTAssertEqual(XCTWaiter.wait(for: [opened], timeout: 35), .completed,
                 "\(app.debugDescription)\nSystem UI: \(system.debugDescription)")
         }
-        let drawingOptions = item("Options for Untitled drawing")
+        // Give this test its own drawing, even when run alone or with other
+        // untitled drawings already in the gallery.
+        let name = "Vault test " + String(UUID().uuidString.prefix(8))
+        create.tap()
+        let field = app.textFields.firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 10), app.debugDescription)
+        field.tap()
+        field.typeText(name + "\n")
+        item("Create").tap()
+        let back = item("Back")
+        XCTAssertTrue(back.waitForExistence(timeout: 15), app.debugDescription)
+        back.tap()
+        let drawingOptions = item("Options for \(name)")
         XCTAssertTrue(drawingOptions.waitForExistence(timeout: 12), app.debugDescription)
         drawingOptions.tap()
         let move = item("Move to vault")
@@ -311,10 +323,10 @@ final class FlutterGalleryTests: XCTestCase {
         // Authenticate a normal button action first. Failure here isolates the
         // native prompt from the gallery's pull-and-hold recognizer.
         authenticate { !drawingOptions.exists && create.exists && create.isHittable }
-        let gallery = app.scrollViews.firstMatch
-        XCTAssertTrue(gallery.waitForExistence(timeout: 12), app.debugDescription)
-        let start = gallery.coordinate(withNormalizedOffset: .zero)
-            .withOffset(CGVector(dx: 16, dy: 24))
+        // The empty gallery has no scroll view. The gesture belongs to the
+        // gallery body immediately below the toolbar in either layout.
+        let start = app.coordinate(withNormalizedOffset: .zero).withOffset(
+            CGVector(dx: 16, dy: create.frame.maxY - app.frame.minY + 24))
         let end = start.withOffset(CGVector(dx: 0, dy: 90))
         start.press(forDuration: 0.1, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 1.1)
         authenticate { vault.exists && vault.isHittable }

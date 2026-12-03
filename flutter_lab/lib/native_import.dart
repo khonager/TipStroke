@@ -282,6 +282,21 @@ Future<({String name, Sketch sketch})> importNativeDrawing(
     final sources = [
       for (var li = 0; li < layers.length; li++) sketch.layerPhoto(li),
     ];
+    // Empty frames commonly have no directory at all. Scan each raster layer
+    // once instead of issuing a filesystem lookup for every frame/layer pair.
+    final paintedFolders = <String, Map<String, Directory>>{};
+    for (var li = 0; li < layers.length; li++) {
+      if (sources[li] != null) continue;
+      final id = layers[li]['id'] as String;
+      final root = Directory('${directory.path}/animation/cels/$id');
+      if (!await root.exists()) continue;
+      final folders = paintedFolders[id] = {};
+      await for (final entry in root.list(followLinks: false)) {
+        if (entry is Directory) {
+          folders[entry.uri.pathSegments.lastWhere((part) => part.isNotEmpty)] = entry;
+        }
+      }
+    }
     for (var fi = 0; fi < frames.length; fi++) {
       sketch.selectFrame(fi);
       final time = raw[fi]['sourceTimeUs'], duration = raw[fi]['durationUs'];
@@ -308,18 +323,13 @@ Future<({String name, Sketch sketch})> importNativeDrawing(
           }
           await sketch.placePhoto(
             li,
-            PhotoLayer.fromMetadata({
-              ...source.metadata,
-              ..._pose(f),
-            }, source.original),
+            source.withPoseMetadata(_pose(f)),
             importing: true,
             backgroundCel: shared,
           );
         } else {
-          final cel = Directory(
-            '${directory.path}/animation/cels/$id/${frames[fi].id}',
-          );
-          final hasCel = await _readTiles(
+          final cel = paintedFolders[id]?[frames[fi].id];
+          final hasCel = cel != null && await _readTiles(
             cel,
             sketch,
             li,
@@ -513,8 +523,8 @@ Map<String, dynamic> _pose(Map<String, dynamic> layer) {
     'stretchX': layer['stretchX'] ?? 1,
     'stretchY': layer['stretchY'] ?? 1,
     'filtered': layer['filtered'] ?? true,
-    if (layer['crop'] != null) 'crop': layer['crop'],
-    if (layer['warp'] != null) 'warp': layer['warp'],
+    'crop': layer['crop'],
+    'warp': layer['warp'],
     'coverageOnly': layer['coverageOnly'] ?? false,
   };
 }

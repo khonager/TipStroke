@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui';
+import 'package:flutter/foundation.dart' show listEquals;
 import 'photo_mask_coverage.dart';
 export 'photo_mask_coverage.dart';
 import 'warp_mesh.dart';
@@ -155,6 +156,10 @@ class PhotoLayer {
       data['coverageOnly'] == true,
     );
   }
+  PhotoLayer withPoseMetadata(Map<String, dynamic> pose) => PhotoLayer._fromPose(
+    original, width, height, encodedLength, masks, {...poseMetadata, ...pose},
+  );
+
   PhotoLayer positioned(double x, double y, double scale, double angle) {
     if (!x.isFinite ||
         !y.isFinite ||
@@ -319,6 +324,15 @@ class PhotoLayer {
     warp,
     coverageOnly,
   );
+
+  bool rendersSamePose(PhotoLayer other) =>
+      identical(this, other) ||
+      (identical(original, other.original) && identical(masks, other.masks) &&
+       width == other.width && height == other.height && encodedLength == other.encodedLength &&
+       x == other.x && y == other.y && scale == other.scale && angle == other.angle &&
+       stretchX == other.stretchX && stretchY == other.stretchY &&
+       filtered == other.filtered && coverageOnly == other.coverageOnly &&
+       listEquals(crop, other.crop) && listEquals(warp, other.warp));
 
   bool hasSameArtwork(PhotoLayer other) =>
       identical(original, other.original) &&
@@ -621,14 +635,7 @@ class PhotoFrameSources {
         ...pose,
       }, source.original);
     }
-    return PhotoLayer._fromPose(
-      source.original,
-      source.width,
-      source.height,
-      source.encodedLength,
-      source.masks,
-      {...source.poseMetadata, ...pose},
-    );
+    return source.withPoseMetadata(pose);
   }
 }
 

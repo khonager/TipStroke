@@ -3534,7 +3534,17 @@ class Sketch {
     if (!canEdit()) return false;
     final frame = layer.frameId;
     final w = width, h = height;
-    final rendered = await next.render(w, h, tileSize);
+    Map<int, Uint32List>? previousTiles;
+    if (importing && _selectedFrame > 0) {
+      final previous = frameId(_selectedFrame - 1);
+      final previousPose = layer.photoPoses[previous];
+      if (previousPose != null && next.rendersSamePose(previousPose)) {
+        previousTiles = layer.cels[previous];
+      }
+    }
+    final painted = previousTiles == null
+        ? _layerTileKeys(await next.render(w, h, tileSize))
+        : CelTiles.snapshotOf(previousTiles);
     if (!_layers.contains(layer) ||
         !identical(layer.photo, prior) ||
         (layer.backgroundTiles != null) != sharedBackground ||
@@ -3544,7 +3554,6 @@ class Sketch {
         height != h ||
         (prepareCommit != null && !prepareCommit()))
       return false;
-    final painted = _layerTileKeys(rendered);
     if (backgroundCel) {
       if (!importing || layer.backgroundTiles == null)
         throw StateError('Expected an imported background cel');
@@ -3575,8 +3584,10 @@ class Sketch {
     var alternate = painted;
     PhotoLayer? other = next, otherPose = next;
     return () {
-      final fi = _frames.indexWhere((f) => f.id == frame);
-      if (fi >= 0) selectFrame(fi);
+      if (frameId(_selectedFrame) != frame) {
+        final fi = _frames.indexWhere((f) => f.id == frame);
+        if (fi >= 0) selectFrame(fi);
+      }
       if (layer.backgroundTiles == null) {
         final previousPose = layer.photoPoses.remove(frame);
         if (otherPose != null) layer.photoPoses[frame] = otherPose!;

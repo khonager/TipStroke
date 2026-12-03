@@ -49,7 +49,7 @@ class TimelinePanelState extends State<TimelinePanel>
   static const _chipWidth = 48.0, _chipGap = 4.0, _stripPadding = 8.0;
   final _frameStrip = ScrollController();
 
-  void _revealScrubbedFrame(int index) {
+  void _revealFrame(int index) {
     if (!_frameStrip.hasClients) return;
     final position = _frameStrip.position;
     if (!position.hasContentDimensions) return;
@@ -60,6 +60,12 @@ class TimelinePanelState extends State<TimelinePanel>
     if (target != offset) {
       _frameStrip.jumpTo(target.clamp(position.minScrollExtent, position.maxScrollExtent));
     }
+  }
+
+  void _showVideoSeek(bool changed, VoidCallback update) {
+    if (!changed) return;
+    if (doc.mediaDrawingActive) _revealFrame(doc.selectedFrame);
+    update();
   }
 
   String? draggedFrame, dropFrame;
@@ -270,6 +276,7 @@ class TimelinePanelState extends State<TimelinePanel>
     _frameRequest = null;
     _loadingFrame = null;
     ticker.stop();
+    _revealFrame(doc.selectedFrame);
     doc.stopLiveRecording();
     widget.playing(false);
     widget.change();
@@ -581,6 +588,19 @@ class TimelinePanelState extends State<TimelinePanel>
                 children: [
                   expandButton,
                   playButton,
+                  if (coverage != null)
+                    for (final forward in [false, true])
+                      IconButton(
+                        tooltip: forward ? 'Next drawing step' : 'Previous drawing step',
+                        onPressed: running || (forward
+                            ? doc.videoPositionUs >= coverage.durationUs - 1
+                            : doc.videoPositionUs == 0)
+                            ? null
+                            : () {
+                                _showVideoSeek(doc.stepVideoDrawing(forward: forward), widget.change);
+                              },
+                        icon: Icon(forward ? Icons.navigate_next : Icons.navigate_before),
+                      ),
                   if (widget.editClips != null)
                     IconButton(
                       tooltip: 'Edit clips and keyframes',
@@ -825,19 +845,24 @@ class TimelinePanelState extends State<TimelinePanel>
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Slider(
-                        min: 0,
-                        max: (coverage.durationUs - 1)
-                            .clamp(1, 1 << 52)
-                            .toDouble(),
-                        value: doc.videoPositionUs.toDouble(),
-                        onChangeStart: (_) {
-                          if (running) stop();
-                        },
-                        onChanged: (v) {
-                          if (doc.seekVideo(v.round())) widget.preview();
-                        },
-                        onChangeEnd: (_) => widget.change(),
+                      Semantics(
+                        label: 'Scrub video',
+                        child: Slider(
+                          min: 0,
+                          max: (coverage.durationUs - 1)
+                              .clamp(1, 1 << 52)
+                              .toDouble(),
+                          value: doc.videoPositionUs.toDouble(),
+                          semanticFormatterCallback: (v) =>
+                              "${(v / 1000000).toStringAsFixed(2)} seconds",
+                          onChangeStart: (_) {
+                            if (running) stop();
+                          },
+                          onChanged: (v) {
+                            _showVideoSeek(doc.seekVideo(v.round()), widget.preview);
+                          },
+                          onChangeEnd: (_) => widget.change(),
+                        ),
                       ),
                       Padding(
                         padding: const EdgeInsets.symmetric(horizontal: 24),
@@ -875,13 +900,15 @@ class TimelinePanelState extends State<TimelinePanel>
                     ],
                   ),
                 ),
-                Text('${(doc.videoPositionUs / 1000000).toStringAsFixed(2)} s'),
+                Text(expanded
+                    ? '${(doc.videoPositionUs / 1000000).toStringAsFixed(2)} / ${(coverage.durationUs / 1000000).toStringAsFixed(2)} s'
+                    : '${(doc.videoPositionUs / 1000000).toStringAsFixed(2)} s'),
                 IconButton(
                   tooltip: nextUndrawn == null ? 'All drawn' : 'Next undrawn',
                   onPressed: running || nextUndrawn == null
                       ? null
                       : () {
-                          if (doc.seekVideo(nextUndrawn)) widget.change();
+                          _showVideoSeek(doc.seekVideo(nextUndrawn), widget.change);
                         },
                   icon: Icon(
                     nextUndrawn == null ? Icons.done_all : Icons.skip_next,
@@ -905,7 +932,7 @@ class TimelinePanelState extends State<TimelinePanel>
                 onChanged: doc.liveRecording ? null : (v) {
                   setState(() => scrubTick = v);
                   final frame = doc.frameAtPlaybackTick(v.floor());
-                  _revealScrubbedFrame(frame);
+                  _revealFrame(frame);
                   showFrame(frame, widget.preview);
                 },
                 onChangeEnd: (v) {
