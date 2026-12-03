@@ -44,6 +44,7 @@ Future<bool> tuneLibraryBrush(
           double high,
           void Function(double) change, {
           bool pixels = false,
+          bool logarithmic = false,
           String? unit,
         }) => Column(
           children: [
@@ -61,10 +62,22 @@ Future<bool> tuneLibraryBrush(
               ],
             ),
             Slider(
-              min: low,
-              max: high,
-              value: value.clamp(low, high),
-              onChanged: (v) => update(() => change(v)),
+              min: logarithmic ? 0 : low,
+              max: logarithmic ? 1 : high,
+              value: logarithmic
+                  ? math.log(value.clamp(low, high) / low) /
+                        math.log(high / low)
+                  : value.clamp(low, high),
+              semanticFormatterCallback: logarithmic
+                  ? (v) => '${(low * math.pow(high / low, v)).round()} pixels'
+                  : null,
+              onChanged: (v) => update(
+                () => change(
+                  logarithmic
+                      ? (low * math.pow(high / low, v)).roundToDouble()
+                      : v,
+                ),
+              ),
             ),
           ],
         );
@@ -132,9 +145,10 @@ Future<bool> tuneLibraryBrush(
                         'Size',
                         brush.size,
                         2,
-                        512,
+                        65536,
                         (v) => brush.size = v,
                         pixels: true,
+                        logarithmic: true,
                       ),
                       slider(
                         'Opacity',

@@ -19,6 +19,31 @@ void main() {
     ),
   );
   testWidgets(
+    'studio preserves large imported sizes and reaches the native limits',
+    (tester) async {
+      final brush = stock.first..size = 2048;
+      await tester.pumpWidget(const MaterialApp(home: Scaffold()));
+      final result = tuneLibraryBrush(
+        tester.element(find.byType(Scaffold)),
+        brush,
+        true,
+        (_) {},
+        () {},
+      );
+      await tester.pumpAndSettle();
+      final slider = tester.widget<Slider>(find.byType(Slider).first);
+      expect(slider.semanticFormatterCallback!(slider.value), '2048 pixels');
+      slider.onChanged!(0);
+      expect(brush.size, 2);
+      slider.onChanged!(1);
+      expect(brush.size, 65536);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(await result, isFalse);
+      expect(brush.size, 2048);
+    },
+  );
+  testWidgets(
     'only accepting the owned tip default changes its reset across reopen',
     (tester) async {
       final dir = Directory.systemTemp.createTempSync('tip-default');
