@@ -106,6 +106,12 @@ void main() {
       await pick.moveTo(q);
       await tester.pump();
       expect(preview, findsOneWidget);
+      final lens = find.byType(RawMagnifier);
+      final magnifier = tester.widget<RawMagnifier>(lens);
+      expect(magnifier.magnificationScale, 5);
+      expect(tester.getCenter(lens) + magnifier.focalPointOffset, q);
+      expect(tester.getCenter(lens).dy, lessThan(q.dy));
+
       expect(doc.color, original);
       final second = await tester.startGesture(p + const Offset(0, 42));
       await tester.pump();

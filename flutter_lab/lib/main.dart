@@ -17,6 +17,7 @@ import 'video_renderer.dart';
 import 'video_playback.dart';
 import 'artwork_export.dart';
 import 'color_tools.dart';
+import 'color_pick_loupe.dart';
 import 'drawing_palette.dart';
 import 'pixel_tip_preview.dart';
 import 'fill_feedback.dart';
@@ -3741,30 +3742,8 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
               valueListenable: fingerSample,
               builder: (context, sample, _) {
                 if (sample == null) return const SizedBox.shrink();
-                return Positioned(
-                  left: (sample.at.dx - 13)
-                      .clamp(0, math.max(0.0, area.width - 26))
-                      .toDouble(),
-                  top:
-                      (sample.at.dy > 50
-                              ? sample.at.dy - 48
-                              : sample.at.dy + 12)
-                          .clamp(0, math.max(0.0, area.height - 26))
-                          .toDouble(),
-                  child: IgnorePointer(
-                    child: DecoratedBox(
-                      key: const ValueKey('finger-color-preview'),
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        color: Color(sample.color),
-                        border: Border.all(color: Colors.white, width: 2),
-                        boxShadow: const [
-                          BoxShadow(color: Colors.black54, blurRadius: 3),
-                        ],
-                      ),
-                      child: const SizedBox.square(dimension: 26),
-                    ),
-                  ),
+                return ColorPickLoupe(
+                  area: area, at: sample.at, color: Color(sample.color),
                 );
               },
             ),
