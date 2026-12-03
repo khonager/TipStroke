@@ -810,3 +810,19 @@ recording with 2,000 manifests and 2,000 tile files opened in 36 ms, down from
 The recorder also accounts for shared paint tiles once across pending frames.
 A new version of a tile is charged separately until the older frame finishes
 writing. The archive keeps its existing byte limit.
+
+## Dense Smudge with repeated and changing pen contact
+
+On the Linux Flutter test runner, twenty 512 px Smudge updates crossed multicolor
+paint on the same 4096 × 4096 canvas. Two alternating runs on the old renderer
+took 244–245 ms. The shared renderer with cached round-nib weights took 132–148 ms.
+The 256 px case went from 58–59 ms to 32 ms. Changing pressure and moving by
+fractional pixels on each update prevented reuse of the footprint. One paired
+512 px run for that path took 236 ms before and 213 ms after the change.
+
+The cache retains one buffer of up to 300,000 doubles during the stroke. Weights
+are calculated on the second matching contact and discarded when the stroke
+ends. Both versions produced the same saved pixels on the three dense fixtures.
+A separate test covers translucent paint, empty tiles, the edge of the canvas and
+undo/redo. These are brush-processing measurements. Physical S25 presentation
+timing and stylus latency still need device measurements.

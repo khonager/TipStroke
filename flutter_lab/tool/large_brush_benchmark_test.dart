@@ -6,12 +6,16 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ink_lab/sketch.dart';
 import 'package:ink_lab/brush_catalog.dart';
 
-int timeStroke(Sketch doc) {
+int timeStroke(Sketch doc, {bool changingContact = false}) {
   final start = Offset(doc.width / 2 - 60, doc.height / 2);
   final clock = Stopwatch()..start();
   doc.start(start, 1, 0, 0);
   for (int i = 1; i <= 20; i++) {
-    doc.extend(start + Offset(6.0 * i, 0), 1, 0, 0);
+    if (changingContact) {
+      doc.extend(start + Offset(6.17 * i, .19 * i), .75 + i / 100, .4, -.6);
+    } else {
+      doc.extend(start + Offset(6.0 * i, 0), 1, 0, 0);
+    }
   }
   doc.finish();
   return clock.elapsedMicroseconds;
@@ -112,14 +116,17 @@ void main() {
     }
     // Keep the final artwork identical to the .12 renderer for this workload.
     const expected = {256: 1090706178, 512: 2949767687};
-    for (final diameter in expected.keys) {
+    for (final (diameter, changingContact) in [
+      for (final size in expected.keys) (size, false),
+      (512, true),
+    ]) {
       final times = <int>[];
       for (var attempt = 0; attempt < 6; attempt++) {
         final doc = Sketch(width: side, height: side)
           ..addImportedTiles(0, tiles)
           ..tool = DrawingTool.smudge
           ..size = diameter.toDouble();
-        final elapsed = timeStroke(doc);
+        final elapsed = timeStroke(doc, changingContact: changingContact);
         if (attempt > 0) times.add(elapsed);
         var digest = 0;
         for (final tile in doc.tiles) {
@@ -127,10 +134,11 @@ void main() {
             digest = ((digest * 16777619) ^ pixel) & 0xffffffff;
           }
         }
-        expect(digest, expected[diameter]);
+        expect(digest, changingContact ? 2238438346 : expected[diameter]);
       }
       times.sort();
-      print('${side}x$side dense paint, ${diameter}px, smudge: ${times[2]} µs');
+      final kind = changingContact ? 'smudge with changing contact' : 'smudge';
+      print('${side}x$side dense paint, ${diameter}px, $kind: ${times[2]} µs');
     }
   });
 }

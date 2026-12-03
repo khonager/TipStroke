@@ -809,6 +809,9 @@ class Sketch {
   int get artworkRevision => _artworkRevision;
   _TileState? _before;
   Uint32List? _smudgePickup;
+  (int, int, double, double, double, double, double)? _smudgeFootprint;
+  Float64List? _smudgeWeights;
+  bool _smudgeWeightsReady = false;
   List<_EraseTarget>? _eraseTargets;
   _EraseTarget? _eraseTarget;
   _Layer get _paintingLayer => _eraseTarget?.layer ?? _layers[_active];
@@ -1756,6 +1759,49 @@ class Sketch {
     final pickup = smudge
         ? _pickupPixels(tiles, left + ox, top + oy, pickupWidth, bottom - top)
         : null;
+    if (pickup != null &&
+        unrestricted &&
+        region == null &&
+        brush == null &&
+        radius >= 64 &&
+        minor == radius &&
+        wide == radius &&
+        pickupWidth * (bottom - top) <= 300000) {
+      final height = bottom - top;
+      final shape = (
+        pickupWidth,
+        height,
+        center.dx - left,
+        center.dy - top,
+        radius,
+        direction,
+        smudgeMix,
+      );
+      if (_smudgeFootprint == shape) {
+        var weights = _smudgeWeights;
+        if (weights == null || weights.length < pickupWidth * height) {
+          weights = _smudgeWeights = Float64List(pickupWidth * height);
+        }
+        if (!_smudgeWeightsReady) {
+          _roundSmudgeWeights(
+            weights,
+            pickupWidth,
+            height,
+            center.dx - left,
+            center.dy - top,
+            radius,
+            cs,
+            sn,
+            smudgeMix,
+          );
+          _smudgeWeightsReady = true;
+        }
+        _applySmudgeWeights(tiles, pickup, weights, left, top, right, bottom);
+        return;
+      }
+      _smudgeFootprint = shape;
+      _smudgeWeightsReady = false;
+    }
     final selection = region;
     final square = brush?.shape == 'SQUARE' || brush?.shape == 'IMAGE';
     final feathered = brush != null && (brush.soft || brush.source['stamp'] != null);
@@ -1903,6 +1949,71 @@ class Sketch {
     }
   }
 
+  // An unchanged round nib can reuse the exact falloff at each pixel. Keep
+  // only one footprint per stroke and materialize it on the second matching dab.
+  static void _roundSmudgeWeights(
+    Float64List weights,
+    int w,
+    int h,
+    double cx,
+    double cy,
+    double radius,
+    double cs,
+    double sn,
+    double mix,
+  ) {
+    for (int y = 0; y < h; y++) {
+      final dy = y + .5 - cy;
+      for (int x = 0; x < w; x++) {
+        final dx = x + .5 - cx;
+        final u = (dx * cs + dy * sn) / radius,
+            v = (dy * cs - dx * sn) / radius;
+        final d = math.sqrt(u * u + v * v);
+        final edge = ((1 - d) * radius + .5).clamp(0.0, 1.0);
+        weights[y * w + x] = edge <= 0
+            ? -1
+            : mix * edge * (1 - math.min(1.0, d * d));
+      }
+    }
+  }
+
+  void _applySmudgeWeights(
+    Map<int, Uint32List> tiles,
+    Uint32List pickup,
+    Float64List weights,
+    int left,
+    int top,
+    int right,
+    int bottom,
+  ) {
+    final w = right - left;
+    for (int y = top; y < bottom; y++) {
+      final pickupRow = (y - top) * w - left;
+      for (int x = left; x < right;) {
+        final key = (y ~/ tileSize) * _stride + x ~/ tileSize;
+        final stop = math.min(right, x + tileSize - x % tileSize);
+        var offset = (y % tileSize) * tileSize + x % tileSize;
+        var tile = tiles[key];
+        var changed = false;
+        for (; x < stop; x++, offset++) {
+          final index = pickupRow + x;
+          final amount = weights[index];
+          if (amount < 0) continue;
+          final old = tile?[offset] ?? 0, source = pickup[index];
+          if (old == source) continue;
+          final value = _mixPixels(old, source, amount);
+          if (old == value) continue;
+          if (!changed) {
+            tile = _writableStrokeTile(tiles, key, tile);
+            changed = true;
+          }
+          tile![offset] = value;
+        }
+        if (changed) _touch(key);
+      }
+    }
+  }
+
   Uint32List _pickupPixels(
     Map<int, Uint32List> tiles,
     int left,
@@ -1912,22 +2023,31 @@ class Sketch {
   ) {
     final length = w * h;
     final previous = _smudgePickup;
-    final pixels = previous != null && previous.length >= length
-        ? (previous..fillRange(0, length, 0))
-        : (_smudgePickup = Uint32List(length));
-    final right = math.min(width, left + w);
-    for (int y = math.max(0, top); y < math.min(height, top + h); y++) {
-      for (int x = math.max(0, left); x < right;) {
-        final n = math.min(right - x, tileSize - x % tileSize);
+    final reused = previous != null && previous.length >= length;
+    final pixels = reused ? previous : (_smudgePickup = Uint32List(length));
+    final x0 = math.max(0, left), x1 = math.min(width, left + w);
+    final y0 = math.max(0, top), y1 = math.min(height, top + h);
+    // Every in-bounds paint span below is overwritten. Only clear reused
+    // memory where the pickup falls outside the canvas or crosses a blank tile.
+    if (reused &&
+        (x0 != left || x1 != left + w || y0 != top || y1 != top + h)) {
+      pixels.fillRange(0, length, 0);
+    }
+    for (int y = y0; y < y1; y++) {
+      final row = (y - top) * w - left;
+      for (int x = x0; x < x1;) {
+        final n = math.min(x1 - x, tileSize - x % tileSize);
         final tile = tiles[(y ~/ tileSize) * _stride + x ~/ tileSize];
+        final dst = row + x;
         if (tile != null) {
-          final dst = (y - top) * w + x - left;
           pixels.setRange(
             dst,
             dst + n,
             tile,
             (y % tileSize) * tileSize + x % tileSize,
           );
+        } else if (reused) {
+          pixels.fillRange(dst, dst + n, 0);
         }
         x += n;
       }
@@ -2163,13 +2283,12 @@ class Sketch {
       return (alpha.round() << 24) | (target & 0x00ffffff);
     }
     if (b == 0) return (alpha.round() << 24) | (old & 0x00ffffff);
-    int channel(int shift) =>
-        ((((old >> shift) & 255) * a + ((target >> shift) & 255) * b) / alpha)
-            .round();
-    return (alpha.round() << 24) |
-        (channel(16) << 16) |
-        (channel(8) << 8) |
-        channel(0);
+    final red = (((old >> 16 & 255) * a + (target >> 16 & 255) * b) / alpha)
+        .round();
+    final green = (((old >> 8 & 255) * a + (target >> 8 & 255) * b) / alpha)
+        .round();
+    final blue = (((old & 255) * a + (target & 255) * b) / alpha).round();
+    return (alpha.round() << 24) | (red << 16) | (green << 8) | blue;
   }
 
   int _beforePixel(int x, int y, int current) {
@@ -2181,6 +2300,9 @@ class Sketch {
 
   bool finish({PixelSelection? selectedBefore, PixelSelection? selectedAfter}) {
     _smudgePickup = null;
+    _smudgeWeights = null;
+    _smudgeFootprint = null;
+    _smudgeWeightsReady = false;
     _graphiteAlphas = null;
     if (erasingPhoto) {
       cancel();
@@ -2232,6 +2354,9 @@ class Sketch {
 
   void cancel() {
     _smudgePickup = null;
+    _smudgeWeights = null;
+    _smudgeFootprint = null;
+    _smudgeWeightsReady = false;
     _graphiteAlphas = null;
     _cancelSelectionPreview();
     _cancelMultiErase();
