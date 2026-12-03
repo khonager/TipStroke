@@ -185,6 +185,30 @@ void main() {
     },
   );
 
+  test('adjacent 24 fps drawings cover every microsecond before the next tick', () {
+    final doc = videoSketch()..setFps(24);
+    for (var tick = 0; tick < 24; tick++) {
+      doc.seekVideo(tick * 1000000 ~/ 24);
+      if (tick > 0) expect(doc.addMediaDrawing(), isTrue);
+      dot(doc);
+    }
+    expect(doc.drawingCoverage.spans, [(startUs: 0, endUs: 1000000)]);
+    expect(doc.drawingCoverage.nextUndrawn(0, 24), isNull);
+  });
+
+  test('next undrawn advances a full drawing tick at fractional frame times', () {
+    final coverage = videoSketch().drawingCoverage;
+    for (final fps in [12, 24, 30]) {
+      var cursor = 0;
+      for (var tick = 1; tick < fps; tick++) {
+        final next = coverage.nextUndrawn(cursor, fps);
+        expect(next, tick * 1000000 ~/ fps);
+        cursor = next!;
+      }
+      expect(coverage.nextUndrawn(cursor, fps), 0);
+    }
+  });
+
   testWidgets('scrubbing a playing video pauses at the chosen position', (
     t,
   ) async {

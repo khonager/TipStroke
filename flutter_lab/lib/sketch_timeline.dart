@@ -982,6 +982,16 @@ extension LiveAnimation on Sketch {
 
 typedef DrawingSpan = ({int startUs, int endUs});
 
+// Stored tick boundaries round down to whole microseconds.
+int _drawingTickAt(int positionUs, int fps) =>
+    ((positionUs + 1) * fps - 1) ~/ 1000000;
+
+int _drawingHoldUs(int startUs, int ticks, int fps) {
+  final startTick = _drawingTickAt(startUs, fps);
+  final gridStart = startTick * 1000000 ~/ fps;
+  return (startTick + ticks) * 1000000 ~/ fps - gridStart;
+}
+
 class DrawingCoverage {
   DrawingCoverage._(this.spans, this.painted, this.durationUs);
 
@@ -1008,7 +1018,7 @@ class DrawingCoverage {
       return cursor < durationUs ? cursor : null;
     }
 
-    final nextTick = (positionUs * fps ~/ 1000000 + 1) * 1000000 ~/ fps;
+    final nextTick = (_drawingTickAt(positionUs, fps) + 1) * 1000000 ~/ fps;
     return firstGap(math.max(positionUs + 1, nextTick)) ?? firstGap(0);
   }
 }
@@ -1078,8 +1088,7 @@ extension MediaDrawings on Sketch {
   bool _ensureWritableVideoCel() {
     if (_hasActiveCel) return true;
     final cursor = _videoPositionUs;
-    // Integer microsecond timestamps truncate some fractional grid boundaries.
-    final tick = ((cursor + 1) * fps - 1) ~/ 1000000;
+    final tick = _drawingTickAt(cursor, fps);
     final grid = tick * 1000000 ~/ fps;
     final tickEnd = (tick + 1) * 1000000 ~/ fps;
     final hasMarker = _frames.any(
@@ -1121,7 +1130,7 @@ extension MediaDrawings on Sketch {
     } while (_frames.any((f) => f.id == id));
     final frame = _Frame(id)
       ..sourceTimeUs = us
-      ..durationUs = durationUs ?? 1000000 ~/ _fps;
+      ..durationUs = durationUs ?? _drawingHoldUs(us, 1, _fps);
     final copies = <_Layer, Map<int, Uint32List>>{};
     final poses = <_Layer, PhotoLayer>{};
     if (duplicate && mediaDrawingActive) {
@@ -1173,7 +1182,7 @@ extension MediaDrawings on Sketch {
     if (videoEdit == null || !mediaDrawingActive || ticks < 1 || ticks > 600)
       return false;
     final frame = _frames[_selectedFrame];
-    int? next = ticks * 1000000 ~/ _fps;
+    int? next = _drawingHoldUs(frame.sourceTimeUs ?? 0, ticks, _fps);
     if (frame.durationUs == next) return false;
     void swap() {
       final old = frame.durationUs;
