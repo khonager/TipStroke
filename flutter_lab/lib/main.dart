@@ -2399,7 +2399,9 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
   );
 
   int barrel = 0;
-  Offset? hoverPoint;
+  final hoverPoint = ValueNotifier<Offset?>(null);
+  bool get _showBrushHover => widget.gestures.hover && !widget.navigationOnly &&
+      widget.doc.tool != DrawingTool.select && widget.drawingAction != DrawingAction.lassoFill;
   int? _hoverPointer;
 
   void _clearStylusHover() {
@@ -2408,7 +2410,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
       WidgetsBinding.instance.pointerRouter.removeRoute(pointer, _trackStylusExit);
       _hoverPointer = null;
     }
-    if (hoverPoint != null && mounted) setState(() => hoverPoint = null);
+    hoverPoint.value = null;
   }
 
   void _trackStylusExit(PointerEvent event) {
@@ -2424,14 +2426,18 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
 
   void _hoverStylus(PointerHoverEvent event) {
     if (!widget.navigationOnly) barrelAction(event);
-    if (!pen(event) || !widget.gestures.hover) return;
+    if (!pen(event)) return;
+    if (!_showBrushHover || active != null) {
+      _clearStylusHover();
+      return;
+    }
     if (_hoverPointer != event.pointer) {
       _clearStylusHover();
       _hoverPointer = event.pointer;
       WidgetsBinding.instance.pointerRouter.addRoute(event.pointer, _trackStylusExit);
     }
     final point = logical(event.localPosition);
-    if (hoverPoint != point) setState(() => hoverPoint = point);
+    hoverPoint.value = canvasBounds.contains(point) ? point : null;
   }
   DrawingTool? temporaryOriginal;
   double? temporarySize;
@@ -3131,6 +3137,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
   @override
   void didUpdateWidget(_Paper old) {
     super.didUpdateWidget(old);
+    if (!_showBrushHover) _clearStylusHover();
     if (old.fitViewport != widget.fitViewport) _edgeInputTransform = null;
     requestMedia();
     if (generation != widget.doc.generation) {
@@ -3480,6 +3487,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
     clearPushFrame();
     _hideTipStamp?.cancel();
     cancelOpacityWarmup();
+    hoverPoint.dispose();
     fingerSample.dispose();
     fillFeedback.dispose();
     fitAnimation.dispose();
@@ -4226,7 +4234,6 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
                   _endTilePaint,
                   repaint,
                   fillFeedback,
-                  widget.gestures.hover ? hoverPoint : null,
                   origin,
                   base * zoom,
                   View.of(context).devicePixelRatio,
@@ -4237,6 +4244,17 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
                 ),
               ),
             ),
+            if (_showBrushHover)
+              IgnorePointer(
+                child: RepaintBoundary(
+                  child: CustomPaint(
+                    painter: _HoverPainter(
+                      hoverPoint, origin, rotation, base * zoom, doc.documentSize,
+                      doc.diameterAtScale(base * zoom), View.of(context).devicePixelRatio,
+                    ),
+                  ),
+                ),
+              ),
             ValueListenableBuilder<({Offset at, int color})?>(
               valueListenable: fingerSample,
               builder: (context, sample, _) {
@@ -4268,7 +4286,6 @@ class _CanvasPainter extends CustomPainter {
     this.endTilePaint,
     Listenable repaint,
     this.fillFeedback,
-    this.hoverPoint,
     this.origin,
     this.scale,
     this.devicePixelRatio,
@@ -4288,7 +4305,6 @@ class _CanvasPainter extends CustomPainter {
   final int? Function(int) rawImageLayer;
   final VoidCallback beginTilePaint, endTilePaint;
   final Offset origin;
-  final Offset? hoverPoint;
   final double scale, devicePixelRatio, rotation;
   final Path? selection;
   final List<Offset> polygonCorners;
@@ -4482,25 +4498,6 @@ class _CanvasPainter extends CustomPainter {
         Paint()..color = const Color(0xff356cc0),
       );
     }
-    if (hoverPoint case final point?) {
-      final radius = math.max(2 / scale, doc.diameterAtScale(scale) / 2);
-      canvas.drawCircle(
-        point,
-        radius,
-        Paint()
-          ..color = Colors.white
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 2 / scale,
-      );
-      canvas.drawCircle(
-        point,
-        radius,
-        Paint()
-          ..color = Colors.black
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = .75 / scale,
-      );
-    }
     canvas.restore();
     doc.aids.drawGuides(canvas, paper.size, scale);
     canvas.restore();
@@ -4508,4 +4505,43 @@ class _CanvasPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_CanvasPainter old) => true;
+}
+
+
+class _HoverPainter extends CustomPainter {
+  _HoverPainter(this.point, this.origin, this.rotation, this.scale, this.paper,
+      this.diameter, this.devicePixelRatio) : super(repaint: point);
+
+  final ValueNotifier<Offset?> point;
+  final Offset origin;
+  final Size paper;
+  final double rotation, scale, diameter, devicePixelRatio;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final center = point.value;
+    if (center == null) return;
+    canvas.save();
+    canvas.translate(origin.dx, origin.dy);
+    canvas.rotate(rotation);
+    canvas.scale(scale);
+    canvas.clipRect(Offset.zero & paper);
+    final pixel = 1 / (scale * devicePixelRatio);
+    final outline = Paint()
+      ..style = PaintingStyle.stroke
+      ..color = const Color(0xaf000000)
+      ..strokeWidth = 3 * pixel;
+    canvas.drawCircle(center, diameter / 2, outline);
+    outline
+      ..color = const Color(0xebffffff)
+      ..strokeWidth = 1.25 * pixel;
+    canvas.drawCircle(center, diameter / 2, outline);
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(_HoverPainter old) =>
+      point != old.point || origin != old.origin || rotation != old.rotation ||
+      scale != old.scale || paper != old.paper || diameter != old.diameter ||
+      devicePixelRatio != old.devicePixelRatio;
 }

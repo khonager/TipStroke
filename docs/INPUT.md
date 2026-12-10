@@ -631,3 +631,10 @@ The gallery remembers Compact, Medium or Large preview size. Pinch outward on a 
 A quick two-finger pinch inward fits the canvas on release. Close the span by roughly a third within 280 milliseconds and lift while still moving inward. A slower pinch, a pause, or reversing direction keeps manual zoom. The Fit command uses the same 220 ms eased return to center, scale and upright rotation. New input interrupts the transition.
 
 The previous-tool pen shortcut and brush shelf wait for a floating image move to finish before changing the drawing tool. If the source image cannot be rendered, the selection stays active for retry or cancellation.
+
+### Shared pen hover
+
+Moving the pen above the sheet updates an independent cursor overlay. The
+outline uses a dark outer stroke and a light inner stroke at fixed display-pixel
+widths. Leaving the paper or lowering the pen clears it. Selection, Lasso fill
+and navigation-only modes suppress the brush cursor.

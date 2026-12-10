@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:ui' show PointerDeviceKind;
 import 'package:flutter/gestures.dart' show kPrimaryStylusButton;
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ink_lab/brush_preferences.dart';
@@ -310,6 +311,14 @@ void main() {
         find.byWidgetPredicate((w) => w.runtimeType.toString() == '_Paper'),
       );
       final center = t.getCenter(surface);
+      await t.pumpAndSettle();
+      final artwork = find.descendant(of: surface, matching: find.byType(CustomPaint)).first;
+      final initialPainter = t.widget<CustomPaint>(artwork).painter;
+      final boundary = t.renderObject<RenderRepaintBoundary>(
+        find.ancestor(of: artwork, matching: find.byType(RepaintBoundary)).first,
+      );
+      final recordedArtwork = boundary.debugLayer!.firstChild;
+      expect(recordedArtwork, isNotNull);
       for (final kind in [
         PointerDeviceKind.stylus,
         PointerDeviceKind.invertedStylus,
@@ -318,17 +327,21 @@ void main() {
         await pen.addPointer(location: center);
         await pen.moveTo(center + const Offset(3, 0));
         await t.pump();
-        expect(paper.hoverPoint, isNotNull);
+        expect(paper.hoverPoint.value, isNotNull);
         await pen.moveTo(t.getTopLeft(surface) - const Offset(2, 2));
         await t.pump();
-        expect(paper.hoverPoint, isNull);
+        expect(paper.hoverPoint.value, isNull);
         await pen.moveTo(center);
         await t.pump();
-        expect(paper.hoverPoint, isNotNull);
+        expect(paper.hoverPoint.value, isNotNull);
         await pen.removePointer();
         await t.pump();
-        expect(paper.hoverPoint, isNull);
+        expect(paper.hoverPoint.value, isNull);
       }
+      expect(t.widget<CustomPaint>(artwork).painter, same(initialPainter),
+          reason: 'Moving the brush cursor should leave the artwork painter in place');
+      expect(boundary.debugLayer!.firstChild, same(recordedArtwork),
+          reason: 'Hovering should reuse the recorded artwork');
       expect(doc.undoCount, 0);
       await close(t);
     },
