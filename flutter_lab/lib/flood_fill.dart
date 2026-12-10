@@ -110,6 +110,7 @@ extension FloodFill on Sketch {
       tolerance,
       gap,
       region,
+      _layers[_active].linkedColor,
     );
     final visited = <int, Uint8List>{};
     void underpaint(int x, int y, int value) {
@@ -299,6 +300,7 @@ class PreparedFill {
     tolerance,
     gap,
     selection,
+    layer.linkedColor,
   );
   // Accumulate coarse coverage by scanline, once for each reached span.
   // An 8K drawing has the same 256-square upper bound as the native preview.
@@ -388,7 +390,7 @@ class PreparedFill {
         }
         for (var row = 0; row < side; row++) {
           for (var col = 0; col < side; col++) {
-            if (tile[row * side + col] != (row < h && col < w ? target : 0))
+            if (layer.paintPixel(tile[row * side + col]) != (row < h && col < w ? target : 0))
               return false;
           }
         }
@@ -466,7 +468,7 @@ class PreparedFill {
     if (px < 0 || py < 0 || px >= width || py >= height) return false;
     if (_uniformCanvas && _after.isNotEmpty) return true;
     final key = _key(px, py), bit = _bit(px, py);
-    return (source[key]?[bit] ?? 0) == target &&
+    return layer.paintPixel(source[key]?[bit] ?? 0) == target &&
         ((visited[key]?[bit >> 3] ?? 0) & (1 << (bit & 7))) != 0;
   }
 
@@ -623,7 +625,9 @@ class _FillBoundary {
     this.tolerance,
     this.gap,
     this.selection,
+    this.linkedColor,
   );
+  final int? linkedColor;
   final PixelSelection? selection;
   final _expandedEdges = <int, Uint8List>{};
   final Map<int, Uint32List> source;
@@ -647,7 +651,7 @@ class _FillBoundary {
     const side = Sketch.tileSize;
     final tx = x ~/ side, ty = y ~/ side, key = ty * Sketch._stride + tx;
     final bit = y % side * side + x % side;
-    final value = source[key]?[bit] ?? 0;
+    final value = linkedPaintPixel(source[key]?[bit] ?? 0, linkedColor);
     if (!_matches(value)) {
       final replacement = _replaceEdge(x, y, value);
       if (replacement != null) {
@@ -684,7 +688,7 @@ class _FillBoundary {
             sy ~/ Sketch.tileSize * Sketch._stride + sx ~/ Sketch.tileSize;
         final bit =
             sy % Sketch.tileSize * Sketch.tileSize + sx % Sketch.tileSize;
-        final pixel = source[key]?[bit] ?? 0;
+        final pixel = linkedPaintPixel(source[key]?[bit] ?? 0, linkedColor);
         if (_matches(pixel)) continue;
         final replacement = _replaceEdge(sx, sy, pixel);
         if (replacement != null) write(sx, sy, replacement);
@@ -733,7 +737,7 @@ class _FillBoundary {
             sy ~/ Sketch.tileSize * Sketch._stride + sx ~/ Sketch.tileSize;
         final offset =
             sy % Sketch.tileSize * Sketch.tileSize + sx % Sketch.tileSize;
-        final neighbor = source[key]?[offset] ?? 0;
+        final neighbor = linkedPaintPixel(source[key]?[offset] ?? 0, linkedColor);
         if (!examined.add(neighbor)) continue;
         final boundary = _premultiplied(neighbor),
             distance = contrast(boundary);
@@ -802,7 +806,7 @@ class _FillBoundary {
           var src = (y - oy) * side + x0 - ox,
               dst = (y - top) * extent + x0 - left;
           for (int x = x0; x < x1; x++) {
-            input[dst++] = _matches(tile[src++]) ? 0 : 1;
+            input[dst++] = _matches(linkedPaintPixel(tile[src++], linkedColor)) ? 0 : 1;
           }
         }
       }
@@ -870,7 +874,7 @@ class _FillBoundary {
       for (int x = 0; x < side; x++) {
         final bit = y * side + x;
         if (input[(y + halo) * extent + x + halo] == 0 ||
-            !_matches(tile?[bit] ?? 0))
+            !_matches(linkedPaintPixel(tile?[bit] ?? 0, linkedColor)))
           continue;
         (mask ??= Uint8List(Sketch.tilePixels ~/ 8))[bit >> 3] |=
             1 << (bit & 7);

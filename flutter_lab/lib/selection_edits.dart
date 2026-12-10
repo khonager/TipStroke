@@ -104,7 +104,7 @@ extension SelectionEdits on Sketch {
               pixel = entry.value[index];
           if (pixel == 0 || !selection.contains(x, y)) continue;
           if (copy)
-            (extracted ??= Uint32List(Sketch.tilePixels))[index] = pixel;
+            (extracted ??= Uint32List(Sketch.tilePixels))[index] = layer.paintPixel(pixel);
           if (remove) (rest ??= Uint32List.fromList(entry.value))[index] = 0;
         }
       }

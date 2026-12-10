@@ -63,7 +63,8 @@ extension SketchEffects on Sketch {
     required bool Function() stillNeeded,
   }) async {
     if (!stillNeeded()) return null;
-    final original = _filterSource(_layers[index]).existingTiles;
+    final source = _filterSource(_layers[index]);
+    final original = source.existingTiles, linkedColor = source.linkedColor;
     final tiles = CelTiles.snapshotOf(original);
     final srcWidth = width, srcHeight = height;
     final scale = math.min(1.0, maxEdge / math.max(srcWidth, srcHeight));
@@ -91,7 +92,7 @@ extension SketchEffects on Sketch {
             final offset = (ys[row] % size) * size;
             for (var col = x; col < right; col++) {
               final pos = row * w + col;
-              if (tile != null) pixels[pos] = tile[offset + xs[col] % size];
+              if (tile != null) pixels[pos] = linkedPaintPixel(tile[offset + xs[col] % size], linkedColor);
               if (selection != null && selection.contains(xs[col], ys[row]))
                 mask![pos] = 1;
             }
@@ -204,14 +205,14 @@ extension SketchEffects on Sketch {
     final tiles = layer.existingTiles;
     return FilterInput(
       width, height, Sketch.tileSize, Sketch._stride,
-      CelTiles.snapshotOf(tiles), region,
+      CelTiles.snapshotOf(tiles), region, layer.linkedColor,
     );
   }
   bool _current(_Layer layer, String frame, FilterInput input) =>
       width == input.width &&
       height == input.height &&
       _layers.contains(layer) &&
-      layer.frameId == frame &&
+      layer.frameId == frame && layer.linkedColor == input.linkedColor &&
       identical(region, input.selection) &&
       input.tiles.length == layer.existingTiles.length &&
       input.tiles.keys.every((key) => identical(

@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'selection_geometry.dart';
+import 'linked_paint.dart';
 
 enum RasterFilter {
   gaussian('Gaussian blur'),
@@ -68,9 +69,11 @@ class FilterInput {
     this.stride,
     this.tiles, [
     this.selection,
+    this.linkedColor,
   ]);
   final int width, height, tileSize, stride;
   final SparsePixels tiles;
+  final int? linkedColor;
   final PixelSelection? selection;
   Set<int> targetTiles(int halo, {int? limit}) {
     final size = tileSize;
@@ -99,9 +102,10 @@ class FilterInput {
 
   int read(int x, int y) {
     if (x < 0 || y < 0 || x >= width || y >= height) return 0;
-    return tiles[y ~/ tileSize * stride +
+    final pixel = tiles[y ~/ tileSize * stride +
             x ~/ tileSize]?[(y % tileSize) * tileSize + x % tileSize] ??
         0;
+    return linkedPaintPixel(pixel, linkedColor);
   }
 }
 
@@ -124,7 +128,7 @@ SparsePixels filterTiles(FilterInput input, FilterSettings settings) {
             selection.bottom <= oy ||
             selection.left >= ox + size ||
             selection.top >= oy + size)) {
-      final prior = input.tiles[key];
+      final prior = linkedPaintTile(input.tiles[key], input.linkedColor);
       if (prior != null) output[key] = prior;
       continue;
     }
@@ -390,7 +394,8 @@ SparsePixels colorizeTiles(
       for (int x = 0; x < math.min(lineArt.tileSize, lineArt.width - ox); x++) {
         final i = y * lineArt.tileSize + x,
             idx = ((oy + y) ~/ step) * w + (ox + x) ~/ step;
-        final c = line?[i] ?? 0, seed = colors?[i] ?? 0;
+        final c = linkedPaintPixel(line?[i] ?? 0, lineArt.linkedColor),
+            seed = linkedPaintPixel(colors?[i] ?? 0, hints.linkedColor);
         final light =
             (.2126 * ((c >>> 16) & 255) +
                 .7152 * ((c >>> 8) & 255) +

@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:archive/archive_io.dart';
 import 'package:image/image.dart' as img;
 import 'photo_layer.dart';
+import 'linked_paint.dart';
 import 'native_replay_files.dart';
 import 'progress_package.dart';
 import 'sketch.dart';
@@ -129,7 +130,7 @@ void _addNativeDrawing(
   void bytes(String path, Uint8List data) => add(ArchiveFile.bytes(path, data));
   void json(String path, Object value) =>
       bytes(path, utf8.encode(jsonEncode(value)));
-  void tiles(String path, Map<int, Uint32List> source) {
+  void tiles(String path, Map<int, Uint32List> source, int? linkedColor) {
     final groups = <int, List<int>>{};
     const stride = Sketch.maxDimension ~/ Sketch.tileSize;
     for (final key in source.keys) {
@@ -143,7 +144,7 @@ void _addNativeDrawing(
             oy = ((key ~/ stride) % 2) * 128,
             pixels = source[key]!;
         for (var j = 0; j < pixels.length; j++) {
-          final argb = pixels[j];
+          final argb = linkedPaintPixel(pixels[j], linkedColor);
           if (argb == 0) continue;
           bitmap.setPixelRgba(
             ox + j % 128,
@@ -232,7 +233,7 @@ void _addNativeDrawing(
     }
     if (photo == null) {
       raw['kind'] = 'raster';
-      tiles('$root/layers/$id/tiles', layer.tiles);
+      tiles('$root/layers/$id/tiles', layer.tiles, raw['linkedColor'] as int?);
     } else {
       final base = PhotoLayer.fromMetadata(
         photo as Map<String, dynamic>,
@@ -397,7 +398,7 @@ void _addNativeDrawing(
             ? l.tiles
             : l.cels[fid];
         if (cel != null)
-          tiles('$root/animation/cels/${l.metadata['id']}/$fid', cel);
+          tiles('$root/animation/cels/${l.metadata['id']}/$fid', cel, l.metadata['linkedColor'] as int?);
       }
     }
   }

@@ -10,6 +10,7 @@ import 'photo_layer.dart';
 import 'photo_mask_projection.dart';
 import 'layer_blend.dart';
 import 'layer_filters.dart';
+import 'linked_paint.dart';
 export 'layer_filters.dart' show RasterFilter, FilterSettings, ColorizeInputs;
 export 'layer_blend.dart' show LayerBlendMode;
 import 'brush_catalog.dart';
@@ -33,6 +34,14 @@ part 'sketch_effects.dart';
 part 'sketch_timeline.dart';
 part 'resolution_reduction.dart';
 
+int? _readLinkedColor(Object? value) {
+  if (value == null) return null;
+  if (value is! int || value < 0xff000000 || value > 0xffffffff) {
+    throw const FormatException('Invalid linked paint color.');
+  }
+  return value;
+}
+
 enum DrawingTool { pencil, pen, eraser, smudge, select }
 
 enum InkNib { pressure, direct, chisel, stabilized, tiltShading }
@@ -43,6 +52,11 @@ class _Layer {
   String name;
   String id = '';
   String? clipSourceId, groupId, filterSourceId;
+  int? linkedColor;
+
+  int paintPixel(int pixel) => linkedPaintPixel(pixel, linkedColor);
+  Uint32List? paintTile(Uint32List? tile) => linkedPaintTile(tile, linkedColor);
+
   ColorizeInputs? colorize;
   FilterSettings? filter;
   bool visible = true;
@@ -78,6 +92,7 @@ class _Layer {
     return {
       if (sets.isNotEmpty) 'photoMaskSets': sets,
       'name': name,
+      if (linkedColor != null) 'linkedColor': linkedColor,
       if (backgroundTiles != null) 'timelineBackground': true,
       if (colorize != null) 'colorizeMask': colorize!.metadata,
       if (filter != null) 'filter': filter!.metadata,
@@ -143,6 +158,7 @@ class _Layer {
         (clip != null && clip is! String) ||
         (group != null && group is! String))
       throw const FormatException('Invalid layer links');
+    linkedColor = _readLinkedColor(values['linkedColor']);
     id = priorId as String? ?? '';
     clipSourceId = clip as String?;
     groupId = group as String?;
@@ -724,7 +740,7 @@ class Sketch {
   }
 
   Uint32List? isolatedPaintTile(int index, int layerIndex) =>
-      _layers[layerIndex].existingTiles[index ~/ columns * _stride + index % columns];
+      _layers[layerIndex].paintTile(_layers[layerIndex].existingTiles[index ~/ columns * _stride + index % columns]);
 
   static const _opacityCacheTileLimit = 128;
   _Layer? _opacityPrefixLayer;
@@ -1048,7 +1064,39 @@ class Sketch {
       blend(_inside ? old | 0xff000000 : old, source, coverage);
 
   double smudgeStrength = .45;
-  int color = 0xff292725;
+  int _ordinaryColor = 0xff292725;
+  int get color => _layers[_active].linkedColor ?? _ordinaryColor;
+  set color(int value) => _ordinaryColor = value;
+
+  int? layerLinkedColor(int index) => _layers[index].linkedColor;
+
+  bool addLinkedColorLayer(int value) {
+    if (layerCount >= maxLayers) return false;
+    var name = 'Linked color';
+    for (var n = 2; _layers.any((layer) => layer.name == name); n++) {
+      name = 'Linked color $n';
+    }
+    return _insertLayer(_Layer(name: name)
+      ..linkedColor = 0xff000000 | (value & 0xffffff));
+  }
+
+  bool changeLinkedColor(int index, int value) {
+    if (!_validLayer(index)) return false;
+    final layer = _layers[index];
+    if (layer.locked || layer.linkedColor == null) return false;
+    var next = 0xff000000 | (value & 0xffffff);
+    if (layer.linkedColor == next) return false;
+    cancel();
+    void swap() {
+      final old = layer.linkedColor!;
+      layer.linkedColor = next;
+      next = old;
+      _touchLayerAppearance(layer);
+    }
+    swap();
+    _remember(1, swap);
+    return true;
+  }
   double size = 10;
   double _strokeDiameter = 10;
   bool get supportsScreenSize =>
@@ -1243,7 +1291,7 @@ class Sketch {
           opacity <= 0 ||
           photo?.coverageOnly == true)
         continue;
-      final src = layer.existingTiles[key]?[offset] ?? 0;
+      final src = layer.paintPixel(layer.existingTiles[key]?[offset] ?? 0);
       if (src == 0) continue;
       final masks = layer.clipSourceId == null ? null : _maskTiles(layer, key);
       if (layer.clipSourceId != null && masks == null) continue;
@@ -1455,7 +1503,7 @@ class Sketch {
           ghost(_selectedFrame + d, d, 0x4e95ef);
         }
       }
-      final tile = _displayTile(layer, key, showPhotoPreview);
+      final tile = layer.paintTile(_displayTile(layer, key, showPhotoPreview));
       if (tile == null) continue;
       final masks = layer.clipSourceId == null
           ? null
@@ -1584,7 +1632,7 @@ class Sketch {
         y >= height)
       return 0;
     final tile = layer.existingTiles[(y ~/ tileSize) * _stride + x ~/ tileSize];
-    return tile?[(y % tileSize) * tileSize + x % tileSize] ?? 0;
+    return layer.paintPixel(tile?[(y % tileSize) * tileSize + x % tileSize] ?? 0);
   }
 
   _Layer? _strokeReference;
@@ -3165,7 +3213,7 @@ class Sketch {
             : _maskTiles(layer, key);
         if (layer.clipSourceId != null && masks == null) continue;
         for (var pixel = 0; pixel < tilePixels; pixel++) {
-          final source = tile[pixel];
+          final source = layer.paintPixel(tile[pixel]);
           if (source >>> 24 != 0) {
             output[pixel] = _composite(
               layer,
@@ -3752,14 +3800,16 @@ class Sketch {
     int index,
     String id,
     Object? filter,
-    Object? sourceId,
-  ) {
+    Object? sourceId, [
+    Object? linkedColor,
+  ]) {
     if ((filter != null && filter is! Map<String, dynamic>) ||
         (sourceId != null && sourceId is! String)) {
       throw const FormatException('Invalid native filter settings.');
     }
     final layer = _layers[index];
     layer.id = id;
+    layer.linkedColor = _readLinkedColor(linkedColor);
     layer.filter = filter == null
         ? null
         : readFilter(filter as Map<String, dynamic>);

@@ -668,3 +668,7 @@ Layers docks at the right edge on a transparent backdrop. In portrait it uses at
 Holding a layer over a valid destination previews its stacking order on the live canvas. Leaving the list or canceling restores the original order. Dropping commits one undoable change.
 
 The color picker leaves the surrounding artwork at its actual brightness. On-canvas filter adjustments open at the right edge, and tablet selection placement leaves room for the artwork beside its confirmation controls.
+
+### Painting with a linked color
+
+Open Colors, pick a starting color and tap **New linked color layer**. Paint on that layer on any animation frame. To change it later, select the layer, open Colors, choose a replacement and tap **Recolor all frames**. Undo restores the previous color across the sequence. Each linked layer has its own color, and ordinary layers can contain any number of independent colors.

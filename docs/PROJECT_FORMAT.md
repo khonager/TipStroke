@@ -260,3 +260,7 @@ can detect the feature. An absent flag displays the photo normally.
 Opening a native drawing in Flutter creates a separate project. Layer and frame IDs, the selected cel, exposure, shared backgrounds, image transforms, and gallery orientation survive editable package exchange. A one-frame animation retains its timing. Flutter reads the selected raster cel from its frame directory, with a fallback to ordinary layer tiles for older exchange writers.
 
 Native drawing-process recordings and undo history stay with the original project. Flutter starts a new recording from the imported artwork. Exporting the edited copy as `.tipstroke` carries the artwork and timeline. Use drawing-progress video or frame-sequence export to share a Flutter recording.
+
+### Linked animation colors
+
+A shared raster layer may carry an opaque ARGB integer in `linkedColor`. Each cel stores its own sparse paint coverage, including brush opacity and antialiasing. The compositor uses the layer's RGB for every covered pixel. Editing this value is one undoable layer edit and does not materialize inactive cels. Layers without the field keep their stored pixel colors. Editable package export also writes the resolved RGB into the native PNG tiles so readers can display the drawing without interpreting the optional field.

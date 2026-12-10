@@ -17,6 +17,60 @@ import 'package:ink_lab/sketch_store.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  test('linked paint recolors all cels, preserves coverage and exports colored native pixels', () async {
+    const red = 0xffc04020, blue = 0xff1040a0;
+    final doc = Sketch(width: 32, height: 24)
+      ..tool = DrawingTool.pen
+      ..nib = InkNib.direct
+      ..size = 5
+      ..color = red;
+    void dot(int x) {
+      doc.start(Offset(x.toDouble(), 12), 1, 0, 0);
+      doc.finish();
+    }
+    dot(4);
+    doc.addLinkedColorLayer(red);
+    doc.tipOpacity = .5;
+    dot(12);
+    final alpha = doc.read(12, 12) >>> 24;
+    expect(alpha, inInclusiveRange(1, 254));
+    doc.addFrame(duplicate: true);
+    dot(22);
+    final history = doc.undoCount;
+    expect(doc.changeLinkedColor(1, blue), isTrue);
+    expect(doc.undoCount, history + 1);
+    final ink = (alpha << 24) | (blue & 0xffffff);
+    void check(Sketch copy) {
+      for (final frame in [0, 1]) {
+        copy.selectFrame(frame);
+        expect(copy.layerLinkedColor(1), blue);
+        expect(copy.layerPixel(0, 4, 12), red);
+        expect(copy.compositePixel(12, 12, includeBackground: false), ink);
+        expect(copy.compositeTile(0)![12 * Sketch.tileSize + 12], ink);
+        expect(copy.layerPixel(1, 22, 12), frame == 0 ? 0 : ink);
+      }
+    }
+    check(doc);
+    doc.undo();
+    expect(doc.layerLinkedColor(1), red);
+    doc.redo();
+    final dir = await Directory.systemTemp.createTemp('linked-paint');
+    addTearDown(() => dir.delete(recursive: true));
+    final store = SketchStore(File('${dir.path}/test.sketch'));
+    await store.save(doc);
+    final reopened = Sketch();
+    await store.open(reopened);
+    check(reopened);
+    final package = File('${dir.path}/linked.tipstroke');
+    writeNativePackages(package, [(name: 'Linked', drawing: doc.snapshotForDisk())]);
+    final archive = ZipDecoder().decodeBytes(await package.readAsBytes());
+    final nativeTile = archive.files.firstWhere((file) =>
+        file.name.endsWith('/layers/${doc.layerId(1)}/tiles/0_0.png'));
+    final pixel = img.decodePng(nativeTile.content as Uint8List)!.getPixel(12, 12);
+    expect([pixel.r, pixel.g, pixel.b, pixel.a], [16, 64, 160, alpha]);
+    check((await openNativePackage(package)).single.sketch);
+  });
+
   test('importing a painted native animation keeps inactive raster cels compressed', () async {
     final directory = await Directory.systemTemp.createTemp('native-painted-cels');
     addTearDown(() => directory.delete(recursive: true));

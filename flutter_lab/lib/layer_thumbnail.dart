@@ -228,6 +228,11 @@ class _LayerArtworkThumbnailState extends State<LayerArtworkThumbnail> {
                       ? const SizedBox()
                       : RawImage(
                           image: image,
+                          color: switch (widget.doc.layerLinkedColor(widget.index)) {
+                            final color? => Color(color),
+                            null => null,
+                          },
+                          colorBlendMode: BlendMode.srcIn,
                           fit: BoxFit.fill,
                           filterQuality: FilterQuality.low,
                         ),

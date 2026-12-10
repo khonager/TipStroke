@@ -43,6 +43,12 @@ The permanent group strip is gone. On the landscape tablet, tap the active Pen o
 
 The updated Android build was installed alongside the original app on the Pad 6. The two slider tracks shared the same horizontal center at device x = 2800 on the 2880 px display. Opening the library from Pen exposed the Manga and Jetpack Ink groups. The layer drag tests compare visible pixels while holding a row. Layout tests cover portrait, both landscape orientations and 200% text. [Pad 6 drawing controls](performance/pad6/edge-controls.png) · [Pad 6 Layers panel](performance/pad6/edge-layers.png)
 
+## Precision controls and linked animation colors
+
+The edge tracks show their labels and values during hover or contact. Horizontal distance controls vertical drag sensitivity. The Pad 6 check moved the size from 89 to 90 px with one fine drag. The shared widget tests also check one percentage-point opacity changes and stylus hover on both rail layouts.
+
+Colors can create a **New linked color layer**. Changing its color updates the artwork across the whole animation in one undo step. The Pad 6 check drew on two cels, reopened the drawing and changed its color through the picker. Automated checks compare translucent ink and independent paint after save/reopen, Undo/Redo and native package export. [Input](INPUT.md#painting-with-a-linked-color) · [Storage](PROJECT_FORMAT.md#linked-animation-colors)
+
 ## What you can install
 
 - **Android via Core · .44 verified.** Choose TipStroke → Development → Other versions → 0.1.0-flutter.44. The Core picker upgraded .43 on an emulator. This build adds drawing through toolbar gaps, drawing-progress export speed and two-sided drops for timed media layers. [Core upgrade](https://github.com/khonager/TipStroke/actions/runs/47204199148) · [Signed APK](https://github.com/khonager/TipStroke/releases/tag/flutter-lab-44)

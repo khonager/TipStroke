@@ -326,8 +326,8 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
             point.dy >= 0 &&
             point.dx < doc.width &&
             point.dy < doc.height)
-          setState(
-            () => doc.color = doc.compositePixel(
+          _selectInk(
+            doc.compositePixel(
               point.dx.floor(),
               point.dy.floor(),
               originalImageColors: colors.originalImageColors,
@@ -620,6 +620,18 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     });
   }
 
+  void _selectInk(int color) {
+    if (doc.layerLinkedColor(doc.activeLayer) == null) {
+      setState(() => doc.color = color);
+    } else if (doc.isLayerLocked(doc.activeLayer)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Unlock this layer to change its linked color.')),
+      );
+    } else if (doc.changeLinkedColor(doc.activeLayer, color)) {
+      _changed();
+    }
+  }
+
   Future<void> _openColors() async {
     _paletteRequest++;
     _paletteTimer?.cancel();
@@ -629,11 +641,12 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       colors,
       drawn: _sampleDrawingPalette(colors.drawingCount),
       sampleDrawing: _sampleDrawingPalette,
+      editingLinkedColor: doc.layerLinkedColor(doc.activeLayer) != null,
+      addLinkedLayer: doc.layerCount < Sketch.maxLayers ? (color) {
+        if (doc.addLinkedColorLayer(color)) _changed();
+      } : null,
     );
-    if (mounted)
-      setState(() {
-        if (picked != null) doc.color = picked;
-      });
+    if (mounted && picked != null) _selectInk(picked);
   }
 
   String? colorAction;
@@ -737,8 +750,8 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     final x = point.dx.floor(), y = point.dy.floor();
     setState(() => colorAction = null);
     if (action == 'pick') {
-      setState(
-        () => doc.color = doc.compositePixel(
+      _selectInk(
+        doc.compositePixel(
           x,
           y,
           originalImageColors: colors.originalImageColors,
@@ -1621,7 +1634,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
         openPicker: _openColors,
         onDropEnded: _clearFillHover,
         onSourceChanged: () => setState(colors.switchSource),
-        onSelected: (ink) => setState(() => doc.color = ink),
+        onSelected: _selectInk,
       ),
     );
     final tipControls = TipControls(

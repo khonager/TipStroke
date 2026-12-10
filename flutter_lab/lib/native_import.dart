@@ -173,6 +173,7 @@ Future<({String name, Sketch sketch})> importNativeDrawing(
       id,
       layer['filter'],
       layer['filterSourceId'],
+      layer['linkedColor'],
     );
     sketch.renameLayer(i, label);
     sketch.setLayerLocked(i, locked);

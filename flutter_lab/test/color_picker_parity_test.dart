@@ -10,9 +10,39 @@ import 'package:ink_lab/hsv_surface.dart';
 import 'package:ink_lab/main.dart';
 import 'package:ink_lab/sketch_store.dart';
 import 'package:ink_lab/sketch.dart';
+import 'support/canvas_snapshot.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  testWidgets('Colors creates a linked layer and recolors visible paint through the editor', (t) async {
+    final view = CanvasSnapshot(t);
+    await view.open(Sketch(width: 48, height: 48));
+    final Sketch doc = view.paper.widget.doc;
+    final hex = find.byWidgetPredicate((w) => w is TextField && w.decoration?.labelText == 'Hex');
+    Future<void> pick(String value, String action) async {
+      await t.tap(find.byTooltip('Colors'));
+      await t.pumpAndSettle();
+      await t.enterText(hex, value);
+      t.testTextInput.hide();
+      final button = find.text(action);
+      await t.ensureVisible(button);
+      await t.tap(button);
+      await t.pumpAndSettle();
+    }
+    await pick('C04020', 'New linked color layer');
+    expect(doc.layerLinkedColor(doc.activeLayer), 0xffc04020);
+    doc.tool = DrawingTool.pen;
+    doc.nib = InkNib.direct;
+    doc.size = 9;
+    doc.start(const Offset(24, 24), 1, 0, 0);
+    doc.finish();
+    final center = view.screen(24, 24);
+    await pick('1040A0', 'Recolor all frames');
+    expect(doc.layerLinkedColor(doc.activeLayer), 0xff1040a0);
+    expect((await view.pixels())(center.dx.floor(), center.dy.floor()), 0x1040a0ff);
+    await t.pumpWidget(const SizedBox.shrink());
+    await view.cycle();
+  });
   for (final platform in ['Android', 'iOS']) {
     test('$platform saved palette and quick colors migrate once', () async {
       final dir = await Directory.systemTemp.createTemp('artist-colors');

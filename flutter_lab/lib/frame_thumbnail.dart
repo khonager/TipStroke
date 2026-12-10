@@ -159,6 +159,7 @@ class _FramePreview extends ValueNotifier<ui.Image?> {
           layer.metadata['opacity'],
           layer.metadata['blendMode'],
           layer.metadata['clipSourceId'],
+          layer.metadata['linkedColor'],
         ),
     ];
     if (!invalid &&

@@ -187,6 +187,8 @@ Future<int?> chooseArtistColor(
   ArtistColors colors, {
   List<int> drawn = const [],
   List<int> Function(int)? sampleDrawing,
+  ValueChanged<int>? addLinkedLayer,
+  bool editingLinkedColor = false,
 }) => showDialog<int>(
   context: context,
   barrierColor: Colors.transparent,
@@ -197,6 +199,8 @@ Future<int?> chooseArtistColor(
       colors: colors,
       drawn: drawn,
       sampleDrawing: sampleDrawing,
+      addLinkedLayer: addLinkedLayer,
+      editingLinkedColor: editingLinkedColor,
     ),
   ),
 );
@@ -207,11 +211,15 @@ class _ColorPanel extends StatefulWidget {
     required this.colors,
     required this.drawn,
     required this.sampleDrawing,
+    required this.addLinkedLayer,
+    required this.editingLinkedColor,
   });
   final int start;
   final ArtistColors colors;
   final List<int> drawn;
   final List<int> Function(int)? sampleDrawing;
+  final ValueChanged<int>? addLinkedLayer;
+  final bool editingLinkedColor;
   @override
   State<_ColorPanel> createState() => _ColorPanelState();
 }
@@ -411,6 +419,15 @@ class _ColorPanelState extends State<_ColorPanel> {
               ),
             ),
           ],
+          if (widget.addLinkedLayer != null)
+            TextButton.icon(
+              icon: const Icon(Icons.link),
+              label: const Text('New linked color layer'),
+              onPressed: error != null ? null : () {
+                Navigator.pop(context);
+                widget.addLinkedLayer!(argb);
+              },
+            ),
           if (widget.sampleDrawing != null)
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
@@ -519,9 +536,12 @@ class _ColorPanelState extends State<_ColorPanel> {
               style: Theme.of(context).textTheme.titleMedium,
             ),
           ),
-          TextButton(
-            onPressed: error == null ? useColor : null,
-            child: const Text('Use color'),
+          Flexible(
+            flex: 3,
+            child: TextButton(
+              onPressed: error == null ? useColor : null,
+              child: Text(widget.editingLinkedColor ? 'Recolor all frames' : 'Use color'),
+            ),
           ),
           IconButton(
             tooltip: 'Close colors',
