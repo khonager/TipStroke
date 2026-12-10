@@ -277,7 +277,7 @@ class CanvasHeader extends StatelessWidget {
   );
 }
 
-/// The six main tools keep the same order and bottom anchor at every size.
+/// The main tools keep the same order and bottom anchor at every size.
 /// Large windows have room for the tip options alongside the dock.
 class CanvasFooter extends StatelessWidget {
   const CanvasFooter({
@@ -302,7 +302,7 @@ class CanvasFooter extends StatelessWidget {
           MediaQuery.sizeOf(context).shortestSide >= 600 && width >= 560;
       final available = width - 16;
       final optionWidth = besideDock
-          ? math.min(available - 366, 510.0)
+          ? math.min(available - 230, 510.0)
           : math.min(available, 490.0);
       final options = ConstrainedBox(
         constraints: BoxConstraints(maxWidth: optionWidth),
@@ -340,7 +340,7 @@ class CanvasFooter extends StatelessWidget {
         ),
       );
       final dock = SizedBox(
-        width: math.min(available, 334),
+        width: math.min(available, 206),
         child: ChromeIsland(
           child: Padding(padding: const EdgeInsets.all(3), child: tools),
         ),

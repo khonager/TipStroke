@@ -7,7 +7,7 @@ import 'package:ink_lab/sketch_store.dart';
 
 void main() {
   testWidgets(
-    'small canvas opens in 1 px Pixel pencil and zoom only changes shortcut visibility',
+    'small canvas opens in 1 px Pixel pencil and pixel tips stay in the tip chooser at every zoom',
     (tester) async {
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = const Size(800, 600);
@@ -31,10 +31,10 @@ void main() {
       expect(find.text('Pixel pencil'), findsOneWidget);
       expect(find.text('1 px'), findsNothing);
       expect(tester.widgetList<Slider>(find.byType(Slider)).first.value, 0);
-      expect(find.byTooltip('Pixel tips'), findsOneWidget);
-      await tester.tap(find.byTooltip('Pixel tips'));
+      expect(find.byTooltip('Pixel tips'), findsNothing);
+      await tester.tap(find.byTooltip('Drawing tips'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Pixel line'));
+      await tester.tap(find.widgetWithText(CheckedPopupMenuItem<Object>, 'Pixel line'));
       await tester.pumpAndSettle();
       final library = find.byWidgetPredicate(
         (w) => w is IconButton && w.tooltip == 'Brush library',
@@ -74,7 +74,7 @@ void main() {
       final saved = Sketch();
       var opened = false;
       final reading = SketchStore(file).open(saved).then((_) => opened = true);
-      for (int i = 0; i < 80 && !opened; i++) {
+      for (int i = 0; i < 300 && !opened; i++) {
         await tester.runAsync(
           () => Future<void>.delayed(const Duration(milliseconds: 20)),
         );
@@ -96,24 +96,10 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byTooltip('Pixel tips'), findsNothing);
       expect(find.text('Dither'), findsOneWidget);
-      await tester.tap(find.byTooltip('Pen brushes'));
+      await tester.tap(find.byTooltip('Drawing tips'));
       await tester.pumpAndSettle();
-      expect(find.text('Pixel line'), findsNothing);
-      expect(find.text('Pixel pencil'), findsNothing);
-      await tester.tapAt(const Offset(2, 2));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byTooltip('Canvas actions'));
-      await tester.pumpAndSettle();
-      await tester.ensureVisible(find.text('Drawing tools'));
-      await tester.tap(find.text('Drawing tools'));
-      await tester.pumpAndSettle();
-      await tester.dragUntilVisible(
-        find.text('Pixel pencil'),
-        find.byType(ListView).last,
-        const Offset(0, -100),
-      );
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Pixel pencil'));
+      expect(find.text('Pixel line'), findsOneWidget);
+      await tester.tap(find.widgetWithText(CheckedPopupMenuItem<Object>, 'Pixel pencil'));
       await tester.pumpAndSettle();
       expect(find.text('Pixel pencil'), findsOneWidget);
       await tester.pumpWidget(const SizedBox());

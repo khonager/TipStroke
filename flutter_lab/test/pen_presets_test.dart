@@ -70,7 +70,7 @@ void main() {
         await tester.pump();
       }
       expect(find.byKey(const ValueKey('drawing-surface')), findsOneWidget);
-      await tester.tap(find.byTooltip('Pen brushes'));
+      await tester.tap(find.byTooltip('Drawing tips'));
       await tester.pumpAndSettle();
       for (final name in [
         'Stabilized round',

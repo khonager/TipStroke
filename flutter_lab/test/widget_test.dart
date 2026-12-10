@@ -6,7 +6,7 @@ import 'package:ink_lab/sketch.dart';
 import 'package:ink_lab/sketch_store.dart';
 
 void main() {
-  testWidgets('lab exposes five tools and draws through pointer input', (
+  testWidgets('lab exposes the drawing dock and draws through pointer input', (
     tester,
   ) async {
     final dir = Directory.systemTemp.createTempSync('ink-lab-test');
@@ -26,10 +26,10 @@ void main() {
       await tester.pump();
     }
     expect(find.byKey(const ValueKey('drawing-surface')), findsOneWidget);
-    for (final name in ['Pencil', 'Pen', 'Eraser', 'Smudge', 'Select']) {
+    for (final name in ['Pen', 'Eraser', 'Select', 'Tools']) {
       expect(find.byKey(ValueKey('dock-${name.toLowerCase()}')), findsOneWidget);
     }
-    await tester.tap(find.byKey(const ValueKey('dock-pen')));
+    expect(find.text('Tips'), findsOneWidget);
     await tester.pumpAndSettle();
     final center = tester.getCenter(
       find.byKey(const ValueKey('drawing-surface')),

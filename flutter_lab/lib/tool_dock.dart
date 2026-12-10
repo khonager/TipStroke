@@ -1,8 +1,6 @@
 import 'dart:math' as math;
 
-import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
-import 'pixel_tip_preview.dart';
 import 'sketch.dart';
 import 'held_tool_picker.dart';
 
@@ -17,7 +15,7 @@ enum DrawingAction {
 
 const _toolLabels = {
   DrawingTool.pencil: 'Pencil',
-  DrawingTool.pen: 'Pen',
+  DrawingTool.pen: 'Tips',
   DrawingTool.eraser: 'Eraser',
   DrawingTool.smudge: 'Smudge',
   DrawingTool.select: 'Select',
@@ -37,8 +35,6 @@ class ToolDock extends StatelessWidget {
     required this.onTools,
     this.onHeldTool,
     this.vertical = false,
-    this.showPixelShortcut,
-    this.onSelectPixelTip,
   });
 
   final DrawingTool currentTool;
@@ -47,124 +43,98 @@ class ToolDock extends StatelessWidget {
   final VoidCallback onTools;
   final ValueChanged<String>? onHeldTool;
   final bool vertical;
-  final ValueListenable<bool>? showPixelShortcut;
-  final ValueChanged<PixelTip>? onSelectPixelTip;
-
   @override
   Widget build(BuildContext context) {
-    Widget dock(bool pixels) {
-      Widget toolButton(DrawingTool tool) {
-        final held = tool == DrawingTool.eraser ? onHeldTool : null;
-        final button = _ToolButton(
-          key: ValueKey('dock-${tool.name}'),
-          label: _toolLabels[tool]!,
-          selected: action == null && currentTool == tool,
-          onPressed: () => onSelect(tool),
-          glyph: _ToolGlyph(tool),
-          manualTooltip: held != null,
-        );
-        return held == null
-            ? button
-            : HeldToolPicker(
-                vertical: vertical,
-                onChoose: held,
-                onStationaryHold: onTools,
-                child: button,
-              );
-      }
-
-      final entries = [
-        for (final tool in DrawingTool.values) toolButton(tool),
-        _ToolButton(
-          key: const ValueKey('dock-tools'),
-          label: 'Tools',
-          hint: action == null
-              ? 'Drawing tools'
-              : 'Drawing tools · ${action!.label}',
-          selected: action != null,
-          onPressed: onTools,
-          onLongPress: onTools,
-          glyph: Icon(
-            action?.icon ?? Icons.dashboard_customize_outlined,
-            size: 20,
-          ),
-        ),
-        if (pixels && onSelectPixelTip != null)
-          PopupMenuButton<PixelTip>(
-            tooltip: 'Pixel tips',
-            onSelected: onSelectPixelTip,
-            itemBuilder: (_) => [
-              for (final tip in PixelTip.values)
-                PopupMenuItem(
-                  value: tip,
-                  child: Row(
-                    children: [
-                      PixelTipPreview(tip),
-                      const SizedBox(width: 8),
-                      Text(tip.label),
-                    ],
-                  ),
-                ),
-            ],
-            child: const _ToolFace(
-              label: 'Pixels',
-              glyph: Icon(Icons.grid_on, size: 20),
-              selected: false,
-            ),
-          ),
-      ];
-      return LayoutBuilder(
-        builder: (context, bounds) {
-          const extent = 48.0;
-          final scale = MediaQuery.textScalerOf(context).scale(11) / 11;
-          final slot = extent * scale.clamp(1.0, 1.4);
-          final length = vertical ? bounds.maxHeight : bounds.maxWidth;
-          final available = length.isFinite ? length : slot * entries.length;
-          final size = math.min(slot, available / entries.length);
-          // Keep all labels visible and the tap targets usable in small windows
-          // or with large text by wrapping at a tool boundary.
-          final cross = vertical ? bounds.maxWidth : bounds.maxHeight;
-          final across = cross >= slot * 2 && size < (scale > 1.25 ? 54 : 40)
-              ? (available / slot).floor().clamp(1, entries.length)
-              : entries.length;
-          final cell = math.min(slot, available / across);
-          // A horizontal row only needs the height of its icon and label.
-          // Keep the wider cells for large type without making them square.
-          final rowHeight = math.max(
-            extent,
-            20 + 3 + MediaQuery.textScalerOf(context).scale(10.5) * 1.12 + 8,
-          );
-          final crossCell = math.min(
-            vertical ? slot : rowHeight,
-            cross / (entries.length / across).ceil(),
-          );
-          return Align(
-            widthFactor: 1,
-            heightFactor: 1,
-            child: Wrap(
-              direction: vertical ? Axis.vertical : Axis.horizontal,
-              alignment: WrapAlignment.center,
-              children: [
-                for (final entry in entries)
-                  SizedBox(
-                    width: vertical ? crossCell : cell,
-                    height: vertical ? cell : crossCell,
-                    child: entry,
-                  ),
-              ],
-            ),
-          );
-        },
+    Widget toolButton(DrawingTool tool) {
+      final held = tool == DrawingTool.eraser ? onHeldTool : null;
+      final button = _ToolButton(
+        key: ValueKey('dock-${tool.name}'),
+        label: _toolLabels[tool]!,
+        selected:
+            action == null &&
+            (currentTool == tool ||
+                tool == DrawingTool.pen && currentTool == DrawingTool.pencil),
+        onPressed: () => onSelect(tool),
+        glyph: _ToolGlyph(tool),
+        manualTooltip: held != null,
       );
+      return held == null
+          ? button
+          : HeldToolPicker(
+              vertical: vertical,
+              onChoose: held,
+              onStationaryHold: onTools,
+              child: button,
+            );
     }
 
-    final shortcut = showPixelShortcut;
-    return shortcut == null
-        ? dock(false)
-        : ValueListenableBuilder<bool>(
-            valueListenable: shortcut,
-            builder: (_, visible, _) => dock(visible),
-          );
+    final entries = [
+      for (final tool in [
+        DrawingTool.pen,
+        DrawingTool.eraser,
+        DrawingTool.select,
+      ])
+        toolButton(tool),
+      _ToolButton(
+        key: const ValueKey('dock-tools'),
+        label: 'Tools',
+        hint: action == null
+            ? (currentTool == DrawingTool.smudge
+                  ? 'Drawing tools · Smudge'
+                  : 'Drawing tools')
+            : 'Drawing tools · ${action!.label}',
+        selected: action != null || currentTool == DrawingTool.smudge,
+        onPressed: onTools,
+        onLongPress: onTools,
+        glyph: Icon(
+          action?.icon ?? Icons.dashboard_customize_outlined,
+          size: 20,
+        ),
+      ),
+    ];
+    return LayoutBuilder(
+      builder: (context, bounds) {
+        const extent = 48.0;
+        final scale = MediaQuery.textScalerOf(context).scale(11) / 11;
+        final slot = extent * scale.clamp(1.0, 1.4);
+        final length = vertical ? bounds.maxHeight : bounds.maxWidth;
+        final available = length.isFinite ? length : slot * entries.length;
+        final size = math.min(slot, available / entries.length);
+        // Keep all labels visible and the tap targets usable in small windows
+        // or with large text by wrapping at a tool boundary.
+        final cross = vertical ? bounds.maxWidth : bounds.maxHeight;
+        final across = cross >= slot * 2 && size < (scale > 1.25 ? 54 : 40)
+            ? (available / slot).floor().clamp(1, entries.length)
+            : entries.length;
+        final cell = math.min(slot, available / across);
+        // A horizontal row only needs the height of its icon and label.
+        // Keep the wider cells for large type without making them square.
+        final rowHeight = math.max(
+          extent,
+          20 + 3 + MediaQuery.textScalerOf(context).scale(10.5) * 1.12 + 8,
+        );
+        final crossCell = math.min(
+          vertical ? slot : rowHeight,
+          cross / (entries.length / across).ceil(),
+        );
+        return Align(
+          widthFactor: 1,
+          heightFactor: 1,
+          child: Wrap(
+            direction: vertical ? Axis.vertical : Axis.horizontal,
+            alignment: WrapAlignment.center,
+            children: [
+              for (final entry in entries)
+                SizedBox(
+                  width: vertical ? crossCell : cell,
+                  height: vertical ? cell : crossCell,
+                  child: entry,
+                ),
+            ],
+          ),
+        );
+      },
+    );
   }
 }
 
@@ -233,7 +203,7 @@ class _ToolFace extends StatelessWidget {
             data: IconThemeData(size: 20, color: selected ? _coral : _ink),
             child: glyph,
           ),
-          if (selected || label == 'Tools') ...[
+          ...[
             const SizedBox(height: 3),
             Text(
               label,
@@ -316,8 +286,7 @@ class _NibGlyph extends CustomPainter {
 Future<String?> showDrawingToolsTray(
   BuildContext context, {
   DrawingAction? action,
-  PixelTip? pixel,
-  bool showPixelTips = true,
+  bool smudging = false,
 }) => showModalBottomSheet<String>(
   context: context,
   showDragHandle: true,
@@ -406,11 +375,19 @@ Future<String?> showDrawingToolsTray(
                     ),
                   ),
                   for (final tool in heldTools.where(
-                    (t) => t.id == 'filter' || t.id == 'adjust',
+                    (t) =>
+                        t.id == 'smudge' ||
+                        t.id == 'filter' ||
+                        t.id == 'adjust',
                   ))
                     SizedBox(
                       width: width,
-                      child: choice(tool.label, Icon(tool.icon), tool.id),
+                      child: choice(
+                        tool.label,
+                        Icon(tool.icon),
+                        tool.id,
+                        selected: smudging && tool.id == 'smudge',
+                      ),
                     ),
                   for (final item in DrawingAction.values)
                     SizedBox(
@@ -420,16 +397,6 @@ Future<String?> showDrawingToolsTray(
                         Icon(item.icon),
                         item.name,
                         selected: action == item,
-                      ),
-                    ),
-                  if (showPixelTips) for (final tip in PixelTip.values)
-                    SizedBox(
-                      width: width,
-                      child: choice(
-                        tip.label,
-                        PixelTipPreview(tip),
-                        tip.label,
-                        selected: pixel == tip,
                       ),
                     ),
                   SizedBox(

@@ -132,7 +132,6 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     ..nib = InkNib.direct
     ..color = 0xff25232b;
   final tiltDegrees = ValueNotifier<int?>(null);
-  final pixelShortcut = ValueNotifier(false);
   int brushPreviewRevision = 0;
   final zoomPercent = ValueNotifier(100);
   final layerThumbnails = LayerThumbnailCache();
@@ -275,7 +274,6 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     _clearFillHover();
     _pendingFill?.cancel();
     _editableFill?.cancel();
-    pixelShortcut.dispose();
     zoomPercent.dispose();
     tiltDegrees.dispose();
     _thumbnailWarmup?.cancel();
@@ -987,8 +985,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     final choice = await showDrawingToolsTray(
       context,
       action: drawingAction,
-      pixel: doc.activePixelTip,
-      showPixelTips: !pixelShortcut.value,
+      smudging: drawingAction == null && doc.tool == DrawingTool.smudge,
     );
     if (mounted && choice != null) await _chooseDrawingTool(choice);
   }
@@ -1023,13 +1020,6 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     }
     if (choice == 'adjust') {
       await _adjustTip();
-      return;
-    }
-    final pixel = PixelTip.values
-        .where((tip) => tip.label == choice)
-        .firstOrNull;
-    if (pixel != null) {
-      _selectPixelTip(pixel);
       return;
     }
     if (choice == 'fill') {
@@ -1159,8 +1149,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     surface.currentState?.abort();
     _changeTool(() {
       drawingAction = action;
-      if (action != null ||
-          (value != DrawingTool.pen && value != DrawingTool.eraser))
+      if (action != null || value == DrawingTool.pencil)
         doc.pixelTip = null;
       doc.tool = value;
       if (value == DrawingTool.pen || value == DrawingTool.pencil)
@@ -1392,17 +1381,26 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
             },
     );
     final nibPicker = PopupMenuButton<Object>(
-      tooltip: 'Pen brushes',
+      tooltip: 'Drawing tips',
       constraints: const BoxConstraints(minWidth: 250, maxWidth: 320),
       initialValue:
           doc.activePixelTip == null && doc.libraryBrush == null ? doc.nib : null,
       onSelected: (value) {
+        if (value is PixelTip) {
+          _selectPixelTip(value);
+          return;
+        }
+        if (value == DrawingTool.pencil) {
+          _select(DrawingTool.pencil);
+          return;
+        }
         final nib = value as InkNib;
         surface.currentState?.abort();
         _changeTool(() {
           doc.pixelTip = null;
           doc.libraryBrush = null;
           brushPrefs?.penId = null;
+          doc.tool = lastDrawingTip = DrawingTool.pen;
           brushPrefs?.penNib = nib.name;
           doc.nib = nib;
           doc.size = doc.preferredSize;
@@ -1410,13 +1408,26 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
         _saveBrushPreferences();
       },
       itemBuilder: (_) => [
+        CheckedPopupMenuItem<Object>(
+          value: DrawingTool.pencil,
+          checked: doc.tool == DrawingTool.pencil,
+          child: const Text('Pencil'),
+        ),
+        for (final tip in PixelTip.values)
+          CheckedPopupMenuItem<Object>(
+            value: tip,
+            checked: doc.activePixelTip == tip,
+            child: Row(mainAxisSize: MainAxisSize.min, children: [
+              PixelTipPreview(tip), const SizedBox(width: 8), Text(tip.label),
+            ]),
+          ),
         for (final entry in _nibs.entries)
           CheckedPopupMenuItem<Object>(
             value: entry.key,
             checked:
                 doc.activePixelTip == null &&
                 doc.libraryBrush == null &&
-                entry.key == doc.nib,
+                doc.tool == DrawingTool.pen && entry.key == doc.nib,
             child: Row(mainAxisSize: MainAxisSize.min, children: [
               PenNibSample(entry.key), const SizedBox(width: 8), Flexible(child: Text(entry.value)),
             ]),
@@ -1431,7 +1442,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
               child: Text(
                 doc.activePixelTip?.label ??
                     doc.activeBrush?.name ??
-                    _nibs[doc.nib]!,
+                    (doc.tool == DrawingTool.pencil ? 'Pencil' : _nibs[doc.nib]!),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: const TextStyle(
@@ -1593,7 +1604,12 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       vertical: landscapeRails || tabletRails,
       action: drawingAction,
       onSelect: (tool) {
-        if (tabletRails && doc.tool == tool && drawingAction == null &&
+        final drawing = doc.tool == DrawingTool.pen || doc.tool == DrawingTool.pencil;
+        if (!tabletRails && tool == DrawingTool.pen && drawing && drawingAction == null) {
+          _pickLibraryBrush();
+          return;
+        }
+        if (tabletRails && (doc.tool == tool || tool == DrawingTool.pen && drawing) && drawingAction == null &&
             (tool == DrawingTool.pen || tool == DrawingTool.eraser)) {
           showDialog<void>(
             context: context,
@@ -1616,13 +1632,11 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
             ),
           );
         } else {
-          _select(tool);
+          _select(tool == DrawingTool.pen ? lastDrawingTip : tool);
         }
       },
       onTools: _openDrawingTools,
       onHeldTool: gestures.holdToolPicker ? _chooseDrawingTool : null,
-      showPixelShortcut: pixelShortcut,
-      onSelectPixelTip: _selectPixelTip,
     );
     final inkControls = ValueListenableBuilder<List<int>>(
       valueListenable: _drawingColors,
@@ -1703,7 +1717,6 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
             saveGestures: _saveBrushPreferences,
             clipPlayback: clipPlayback,
             onPlacingPhotos: (busy) => setState(() => committingPhoto = busy),
-            pixelShortcut: pixelShortcut,
             zoomPercent: zoomPercent,
             diagnostics: _measurements,
             shadowOpacity: _lastBrushOpacity,
@@ -1792,7 +1805,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       ],
     );
     final preset =
-        (doc.tool == DrawingTool.pen || doc.tool == DrawingTool.eraser) &&
+        (doc.tool == DrawingTool.pen || doc.tool == DrawingTool.pencil || doc.tool == DrawingTool.eraser) &&
             drawingAction == null
         ? nibControls
         : null;
@@ -2246,7 +2259,6 @@ class _Paper extends StatefulWidget {
     required this.saveGestures,
     required this.clipPlayback,
     required this.onPlacingPhotos,
-    required this.pixelShortcut,
     required this.zoomPercent,
     required this.diagnostics,
     required this.shadowOpacity,
@@ -2267,7 +2279,6 @@ class _Paper extends StatefulWidget {
   final ValueChanged<Rect?> onStrokeEdge;
   final Sketch doc;
   final ClipPlayback clipPlayback;
-  final ValueNotifier<bool> pixelShortcut;
   final ValueNotifier<int> zoomPercent;
   final CanvasMeasurements? diagnostics;
   final ValueNotifier<int?> tiltDegrees;
@@ -2740,7 +2751,6 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
   int? _fitTileStep, _fitTileFrame;
   int _fitTileRefinements = 0;
   bool _fitTilesDeferred = false;
-  bool? _reportedPixelShortcut;
   int? _reportedZoom;
   Offset origin = Offset.zero;
   Size area = Size.zero;
@@ -4233,15 +4243,11 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
       base = _fitScale(fittedTurns);
       origin = _fitViewport.center + pan - rotate(scaledCenter, rotation);
       final physicalZoom = base * zoom * View.of(ctx).devicePixelRatio;
-      final highZoom = physicalZoom >= 8,
-          percent = (physicalZoom * 100).round();
-      if (_reportedPixelShortcut != highZoom || _reportedZoom != percent) {
-        _reportedPixelShortcut = highZoom;
+      final percent = (physicalZoom * 100).round();
+      if (_reportedZoom != percent) {
         _reportedZoom = percent;
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (!mounted) return;
-          if (_reportedPixelShortcut == highZoom)
-            widget.pixelShortcut.value = highZoom;
           if (_reportedZoom == percent) widget.zoomPercent.value = percent;
         });
       }

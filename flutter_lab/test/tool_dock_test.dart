@@ -85,8 +85,6 @@ void main() {
     (tester) async {
       DrawingTool current = DrawingTool.pen;
       DrawingAction? action;
-      final pixels = ValueNotifier(false);
-      addTearDown(pixels.dispose);
       final pressed = <DrawingTool>[];
       await tester.pumpWidget(
         MaterialApp(
@@ -99,8 +97,6 @@ void main() {
                   child: ToolDock(
                     currentTool: current,
                     action: action,
-                    showPixelShortcut: pixels,
-                    onSelectPixelTip: (_) {},
                     onSelect: (tool) => refresh(() {
                       pressed.add(tool);
                       action = null;
@@ -110,7 +106,6 @@ void main() {
                       final choice = await showDrawingToolsTray(
                         context,
                         action: action,
-                        showPixelTips: !pixels.value,
                       );
                       if (choice != null)
                         refresh(
@@ -125,7 +120,7 @@ void main() {
         ),
       );
       final keys = [
-        for (final tool in DrawingTool.values) ValueKey('dock-${tool.name}'),
+        for (final tool in [DrawingTool.pen, DrawingTool.eraser, DrawingTool.select]) ValueKey('dock-${tool.name}'),
         const ValueKey('dock-tools'),
       ];
       final before = {
@@ -135,7 +130,8 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Brush aids'), findsOneWidget);
       for (final tip in PixelTip.values)
-        expect(find.text(tip.label), findsOneWidget);
+        expect(find.text(tip.label), findsNothing);
+      expect(find.text('Smudge'), findsOneWidget);
       await tester.tap(find.text('Lasso fill'));
       await tester.pumpAndSettle();
       expect(action, DrawingAction.lassoFill);
@@ -147,25 +143,6 @@ void main() {
       expect(current, DrawingTool.eraser);
       expect(action, isNull);
       expect(find.text('Drawing tools'), findsNothing);
-      pixels.value = true;
-      await tester.pump();
-      expect(find.byTooltip('Pixel tips'), findsOneWidget);
-      await tester.tap(find.byKey(const ValueKey('dock-tools')));
-      await tester.pumpAndSettle();
-      for (final tip in PixelTip.values) {
-        expect(find.text(tip.label), findsNothing);
-      }
-      await tester.tap(find.byTooltip('Close drawing tools'));
-      await tester.pumpAndSettle();
-      final dock = tester.getRect(find.byType(ToolDock));
-      for (final key in keys) {
-        final center = tester.getCenter(find.byKey(key));
-        expect(dock.contains(center), isTrue);
-      }
-      await tester.tap(find.byTooltip('Pixel tips'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Pixel line'));
-      await tester.pumpAndSettle();
       expect(pressed, [DrawingTool.eraser]);
       expect(tester.takeException(), isNull);
     },

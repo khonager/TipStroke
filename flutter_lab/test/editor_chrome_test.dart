@@ -281,14 +281,14 @@ void main() {
       expect(find.byTooltip('Colors').hitTestable(), findsOneWidget);
       expect(find.text('Tools').hitTestable(), findsOneWidget);
       if (size.shortestSide >= 600) {
-        expect(tester.getCenter(find.byKey(const ValueKey('dock-pencil'))).dx, lessThan(80));
+        expect(tester.getCenter(find.byKey(const ValueKey('dock-pen'))).dx, lessThan(80));
       }
       final dockPen = find.byKey(const ValueKey('dock-pen'));
       final penPosition = tester.getCenter(dockPen);
       if (size.shortestSide >= 600 && size.width >= 900 && size.width > size.height) {
-        final pencil = tester.getCenter(find.byKey(const ValueKey('dock-pencil')));
-        expect(pencil.dx, penPosition.dx);
-        expect(pencil.dy, lessThan(penPosition.dy));
+        final eraser = tester.getCenter(find.byKey(const ValueKey('dock-eraser')));
+        expect(eraser.dx, penPosition.dx);
+        expect(eraser.dy, greaterThan(penPosition.dy));
         expect(tester.getCenter(find.byTooltip('Colors')).dy, closeTo(undo.dy, 4));
       }
       final paperRect = tester.getRect(surface);
@@ -325,7 +325,7 @@ void main() {
           tester.getRect(find.byTooltip('Colors')).left,
           greaterThan(paperRect.center.dx),
         );
-        expect(find.byTooltip('Pen brushes').hitTestable(), findsOneWidget);
+        expect(find.byTooltip('Drawing tips').hitTestable(), findsOneWidget);
         expect(find.byTooltip('Hide tip sliders').hitTestable(), findsOneWidget);
         await tester.tap(find.byTooltip('Canvas actions'));
         await tester.pumpAndSettle();
@@ -335,10 +335,8 @@ void main() {
         expect(find.byTooltip('Play animation'), findsOneWidget);
         expect(fittedSquare(), greaterThan(size.height * .55));
         for (final name in [
-          'Pencil',
           'Pen',
           'Eraser',
-          'Smudge',
           'Select',
           'Tools',
         ]) {
@@ -426,7 +424,7 @@ void main() {
         );
       }
       expect(paperRect.contains(size.center(Offset.zero)), true);
-      await tester.tap(find.byKey(const ValueKey('dock-pencil')));
+      await tester.tap(find.byKey(const ValueKey('dock-eraser')));
       await tester.pumpAndSettle();
       expect(tester.getCenter(dockPen), penPosition);
       await tester.tap(find.byTooltip('Export'));
