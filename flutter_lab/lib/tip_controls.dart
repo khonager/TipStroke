@@ -10,8 +10,8 @@ const _foreground = Color(0xfff0eeea);
 const _panelColor = Color(0xff242327);
 const _edge = Color(0xff4a474e);
 
-/// The compact tablet panel contains two precision sliders. Phones display a
-/// single readout that opens the same controls in a sheet.
+/// Size and opacity share one edge rail. A compact readout opens the same
+/// stacked controls when the available height is limited.
 class TipControls extends StatelessWidget {
   const TipControls({
     super.key,

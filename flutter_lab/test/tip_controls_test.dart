@@ -184,7 +184,7 @@ void main() {
   );
   for (final tablet in [true, false]) {
     testWidgets(
-      'size and opacity adjust on ${tablet ? 'compact tablet tracks' : 'the compact phone sheet'}',
+      'size and opacity adjust on ${tablet ? 'the docked rail' : 'the pop-up edge rail'}',
       (tester) async {
         final doc = Sketch()
           ..tool = DrawingTool.pen
@@ -213,13 +213,11 @@ void main() {
         final opacity = find.byKey(const ValueKey('tip-Opacity'));
         final sizeRect = tester.getRect(size),
             opacityRect = tester.getRect(opacity);
-        if (tablet) {
-          expect(sizeRect.height, closeTo(opacityRect.height, .001));
-          expect(sizeRect.bottom, lessThanOrEqualTo(opacityRect.top));
-          expect(sizeRect.center.dx, closeTo(opacityRect.center.dx, .01));
-          expect(sizeRect.height, lessThan(150));
-          expect(sizeRect.height, greaterThan(sizeRect.width));
-        }
+        expect(sizeRect.height, closeTo(opacityRect.height, .001));
+        expect(sizeRect.bottom, lessThanOrEqualTo(opacityRect.top));
+        expect(sizeRect.center.dx, closeTo(opacityRect.center.dx, .01));
+        expect(sizeRect.width, lessThanOrEqualTo(56));
+        expect(sizeRect.height, greaterThan(sizeRect.width));
         await tester.tapAt(opacityRect.center);
         await tester.pump();
         expect(doc.tipOpacity, inInclusiveRange(.51, .54));
