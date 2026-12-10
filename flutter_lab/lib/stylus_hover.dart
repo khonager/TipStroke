@@ -42,8 +42,12 @@ class StylusHoverPainter extends CustomPainter {
       canvas.drawDRRect(circle(outer), circle(inner), paint..color = color);
     }
 
-    ring(3 * pixel, const Color(0xdf151515));
-    ring(1.25 * pixel, const Color(0xfffafafa));
+    // A subpixel sliver of dark rim on either side of the light center
+    // shimmers as a large circumference moves across the pixel grid.
+    // Give each band physical pixel coverage on high-density displays.
+    final extra = ((radius * devicePixelRatio - 256) / 256).clamp(0.0, 1.0);
+    ring((3 + 4 * extra) * pixel, const Color(0xf5151515));
+    ring((1.25 + .75 * extra) * pixel, const Color(0xfffafafa));
     // A wide tip can surround the whole visible sheet. Keep its center
     // identifiable even when the real circumference lies outside the viewport.
     if (radius >= 48) {
