@@ -658,3 +658,5 @@ out of 255 at the strongest sampled radius.
 Within one drawing, reopening the quick tip chooser restores the search, section
 and grid position for the drawing pen or eraser. Switching sections clears the
 search and returns the grid to the top. The two tools keep separate positions.
+
+Brush groups are available in the tip chooser and library. On landscape tablets, tapping the selected Pen or Eraser opens its nib and library controls beside the tool rail. Pinned tips remain directly accessible from the rail.

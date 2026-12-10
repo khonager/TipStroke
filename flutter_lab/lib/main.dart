@@ -1378,16 +1378,6 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
               _saveBrushPreferences();
             },
     );
-    final tools = ToolDock(
-      currentTool: doc.tool,
-      vertical: landscapeRails || tabletRails,
-      action: drawingAction,
-      onSelect: _select,
-      onTools: _openDrawingTools,
-      onHeldTool: gestures.holdToolPicker ? _chooseDrawingTool : null,
-      showPixelShortcut: pixelShortcut,
-      onSelectPixelTip: _selectPixelTip,
-    );
     final nibPicker = PopupMenuButton<Object>(
       tooltip: 'Pen brushes',
       constraints: const BoxConstraints(minWidth: 250, maxWidth: 320),
@@ -1555,27 +1545,15 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
             ],
           ),
         ),
-        if (brushPrefs case final prefs? when doc.tool == DrawingTool.pen &&
-            (!tabletRails || prefs.dockCategories.isNotEmpty))
+        if (brushPrefs case final prefs? when doc.tool == DrawingTool.pen && !tabletRails)
           ConstrainedBox(
-            constraints: BoxConstraints(
-              maxWidth: screen.width < 400 ? 140 : 235,
-            ),
+            constraints: BoxConstraints(maxWidth: screen.width < 400 ? 140 : 235),
             child: SingleChildScrollView(
               scrollDirection: Axis.horizontal,
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (!tabletRails) for (final (index, brush) in prefs.pinnedTips.indexed)
-                    pinnedButton(index, brush),
-                  for (final category in prefs.dockCategories)
-                    TextButton.icon(
-                      onPressed: () => _pickLibraryBrush(category: category),
-                      icon: const Icon(Icons.folder_outlined, size: 16),
-                      label: Text(category),
-                    ),
-                ],
-              ),
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                for (final (index, brush) in prefs.pinnedTips.indexed)
+                  pinnedButton(index, brush),
+              ]),
             ),
           ),
         if (doc.activeBrush?.pencil == true ||
@@ -1597,6 +1575,39 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
             ),
           ),
       ],
+    );
+    final tools = ToolDock(
+      currentTool: doc.tool,
+      vertical: landscapeRails || tabletRails,
+      action: drawingAction,
+      onSelect: (tool) {
+        if (tabletRails && doc.tool == tool && drawingAction == null &&
+            (tool == DrawingTool.pen || tool == DrawingTool.eraser)) {
+          showDialog<void>(
+            context: context,
+            barrierColor: Colors.transparent,
+            builder: (context) => SafeArea(
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: Padding(
+                  padding: const EdgeInsets.only(left: 76),
+                  child: Material(
+                    color: canvasDesk,
+                    borderRadius: BorderRadius.circular(12),
+                    child: Padding(padding: const EdgeInsets.all(4), child: nibControls),
+                  ),
+                ),
+              ),
+            ),
+          );
+        } else {
+          _select(tool);
+        }
+      },
+      onTools: _openDrawingTools,
+      onHeldTool: gestures.holdToolPicker ? _chooseDrawingTool : null,
+      showPixelShortcut: pixelShortcut,
+      onSelectPixelTip: _selectPixelTip,
     );
     final inkControls = ValueListenableBuilder<List<int>>(
       valueListenable: _drawingColors,
@@ -2096,7 +2107,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
                               ),
                             ),
                           ),
-                          if (selection != null || preset != null || deselect != null)
+                          if (selection != null || deselect != null)
                             Align(
                               alignment: Alignment.bottomCenter,
                               child: Padding(
@@ -2105,7 +2116,6 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
                                   child: SingleChildScrollView(
                                     child: Column(mainAxisSize: MainAxisSize.min, children: [
                                       if (selection != null) selection,
-                                      if (preset != null) preset,
                                       if (deselect != null) deselect,
                                     ]),
                                   ),
