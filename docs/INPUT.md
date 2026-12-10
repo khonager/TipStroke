@@ -644,3 +644,7 @@ and bearing received for the next display frame. The brush still interpolates
 between those positions in document space. Lifting the pen applies the release
 position before committing the stroke. Cancellation drops the queued sample and
 restores the original pixels.
+
+For large tips the hover outline keeps the actual on-screen brush diameter.
+A two-tone center dot stays under the pen when the circumference extends beyond
+the sheet or the visible canvas. Zooming preserves the outline's display width.

@@ -36,6 +36,7 @@ import 'brush_library_panel.dart';
 import 'brush_shelf.dart';
 import 'gesture_options.dart';
 import 'stylus_input.dart';
+import 'stylus_hover.dart';
 import 'gesture_panel.dart';
 import 'brush_catalog.dart';
 import 'brush_preferences.dart';
@@ -4283,7 +4284,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
               IgnorePointer(
                 child: RepaintBoundary(
                   child: CustomPaint(
-                    painter: _HoverPainter(
+                    painter: StylusHoverPainter(
                       hoverPoint, origin, rotation, base * zoom, doc.documentSize,
                       doc.diameterAtScale(base * zoom), View.of(context).devicePixelRatio,
                     ),
@@ -4540,43 +4541,4 @@ class _CanvasPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_CanvasPainter old) => true;
-}
-
-
-class _HoverPainter extends CustomPainter {
-  _HoverPainter(this.point, this.origin, this.rotation, this.scale, this.paper,
-      this.diameter, this.devicePixelRatio) : super(repaint: point);
-
-  final ValueNotifier<Offset?> point;
-  final Offset origin;
-  final Size paper;
-  final double rotation, scale, diameter, devicePixelRatio;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final center = point.value;
-    if (center == null) return;
-    canvas.save();
-    canvas.translate(origin.dx, origin.dy);
-    canvas.rotate(rotation);
-    canvas.scale(scale);
-    canvas.clipRect(Offset.zero & paper);
-    final pixel = 1 / (scale * devicePixelRatio);
-    final outline = Paint()
-      ..style = PaintingStyle.stroke
-      ..color = const Color(0xaf000000)
-      ..strokeWidth = 3 * pixel;
-    canvas.drawCircle(center, diameter / 2, outline);
-    outline
-      ..color = const Color(0xebffffff)
-      ..strokeWidth = 1.25 * pixel;
-    canvas.drawCircle(center, diameter / 2, outline);
-    canvas.restore();
-  }
-
-  @override
-  bool shouldRepaint(_HoverPainter old) =>
-      point != old.point || origin != old.origin || rotation != old.rotation ||
-      scale != old.scale || paper != old.paper || diameter != old.diameter ||
-      devicePixelRatio != old.devicePixelRatio;
 }
