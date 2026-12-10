@@ -96,7 +96,7 @@ for source limits, authoring controls, and package compatibility.
 
 ## Brush size units and broad soft coverage
 
-On Android, hold the size track to choose **Canvas pixels** or **Screen size
+In the shared editor, tap the unit above the size slider or hold the size track to choose **Canvas pixels** or **Screen size
 (dp)**. This is one locally remembered preference shared by regular/custom brushes
 and eraser, independent of saved brush definitions and project files. Canvas pixels
 remain the default. Screen mode resolves `size × display density / camera zoom`
@@ -104,8 +104,7 @@ into document pixels at touch-down, so the nominal tip keeps its visible diamete
 across canvas resolutions and zoom levels. Pressure/tilt still shape that nominal
 tip. Hover and adjustment previews use the same conversion. The stroke retains its
 resolved size through completion. The number is reinterpreted when switching units;
-existing artwork and brush packages are not resized. Pixel tools and the bounded
-smudge tool always use canvas pixels. The iOS dock offers the same choice using
+existing artwork and brush packages are not resized. Shared pixel tips round the resolved diameter to 1–32 canvas pixels. Smudge uses canvas pixels. The iOS dock offers the same choice using
 UIKit screen points. It divides the point size by the native viewport zoom at touch-down.
 
 Custom stamps without effective grain use a filtered shape-bitmap blit and reuse

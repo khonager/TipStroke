@@ -325,11 +325,11 @@ and dialog confirmations remain text.
 
 ### Size units
 
-Hold the size track to choose Canvas pixels or Screen size (dp on Android, points on iOS). The choice persists
+Tap the unit above the size slider or hold the size track to choose Canvas pixels or Screen size (dp on Android, points on iOS). The choice persists
 locally across canvases for regular/custom brushes and eraser. Screen size converts
 to document pixels using display density and camera zoom at touch-down; the current
 stroke keeps that resolved size even if controls change. Hover and size-adjustment
-previews use the same conversion. Pixel tools and smudge stay in canvas pixels.
+previews use the same conversion. Pixel tips round the converted diameter to 1–32 whole canvas pixels. Smudge uses canvas pixels.
 
 
 Input diagnostics are disabled in the MotionEvent path when the debug overlay is

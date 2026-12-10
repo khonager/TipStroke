@@ -74,13 +74,15 @@ void main() {
   );
 
   test(
-    'shared 1–32 cell size ignores screen scaling and fractional opacity does not accumulate',
+    'shared 1–32 cell size rounds screen sizing to whole cells and fractional opacity does not accumulate',
     () {
       final s = tip(PixelTip.pencil)..tipOpacity = .5;
       s.tips.useScreenSize = true;
       s.changeTipSize(500);
       expect(s.preferredSize, 32);
-      expect(s.diameterAtScale(12), 32);
+      expect(s.diameterAtScale(12), 3);
+      expect(s.diameterAtScale(.5), 32);
+      expect(s.diameterAtScale(100), 1);
       s.changeTipSize(2);
       start(s, 4.7, 5.2);
       move(s, 6, 5);

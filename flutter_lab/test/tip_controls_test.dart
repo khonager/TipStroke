@@ -210,6 +210,12 @@ void main() {
           await tester.tap(find.byTooltip('Adjust tip'));
           await tester.pumpAndSettle();
         }
+        await tester.tap(find.text('px'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Screen size (dp)'));
+        await tester.pumpAndSettle();
+        expect(doc.tips.useScreenSize, isTrue);
+        expect(find.text('dp'), findsOneWidget);
         final size = find.byKey(const ValueKey('tip-Size'));
         final opacity = find.byKey(const ValueKey('tip-Opacity'));
         final sizeRect = tester.getRect(size),
@@ -252,7 +258,7 @@ void main() {
         await fade.up();
         await tester.pump();
         expect(doc.tipOpacity, closeTo(firstOpacity - .01, 1e-8));
-        expect(finished, 4);
+        expect(finished, 5);
         expect(tester.takeException(), isNull);
       },
     );

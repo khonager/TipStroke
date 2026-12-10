@@ -165,6 +165,30 @@ class _PrecisionControls extends StatelessWidget {
         .roundToDouble()
         .clamp(minSize, maxSize);
     final unit = _unit(context, doc);
+    Future<void> chooseUnit(BuildContext context, Offset point) async {
+      final box = Overlay.of(context).context.findRenderObject() as RenderBox;
+      final local = box.globalToLocal(point);
+      final screen = await showMenu<bool>(
+        context: context,
+        position: RelativeRect.fromRect(
+          local & Size.zero,
+          Offset.zero & box.size,
+        ),
+        items: [
+          const PopupMenuItem(value: false, child: Text('Canvas pixels')),
+          PopupMenuItem(
+            value: true,
+            child: Text('Screen size (${_screenUnit(context)})'),
+          ),
+        ],
+      );
+      if (screen != null && context.mounted) {
+        doc.tips.useScreenSize = screen;
+        onChanged();
+        onFinished();
+      }
+    }
+
     final size = _PrecisionSlider(
       label: 'Size',
       value: '${doc.size.round()} $unit',
@@ -186,35 +210,7 @@ class _PrecisionControls extends StatelessWidget {
         onChanged();
       },
       onFinished: onFinished,
-      chooseUnit: doc.supportsScreenSize
-          ? (context, point) async {
-              final box =
-                  Overlay.of(context).context.findRenderObject() as RenderBox;
-              final local = box.globalToLocal(point);
-              final screen = await showMenu<bool>(
-                context: context,
-                position: RelativeRect.fromRect(
-                  local & Size.zero,
-                  Offset.zero & box.size,
-                ),
-                items: [
-                  const PopupMenuItem(
-                    value: false,
-                    child: Text('Canvas pixels'),
-                  ),
-                  PopupMenuItem(
-                    value: true,
-                    child: Text('Screen size (${_screenUnit(context)})'),
-                  ),
-                ],
-              );
-              if (screen != null && context.mounted) {
-                doc.tips.useScreenSize = screen;
-                onChanged();
-                onFinished();
-              }
-            }
-          : null,
+      chooseUnit: doc.supportsScreenSize ? chooseUnit : null,
     );
     final opacity = _PrecisionSlider(
       label: colorPush ? 'Strength' : 'Opacity',
@@ -230,6 +226,34 @@ class _PrecisionControls extends StatelessWidget {
     );
     return Column(
       children: [
+        if (doc.supportsScreenSize)
+          Builder(
+            builder: (context) => TextButton(
+              style: TextButton.styleFrom(
+                foregroundColor: _foreground,
+                padding: EdgeInsets.zero,
+                minimumSize: const Size(44, 36),
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
+              onPressed: () {
+                final box = context.findRenderObject() as RenderBox;
+                chooseUnit(
+                  context,
+                  box.localToGlobal(box.size.bottomLeft(Offset.zero)),
+                );
+              },
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(unit, semanticsLabel: 'Brush size unit, $unit'),
+                    const Icon(Icons.arrow_drop_down, size: 14),
+                  ],
+                ),
+              ),
+            ),
+          ),
         Expanded(child: size),
         Container(
           height: 1,
@@ -371,18 +395,12 @@ class _PrecisionSliderState extends State<_PrecisionSlider> {
                   Align(
                     alignment: Alignment.topCenter,
                     child: IgnorePointer(
-                      child: ColoredBox(
-                        color: canvasControlSurface,
-                        child: FittedBox(
-                          fit: BoxFit.scaleDown,
-                          child: Text(
-                            '${widget.label}\n${widget.value}',
-                            textAlign: TextAlign.center,
-                            style: const TextStyle(
-                              fontSize: 11,
-                              color: _readout,
-                            ),
-                          ),
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(
+                          '${widget.label}\n${widget.value}',
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(fontSize: 11, color: _readout),
                         ),
                       ),
                     ),

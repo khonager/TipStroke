@@ -1103,14 +1103,15 @@ class Sketch {
   double size = 10;
   double _strokeDiameter = 10;
   bool get supportsScreenSize =>
-      activePixelTip == null &&
-      (tool == DrawingTool.pen ||
-          tool == DrawingTool.pencil ||
-          tool == DrawingTool.eraser);
-  double diameterAtScale(double logicalPixelsPerDocumentPixel) =>
-      supportsScreenSize && tips.useScreenSize
+      tool == DrawingTool.pen ||
+      tool == DrawingTool.pencil ||
+      tool == DrawingTool.eraser;
+  double diameterAtScale(double logicalPixelsPerDocumentPixel) {
+    final diameter = supportsScreenSize && tips.useScreenSize
       ? size / logicalPixelsPerDocumentPixel.clamp(.0001, double.infinity)
       : size;
+    return activePixelTip == null ? diameter : diameter.roundToDouble().clamp(1, 32);
+  }
   TipAdjustments tips = TipAdjustments();
   String get _tipKey => tool == DrawingTool.pen ? 'pen.${nib.name}' : tool.name;
   double get preferredSize => activePixelTip != null

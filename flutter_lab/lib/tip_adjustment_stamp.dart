@@ -19,7 +19,7 @@ class TipAdjustmentStamp extends StatefulWidget {
        pixel = doc.activePixelTip,
        opacity = doc.tipOpacity,
        color = doc.color,
-       sampleSize = doc.activePixelTip == null ? 48.0 : doc.size;
+       sampleSize = doc.activePixelTip == null ? 48.0 : doc.diameterAtScale(canvasScale);
   final double diameter, opacity, sampleSize, angle;
   final DrawingTool tool;
   final LibraryBrush? brush;
