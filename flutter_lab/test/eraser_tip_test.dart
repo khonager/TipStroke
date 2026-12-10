@@ -78,6 +78,8 @@ void main() {
     'calligraphy-v1',
     'jetpack-stamp-v1',
     'pencil-v1',
+    'airbrush-v1',
+    'hard-airbrush-v1',
     'custom-split',
   ]) {
     test(

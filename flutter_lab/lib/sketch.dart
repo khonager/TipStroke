@@ -1714,10 +1714,10 @@ class Sketch {
     final brush = activeBrush;
     // The native airbrush and graphite lay down translucent coverage once
     // along a stroke. Repeated overlapping samples retain the paper grain.
-    final singleCoverage = tool == DrawingTool.pen && brush != null &&
-        (brush.usesInkMesh ? !brush.buildsUpInk :
-            (brush.soft || brush.pencil) && brush.dynamics == null);
-    _inkCoverage = singleCoverage ? {} : null;
+    final singleCoverage = brush != null &&
+        (brush.singleCoverageTip ||
+            (tool == DrawingTool.pen && brush.usesInkMesh && !brush.buildsUpInk));
+    _inkCoverage = tool == DrawingTool.pen && singleCoverage ? {} : null;
     _strokeBase = tipOpacity < 1 || singleCoverage ? _before : null;
     if (tool != DrawingTool.smudge && _imageErase == null) {
       beginPaintInside();
@@ -2108,6 +2108,7 @@ class Sketch {
     final grainTop = stampGrain ? center.dy - radius : 0.0;
     final inkGraphite = brush?.graphite == true;
     final graphite = pencil || shading || inkGraphite;
+    final accumulateErase = brush?.singleCoverageTip != true;
     final graphiteValley = libraryPencil
         ? const [230, 190, 145, 100][(3 * shade * brush!.pencilGrain).round()]
         : 0;
@@ -2275,7 +2276,7 @@ class Sketch {
               amount *= _pencilGrainCoverage(grain, pressure);
             }
             if (tool == DrawingTool.eraser) {
-              _eraseAt(x, y, amount, accumulate: true);
+              _eraseAt(x, y, amount, accumulate: accumulateErase);
               continue;
             } else if (skipPainted && amount >= 1) {
               value = pigment;

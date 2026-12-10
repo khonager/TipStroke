@@ -251,6 +251,7 @@ class LibraryBrush {
   late double inkRounding;
   late bool inkParticles, inkBuildup;
   bool get requiresInkBuildup => inkTexture == 'SOFT' || minOpacity != 1;
+  bool get singleCoverageTip => !usesInkMesh && dynamics == null && (soft || pencil);
   bool get buildsUpInk => usesInkMesh && (inkBuildup || requiresInkBuildup);
   bool get usesInkParticles => usesInkMesh && (inkParticles || buildsUpInk);
   bool get graphite => inkTexture == 'GRAPHITE';
