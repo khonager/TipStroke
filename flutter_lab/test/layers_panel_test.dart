@@ -67,6 +67,29 @@ Future<void> openLayers(
 }
 
 void main() {
+  test('layer drop preview changes displayed pixels while the document and history keep their order', () {
+    final doc = Sketch(width: 128, height: 128);
+    doc.addImportedTiles(0, {0: Uint32List(Sketch.tilePixels)..[0] = 0xffbb0000});
+    doc.addLayer();
+    doc.addImportedTiles(1, {0: Uint32List(Sketch.tilePixels)..[0] = 0xff0000bb});
+    final before = doc.undoCount;
+    final first = doc.layerId(0);
+    int live() => doc.compositeTile(0, showAppearancePreview: true)![0];
+    expect(doc.previewLayerDrop(0, 1, above: true, group: false), isTrue);
+    expect(live(), 0xffbb0000);
+    expect(doc.layerId(0), first);
+    expect(doc.compositeTile(0)![0], 0xff0000bb);
+    expect(doc.undoCount, before);
+    expect(doc.clearLayerDropPreview(), isTrue);
+    expect(live(), 0xff0000bb);
+    doc.previewLayerDrop(0, 1, above: true, group: false);
+    doc.dropLayer(0, 1, above: true, group: false);
+    expect(live(), 0xffbb0000);
+    expect(doc.undoCount, before + 1);
+    doc.undo();
+    expect(live(), 0xff0000bb);
+  });
+
   testWidgets('reopening Layers restores dense 8K row previews immediately after an opacity edit', (t) async {
     final doc = Sketch(width: 8192, height: 8192);
     final cache = LayerThumbnailCache();
@@ -339,6 +362,8 @@ void main() {
       ..addLayer()
       ..addLayer()
       ..selectLayer(0);
+    doc.addImportedTiles(0, {0: Uint32List(Sketch.tilePixels)..[0] = 0xffaa0000});
+    doc.addImportedTiles(2, {0: Uint32List(Sketch.tilePixels)..[0] = 0xff0000aa});
     await openLayers(t, doc, const Size(1050, 740));
     final steps = doc.undoCount;
     final start = t.getCenter(find.text('Layer 1'));
@@ -348,6 +373,8 @@ void main() {
     await first.moveTo(Offset(top.dx + 12, top.dy - 2));
     await t.pump();
     expect(find.byKey(const ValueKey('layer-insertion-line')), findsOneWidget);
+    expect(doc.compositeTile(0, showAppearancePreview: true)![0], 0xffaa0000);
+    expect(doc.compositeTile(0)![0], 0xff0000aa);
     expect(doc.layerName(0), 'Layer 1');
     await first.up();
     await t.pumpAndSettle();

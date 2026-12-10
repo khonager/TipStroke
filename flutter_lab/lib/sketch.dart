@@ -5,6 +5,7 @@ export 'video_edit.dart';
 import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui';
+import 'package:flutter/foundation.dart' show listEquals;
 import 'photo_layer.dart';
 import 'photo_mask_projection.dart';
 import 'layer_blend.dart';
@@ -332,7 +333,8 @@ class Sketch {
     final clipSources = displayOnly
         ? _layers.map((layer) => layer.clipSourceId).whereType<String>().toSet()
         : const <String>{};
-    for (final layer in _layers) {
+    final displayOrder = showAppearancePreview ? (_dropPreviewOrder ?? _layers) : _layers;
+    for (final layer in displayOrder) {
       final otherFrame =
           previewFrameId != null &&
           layer.backgroundTiles == null &&
@@ -1338,10 +1340,11 @@ class Sketch {
     final paper = includeBackground
         ? (showAppearancePreview ? displayBackground : effectiveBackground)
         : 0;
+    final paintOrder = showAppearancePreview ? (_dropPreviewOrder ?? _layers) : _layers;
     final layerPreview = showAppearancePreview ? _layerPreview : null;
     final media = includeBackground ? previewBase : null;
     final opacityLayer =
-        layerPreview != null &&
+        layerPreview != null && _dropPreviewOrder == null &&
             !includeBackground &&
             _canCacheOpacity &&
             identical(_opacityPrefixLayer, layerPreview.layer) &&
@@ -1370,7 +1373,7 @@ class Sketch {
     final layeredMedia = includeBackground && previewMediaAbove.isNotEmpty;
     for (var index = start; index <= end; index++) {
       if (layeredMedia && index > 0) {
-        final sample = previewMediaAbove[_layers[index - 1].id];
+        final sample = previewMediaAbove[paintOrder[index - 1].id];
         if (sample != null) {
           if (!owned) {
             if (result == null) {
@@ -1404,7 +1407,7 @@ class Sketch {
         _opacityPrefix[key] = result!;
         owned = false;
       }
-      final layer = _layers[index];
+      final layer = paintOrder[index];
       final preview = identical(layer, layerPreview?.layer)
           ? layerPreview
           : null;
@@ -3255,12 +3258,49 @@ class Sketch {
     return _reorder(order, groups);
   }
 
+  List<_Layer>? _dropPreviewOrder;
+  _Layer? _dropPreviewSource;
+
+  bool previewLayerDrop(int from, int to, {required bool above, required bool group}) {
+    final plan = _planLayerDrop(from, to, above: above, group: group);
+    if (plan == null) return clearLayerDropPreview();
+    final order = plan.$1;
+    if (listEquals(_dropPreviewOrder ?? _layers, order)) return false;
+    _dropPreviewSource = _layers[from];
+    _dropPreviewOrder = order;
+    _invalidateLayerDrop();
+    return true;
+  }
+
+  void _invalidateLayerDrop() {
+    // A media overlay can extend beyond the paint of the row it follows.
+    if (previewMediaAbove.isNotEmpty) {
+      _touchDisplay();
+    } else {
+      _touchLayerAppearance(_dropPreviewSource!, preview: true);
+    }
+  }
+
+  bool clearLayerDropPreview() {
+    if (_dropPreviewOrder == null) return false;
+    _dropPreviewOrder = null;
+    _invalidateLayerDrop();
+    _dropPreviewSource = null;
+    return true;
+  }
+
   bool dropLayer(int from, int to, {required bool above, required bool group}) {
-    if (!_validLayer(from) || !_validLayer(to) || from == to) return false;
+    clearLayerDropPreview();
+    final plan = _planLayerDrop(from, to, above: above, group: group);
+    return plan != null && _reorder(plan.$1, plan.$2);
+  }
+
+  (List<_Layer>, Map<_Layer, String?>)? _planLayerDrop(int from, int to, {required bool above, required bool group}) {
+    if (!_validLayer(from) || !_validLayer(to) || from == to) return null;
     final source = _layers[from], target = _layers[to];
     final sameGroup =
         source.groupId != null && source.groupId == target.groupId;
-    if (group && sameGroup) return false;
+    if (group && sameGroup) return null;
     final order = List.of(_layers)..removeAt(from);
     final groups = {for (final layer in _layers) layer: layer.groupId};
     final targetGroup = target.groupId;
@@ -3278,7 +3318,7 @@ class Sketch {
     }
     final position = anchor + (above || group ? 1 : 0);
     if (position == from && groups[source] == source.groupId && !group) {
-      return false;
+      return null;
     }
     order.insert(position, source);
     final counts = <String, int>{};
@@ -3286,7 +3326,7 @@ class Sketch {
       counts.update(id, (count) => count + 1, ifAbsent: () => 1);
     }
     groups.updateAll((_, id) => counts[id] == 1 ? null : id);
-    return _reorder(order, groups);
+    return (order, groups);
   }
 
   bool moveGroup(int index, int direction) {

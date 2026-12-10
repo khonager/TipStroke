@@ -664,3 +664,5 @@ Brush groups are available in the tip chooser and library. On landscape tablets,
 Size sits above opacity in a single vertical rail, up to 56 logical pixels wide. Both tracks adjust from bottom to top and retain their precise step buttons. The compact adjustment popup uses the same stacked tracks against the edge.
 
 Layers docks at the right edge on a transparent backdrop. In portrait it uses at most 55% of the safe height so the rest of the sheet remains visible. Layer drag labels stay inside the palette.
+
+Holding a layer over a valid destination previews its stacking order on the live canvas. Leaving the list or canceling restores the original order. Dropping commits one undoable change.

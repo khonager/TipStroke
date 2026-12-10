@@ -182,6 +182,8 @@ class _LayerControlsState extends State<_LayerControls>
   int? _dragPointer;
   final _otherDragContacts = <int>{};
   bool _dragMoved = false;
+  final _dropPreviewFrame = _LayerPreviewFrame();
+  (String, bool, bool)? _proposedDrop;
   Offset _dragPoint = Offset.zero, _dragStart = Offset.zero;
   final draftOpacity = ValueNotifier<double?>(null);
   final _opacityFrame = _LayerPreviewFrame();
@@ -283,7 +285,10 @@ class _LayerControlsState extends State<_LayerControls>
   // The held row can scroll out of the list and be disposed before release.
   void _dragEvent(PointerEvent event) {
     if (event.pointer != _dragPointer) {
-      if (event is PointerDownEvent) _otherDragContacts.add(event.pointer);
+      if (event is PointerDownEvent) {
+        _otherDragContacts.add(event.pointer);
+        _dropPreviewFrame.schedule(_previewDrag);
+      }
       if (event is PointerUpEvent || event is PointerCancelEvent) {
         _otherDragContacts.remove(event.pointer);
       }
@@ -311,6 +316,7 @@ class _LayerControlsState extends State<_LayerControls>
 
   void _moveDrag(Offset point) {
     _dragPoint = point;
+    if (_dragMoved) _dropPreviewFrame.schedule(_previewDrag);
     _dragOverlay?.markNeedsBuild();
     if (_dragSpeed() == 0) {
       _dragTicker.stop();
@@ -349,6 +355,7 @@ class _LayerControlsState extends State<_LayerControls>
       );
       if (next != position.pixels) {
         position.jumpTo(next);
+        _dropPreviewFrame.schedule(_previewDrag);
         _dragOverlay?.markNeedsBuild();
       } else {
         _dragTicker.stop();
@@ -356,7 +363,24 @@ class _LayerControlsState extends State<_LayerControls>
     }
   }
 
+  void _previewDrag() {
+    final id = _dragging, viewport = _dragViewport();
+    final target = id == null || viewport == null || _otherDragContacts.isNotEmpty
+        ? null : locateLayerDrop(_dropRows(), id, _dragPoint, viewport);
+    final next = target == null ? null : (target.id, target.above, target.lineY == null);
+    if (_proposedDrop == next) return;
+    _proposedDrop = next;
+    final changed = next == null
+        ? doc.clearLayerDropPreview()
+        : doc.previewLayerDrop(_findLayer(id!), _findLayer(next.$1),
+            above: next.$2, group: next.$3);
+    if (changed) widget.onPreview?.call();
+  }
+
   void _clearDrag() {
+    _dropPreviewFrame.cancel();
+    _proposedDrop = null;
+    if (doc.clearLayerDropPreview()) widget.onPreview?.call();
     if (_dragPointer != null) {
       GestureBinding.instance.pointerRouter.removeGlobalRoute(_dragEvent);
     }
