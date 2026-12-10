@@ -389,22 +389,28 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     final previousTipSize = doc.activeBrush?.size;
     Future<void> equip(LibraryBrush brush) =>
         _equipBrush(brush, erasing: erasing, pin: pin);
-    final chosen = await showModalBottomSheet<LibraryBrush>(
-      context: context,
-      constraints: const BoxConstraints(maxWidth: 1200),
-      showDragHandle: true,
-      isScrollControlled: true,
-      builder: (_) => BrushShelf(
+    final tabletChooser = (pin != null || erasing) &&
+        MediaQuery.sizeOf(context).shortestSide >= 600;
+    Widget buildShelf(BuildContext _) => BrushShelf(
         color: doc.color,
         library: prefs,
+        centered: tabletChooser,
         active: pin != null ? prefs.pinnedTips[pin] : doc.activePixelTip == null
             ? doc.activeBrush : prefs.brushes.where((b) => prefs.pixelTool(b) == doc.activePixelTip).firstOrNull,
         erasing: erasing,
         forPin: pin != null,
         initialCategory: category,
         onTipSaved: equip,
-      ),
-    );
+      );
+    final chosen = tabletChooser
+        ? await showDialog<LibraryBrush>(context: context, builder: buildShelf)
+        : await showModalBottomSheet<LibraryBrush>(
+            context: context,
+            constraints: const BoxConstraints(maxWidth: 1200),
+            showDragHandle: true,
+            isScrollControlled: true,
+            builder: buildShelf,
+          );
     if (!mounted) return;
     brushPreviewRevision++;
     finger = prefs.finger;

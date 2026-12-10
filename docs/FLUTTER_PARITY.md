@@ -212,3 +212,6 @@ drawings directly in the header. Compact windows and large text use the existing
 Replacing a pinned tip or choosing an eraser tip opens
 a compact grid of named swatches. Search and section filters carry over when
 opening Library for management. Dock categories and the Brush library button open the full shelf.
+
+On tablets the quick tip chooser opens in a centered dialog up to 640 logical
+pixels wide. Opening Library from that dialog expands the available card width.

@@ -19,6 +19,7 @@ class BrushShelf extends StatefulWidget {
     required this.active,
     this.erasing = false,
     this.forPin = false,
+    this.centered = false,
     this.color = defaultSpecimenColor,
     this.initialCategory,
     this.onTipSaved,
@@ -26,6 +27,7 @@ class BrushShelf extends StatefulWidget {
   final int color;
   final bool erasing;
   final bool forPin;
+  final bool centered;
   final String? initialCategory;
   final ValueChanged<LibraryBrush>? onTipSaved;
   final BrushPreferences library;
@@ -693,7 +695,16 @@ class _BrushShelfState extends State<BrushShelf> {
     final visible = query.isEmpty
         ? members
         : members.where((brush) => matches(brush, query)).toList();
-    if (quick) return _tipChooser(visible);
+    final content = quick ? _tipChooser(visible) : _fullShelf(all, visible);
+    if (!widget.centered) return content;
+    return Dialog(
+      constraints: BoxConstraints(maxWidth: quick ? 640 : 1200),
+      clipBehavior: Clip.antiAlias,
+      child: content,
+    );
+  }
+
+  Widget _fullShelf(List<LibraryBrush> all, List<LibraryBrush> visible) {
     return SafeArea(
       child: FractionallySizedBox(
         heightFactor: .8,

@@ -21,9 +21,10 @@ void main() {
   testWidgets('pinned tip chooser filters swatches and opens the full library', (tester) async {
     final prefs = BrushPreferences(File('unused'), stock);
     await tester.pumpWidget(MaterialApp(home: Scaffold(body: BrushShelf(
-      library: prefs, active: stock.first, forPin: true,
+      library: prefs, active: stock.first, forPin: true, centered: true,
     ))));
     expect(find.text('Choose drawing tip'), findsOneWidget);
+    expect(tester.getSize(find.byType(GridView)).width, lessThanOrEqualTo(640));
     expect(find.byType(GridView), findsOneWidget);
     expect(find.byTooltip('Create tip'), findsNothing);
     await tester.tap(find.text('All'));
