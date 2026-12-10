@@ -85,6 +85,34 @@ void main() {
     expect(doc.read(64, 64) >>> 24, retraced);
   });
 
+  test('wide stock Ink matches the per-pixel renderer on mixed paint', () {
+    final ink = LibraryBrush.parse(
+      File('assets/brushes/android_presets.json').readAsStringSync(),
+    ).singleWhere((brush) => brush.name == 'Ink');
+    final fast = Sketch(width: 350, height: 190);
+    final reference = Sketch(width: 350, height: 190)
+      ..selection = const Rect.fromLTWH(0, 0, 350, 190);
+    for (final doc in [fast, reference]) {
+      final tile = Uint32List(Sketch.tilePixels);
+      for (int i = 0; i < tile.length; i++) {
+        tile[i] = ((i & 255) << 24) | (i.isEven ? 0x214578 : 0xeec00a);
+      }
+      doc.addImportedTiles(0, {0: tile});
+      doc.tool = DrawingTool.pen;
+      doc.libraryBrush = ink;
+      doc.color = 0xff214578;
+      doc.size = 177;
+      swipe(doc, 0);
+      doc.start(const Offset(135, 80), 1, 0, 0);
+      doc.extend(const Offset(275, 80), 1, 0, 0);
+      doc.finish();
+    }
+    expect(pixelHash(fast), pixelHash(reference));
+    fast.undo();
+    reference.undo();
+    expect(pixelHash(fast), pixelHash(reference));
+  });
+
   test('opaque round ink spans match individual pixels through edges and undo', () {
     final library = LibraryBrush.parse(
       File('assets/brushes/android_presets.json').readAsStringSync(),

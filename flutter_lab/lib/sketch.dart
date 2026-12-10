@@ -2115,12 +2115,19 @@ class Sketch {
     final pigment = strokeColor ?? color;
     final skipPainted = brush != null && tool == DrawingTool.pen &&
         unrestricted && pigment >>> 24 == 255;
-    // The ink mesh writes opaque pigment directly at full coverage. Fill the
-    // solid interior in tile runs while retaining its normal edge/mask rules.
-    final solidInk = skipPainted && radius >= 24 && selection == null &&
-        brush.usesInkMesh && !graphite && !softInk && !square && !oval &&
-        !customShape && grain == null && hardness == 1 && minor == radius &&
-        wide == radius && baseOpacity == 1 && stampOpacity == 1;
+    // A round, untextured Ink dab has constant coverage inside its rim.
+    final legacyInk = brush != null && brush.source['engine'] == 'INK' &&
+        brush.dynamics == null && !brush.usesInkMesh;
+    final roundInk = skipPainted && radius >= 24 && selection == null &&
+        (brush.usesInkMesh || legacyInk) && !graphite && !softInk &&
+        !square && !oval && !customShape && grain == null && hardness == 1 &&
+        minor == radius && wide == radius;
+    final solidInk = roundInk && baseOpacity == 1 && stampOpacity == 1;
+    final partialInk = roundInk && legacyInk && !solidInk;
+    final coverage = baseOpacity * stampOpacity;
+    // The common case is paint over transparency or over the same color.
+    // These 256 entries reproduce source-over exactly at every destination alpha.
+    final alphaBlends = partialInk ? Uint32List(256) : null;
     // Graphite grain is anchored to the document. On the interior of an
     // unrestricted dab, equal-colored pigment differs only in alpha. Cache
     // the exact blend for that grain and destination alpha during the stroke.
@@ -2163,7 +2170,7 @@ class Sketch {
       }
       if (rowLeft >= rowRight) continue;
       var solidStart = rowRight, solidEnd = rowRight;
-      if (solidInk) {
+      if (solidInk || partialInk) {
         final inner = radius - 1;
         final squared = inner * inner - Y * Y;
         if (squared > 0) {
@@ -2180,6 +2187,11 @@ class Sketch {
       final pickupRow = (y - top) * pickupWidth - left;
       for (int span = rowLeft; span < rowRight;) {
         if (span == solidStart && span < solidEnd) {
+          if (alphaBlends != null) {
+            _blendInkSpan(tiles, y, span, solidEnd, pigment, coverage, alphaBlends);
+            span = solidEnd;
+            continue;
+          }
           var skipFrom = solidEnd, skipTo = solidEnd;
           if (previousSolid != null) {
             final dy = y + .5 - previousSolid.center.dy;
@@ -2503,6 +2515,35 @@ class Sketch {
 
       paintRim(from, solidFrom);
       paintRim(solidTo, to);
+    }
+  }
+
+  void _blendInkSpan(Map<int, Uint32List> tiles, int y, int x, int end,
+      int pigment, double coverage, Uint32List alphaBlends) {
+    final row = (y % tileSize) * tileSize, tileRow = (y ~/ tileSize) * _stride;
+    while (x < end) {
+      final key = tileRow + x ~/ tileSize;
+      final start = row + x % tileSize;
+      final count = math.min(end - x, tileSize - x % tileSize);
+      x += count;
+      final tile = tiles[key];
+      Uint32List? writable;
+      for (var i = start; i < start + count; i++) {
+        final old = tile?[i] ?? 0;
+        if (old == pigment) continue;
+        final alpha = old >>> 24;
+        int next;
+        if (alpha == 0 || ((old ^ pigment) & 0xffffff) == 0) {
+          next = alphaBlends[alpha];
+          if (next == 0) alphaBlends[alpha] = next = blend(old, pigment, coverage);
+        } else {
+          next = blend(old, pigment, coverage);
+        }
+        if (next == old) continue;
+        writable ??= _writableStrokeTile(tiles, key, tile);
+        writable[i] = next;
+      }
+      if (writable != null) _touch(key);
     }
   }
 
