@@ -323,10 +323,6 @@ class CanvasFooter extends StatelessWidget {
                   ),
                   child: colors,
                 ),
-                if (brush != null) ...[
-                  const _Divider(),
-                  Flexible(child: brush!),
-                ],
                 if (tip != null) ...[
                   const _Divider(),
                   ConstrainedBox(
@@ -345,7 +341,13 @@ class CanvasFooter extends StatelessWidget {
       final dock = SizedBox(
         width: math.min(available, 206),
         child: ChromeIsland(
-          child: Padding(padding: const EdgeInsets.all(3), child: tools),
+          child: Padding(
+            padding: const EdgeInsets.all(3),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [if (brush != null) brush!, tools],
+            ),
+          ),
         ),
       );
       return Padding(
@@ -371,6 +373,12 @@ class CanvasFooter extends StatelessWidget {
               ),
             if (besideDock)
               Row(children: [dock, const SizedBox(width: 8), options])
+            else if (available >= 396)
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [dock, const SizedBox(width: 4), Flexible(child: options)],
+              )
             else ...[
               options,
               const SizedBox(height: 4),
@@ -459,7 +467,13 @@ class LandscapeCanvasWorkspace extends StatelessWidget {
                           child: ChromeIsland(
                             child: Padding(
                               padding: const EdgeInsets.all(2),
-                              child: tools,
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  if (brush != null) brush!,
+                                  Flexible(child: tools),
+                                ],
+                              ),
                             ),
                           ),
                         ),
@@ -500,7 +514,6 @@ class LandscapeCanvasWorkspace extends StatelessWidget {
                                     mainAxisSize: MainAxisSize.min,
                                     children: [
                                       colors,
-                                      if (brush != null) brush!,
                                       if (deselect != null) deselect!,
                                       if (selection != null) selection!,
                                     ],

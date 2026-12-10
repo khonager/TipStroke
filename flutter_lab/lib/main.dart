@@ -20,7 +20,7 @@ import 'artwork_export.dart';
 import 'color_tools.dart';
 import 'color_pick_loupe.dart';
 import 'drawing_palette.dart';
-import 'brush_specimen.dart' show BrushSpecimen, PenNibSample;
+import 'brush_specimen.dart' show BrushSpecimen;
 import 'pixel_tip_preview.dart';
 import 'fill_feedback.dart';
 import 'tile_overview.dart';
@@ -179,7 +179,10 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
   );
   void _changeTool(VoidCallback change) {
     final before = _toolChoice;
-    setState(change);
+    setState(() {
+      colorAction = null;
+      change();
+    });
     if (_toolChoice != before) previousTool = before;
   }
 
@@ -292,7 +295,9 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
   final _timelineKey = GlobalKey<TimelinePanelState>();
   final _playbackTap = TouchChord();
   BrushPreferences? brushPrefs;
-  TipChooserPosition? _drawingChooser;
+  late final Future<void> _brushesLoaded;
+  final _drawingChooser = TipChooserPosition(null);
+  TipChooserPosition? _pinChooser;
   final _eraserChooser = TipChooserPosition(null);
   bool finger = true;
   SelectionShape selectionShape = SelectionShape.rectangle;
@@ -388,32 +393,57 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     }
   }
 
-  Future<void> _pickLibraryBrush({int? pin, String? category}) async {
+  Future<void> _pickLibraryBrush({int? pin, String? category, bool erasing = false}) async {
+    if (brushPrefs == null) await _brushesLoaded;
+    if (!mounted || ModalRoute.isCurrentOf(context) != true) return;
     final prefs = brushPrefs;
     if (prefs == null) return;
     surface.currentState?.abort();
-    final erasing = pin == null && doc.tool == DrawingTool.eraser;
     final previousTipSize = doc.activeBrush?.size;
     Future<void> equip(LibraryBrush brush) =>
         _equipBrush(brush, erasing: erasing, pin: pin);
-    final tabletChooser = (pin != null || erasing) &&
-        MediaQuery.sizeOf(context).shortestSide >= 600;
+    final tabletChooser = MediaQuery.sizeOf(context).shortestSide >= 600;
+    final position = erasing ? _eraserChooser : pin == null ? _drawingChooser :
+        (_pinChooser ??= TipChooserPosition(prefs.favorites.isEmpty ? '/pins' : '/stars'));
+    if (category != null) {
+      position.section = BrushPreferences.categorySection(category);
+      position.search = '';
+      position.offset = 0;
+    }
+    final pixel = doc.pixelTip;
+    final LibraryBrush? active;
+    Object? builtIn;
+    if (pin != null) {
+      active = prefs.pinnedTips[pin];
+    } else if (erasing) {
+      active = doc.activePixelTip == null ? doc.eraserBrush : null;
+      builtIn = doc.activePixelTip ?? (active == null ? DrawingTool.eraser : null);
+    } else if (lastDrawingTip == DrawingTool.pencil) {
+      active = null;
+      builtIn = DrawingTool.pencil;
+    } else if (pixel != null) {
+      active = prefs.brushes.where((b) => prefs.pixelTool(b) == pixel).firstOrNull;
+    } else {
+      active = doc.libraryBrush;
+      if (active == null) builtIn = doc.nib;
+    }
     Widget buildShelf(BuildContext _) => BrushShelf(
         color: doc.color,
         library: prefs,
         centered: tabletChooser,
-        position: erasing ? _eraserChooser : pin == null ? null :
-            (_drawingChooser ??= TipChooserPosition(prefs.favorites.isEmpty ? '/pins' : '/stars')),
-        active: pin != null ? prefs.pinnedTips[pin] : doc.activePixelTip == null
-            ? doc.activeBrush : prefs.brushes.where((b) => prefs.pixelTool(b) == doc.activePixelTip).firstOrNull,
+        position: position,
+        builtIns: pin != null ? const {} : erasing
+            ? {DrawingTool.eraser: 'Round eraser', if (pixel != null) pixel: '${pixel.label} eraser'}
+            : {DrawingTool.pencil: 'Sketch pencil', ..._nibs},
+        selectedBuiltIn: builtIn,
+        active: active,
         erasing: erasing,
         forPin: pin != null,
-        initialCategory: category,
         onTipSaved: equip,
       );
     final chosen = tabletChooser
-        ? await showDialog<LibraryBrush>(context: context, builder: buildShelf)
-        : await showModalBottomSheet<LibraryBrush>(
+        ? await showDialog<Object>(context: context, builder: buildShelf)
+        : await showModalBottomSheet<Object>(
             context: context,
             constraints: const BoxConstraints(maxWidth: 1200),
             showDragHandle: true,
@@ -437,7 +467,33 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       setState(() {});
       return;
     }
-    await equip(chosen);
+    if (chosen is LibraryBrush) {
+      await equip(chosen);
+    } else if (chosen is InkNib || chosen is DrawingTool || chosen is PixelTip) {
+      if (doc.hasFloatingMove && await surface.currentState?.placeMove() != true) return;
+      if (!mounted) return;
+      _changeTool(() {
+        drawingAction = null;
+        if (erasing) {
+          doc.usePixelEraser = chosen is PixelTip;
+          if (!doc.usePixelEraser) {
+            doc.eraserBrush = null;
+            prefs.eraserId = null;
+          }
+        } else {
+          doc.tool = lastDrawingTip = chosen is InkNib ? DrawingTool.pen : DrawingTool.pencil;
+          doc.pixelTip = null;
+          if (chosen is InkNib) {
+            doc.nib = chosen;
+            prefs.penNib = chosen.name;
+            doc.libraryBrush = null;
+            prefs.penId = null;
+          }
+        }
+        doc.size = doc.preferredSize;
+      });
+      await _saveBrushPreferences();
+    }
   }
 
   Future<void> _equipBrush(LibraryBrush brush, {required bool erasing, int? pin}) async {
@@ -501,7 +557,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _load();
-    _readBrushPreferences();
+    _brushesLoaded = _readBrushPreferences();
     colors
         .load(widget.brushDirectory ?? widget.sketchFile?.parent)
         .then((_) {
@@ -983,7 +1039,12 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     _changeTool(() {
       drawingAction = null;
       lastDrawingTip = DrawingTool.pen;
-      doc.choosePixelTip(tip);
+      if (doc.pixelTip == tip) {
+        doc.tool = DrawingTool.pen;
+        doc.size = doc.preferredSize;
+      } else {
+        doc.choosePixelTip(tip);
+      }
     });
   }
 
@@ -1031,6 +1092,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       return;
     }
     if (choice == 'fill') {
+      if (filling) return;
       setState(() => colorAction = 'fill');
       return;
     }
@@ -1222,21 +1284,19 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
   }
 
   Future<void> _canvasAction(String v, {Rect? anchor}) async {
-    if (_blockingFill || (filling && v == 'fill')) return;
+    if (_blockingFill) return;
     if (v != 'fit' &&
         doc.hasFloatingMove &&
         await surface.currentState?.placeMove() != true)
       return;
     if (!mounted) return;
-    if (v == 'tools') {
-      await _openDrawingTools();
-    } else if (v == 'video') {
+    if (v == 'video') {
       await _openVideoPanel();
     } else if (v == 'timeline') {
       await _toggleTimeline();
     } else if (v == 'colors') {
       await _openColors();
-    } else if (v == 'pick' || v == 'fill') {
+    } else if (v == 'pick') {
       surface.currentState?.abort();
       setState(() => colorAction = v);
     } else if (v == 'projectExport') {
@@ -1393,84 +1453,8 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
               _saveBrushPreferences();
             },
     );
-    final nibPicker = PopupMenuButton<Object>(
-      tooltip: 'Drawing tips',
-      constraints: const BoxConstraints(minWidth: 250, maxWidth: 320),
-      initialValue:
-          doc.activePixelTip == null && doc.libraryBrush == null ? doc.nib : null,
-      onSelected: (value) {
-        if (value is PixelTip) {
-          _selectPixelTip(value);
-          return;
-        }
-        if (value == DrawingTool.pencil) {
-          _select(DrawingTool.pencil);
-          return;
-        }
-        final nib = value as InkNib;
-        surface.currentState?.abort();
-        _changeTool(() {
-          doc.pixelTip = null;
-          doc.libraryBrush = null;
-          brushPrefs?.penId = null;
-          doc.tool = lastDrawingTip = DrawingTool.pen;
-          brushPrefs?.penNib = nib.name;
-          doc.nib = nib;
-          doc.size = doc.preferredSize;
-        });
-        _saveBrushPreferences();
-      },
-      itemBuilder: (_) => [
-        CheckedPopupMenuItem<Object>(
-          value: DrawingTool.pencil,
-          checked: doc.tool == DrawingTool.pencil,
-          child: const Text('Pencil'),
-        ),
-        for (final tip in PixelTip.values)
-          CheckedPopupMenuItem<Object>(
-            value: tip,
-            checked: doc.activePixelTip == tip,
-            child: Row(mainAxisSize: MainAxisSize.min, children: [
-              PixelTipPreview(tip), const SizedBox(width: 8), Text(tip.label),
-            ]),
-          ),
-        for (final entry in _nibs.entries)
-          CheckedPopupMenuItem<Object>(
-            value: entry.key,
-            checked:
-                doc.activePixelTip == null &&
-                doc.libraryBrush == null &&
-                doc.tool == DrawingTool.pen && entry.key == doc.nib,
-            child: Row(mainAxisSize: MainAxisSize.min, children: [
-              PenNibSample(entry.key), const SizedBox(width: 8), Flexible(child: Text(entry.value)),
-            ]),
-          ),
-      ],
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Flexible(
-              child: Text(
-                doc.activePixelTip?.label ??
-                    doc.activeBrush?.name ??
-                    (doc.tool == DrawingTool.pencil ? 'Pencil' : _nibs[doc.nib]!),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ),
-            const Icon(Icons.arrow_drop_down, size: 17),
-          ],
-        ),
-      ),
-    );
     Widget pinnedButton(int index, LibraryBrush brush) {
-      final selected = doc.tool == DrawingTool.pen &&
+      final selected = drawingAction == null && doc.tool == DrawingTool.pen &&
           (doc.activePixelTip?.id ?? doc.libraryBrush?.id) == brush.id;
       final pixel = brushPrefs?.pixelTool(brush);
       return Semantics(selected: selected, child: Tooltip(
@@ -1488,108 +1472,44 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
             minimumSize: const Size(36, 34),
             padding: const EdgeInsets.symmetric(horizontal: 6),
             foregroundColor: selected ? canvasAccent : null,
-            backgroundColor: selected && tabletRails ? Colors.white : null,
+            backgroundColor: selected ? canvasAccent : null,
           ),
-          child: tabletRails
-              ? SizedBox(
-                  width: 44,
-                  child: pixel != null ? Center(child: PixelTipPreview(pixel)) : BrushSpecimen(
+          child: SizedBox(
+            width: tabletRails ? 44 : 32,
+            child: pixel != null
+                ? Center(child: PixelTipPreview(pixel))
+                : BrushSpecimen(
                     brush: brush,
                     revision: identical(brush, doc.activeBrush) ? brushPreviewRevision : 0,
                     height: 24,
                   ),
-                )
-              : Icon(switch (brush.id) {
-                  'pencil-v1' => Icons.edit_outlined,
-                  'airbrush-v1' => Icons.blur_on,
-                  'hard-airbrush-v1' => Icons.grain,
-                  'calligraphy-v1' => Icons.gesture,
-                  'ink-v1' => Icons.show_chart,
-                  _ => Icons.brush_outlined,
-                }, size: 15),
+          ),
         ),
       ));
     }
-    final tabletPins = tabletRails ? brushPrefs?.pinnedTips : null;
-    final nibButtons = <Widget>[
-              IconButton(
-                tooltip: doc.tool == DrawingTool.eraser
-                    ? 'Eraser tips'
-                    : 'Brush library',
-                icon: SizedBox(
-                  width: 40,
-                  height: 22,
-                  child: switch ((doc.activePixelTip, doc.activeBrush, doc.tool)) {
-                    (final tip?, _, _) => Center(child: PixelTipPreview(tip)),
-                    (_, final brush?, _) => BrushSpecimen(
-                      brush: brush,
-                      revision: brushPreviewRevision,
-                      height: 22,
-                    ),
-                    (_, _, DrawingTool.eraser) => const Icon(Icons.circle_outlined, size: 19),
-                    _ => PenNibSample(doc.nib),
-                  },
-                ),
-                onPressed: brushPrefs == null ? null : _pickLibraryBrush,
-              ),
-              ConstrainedBox(
-                constraints: BoxConstraints(
-                  maxWidth: screen.width < 400 ? 112 : 144,
-                ),
-                child: doc.tool == DrawingTool.eraser
-                    ? TextButton(
-                        onPressed: brushPrefs == null
-                            ? null
-                            : _pickLibraryBrush,
-                        child: Text(
-                          doc.activePixelTip == null
-                              ? doc.eraserBrush?.name ?? 'Round eraser'
-                              : '${doc.activePixelTip!.label} eraser',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      )
-                    : nibPicker,
-              ),
-              if (doc.tool == DrawingTool.eraser &&
-                  (doc.eraserBrush != null || doc.activePixelTip != null))
-                IconButton(
-                  tooltip: 'Use round eraser',
-                  icon: const Icon(Icons.restart_alt),
-                  onPressed: () {
-                    setState(() {
-                      brushPrefs?.eraserId = null;
-                      doc.eraserBrush = null;
-                      doc.usePixelEraser = false;
-                      doc.size = doc.preferredSize;
-                    });
-                    _saveBrushPreferences();
-                  },
-                ),
-              if (doc.activeBrush != null)
-                IconButton(
-                  tooltip: 'Brush settings',
-                  icon: const Icon(Icons.tune),
-                  onPressed: _tuneBrush,
-                ),
+    final shortcuts = <Widget>[
+      if (brushPrefs case final prefs?) ...[
+        for (final (index, brush) in prefs.pinnedTips.indexed)
+          pinnedButton(index, brush),
+        for (final category in prefs.dockCategories)
+          TextButton(
+            onPressed: () => _pickLibraryBrush(category: category),
+            child: Text(category, maxLines: 1, overflow: TextOverflow.ellipsis),
+          ),
+      ],
     ];
-    final nibControls = Column(
+    final brushShortcuts = Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        if (landscapeRails)
-          Wrap(alignment: WrapAlignment.center, children: nibButtons)
-        else
-          SingleChildScrollView(scrollDirection: Axis.horizontal,
-              child: Row(mainAxisSize: MainAxisSize.min, children: nibButtons)),
-        if (brushPrefs case final prefs? when doc.tool == DrawingTool.pen && !tabletRails)
-          ConstrainedBox(
-            constraints: BoxConstraints(maxWidth: screen.width < 400 ? 140 : 235),
-            child: SingleChildScrollView(
+        if (shortcuts.isNotEmpty)
+          SizedBox(
+            height: 42,
+            child: ListView.builder(
+              key: const ValueKey('brush-shortcuts'),
+              primary: false,
               scrollDirection: Axis.horizontal,
-              child: Row(mainAxisSize: MainAxisSize.min, children: [
-                for (final (index, brush) in prefs.pinnedTips.indexed)
-                  pinnedButton(index, brush),
-              ]),
+              itemCount: shortcuts.length,
+              itemBuilder: (_, i) => shortcuts[i],
             ),
           ),
         if (doc.activeBrush?.pencil == true ||
@@ -1616,40 +1536,19 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       currentTool: doc.tool,
       vertical: landscapeRails || tabletRails,
       action: drawingAction,
+      eraserName: (doc.usePixelEraser ? doc.pixelTip?.label : null) ?? doc.eraserBrush?.name ?? 'Round eraser',
+      brushName: doc.pixelTip?.label ?? (lastDrawingTip == DrawingTool.pencil
+          ? 'Sketch pencil' : doc.libraryBrush?.name ?? _nibs[doc.nib]!),
       onSelect: (tool) {
-        final drawing = doc.tool == DrawingTool.pen || doc.tool == DrawingTool.pencil;
-        if (!tabletRails && tool == DrawingTool.pen && drawing && drawingAction == null) {
+        if (tool == DrawingTool.pen) {
           _pickLibraryBrush();
-          return;
-        }
-        if (tabletRails && (doc.tool == tool || tool == DrawingTool.pen && drawing) && drawingAction == null &&
-            (tool == DrawingTool.pen || tool == DrawingTool.eraser)) {
-          showDialog<void>(
-            context: context,
-            barrierColor: Colors.transparent,
-            builder: (context) => SafeArea(
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: Padding(
-                  padding: const EdgeInsets.only(left: 76),
-                  child: Material(
-                    color: canvasControlSurface,
-                    borderRadius: BorderRadius.circular(12),
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 240),
-                      child: Padding(padding: const EdgeInsets.all(4), child: nibControls),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          );
+        } else if (tool == DrawingTool.eraser && doc.tool == tool && drawingAction == null) {
+          _pickLibraryBrush(erasing: true);
         } else {
-          _select(tool == DrawingTool.pen ? lastDrawingTip : tool);
+          _select(tool);
         }
       },
       onTools: _openDrawingTools,
-      onHeldTool: gestures.holdToolPicker ? _chooseDrawingTool : null,
     );
     final inkControls = ValueListenableBuilder<List<int>>(
       valueListenable: _drawingColors,
@@ -1818,11 +1717,6 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
           ),
       ],
     );
-    final preset =
-        (doc.tool == DrawingTool.pen || doc.tool == DrawingTool.pencil || doc.tool == DrawingTool.eraser) &&
-            drawingAction == null
-        ? nibControls
-        : null;
     final selection = doc.tool == DrawingTool.select ? selectionControls : null;
 
     final deselect = doc.region != null && selection == null
@@ -1966,10 +1860,6 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
                                 : 'Canvas preview',
                           ),
                         ),
-                        const PopupMenuItem(
-                          value: 'tools',
-                          child: Text('Drawing tools'),
-                        ),
                         const PopupMenuItem(value: 'export-settings', child: Text('Export destination')),
                         PopupMenuItem(
                           value: 'gestures',
@@ -1980,10 +1870,6 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
                         const PopupMenuItem(
                           value: 'pick',
                           child: Text('Pick color from canvas'),
-                        ),
-                        const PopupMenuItem(
-                          value: 'fill',
-                          child: Text('Fill connected area'),
                         ),
                         const PopupMenuDivider(),
                         const PopupMenuItem(
@@ -2109,7 +1995,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
                       canvas: canvasOverlays,
                       tools: tools,
                       colors: inkControls,
-                      brush: preset,
+                      brush: brushShortcuts,
                       tip: selection == null ? tipControls : null,
                       selection: selection,
                       deselect: deselect,
@@ -2130,14 +2016,14 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
                                 constraints: const BoxConstraints(maxWidth: 72),
                                 child: ChromeIsland(
                                   child: Column(mainAxisSize: MainAxisSize.min, children: [
-                                    if (tabletPins != null && tabletPins.isNotEmpty)
+                                    if (shortcuts.isNotEmpty)
                                       Flexible(
                                         child: ListView.builder(
                                           primary: false,
                                           shrinkWrap: true,
-                                          itemCount: tabletPins.length,
+                                          itemCount: shortcuts.length,
                                           itemExtent: 42,
-                                          itemBuilder: (_, i) => pinnedButton(i, tabletPins[i]),
+                                          itemBuilder: (_, i) => shortcuts[i],
                                         ),
                                       ),
                                     Flexible(
@@ -2189,7 +2075,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
                     _drawingChrome(CanvasFooter(
                       tools: tools,
                       colors: inkControls,
-                      brush: preset,
+                      brush: brushShortcuts,
                       selection: selection,
                       deselect: deselect,
                       touchMode: screen.width < 360 ? touchMode : null,

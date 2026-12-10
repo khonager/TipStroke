@@ -15,8 +15,8 @@ def check(stage, wanted):
     root = c.tree()
     (c.OUTPUT / (stage + '.xml')).write_bytes(ET.tostring(root, encoding='utf-8'))
     c.screenshot().save(c.OUTPUT / (stage + '.png'))
-    seen = {tag for item in root.iter('node') for tag in c.labels(item)}
-    print(stage, 'pen', 'Brush library' in seen, 'eraser', 'Eraser tips' in seen, flush=True)
+    seen = {tag for item in root.iter('node') if item.get('selected') == 'true' for tag in c.labels(item)}
+    print(stage, 'pen', 'Brushes' in seen, 'eraser', 'Eraser' in seen, flush=True)
     assert wanted in seen, f'{stage} expected {wanted}'
 
 
@@ -31,13 +31,12 @@ try:
     c.start(launcher=True)
     c.tap('New drawing')
     c.tap('Create')
-    c.tap('Pen')
-    c.find('Brush library')
-    check('01-before', 'Brush library')
+    c.find('Brushes')
+    check('01-before', 'Brushes')
     for stage, source, expected in (
-        ('02-keyboard', 'keyboard', 'Brush library'),
-        ('03-stylus', 'stylus', 'Eraser tips'),
-        ('04-stylus-again', 'stylus', 'Brush library'),
+        ('02-keyboard', 'keyboard', 'Brushes'),
+        ('03-stylus', 'stylus', 'Eraser'),
+        ('04-stylus-again', 'stylus', 'Brushes'),
     ):
         c.shell('input', source, 'keyevent', 'KEYCODE_PAGE_UP')
         time.sleep(.4)

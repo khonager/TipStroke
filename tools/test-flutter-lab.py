@@ -30,7 +30,7 @@ def touch(node):
     adb("shell", "input", "tap", str((x + right) // 2), str((y + bottom) // 2))
 
 
-def find(label, tap=False, identifier=None, scroll_filter_row=False, scroll_gallery=False, device=None):
+def find(label, tap=False, identifier=None, scroll_filter_row=False, scroll_gallery=False, device=None, selected=False):
     for _ in range(25):
         try:
             if device is None:
@@ -46,6 +46,8 @@ def find(label, tap=False, identifier=None, scroll_filter_row=False, scroll_gall
                 lines = [line.strip() for key in ("text", "content-desc") for line in node.get(key, "").splitlines()]
                 # Flutter exposes Semantics.identifier as an Android view ID.
                 view_id = node.get("resource-id", "").rsplit("/", 1)[-1]
+                if selected and node.get("selected") != "true":
+                    continue
                 if label in lines or (identifier and view_id == identifier):
                     if tap:
                         touch(node)
@@ -184,32 +186,32 @@ with TemporaryDirectory() as directory:
 adb("install", "-r", "TipStroke-Flutter-Lab.apk")
 launch()
 find("Untitled", tap=True)
-find("Pen")
+find("Brushes")
 ink_on_paper()
 adb("shell", "input", "keyevent", "BACK")
 find("Lab sketch", tap=True, scroll_gallery=True)
-find("Pen", tap=True)
+find("Brushes")
 # Android 15 reserves KEYCODE_STYLUS_BUTTON_* in system policy. A delivered
 # stylus-source Page Up exercises the same Activity and the shared primary action.
 # This phase only runs against the APK under test, after both earlier upgrades.
-find("Brush library")
+find("Brushes", selected=True)
 adb("shell", "input", "keyboard", "keyevent", "KEYCODE_PAGE_UP")
-find("Brush library")
+find("Brushes", selected=True)
 adb("shell", "input", "stylus", "keyevent", "KEYCODE_PAGE_UP")
-find("Eraser tips")
+find("Eraser", selected=True)
 adb("shell", "input", "stylus", "keyevent", "KEYCODE_PAGE_UP")
-find("Brush library", tap=True)
+find("Brushes", tap=True)
 find("Custom", tap=True, scroll_filter_row=True)
 find("Postcard nib")
 adb("shell", "input", "keyevent", "KEYCODE_BACK")
-find("Brush library")
+find("Brushes", selected=True)
 ink_on_paper()
 draw()
 find("Undo")
 adb("shell", "am", "force-stop", PACKAGE)
 launch()
 find("Lab sketch", tap=True, scroll_gallery=True)
-find("Pen")
+find("Brushes")
 Path("flutter-drawing-lab.png").write_bytes(ink_on_paper())
 # The emulator is a portrait-natural phone. Exercise both landscape sides,
 # including the 180-degree change with no viewport-size change.
@@ -221,14 +223,14 @@ try:
         adb("shell", "settings", "put", "system", "user_rotation", str(rotation))
         deadline = time.monotonic() + 18
         while True:
-            pen = find("Pen")
-            library = find("Brush library")
+            pen = find("Brushes")
+            colors = find("Colors")
             pen_x = int(re.findall(r"\d+", pen.get("bounds"))[0])
-            library_x = int(re.findall(r"\d+", library.get("bounds"))[0])
-            if (pen_x < library_x) == (rotation == 1) and abs(pen_x - library_x) > 400:
+            colors_x = int(re.findall(r"\d+", colors.get("bounds"))[0])
+            if (pen_x < colors_x) == (rotation == 1) and abs(pen_x - colors_x) > 400:
                 break
             if time.monotonic() >= deadline:
-                raise AssertionError(f"Landscape {rotation}: Pen at {pen_x}, Brush library at {library_x}")
+                raise AssertionError(f"Landscape {rotation}: Pen at {pen_x}, Colors at {colors_x}")
 finally:
     for key, value in (("user_rotation", original_rotation), ("accelerometer_rotation", auto_rotation)):
         if value == "null":
@@ -286,7 +288,7 @@ Path("flutter-paper-chooser.png").write_bytes(
     subprocess.check_output(["adb", "exec-out", "screencap", "-p"], timeout=30)
 )
 
-measure_large_brush(PACKAGE, adb, launch, find)
+measure_large_brush(PACKAGE, adb, launch, find, unified=True)
 
 # Create an original with the compatibility editor, then copy it from the
 # shared gallery. The signed app must reopen the same copy without duplicating it.
@@ -313,7 +315,7 @@ find("Import", tap=True)
 find("Copy existing drawings", tap=True)
 find("Select all", tap=True)
 find("Copy 1", tap=True)
-find("Pen")
+find("Brushes")
 ink_on_paper()
 find("Canvas actions", tap=True)
 find("Replay drawing progress", tap=True, scroll_gallery=True)
@@ -406,12 +408,12 @@ if adb("shell", "getprop", "ro.kernel.qemu").strip() == "1":
         unlock_with_emulator_pin()
         find("Vault", device=device)
         find("Lab sketch", tap=True, scroll_gallery=True, device=device)
-        find("Pen", device=device)
+        find("Brushes", device=device)
         adb("shell", "input", "keyevent", "HOME")
         launch()
         find("Unlock vault", tap=True, device=device)
         unlock_with_emulator_pin()
-        find("Pen", device=device)
+        find("Brushes", device=device)
         adb("shell", "input", "keyevent", "BACK")
         if int(adb("shell", "getprop", "ro.build.version.sdk").strip()) >= 33:
             adb("shell", "pm", "grant", PACKAGE, "android.permission.POST_NOTIFICATIONS")

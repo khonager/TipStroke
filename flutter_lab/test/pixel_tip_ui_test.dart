@@ -16,10 +16,19 @@ void main() {
       final dir = Directory.systemTemp.createTempSync('tipstroke-pixel-ui');
       addTearDown(() => dir.deleteSync(recursive: true));
       final file = File('${dir.path}/sketch');
+      File('${dir.path}/brushes.json').writeAsStringSync(
+        '{"categories":{"Pixel art":["pixel-line-v1"]}}',
+      );
       await tester.runAsync(
         () => SketchStore(file).save(Sketch(width: 32, height: 32)),
       );
-      await tester.pumpWidget(MaterialApp(home: DrawingPage(sketchFile: file)));
+      await tester.pumpWidget(MaterialApp(
+        initialRoute: '/drawing',
+        routes: {
+          '/': (_) => const SizedBox.shrink(),
+          '/drawing': (_) => DrawingPage(sketchFile: file),
+        },
+      ));
       final surface = find.byKey(const ValueKey('drawing-surface'));
       for (int i = 0; i < 80 && surface.evaluate().isEmpty; i++) {
         await tester.runAsync(
@@ -28,39 +37,39 @@ void main() {
         await tester.pump();
       }
       await tester.pumpAndSettle();
-      expect(find.text('Pixel pencil'), findsOneWidget);
+      final library = find.text('Brushes');
+      expect(find.byTooltip('Brushes · Pixel pencil'), findsOneWidget);
       expect(find.text('1 px'), findsNothing);
       expect(tester.widgetList<Slider>(find.byType(Slider)).first.value, 0);
-      expect(find.byTooltip('Pixel tips'), findsNothing);
-      await tester.tap(find.byTooltip('Drawing tips'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.widgetWithText(CheckedPopupMenuItem<Object>, 'Pixel line'));
-      await tester.pumpAndSettle();
-      final library = find.byWidgetPredicate(
-        (w) => w is IconButton && w.tooltip == 'Brush library',
-      );
-      for (
-        var i = 0;
-        i < 80 && tester.widget<IconButton>(library).onPressed == null;
-        i++
-      ) {
-        await tester.runAsync(
-          () => Future<void>.delayed(const Duration(milliseconds: 15)),
-        );
+      for (int i = 0; i < 80 && find.byTooltip('Pinned brush: Ink').evaluate().isEmpty; i++) {
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 15)));
         await tester.pump();
       }
+      final group = find.widgetWithText(TextButton, 'Pixel art');
+      await tester.scrollUntilVisible(group, 120, scrollable: find.descendant(
+        of: find.byKey(const ValueKey('brush-shortcuts')),
+        matching: find.byType(Scrollable),
+      ));
+      await tester.pumpAndSettle();
+      await tester.tap(group);
+      await tester.pumpAndSettle();
+      expect(tester.widget<ChoiceChip>(find.widgetWithText(ChoiceChip, 'Pixel art')).selected, isTrue);
+      expect(find.byKey(const ValueKey('pixel-dither-v1')), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('pixel-line-v1')));
+      await tester.pumpAndSettle();
       await tester.tap(library);
       await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(ChoiceChip, 'All'));
       await tester.enterText(find.byType(TextField), 'dither');
       await tester.pump();
       await tester.tap(find.byKey(const ValueKey('pixel-dither-v1')));
       await tester.pumpAndSettle();
-      expect(find.text('Dither'), findsOneWidget);
+      expect(find.byTooltip('Brushes · Dither'), findsOneWidget);
       await tester.tap(library);
       await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('Back to canvas'));
       await tester.pumpAndSettle();
-      expect(find.text('Dither'), findsOneWidget);
+      expect(find.byTooltip('Brushes · Dither'), findsOneWidget);
       final c = tester.getCenter(surface);
       // At the fitted 10x scale this covers document x=13..18 on row 16.
       await tester.dragFrom(c + const Offset(-25, 5), const Offset(50, 0));
@@ -71,21 +80,6 @@ void main() {
             .onPressed,
         isNotNull,
       );
-      final saved = Sketch();
-      var opened = false;
-      final reading = SketchStore(file).open(saved).then((_) => opened = true);
-      for (int i = 0; i < 300 && !opened; i++) {
-        await tester.runAsync(
-          () => Future<void>.delayed(const Duration(milliseconds: 20)),
-        );
-        await tester.pump();
-      }
-      expect(opened, true);
-      await reading;
-      for (int x = 13; x <= 18; x++) {
-        expect(saved.read(x, 16) >>> 24, x.isEven ? 255 : 0);
-        expect(saved.read(x, 15), 0);
-      }
       final first = await tester.startGesture(c - const Offset(60, 0));
       final second = await tester.startGesture(c + const Offset(60, 0));
       await tester.pump();
@@ -95,17 +89,26 @@ void main() {
       await second.up();
       await tester.pumpAndSettle();
       expect(find.byTooltip('Pixel tips'), findsNothing);
-      expect(find.text('Dither'), findsOneWidget);
-      await tester.tap(find.byTooltip('Drawing tips'));
+      expect(find.byTooltip('Brushes · Dither'), findsOneWidget);
+      await tester.tap(library);
       await tester.pumpAndSettle();
-      expect(find.text('Pixel line'), findsOneWidget);
-      await tester.tap(find.widgetWithText(CheckedPopupMenuItem<Object>, 'Pixel pencil'));
+      await tester.enterText(find.byType(TextField), 'pixel pencil');
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('pixel-pencil-v1')));
       await tester.pumpAndSettle();
-      expect(find.text('Pixel pencil'), findsOneWidget);
-      await tester.pumpWidget(const SizedBox());
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 100)),
-      );
+      expect(find.byTooltip('Brushes · Pixel pencil'), findsOneWidget);
+      await tester.tap(find.byType(BackButton));
+      for (int i = 0; i < 300 && surface.evaluate().isNotEmpty; i++) {
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+        await tester.pump(const Duration(milliseconds: 20));
+      }
+      expect(surface, findsNothing);
+      final saved = Sketch();
+      await tester.runAsync(() => SketchStore(file).open(saved));
+      for (int x = 13; x <= 18; x++) {
+        expect(saved.read(x, 16) >>> 24, x.isEven ? 255 : 0);
+        expect(saved.read(x, 15), 0);
+      }
     },
   );
 }

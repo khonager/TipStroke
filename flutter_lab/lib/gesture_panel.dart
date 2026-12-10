@@ -103,15 +103,6 @@ Future<void> showGestureSettings(
                 ],
                 onChanged: (v) => setState(() => g.drag = v!),
               ),
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                title: const Text('Hold for drawing tools'),
-                subtitle: const Text(
-                  'Hold Eraser, slide to a tool, then lift to select it.',
-                ),
-                value: g.holdToolPicker,
-                onChanged: (v) => setState(() => g.holdToolPicker = v),
-              ),
               action('One-finger hold', g.hold, (v) => g.hold = v),
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,

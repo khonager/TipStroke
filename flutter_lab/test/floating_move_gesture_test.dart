@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'dart:ui' show PointerDeviceKind;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ink_lab/main.dart';
 import 'package:ink_lab/sketch.dart';
@@ -8,10 +9,11 @@ import 'package:ink_lab/sketch_store.dart';
 import 'support/canvas_snapshot.dart';
 
 void main() {
-  for (final confirmation in ['canvas tap', 'Pen', 'Select', 'Cancel move']) {
+  for (final confirmation in ['canvas tap', 'Ink', 'Select', 'Cancel move']) {
     testWidgets(
       'a smudge floats between drags and completes on $confirmation',
       (tester) async {
+        rootBundle.evict('assets/brushes/android_presets.json');
         tester.view.physicalSize = const Size(420, 820);
         tester.view.devicePixelRatio = 1;
         addTearDown(tester.view.resetPhysicalSize);
@@ -44,7 +46,9 @@ void main() {
           ),
         );
         final surface = find.byKey(const ValueKey('drawing-surface'));
-        for (int i = 0; i < 120 && surface.evaluate().isEmpty; i++) {
+        final ink = find.byTooltip('Pinned brush: Ink');
+        for (int i = 0; i < 120 && (surface.evaluate().isEmpty ||
+            confirmation == 'Ink' && ink.evaluate().isEmpty); i++) {
           await tester.runAsync(
             () => Future<void>.delayed(const Duration(milliseconds: 20)),
           );
@@ -101,6 +105,8 @@ void main() {
         expect(committed.read(193, 110), 0);
         if (confirmation == 'canvas tap') {
           await tester.tapAt(screen(200, 40));
+        } else if (confirmation == 'Ink') {
+          await tester.tap(ink);
         } else if (confirmation == 'Cancel move') {
           await tester.tap(find.byTooltip('Cancel move'));
         } else {

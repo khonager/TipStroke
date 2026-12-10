@@ -138,12 +138,12 @@ def lab_fixture(side):
     find("Gallery options")
     tap("New drawing")
     tap("Create")
-    tap("Pen")
+    find("Brushes")
     open_settings()
     tap(f"{side} square")
     find(f"{side} × {side} px")
     shell("input", "keyevent", "BACK")
-    find("Pen")
+    find("Brushes")
 
 
 def add_layer(native, count):

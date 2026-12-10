@@ -4,7 +4,6 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ink_lab/main.dart';
-import 'package:ink_lab/brush_specimen.dart';
 import 'package:ink_lab/sketch.dart' show InkNib;
 import 'package:ink_lab/stroke_filter.dart';
 
@@ -70,7 +69,7 @@ void main() {
         await tester.pump();
       }
       expect(find.byKey(const ValueKey('drawing-surface')), findsOneWidget);
-      await tester.tap(find.byTooltip('Drawing tips'));
+      await tester.tap(find.text('Brushes'));
       await tester.pumpAndSettle();
       for (final name in [
         'Stabilized round',
@@ -81,15 +80,11 @@ void main() {
         expect(find.text(name), findsOneWidget);
       }
       await tester.tap(
-        find.widgetWithText(CheckedPopupMenuItem<Object>, 'Tilt shader'),
+        find.byKey(const ValueKey<Object>(InkNib.tiltShading)),
       );
       await tester.pumpAndSettle();
       expect(find.text('Touch pen to measure tilt'), findsOneWidget);
-      final sample = find.descendant(
-        of: find.byTooltip('Brush library'),
-        matching: find.byType(PenNibSample),
-      );
-      expect(tester.widget<PenNibSample>(sample).nib, InkNib.tiltShading);
+      expect(find.byTooltip('Brushes · Tilt shader'), findsOneWidget);
       final p = tester.getCenter(find.byKey(const ValueKey('drawing-surface')));
       const kind = PointerDeviceKind.stylus;
       await tester.sendEventToBinding(

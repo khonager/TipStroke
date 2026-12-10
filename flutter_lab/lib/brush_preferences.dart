@@ -711,7 +711,6 @@ class BrushPreferences {
       'two',
       'three',
       'focusedDrawing',
-      'holdToolPicker',
       'rotationLocked',
       'hover',
       'holdMs',

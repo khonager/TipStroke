@@ -243,11 +243,10 @@ void main() {
       ),
     );
     final surface = find.byKey(const ValueKey('drawing-surface'));
-    final library = find.byWidgetPredicate((w) => w is IconButton && w.tooltip == 'Brush library');
+    final library = find.byTooltip('Pinned brush: Ink');
     for (var i = 0; i < 100; i++) {
       if (surface.evaluate().isNotEmpty &&
-          library.evaluate().isNotEmpty &&
-          tester.widget<IconButton>(library).onPressed != null) {
+          library.evaluate().isNotEmpty) {
         break;
       }
       await tester.runAsync(

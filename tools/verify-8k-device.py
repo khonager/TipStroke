@@ -79,7 +79,7 @@ def cold():
     c.shell('am', 'force-stop', c.PACKAGE)
     c.start(launcher=True)
     c.tap('Untitled')
-    c.find('Pen')
+    c.find('Brushes')
     time.sleep(2)
 
 

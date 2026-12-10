@@ -325,7 +325,7 @@ void main() {
           tester.getRect(find.byTooltip('Colors')).left,
           greaterThan(paperRect.center.dx),
         );
-        expect(find.byTooltip('Drawing tips').hitTestable(), findsOneWidget);
+        expect(find.text('Brushes').hitTestable(), findsOneWidget);
         for (final label in ['Size', 'Opacity']) {
           expect(
             find.byKey(ValueKey('tip-$label')).hitTestable(),

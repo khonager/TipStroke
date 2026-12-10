@@ -3,7 +3,6 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'editor_chrome.dart';
 import 'sketch.dart';
-import 'held_tool_picker.dart';
 
 enum DrawingAction {
   lassoFill('Lasso fill', Icons.gesture),
@@ -16,7 +15,7 @@ enum DrawingAction {
 
 const _toolLabels = {
   DrawingTool.pencil: 'Pencil',
-  DrawingTool.pen: 'Tips',
+  DrawingTool.pen: 'Brushes',
   DrawingTool.eraser: 'Eraser',
   DrawingTool.smudge: 'Smudge',
   DrawingTool.select: 'Select',
@@ -34,7 +33,8 @@ class ToolDock extends StatelessWidget {
     required this.action,
     required this.onSelect,
     required this.onTools,
-    this.onHeldTool,
+    this.brushName,
+    this.eraserName,
     this.vertical = false,
   });
 
@@ -42,13 +42,12 @@ class ToolDock extends StatelessWidget {
   final DrawingAction? action;
   final ValueChanged<DrawingTool> onSelect;
   final VoidCallback onTools;
-  final ValueChanged<String>? onHeldTool;
+  final String? brushName, eraserName;
   final bool vertical;
   @override
   Widget build(BuildContext context) {
     Widget toolButton(DrawingTool tool) {
-      final held = tool == DrawingTool.eraser ? onHeldTool : null;
-      final button = _ToolButton(
+      return _ToolButton(
         key: ValueKey('dock-${tool.name}'),
         label: _toolLabels[tool]!,
         selected:
@@ -57,16 +56,12 @@ class ToolDock extends StatelessWidget {
                 tool == DrawingTool.pen && currentTool == DrawingTool.pencil),
         onPressed: () => onSelect(tool),
         glyph: _ToolGlyph(tool),
-        manualTooltip: held != null,
+        hint: tool == DrawingTool.pen && brushName != null
+            ? 'Brushes · $brushName'
+            : tool == DrawingTool.eraser && eraserName != null
+            ? 'Eraser · $eraserName'
+            : null,
       );
-      return held == null
-          ? button
-          : HeldToolPicker(
-              vertical: vertical,
-              onChoose: held,
-              onStationaryHold: onTools,
-              child: button,
-            );
     }
 
     final entries = [
@@ -86,7 +81,6 @@ class ToolDock extends StatelessWidget {
             : 'Drawing tools · ${action!.label}',
         selected: action != null || currentTool == DrawingTool.smudge,
         onPressed: onTools,
-        onLongPress: onTools,
         glyph: Icon(
           action?.icon ?? Icons.dashboard_customize_outlined,
           size: 20,
@@ -147,32 +141,27 @@ class _ToolButton extends StatelessWidget {
     this.hint,
     required this.selected,
     required this.onPressed,
-    this.onLongPress,
-    this.manualTooltip = false,
   });
   final Widget glyph;
   final String label;
   final String? hint;
   final bool selected;
   final VoidCallback onPressed;
-  final VoidCallback? onLongPress;
-  final bool manualTooltip;
 
   @override
   Widget build(BuildContext context) => Semantics(
     selected: selected,
     button: true,
-    label: hint ?? label,
+    label: label,
+    value: hint,
     child: Tooltip(
       message: hint ?? label,
-      triggerMode: manualTooltip ? TooltipTriggerMode.manual : null,
       excludeFromSemantics: true,
       child: Material(
         color: selected ? const Color(0xff4b3535) : Colors.transparent,
         borderRadius: BorderRadius.circular(9),
         child: InkWell(
           onTap: onPressed,
-          onLongPress: onLongPress,
           borderRadius: BorderRadius.circular(9),
           child: ExcludeSemantics(
             child: _ToolFace(glyph: glyph, label: label, selected: selected),
@@ -375,12 +364,11 @@ Future<String?> showDrawingToolsTray(
                       'colorize',
                     ),
                   ),
-                  for (final tool in heldTools.where(
-                    (t) =>
-                        t.id == 'smudge' ||
-                        t.id == 'filter' ||
-                        t.id == 'adjust',
-                  ))
+                  for (final tool in const [
+                    (id: 'smudge', label: 'Smudge', icon: Icons.blur_on),
+                    (id: 'filter', label: 'Blur & bloom', icon: Icons.flare),
+                    (id: 'adjust', label: 'Adjust tip', icon: Icons.tune),
+                  ])
                     SizedBox(
                       width: width,
                       child: choice(

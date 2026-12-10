@@ -29,7 +29,7 @@ void main() {
     for (final name in ['Pen', 'Eraser', 'Select', 'Tools']) {
       expect(find.byKey(ValueKey('dock-${name.toLowerCase()}')), findsOneWidget);
     }
-    expect(find.text('Tips'), findsOneWidget);
+    expect(find.text('Brushes'), findsOneWidget);
     await tester.pumpAndSettle();
     final center = tester.getCenter(
       find.byKey(const ValueKey('drawing-surface')),

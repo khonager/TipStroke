@@ -128,7 +128,6 @@ void main() {
   test('native drawing settings fill only missing shared choices', () async {
     final initial = (await BrushPreferences.load(dir)).gestures;
     expect(initial.focusedDrawing, isFalse);
-    expect(initial.holdToolPicker, isFalse);
     expect(initial.imageSnapAngle, 30);
     expect(initial.smudge, .8);
     expect(initial.holdMs, 620);
@@ -142,7 +141,6 @@ void main() {
     );
     final saved = (await BrushPreferences.load(dir)).gestures;
     expect(saved.focusedDrawing, isTrue);
-    expect(saved.holdToolPicker, isFalse);
     expect(saved.smudge, .2);
     expect(saved.holdMs, 620);
     await File(
@@ -389,9 +387,9 @@ void main() {
       final doc = await open(t),
           surface = find.byKey(const ValueKey('drawing-surface'));
       final center = t.getCenter(surface);
-      await t.tap(find.byTooltip('Drawing tips'));
+      await t.tap(find.text('Brushes'));
       await t.pumpAndSettle();
-      await t.tap(find.widgetWithText(CheckedPopupMenuItem<Object>, 'Pencil'));
+      await t.tap(find.byKey(const ValueKey<Object>(DrawingTool.pencil)));
       await t.pumpAndSettle();
       await t.pump();
       expect(doc.tool, DrawingTool.pencil);
@@ -411,15 +409,13 @@ void main() {
       expect(doc.tool, DrawingTool.pencil);
       await send(t, 'previousTool');
       expect(doc.tool, DrawingTool.eraser);
-      await t.tap(find.byKey(const ValueKey('dock-pen')));
-      await t.pump();
-      await t.tap(find.byTooltip('Drawing tips'));
+      await t.tap(find.text('Brushes'));
       await t.pumpAndSettle();
-      await t.tap(find.widgetWithText(CheckedPopupMenuItem<Object>, 'Chisel'));
+      await t.tap(find.byKey(const ValueKey<Object>(InkNib.chisel)));
       await t.pumpAndSettle();
       expect(doc.nib, InkNib.chisel);
       await send(t, 'previousTool');
-      expect(doc.nib, InkNib.direct);
+      expect(doc.tool, DrawingTool.eraser);
       await send(t, 'previousTool');
       expect(doc.nib, InkNib.chisel);
       await send(t, 'tools');

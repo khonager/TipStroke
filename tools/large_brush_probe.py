@@ -287,7 +287,7 @@ def _measure_quick_fit(package, adb, find, draw, left, top, side):
         device.stop_uiautomator()
 
 
-def measure_large_brush(package, adb, launch, find):
+def measure_large_brush(package, adb, launch, find, *, unified=False):
     installed = adb("shell", "dumpsys", "package", package)
     match = re.search(r"^\s*versionName=([a-zA-Z0-9_.+-]+)\s*$", installed, re.MULTILINE)
     if not match:
@@ -326,8 +326,11 @@ def measure_large_brush(package, adb, launch, find):
             find("New drawing", tap=True)
             find("1024 × 1024 px")
             find("Create", tap=True)
-            find("Pen", tap=True)
-            find("Brush library")
+            if unified:
+                find("Brushes", selected=True)
+            else:
+                find("Pen", tap=True)
+                find("Brush library")
             initial = _screen()
             midpoint_x, midpoint_y = initial.width // 2, initial.height // 2
             left, right = _span(midpoint_x, initial.width, lambda x: min(initial.getpixel((x, midpoint_y))) > 245)

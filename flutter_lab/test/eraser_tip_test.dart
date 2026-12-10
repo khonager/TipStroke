@@ -271,12 +271,24 @@ void main() {
       await waitFor(() => surface.evaluate().isNotEmpty);
       await tester.tap(find.byKey(const ValueKey('dock-eraser')));
       await tester.pumpAndSettle();
-      expect(find.text('Pixel pencil eraser'), findsOneWidget);
-      await tester.tap(find.byTooltip('Eraser tips'));
+      expect(find.byTooltip('Eraser · Pixel pencil'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('dock-eraser')));
       await tester.pumpAndSettle();
-      await tester.tap(find.widgetWithText(ListTile, 'Ink'));
+      await tester.tap(find.widgetWithText(ListTile, 'Round eraser'));
       await tester.pumpAndSettle();
-      expect(find.text('Ink'), findsOneWidget);
+      expect(find.byTooltip('Eraser · Round eraser'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('dock-eraser')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(ListTile, 'Pixel pencil eraser'));
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('Eraser · Pixel pencil'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('dock-eraser')));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), 'Ink');
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('ink-v1')));
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('Eraser · Ink'), findsOneWidget);
       final doc = tester.widget<TipControls>(find.byType(TipControls)).doc;
       final center = tester.getCenter(surface);
       final contact = await tester.startGesture(center);
@@ -292,10 +304,14 @@ void main() {
       expect(doc.read(48, 48), 0xffffffff);
       await tester.tap(find.byKey(const ValueKey('dock-pen')));
       await tester.pumpAndSettle();
-      expect(find.text('Pixel pencil'), findsOneWidget);
+      await tester.enterText(find.byType(TextField), 'Pixel pencil');
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('pixel-pencil-v1')));
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('Brushes · Pixel pencil'), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('dock-eraser')));
       await tester.pumpAndSettle();
-      expect(find.text('Ink'), findsOneWidget);
+      expect(find.byTooltip('Eraser · Ink'), findsOneWidget);
       await tester.tap(find.byType(BackButton));
       // Closing flushes the project, replay recording and thumbnail to real disk.
       // A busy CI machine can need longer than the timeout for tool changes.

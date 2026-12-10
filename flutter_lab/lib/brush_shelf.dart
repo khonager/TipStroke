@@ -9,6 +9,7 @@ import 'brush_exchange.dart';
 import 'brush_preferences.dart';
 import 'brush_specimen.dart';
 import 'pixel_tip_preview.dart';
+import 'sketch.dart' show DrawingTool, InkNib, PixelTip;
 import 'brush_library_panel.dart';
 import 'export_destination.dart';
 
@@ -31,8 +32,12 @@ class BrushShelf extends StatefulWidget {
     this.color = defaultSpecimenColor,
     this.initialCategory,
     this.position,
+    this.builtIns = const {},
+    this.selectedBuiltIn,
     this.onTipSaved,
   });
+  final Map<Object, String> builtIns;
+  final Object? selectedBuiltIn;
   final int color;
   final bool erasing;
   final bool forPin;
@@ -601,7 +606,7 @@ class _BrushShelfState extends State<BrushShelf> {
     );
   }
 
-  late bool quick = widget.forPin || widget.erasing;
+  late bool quick = widget.position != null || widget.forPin || widget.erasing;
 
   Widget _quickTipActions(LibraryBrush brush) {
     final favorite = shelf.favorites.contains(brush.id);
@@ -656,6 +661,9 @@ class _BrushShelfState extends State<BrushShelf> {
       for (final name in shelf.categories.keys)
         BrushPreferences.categorySection(name): name,
     };
+    final builtIns = group == null
+        ? widget.builtIns.entries.where((e) => e.value.toLowerCase().contains(query)).toList()
+        : <MapEntry<Object, String>>[];
     return SafeArea(
       child: FractionallySizedBox(
         heightFactor: .8,
@@ -711,7 +719,7 @@ class _BrushShelfState extends State<BrushShelf> {
               ),
               if (error != null) Text(error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
               Expanded(
-                child: visible.isEmpty
+                child: visible.isEmpty && builtIns.isEmpty
                     ? const Center(child: Text('No matching brushes.'))
                     : LayoutBuilder(
                         builder: (context, bounds) {
@@ -727,9 +735,29 @@ class _BrushShelfState extends State<BrushShelf> {
                                   crossAxisCount: columns,
                                   mainAxisExtent: 56 * scale.clamp(1, 3),
                                 ),
-                            itemCount: visible.length,
+                            itemCount: visible.length + builtIns.length,
                             itemBuilder: (_, i) {
-                              final brush = visible[i];
+                              if (i < builtIns.length) {
+                                final entry = builtIns[i];
+                                return ListTile(
+                                  key: ValueKey(entry.key),
+                                  dense: true,
+                                  leading: SizedBox(
+                                    width: 42,
+                                    child: switch (entry.key) {
+                                      final InkNib nib => PenNibSample(nib),
+                                      final PixelTip tip => Center(child: PixelTipPreview(tip)),
+                                      DrawingTool.pencil => const Icon(Icons.edit_outlined),
+                                      _ => const Icon(Icons.circle_outlined),
+                                    },
+                                  ),
+                                  title: Text(entry.value, maxLines: 2, overflow: TextOverflow.ellipsis),
+                                  selectedTileColor: Theme.of(context).colorScheme.secondaryContainer,
+                                  selected: entry.key == widget.selectedBuiltIn,
+                                  onTap: () => Navigator.pop(context, entry.key),
+                                );
+                              }
+                              final brush = visible[i - builtIns.length];
                               final pixel = shelf.pixelTool(brush);
                               return ListTile(
                                 key: ValueKey(brush.id),
@@ -756,7 +784,7 @@ class _BrushShelfState extends State<BrushShelf> {
                                   overflow: TextOverflow.ellipsis,
                                 ),
                                 trailing: _quickTipActions(brush),
-                                selected: brush.id == current.id,
+                                selected: brush.id == widget.active?.id,
                                 selectedTileColor: Theme.of(
                                   context,
                                 ).colorScheme.secondaryContainer,
