@@ -648,3 +648,9 @@ restores the original pixels.
 For large tips the hover outline keeps the actual on-screen brush diameter.
 A two-tone center dot stays under the pen when the circumference extends beyond
 the sheet or the visible canvas. Zooming preserves the outline's display width.
+
+On the Xiaomi Pad 6 at 63% fitted zoom, Android stylus hover events on the
+same spot produced a visible Jetpack Round circumference at 515, 516 and
+517 canvas pixels. Screenshot comparisons with the pen over another spot
+measured mean edge contrast changes of 109, 120 and 118 grayscale levels
+out of 255 at the strongest sampled radius.
