@@ -1143,6 +1143,7 @@ class Sketch {
   }
 
   void _touch(int key, {bool appearanceOnly = false}) {
+    _previousSolidDab = null;
     final x = key % _stride, y = key ~/ _stride;
     if (x < columns && y < rows) {
       final index = y * columns + x;
@@ -1707,6 +1708,7 @@ class Sketch {
     } else if (!_ensureWritableVideoCel()) {
       return;
     }
+    _previousSolidDab = null;
     _captureInput(point, pressure, tilt, direction, first: true);
     _before = {};
     final brush = activeBrush;
@@ -1906,6 +1908,7 @@ class Sketch {
     }
   }
 
+  ({Offset center, double inner, int pigment})? _previousSolidDab;
   Uint16List? _graphiteAlphas;
   double _graphitePressure = -1;
   int _graphiteSourceAlpha = -1;
@@ -2130,6 +2133,10 @@ class Sketch {
       }
       graphiteAlphas = _graphiteAlphas ??= Uint16List(65536);
     }
+    // A previous opaque disk of the same pigment cannot change again in
+    // this dab. Any intervening tile edit invalidates the remembered disk.
+    final previousSolid = solidInk && _previousSolidDab?.pigment == pigment
+        ? _previousSolidDab : null;
     final fullEdge = 1 - .5 / radius;
     final fullEdgeSquared = fullEdge > 0 && hardness >= 1 && !smudge
         ? fullEdge * fullEdge - 1e-12
@@ -2172,7 +2179,19 @@ class Sketch {
       final pickupRow = (y - top) * pickupWidth - left;
       for (int span = rowLeft; span < rowRight;) {
         if (span == solidStart && span < solidEnd) {
-          _fillStrokeSpan(tiles, y, span, solidEnd, pigment, null, 1);
+          var skipFrom = solidEnd, skipTo = solidEnd;
+          if (previousSolid != null) {
+            final dy = y + .5 - previousSolid.center.dy;
+            final square = previousSolid.inner * previousSolid.inner - dy * dy;
+            if (square > 0) {
+              final half = math.sqrt(square);
+              final middle = previousSolid.center.dx - .5;
+              skipFrom = (middle - half).ceil().clamp(span, solidEnd);
+              skipTo = ((middle + half).floor() + 1).clamp(skipFrom, solidEnd);
+            }
+          }
+          if (span < skipFrom) _fillStrokeSpan(tiles, y, span, skipFrom, pigment, null, 1);
+          if (skipTo < solidEnd) _fillStrokeSpan(tiles, y, skipTo, solidEnd, pigment, null, 1);
           span = solidEnd;
           continue;
         }
@@ -2291,6 +2310,9 @@ class Sketch {
         if (changed) _touch(key);
         span = stop;
       }
+    }
+    if (solidInk) {
+      _previousSolidDab = (center: center, inner: radius - 1, pigment: pigment);
     }
   }
 

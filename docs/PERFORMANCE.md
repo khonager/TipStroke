@@ -1252,3 +1252,8 @@ used the 2816 px square, 63% fitted zoom, 1032 px Jetpack Round and the same
 700 ms ADB swipe coordinates. Each used its own test drawing. This trial
 measures app frame delivery during repeated strokes over paint. Physical pen
 latency and a matched Kotlin front-buffer measurement remain open.
+
+For consecutive opaque round ink dabs, the rasterizer skips the intersection
+of their fully covered scanline interiors. A different pigment, a new stroke,
+or any intervening tile mutation invalidates the remembered coverage. The rim
+still uses the original antialiasing and sparse tile writes.
