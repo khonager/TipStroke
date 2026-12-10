@@ -661,7 +661,7 @@ search and returns the grid to the top. The two tools keep separate positions.
 
 Brush groups are available in the tip chooser and library. On landscape tablets, tapping the selected Pen or Eraser opens its nib and library controls beside the tool rail. Pinned tips remain directly accessible from the rail.
 
-Size sits above opacity in a vertical rail up to 56 logical pixels wide. During adjustment or hover, the canvas tip preview shows the active size or percentage in outlined text. For very small tips the number sits immediately below the mark so the tip stays visible. Both tracks stay visible when the rail has room. In tighter layouts, **Adjust tip** opens the same stacked tracks against the edge.
+Size sits above opacity in a vertical rail up to 56 logical pixels wide. During adjustment or hover, the canvas tip preview shows the active size or percentage at a fixed position just below the preview center. The rounded digits use the inverse RGB of the selected ink at full opacity, with a contrasting shadow. Both tracks stay visible when the rail has room. In tighter layouts, **Adjust tip** opens the same stacked tracks against the edge.
 
 Layers docks at the right edge on a transparent backdrop. In portrait it uses at most 55% of the safe height so the rest of the sheet remains visible. Layer drag labels stay inside the palette.
 

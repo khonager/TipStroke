@@ -47,6 +47,14 @@ void main() {
         t.widget<TipAdjustmentStamp>(find.byType(TipAdjustmentStamp)).value,
         '${doc.size.round()} px',
       );
+      final sizeCaption = find.descendant(
+        of: find.byType(TipAdjustmentStamp),
+        matching: find.text('${doc.size.round()} px'),
+      );
+      final sizeLabel = t.widget<Text>(sizeCaption);
+      expect(sizeLabel.style!.color, const Color(0xff11efef));
+      expect(sizeLabel.style!.fontFamily, 'Nunito');
+      final captionY = t.getCenter(sizeCaption).dy;
       final pixels = await view.pixels();
       expect([
         for (var y = -24; y <= 24; y++)
@@ -62,18 +70,20 @@ void main() {
         before,
       );
       doc.changeTipSize(1);
+      doc.color = 0x40808080;
       await t.tap(find.byKey(const ValueKey('tip-Opacity')).first);
       await t.pump();
       final stamp = find.byType(TipAdjustmentStamp);
       final readout = '${(doc.tipOpacity * 100).round()}%';
       expect(t.widget<TipAdjustmentStamp>(stamp).value, readout);
+      final opacityCaption = find.descendant(
+        of: stamp,
+        matching: find.text(readout),
+      );
+      expect(t.getCenter(opacityCaption).dy, captionY);
       expect(
-        t
-            .getTopLeft(
-              find.descendant(of: stamp, matching: find.text(readout)).last,
-            )
-            .dy,
-        greaterThan(center.dy),
+        t.widget<Text>(opacityCaption).style!.color,
+        const Color(0xff7f7f7f),
       );
       await t.pump(const Duration(milliseconds: 301));
       await t.pumpWidget(const SizedBox.shrink());

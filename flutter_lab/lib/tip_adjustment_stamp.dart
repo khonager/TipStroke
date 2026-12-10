@@ -122,56 +122,38 @@ class _TipAdjustmentStampState extends State<TipAdjustmentStamp> {
   }
 
   @override
-  Widget build(BuildContext context) => IgnorePointer(
-    child: RepaintBoundary(
-      child: CustomPaint(
-        painter: _StampPainter(
-          image,
-          widget.diameter * edge / widget.sampleSize,
-          widget.pixel != null,
-          widget.angle,
-        ),
-        child: Center(
-          child: Transform.translate(
-            offset: widget.diameter < MediaQuery.textScalerOf(context).scale(16)
-                ? Offset(
-                    0,
-                    widget.diameter / 2 +
-                        MediaQuery.textScalerOf(context).scale(10),
-                  )
-                : Offset.zero,
-            child: Stack(
-              alignment: Alignment.center,
-              children: [
-                ExcludeSemantics(
-                  child: Text(
-                    widget.value,
-                    style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w600,
-                      foreground: Paint()
-                        ..style = PaintingStyle.stroke
-                        ..strokeJoin = StrokeJoin.round
-                        ..strokeWidth = 2.5
-                        ..color = Colors.black,
-                    ),
-                  ),
+  Widget build(BuildContext context) {
+    final ink = Color(0xff000000 | (~widget.color & 0x00ffffff));
+    final shadow = ink.computeLuminance() > .179 ? Colors.black : Colors.white;
+    return IgnorePointer(
+      child: RepaintBoundary(
+        child: CustomPaint(
+          painter: _StampPainter(
+            image,
+            widget.diameter * edge / widget.sampleSize,
+            widget.pixel != null,
+            widget.angle,
+          ),
+          child: Center(
+            child: Transform.translate(
+              offset: Offset(0, MediaQuery.textScalerOf(context).scale(19)),
+              child: Text(
+                widget.value,
+                style: TextStyle(
+                  fontFamily: 'Nunito',
+                  fontSize: 14,
+                  fontVariations: const [ui.FontVariation('wght', 700)],
+                  fontFeatures: const [ui.FontFeature.tabularFigures()],
+                  color: ink,
+                  shadows: [Shadow(color: shadow, blurRadius: 2)],
                 ),
-                Text(
-                  widget.value,
-                  style: const TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
-                    color: Colors.white,
-                  ),
-                ),
-              ],
+              ),
             ),
           ),
         ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 class _StampPainter extends CustomPainter {

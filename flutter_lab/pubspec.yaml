@@ -26,6 +26,11 @@ flutter:
   assets:
     - assets/brushes/android_presets.json
     - assets/brushes/new_tip_templates.json
+    - assets/fonts/Nunito-OFL.txt
+  fonts:
+    - family: Nunito
+      fonts:
+        - asset: assets/fonts/Nunito.ttf
   module:
     androidX: true
     androidPackage: dev.tipstroke.ink_lab
