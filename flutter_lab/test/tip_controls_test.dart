@@ -21,7 +21,9 @@ void main() {
   testWidgets(
     'a tip adjustment stamps the viewport center without changing saved ink',
     (t) async {
-      addTearDown(() => rootBundle.evict('assets/brushes/android_presets.json'));
+      addTearDown(
+        () => rootBundle.evict('assets/brushes/android_presets.json'),
+      );
       final view = CanvasSnapshot(t);
       await view.open(Sketch(width: 128, height: 128));
       final Sketch doc = view.paper.widget.doc;
@@ -246,7 +248,11 @@ void main() {
         expect(sizeRect.center.dx, closeTo(opacityRect.center.dx, .01));
         expect(sizeRect.width, lessThanOrEqualTo(56));
         expect(sizeRect.height, greaterThan(sizeRect.width));
-        await tester.tapAt(opacityRect.center);
+        final opacityTrack = find.descendant(
+          of: opacity,
+          matching: find.byType(Slider),
+        );
+        await tester.tapAt(tester.getCenter(opacityTrack));
         await tester.pump();
         expect(doc.tipOpacity, inInclusiveRange(.51, .54));
         await tester.tapAt(sizeRect.center);
@@ -254,7 +260,9 @@ void main() {
         expect(doc.size, greaterThan(20));
         final firstSize = doc.size, firstOpacity = doc.tipOpacity;
         expect(find.textContaining('Size\n'), findsNothing);
-        final hover = await tester.createGesture(kind: PointerDeviceKind.stylus);
+        final hover = await tester.createGesture(
+          kind: PointerDeviceKind.stylus,
+        );
         await hover.addPointer(location: sizeRect.center);
         await hover.moveTo(sizeRect.center);
         await tester.pump();
@@ -266,6 +274,16 @@ void main() {
         final drag = await tester.startGesture(sizeRect.center);
         await tester.pump();
         expect(find.textContaining('Size\n'), findsOneWidget);
+        expect(
+          tester.getRect(find.textContaining('Size\n')).bottom,
+          lessThanOrEqualTo(
+            tester
+                .getRect(
+                  find.descendant(of: size, matching: find.byType(Slider)),
+                )
+                .top,
+          ),
+        );
         await drag.moveBy(const Offset(-180, 0));
         await drag.moveBy(const Offset(0, -6));
         await tester.pump();

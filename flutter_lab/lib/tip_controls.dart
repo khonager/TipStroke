@@ -243,7 +243,8 @@ class _PrecisionSliderState extends State<_PrecisionSlider> {
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, bounds) {
       const inset = 16.0;
-      final travel = math.max(1.0, bounds.maxHeight - 2 * inset);
+      final labelHeight = math.min(30.0, bounds.maxHeight * .24);
+      final travel = math.max(1.0, bounds.maxHeight - labelHeight - 2 * inset);
       final show = hovering || pointer != null;
       return MouseRegion(
         onEnter: (_) => setState(() => hovering = true),
@@ -286,7 +287,9 @@ class _PrecisionSliderState extends State<_PrecisionSlider> {
           onPointerUp: (event) {
             if (pointer != event.pointer) return;
             if (!moved) {
-              widget.change((1 - (down.dy - inset) / travel).clamp(0.0, 1.0));
+              widget.change(
+                (1 - (down.dy - labelHeight - inset) / travel).clamp(0.0, 1.0),
+              );
             }
             widget.onFinished();
             setState(() => pointer = null);
@@ -296,51 +299,55 @@ class _PrecisionSliderState extends State<_PrecisionSlider> {
             widget.onFinished();
             setState(() => pointer = null);
           },
-          child: Stack(
-            fit: StackFit.expand,
+          child: Column(
             children: [
-              IgnorePointer(
-                child: RotatedBox(
-                  quarterTurns: 3,
-                  child: Directionality(
-                    textDirection: TextDirection.ltr,
-                    child: Semantics(
-                      label: widget.label,
-                      child: SliderTheme(
-                        data: SliderTheme.of(context).copyWith(
-                          trackHeight: 4,
-                          thumbShape: const _PrecisionThumb(),
-                          activeTrackColor: _accent,
-                          inactiveTrackColor: _edge,
-                        ),
-                        child: Slider(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: inset,
+              SizedBox(
+                height: labelHeight,
+                child: show
+                    ? FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(
+                          '${widget.label}\n${widget.value}',
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                            inherit: false,
+                            fontSize: 11,
+                            color: _readout,
                           ),
-                          value: widget.position.clamp(0, 1),
-                          semanticFormatterCallback: widget.format,
-                          onChanged: widget.change,
-                          onChangeEnd: (_) => widget.onFinished(),
+                        ),
+                      )
+                    : null,
+              ),
+              Expanded(
+                child: IgnorePointer(
+                  child: RotatedBox(
+                    quarterTurns: 3,
+                    child: Directionality(
+                      textDirection: TextDirection.ltr,
+                      child: Semantics(
+                        label: widget.label,
+                        child: SliderTheme(
+                          data: SliderTheme.of(context).copyWith(
+                            trackHeight: 4,
+                            thumbShape: const _PrecisionThumb(),
+                            activeTrackColor: _accent,
+                            inactiveTrackColor: _edge,
+                          ),
+                          child: Slider(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: inset,
+                            ),
+                            value: widget.position.clamp(0, 1),
+                            semanticFormatterCallback: widget.format,
+                            onChanged: widget.change,
+                            onChangeEnd: (_) => widget.onFinished(),
+                          ),
                         ),
                       ),
                     ),
                   ),
                 ),
               ),
-              if (show)
-                Align(
-                  alignment: Alignment.topCenter,
-                  child: IgnorePointer(
-                    child: FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: Text(
-                        '${widget.label}\n${widget.value}',
-                        textAlign: TextAlign.center,
-                        style: const TextStyle(fontSize: 11, color: _readout),
-                      ),
-                    ),
-                  ),
-                ),
             ],
           ),
         ),
