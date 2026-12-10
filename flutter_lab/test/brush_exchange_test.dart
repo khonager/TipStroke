@@ -18,6 +18,31 @@ void main() {
       File('assets/brushes/android_presets.json').readAsStringSync(),
     ),
   );
+  testWidgets('reopening a chooser restores the query and the other tool keeps its own section', (t) async {
+    final prefs = BrushPreferences(File('unused'), stock);
+    final drawing = TipChooserPosition('/pins'), eraser = TipChooserPosition(null);
+    Future<void> open(TipChooserPosition position) async {
+      await t.pumpWidget(const SizedBox.shrink());
+      await t.pumpWidget(MaterialApp(home: Scaffold(body: BrushShelf(
+        library: prefs, active: stock.first, position: position,
+        forPin: position == drawing, erasing: position == eraser,
+      ))));
+    }
+    await open(drawing);
+    await t.tap(find.text('All'));
+    await t.pump();
+    await t.enterText(find.byType(TextField), 'Jetpack');
+    await open(eraser);
+    expect(t.widget<TextField>(find.byType(TextField)).controller!.text, isEmpty);
+    await open(drawing);
+    expect(t.widget<TextField>(find.byType(TextField)).controller!.text, 'Jetpack');
+    expect(t.widget<ChoiceChip>(find.widgetWithText(ChoiceChip, 'All')).selected, isTrue);
+    await t.tap(find.text('Pinned'));
+    await t.pump();
+    expect(t.widget<TextField>(find.byType(TextField)).controller!.text, isEmpty);
+    await t.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets('pinned tip chooser filters swatches and opens the full library', (tester) async {
     final prefs = BrushPreferences(File('unused'), stock);
     await tester.pumpWidget(MaterialApp(home: Scaffold(body: BrushShelf(

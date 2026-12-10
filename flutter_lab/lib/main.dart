@@ -294,6 +294,8 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
   final _timelineKey = GlobalKey<TimelinePanelState>();
   final _playbackTap = TouchChord();
   BrushPreferences? brushPrefs;
+  TipChooserPosition? _drawingChooser;
+  final _eraserChooser = TipChooserPosition(null);
   bool finger = true;
   SelectionShape selectionShape = SelectionShape.rectangle;
   SelectionOperation selectionOperation = SelectionOperation.replace;
@@ -395,6 +397,8 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
         color: doc.color,
         library: prefs,
         centered: tabletChooser,
+        position: erasing ? _eraserChooser : pin == null ? null :
+            (_drawingChooser ??= TipChooserPosition(prefs.favorites.isEmpty ? '/pins' : '/stars')),
         active: pin != null ? prefs.pinnedTips[pin] : doc.activePixelTip == null
             ? doc.activeBrush : prefs.brushes.where((b) => prefs.pixelTool(b) == doc.activePixelTip).firstOrNull,
         erasing: erasing,

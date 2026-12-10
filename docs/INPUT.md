@@ -654,3 +654,7 @@ same spot produced a visible Jetpack Round circumference at 515, 516 and
 517 canvas pixels. Screenshot comparisons with the pen over another spot
 measured mean edge contrast changes of 109, 120 and 118 grayscale levels
 out of 255 at the strongest sampled radius.
+
+Within one drawing, reopening the quick tip chooser restores the search, section
+and grid position for the drawing pen or eraser. Switching sections clears the
+search and returns the grid to the top. The two tools keep separate positions.

@@ -12,6 +12,14 @@ import 'pixel_tip_preview.dart';
 import 'brush_library_panel.dart';
 import 'export_destination.dart';
 
+/// Owned by one drawing session. The drawing and eraser choosers have separate positions.
+class TipChooserPosition {
+  TipChooserPosition(this.section);
+  String? section;
+  String search = '';
+  double offset = 0;
+}
+
 class BrushShelf extends StatefulWidget {
   const BrushShelf({
     super.key,
@@ -22,6 +30,7 @@ class BrushShelf extends StatefulWidget {
     this.centered = false,
     this.color = defaultSpecimenColor,
     this.initialCategory,
+    this.position,
     this.onTipSaved,
   });
   final int color;
@@ -29,6 +38,7 @@ class BrushShelf extends StatefulWidget {
   final bool forPin;
   final bool centered;
   final String? initialCategory;
+  final TipChooserPosition? position;
   final ValueChanged<LibraryBrush>? onTipSaved;
   final BrushPreferences library;
   final LibraryBrush? active;
@@ -45,10 +55,43 @@ class _BrushShelfState extends State<BrushShelf> {
       : null;
   final _scroll = ScrollController();
   final _searchFocus = FocusNode();
-  final _search = TextEditingController();
+  late final _search = TextEditingController(text: widget.position?.search);
+  late final ScrollController _quickScroll = ScrollController(initialScrollOffset: widget.position?.offset ?? 0)
+    ..addListener(() => widget.position?.offset = _quickScroll.offset);
+
+  @override
+  void initState() {
+    super.initState();
+    final position = widget.position;
+    if (position != null) {
+      final category = BrushPreferences.categoryName(position.section);
+      if (category != null && !shelf.categories.containsKey(category)) {
+        position.section = null;
+        position.search = '';
+        position.offset = 0;
+      }
+      group = position.section;
+      query = position.search.trim().toLowerCase();
+    }
+  }
+
+  void _quickQuery(String value) {
+    widget.position?.search = value;
+    if (_quickScroll.hasClients) _quickScroll.jumpTo(0);
+    setState(() => query = value.trim().toLowerCase());
+  }
+
+  void _quickSection(String? section) {
+    if (section == group) return;
+    group = section;
+    widget.position?.section = section;
+    _search.clear();
+    _quickQuery('');
+  }
 
   @override
   void dispose() {
+    _quickScroll.dispose();
     _scroll.dispose();
     _searchFocus.dispose();
     _search.dispose();
@@ -607,8 +650,7 @@ class _BrushShelfState extends State<BrushShelf> {
                         child: ChoiceChip(
                           label: Text(section.value),
                           selected: section.key == group,
-                          onSelected: (_) =>
-                              setState(() => group = section.key),
+                          onSelected: (_) => _quickSection(section.key),
                         ),
                       ),
                   ],
@@ -621,8 +663,7 @@ class _BrushShelfState extends State<BrushShelf> {
                   labelText: 'Search brushes',
                   prefixIcon: Icon(Icons.search),
                 ),
-                onChanged: (value) =>
-                    setState(() => query = value.trim().toLowerCase()),
+                onChanged: _quickQuery,
               ),
               Expanded(
                 child: visible.isEmpty
@@ -635,6 +676,7 @@ class _BrushShelfState extends State<BrushShelf> {
                               .floor()
                               .clamp(1, 8);
                           return GridView.builder(
+                            controller: _quickScroll,
                             gridDelegate:
                                 SliverGridDelegateWithFixedCrossAxisCount(
                                   crossAxisCount: columns,
