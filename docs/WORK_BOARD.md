@@ -39,6 +39,10 @@ The physical Pad 6 check found occasional trailing ink, stock Ink lag near 1000 
 2. Stack size above opacity on one narrow edge rail in portrait and landscape, including the compact adjustment view.
 3. Dock Layers at the screen edge and keep the live canvas visible during changes. Verify phone, tablet and large-text layouts.
 
+The permanent group strip is gone. On the landscape tablet, tap the active Pen or Eraser to open its options beside the tool rail. Pinned tips remain one tap away. Size sits above opacity in a single collapsible 56 dp rail. Layers opens against the right edge. Dragging a paint row previews the new stacking order on the paper before release, and canceling restores the original order. Color picking leaves the paper at its actual brightness; live raster adjustments and tablet selection controls sit at the edge.
+
+The updated Android build was installed alongside the original app on the Pad 6. The two slider tracks shared the same horizontal center at device x = 2800 on the 2880 px display. Opening the library from Pen exposed the Manga and Jetpack Ink groups. The layer drag tests compare visible pixels while holding a row. Layout tests cover portrait, both landscape orientations and 200% text. [Pad 6 drawing controls](performance/pad6/edge-controls.png) · [Pad 6 Layers panel](performance/pad6/edge-layers.png)
+
 ## What you can install
 
 - **Android via Core · .44 verified.** Choose TipStroke → Development → Other versions → 0.1.0-flutter.44. The Core picker upgraded .43 on an emulator. This build adds drawing through toolbar gaps, drawing-progress export speed and two-sided drops for timed media layers. [Core upgrade](https://github.com/khonager/TipStroke/actions/runs/47204199148) · [Signed APK](https://github.com/khonager/TipStroke/releases/tag/flutter-lab-44)
