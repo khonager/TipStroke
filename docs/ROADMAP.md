@@ -80,7 +80,7 @@ three interpolation modes, overlapping crossfades, bounded timeline undo/redo,
 versioned local persistence/transfer, and shared preview/export composition.
 Drawing overlays remain attached to global timeline time. Audio, image morphing,
 clip-linked drawing ranges, sequential/GPU preview performance, and native
-iOS/desktop parity remain future work.
+iOS parity remain future work.
 
 ### Video drawing coverage direction (selected)
 

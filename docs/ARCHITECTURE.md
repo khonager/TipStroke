@@ -14,7 +14,7 @@
 
 `:core` is now a Kotlin Multiplatform module: Android consumes its JVM variant; iOS device and simulator targets compile the same common models, geometry, brush math, and timeline logic. `:shared-ui` owns portable Compose controls (color picker, precision sliders, brush settings and the blend-mode picker); the native Android and iOS editors share slider behavior. See [Multiplatform migration](MULTIPLATFORM.md) for current integration and remaining parity work.
 
-The optional tablet-sized Android Emulator remains a separate integration-test target. Use it when the complete Android UI, persistence, layers, or selection flows matter. Physical Android hardware remains required for authoritative latency, palm-rejection, pressure/tilt, and OEM stylus validation.
+The tablet emulator runs the production Android UI, persistence, layers and selection flows on Linux. Physical Android hardware remains required for authoritative latency, palm-rejection, pressure/tilt, and OEM stylus validation.
 
 Selections are transient platform-neutral polygons. Rectangle selection is the four-point case and freehand lasso retains its sampled boundary. Moving selected raster content reads only intersecting source-tile snapshots, clears the polygon from those tiles, composites it into intersecting destination tiles, and records the combined before/after set as one bounded undo transaction. It never copies a full layer or canvas.
 

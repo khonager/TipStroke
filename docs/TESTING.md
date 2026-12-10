@@ -309,7 +309,7 @@ Its final replay frame must match every pixel of the canvas.
 5. Combine two photo layers at reduced opacity, align/reshape them, then erase overlapping unwanted regions and draw on a paint layer above. Check masks remain aligned after further warping.
 6. Save/reopen, duplicate the photo, export PNG, inspect the gallery preview and process playback. Repeat with animated image cels. Check positions, stretch, warp and masks agree in each output.
 
-Automated coverage: `PhotoWarpTest` checks local deformation/inversion/foldover rejection; `PhotoEditingTest` checks transform metadata compatibility, rendered mask alignment, gesture undo and cancellation. Physical-device latency and visual review remain required; the Linux desktop renderer does not expose Android photo tools.
+Automated coverage: `PhotoWarpTest` checks local deformation/inversion/foldover rejection; `PhotoEditingTest` checks transform metadata compatibility, rendered mask alignment, gesture undo and cancellation. Physical-device latency and visual review remain required.
 
 ## Android debug installation
 
