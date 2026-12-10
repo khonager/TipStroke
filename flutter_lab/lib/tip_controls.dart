@@ -1,5 +1,5 @@
 import 'dart:math' as math;
-import 'dart:ui' show FontFeature;
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
 
 import 'package:flutter/material.dart';
 import 'sketch.dart';
@@ -49,8 +49,12 @@ class TipControls extends StatelessWidget {
               height: math.min(380, MediaQuery.sizeOf(context).height * .9),
               child: StatefulBuilder(
                 builder: (_, refresh) => _PrecisionControls(
-                  doc: doc, colorPush: colorPush, vertical: true,
-                  onChanged: () { onChanged(); refresh(() {}); },
+                  doc: doc,
+                  colorPush: colorPush,
+                  onChanged: () {
+                    onChanged();
+                    refresh(() {});
+                  },
                   onFinished: onFinished,
                 ),
               ),
@@ -85,24 +89,7 @@ class TipControls extends StatelessWidget {
               borderRadius: BorderRadius.circular(9),
             ),
           ),
-          child: FittedBox(
-            fit: BoxFit.scaleDown,
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Icon(Icons.tune, size: 16, color: _readout),
-                const SizedBox(width: 5),
-                Text(
-                  '${doc.size.round()} ${_unit(context, doc)} · ${(doc.tipOpacity * 100).round()}%',
-                  style: const TextStyle(
-                    fontWeight: FontWeight.w600,
-                    fontSize: 12,
-                    fontFeatures: [FontFeature.tabularFigures()],
-                  ),
-                ),
-              ],
-            ),
-          ),
+          child: const Icon(Icons.tune, size: 18),
         ),
       ),
     );
@@ -112,7 +99,6 @@ class TipControls extends StatelessWidget {
       controls: _PrecisionControls(
         doc: doc,
         colorPush: colorPush,
-        vertical: true,
         onChanged: onChanged,
         onFinished: onFinished,
       ),
@@ -134,8 +120,7 @@ class _TabletPanelState extends State<_TabletPanel> {
     builder: (context, bounds) {
       final h = math.min(384.0, bounds.maxHeight),
           w = math.min(56.0, bounds.maxWidth);
-      final compact =
-          h < 160 || w < 44;
+      final compact = h < 160 || w < 44;
       Widget toggle() => IconButton(
         tooltip: collapsed ? 'Show tip sliders' : 'Hide tip sliders',
         constraints: BoxConstraints.tightFor(
@@ -200,12 +185,11 @@ class _PrecisionControls extends StatelessWidget {
   const _PrecisionControls({
     required this.doc,
     required this.colorPush,
-    required this.vertical,
     required this.onChanged,
     required this.onFinished,
   });
   final Sketch doc;
-  final bool colorPush, vertical;
+  final bool colorPush;
   final VoidCallback onChanged, onFinished;
 
   @override
@@ -232,63 +216,66 @@ class _PrecisionControls extends StatelessWidget {
     final size = _PrecisionSlider(
       label: 'Size',
       value: '${doc.size.round()} $unit',
-      vertical: vertical,
       position:
           math.log(doc.size.clamp(minSize, maxSize) / minSize) / sizeRange,
       format: (v) => '${sizeAt(v).round()} $unit',
+      fineDelta: (position, units) =>
+          math.log(
+                (minSize * math.exp(position * sizeRange) + units).clamp(
+                      minSize,
+                      maxSize,
+                    ) /
+                    minSize,
+              ) /
+              sizeRange -
+          position,
       change: (v) {
         doc.changeTipSize(sizeAt(v));
         onChanged();
       },
-      step: (d) {
-        doc.changeTipSize((doc.size + d).clamp(minSize, maxSize));
-        onChanged();
-        onFinished();
-      },
       onFinished: onFinished,
       chooseUnit: doc.supportsScreenSize
-          ? (child) => PopupMenuButton<bool>(
-              tooltip: 'Size units',
-              initialValue: doc.tips.useScreenSize,
-              onSelected: (screen) {
+          ? (context, point) async {
+              final box =
+                  Overlay.of(context).context.findRenderObject() as RenderBox;
+              final local = box.globalToLocal(point);
+              final screen = await showMenu<bool>(
+                context: context,
+                position: RelativeRect.fromRect(
+                  local & Size.zero,
+                  Offset.zero & box.size,
+                ),
+                items: [
+                  const PopupMenuItem(
+                    value: false,
+                    child: Text('Canvas pixels'),
+                  ),
+                  PopupMenuItem(
+                    value: true,
+                    child: Text('Screen size (${_screenUnit(context)})'),
+                  ),
+                ],
+              );
+              if (screen != null && context.mounted) {
                 doc.tips.useScreenSize = screen;
                 onChanged();
                 onFinished();
-              },
-              itemBuilder: (_) => [
-                const PopupMenuItem(value: false, child: Text('Canvas pixels')),
-                PopupMenuItem(
-                  value: true,
-                  child: Text('Screen size (${_screenUnit(context)})'),
-                ),
-              ],
-              child: child,
-            )
+              }
+            }
           : null,
     );
     final opacity = _PrecisionSlider(
       label: colorPush ? 'Strength' : 'Opacity',
       value: '${(doc.tipOpacity * 100).round()}%',
-      vertical: vertical,
       position: ((doc.tipOpacity - .05) / .95).clamp(0, 1),
       format: (v) => '${(5 + 95 * v).round()} percent',
+      fineDelta: (_, units) => units / 95,
       change: (v) {
         doc.tipOpacity = (5 + 95 * v).round() / 100;
         onChanged();
       },
-      step: (d) {
-        doc.tipOpacity =
-            ((doc.tipOpacity * 100).round() + d).clamp(5, 100) / 100;
-        onChanged();
-        onFinished();
-      },
       onFinished: onFinished,
     );
-    if (!vertical)
-      return Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [size, const SizedBox(height: 8), opacity],
-      );
     return Column(
       children: [
         Expanded(child: size),
@@ -303,139 +290,158 @@ class _PrecisionControls extends StatelessWidget {
   }
 }
 
-class _PrecisionSlider extends StatelessWidget {
+class _PrecisionSlider extends StatefulWidget {
   const _PrecisionSlider({
     required this.label,
     required this.value,
-    required this.vertical,
     required this.position,
     required this.format,
+    required this.fineDelta,
     required this.change,
-    required this.step,
     required this.onFinished,
     this.chooseUnit,
   });
   final String label, value;
-  final bool vertical;
   final double position;
   final String Function(double) format;
+  final double Function(double, double) fineDelta;
   final ValueChanged<double> change;
-  final ValueChanged<int> step;
   final VoidCallback onFinished;
-  final Widget Function(Widget)? chooseUnit;
+  final void Function(BuildContext, Offset)? chooseUnit;
+  @override
+  State<_PrecisionSlider> createState() => _PrecisionSliderState();
+}
+
+class _PrecisionSliderState extends State<_PrecisionSlider> {
+  int? pointer;
+  bool hovering = false, moved = false;
+  double position = 0;
+  Offset down = Offset.zero, previous = Offset.zero;
 
   @override
-  Widget build(BuildContext context) {
-    final caption = Text(
-      label,
-      maxLines: 1,
-      style: TextStyle(
-        color: _foreground,
-        fontWeight: FontWeight.w600,
-        fontSize: vertical ? 10 : 13,
-      ),
-    );
-    Widget reading = Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Text(
-          value,
-          style: TextStyle(
-            fontSize: vertical ? 11 : 13,
-            fontWeight: FontWeight.w600,
-            fontFeatures: const [FontFeature.tabularFigures()],
-            color: _readout,
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, bounds) {
+      const inset = 16.0;
+      final travel = math.max(1.0, bounds.maxHeight - 2 * inset);
+      final show = hovering || pointer != null;
+      return MouseRegion(
+        onEnter: (_) => setState(() => hovering = true),
+        onExit: (_) => setState(() => hovering = false),
+        child: GestureDetector(
+          onLongPressStart: widget.chooseUnit == null
+              ? null
+              : (event) {
+                  if (!moved) {
+                    pointer = null;
+                    widget.chooseUnit!(context, event.globalPosition);
+                  }
+                },
+          child: Listener(
+            behavior: HitTestBehavior.opaque,
+            key: ValueKey('tip-${widget.label}'),
+            onPointerDown: (event) {
+              if (pointer != null ||
+                  event.buttons != 1 && event.kind != PointerDeviceKind.stylus)
+                return;
+              setState(() {
+                pointer = event.pointer;
+                down = previous = event.localPosition;
+                position = widget.position;
+                moved = false;
+              });
+            },
+            onPointerMove: (event) {
+              if (event.pointer != pointer) return;
+              final next = event.localPosition;
+              final dy = previous.dy - next.dy;
+              final distance = math.max(
+                0.0,
+                (next.dx - bounds.maxWidth / 2).abs() - bounds.maxWidth / 2,
+              );
+              final coarse = math
+                  .pow((1 - distance / 120).clamp(0.0, 1.0), 3)
+                  .toDouble();
+              previous = next;
+              moved |= (next - down).distance > 2;
+              if (dy == 0) return;
+              position =
+                  (position +
+                          coarse * dy / travel +
+                          (1 - coarse) * widget.fineDelta(position, dy / 6))
+                      .clamp(0.0, 1.0);
+              widget.change(position);
+            },
+            onPointerUp: (event) {
+              if (pointer != event.pointer) return;
+              if (!moved) {
+                widget.change((1 - (down.dy - inset) / travel).clamp(0.0, 1.0));
+              }
+              widget.onFinished();
+              setState(() => pointer = null);
+            },
+            onPointerCancel: (event) {
+              if (pointer != event.pointer) return;
+              widget.onFinished();
+              setState(() => pointer = null);
+            },
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                IgnorePointer(
+                  child: RotatedBox(
+                    quarterTurns: 3,
+                    child: Directionality(
+                      textDirection: TextDirection.ltr,
+                      child: Semantics(
+                        label: widget.label,
+                        child: SliderTheme(
+                          data: SliderTheme.of(context).copyWith(
+                            trackHeight: 4,
+                            thumbShape: const _PrecisionThumb(),
+                            activeTrackColor: _accent,
+                            inactiveTrackColor: _edge,
+                          ),
+                          child: Slider(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: inset,
+                            ),
+                            value: widget.position.clamp(0, 1),
+                            semanticFormatterCallback: widget.format,
+                            onChanged: widget.change,
+                            onChangeEnd: (_) => widget.onFinished(),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                if (show)
+                  Align(
+                    alignment: Alignment.topCenter,
+                    child: IgnorePointer(
+                      child: ColoredBox(
+                        color: _panelColor,
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(
+                            '${widget.label}\n${widget.value}',
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(
+                              fontSize: 11,
+                              color: _readout,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
           ),
-        ),
-        if (chooseUnit != null)
-          Icon(
-            Icons.arrow_drop_down,
-            color: _readout,
-            size: vertical ? 11 : 15,
-          ),
-      ],
-    );
-    if (chooseUnit != null) reading = chooseUnit!(reading);
-    Widget stepButton(int delta) {
-      final enabled = delta > 0 ? position < 1 : position > 0;
-      return IconButton(
-        tooltip:
-            '${delta > 0 ? 'Increase' : 'Decrease'} ${label.toLowerCase()}',
-        onPressed: enabled ? () => step(delta) : null,
-        icon: Icon(delta > 0 ? Icons.add : Icons.remove, size: 16),
-        style: IconButton.styleFrom(
-          minimumSize: Size(vertical ? 28 : 40, vertical ? 28 : 40),
-          fixedSize: Size(vertical ? 28 : 40, vertical ? 28 : 40),
-          padding: EdgeInsets.zero,
-          foregroundColor: _foreground,
-          disabledForegroundColor: const Color(0xff817d82),
-          backgroundColor: const Color(0xff39373c),
-          disabledBackgroundColor: const Color(0xff302e32),
-          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(7)),
         ),
       );
-    }
-
-    final slider = SliderTheme(
-      data: SliderTheme.of(context).copyWith(
-        trackHeight: 5,
-        activeTrackColor: _accent,
-        inactiveTrackColor: const Color(0xff55515c),
-        thumbColor: _foreground,
-        thumbShape: const _PrecisionThumb(),
-        overlayColor: const Color(0x33ed6a5a),
-        overlayShape: const RoundSliderOverlayShape(overlayRadius: 13),
-        trackShape: const RoundedRectSliderTrackShape(),
-      ),
-      child: Semantics(
-        label: label,
-        child: Slider(
-          key: ValueKey('tip-$label'),
-          value: position.clamp(0, 1),
-          semanticFormatterCallback: format,
-          onChanged: change,
-          onChangeEnd: (_) => onFinished(),
-        ),
-      ),
-    );
-    if (!vertical)
-      return Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [caption, reading],
-          ),
-          const SizedBox(height: 2),
-          Row(
-            children: [
-              stepButton(-1),
-              Expanded(child: slider),
-              stepButton(1),
-            ],
-          ),
-        ],
-      );
-    return Column(
-      children: [
-        SizedBox(height: 16, child: FittedBox(fit: BoxFit.scaleDown, child: caption)),
-        SizedBox(height: 18, child: FittedBox(fit: BoxFit.scaleDown, child: reading)),
-        Expanded(
-          child: RotatedBox(
-            quarterTurns: 3,
-            child: Directionality(textDirection: TextDirection.ltr, child: slider),
-          ),
-        ),
-        SizedBox(
-          height: 24,
-          child: FittedBox(child: Row(mainAxisSize: MainAxisSize.min, children: [
-            stepButton(-1), stepButton(1),
-          ])),
-        ),
-      ],
-    );
-  }
+    },
+  );
 }
 
 class _PrecisionThumb extends SliderComponentShape {

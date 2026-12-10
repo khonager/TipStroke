@@ -37,7 +37,7 @@ void main() {
         center.dx.floor(),
         center.dy.floor(),
       );
-      await t.tap(find.byTooltip('Increase size').first);
+      await t.tap(find.byKey(const ValueKey('tip-Size')).first);
       await t.pump();
       expect(find.byType(TipAdjustmentStamp), findsOneWidget);
       final sampled = (await view.pixels())(
@@ -206,7 +206,7 @@ void main() {
         );
         if (!tablet) {
           expect(find.byType(Slider), findsNothing);
-          await tester.tap(find.text('10 px · 100%'));
+          await tester.tap(find.byTooltip('Adjust tip'));
           await tester.pumpAndSettle();
         }
         final size = find.byKey(const ValueKey('tip-Size'));
@@ -225,11 +225,22 @@ void main() {
         await tester.pump();
         expect(doc.size, greaterThan(20));
         final firstSize = doc.size, firstOpacity = doc.tipOpacity;
-        await tester.tap(find.byTooltip('Increase size'));
+        expect(find.textContaining('Size\n'), findsNothing);
+        final drag = await tester.startGesture(sizeRect.center);
         await tester.pump();
-        await tester.tap(find.byTooltip('Decrease opacity'));
+        expect(find.textContaining('Size\n'), findsOneWidget);
+        await drag.moveBy(const Offset(-180, 0));
+        await drag.moveBy(const Offset(0, -6));
         await tester.pump();
         expect(doc.size, firstSize + 1);
+        await drag.up();
+        await tester.pump();
+        expect(find.textContaining('Size\n'), findsNothing);
+        final fade = await tester.startGesture(opacityRect.center);
+        await fade.moveBy(const Offset(-180, 0));
+        await fade.moveBy(const Offset(0, 6));
+        await fade.up();
+        await tester.pump();
         expect(doc.tipOpacity, closeTo(firstOpacity - .01, 1e-8));
         expect(finished, 4);
         expect(tester.takeException(), isNull);

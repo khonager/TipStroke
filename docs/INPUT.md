@@ -46,7 +46,7 @@ Color picking opens a native magnifying loupe after the configured hold delay. T
 
 ## Tip controls
 
-Tip size and opacity use drag tracks with persistent numeric readouts. While either value is adjusted, the canvas center shows a live stamp with the current tip color, edge softness, and opacity; its diameter is expressed in document pixels and passes through the active canvas transform, so zooming changes its on-screen size exactly like a drawn stroke. Eraser adjustments use a neutral light stamp so the preview remains visible without changing artwork. In landscape the controls are stacked as narrow vertical controls: plus sits at the maximum end and minus at the minimum end. Portrait keeps the wider horizontal controls. The buttons apply 1 px and 1 percentage-point adjustments for precise tuning without requiring pixel-perfect slider motion.
+Size sits above opacity on a narrow edge rail. Hover or hold either track to see its name, number and units. Drag vertically for a coarse change. Slide sideways while holding to slow the adjustment progressively. At 120 logical pixels beyond the track, six logical pixels of vertical travel change size by one unit or opacity by one percentage point. A tap jumps to the tapped position. The canvas center briefly shows a stamp of the adjusted tip.
 
 Tip Studio keeps a compact live tip preview pinned above its scrolling controls for Pencil, Ink, Airbrush, and Eraser. The preview uses the same native raster painter as permanent Pencil and Airbrush pixels instead of approximating either tip with Compose line segments. It updates immediately for pressure dynamics, speed taper, opacity, and edge hardness; the Eraser uses a dark sample strip so its softness stays visible. Ink has separate light-pressure size and opacity floors, soft/balanced/firm response curves, and speed-taper strength. Airbrush exposes the equivalent spray-size and flow controls alongside spray-edge hardness. These values are stored independently for each built-in tip. The Pencil preview additionally moves from 0° to the observed 69° maximum and marks its configured shading transition. Pencil tilt calibration remains hover-based on devices that report stylus hover: hold the pen above the calibration square at the intended shading angle without touching the screen. In shading-switch mode the measured angle can become the point where side shading starts; in gradual mode it can become the full-shading angle.
 
@@ -325,7 +325,7 @@ and dialog confirmations remain text.
 
 ### Size units
 
-Tap the size value to choose Canvas pixels or Screen size (dp on Android, points on iOS). The choice persists
+Hold the size track to choose Canvas pixels or Screen size (dp on Android, points on iOS). The choice persists
 locally across canvases for regular/custom brushes and eraser. Screen size converts
 to document pixels using display density and camera zoom at touch-down; the current
 stroke keeps that resolved size even if controls change. Hover and size-adjustment
