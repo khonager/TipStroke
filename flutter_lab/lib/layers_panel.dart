@@ -78,9 +78,9 @@ Future<void> showLayersPanel(
               child: Material(
                 key: const ValueKey('layers-palette'),
                 elevation: 12,
-                shadowColor: const Color(0xaa000000),
                 clipBehavior: Clip.antiAlias,
-                color: const Color(0xff202126),
+                color: canvasControlSurface,
+                shadowColor: Colors.transparent,
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(15),
                   side: const BorderSide(color: Color(0xff45464c)),
@@ -706,8 +706,8 @@ class _LayerControlsState extends State<_LayerControls>
       padding: EdgeInsets.fromLTRB(indented ? 16 : 6, 2, 6, 2),
       child: Material(
         color: selected
-            ? (floating ? const Color(0xff343034) : scheme.secondaryContainer)
-            : (floating ? const Color(0xff292a2e) : Colors.transparent),
+            ? (floating ? const Color(0x8054484a) : scheme.secondaryContainer)
+            : (floating ? Colors.transparent : Colors.transparent),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(15),
           side: BorderSide(

@@ -672,3 +672,5 @@ The color picker leaves the surrounding artwork at its actual brightness. On-can
 ### Painting with a linked color
 
 Open Colors, pick a starting color and tap **New linked color layer**. Paint on that layer on any animation frame. To change it later, select the layer, open Colors, choose a replacement and tap **Recolor all frames**. Undo restores the previous color across the sequence. Each linked layer has its own color, and ordinary layers can contain any number of independent colors.
+
+The shared editor uses translucent charcoal control surfaces so artwork shows through the space between buttons. Color swatches and artwork previews retain their own colors. Tapping the canvas outside Colors accepts the selected color when the hex entry is valid. Cancel color change or Escape discards the draft. Previous color restores the opening color while editing and recalls the previous picker session’s starting color on reopening.

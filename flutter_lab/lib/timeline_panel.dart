@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'package:flutter/gestures.dart' show HitTestResult;
 import 'package:flutter/rendering.dart' show BoxHitTestEntry, RenderMetaData;
 import 'package:flutter/material.dart';
+import 'editor_chrome.dart';
 import 'package:flutter/scheduler.dart';
 import 'frame_thumbnail.dart';
 import 'sketch.dart';
@@ -594,6 +595,7 @@ class TimelinePanelState extends State<TimelinePanel>
       ],
     );
     return Material(
+      color: canvasControlSurface,
       borderRadius: BorderRadius.circular(15),
       clipBehavior: Clip.antiAlias,
       child: Column(

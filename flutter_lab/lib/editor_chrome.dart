@@ -7,7 +7,7 @@ import 'package:flutter/material.dart';
 // Colors from the native TipStroke canvas chrome.
 const canvasAccent = Color(0xffed6a5a);
 const canvasDesk = Color(0xff17181b);
-const canvasControlSurface = Color(0xff202125);
+const canvasControlSurface = Color(0xb83a3c42);
 const _edge = Color(0xff45474d);
 const _text = Color(0xfff0eeea);
 const _secondary = Color(0xffb8b8bc);
@@ -23,7 +23,7 @@ ThemeData tipStrokeTheme() {
         primaryContainer: const Color(0xff4b3535),
         onPrimaryContainer: const Color(0xffffb3a5),
         secondary: const Color(0xffcdced1),
-        onSecondary: canvasControlSurface,
+        onSecondary: const Color(0xff202125),
         secondaryContainer: const Color(0xff37383e),
         onSecondaryContainer: _text,
         surfaceDim: canvasDesk,
@@ -31,7 +31,7 @@ ThemeData tipStrokeTheme() {
         surfaceBright: const Color(0xff404146),
         surfaceContainerLowest: const Color(0xff131417),
         surfaceContainerLow: const Color(0xff1d1e22),
-        surfaceContainer: canvasControlSurface,
+        surfaceContainer: const Color(0xff202125),
         surfaceContainerHigh: const Color(0xff292a2f),
         surfaceContainerHighest: const Color(0xff34353a),
         onSurface: _text,
@@ -43,6 +43,9 @@ ThemeData tipStrokeTheme() {
   return ThemeData(
     colorScheme: scheme,
     scaffoldBackgroundColor: canvasDesk,
+    popupMenuTheme: const PopupMenuThemeData(color: canvasControlSurface, shadowColor: Colors.transparent),
+    dialogTheme: const DialogThemeData(backgroundColor: canvasControlSurface, shadowColor: Colors.transparent),
+    bottomSheetTheme: const BottomSheetThemeData(backgroundColor: canvasControlSurface, modalBackgroundColor: canvasControlSurface),
     useMaterial3: true,
   );
 }
@@ -55,7 +58,7 @@ class ChromeIsland extends StatelessWidget {
   Widget build(BuildContext context) => Material(
     color: canvasControlSurface,
     elevation: 3,
-    shadowColor: Colors.black54,
+    shadowColor: Colors.transparent,
     shape: RoundedRectangleBorder(
       borderRadius: BorderRadius.circular(15),
       side: const BorderSide(color: _edge),

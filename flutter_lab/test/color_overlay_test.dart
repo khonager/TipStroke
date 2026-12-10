@@ -46,9 +46,15 @@ void main() {
       await t.pumpAndSettle();
       await open();
       expect(t.getRect(panel).top, greaterThan(420));
-      await t.tap(find.byTooltip('Close colors'));
+      await t.tap(find.byTooltip('Cancel color change'));
       await t.pumpAndSettle();
       expect(results, [null, null]);
+      await open();
+      await t.enterText(find.byType(TextField), '3366BB');
+      await t.tapAt(const Offset(20, 100));
+      await t.pumpAndSettle();
+      expect(results.last, 0xff3366bb);
+      expect(shelf.previousPickerColor, 0xff225588);
       t.view.physicalSize = const Size(690, 320);
       await t.pumpAndSettle();
       await open();

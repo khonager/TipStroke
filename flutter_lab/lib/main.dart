@@ -1620,7 +1620,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
                 child: Padding(
                   padding: const EdgeInsets.only(left: 76),
                   child: Material(
-                    color: canvasDesk,
+                    color: canvasControlSurface,
                     borderRadius: BorderRadius.circular(12),
                     child: ConstrainedBox(
                       constraints: const BoxConstraints(maxWidth: 240),
@@ -3361,14 +3361,15 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
   // image handles let each canvas position keep its independent cache lifetime.
   Uint32List? _uploadPixels;
   int _uploadSide = 0;
+  int? _uploadLinkedColor;
   ui.Image? _uploadedImage;
   List<void Function(ui.Image)>? _waitingForUpload;
 
   ui.Image? _uploadTile(
-    Uint32List tile, int level, void Function(ui.Image) receive,
+    Uint32List tile, int level, void Function(ui.Image) receive, {int? linkedColor}
   ) {
     final side = Sketch.tileSize ~/ level;
-    if (identical(tile, _uploadPixels) && side == _uploadSide) {
+    if (identical(tile, _uploadPixels) && side == _uploadSide && linkedColor == _uploadLinkedColor) {
       if (_uploadedImage case final image?) return image.clone();
       if (_waitingForUpload case final listeners?) {
         listeners.add(receive);
@@ -3377,10 +3378,12 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
     }
     _uploadPixels = tile;
     _uploadSide = side;
+    _uploadLinkedColor = linkedColor;
     _uploadedImage = null;
     _waitingForUpload = null;
     if (widget.diagnostics case final measurements?) measurements.textures++;
-    final bytes = tileBgra(tile, Sketch.tileSize, level);
+    final bytes = linkedColor == null ? tileBgra(tile, Sketch.tileSize, level)
+        : linkedTileBgra(tile, Sketch.tileSize, level, linkedColor);
     if (syncImagesSupported) {
       try {
         return _uploadedImage = ui.decodeImageFromPixelsSync(
@@ -3425,7 +3428,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
       }
       _fitTileRefinements++;
     }
-    final tile = isolated ? widget.doc.isolatedPaintTile(index, isolatedLayer) : widget.doc.compositeTile(
+    final tile = isolated ? widget.doc.rawPaintTile(index, isolatedLayer) : widget.doc.compositeTile(
       index,
       includeBackground: includeBackground,
       showOnions: true,
@@ -3466,7 +3469,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
         images[index] = result;
         markReady();
         _schedule();
-      });
+      }, linkedColor: isolated ? widget.doc.layerLinkedColor(isolatedLayer) : null);
       if (image == null) {
         pending.add(index);
         return cached;

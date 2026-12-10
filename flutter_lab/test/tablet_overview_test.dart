@@ -8,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
 import 'package:ink_lab/gallery_thumbnail.dart';
 import 'package:ink_lab/main.dart';
+import 'package:ink_lab/linked_paint.dart';
 import 'package:ink_lab/sketch.dart';
 import 'package:ink_lab/sketch_store.dart';
 import 'package:ink_lab/tile_overview.dart';
@@ -40,6 +41,16 @@ Sketch specimen(bool light) {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  test('linked uploads match recolored tiles at every zoom level', () {
+    final random = Random(486);
+    final tile = Uint32List.fromList(List.generate(128 * 128, (_) => random.nextInt(1 << 32)));
+    for (final color in [0xff8215cf, 0xff000000, 0xffffffff]) {
+      final painted = linkedPaintTile(tile, color)!;
+      for (var step = 1; step <= 128; step *= 2) {
+        expect(linkedTileBgra(tile, 128, step, color), tileBgra(painted, 128, step));
+      }
+    }
+  });
   test('an 8K view scans touched columns and retains them through undo', () {
     final doc = Sketch(width: 8192, height: 8192);
     int candidates() {

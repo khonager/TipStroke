@@ -91,6 +91,42 @@ Uint8List tileBgra(Uint32List tile, int edge, int step) {
   return output;
 }
 
+/// A linked layer has one RGB value. Only coverage varies across the tile.
+Uint8List linkedTileBgra(Uint32List tile, int edge, int step, int color) {
+  final side = edge ~/ step, output = Uint8List(side * side * 4);
+  final red = (color >>> 16) & 255, green = (color >>> 8) & 255, blue = color & 255;
+  if (step == 1) {
+    final colors = Uint32List(256);
+    for (var a = 1; a < 256; a++) {
+      colors[a] = (a << 24) | (((red * a + 127) ~/ 255) << 16) |
+          (((green * a + 127) ~/ 255) << 8) | ((blue * a + 127) ~/ 255);
+    }
+    final words = ByteData.sublistView(output);
+    for (var i = 0; i < tile.length; i++) {
+      words.setUint32(i * 4, colors[tile[i] >>> 24], Endian.little);
+    }
+    return output;
+  }
+  final area = step * step, divisor = 255 * area;
+  var dst = 0;
+  for (var y = 0; y < edge; y += step) {
+    for (var x = 0; x < edge; x += step) {
+      var coverage = 0;
+      for (var dy = 0; dy < step; dy++) {
+        final first = (y + dy) * edge + x;
+        for (var i = first; i < first + step; i++) {
+          coverage += tile[i] >>> 24;
+        }
+      }
+      output[dst++] = (blue * coverage + (divisor >> 1)) ~/ divisor;
+      output[dst++] = (green * coverage + (divisor >> 1)) ~/ divisor;
+      output[dst++] = (red * coverage + (divisor >> 1)) ~/ divisor;
+      output[dst++] = (coverage + (area >> 1)) ~/ area;
+    }
+  }
+  return output;
+}
+
 Uint8List _halfSizeBgra(Uint32List pixels, int edge, Uint8List result) {
   var dst = 0;
   for (var y = 0; y < edge; y += 2) {

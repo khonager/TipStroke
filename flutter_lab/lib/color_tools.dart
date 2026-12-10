@@ -10,6 +10,7 @@ import 'editor_chrome.dart';
 import 'hsv_surface.dart';
 
 class ArtistColors {
+  int? previousPickerColor;
   final recent = <int>[];
   final palette = <int>[];
   int slots = 4, drawingCount = 3;
@@ -189,21 +190,29 @@ Future<int?> chooseArtistColor(
   List<int> Function(int)? sampleDrawing,
   ValueChanged<int>? addLinkedLayer,
   bool editingLinkedColor = false,
-}) => showDialog<int>(
-  context: context,
-  barrierColor: Colors.transparent,
-  builder: (_) => Theme(
-    data: tipStrokeTheme(),
-    child: _ColorPanel(
-      start: start,
-      colors: colors,
-      drawn: drawn,
-      sampleDrawing: sampleDrawing,
-      addLinkedLayer: addLinkedLayer,
-      editingLinkedColor: editingLinkedColor,
+}) async {
+  int? draft;
+  final picked = await showDialog<int>(
+    context: context,
+    barrierColor: Colors.transparent,
+    builder: (_) => Theme(
+      data: tipStrokeTheme(),
+      child: _ColorPanel(
+        start: start,
+        colors: colors,
+        drawn: drawn,
+        sampleDrawing: sampleDrawing,
+        addLinkedLayer: addLinkedLayer,
+        editingLinkedColor: editingLinkedColor,
+        onDraft: (value) => draft = value,
+      ),
     ),
-  ),
-);
+  );
+  final result = picked ?? draft;
+  if (result == null || result < 0) return null;
+  if (result != start) colors.previousPickerColor = start;
+  return result;
+}
 
 class _ColorPanel extends StatefulWidget {
   const _ColorPanel({
@@ -213,6 +222,7 @@ class _ColorPanel extends StatefulWidget {
     required this.sampleDrawing,
     required this.addLinkedLayer,
     required this.editingLinkedColor,
+    required this.onDraft,
   });
   final int start;
   final ArtistColors colors;
@@ -220,6 +230,7 @@ class _ColorPanel extends StatefulWidget {
   final List<int> Function(int)? sampleDrawing;
   final ValueChanged<int>? addLinkedLayer;
   final bool editingLinkedColor;
+  final ValueChanged<int?> onDraft;
   @override
   State<_ColorPanel> createState() => _ColorPanelState();
 }
@@ -251,6 +262,7 @@ class _ColorPanelState extends State<_ColorPanel> {
   void apply(HSVColor value) => setState(() {
     hsv = value;
     hex.text = code(argb);
+    widget.onDraft(argb);
     error = null;
   });
   void updateDrawingCount(int n) => setState(() {
@@ -261,11 +273,13 @@ class _ColorPanelState extends State<_ColorPanel> {
   void parse(String raw) {
     final s = raw.trim().replaceFirst('#', '');
     if (!RegExp('^[a-fA-F0-9]{6}\$').hasMatch(s)) {
+      widget.onDraft(null);
       setState(() => error = 'Enter six hex digits');
       return;
     }
     setState(() {
       hsv = HSVColor.fromColor(Color(0xff000000 | int.parse(s, radix: 16)));
+      widget.onDraft(argb);
       error = null;
     });
   }
@@ -306,6 +320,7 @@ class _ColorPanelState extends State<_ColorPanel> {
   @override
   Widget build(BuildContext context) {
     final c = hsv.toColor();
+    final previous = argb == widget.start ? widget.colors.previousPickerColor ?? widget.start : widget.start;
     final shelf = widget.colors;
     void useColor() {
       if (error == null) Navigator.pop(context, argb);
@@ -336,8 +351,8 @@ class _ColorPanelState extends State<_ColorPanel> {
             children: [
               IconButton(
                 tooltip: 'Previous color',
-                icon: Icon(Icons.circle, color: Color(widget.start)),
-                onPressed: () => apply(HSVColor.fromColor(Color(widget.start))),
+                icon: Icon(Icons.circle, color: Color(previous)),
+                onPressed: () => apply(HSVColor.fromColor(Color(previous))),
               ),
               DecoratedBox(
                 decoration: BoxDecoration(
@@ -424,7 +439,7 @@ class _ColorPanelState extends State<_ColorPanel> {
               icon: const Icon(Icons.link),
               label: const Text('New linked color layer'),
               onPressed: error != null ? null : () {
-                Navigator.pop(context);
+                Navigator.pop(context, -1);
                 widget.addLinkedLayer!(argb);
               },
             ),
@@ -544,8 +559,8 @@ class _ColorPanelState extends State<_ColorPanel> {
             ),
           ),
           IconButton(
-            tooltip: 'Close colors',
-            onPressed: () => Navigator.pop(context),
+            tooltip: 'Cancel color change',
+            onPressed: () => Navigator.pop(context, -1),
             icon: const Icon(Icons.close, size: 20),
           ),
         ],
@@ -557,7 +572,7 @@ class _ColorPanelState extends State<_ColorPanel> {
             useColor,
         const SingleActivator(LogicalKeyboardKey.enter, meta: true): useColor,
         const SingleActivator(LogicalKeyboardKey.escape): () =>
-            Navigator.pop(context),
+            Navigator.pop(context, -1),
       },
       child: Dialog(
         alignment: sidePanel ? Alignment.topRight : Alignment.bottomRight,
@@ -568,9 +583,9 @@ class _ColorPanelState extends State<_ColorPanel> {
           10,
         ),
         constraints: BoxConstraints(maxWidth: width),
-        backgroundColor: const Color(0xff202126),
+        backgroundColor: canvasControlSurface,
         surfaceTintColor: Colors.transparent,
-        shadowColor: Colors.black87,
+        shadowColor: Colors.transparent,
         elevation: 5,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(15),

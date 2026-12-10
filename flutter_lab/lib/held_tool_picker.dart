@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'editor_chrome.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/gestures.dart';
 
@@ -95,7 +96,7 @@ class _HeldToolPickerState extends State<HeldToolPicker> {
         width: width,
         child: IgnorePointer(
           child: Material(
-            color: const Color(0xff202125),
+            color: canvasControlSurface,
             elevation: 8,
             borderRadius: BorderRadius.circular(10),
             clipBehavior: Clip.antiAlias,

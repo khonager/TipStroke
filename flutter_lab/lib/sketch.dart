@@ -739,8 +739,8 @@ class Sketch {
     return full == null ? null : (without, full);
   }
 
-  Uint32List? isolatedPaintTile(int index, int layerIndex) =>
-      _layers[layerIndex].paintTile(_layers[layerIndex].existingTiles[index ~/ columns * _stride + index % columns]);
+  Uint32List? rawPaintTile(int index, int layerIndex) =>
+      _layers[layerIndex].existingTiles[index ~/ columns * _stride + index % columns];
 
   static const _opacityCacheTileLimit = 128;
   _Layer? _opacityPrefixLayer;
@@ -1503,7 +1503,7 @@ class Sketch {
           ghost(_selectedFrame + d, d, 0x4e95ef);
         }
       }
-      final tile = layer.paintTile(_displayTile(layer, key, showPhotoPreview));
+      final tile = _displayTile(layer, key, showPhotoPreview);
       if (tile == null) continue;
       final masks = layer.clipSourceId == null
           ? null
@@ -1515,7 +1515,7 @@ class Sketch {
           paper >>> 24 == 0 &&
           masks == null) {
         if (opacity == 1) {
-          result = tile;
+          result = layer.paintTile(tile);
           continue;
         }
         if (mode == LayerBlendMode.normal) {
@@ -1523,7 +1523,7 @@ class Sketch {
           final alphaAtOpacity = _alphaAtOpacity(opacity);
           for (var i = 0; i < tilePixels; i++) {
             final src = tile[i], alpha = src >>> 24;
-            if (alpha != 0) output[i] = alphaAtOpacity[alpha] | (src & 0x00ffffff);
+            if (alpha != 0) output[i] = alphaAtOpacity[alpha] | ((layer.linkedColor ?? src) & 0x00ffffff);
           }
           result = output;
           owned = true;
@@ -1532,6 +1532,7 @@ class Sketch {
       }
       final reusableBackdrop = !owned &&
               index == opacityLayer &&
+              layer.linkedColor == null &&
               index == end - 1 &&
               masks == null &&
               mode == LayerBlendMode.normal
@@ -1562,8 +1563,9 @@ class Sketch {
             repeatsAt(2 * tilePixels ~/ 3);
         Uint32List? scaledAlpha;
         for (var i = 0; i < tilePixels; i++) {
-          final src = tile[i];
-          if (src == 0) continue;
+          final raw = tile[i];
+          if (raw == 0) continue;
+          final src = layer.paintPixel(raw);
           final dst = output[i], alpha = src >>> 24;
           if (alpha == 255 && opacity == 1) {
             output[i] = src;
@@ -1592,7 +1594,7 @@ class Sketch {
           }
           if (hasSpans) {
             final value = output[i];
-            while (i + 1 < tilePixels && tile[i + 1] == src && output[i + 1] == dst) {
+            while (i + 1 < tilePixels && tile[i + 1] == raw && output[i + 1] == dst) {
               output[++i] = value;
             }
           }
@@ -1603,7 +1605,7 @@ class Sketch {
         continue;
       }
       for (var i = 0; i < tilePixels; i++) {
-        final src = tile[i];
+        final src = layer.paintPixel(tile[i]);
         if (src != 0) {
           output[i] = _composite(
             layer,

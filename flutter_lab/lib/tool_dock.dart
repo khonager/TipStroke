@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'editor_chrome.dart';
 import 'sketch.dart';
 import 'held_tool_picker.dart';
 
@@ -22,7 +23,7 @@ const _toolLabels = {
 };
 const _coral = Color(0xffed6a5a);
 const _ink = Color(0xffebe9e6);
-const _panel = Color(0xff242327);
+const _panel = canvasControlSurface;
 
 /// The editor's permanent tool targets. Only the Tools control indicates a
 /// secondary drawing mode; the eraser always selects the actual eraser.
