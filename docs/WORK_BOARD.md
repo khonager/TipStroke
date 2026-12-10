@@ -14,6 +14,8 @@
 | 6. Large-tip hover | On the tablet the tip-size indicator is normal at 515 px, fades at 516 px and disappears at 517 px. | Check these three adjacent sizes and a tip wider than the visible paper. Keep the true diameter and a visible pen location. |
 | 7. Chooser placement | The first tablet build opens the quick chooser in a full-width bottom sheet. The Kotlin chooser is centered and capped at 640 dp. | Center the tablet chooser, leave the canvas visible around it, and give the full library room for its larger cards. |
 
+The local `flutter-tablet-parity` build is installed alongside the existing app on the Xiaomi Pad 6 as **TipStroke Parity**. Device checks covered the centered chooser, access to the full library, reopening the test drawing, and the 515–517 px hover rim. The shared suite passed 516 tests, and the fixture-dependent native edit and replay checks passed separately. The [large brush measurements](PERFORMANCE.md#wide-jetpack-round-on-a-2816-px-square) compare both Flutter builds. A matched Kotlin pen-latency measurement and physical Apple Pencil testing are still open.
+
 ## What you can install
 
 - **Android via Core · .44 verified.** Choose TipStroke → Development → Other versions → 0.1.0-flutter.44. The Core picker upgraded .43 on an emulator. This build adds drawing through toolbar gaps, drawing-progress export speed and two-sided drops for timed media layers. [Core upgrade](https://github.com/khonager/TipStroke/actions/runs/47204199148) · [Signed APK](https://github.com/khonager/TipStroke/releases/tag/flutter-lab-44)
