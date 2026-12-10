@@ -1709,8 +1709,12 @@ class Sketch {
     }
     _captureInput(point, pressure, tilt, direction, first: true);
     _before = {};
-    final singleCoverage = tool == DrawingTool.pen &&
-        activeBrush?.usesInkMesh == true && !activeBrush!.buildsUpInk;
+    final brush = activeBrush;
+    // Legacy airbrushes composite one coverage mask per stroke, just like
+    // the native pressure-responsive airbrush. Stamp tips retain their flow.
+    final singleCoverage = tool == DrawingTool.pen && brush != null &&
+        (brush.usesInkMesh ? !brush.buildsUpInk :
+            brush.soft && brush.dynamics == null);
     _inkCoverage = singleCoverage ? {} : null;
     _strokeBase = tipOpacity < 1 || singleCoverage ? _before : null;
     if (tool != DrawingTool.smudge && _imageErase == null) {

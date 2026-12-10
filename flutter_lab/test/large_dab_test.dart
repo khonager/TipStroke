@@ -33,6 +33,31 @@ void swipe(Sketch doc, double offset, {bool cancel = false}) {
 }
 
 void main() {
+  test('legacy airbrush opacity builds between strokes and stays bounded within a stroke', () {
+    final library = LibraryBrush.parse(File('assets/brushes/android_presets.json').readAsStringSync());
+    for (final name in ['Airbrush', 'Hard airbrush']) {
+      final brush = library.singleWhere((b) => b.name == name);
+      final doc = Sketch(width: 128, height: 128)
+        ..tool = DrawingTool.pen
+        ..libraryBrush = brush
+        ..color = 0xff000000
+        ..size = 32;
+      void pass() {
+        doc.start(const Offset(20, 64), 1, 0, 0);
+        doc.extend(const Offset(100, 64), 1, 0, 0);
+        doc.extend(const Offset(20, 64), 1, 0, 0);
+        doc.finish();
+      }
+      pass();
+      final first = doc.read(60, 64) >>> 24;
+      expect(first, inInclusiveRange(60, (255 * brush.opacity).round()));
+      pass();
+      expect(doc.read(60, 64) >>> 24, greaterThan(first));
+      doc.undo();
+      expect(doc.read(60, 64) >>> 24, first);
+    }
+  });
+
   test('opaque round ink spans match individual pixels through edges and undo', () {
     final library = LibraryBrush.parse(
       File('assets/brushes/android_presets.json').readAsStringSync(),

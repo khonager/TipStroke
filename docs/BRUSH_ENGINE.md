@@ -230,3 +230,8 @@ brush definitions approximates texture/flow/aspect/tilt with native stamps; Jetp
 roundness, accumulation and particle behavior are not pixel-equivalent. Pencil
 and airbrush remain native approximations pending device comparison. Shared preset
 parameters alone are not evidence of rendering parity.
+
+The shared legacy Airbrush and Hard airbrush use one pressure-dependent coverage
+mask per stroke. Retracing before lift preserves the tip opacity. A new stroke
+composites over the earlier pigment. Custom stamp flow and Jetpack particle
+buildup continue to use their configured accumulation.
