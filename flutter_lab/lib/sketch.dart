@@ -2110,7 +2110,7 @@ class Sketch {
     // The ink mesh writes opaque pigment directly at full coverage. Fill the
     // solid interior in tile runs while retaining its normal edge/mask rules.
     final solidInk = skipPainted && radius >= 24 && selection == null &&
-        brush!.usesInkMesh && !graphite && !softInk && !square && !oval &&
+        brush.usesInkMesh && !graphite && !softInk && !square && !oval &&
         !customShape && grain == null && hardness == 1 && minor == radius &&
         wide == radius && baseOpacity == 1 && stampOpacity == 1;
     // Graphite grain is anchored to the document. On the interior of an
