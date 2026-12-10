@@ -326,7 +326,12 @@ void main() {
           greaterThan(paperRect.center.dx),
         );
         expect(find.byTooltip('Drawing tips').hitTestable(), findsOneWidget);
-        expect(find.byTooltip('Hide tip sliders').hitTestable(), findsOneWidget);
+        for (final label in ['Size', 'Opacity']) {
+          expect(
+            find.byKey(ValueKey('tip-$label')).hitTestable(),
+            findsOneWidget,
+          );
+        }
         await tester.tap(find.byTooltip('Canvas actions'));
         await tester.pumpAndSettle();
         await tester.ensureVisible(find.text('Animation timeline'));

@@ -2,12 +2,12 @@ import 'dart:math' as math;
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
 
 import 'package:flutter/material.dart';
+import 'editor_chrome.dart';
 import 'sketch.dart';
 
 const _accent = Color(0xffed6a5a);
 const _readout = Color(0xffffa193);
 const _foreground = Color(0xfff0eeea);
-const _panelColor = Color(0xff242327);
 const _edge = Color(0xff4a474e);
 
 /// Size and opacity share one edge rail. A compact readout opens the same
@@ -41,9 +41,7 @@ class TipControls extends StatelessWidget {
         alignment: Alignment.centerRight,
         child: Padding(
           padding: const EdgeInsets.only(right: 4),
-          child: Material(
-            color: _panelColor,
-            borderRadius: BorderRadius.circular(12),
+          child: ChromeIsland(
             child: SizedBox(
               width: 56,
               height: math.min(380, MediaQuery.sizeOf(context).height * .9),
@@ -94,84 +92,38 @@ class TipControls extends StatelessWidget {
       ),
     );
     if (!vertical) return readout();
-    return _TabletPanel(
-      readout: readout(),
-      controls: _PrecisionControls(
-        doc: doc,
-        colorPush: colorPush,
-        onChanged: onChanged,
-        onFinished: onFinished,
-      ),
-    );
-  }
-}
-
-class _TabletPanel extends StatefulWidget {
-  const _TabletPanel({required this.controls, required this.readout});
-  final Widget controls, readout;
-  @override
-  State<_TabletPanel> createState() => _TabletPanelState();
-}
-
-class _TabletPanelState extends State<_TabletPanel> {
-  bool collapsed = false;
-  @override
-  Widget build(BuildContext context) => LayoutBuilder(
-    builder: (context, bounds) {
-      final h = math.min(384.0, bounds.maxHeight),
-          w = math.min(56.0, bounds.maxWidth);
-      final compact = h < 160 || w < 44;
-      Widget toggle() => IconButton(
-        tooltip: collapsed ? 'Show tip sliders' : 'Hide tip sliders',
-        constraints: BoxConstraints.tightFor(
-          width: collapsed ? 40 : 32,
-          height: collapsed ? 44 : 24,
-        ),
-        padding: EdgeInsets.zero,
-        style: IconButton.styleFrom(
-          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-        ),
-        icon: Icon(
-          collapsed ? Icons.tune : Icons.chevron_right,
-          size: collapsed ? 20 : 18,
-          color: _foreground,
-        ),
-        onPressed: () => setState(() => collapsed = !collapsed),
-      );
-      return Align(
-        alignment: Alignment.centerRight,
-        heightFactor: 1,
-        widthFactor: 1,
-        child: Material(
-          color: _panelColor,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(14),
-            side: const BorderSide(color: _edge),
-          ),
-          child: compact
-              ? widget.readout
-              : collapsed
-              ? toggle()
-              : SizedBox(
-                  width: w,
-                  height: h,
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(4, 1, 4, 7),
-                    child: Column(
-                      children: [
-                        Align(
-                          alignment: Alignment.centerRight,
-                          child: toggle(),
-                        ),
-                        Expanded(child: widget.controls),
-                      ],
+    return LayoutBuilder(
+      builder: (context, bounds) {
+        final height = math.min(384.0, bounds.maxHeight);
+        final width = math.min(56.0, bounds.maxWidth);
+        return Align(
+          alignment: Alignment.centerRight,
+          heightFactor: 1,
+          widthFactor: 1,
+          child: ChromeIsland(
+            child: height < 160 || width < 44
+                ? readout()
+                : SizedBox(
+                    width: width,
+                    height: height,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 4,
+                        vertical: 7,
+                      ),
+                      child: _PrecisionControls(
+                        doc: doc,
+                        colorPush: colorPush,
+                        onChanged: onChanged,
+                        onFinished: onFinished,
+                      ),
                     ),
                   ),
-                ),
-        ),
-      );
-    },
-  );
+          ),
+        );
+      },
+    );
+  }
 }
 
 String _screenUnit(BuildContext context) =>
@@ -420,7 +372,7 @@ class _PrecisionSliderState extends State<_PrecisionSlider> {
                     alignment: Alignment.topCenter,
                     child: IgnorePointer(
                       child: ColoredBox(
-                        color: _panelColor,
+                        color: canvasControlSurface,
                         child: FittedBox(
                           fit: BoxFit.scaleDown,
                           child: Text(

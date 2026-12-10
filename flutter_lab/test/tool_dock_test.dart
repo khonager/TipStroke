@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ink_lab/editor_chrome.dart';
 import 'package:ink_lab/sketch.dart';
 import 'package:ink_lab/tip_controls.dart';
 import 'package:ink_lab/tool_dock.dart';
@@ -148,7 +149,7 @@ void main() {
     },
   );
   testWidgets(
-    'tablet adjustments collapse to a right-hand handle and keep the values',
+    'tablet adjustments use the shared tool bubble and stay expanded',
     (tester) async {
       final doc = Sketch()
         ..tool = DrawingTool.smudge
@@ -174,17 +175,14 @@ void main() {
         ),
       );
       expect(find.byKey(const ValueKey('tip-Strength')), findsOneWidget);
-      expect(find.byType(Slider), findsNWidgets(2));
-      await tester.tap(find.byTooltip('Hide tip sliders'));
-      await tester.pump();
-      expect(find.byType(Slider), findsNothing);
       expect(
-        tester.getSize(find.byTooltip('Show tip sliders')).width,
-        lessThan(56),
+        find.descendant(
+          of: find.byType(ChromeIsland),
+          matching: find.byType(Slider),
+        ),
+        findsNWidgets(2),
       );
-      await tester.tap(find.byTooltip('Show tip sliders'));
-      await tester.pump();
-      expect(find.textContaining('80 px'), findsNothing);
+      expect(find.byIcon(Icons.chevron_right), findsNothing);
       expect(doc.size, 80);
       expect(tester.takeException(), isNull);
     },
