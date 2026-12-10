@@ -43,6 +43,40 @@ void main() {
     await t.pumpWidget(const SizedBox.shrink());
   });
 
+  testWidgets('favorite and reorder a pinned tip without leaving the chooser', (t) async {
+    final dir = Directory.systemTemp.createTempSync('tip-actions');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final prefs = BrushPreferences(File('${dir.path}/prefs.json'), stock);
+    final first = prefs.pinnedTips.first;
+    await t.pumpWidget(MaterialApp(home: Scaffold(body: BrushShelf(
+      library: prefs, active: first, forPin: true, centered: true,
+    ))));
+    await t.tap(find.text('Pinned'));
+    await t.pump();
+    Future<void> choose(String action) async {
+      await t.tap(find.byTooltip('Actions for ${first.name}'));
+      await t.pumpAndSettle();
+      await t.tap(find.text(action));
+      await t.pumpAndSettle();
+      for (var i = 0; i < 80; i++) {
+        final menus = t.widgetList<PopupMenuButton<String>>(find.byType(PopupMenuButton<String>));
+        if (menus.every((menu) => menu.enabled)) break;
+        await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 5)));
+        await t.pump();
+      }
+    }
+    await choose('Add to favorites');
+    expect(prefs.favorites, contains(first.id));
+    await choose('Move pin later');
+    expect(prefs.pinnedTips[1].id, first.id);
+    await t.tap(find.text('Favorites'));
+    await t.pump();
+    await choose('Remove from favorites');
+    expect(find.text('No matching brushes.'), findsOneWidget);
+    expect(find.text('Choose drawing tip'), findsOneWidget);
+    await t.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets('pinned tip chooser filters swatches and opens the full library', (tester) async {
     final prefs = BrushPreferences(File('unused'), stock);
     await tester.pumpWidget(MaterialApp(home: Scaffold(body: BrushShelf(

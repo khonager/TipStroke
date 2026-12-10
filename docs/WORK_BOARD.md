@@ -27,7 +27,9 @@ The chooser restoration, airbrush opacity fix and wide-round overlap optimizatio
 
 5. Compare the library Pencil’s broad tilted marks. The Flutter ramp becomes much darker than the native graphite at high tilt. The stock library Pencil now preserves translucent grain where dabs overlap within one stroke. A retrace and Undo regression checks that layering a separate stroke still deepens the mark. Pixel comparisons also cover the matching Pencil and airbrush erasers on raster layers and photo masks. Physical pen feedback remains open.
 
-6. The native quick chooser has an actions menu on each tip. Flutter still requires opening the full library to favorite a tip, move its pin or edit its groups. Add those actions to the chooser and keep selecting a tip a single tap.
+6. The native quick chooser has an actions menu on each tip. Flutter still requires opening the full library to favorite a tip, move its pin or edit its groups. The quick chooser now handles favorites, pin order, group membership and custom tip names. Selecting a tip still takes one tap.
+
+The physical Pad 6 check found occasional trailing ink, stock Ink lag near 1000 px and a flickering hover outline near 2000 px. Compare stock Ink separately from Jetpack Round and check a moving large hover rim. A physical iPad is unavailable. The shared iOS host already routes system Pencil tap and squeeze actions. Check a fallback for pens without a barrel gesture.
 
 ## What you can install
 

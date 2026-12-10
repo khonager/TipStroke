@@ -603,6 +603,50 @@ class _BrushShelfState extends State<BrushShelf> {
 
   late bool quick = widget.forPin || widget.erasing;
 
+  Widget _quickTipActions(LibraryBrush brush) {
+    final favorite = shelf.favorites.contains(brush.id);
+    final pins = shelf.pinnedTips;
+    final index = pins.indexWhere((tip) => tip.id == brush.id);
+    return PopupMenuButton<String>(
+      tooltip: 'Actions for ${brush.name}',
+      enabled: !busy,
+      icon: const Icon(Icons.more_horiz),
+      onSelected: (choice) {
+        if (choice == 'groups') {
+          editMembership(brush);
+          return;
+        }
+        action(() async {
+          switch (choice) {
+            case 'favorite':
+              if (!shelf.favorites.remove(brush.id)) shelf.favorites.add(brush.id);
+            case 'earlier':
+              shelf.movePin(brush.id, -1);
+            case 'later':
+              shelf.movePin(brush.id, 1);
+            case 'rename':
+              final next = await name('Rename tip', brush.name, 60);
+              if (next != null) brush.source['name'] = next;
+          }
+        });
+      },
+      itemBuilder: (_) => [
+        PopupMenuItem(
+          value: 'favorite',
+          enabled: !favoritesFull(brush),
+          child: Text(favorite ? 'Remove from favorites' : 'Add to favorites'),
+        ),
+        if (index >= 0) ...[
+          PopupMenuItem(value: 'earlier', enabled: index > 0, child: const Text('Move pin earlier')),
+          PopupMenuItem(value: 'later', enabled: index + 1 < pins.length, child: const Text('Move pin later')),
+        ],
+        const PopupMenuItem(value: 'groups', child: Text('Edit groups')),
+        if (shelf.custom.contains(brush.id))
+          const PopupMenuItem(value: 'rename', child: Text('Rename tip')),
+      ],
+    );
+  }
+
   Widget _tipChooser(List<LibraryBrush> visible) {
     final sections = <String?, String>{
       null: 'All',
@@ -665,6 +709,7 @@ class _BrushShelfState extends State<BrushShelf> {
                 ),
                 onChanged: _quickQuery,
               ),
+              if (error != null) Text(error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
               Expanded(
                 child: visible.isEmpty
                     ? const Center(child: Text('No matching brushes.'))
@@ -672,7 +717,7 @@ class _BrushShelfState extends State<BrushShelf> {
                         builder: (context, bounds) {
                           final scale =
                               MediaQuery.textScalerOf(context).scale(14) / 14;
-                          final columns = (bounds.maxWidth / (170 * scale))
+                          final columns = (bounds.maxWidth / (185 * scale))
                               .floor()
                               .clamp(1, 8);
                           return GridView.builder(
@@ -710,6 +755,7 @@ class _BrushShelfState extends State<BrushShelf> {
                                   maxLines: 2,
                                   overflow: TextOverflow.ellipsis,
                                 ),
+                                trailing: _quickTipActions(brush),
                                 selected: brush.id == current.id,
                                 selectedTileColor: Theme.of(
                                   context,
