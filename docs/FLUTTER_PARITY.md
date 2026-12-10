@@ -208,3 +208,7 @@ available height. Selecting a different tool keeps the pins within reach.
 
 The wide shared gallery exposes Reorder, Import project, Preview size and Select
 drawings directly in the header. Compact windows and large text use the existing menus.
+
+Replacing a pinned tip, opening a dock category, or choosing an eraser tip opens
+a compact grid of named swatches. Search and section filters carry over when
+opening Library for management. The Brush library button opens the full shelf.

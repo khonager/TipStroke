@@ -556,6 +556,135 @@ class _BrushShelfState extends State<BrushShelf> {
     );
   }
 
+  late bool quick =
+      widget.forPin || widget.erasing || widget.initialCategory != null;
+
+  Widget _tipChooser(List<LibraryBrush> visible) {
+    final sections = <String?, String>{
+      null: 'All',
+      '/stars': 'Favorites',
+      '/pins': 'Pinned',
+      '/custom': 'Custom',
+      for (final name in shelf.categories.keys)
+        BrushPreferences.categorySection(name): name,
+    };
+    return SafeArea(
+      child: FractionallySizedBox(
+        heightFactor: .8,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          child: Column(
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      widget.erasing
+                          ? 'Choose eraser tip'
+                          : 'Choose drawing tip',
+                      style: Theme.of(context).textTheme.titleMedium,
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: () => setState(() => quick = false),
+                    child: const Text('Library'),
+                  ),
+                  IconButton(
+                    tooltip: 'Back to canvas',
+                    icon: const Icon(Icons.close),
+                    onPressed: () => Navigator.pop(context),
+                  ),
+                ],
+              ),
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: [
+                    for (final section in sections.entries)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 2),
+                        child: ChoiceChip(
+                          label: Text(section.value),
+                          selected: section.key == group,
+                          onSelected: (_) =>
+                              setState(() => group = section.key),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              TextField(
+                controller: _search,
+                focusNode: _searchFocus,
+                decoration: const InputDecoration(
+                  labelText: 'Search brushes',
+                  prefixIcon: Icon(Icons.search),
+                ),
+                onChanged: (value) =>
+                    setState(() => query = value.trim().toLowerCase()),
+              ),
+              Expanded(
+                child: visible.isEmpty
+                    ? const Center(child: Text('No matching brushes.'))
+                    : LayoutBuilder(
+                        builder: (context, bounds) {
+                          final scale =
+                              MediaQuery.textScalerOf(context).scale(14) / 14;
+                          final columns = (bounds.maxWidth / (170 * scale))
+                              .floor()
+                              .clamp(1, 8);
+                          return GridView.builder(
+                            gridDelegate:
+                                SliverGridDelegateWithFixedCrossAxisCount(
+                                  crossAxisCount: columns,
+                                  mainAxisExtent: 56 * scale.clamp(1, 3),
+                                ),
+                            itemCount: visible.length,
+                            itemBuilder: (_, i) {
+                              final brush = visible[i];
+                              final pixel = shelf.pixelTool(brush);
+                              return ListTile(
+                                key: ValueKey(brush.id),
+                                dense: true,
+                                contentPadding: const EdgeInsets.symmetric(
+                                  horizontal: 5,
+                                ),
+                                leading: SizedBox(
+                                  width: 42,
+                                  child: pixel == null
+                                      ? BrushSpecimen(
+                                          brush: brush,
+                                          revision:
+                                              _sampleRevisions[brush] ?? 0,
+                                          color: widget.color,
+                                          height: 28,
+                                          sample: _shelfSample,
+                                        )
+                                      : Center(child: PixelTipPreview(pixel)),
+                                ),
+                                title: Text(
+                                  brush.name,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                                selected: brush.id == current.id,
+                                selectedTileColor: Theme.of(
+                                  context,
+                                ).colorScheme.secondaryContainer,
+                                onTap: () => Navigator.pop(context, brush),
+                              );
+                            },
+                          );
+                        },
+                      ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final all = shelf.brushesIn(group);
@@ -565,6 +694,7 @@ class _BrushShelfState extends State<BrushShelf> {
     final visible = query.isEmpty
         ? members
         : members.where((brush) => matches(brush, query)).toList();
+    if (quick) return _tipChooser(visible);
     return SafeArea(
       child: FractionallySizedBox(
         heightFactor: .8,

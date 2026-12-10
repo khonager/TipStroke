@@ -18,6 +18,27 @@ void main() {
       File('assets/brushes/android_presets.json').readAsStringSync(),
     ),
   );
+  testWidgets('pinned tip chooser filters swatches and opens the full library', (tester) async {
+    final prefs = BrushPreferences(File('unused'), stock);
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: BrushShelf(
+      library: prefs, active: stock.first, forPin: true,
+    ))));
+    expect(find.text('Choose drawing tip'), findsOneWidget);
+    expect(find.byType(GridView), findsOneWidget);
+    expect(find.byTooltip('Create tip'), findsNothing);
+    await tester.tap(find.text('All'));
+    await tester.pump();
+    await tester.enterText(find.byType(TextField), 'Jetpack Round');
+    await tester.pump();
+    expect(find.byType(ListTile), findsOneWidget);
+    expect(find.widgetWithText(ListTile, 'Jetpack Round'), findsOneWidget);
+    await tester.tap(find.text('Library'));
+    await tester.pump();
+    expect(find.byTooltip('Create tip'), findsOneWidget);
+    expect(find.widgetWithText(TextField, 'Jetpack Round'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets(
     'Create tip starts with the native blank templates and saves only on Done',
     (tester) async {
