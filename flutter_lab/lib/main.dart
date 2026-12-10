@@ -3485,6 +3485,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
     WidgetsBinding.instance.removeObserver(this);
     widget.clipPlayback.removeListener(_playbackChanged);
     clearPushFrame();
+    clearSmudgeFrame();
     _hideTipStamp?.cancel();
     cancelOpacityWarmup();
     hoverPoint.dispose();
@@ -3555,6 +3556,29 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
     });
   }
 
+  Offset? pendingSmudge;
+  int? smudgeFrame;
+
+  void clearSmudgeFrame() {
+    if (smudgeFrame case final id?) {
+      WidgetsBinding.instance.cancelFrameCallbackWithId(id);
+    }
+    smudgeFrame = null;
+    pendingSmudge = null;
+  }
+
+  void queueSmudge(Offset point) {
+    pendingSmudge = point;
+    smudgeFrame ??= WidgetsBinding.instance.scheduleFrameCallback((_) {
+      smudgeFrame = null;
+      final target = pendingSmudge;
+      pendingSmudge = null;
+      if (target == null) return;
+      widget.doc.extend(target, _lastPressure, _lastTilt, _lastDirection);
+      _schedule();
+    });
+  }
+
   LassoFillStroke? fillingLasso;
   bool pushing = false;
   int? pushFrame;
@@ -3618,6 +3642,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
     placingPointer = null;
     clearShape();
     clearPushFrame();
+    clearSmudgeFrame();
     pushing = false;
     fillingLasso = null;
     shadow = null;
@@ -3915,9 +3940,10 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
       chord.move(e.pointer, e.position);
       if (chord.moved) holdTimer?.cancel();
     }
-    final previous = pointers.values.take(2).toList();
-    pointers[e.pointer] = e.position;
-    if (navigating && previous.length == 2) {
+    final previousPoint = pointers[e.pointer]!;
+    if (navigating && pointers.length >= 2) {
+      final previous = pointers.values.take(2).toList();
+      pointers[e.pointer] = e.position;
       final now = pointers.values.take(2).toList();
       final oldCenter = (previous[0] + previous[1]) / 2;
       final newCenter = (now[0] + now[1]) / 2;
@@ -3933,6 +3959,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
       }
       return;
     }
+    pointers[e.pointer] = e.position;
     if (fingerDragShortcut?.pointer == e.pointer) {
       if (fingerDragShortcut?.action == PenShortcut.pick && chord.moved) {
         previewFingerSample(e.localPosition);
@@ -3943,8 +3970,8 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
         !navigating &&
         e.kind == PointerDeviceKind.touch &&
         (widget.navigationOnly || widget.gestures.drag == FingerDrag.navigate) &&
-        previous.length == 1) {
-      setState(() => pan += e.position - previous.first);
+        pointers.length == 1) {
+      setState(() => pan += e.position - previousPoint);
       return;
     }
     if (active != e.pointer) return;
@@ -3975,6 +4002,10 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
     _lastDirection = e.orientation - rotation;
     final p = filter.sample(raw, e.timeStamp, milliseconds: smoothMs);
     widget.doc.strokeSpeed = filter.speed;
+    if (widget.doc.tool == DrawingTool.smudge) {
+      queueSmudge(p);
+      return;
+    }
     if (widget.doc.tool == DrawingTool.select) {
       if (moving) {
         dragMove(p);
@@ -4120,6 +4151,9 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
         } else {
           if (shapeHold.fitted != null) {
             renderShapeAt(logical(e.localPosition));
+          } else if (widget.doc.tool == DrawingTool.smudge) {
+            clearSmudgeFrame();
+            widget.doc.extend(logical(e.localPosition), _lastPressure, _lastTilt, _lastDirection);
           } else if (smoothMs > 0 || widget.doc.activePixelTip != null) {
             widget.doc.extend(
               logical(e.localPosition),

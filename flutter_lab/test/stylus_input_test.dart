@@ -302,6 +302,43 @@ void main() {
     },
   );
 
+  testWidgets('smudge coalesces move bursts, flushes on lift and rolls back on cancel', (t) async {
+    final doc = await open(t);
+    final surface = find.byKey(const ValueKey('drawing-surface'));
+    final center = t.getCenter(surface);
+    final paper = t.state(find.byWidgetPredicate((w) => w.runtimeType.toString() == '_Paper')) as dynamic;
+    final start = paper.logical(center - t.getTopLeft(surface)) as Offset;
+    doc.tool = DrawingTool.pen;
+    doc.size = 12;
+    doc.start(start, 1, 0, 0);
+    doc.finish();
+    final before = doc.encode();
+    doc.tool = DrawingTool.smudge;
+    doc.size = 32;
+    final pen = await t.createGesture(kind: PointerDeviceKind.stylus);
+    await pen.down(center);
+    for (var x = 1; x <= 20; x++) {
+      await pen.moveTo(center + Offset(x.toDouble(), 0));
+    }
+    expect(doc.encode(), before);
+    await pen.up();
+    await t.pump();
+    expect(doc.encode(), isNot(before));
+    expect(doc.undoCount, 2);
+    doc.undo();
+    expect(doc.encode(), before);
+    await pen.down(center);
+    await pen.moveTo(center + const Offset(15, 0));
+    await t.pump();
+    expect(doc.encode(), isNot(before));
+    await pen.moveTo(center + const Offset(20, 0));
+    await pen.cancel();
+    await t.pump();
+    expect(doc.encode(), before);
+    expect(doc.undoCount, 1);
+    await close(t);
+  });
+
   testWidgets(
     'lifting either end of the pen or hovering outside removes its preview',
     (t) async {

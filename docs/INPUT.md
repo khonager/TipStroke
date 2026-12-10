@@ -638,3 +638,9 @@ Moving the pen above the sheet updates an independent cursor overlay. The
 outline uses a dark outer stroke and a light inner stroke at fixed display-pixel
 widths. Leaving the paper or lowering the pen clears it. Selection, Lasso fill
 and navigation-only modes suppress the brush cursor.
+
+During a Smudge drag, the shared editor uses the most recent position, pressure
+and bearing received for the next display frame. The brush still interpolates
+between those positions in document space. Lifting the pen applies the release
+position before committing the stroke. Cancellation drops the queued sample and
+restores the original pixels.
