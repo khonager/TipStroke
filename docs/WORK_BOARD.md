@@ -11,6 +11,7 @@
 | 3. Gallery | Reorder, import, preview size and selection take an extra menu visit in the wide Flutter gallery. | Expose the actions on wide screens and keep the compact menus. |
 | 4. Pen feedback | Flutter repaints artwork to move the hover outline and processes successive Smudge moves before the next display frame. | Isolate cursor painting and check release, cancellation and undo when combining Smudge moves. |
 | 5. Large ink strokes | A 1032 px round brush on the installed Flutter build leaves visible gaps between displayed frames. | Measure the same diameter and path, and verify exact saved pixels after optimizing the rasterizer. |
+| 6. Large-tip hover | On the tablet the tip-size indicator can disappear around 500 px. | Check both sides of 500 px and a tip wider than the visible paper. Keep the true diameter and a visible pen location. |
 
 ## What you can install
 
