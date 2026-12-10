@@ -167,24 +167,33 @@ extension EditorController {
         finishCanvasInteraction()
         let source = document.snapshot(), revision = document.revision
         let editor = ResizeCanvasController(snapshot: source)
-        editor.apply = { [weak self] rect in
-            guard let self else { return }
+        func commit(_ operation: @escaping () throws -> DocumentSnapshot, reduction: Bool) {
             self.view.isUserInteractionEnabled = false
             ProjectStore.shared.queue.async {
-                let result = Result { () -> DocumentSnapshot in
-                    let working = RasterDocument(snapshot: source)
-                    try working.resize(width: Int(rect.width), height: Int(rect.height), left: Int(rect.minX), top: Int(rect.minY))
-                    return working.snapshot()
-                }
+                let result = Result { try operation() }
                 DispatchQueue.main.async {
                     self.view.isUserInteractionEnabled = true
                     do {
-                        try self.document.installResize(result.get(), expectedRevision: revision)
+                        if reduction {
+                            try self.document.installReduction(result.get(), expectedRevision: revision)
+                        } else {
+                            try self.document.installResize(result.get(), expectedRevision: revision)
+                        }
                         self.viewport.canvas.bounds = self.document.bounds; self.viewport.contentSize = self.document.bounds.size
                         self.viewport.fit(); self.changed()
                     } catch { self.showError(error) }
                 }
             }
+        }
+        editor.apply = { rect in
+            commit({
+                let working = RasterDocument(snapshot: source)
+                try working.resize(width: Int(rect.width), height: Int(rect.height), left: Int(rect.minX), top: Int(rect.minY))
+                return working.snapshot()
+            }, reduction: false)
+        }
+        editor.reduce = { divisor in
+            commit({ try ProjectStore.reduceResolution(source, divisor: divisor) }, reduction: true)
         }
         present(EditorSheetNavigationController(rootViewController: editor), animated: true)
     }
