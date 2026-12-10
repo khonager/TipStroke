@@ -29,7 +29,7 @@ The chooser restoration, airbrush opacity fix and wide-round overlap optimizatio
 
 6. The native quick chooser has an actions menu on each tip. Flutter still requires opening the full library to favorite a tip, move its pin or edit its groups. The quick chooser now handles favorites, pin order, group membership and custom tip names. Selecting a tip still takes one tap.
 
-The physical Pad 6 check found occasional trailing ink, stock Ink lag near 1000 px and a flickering hover outline near 2000 px. Compare stock Ink separately from Jetpack Round and check a moving large hover rim. A physical iPad is unavailable. The shared iOS host already routes system Pencil tap and squeeze actions. Check a fallback for pens without a barrel gesture.
+The physical Pad 6 check found occasional trailing ink, stock Ink lag near 1000 px and a flickering hover outline near 2000 px. Compare stock Ink separately from Jetpack Round and check a moving large hover rim. A physical iPad is unavailable. The shared iOS host already routes system Pencil tap and squeeze actions. Use only gestures the hardware reports. On the Pad 6 the revised stock Ink showed 56 advances at full pressure and 42 at 70% pressure. The 2000 px moving rim retained stronger contrast on both sides. A repeat check with the physical pen is pending.
 
 ## What you can install
 

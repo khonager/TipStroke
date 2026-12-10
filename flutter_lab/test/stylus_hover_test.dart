@@ -4,6 +4,34 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ink_lab/stylus_hover.dart';
 
 void main() {
+  testWidgets('2000 px moving rim retains dark and light pixels between screen pixels', (t) async {
+    const ratio = 2.5;
+    final point = ValueNotifier<Offset?>(null);
+    addTearDown(point.dispose);
+    final painter = StylusHoverPainter(point, const Offset(-480, -230), 0,
+        .25, const Size(3000, 3000), 2000, ratio);
+    for (final dx in [0.0, .4, .8, 1.2]) {
+      point.value = Offset(1000 + dx, 1000);
+      final recorder = ui.PictureRecorder();
+      final canvas = Canvas(recorder)..scale(ratio);
+      canvas.drawColor(const Color(0xff808080), ui.BlendMode.src);
+      painter.paint(canvas, const Size(40, 40));
+      final picture = recorder.endRecording();
+      final values = await t.runAsync(() async {
+        final image = await picture.toImage(100, 100);
+        try {
+          final pixels = (await image.toByteData(format: ui.ImageByteFormat.rawRgba))!;
+          return [for (int x = 43; x < 58; x++) pixels.getUint8((50 * 100 + x) * 4)];
+        } finally {
+          image.dispose();
+          picture.dispose();
+        }
+      });
+      expect(values!.any((v) => v < 60), isTrue);
+      expect(values.any((v) => v > 220), isTrue);
+    }
+  });
+
   testWidgets(
     'wide hover draws its real rim across 500 px and stays visible when clipped',
     (tester) async {
