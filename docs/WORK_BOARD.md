@@ -16,6 +16,11 @@
 
 The local `flutter-tablet-parity` build is installed alongside the existing app on the Xiaomi Pad 6 as **TipStroke Parity**. Device checks covered the centered chooser, access to the full library, reopening the test drawing, and the 515–517 px hover rim. The shared suite passed 516 tests, and the fixture-dependent native edit and replay checks passed separately. The [large brush measurements](PERFORMANCE.md#wide-jetpack-round-on-a-2816-px-square) compare both Flutter builds. A matched Kotlin pen-latency measurement and physical Apple Pencil testing are still open.
 
+## Pad 6 comparison follow-up
+
+1. Reopen the quick chooser after searching and switching sections. Kotlin retains the drawing and eraser positions separately. Flutter currently creates fresh search and scroll controllers each time. Preserve the active search, section and grid position during the drawing session.
+2. Compare five brush marks and the visible advance of ordinary and wide round strokes in both editors on a 2816 px square at 63% zoom. Record physical pen feel separately from injected events.
+
 ## What you can install
 
 - **Android via Core · .44 verified.** Choose TipStroke → Development → Other versions → 0.1.0-flutter.44. The Core picker upgraded .43 on an emulator. This build adds drawing through toolbar gaps, drawing-progress export speed and two-sided drops for timed media layers. [Core upgrade](https://github.com/khonager/TipStroke/actions/runs/47204199148) · [Signed APK](https://github.com/khonager/TipStroke/releases/tag/flutter-lab-44)
