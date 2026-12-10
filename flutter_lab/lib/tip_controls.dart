@@ -332,7 +332,7 @@ class _PrecisionSliderState extends State<_PrecisionSlider> {
               ? null
               : (event) {
                   if (!moved) {
-                    pointer = null;
+                    setState(() => pointer = null);
                     widget.chooseUnit!(context, event.globalPosition);
                   }
                 },

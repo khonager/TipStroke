@@ -1,5 +1,6 @@
 import 'dart:io';
 import 'package:flutter/material.dart';
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ink_lab/brush_preferences.dart';
@@ -225,6 +226,15 @@ void main() {
         await tester.pump();
         expect(doc.size, greaterThan(20));
         final firstSize = doc.size, firstOpacity = doc.tipOpacity;
+        expect(find.textContaining('Size\n'), findsNothing);
+        final hover = await tester.createGesture(kind: PointerDeviceKind.stylus);
+        await hover.addPointer(location: sizeRect.center);
+        await hover.moveTo(sizeRect.center);
+        await tester.pump();
+        expect(find.textContaining('Size\n'), findsOneWidget);
+        await hover.moveTo(Offset(sizeRect.left - 100, sizeRect.top));
+        await hover.removePointer();
+        await tester.pump();
         expect(find.textContaining('Size\n'), findsNothing);
         final drag = await tester.startGesture(sizeRect.center);
         await tester.pump();
