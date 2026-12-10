@@ -27,6 +27,8 @@ The chooser restoration, airbrush opacity fix and wide-round overlap optimizatio
 
 5. Compare the library Pencil’s broad tilted marks. The Flutter ramp becomes much darker than the native graphite at high tilt. The stock library Pencil now preserves translucent grain where dabs overlap within one stroke. A retrace and Undo regression checks that layering a separate stroke still deepens the mark. Physical pen feedback remains open.
 
+6. The native quick chooser has an actions menu on each tip. Flutter still requires opening the full library to favorite a tip, move its pin or edit its groups. Add those actions to the chooser and keep selecting a tip a single tap.
+
 ## What you can install
 
 - **Android via Core · .44 verified.** Choose TipStroke → Development → Other versions → 0.1.0-flutter.44. The Core picker upgraded .43 on an emulator. This build adds drawing through toolbar gaps, drawing-progress export speed and two-sided drops for timed media layers. [Core upgrade](https://github.com/khonager/TipStroke/actions/runs/47204199148) · [Signed APK](https://github.com/khonager/TipStroke/releases/tag/flutter-lab-44)
