@@ -1245,3 +1245,10 @@ in `flutter_lab`. On the Xiaomi Pad 6 with Flutter .44, three 700 ms
 ADB stylus swipes at 1032 px yielded SurfaceFlinger p95 presentation gaps of
 55.7, 62.6 and 76.5 ms. The display period was 6.94 ms. These measurements
 include presentation and exclude physical pen sensing.
+
+On the same Pad 6, the local arm64 release build with the tile span change
+produced p95 presentation gaps of 34.8, 28.0 and 34.7 ms. Both Flutter builds
+used the 2816 px square, 63% fitted zoom, 1032 px Jetpack Round and the same
+700 ms ADB swipe coordinates. Each used its own test drawing. This trial
+measures app frame delivery during repeated strokes over paint. Physical pen
+latency and a matched Kotlin front-buffer measurement remain open.
