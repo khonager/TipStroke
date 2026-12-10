@@ -2,6 +2,12 @@ name: Compare Android drawing editors
 on:
   workflow_call:
   workflow_dispatch:
+    inputs:
+      comparison_tag:
+        description: Published Flutter lab release tag
+        type: string
+        required: true
+        default: flutter-lab-44
 permissions:
   contents: read
 jobs:
@@ -23,15 +29,17 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
-        if: github.ref != 'refs/heads/experiment/flutter-comparison'
+        if: inputs.comparison_tag == ''
         with:
           name: tipstroke-flutter-lab
       - name: Fetch the published comparison build
-        if: github.ref == 'refs/heads/experiment/flutter-comparison'
+        if: inputs.comparison_tag != ''
         env:
           GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.comparison_tag }}
         run: |
-          gh release download flutter-lab-6 --pattern 'TipStroke-Flutter-Lab.apk*'
+          [[ "$RELEASE_TAG" =~ ^flutter-lab-[0-9]+$ ]]
+          gh release download "$RELEASE_TAG" --pattern 'TipStroke-Flutter-Lab.apk*'
       - name: Verify the comparison APK
         run: sha256sum -c TipStroke-Flutter-Lab.apk.sha256
       - name: Install trace processor and image reader
