@@ -666,3 +666,5 @@ Size sits above opacity in a single vertical rail, up to 56 logical pixels wide.
 Layers docks at the right edge on a transparent backdrop. In portrait it uses at most 55% of the safe height so the rest of the sheet remains visible. Layer drag labels stay inside the palette.
 
 Holding a layer over a valid destination previews its stacking order on the live canvas. Leaving the list or canceling restores the original order. Dropping commits one undoable change.
+
+The color picker leaves the surrounding artwork at its actual brightness. On-canvas filter adjustments open at the right edge, and tablet selection placement leaves room for the artwork beside its confirmation controls.

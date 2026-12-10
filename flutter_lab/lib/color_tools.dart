@@ -189,7 +189,7 @@ Future<int?> chooseArtistColor(
   List<int> Function(int)? sampleDrawing,
 }) => showDialog<int>(
   context: context,
-  barrierColor: const Color(0x16000000),
+  barrierColor: Colors.transparent,
   builder: (_) => Theme(
     data: tipStrokeTheme(),
     child: _ColorPanel(

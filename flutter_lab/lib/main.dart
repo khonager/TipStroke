@@ -1634,11 +1634,8 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     final selectionControls = Stack(
       alignment: Alignment.center,
       children: [
-        Visibility(
-          visible: !doc.hasFloatingMove,
-          maintainState: true,
-          maintainAnimation: true,
-          maintainSize: true,
+        Offstage(
+          offstage: doc.hasFloatingMove,
           child: SelectionControls(
             doc: doc,
             selectionShape: selectionShape,
@@ -2111,16 +2108,17 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
                           ),
                           if (selection != null || deselect != null)
                             Align(
-                              alignment: Alignment.bottomCenter,
+                              alignment: Alignment.bottomRight,
                               child: Padding(
-                                padding: const EdgeInsets.fromLTRB(80, 0, 112, 7),
-                                child: ChromeIsland(
-                                  child: SingleChildScrollView(
+                                padding: const EdgeInsets.fromLTRB(4, 0, 4, 7),
+                                child: ConstrainedBox(
+                                  constraints: const BoxConstraints(maxWidth: 340),
+                                  child: ChromeIsland(child: SingleChildScrollView(
                                     child: Column(mainAxisSize: MainAxisSize.min, children: [
                                       if (selection != null) selection,
                                       if (deselect != null) deselect,
                                     ]),
-                                  ),
+                                  )),
                                 ),
                               ),
                             ),

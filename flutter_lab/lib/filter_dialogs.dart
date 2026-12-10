@@ -114,13 +114,13 @@ class _FilterState extends State<_FilterEditor> {
         alignment: sidePanel
             ? Alignment.centerRight
             : widget.onCanvas
-            ? Alignment.bottomCenter
+            ? Alignment.bottomRight
             : null,
         insetPadding: widget.onCanvas ? const EdgeInsets.all(8) : null,
         constraints: !widget.onCanvas
             ? null
             : BoxConstraints(
-                maxWidth: sidePanel ? math.min(440, area.width * .55) : 440,
+                maxWidth: math.min(328, area.width - 16),
                 maxHeight: sidePanel ? area.height : area.height * .5,
               ),
         title: const Text('Raster adjustment'),
