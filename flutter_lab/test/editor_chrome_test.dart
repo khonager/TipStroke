@@ -285,6 +285,12 @@ void main() {
       }
       final dockPen = find.byKey(const ValueKey('dock-pen'));
       final penPosition = tester.getCenter(dockPen);
+      if (size.shortestSide >= 600 && size.width >= 900 && size.width > size.height) {
+        final pencil = tester.getCenter(find.byKey(const ValueKey('dock-pencil')));
+        expect(pencil.dx, penPosition.dx);
+        expect(pencil.dy, lessThan(penPosition.dy));
+        expect(tester.getCenter(find.byTooltip('Colors')).dy, closeTo(undo.dy, 4));
+      }
       final paperRect = tester.getRect(surface);
       expect(paperRect, Offset.zero & size);
       final canvasBox = tester.renderObject(surface);

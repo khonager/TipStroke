@@ -1335,9 +1335,13 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
   }
 
   @override
-  Widget build(BuildContext context) {
-    final screen = MediaQuery.sizeOf(context);
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) => _buildEditor(context, constraints.biggest),
+  );
+
+  Widget _buildEditor(BuildContext context, Size screen) {
     final tablet = screen.shortestSide >= 600;
+    final tabletRails = tablet && screen.width > screen.height && screen.width >= 900;
     final landscapeRails = !tablet && screen.width > screen.height;
     final gestures = brushPrefs?.gestures ?? initialGestures;
     final touchMode = IconButton(
@@ -1365,7 +1369,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     );
     final tools = ToolDock(
       currentTool: doc.tool,
-      vertical: landscapeRails,
+      vertical: landscapeRails || tabletRails,
       action: drawingAction,
       onSelect: _select,
       onTools: _openDrawingTools,
@@ -1427,6 +1431,47 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
         ),
       ),
     );
+    Widget pinnedButton(int index, LibraryBrush brush) {
+      final selected = doc.tool == DrawingTool.pen &&
+          (doc.activePixelTip?.id ?? doc.libraryBrush?.id) == brush.id;
+      return Tooltip(
+        message: 'Pinned brush: ${brush.name}',
+        child: TextButton(
+          onPressed: () {
+            if (selected) {
+              _pickLibraryBrush(pin: index);
+            } else {
+              _equipBrush(brush, erasing: false);
+            }
+          },
+          onLongPress: () => _pickLibraryBrush(pin: index),
+          style: TextButton.styleFrom(
+            minimumSize: const Size(36, 34),
+            padding: const EdgeInsets.symmetric(horizontal: 6),
+            foregroundColor: selected ? canvasAccent : null,
+            backgroundColor: selected && tabletRails ? Colors.white : null,
+          ),
+          child: tabletRails
+              ? SizedBox(
+                  width: 44,
+                  child: BrushSpecimen(
+                    brush: brush,
+                    revision: identical(brush, doc.activeBrush) ? brushPreviewRevision : 0,
+                    height: 24,
+                  ),
+                )
+              : Icon(switch (brush.id) {
+                  'pencil-v1' => Icons.edit_outlined,
+                  'airbrush-v1' => Icons.blur_on,
+                  'hard-airbrush-v1' => Icons.grain,
+                  'calligraphy-v1' => Icons.gesture,
+                  'ink-v1' => Icons.show_chart,
+                  _ => Icons.brush_outlined,
+                }, size: 15),
+        ),
+      );
+    }
+    final tabletPins = tabletRails ? brushPrefs?.pinnedTips : null;
     final nibControls = Column(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -1498,7 +1543,8 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
             ],
           ),
         ),
-        if (brushPrefs case final prefs? when doc.tool == DrawingTool.pen)
+        if (brushPrefs case final prefs? when doc.tool == DrawingTool.pen &&
+            (!tabletRails || prefs.dockCategories.isNotEmpty))
           ConstrainedBox(
             constraints: BoxConstraints(
               maxWidth: screen.width < 400 ? 140 : 235,
@@ -1508,35 +1554,8 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  for (final (index, brush) in prefs.pinnedTips.indexed)
-                    Tooltip(
-                      message: 'Pinned brush: ${brush.name}',
-                      child: TextButton(
-                        onPressed: () {
-                          if ((doc.activePixelTip?.id ?? doc.libraryBrush?.id) == brush.id) {
-                            _pickLibraryBrush(pin: index);
-                          } else {
-                            _equipBrush(brush, erasing: false);
-                          }
-                        },
-                        onLongPress: () => _pickLibraryBrush(pin: index),
-                        style: TextButton.styleFrom(
-                          minimumSize: const Size(36, 34),
-                          padding: const EdgeInsets.symmetric(horizontal: 6),
-                          foregroundColor: (doc.activePixelTip?.id ?? doc.libraryBrush?.id) == brush.id
-                              ? canvasAccent
-                              : null,
-                        ),
-                        child: Icon(switch (brush.id) {
-                          'pencil-v1' => Icons.edit_outlined,
-                          'airbrush-v1' => Icons.blur_on,
-                          'hard-airbrush-v1' => Icons.grain,
-                          'calligraphy-v1' => Icons.gesture,
-                          'ink-v1' => Icons.show_chart,
-                          _ => Icons.brush_outlined,
-                        }, size: 15),
-                      ),
-                    ),
+                  if (!tabletRails) for (final (index, brush) in prefs.pinnedTips.indexed)
+                    pinnedButton(index, brush),
                   for (final category in prefs.dockCategories)
                     TextButton.icon(
                       onPressed: () => _pickLibraryBrush(category: category),
@@ -1790,6 +1809,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
                 if (!_controlsHidden && _strokeViewport == null)
                   _drawingChrome(CanvasHeader(
                     title: widget.title,
+                    colors: tabletRails ? inkControls : null,
                     exit: Navigator.canPop(context) ? _exitEditor : null,
                     layerName: doc.layerName(doc.activeLayer),
                     touchMode: touchMode,
@@ -2034,6 +2054,53 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
                       fit: StackFit.expand,
                       children: [
                         canvasOverlays,
+                        if (!_controlsHidden && !_transformingPhoto && tabletRails) ...[
+                          Align(
+                            alignment: Alignment.centerLeft,
+                            child: Padding(
+                              padding: const EdgeInsets.only(left: 8),
+                              child: ConstrainedBox(
+                                constraints: const BoxConstraints(maxWidth: 72),
+                                child: ChromeIsland(
+                                  child: Column(mainAxisSize: MainAxisSize.min, children: [
+                                    if (tabletPins != null && tabletPins.isNotEmpty)
+                                      Flexible(
+                                        child: ListView.builder(
+                                          primary: false,
+                                          shrinkWrap: true,
+                                          itemCount: tabletPins.length,
+                                          itemExtent: 42,
+                                          itemBuilder: (_, i) => pinnedButton(i, tabletPins[i]),
+                                        ),
+                                      ),
+                                    Flexible(
+                                      child: ConstrainedBox(
+                                        constraints: const BoxConstraints(maxHeight: 380),
+                                        child: tools,
+                                      ),
+                                    ),
+                                  ]),
+                                ),
+                              ),
+                            ),
+                          ),
+                          if (selection != null || preset != null || deselect != null)
+                            Align(
+                              alignment: Alignment.bottomCenter,
+                              child: Padding(
+                                padding: const EdgeInsets.fromLTRB(80, 0, 112, 7),
+                                child: ChromeIsland(
+                                  child: SingleChildScrollView(
+                                    child: Column(mainAxisSize: MainAxisSize.min, children: [
+                                      if (selection != null) selection,
+                                      if (preset != null) preset,
+                                      if (deselect != null) deselect,
+                                    ]),
+                                  ),
+                                ),
+                              ),
+                            ),
+                        ],
                         if (!_controlsHidden && !_transformingPhoto && tablet && selection == null)
                           Align(
                             alignment: Alignment.centerRight,
@@ -2051,7 +2118,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
                       ],
                     ),
                   ),
-                  if (!_controlsHidden && _strokeViewport == null)
+                  if (!tabletRails && !_controlsHidden && _strokeViewport == null)
                     _drawingChrome(CanvasFooter(
                       tools: tools,
                       colors: inkControls,

@@ -82,6 +82,7 @@ class CanvasHeader extends StatelessWidget {
     required this.more,
     required this.layerName,
     required this.openLayers,
+    this.colors,
     required this.touchMode,
     required this.zoomPercent,
   });
@@ -90,6 +91,7 @@ class CanvasHeader extends StatelessWidget {
   final Widget Function(bool withLabel) exportMenu;
   final Widget more;
   final Widget touchMode;
+  final Widget? colors;
   final ValueListenable<int> zoomPercent;
   final ValueChanged<Rect> openLayers;
 
@@ -229,6 +231,10 @@ class CanvasHeader extends StatelessWidget {
                 ),
               ),
               SizedBox(width: width < 360 ? 4 : 7),
+              if (colors != null) ...[
+                ChromeIsland(child: SizedBox(width: 170, child: colors)),
+                const SizedBox(width: 4),
+              ],
               if (width >= 360) ...[
                 ChromeIsland(child: touchMode),
                 const SizedBox(width: 4),

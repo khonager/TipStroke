@@ -200,3 +200,8 @@ Use the same saved artwork, settings, canvas size and action order in both edito
 | Durability and output | Large brushes, sampled input, sparse/dense 1K to 8K, many painted layers, undo/redo budget, pressure and process reporting, memory warnings, long timeline working set, interrupted saves, replay/seek, PNG alpha, JPEG/WebP, GIF/MP4/PNG sequence, and destination selection. | `sketch_store_test.dart`, `progress_export_test.dart`, gallery upgrade, codec comparison and benchmark workflows. Simulators check logic and persistence. Physical hardware is required for pen latency, hover and real memory pressure. |
 
 For a lower, clipped or blended layer with clustered paint, filter preview counts distinct neighboring tiles at the widest supported radius. Up to 48 tiles can preview inside the full layer stack. Larger footprints still use the isolated preview when the upper-layer overlay is unavailable.
+
+Landscape tablets with at least 900 logical pixels of width show pinned brush
+samples and drawing tools on the left, the color shelf beside Layers, and size
+and opacity on the right. The brush rail scrolls when the saved pins exceed the
+available height. Selecting a different tool keeps the pins within reach.
