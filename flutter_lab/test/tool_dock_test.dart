@@ -196,7 +196,7 @@ void main() {
           ),
         ),
       );
-      expect(find.text('Strength'), findsOneWidget);
+      expect(find.byKey(const ValueKey('tip-Strength')), findsOneWidget);
       expect(find.byType(Slider), findsNWidgets(2));
       await tester.tap(find.byTooltip('Hide tip sliders'));
       await tester.pump();
@@ -207,7 +207,8 @@ void main() {
       );
       await tester.tap(find.byTooltip('Show tip sliders'));
       await tester.pump();
-      expect(find.text('80 px'), findsOneWidget);
+      expect(find.textContaining('80 px'), findsNothing);
+      expect(doc.size, 80);
       expect(tester.takeException(), isNull);
     },
   );
