@@ -1,7 +1,7 @@
 name: Mobile MP4 codec round trip
 on:
   push:
-    branches: [experiment/flutter-drawing, experiment/flutter-codecs]
+    branches: [unstable]
     paths:
       - 'flutter_lab/**'
       - 'tools/configure-flutter-android.sh'

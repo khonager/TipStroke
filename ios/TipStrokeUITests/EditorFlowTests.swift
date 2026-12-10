@@ -12,6 +12,51 @@ final class EditorFlowTests: XCTestCase {
         #endif
     }
 
+    func testSharedCanvasResizePreviewAndApply() {
+        continueAfterFailure = false
+        XCUIDevice.shared.orientation = .portrait
+        let app = XCUIApplication()
+        launchNativeGallery(app)
+        func element(_ label: String) -> XCUIElement {
+            app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", label)).firstMatch
+        }
+        func openResize() {
+            let button = app.buttons["Resize canvas"]
+            if !button.isHittable { app.buttons["Canvas actions"].tap() }
+            XCTAssertTrue(button.waitForExistence(timeout: 10))
+            button.tap()
+            XCTAssertTrue(element("Resolution…").waitForExistence(timeout: 10))
+        }
+        app.navigationBars.buttons["Add"].tap()
+        XCTAssertTrue(element("Create").waitForExistence(timeout: 10))
+        element("Create").tap()
+        XCTAssertTrue(app.buttons["Gallery"].waitForExistence(timeout: 10))
+        openResize()
+        let dimensions = app.descendants(matching: .any).matching(
+            NSPredicate(format: "label BEGINSWITH %@", "Resize canvas · ")).firstMatch
+        let original = dimensions.label
+        func cropRightEdge() {
+            let handle = app.descendants(matching: .any)["resize-handle-2-1"]
+            let start = handle.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            start.press(forDuration: 0.15, thenDragTo: start.withOffset(CGVector(dx: -30, dy: 0)))
+        }
+        cropRightEdge()
+        XCTAssertNotEqual(dimensions.label, original)
+        element("Reset").tap()
+        XCTAssertEqual(dimensions.label, original)
+        element("Resolution…").tap()
+        XCTAssertTrue(element("25%").waitForExistence(timeout: 10))
+        element("25%").tap()
+        element("Cancel").tap()
+        cropRightEdge()
+        let cropped = dimensions.label
+        element("Apply").tap()
+        XCTAssertTrue(app.buttons["Gallery"].waitForExistence(timeout: 10))
+        openResize()
+        XCTAssertEqual(dimensions.label, cropped)
+        element("Cancel").tap()
+    }
+
     func testCreateDrawUndoRedoSaveReopenAndRotate() throws {
         continueAfterFailure = false
         XCUIDevice.shared.orientation = .portrait

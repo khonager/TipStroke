@@ -1,7 +1,7 @@
 name: Embedded Flutter editor on iPhone and iPad
 on:
   push:
-    branches: [experiment/flutter-drawing, experiment/flutter-ios-host]
+    branches: [unstable]
     paths:
       - 'flutter_lab/**'
       - 'ios/**'
@@ -34,7 +34,7 @@ jobs:
           java-version: '17'
       - uses: gradle/actions/setup-gradle@v4
         with:
-          cache-read-only: ${{ github.ref != 'refs/heads/experiment/flutter-drawing' }}
+          cache-read-only: ${{ github.ref != 'refs/heads/unstable' }}
       - name: Identify the Apple toolchain
         id: apple-toolchain
         run: echo "build=$(xcodebuild -version | awk '/Build version/{print $3}')" >> "$GITHUB_OUTPUT"

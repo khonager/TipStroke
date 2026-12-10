@@ -36,7 +36,7 @@ Use these entry points for the shared editor. Plain Gradle builds of `:app` prov
 
 Update the relevant document in `docs/` whenever architecture, input behavior, brush semantics, performance constraints, project format, or roadmap changes.
 
-Keep the canonical board on `followup/flutter-canvas-controls` in `docs/WORK_BOARD.md` current when active milestones, release verification or blockers change. Bundle updates with the work.
+Keep the canonical board on `unstable` in `docs/WORK_BOARD.md` current when active milestones, release verification or blockers change. Bundle updates with the work.
 
 ## Shared feature development
 

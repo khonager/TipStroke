@@ -1,7 +1,7 @@
 name: Native drawing to Flutter
 on:
   push:
-    branches: [experiment/flutter-drawing]
+    branches: [unstable]
     paths:
       - 'flutter_lab/**'
       - 'drawing-android/src/**'

@@ -1,8 +1,7 @@
 name: Compare Android drawing editors
 on:
   workflow_call:
-  push:
-    branches: [experiment/flutter-comparison]
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
