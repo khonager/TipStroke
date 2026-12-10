@@ -651,7 +651,7 @@ void main() {
       trackBoundary.debugResetMetrics();
       final start = trackBefore.center;
       final gesture = await t.startGesture(start);
-      await gesture.moveBy(const Offset(-35, 0));
+      await gesture.moveBy(Offset(-trackBefore.width * .1, 0));
       await gesture.moveBy(const Offset(5, 0));
       expect(previews, 0);
       await t.pump();

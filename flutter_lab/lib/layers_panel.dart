@@ -1,6 +1,6 @@
 part of 'document_settings.dart';
 
-/// Open alongside the tapped toolbar control in root-overlay coordinates.
+/// Dock at the screen edge and use the toolbar anchor for vertical clearance.
 /// The transparent barrier lets artists compare their layers against the paper.
 Future<void> showLayersPanel(
   BuildContext context,
@@ -47,7 +47,7 @@ Future<void> showLayersPanel(
         if (safe.isEmpty) return const SizedBox.shrink();
         final width = math.min(
           safe.width,
-          (safe.width * .84).clamp(280.0, 360.0),
+          (safe.width * .67).clamp(260.0, 312.0),
         );
         final hasAnchor =
             point != null &&
@@ -65,12 +65,9 @@ Future<void> showLayersPanel(
         final available = opensUp ? above - safe.top : safe.bottom - below;
         final maxHeight = math.min(
           available,
-          math.min(560.0, safe.height * .84),
+          math.min(560.0, safe.height * (safe.height > safe.width ? .55 : .84)),
         );
-        final left = ((hasAnchor ? point.right : safe.right) - width).clamp(
-          safe.left,
-          safe.right - width,
-        );
+        final left = safe.right - width;
         return Stack(
           children: [
             Positioned(
@@ -446,7 +443,8 @@ class _LayerControlsState extends State<_LayerControls>
               ),
             ),
           Positioned(
-            left: (local.dx + 14).clamp(0, math.max(0, box.size.width - 156)),
+            left: (local.dx + 14).clamp(viewport.left - origin.dx,
+                math.max(viewport.left - origin.dx, viewport.right - origin.dx - 156)),
             top: (local.dy - 54).clamp(0, math.max(0, box.size.height - 54)),
             width: 156,
             child: Material(
