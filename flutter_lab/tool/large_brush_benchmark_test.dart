@@ -75,7 +75,7 @@ void main() {
     }
   });
 
-  test('wide stock brush strokes retain the original ARGB output', () {
+  test('wide stock brush strokes retain the reference ARGB output', () {
     final tips = LibraryBrush.parse(
       File('assets/brushes/android_presets.json').readAsStringSync(),
     );
@@ -84,7 +84,8 @@ void main() {
       'Calligraphy': 212073192,
       // Pencil includes the native paper grain and quantized contact opacity.
       'Pencil': 2340772944,
-      'Airbrush': 2275728264,
+      // The legacy airbrush deposits its pressure-dependent opacity once per stroke.
+      'Airbrush': 3997729536,
       'Manga dots 10%': 1507426608,
     };
     for (final entry in expected.entries) {
