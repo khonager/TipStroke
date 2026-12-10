@@ -11,6 +11,13 @@ import 'package:ink_lab/brush_exchange.dart';
 import 'package:ink_lab/brush_preferences.dart';
 import 'package:ink_lab/sketch.dart';
 
+class _ChooserPreferences extends BrushPreferences {
+  _ChooserPreferences(List<LibraryBrush> stock) : super(File('unused'), stock);
+
+  @override
+  Future<void> save() async {}
+}
+
 void main() {
   late List<LibraryBrush> stock;
   setUp(
@@ -44,9 +51,7 @@ void main() {
   });
 
   testWidgets('favorite and reorder a pinned tip without leaving the chooser', (t) async {
-    final dir = Directory.systemTemp.createTempSync('tip-actions');
-    addTearDown(() => dir.deleteSync(recursive: true));
-    final prefs = BrushPreferences(File('${dir.path}/prefs.json'), stock);
+    final prefs = _ChooserPreferences(stock);
     final first = prefs.pinnedTips.first;
     await t.pumpWidget(MaterialApp(home: Scaffold(body: BrushShelf(
       library: prefs, active: first, forPin: true, centered: true,
@@ -58,12 +63,7 @@ void main() {
       await t.pumpAndSettle();
       await t.tap(find.text(action));
       await t.pumpAndSettle();
-      for (var i = 0; i < 80; i++) {
-        final menus = t.widgetList<PopupMenuButton<String>>(find.byType(PopupMenuButton<String>));
-        if (menus.every((menu) => menu.enabled)) break;
-        await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 5)));
-        await t.pump();
-      }
+
     }
     await choose('Add to favorites');
     expect(prefs.favorites, contains(first.id));
