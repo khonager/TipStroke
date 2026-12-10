@@ -20,6 +20,7 @@ The local `flutter-tablet-parity` build is installed alongside the existing app 
 
 1. Reopen the quick chooser after searching and switching sections. Kotlin retains the drawing and eraser positions separately. Flutter currently creates fresh search and scroll controllers each time. Preserve the active search, section and grid position during the drawing session.
 2. Compare five brush marks and the visible advance of ordinary and wide round strokes in both editors on a 2816 px square at 63% zoom. Record physical pen feel separately from injected events.
+3. The 32 px Hard airbrush ramp darkened toward solid ink in Flutter while Kotlin retained the preset’s translucent stroke. Check within-stroke overlap against opacity and verify that a second stroke still builds color.
 
 ## What you can install
 
