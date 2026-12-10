@@ -12,6 +12,7 @@
 | 4. Pen feedback | Flutter repaints artwork to move the hover outline and processes successive Smudge moves before the next display frame. | Isolate cursor painting and check release, cancellation and undo when combining Smudge moves. |
 | 5. Large ink strokes | A 1032 px round brush on the installed Flutter build leaves visible gaps between displayed frames. | Measure the same diameter and path, and verify exact saved pixels after optimizing the rasterizer. |
 | 6. Large-tip hover | On the tablet the tip-size indicator is normal at 515 px, fades at 516 px and disappears at 517 px. | Check these three adjacent sizes and a tip wider than the visible paper. Keep the true diameter and a visible pen location. |
+| 7. Chooser placement | The first tablet build opens the quick chooser in a full-width bottom sheet. The Kotlin chooser is centered and capped at 640 dp. | Center the tablet chooser, leave the canvas visible around it, and give the full library room for its larger cards. |
 
 ## What you can install
 
