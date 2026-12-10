@@ -486,22 +486,27 @@ class LandscapeCanvasWorkspace extends StatelessWidget {
                         alignment: reverse
                             ? Alignment.centerLeft
                             : Alignment.centerRight,
-                        child: SingleChildScrollView(
-                          child: ChromeIsland(
-                            child: Padding(
-                              padding: const EdgeInsets.all(3),
-                              child: Column(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  colors,
-                                  if (brush != null) brush!,
-                                  if (tip != null) tip!,
-                                  if (deselect != null) deselect!,
-                                  if (selection != null) selection!,
-                                ],
+                        child: Row(
+                          textDirection: reverse ? TextDirection.rtl : TextDirection.ltr,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Flexible(
+                              child: SingleChildScrollView(
+                                child: ChromeIsland(
+                                  child: Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      colors,
+                                      if (brush != null) brush!,
+                                      if (deselect != null) deselect!,
+                                      if (selection != null) selection!,
+                                    ],
+                                  ),
+                                ),
                               ),
                             ),
-                          ),
+                            if (tip != null) SizedBox(width: 56, child: tip),
+                          ],
                         ),
                       ),
                     ),

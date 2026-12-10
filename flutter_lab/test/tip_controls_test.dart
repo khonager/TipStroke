@@ -215,7 +215,8 @@ void main() {
             opacityRect = tester.getRect(opacity);
         if (tablet) {
           expect(sizeRect.height, closeTo(opacityRect.height, .001));
-          expect(sizeRect.right, lessThanOrEqualTo(opacityRect.left));
+          expect(sizeRect.bottom, lessThanOrEqualTo(opacityRect.top));
+          expect(sizeRect.center.dx, closeTo(opacityRect.center.dx, .01));
           expect(sizeRect.height, lessThan(150));
           expect(sizeRect.height, greaterThan(sizeRect.width));
         }

@@ -1474,14 +1474,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       ));
     }
     final tabletPins = tabletRails ? brushPrefs?.pinnedTips : null;
-    final nibControls = Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
+    final nibButtons = <Widget>[
               IconButton(
                 tooltip: doc.tool == DrawingTool.eraser
                     ? 'Eraser tips'
@@ -1542,9 +1535,15 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
                   icon: const Icon(Icons.tune),
                   onPressed: _tuneBrush,
                 ),
-            ],
-          ),
-        ),
+    ];
+    final nibControls = Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (landscapeRails)
+          Wrap(alignment: WrapAlignment.center, children: nibButtons)
+        else
+          SingleChildScrollView(scrollDirection: Axis.horizontal,
+              child: Row(mainAxisSize: MainAxisSize.min, children: nibButtons)),
         if (brushPrefs case final prefs? when doc.tool == DrawingTool.pen && !tabletRails)
           ConstrainedBox(
             constraints: BoxConstraints(maxWidth: screen.width < 400 ? 140 : 235),
@@ -1594,7 +1593,10 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
                   child: Material(
                     color: canvasDesk,
                     borderRadius: BorderRadius.circular(12),
-                    child: Padding(padding: const EdgeInsets.all(4), child: nibControls),
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 240),
+                      child: Padding(padding: const EdgeInsets.all(4), child: nibControls),
+                    ),
                   ),
                 ),
               ),
@@ -1624,7 +1626,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     );
     final tipControls = TipControls(
       doc: doc,
-      vertical: tablet,
+      vertical: true,
       colorPush: drawingAction == DrawingAction.colorPush,
       onChanged: _tipAdjusted,
       onFinished: _finishTipAdjustment,
@@ -1785,7 +1787,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
         ? nibControls
         : null;
     final selection = doc.tool == DrawingTool.select ? selectionControls : null;
-    final phoneTip = !tablet && selection == null ? tipControls : null;
+
     final deselect = doc.region != null && selection == null
         ? IconButton(
             tooltip: 'Deselect',
@@ -2066,7 +2068,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
                       tools: tools,
                       colors: inkControls,
                       brush: preset,
-                      tip: phoneTip,
+                      tip: selection == null ? tipControls : null,
                       selection: selection,
                       deselect: deselect,
                     ),
@@ -2123,15 +2125,15 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
                               ),
                             ),
                         ],
-                        if (!_controlsHidden && !_transformingPhoto && tablet && selection == null)
+                        if (!_controlsHidden && !_transformingPhoto && _strokeViewport == null && selection == null)
                           Align(
                             alignment: Alignment.centerRight,
                             child: Padding(
-                              padding: const EdgeInsets.only(right: 8),
+                              padding: const EdgeInsets.only(right: 4),
                               child: ConstrainedBox(
                                 constraints: const BoxConstraints(
-                                  maxWidth: 104,
-                                  maxHeight: 250,
+                                  maxWidth: 56,
+                                  maxHeight: 384,
                                 ),
                                 child: tipControls,
                               ),
@@ -2146,7 +2148,6 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
                       colors: inkControls,
                       brush: preset,
                       selection: selection,
-                      tip: phoneTip,
                       deselect: deselect,
                       touchMode: screen.width < 360 ? touchMode : null,
                     )),

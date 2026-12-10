@@ -31,27 +31,30 @@ class TipControls extends StatelessWidget {
     bool colorPush = false,
     required VoidCallback onChanged,
     required VoidCallback onFinished,
-  }) => showModalBottomSheet<void>(
+  }) => showGeneralDialog<void>(
     context: context,
-    showDragHandle: true,
-    useSafeArea: true,
-    isScrollControlled: true,
-    backgroundColor: _panelColor,
-    constraints: const BoxConstraints(maxWidth: 440),
-    builder: (context) => SafeArea(
-      top: false,
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
-        child: StatefulBuilder(
-          builder: (_, refresh) => _PrecisionControls(
-            doc: doc,
-            colorPush: colorPush,
-            vertical: false,
-            onChanged: () {
-              onChanged();
-              refresh(() {});
-            },
-            onFinished: onFinished,
+    barrierDismissible: true,
+    barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
+    barrierColor: Colors.transparent,
+    pageBuilder: (context, _, _) => SafeArea(
+      child: Align(
+        alignment: Alignment.centerRight,
+        child: Padding(
+          padding: const EdgeInsets.only(right: 4),
+          child: Material(
+            color: _panelColor,
+            borderRadius: BorderRadius.circular(12),
+            child: SizedBox(
+              width: 56,
+              height: math.min(380, MediaQuery.sizeOf(context).height * .9),
+              child: StatefulBuilder(
+                builder: (_, refresh) => _PrecisionControls(
+                  doc: doc, colorPush: colorPush, vertical: true,
+                  onChanged: () { onChanged(); refresh(() {}); },
+                  onFinished: onFinished,
+                ),
+              ),
+            ),
           ),
         ),
       ),
@@ -129,10 +132,10 @@ class _TabletPanelState extends State<_TabletPanel> {
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, bounds) {
-      final h = math.min(224.0, bounds.maxHeight),
-          w = math.min(104.0, bounds.maxWidth);
+      final h = math.min(384.0, bounds.maxHeight),
+          w = math.min(56.0, bounds.maxWidth);
       final compact =
-          h < 174 || w < 68 || MediaQuery.textScalerOf(context).scale(11) > 17;
+          h < 160 || w < 44;
       Widget toggle() => IconButton(
         tooltip: collapsed ? 'Show tip sliders' : 'Hide tip sliders',
         constraints: BoxConstraints.tightFor(
@@ -286,12 +289,12 @@ class _PrecisionControls extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [size, const SizedBox(height: 8), opacity],
       );
-    return Row(
+    return Column(
       children: [
         Expanded(child: size),
         Container(
-          width: 1,
-          margin: const EdgeInsets.symmetric(vertical: 6),
+          height: 1,
+          margin: const EdgeInsets.symmetric(horizontal: 6),
           color: _edge,
         ),
         Expanded(child: opacity),
@@ -416,25 +419,20 @@ class _PrecisionSlider extends StatelessWidget {
       );
     return Column(
       children: [
-        SizedBox(
-          height: 16,
-          child: FittedBox(fit: BoxFit.scaleDown, child: caption),
-        ),
-        SizedBox(
-          height: 21,
-          child: FittedBox(fit: BoxFit.scaleDown, child: reading),
-        ),
-        stepButton(1),
+        SizedBox(height: 16, child: FittedBox(fit: BoxFit.scaleDown, child: caption)),
+        SizedBox(height: 18, child: FittedBox(fit: BoxFit.scaleDown, child: reading)),
         Expanded(
           child: RotatedBox(
             quarterTurns: 3,
-            child: Directionality(
-              textDirection: TextDirection.ltr,
-              child: slider,
-            ),
+            child: Directionality(textDirection: TextDirection.ltr, child: slider),
           ),
         ),
-        stepButton(-1),
+        SizedBox(
+          height: 24,
+          child: FittedBox(child: Row(mainAxisSize: MainAxisSize.min, children: [
+            stepButton(-1), stepButton(1),
+          ])),
+        ),
       ],
     );
   }

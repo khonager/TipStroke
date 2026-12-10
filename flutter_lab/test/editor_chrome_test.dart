@@ -326,7 +326,7 @@ void main() {
           greaterThan(paperRect.center.dx),
         );
         expect(find.byTooltip('Pen brushes').hitTestable(), findsOneWidget);
-        expect(find.byTooltip('Adjust tip').hitTestable(), findsOneWidget);
+        expect(find.byTooltip('Hide tip sliders').hitTestable(), findsOneWidget);
         await tester.tap(find.byTooltip('Canvas actions'));
         await tester.pumpAndSettle();
         await tester.ensureVisible(find.text('Animation timeline'));
