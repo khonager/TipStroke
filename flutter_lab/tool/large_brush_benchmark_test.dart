@@ -55,6 +55,26 @@ void main() {
     }
   });
 
+  test('wide Jetpack Round across tile boundaries', () {
+    final brush = LibraryBrush.parse(
+      File('assets/brushes/android_presets.json').readAsStringSync(),
+    ).singleWhere((tip) => tip.name == 'Jetpack Round');
+    for (final diameter in [256, 512, 1032]) {
+      final times = <int>[];
+      for (var pass = 0; pass <= 6; pass++) {
+        final doc = Sketch(width: 2816, height: 2816)
+          ..tool = DrawingTool.pen
+          ..libraryBrush = brush
+          ..size = diameter.toDouble();
+        final elapsed = timeStroke(doc);
+        expect(doc.read(1408, 1408), doc.color);
+        if (pass > 0) times.add(elapsed);
+      }
+      times.sort();
+      print('${diameter}px Jetpack Round, 20 moves: ${times[times.length ~/ 2]} µs');
+    }
+  });
+
   test('wide stock brush strokes retain the original ARGB output', () {
     final tips = LibraryBrush.parse(
       File('assets/brushes/android_presets.json').readAsStringSync(),

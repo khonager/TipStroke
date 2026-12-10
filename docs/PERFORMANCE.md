@@ -1221,3 +1221,27 @@ A one-second 256 × 256 scene uses two MP4 sources sampled at different times. T
 | iPhone simulator | 1.99 s | 481.3 MiB | 538.8 MiB |
 
 Timing covers export. Memory samples were taken as frames were written. Sustained interactive playback and long-scene memory on physical hardware remain open. [Mobile run](https://github.com/khonager/TipStroke/actions/runs/47221645203)
+
+## Wide Jetpack Round on a 2816 px square
+
+With opaque solid round ink, the shared brush engine fills fully covered
+scanline spans within existing 128 px tiles. The boundary uses the brush's
+original coverage calculation. A regression compares every pixel against the
+per-pixel path on a full-sheet selection across overlapping colors, partial
+tiles, cancellation, undo and redo.
+
+Linux Flutter 3.50.1 test runner, stroke start, 20 six-pixel moves and commit,
+six measured repetitions after warmup. The figures are milliseconds for the
+whole stroke. The baseline uses development commit `283580e8`.
+
+| Brush diameter | Baseline | Tile spans |
+| --- | ---: | ---: |
+| 256 px | 15.4 | 9.0 |
+| 512 px | 44.6 | 16.0 |
+| 1032 px | 182.2 | 41.2 |
+
+Run `flutter test tool/large_brush_benchmark_test.dart --plain-name 'wide Jetpack Round across tile boundaries'`
+in `flutter_lab`. On the Xiaomi Pad 6 with Flutter .44, three 700 ms
+ADB stylus swipes at 1032 px yielded SurfaceFlinger p95 presentation gaps of
+55.7, 62.6 and 76.5 ms. The display period was 6.94 ms. These measurements
+include presentation and exclude physical pen sensing.

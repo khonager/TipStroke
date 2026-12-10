@@ -2107,6 +2107,12 @@ class Sketch {
     final pigment = strokeColor ?? color;
     final skipPainted = brush != null && tool == DrawingTool.pen &&
         unrestricted && pigment >>> 24 == 255;
+    // The ink mesh writes opaque pigment directly at full coverage. Fill the
+    // solid interior in tile runs while retaining its normal edge/mask rules.
+    final solidInk = skipPainted && radius >= 24 && selection == null &&
+        brush!.usesInkMesh && !graphite && !softInk && !square && !oval &&
+        !customShape && grain == null && hardness == 1 && minor == radius &&
+        wide == radius && baseOpacity == 1 && stampOpacity == 1;
     // Graphite grain is anchored to the document. On the interior of an
     // unrestricted dab, equal-colored pigment differs only in alpha. Cache
     // the exact blend for that grain and destination alpha during the stroke.
@@ -2143,6 +2149,17 @@ class Sketch {
         rowLeft = math.max(left, (middle - half).floor() - 1);
         rowRight = math.min(right, (middle + half).ceil() + 2);
       }
+      if (rowLeft >= rowRight) continue;
+      var solidStart = rowRight, solidEnd = rowRight;
+      if (solidInk) {
+        final inner = radius - 1;
+        final squared = inner * inner - Y * Y;
+        if (squared > 0) {
+          final half = math.sqrt(squared);
+          solidStart = (center.dx - .5 - half).ceil().clamp(rowLeft, rowRight);
+          solidEnd = ((center.dx - .5 + half).floor() + 1).clamp(solidStart, rowRight);
+        }
+      }
       final grainRow = y * 19349663;
       // Android draws the permanent Pencil grain at .38 document px per texel.
       final paperRow = libraryPencil
@@ -2150,8 +2167,13 @@ class Sketch {
           : inkGraphite ? ((y * 256 + 128) ~/ 48 & 255) * 256 : 0;
       final pickupRow = (y - top) * pickupWidth - left;
       for (int span = rowLeft; span < rowRight;) {
+        if (span == solidStart && span < solidEnd) {
+          _fillStrokeSpan(tiles, y, span, solidEnd, pigment, null, 1);
+          span = solidEnd;
+          continue;
+        }
         final key = (y ~/ tileSize) * _stride + span ~/ tileSize;
-        final stop = math.min(rowRight, span + tileSize - span % tileSize);
+        final stop = math.min(span < solidStart ? solidStart : rowRight, span + tileSize - span % tileSize);
         final row = (y % tileSize) * tileSize - (span ~/ tileSize) * tileSize;
         var tile = tiles[key];
         var changed = false;

@@ -33,6 +33,37 @@ void swipe(Sketch doc, double offset, {bool cancel = false}) {
 }
 
 void main() {
+  test('opaque round ink spans match individual pixels through edges and undo', () {
+    final library = LibraryBrush.parse(
+      File('assets/brushes/android_presets.json').readAsStringSync(),
+    );
+    final round = library.singleWhere((brush) => brush.name == 'Jetpack Round');
+    final unrestricted = Sketch(width: 267, height: 199);
+    final reference = Sketch(width: 267, height: 199)
+      ..selection = const Rect.fromLTWH(0, 0, 267, 199);
+    for (final doc in [unrestricted, reference]) {
+      doc.tool = DrawingTool.pen;
+      doc.libraryBrush = round;
+      doc.size = 177;
+      doc.color = 0xff335b71;
+      swipe(doc, 0);
+      doc.color = 0xffd34151;
+      swipe(doc, 21);
+      swipe(doc, -48, cancel: true);
+    }
+    void compare() {
+      expect(pixelHash(unrestricted), pixelHash(reference));
+      expect(unrestricted.allocatedTileCount, reference.allocatedTileCount);
+    }
+    compare();
+    unrestricted.undo();
+    reference.undo();
+    compare();
+    unrestricted.redo();
+    reference.redo();
+    compare();
+  });
+
   test(
     'large dabs retain the seventh release’s saved pixels and undo history',
     () {
