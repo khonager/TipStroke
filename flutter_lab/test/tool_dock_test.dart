@@ -166,6 +166,7 @@ void main() {
                   doc: doc,
                   vertical: true,
                   colorPush: true,
+                  onPreview: (_) {},
                   onChanged: () {},
                   onFinished: () {},
                 ),

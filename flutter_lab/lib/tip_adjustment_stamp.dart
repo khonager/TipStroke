@@ -9,6 +9,7 @@ import 'sketch.dart';
 class TipAdjustmentStamp extends StatefulWidget {
   TipAdjustmentStamp({
     super.key,
+    required this.value,
     required Sketch doc,
     required double canvasScale,
     required this.angle,
@@ -19,8 +20,11 @@ class TipAdjustmentStamp extends StatefulWidget {
        pixel = doc.activePixelTip,
        opacity = doc.tipOpacity,
        color = doc.color,
-       sampleSize = doc.activePixelTip == null ? 48.0 : doc.diameterAtScale(canvasScale);
+       sampleSize = doc.activePixelTip == null
+           ? 48.0
+           : doc.diameterAtScale(canvasScale);
   final double diameter, opacity, sampleSize, angle;
+  final String value;
   final DrawingTool tool;
   final LibraryBrush? brush;
   final InkNib nib;
@@ -126,6 +130,44 @@ class _TipAdjustmentStampState extends State<TipAdjustmentStamp> {
           widget.diameter * edge / widget.sampleSize,
           widget.pixel != null,
           widget.angle,
+        ),
+        child: Center(
+          child: Transform.translate(
+            offset: widget.diameter < MediaQuery.textScalerOf(context).scale(16)
+                ? Offset(
+                    0,
+                    widget.diameter / 2 +
+                        MediaQuery.textScalerOf(context).scale(10),
+                  )
+                : Offset.zero,
+            child: Stack(
+              alignment: Alignment.center,
+              children: [
+                ExcludeSemantics(
+                  child: Text(
+                    widget.value,
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                      foreground: Paint()
+                        ..style = PaintingStyle.stroke
+                        ..strokeJoin = StrokeJoin.round
+                        ..strokeWidth = 2.5
+                        ..color = Colors.black,
+                    ),
+                  ),
+                ),
+                Text(
+                  widget.value,
+                  style: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: Colors.white,
+                  ),
+                ),
+              ],
+            ),
+          ),
         ),
       ),
     ),

@@ -362,9 +362,16 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     }
   }
 
+  void _previewTipValue(String? value) {
+    if (value == null) {
+      surface.currentState?.endTipStamp();
+    } else {
+      surface.currentState?.showTipStamp(value);
+    }
+  }
+
   void _tipAdjusted() {
     if (!mounted) return;
-    surface.currentState?.showTipStamp();
     setState(() {});
   }
 
@@ -996,6 +1003,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     } else if (doc.tool != DrawingTool.select) {
       await TipControls.showSheet(context, doc: doc,
           colorPush: drawingAction == DrawingAction.colorPush,
+          onPreview: _previewTipValue,
           onChanged: _tipAdjusted, onFinished: _finishTipAdjustment);
     }
   }
@@ -1660,6 +1668,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       doc: doc,
       vertical: true,
       colorPush: drawingAction == DrawingAction.colorPush,
+      onPreview: _previewTipValue,
       onChanged: _tipAdjusted,
       onFinished: _finishTipAdjustment,
     );
@@ -2737,18 +2746,18 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
     return true;
   }
 
-  bool tipStamp = false;
+  String? tipStamp;
   Timer? _hideTipStamp;
-  void showTipStamp() {
+  void showTipStamp(String value) {
     _hideTipStamp?.cancel();
-    if (active == null && widget.drawingAction != DrawingAction.lassoFill && !tipStamp) {
-      setState(() => tipStamp = true);
+    if (active == null && widget.drawingAction != DrawingAction.lassoFill && tipStamp != value) {
+      setState(() => tipStamp = value);
     }
   }
   void endTipStamp() {
     _hideTipStamp?.cancel();
-    if (tipStamp) _hideTipStamp = Timer(const Duration(milliseconds: 300), () {
-      if (mounted) setState(() => tipStamp = false);
+    if (tipStamp != null) _hideTipStamp = Timer(const Duration(milliseconds: 300), () {
+      if (mounted) setState(() => tipStamp = null);
     });
   }
 
@@ -3758,9 +3767,9 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
   }
 
   void down(PointerDownEvent e) {
-    if (tipStamp) {
+    if (tipStamp != null) {
       _hideTipStamp?.cancel();
-      setState(() => tipStamp = false);
+      setState(() => tipStamp = null);
     }
     _interruptFit();
     trackpad = null;
@@ -4351,7 +4360,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
                 );
               },
             ),
-            if (tipStamp) TipAdjustmentStamp(doc: doc, canvasScale: base * zoom, angle: rotation),
+            if (tipStamp != null) TipAdjustmentStamp(value: tipStamp!, doc: doc, canvasScale: base * zoom, angle: rotation),
           ],
         ),
       );

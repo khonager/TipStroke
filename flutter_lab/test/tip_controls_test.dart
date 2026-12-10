@@ -43,11 +43,16 @@ void main() {
       await t.tap(find.byKey(const ValueKey('tip-Size')).first);
       await t.pump();
       expect(find.byType(TipAdjustmentStamp), findsOneWidget);
-      final sampled = (await view.pixels())(
-        center.dx.floor(),
-        center.dy.floor(),
+      expect(
+        t.widget<TipAdjustmentStamp>(find.byType(TipAdjustmentStamp)).value,
+        '${doc.size.round()} px',
       );
-      expect(sampled, 0xee1010ff);
+      final pixels = await view.pixels();
+      expect([
+        for (var y = -24; y <= 24; y++)
+          for (var x = -24; x <= 24; x++)
+            pixels(center.dx.floor() + x, center.dy.floor() + y),
+      ], contains(0xee1010ff));
       expect(doc.read(64, 64), 0);
       expect(doc.undoCount, history);
       await t.pump(const Duration(milliseconds: 301));
@@ -56,6 +61,21 @@ void main() {
         (await view.pixels())(center.dx.floor(), center.dy.floor()),
         before,
       );
+      doc.changeTipSize(1);
+      await t.tap(find.byKey(const ValueKey('tip-Opacity')).first);
+      await t.pump();
+      final stamp = find.byType(TipAdjustmentStamp);
+      final readout = '${(doc.tipOpacity * 100).round()}%';
+      expect(t.widget<TipAdjustmentStamp>(stamp).value, readout);
+      expect(
+        t
+            .getTopLeft(
+              find.descendant(of: stamp, matching: find.text(readout)).last,
+            )
+            .dy,
+        greaterThan(center.dy),
+      );
+      await t.pump(const Duration(milliseconds: 301));
       await t.pumpWidget(const SizedBox.shrink());
       await view.cycle();
     },
@@ -219,6 +239,7 @@ void main() {
           ..tool = DrawingTool.pen
           ..nib = InkNib.direct;
         var finished = 0;
+        String? preview;
         await tester.pumpWidget(
           MaterialApp(
             home: Scaffold(
@@ -226,6 +247,7 @@ void main() {
                 builder: (_, refresh) => TipControls(
                   doc: doc,
                   vertical: tablet,
+                  onPreview: (value) => preview = value,
                   onChanged: () => refresh(() {}),
                   onFinished: () => finished++,
                 ),
@@ -266,24 +288,14 @@ void main() {
         await hover.addPointer(location: sizeRect.center);
         await hover.moveTo(sizeRect.center);
         await tester.pump();
-        expect(find.textContaining('Size\n'), findsOneWidget);
+        expect(preview, '${doc.size.round()} px');
         await hover.moveTo(Offset(sizeRect.left - 100, sizeRect.top));
         await hover.removePointer();
         await tester.pump();
         expect(find.textContaining('Size\n'), findsNothing);
         final drag = await tester.startGesture(sizeRect.center);
         await tester.pump();
-        expect(find.textContaining('Size\n'), findsOneWidget);
-        expect(
-          tester.getRect(find.textContaining('Size\n')).bottom,
-          lessThanOrEqualTo(
-            tester
-                .getRect(
-                  find.descendant(of: size, matching: find.byType(Slider)),
-                )
-                .top,
-          ),
-        );
+        expect(preview, '${doc.size.round()} px');
         await drag.moveBy(const Offset(-180, 0));
         await drag.moveBy(const Offset(0, -6));
         await tester.pump();

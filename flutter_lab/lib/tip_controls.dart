@@ -6,7 +6,6 @@ import 'editor_chrome.dart';
 import 'sketch.dart';
 
 const _accent = Color(0xffed6a5a);
-const _readout = Color(0xffffa193);
 const _foreground = Color(0xfff0eeea);
 const _edge = Color(0xff4a474e);
 
@@ -18,17 +17,20 @@ class TipControls extends StatelessWidget {
     required this.doc,
     required this.vertical,
     this.colorPush = false,
+    required this.onPreview,
     required this.onChanged,
     required this.onFinished,
   });
   final Sketch doc;
   final bool vertical, colorPush;
+  final ValueChanged<String?> onPreview;
   final VoidCallback onChanged, onFinished;
 
   static Future<void> showSheet(
     BuildContext context, {
     required Sketch doc,
     bool colorPush = false,
+    required ValueChanged<String?> onPreview,
     required VoidCallback onChanged,
     required VoidCallback onFinished,
   }) => showGeneralDialog<void>(
@@ -49,6 +51,7 @@ class TipControls extends StatelessWidget {
                 builder: (_, refresh) => _PrecisionControls(
                   doc: doc,
                   colorPush: colorPush,
+                  onPreview: onPreview,
                   onChanged: () {
                     onChanged();
                     refresh(() {});
@@ -61,7 +64,7 @@ class TipControls extends StatelessWidget {
         ),
       ),
     ),
-  );
+  ).whenComplete(() => onPreview(null));
 
   @override
   Widget build(BuildContext context) {
@@ -76,6 +79,7 @@ class TipControls extends StatelessWidget {
             context,
             doc: doc,
             colorPush: colorPush,
+            onPreview: onPreview,
             onChanged: onChanged,
             onFinished: onFinished,
           ),
@@ -114,6 +118,7 @@ class TipControls extends StatelessWidget {
                       child: _PrecisionControls(
                         doc: doc,
                         colorPush: colorPush,
+                        onPreview: onPreview,
                         onChanged: onChanged,
                         onFinished: onFinished,
                       ),
@@ -137,11 +142,13 @@ class _PrecisionControls extends StatelessWidget {
   const _PrecisionControls({
     required this.doc,
     required this.colorPush,
+    required this.onPreview,
     required this.onChanged,
     required this.onFinished,
   });
   final Sketch doc;
   final bool colorPush;
+  final ValueChanged<String?> onPreview;
   final VoidCallback onChanged, onFinished;
 
   @override
@@ -165,9 +172,12 @@ class _PrecisionControls extends StatelessWidget {
         .roundToDouble()
         .clamp(minSize, maxSize);
     final unit = _unit(context, doc);
+    String sizeValue() => '${doc.size.round()} $unit';
+    String opacityValue() => '${(doc.tipOpacity * 100).round()}%';
     final size = _PrecisionSlider(
       label: 'Size',
-      value: '${doc.size.round()} $unit',
+      preview: () => onPreview(sizeValue()),
+      endPreview: () => onPreview(null),
       position:
           math.log(doc.size.clamp(minSize, maxSize) / minSize) / sizeRange,
       format: (v) => '${sizeAt(v).round()} $unit',
@@ -183,18 +193,21 @@ class _PrecisionControls extends StatelessWidget {
           position,
       change: (v) {
         doc.changeTipSize(sizeAt(v));
+        onPreview(sizeValue());
         onChanged();
       },
       onFinished: onFinished,
     );
     final opacity = _PrecisionSlider(
       label: colorPush ? 'Strength' : 'Opacity',
-      value: '${(doc.tipOpacity * 100).round()}%',
+      preview: () => onPreview(opacityValue()),
+      endPreview: () => onPreview(null),
       position: ((doc.tipOpacity - .05) / .95).clamp(0, 1),
       format: (v) => '${(5 + 95 * v).round()} percent',
       fineDelta: (_, units) => units / 95,
       change: (v) {
         doc.tipOpacity = (5 + 95 * v).round() / 100;
+        onPreview(opacityValue());
         onChanged();
       },
       onFinished: onFinished,
@@ -216,14 +229,16 @@ class _PrecisionControls extends StatelessWidget {
 class _PrecisionSlider extends StatefulWidget {
   const _PrecisionSlider({
     required this.label,
-    required this.value,
+    required this.preview,
+    required this.endPreview,
     required this.position,
     required this.format,
     required this.fineDelta,
     required this.change,
     required this.onFinished,
   });
-  final String label, value;
+  final String label;
+  final VoidCallback preview, endPreview;
   final double position;
   final String Function(double) format;
   final double Function(double, double) fineDelta;
@@ -235,7 +250,7 @@ class _PrecisionSlider extends StatefulWidget {
 
 class _PrecisionSliderState extends State<_PrecisionSlider> {
   int? pointer;
-  bool hovering = false, moved = false;
+  bool moved = false;
   double position = 0;
   Offset down = Offset.zero, previous = Offset.zero;
 
@@ -243,12 +258,14 @@ class _PrecisionSliderState extends State<_PrecisionSlider> {
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, bounds) {
       const inset = 16.0;
-      final labelHeight = math.min(30.0, bounds.maxHeight * .24);
-      final travel = math.max(1.0, bounds.maxHeight - labelHeight - 2 * inset);
-      final show = hovering || pointer != null;
+      final travel = math.max(1.0, bounds.maxHeight - 2 * inset);
       return MouseRegion(
-        onEnter: (_) => setState(() => hovering = true),
-        onExit: (_) => setState(() => hovering = false),
+        onHover: (_) {
+          if (pointer == null) widget.preview();
+        },
+        onExit: (_) {
+          if (pointer == null) widget.endPreview();
+        },
         child: Listener(
           behavior: HitTestBehavior.opaque,
           key: ValueKey('tip-${widget.label}'),
@@ -256,12 +273,11 @@ class _PrecisionSliderState extends State<_PrecisionSlider> {
             if (pointer != null ||
                 event.buttons != 1 && event.kind != PointerDeviceKind.stylus)
               return;
-            setState(() {
-              pointer = event.pointer;
-              down = previous = event.localPosition;
-              position = widget.position;
-              moved = false;
-            });
+            widget.preview();
+            pointer = event.pointer;
+            down = previous = event.localPosition;
+            position = widget.position;
+            moved = false;
           },
           onPointerMove: (event) {
             if (event.pointer != pointer) return;
@@ -287,68 +303,41 @@ class _PrecisionSliderState extends State<_PrecisionSlider> {
           onPointerUp: (event) {
             if (pointer != event.pointer) return;
             if (!moved) {
-              widget.change(
-                (1 - (down.dy - labelHeight - inset) / travel).clamp(0.0, 1.0),
-              );
+              widget.change((1 - (down.dy - inset) / travel).clamp(0.0, 1.0));
             }
             widget.onFinished();
-            setState(() => pointer = null);
+            pointer = null;
           },
           onPointerCancel: (event) {
             if (pointer != event.pointer) return;
             widget.onFinished();
-            setState(() => pointer = null);
+            pointer = null;
           },
-          child: Column(
-            children: [
-              SizedBox(
-                height: labelHeight,
-                child: show
-                    ? FittedBox(
-                        fit: BoxFit.scaleDown,
-                        child: Text(
-                          '${widget.label}\n${widget.value}',
-                          textAlign: TextAlign.center,
-                          style: const TextStyle(
-                            inherit: false,
-                            fontSize: 11,
-                            color: _readout,
-                          ),
-                        ),
-                      )
-                    : null,
-              ),
-              Expanded(
-                child: IgnorePointer(
-                  child: RotatedBox(
-                    quarterTurns: 3,
-                    child: Directionality(
-                      textDirection: TextDirection.ltr,
-                      child: Semantics(
-                        label: widget.label,
-                        child: SliderTheme(
-                          data: SliderTheme.of(context).copyWith(
-                            trackHeight: 4,
-                            thumbShape: const _PrecisionThumb(),
-                            activeTrackColor: _accent,
-                            inactiveTrackColor: _edge,
-                          ),
-                          child: Slider(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: inset,
-                            ),
-                            value: widget.position.clamp(0, 1),
-                            semanticFormatterCallback: widget.format,
-                            onChanged: widget.change,
-                            onChangeEnd: (_) => widget.onFinished(),
-                          ),
-                        ),
-                      ),
+          child: IgnorePointer(
+            child: RotatedBox(
+              quarterTurns: 3,
+              child: Directionality(
+                textDirection: TextDirection.ltr,
+                child: Semantics(
+                  label: widget.label,
+                  child: SliderTheme(
+                    data: SliderTheme.of(context).copyWith(
+                      trackHeight: 4,
+                      thumbShape: const _PrecisionThumb(),
+                      activeTrackColor: _accent,
+                      inactiveTrackColor: _edge,
+                    ),
+                    child: Slider(
+                      padding: const EdgeInsets.symmetric(horizontal: inset),
+                      value: widget.position.clamp(0, 1),
+                      semanticFormatterCallback: widget.format,
+                      onChanged: widget.change,
+                      onChangeEnd: (_) => widget.onFinished(),
                     ),
                   ),
                 ),
               ),
-            ],
+            ),
           ),
         ),
       );
