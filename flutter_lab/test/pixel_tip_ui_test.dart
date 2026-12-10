@@ -29,7 +29,8 @@ void main() {
       }
       await tester.pumpAndSettle();
       expect(find.text('Pixel pencil'), findsOneWidget);
-      expect(find.text('1 px'), findsOneWidget);
+      expect(find.text('1 px'), findsNothing);
+      expect(tester.widgetList<Slider>(find.byType(Slider)).first.value, 0);
       expect(find.byTooltip('Pixel tips'), findsOneWidget);
       await tester.tap(find.byTooltip('Pixel tips'));
       await tester.pumpAndSettle();
