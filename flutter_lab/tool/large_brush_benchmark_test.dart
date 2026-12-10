@@ -83,7 +83,7 @@ void main() {
       'Ink': 4177574720,
       'Calligraphy': 212073192,
       // Pencil includes the native paper grain and quantized contact opacity.
-      'Pencil': 2340772944,
+      'Pencil': 75848784,
       // The legacy airbrush deposits its pressure-dependent opacity once per stroke.
       'Airbrush': 3997729536,
       'Manga dots 10%': 1507426608,

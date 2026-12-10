@@ -58,6 +58,33 @@ void main() {
     }
   });
 
+  test('tilted library Pencil keeps its grain when a stroke retraces itself', () {
+    final library = LibraryBrush.parse(
+      File('assets/brushes/android_presets.json').readAsStringSync(),
+    );
+    final doc = Sketch(width: 128, height: 128)
+      ..tool = DrawingTool.pen
+      ..libraryBrush = library.singleWhere((brush) => brush.name == 'Pencil')
+      ..size = 32;
+    const start = Offset(20, 64), end = Offset(108, 64);
+    void draw() {
+      doc.start(start, .8, 1.2, 0);
+      doc.extend(end, .8, 1.2, 0);
+    }
+    draw();
+    final first = doc.read(64, 64) >>> 24;
+    expect(first, inInclusiveRange(1, 200));
+    doc.extend(start, .8, 1.2, 0);
+    doc.finish();
+    final retraced = doc.read(64, 64) >>> 24;
+    expect(retraced, closeTo(first, 3));
+    draw();
+    doc.finish();
+    expect(doc.read(64, 64) >>> 24, greaterThan(retraced));
+    doc.undo();
+    expect(doc.read(64, 64) >>> 24, retraced);
+  });
+
   test('opaque round ink spans match individual pixels through edges and undo', () {
     final library = LibraryBrush.parse(
       File('assets/brushes/android_presets.json').readAsStringSync(),

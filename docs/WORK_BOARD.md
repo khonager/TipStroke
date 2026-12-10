@@ -25,7 +25,7 @@ The local `flutter-tablet-parity` build is installed alongside the existing app 
 
 The chooser restoration, airbrush opacity fix and wide-round overlap optimization are on the development branch. At 1032 px, Flutter now shows 53–59 advances against Kotlin’s 37–41 across three captures. The Android JVM suite passed. All 518 enabled Flutter tests passed, and the fixture-dependent native interchange tests passed separately. The S25 passed portrait save/reopen and landscape drawing on a second layer. [Matched captures and timings](PERFORMANCE.md#matched-pad-6-strokes-on-blank-paper-10-december-2026)
 
-5. Compare the library Pencil’s broad tilted marks. The Flutter ramp becomes much darker than the native graphite at high tilt. Preserve grain and pressure under overlapping dabs and check the second stroke independently.
+5. Compare the library Pencil’s broad tilted marks. The Flutter ramp becomes much darker than the native graphite at high tilt. The stock library Pencil now preserves translucent grain where dabs overlap within one stroke. A retrace and Undo regression checks that layering a separate stroke still deepens the mark. Physical pen feedback remains open.
 
 ## What you can install
 
