@@ -127,11 +127,15 @@ void main() {
         await tester.tap(find.text(label));
         await tester.pump(const Duration(milliseconds: 400));
         await tester.pump(const Duration(milliseconds: 400));
+        final priorCount = equipped.length;
         await tester.tap(find.text(accept ? 'Done' : 'Cancel'));
         await tester.pump(const Duration(milliseconds: 400));
         for (
           int i = 0;
-          i < 80 && find.byType(LinearProgressIndicator).evaluate().isNotEmpty;
+          i < 250 && (!tester.widget<PopupMenuButton<String>>(find.byWidgetPredicate(
+                (widget) => widget is PopupMenuButton<String> && widget.tooltip == 'Create tip',
+              )).enabled ||
+              (accept && equipped.length == priorCount));
           i++
         ) {
           await tester.runAsync(
@@ -143,6 +147,7 @@ void main() {
           expect(prefs.custom, isEmpty);
           expect(equipped, isEmpty);
         } else {
+          expect(equipped, hasLength(priorCount + 1));
           expect(equipped.last.id, prefs.custom.last);
         }
       }
