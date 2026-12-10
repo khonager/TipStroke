@@ -188,8 +188,8 @@ Future<int?> chooseArtistColor(
   ArtistColors colors, {
   List<int> drawn = const [],
   List<int> Function(int)? sampleDrawing,
-  ValueChanged<int>? addLinkedLayer,
-  bool editingLinkedColor = false,
+  void Function(int, String)? addLinkedLayer,
+  String? linkedLayerName,
 }) async {
   int? draft;
   final picked = await showDialog<int>(
@@ -203,7 +203,7 @@ Future<int?> chooseArtistColor(
         drawn: drawn,
         sampleDrawing: sampleDrawing,
         addLinkedLayer: addLinkedLayer,
-        editingLinkedColor: editingLinkedColor,
+        linkedLayerName: linkedLayerName,
         onDraft: (value) => draft = value,
       ),
     ),
@@ -221,15 +221,15 @@ class _ColorPanel extends StatefulWidget {
     required this.drawn,
     required this.sampleDrawing,
     required this.addLinkedLayer,
-    required this.editingLinkedColor,
+    required this.linkedLayerName,
     required this.onDraft,
   });
   final int start;
   final ArtistColors colors;
   final List<int> drawn;
   final List<int> Function(int)? sampleDrawing;
-  final ValueChanged<int>? addLinkedLayer;
-  final bool editingLinkedColor;
+  final void Function(int, String)? addLinkedLayer;
+  final String? linkedLayerName;
   final ValueChanged<int?> onDraft;
   @override
   State<_ColorPanel> createState() => _ColorPanelState();
@@ -265,6 +265,32 @@ class _ColorPanelState extends State<_ColorPanel> {
     widget.onDraft(argb);
     error = null;
   });
+  Future<void> createLinkedLayer() async {
+    var name = '';
+    final chosen = await showDialog<String>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: const Text('Name linked color'),
+        content: TextField(
+          autofocus: true,
+          maxLength: 80,
+          textInputAction: TextInputAction.done,
+          decoration: const InputDecoration(labelText: 'Color name', hintText: 'Face, jacket, hair…'),
+          onChanged: (value) => name = value,
+          onSubmitted: (value) => Navigator.pop(dialog, value),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialog), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(dialog, name), child: const Text('Create layer')),
+        ],
+      ),
+    );
+    if (!mounted || chosen == null) return;
+    final create = widget.addLinkedLayer!;
+    Navigator.pop(context, -1);
+    create(argb, chosen);
+  }
+
   void updateDrawingCount(int n) => setState(() {
     widget.colors.setDrawingCount(n);
     drawn = widget.sampleDrawing!(widget.colors.drawingCount);
@@ -347,6 +373,12 @@ class _ColorPanelState extends State<_ColorPanel> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          if (widget.linkedLayerName case final name?)
+            Row(children: [
+              Icon(Icons.circle, size: 16, color: Color(widget.start)),
+              const SizedBox(width: 8),
+              Expanded(child: Text(name, style: Theme.of(context).textTheme.titleSmall)),
+            ]),
           Row(
             children: [
               IconButton(
@@ -438,10 +470,7 @@ class _ColorPanelState extends State<_ColorPanel> {
             TextButton.icon(
               icon: const Icon(Icons.link),
               label: const Text('New linked color layer'),
-              onPressed: error != null ? null : () {
-                Navigator.pop(context, -1);
-                widget.addLinkedLayer!(argb);
-              },
+              onPressed: error == null ? createLinkedLayer : null,
             ),
           if (widget.sampleDrawing != null)
             SwitchListTile(
@@ -555,7 +584,7 @@ class _ColorPanelState extends State<_ColorPanel> {
             flex: 3,
             child: TextButton(
               onPressed: error == null ? useColor : null,
-              child: Text(widget.editingLinkedColor ? 'Recolor all frames' : 'Use color'),
+              child: Text(widget.linkedLayerName != null ? 'Recolor all frames' : 'Use color'),
             ),
           ),
           IconButton(

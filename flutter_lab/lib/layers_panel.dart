@@ -697,7 +697,8 @@ class _LayerControlsState extends State<_LayerControls>
     final marker = floating ? accent : scheme.primary;
     Widget opacityLabel(double value) =>
         _OpacityLabel(value, TextStyle(color: secondary, fontSize: 11));
-    final kind = doc.layerPhoto(i) == null ? 'Paint' : 'Image';
+    final linkedColor = doc.layerLinkedColor(i);
+    final kind = linkedColor != null ? 'Linked color' : doc.layerPhoto(i) == null ? 'Paint' : 'Image';
     final mode = doc.layerBlendMode(i);
     final indented = doc.layerGroup(i) != null;
     final selectionLabel =
@@ -750,6 +751,18 @@ class _LayerControlsState extends State<_LayerControls>
                                 cache: widget.thumbnails,
                               ),
                             ),
+                            if (linkedColor != null)
+                              Positioned(
+                                left: 0,
+                                bottom: 0,
+                                child: Container(
+                                  width: 14, height: 14,
+                                  decoration: BoxDecoration(
+                                    shape: BoxShape.circle, color: Color(linkedColor),
+                                    border: Border.all(color: Colors.white),
+                                  ),
+                                ),
+                              ),
                             if (selected && doc.selectedLayerCount > 1)
                               Positioned(
                                 right: -3,

@@ -639,9 +639,9 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       colors,
       drawn: _sampleDrawingPalette(colors.drawingCount),
       sampleDrawing: _sampleDrawingPalette,
-      editingLinkedColor: doc.layerLinkedColor(doc.activeLayer) != null,
-      addLinkedLayer: doc.layerCount < Sketch.maxLayers ? (color) {
-        if (doc.addLinkedColorLayer(color)) _changed();
+      linkedLayerName: doc.layerLinkedColor(doc.activeLayer) == null ? null : doc.layerName(doc.activeLayer),
+      addLinkedLayer: doc.layerCount < Sketch.maxLayers ? (color, name) {
+        if (doc.addLinkedColorLayer(color, name: name)) _changed();
       } : null,
     );
     if (mounted && picked != null) _selectInk(picked);

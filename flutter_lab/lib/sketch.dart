@@ -1070,11 +1070,14 @@ class Sketch {
 
   int? layerLinkedColor(int index) => _layers[index].linkedColor;
 
-  bool addLinkedColorLayer(int value) {
+  bool addLinkedColorLayer(int value, {String name = ''}) {
     if (layerCount >= maxLayers) return false;
-    var name = 'Linked color';
-    for (var n = 2; _layers.any((layer) => layer.name == name); n++) {
-      name = 'Linked color $n';
+    name = name.trim();
+    if (name.isEmpty) {
+      name = 'Linked color';
+      for (var n = 2; _layers.any((layer) => layer.name == name); n++) {
+        name = 'Linked color $n';
+      }
     }
     return _insertLayer(_Layer(name: name)
       ..linkedColor = 0xff000000 | (value & 0xffffff));

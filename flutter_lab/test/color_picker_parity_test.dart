@@ -30,6 +30,10 @@ void main() {
       await t.pumpAndSettle();
     }
     await pick('C04020', 'New linked color layer');
+    await t.enterText(find.widgetWithText(TextField, 'Color name'), 'Jacket');
+    await t.tap(find.text('Create layer'));
+    await t.pumpAndSettle();
+    expect(doc.layerName(doc.activeLayer), 'Jacket');
     expect(doc.layerLinkedColor(doc.activeLayer), 0xffc04020);
     doc.tool = DrawingTool.pen;
     doc.nib = InkNib.direct;

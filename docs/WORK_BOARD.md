@@ -51,7 +51,7 @@ Development now lives on `unstable`. The shared canvas has translucent control s
 
 Shared drawing progress continues through canvas resizing. Replay and export fit earlier steps into the latest recorded canvas.
 
-Colors can create a **New linked color layer**. Changing its color updates the artwork across the whole animation in one undo step. The Pad 6 check drew on two cels, reopened the drawing and changed its color through the picker. Automated checks compare translucent ink and independent paint after save/reopen, Undo/Redo and native package export. [Input](INPUT.md#painting-with-a-linked-color) · [Storage](PROJECT_FORMAT.md#linked-animation-colors)
+Colors can create a **New linked color layer** with a name such as Face or Jacket. Layers shows a swatch next to each named layer, and Colors identifies the current recolor target. Changing its color updates the artwork across the whole animation in one undo step. The Pad 6 check drew on two cels, reopened the drawing and changed its color through the picker. Automated checks compare translucent ink and independent paint after save/reopen, Undo/Redo and native package export. [Input](INPUT.md#painting-with-a-linked-color) · [Storage](PROJECT_FORMAT.md#linked-animation-colors)
 
 ## What you can install
 

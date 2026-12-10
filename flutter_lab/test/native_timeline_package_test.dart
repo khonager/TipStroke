@@ -29,7 +29,7 @@ void main() {
       doc.finish();
     }
     dot(4);
-    doc.addLinkedColorLayer(red);
+    doc.addLinkedColorLayer(red, name: 'Jacket lining');
     doc.tipOpacity = .5;
     dot(12);
     final alpha = doc.read(12, 12) >>> 24;
@@ -43,6 +43,7 @@ void main() {
     void check(Sketch copy) {
       for (final frame in [0, 1]) {
         copy.selectFrame(frame);
+        expect(copy.layerName(1), 'Jacket lining');
         expect(copy.layerLinkedColor(1), blue);
         expect(copy.layerPixel(0, 4, 12), red);
         expect(copy.compositePixel(12, 12, includeBackground: false), ink);
