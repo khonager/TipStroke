@@ -556,8 +556,7 @@ class _BrushShelfState extends State<BrushShelf> {
     );
   }
 
-  late bool quick =
-      widget.forPin || widget.erasing || widget.initialCategory != null;
+  late bool quick = widget.forPin || widget.erasing;
 
   Widget _tipChooser(List<LibraryBrush> visible) {
     final sections = <String?, String>{
