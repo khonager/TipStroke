@@ -603,6 +603,13 @@ class _GalleryPageState extends State<GalleryPage> {
 
   Future<void> _toggleTrash() => _perform(() async => trash = !trash);
 
+  void _selectDrawings() => setState(() {
+    selecting = true;
+    reordering = false;
+  });
+
+  void _toggleReorder() => setState(() => reordering = !reordering);
+
   void _back() {
     if (reordering) {
       setState(() => reordering = false);
@@ -625,10 +632,14 @@ class _GalleryPageState extends State<GalleryPage> {
   }
 
   @override
-  Widget build(BuildContext context) {
-    final size = MediaQuery.sizeOf(context);
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) => _gallery(context, constraints.maxWidth),
+  );
+
+  Widget _gallery(BuildContext context, double width) {
     final compactHeader =
-        size.width < 410 || MediaQuery.textScalerOf(context).scale(14) > 20;
+        width < 410 || MediaQuery.textScalerOf(context).scale(14) > 20;
+    final wideActions = width >= 720 && !compactHeader;
     final byId = {for (final p in projects) p.id: p};
     final ids = !initialized
         ? <String>[]
@@ -745,6 +756,28 @@ class _GalleryPageState extends State<GalleryPage> {
                 icon: const Icon(Icons.settings_outlined),
                 onPressed: busy ? null : _openSettings,
               ),
+            if (wideActions && initialized && !trash && !selecting && !reordering) ...[
+              IconButton(
+                tooltip: 'Reorder',
+                icon: const Icon(Icons.swap_vert),
+                onPressed: busy ? null : _toggleReorder,
+              ),
+              IconButton(
+                tooltip: 'Import project',
+                icon: const Icon(Icons.file_open_outlined),
+                onPressed: busy ? null : _importPackage,
+              ),
+              IconButton(
+                tooltip: 'Preview size',
+                icon: const Icon(Icons.grid_view_outlined),
+                onPressed: busy ? null : _sizePicker,
+              ),
+              IconButton(
+                tooltip: 'Select drawings',
+                icon: const Icon(Icons.checklist),
+                onPressed: busy ? null : _selectDrawings,
+              ),
+            ],
             if (selecting) ...[
               IconButton(
                 tooltip: allSelected
@@ -795,14 +828,11 @@ class _GalleryPageState extends State<GalleryPage> {
                   if ((s == 'rename' || s == 'unstack') && stack != null) {
                     _stackAction(stack!, s);
                   } else if (s == 'select') {
-                    setState(() {
-                      selecting = true;
-                      reordering = false;
-                    });
+                    _selectDrawings();
                   } else if (s == 'size') {
                     _sizePicker();
                   } else if (s == 'reorder') {
-                    setState(() => reordering = !reordering);
+                    _toggleReorder();
                   } else if (s == 'trash') {
                     reordering = false;
                     _toggleTrash();

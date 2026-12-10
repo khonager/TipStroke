@@ -353,6 +353,14 @@ void main() {
       final grid = t.widget<GridView>(find.byType(GridView));
       final delegate = grid.gridDelegate as GalleryMasonryDelegate;
       expect(delegate.columns, 4);
+      for (final action in ['Reorder', 'Import project', 'Preview size', 'Select drawings']) {
+        expect(find.byTooltip(action), findsOneWidget);
+      }
+      await t.tap(find.byTooltip('Select drawings'));
+      await t.pumpAndSettle();
+      expect(find.byTooltip('Cancel selection'), findsOneWidget);
+      await t.tap(find.byTooltip('Cancel selection'));
+      await t.pumpAndSettle();
       expect(find.text('New drawing'), findsOneWidget);
       expect(t.takeException(), isNull);
       await t.pumpWidget(const SizedBox.shrink());

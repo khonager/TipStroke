@@ -205,3 +205,6 @@ Landscape tablets with at least 900 logical pixels of width show pinned brush
 samples and drawing tools on the left, the color shelf beside Layers, and size
 and opacity on the right. The brush rail scrolls when the saved pins exceed the
 available height. Selecting a different tool keeps the pins within reach.
+
+The wide shared gallery exposes Reorder, Import project, Preview size and Select
+drawings directly in the header. Compact windows and large text use the existing menus.
