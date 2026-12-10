@@ -165,30 +165,6 @@ class _PrecisionControls extends StatelessWidget {
         .roundToDouble()
         .clamp(minSize, maxSize);
     final unit = _unit(context, doc);
-    Future<void> chooseUnit(BuildContext context, Offset point) async {
-      final box = Overlay.of(context).context.findRenderObject() as RenderBox;
-      final local = box.globalToLocal(point);
-      final screen = await showMenu<bool>(
-        context: context,
-        position: RelativeRect.fromRect(
-          local & Size.zero,
-          Offset.zero & box.size,
-        ),
-        items: [
-          const PopupMenuItem(value: false, child: Text('Canvas pixels')),
-          PopupMenuItem(
-            value: true,
-            child: Text('Screen size (${_screenUnit(context)})'),
-          ),
-        ],
-      );
-      if (screen != null && context.mounted) {
-        doc.tips.useScreenSize = screen;
-        onChanged();
-        onFinished();
-      }
-    }
-
     final size = _PrecisionSlider(
       label: 'Size',
       value: '${doc.size.round()} $unit',
@@ -210,7 +186,6 @@ class _PrecisionControls extends StatelessWidget {
         onChanged();
       },
       onFinished: onFinished,
-      chooseUnit: doc.supportsScreenSize ? chooseUnit : null,
     );
     final opacity = _PrecisionSlider(
       label: colorPush ? 'Strength' : 'Opacity',
@@ -226,34 +201,6 @@ class _PrecisionControls extends StatelessWidget {
     );
     return Column(
       children: [
-        if (doc.supportsScreenSize)
-          Builder(
-            builder: (context) => TextButton(
-              style: TextButton.styleFrom(
-                foregroundColor: _foreground,
-                padding: EdgeInsets.zero,
-                minimumSize: const Size(44, 36),
-                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-              ),
-              onPressed: () {
-                final box = context.findRenderObject() as RenderBox;
-                chooseUnit(
-                  context,
-                  box.localToGlobal(box.size.bottomLeft(Offset.zero)),
-                );
-              },
-              child: FittedBox(
-                fit: BoxFit.scaleDown,
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(unit, semanticsLabel: 'Brush size unit, $unit'),
-                    const Icon(Icons.arrow_drop_down, size: 14),
-                  ],
-                ),
-              ),
-            ),
-          ),
         Expanded(child: size),
         Container(
           height: 1,
@@ -275,7 +222,6 @@ class _PrecisionSlider extends StatefulWidget {
     required this.fineDelta,
     required this.change,
     required this.onFinished,
-    this.chooseUnit,
   });
   final String label, value;
   final double position;
@@ -283,7 +229,6 @@ class _PrecisionSlider extends StatefulWidget {
   final double Function(double, double) fineDelta;
   final ValueChanged<double> change;
   final VoidCallback onFinished;
-  final void Function(BuildContext, Offset)? chooseUnit;
   @override
   State<_PrecisionSlider> createState() => _PrecisionSliderState();
 }
@@ -303,110 +248,100 @@ class _PrecisionSliderState extends State<_PrecisionSlider> {
       return MouseRegion(
         onEnter: (_) => setState(() => hovering = true),
         onExit: (_) => setState(() => hovering = false),
-        child: GestureDetector(
-          onLongPressStart: widget.chooseUnit == null
-              ? null
-              : (event) {
-                  if (!moved) {
-                    setState(() => pointer = null);
-                    widget.chooseUnit!(context, event.globalPosition);
-                  }
-                },
-          child: Listener(
-            behavior: HitTestBehavior.opaque,
-            key: ValueKey('tip-${widget.label}'),
-            onPointerDown: (event) {
-              if (pointer != null ||
-                  event.buttons != 1 && event.kind != PointerDeviceKind.stylus)
-                return;
-              setState(() {
-                pointer = event.pointer;
-                down = previous = event.localPosition;
-                position = widget.position;
-                moved = false;
-              });
-            },
-            onPointerMove: (event) {
-              if (event.pointer != pointer) return;
-              final next = event.localPosition;
-              final dy = previous.dy - next.dy;
-              final distance = math.max(
-                0.0,
-                (next.dx - bounds.maxWidth / 2).abs() - bounds.maxWidth / 2,
-              );
-              final coarse = math
-                  .pow((1 - distance / 120).clamp(0.0, 1.0), 3)
-                  .toDouble();
-              previous = next;
-              moved |= (next - down).distance > 2;
-              if (dy == 0) return;
-              position =
-                  (position +
-                          coarse * dy / travel +
-                          (1 - coarse) * widget.fineDelta(position, dy / 6))
-                      .clamp(0.0, 1.0);
-              widget.change(position);
-            },
-            onPointerUp: (event) {
-              if (pointer != event.pointer) return;
-              if (!moved) {
-                widget.change((1 - (down.dy - inset) / travel).clamp(0.0, 1.0));
-              }
-              widget.onFinished();
-              setState(() => pointer = null);
-            },
-            onPointerCancel: (event) {
-              if (pointer != event.pointer) return;
-              widget.onFinished();
-              setState(() => pointer = null);
-            },
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                IgnorePointer(
-                  child: RotatedBox(
-                    quarterTurns: 3,
-                    child: Directionality(
-                      textDirection: TextDirection.ltr,
-                      child: Semantics(
-                        label: widget.label,
-                        child: SliderTheme(
-                          data: SliderTheme.of(context).copyWith(
-                            trackHeight: 4,
-                            thumbShape: const _PrecisionThumb(),
-                            activeTrackColor: _accent,
-                            inactiveTrackColor: _edge,
+        child: Listener(
+          behavior: HitTestBehavior.opaque,
+          key: ValueKey('tip-${widget.label}'),
+          onPointerDown: (event) {
+            if (pointer != null ||
+                event.buttons != 1 && event.kind != PointerDeviceKind.stylus)
+              return;
+            setState(() {
+              pointer = event.pointer;
+              down = previous = event.localPosition;
+              position = widget.position;
+              moved = false;
+            });
+          },
+          onPointerMove: (event) {
+            if (event.pointer != pointer) return;
+            final next = event.localPosition;
+            final dy = previous.dy - next.dy;
+            final distance = math.max(
+              0.0,
+              (next.dx - bounds.maxWidth / 2).abs() - bounds.maxWidth / 2,
+            );
+            final coarse = math
+                .pow((1 - distance / 120).clamp(0.0, 1.0), 3)
+                .toDouble();
+            previous = next;
+            moved |= (next - down).distance > 2;
+            if (dy == 0) return;
+            position =
+                (position +
+                        coarse * dy / travel +
+                        (1 - coarse) * widget.fineDelta(position, dy / 6))
+                    .clamp(0.0, 1.0);
+            widget.change(position);
+          },
+          onPointerUp: (event) {
+            if (pointer != event.pointer) return;
+            if (!moved) {
+              widget.change((1 - (down.dy - inset) / travel).clamp(0.0, 1.0));
+            }
+            widget.onFinished();
+            setState(() => pointer = null);
+          },
+          onPointerCancel: (event) {
+            if (pointer != event.pointer) return;
+            widget.onFinished();
+            setState(() => pointer = null);
+          },
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              IgnorePointer(
+                child: RotatedBox(
+                  quarterTurns: 3,
+                  child: Directionality(
+                    textDirection: TextDirection.ltr,
+                    child: Semantics(
+                      label: widget.label,
+                      child: SliderTheme(
+                        data: SliderTheme.of(context).copyWith(
+                          trackHeight: 4,
+                          thumbShape: const _PrecisionThumb(),
+                          activeTrackColor: _accent,
+                          inactiveTrackColor: _edge,
+                        ),
+                        child: Slider(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: inset,
                           ),
-                          child: Slider(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: inset,
-                            ),
-                            value: widget.position.clamp(0, 1),
-                            semanticFormatterCallback: widget.format,
-                            onChanged: widget.change,
-                            onChangeEnd: (_) => widget.onFinished(),
-                          ),
+                          value: widget.position.clamp(0, 1),
+                          semanticFormatterCallback: widget.format,
+                          onChanged: widget.change,
+                          onChangeEnd: (_) => widget.onFinished(),
                         ),
                       ),
                     ),
                   ),
                 ),
-                if (show)
-                  Align(
-                    alignment: Alignment.topCenter,
-                    child: IgnorePointer(
-                      child: FittedBox(
-                        fit: BoxFit.scaleDown,
-                        child: Text(
-                          '${widget.label}\n${widget.value}',
-                          textAlign: TextAlign.center,
-                          style: const TextStyle(fontSize: 11, color: _readout),
-                        ),
+              ),
+              if (show)
+                Align(
+                  alignment: Alignment.topCenter,
+                  child: IgnorePointer(
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        '${widget.label}\n${widget.value}',
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(fontSize: 11, color: _readout),
                       ),
                     ),
                   ),
-              ],
-            ),
+                ),
+            ],
           ),
         ),
       );

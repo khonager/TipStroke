@@ -183,6 +183,32 @@ void main() {
       expect(s.read(261, 20) >>> 24, 64);
     },
   );
+  testWidgets('canvas menu and settings share the brush size unit', (t) async {
+    addTearDown(() => rootBundle.evict('assets/brushes/android_presets.json'));
+    final view = CanvasSnapshot(t);
+    await view.open(Sketch(width: 128, height: 128));
+    final Sketch doc = view.paper.widget.doc;
+    await t.tap(find.byTooltip('Canvas actions'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Brush size unit'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Screen size (dp)'));
+    await t.pumpAndSettle();
+    expect(doc.tips.useScreenSize, isTrue);
+    await t.tap(find.byTooltip('Canvas actions'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Gestures and pen'));
+    await t.pumpAndSettle();
+    expect(find.text('Screen size (dp)'), findsOneWidget);
+    await t.tap(find.text('Brush size unit'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Canvas pixels (px)'));
+    await t.pumpAndSettle();
+    expect(doc.tips.useScreenSize, isFalse);
+    await t.pumpWidget(const SizedBox.shrink());
+    await view.cycle();
+  });
+
   for (final tablet in [true, false]) {
     testWidgets(
       'size and opacity adjust on ${tablet ? 'the docked rail' : 'the pop-up edge rail'}',
@@ -210,12 +236,7 @@ void main() {
           await tester.tap(find.byTooltip('Adjust tip'));
           await tester.pumpAndSettle();
         }
-        await tester.tap(find.text('px'));
-        await tester.pumpAndSettle();
-        await tester.tap(find.text('Screen size (dp)'));
-        await tester.pumpAndSettle();
-        expect(doc.tips.useScreenSize, isTrue);
-        expect(find.text('dp'), findsOneWidget);
+        expect(find.text('px'), findsNothing);
         final size = find.byKey(const ValueKey('tip-Size'));
         final opacity = find.byKey(const ValueKey('tip-Opacity'));
         final sizeRect = tester.getRect(size),
@@ -258,7 +279,7 @@ void main() {
         await fade.up();
         await tester.pump();
         expect(doc.tipOpacity, closeTo(firstOpacity - .01, 1e-8));
-        expect(finished, 5);
+        expect(finished, 4);
         expect(tester.takeException(), isNull);
       },
     );

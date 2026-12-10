@@ -325,7 +325,7 @@ and dialog confirmations remain text.
 
 ### Size units
 
-Tap the unit above the size slider or hold the size track to choose Canvas pixels or Screen size (dp on Android, points on iOS). The choice persists
+Open **Brush size unit** in Settings or the canvas three-dot menu to choose Canvas pixels or Screen size (dp on Android, points on iOS). The choice persists
 locally across canvases for regular/custom brushes and eraser. Screen size converts
 to document pixels using display density and camera zoom at touch-down; the current
 stroke keeps that resolved size even if controls change. Hover and size-adjustment

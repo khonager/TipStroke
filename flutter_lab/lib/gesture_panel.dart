@@ -1,12 +1,37 @@
 import 'package:flutter/material.dart';
 import 'gesture_options.dart';
+import 'tip_adjustments.dart';
 import 'editor_log.dart';
 import 'export_destination.dart';
 import 'photo_import.dart';
 
+String _sizeUnitLabel(BuildContext context, bool screen) {
+  if (!screen) return 'Canvas pixels (px)';
+  final unit = Theme.of(context).platform == TargetPlatform.iOS ? 'pt' : 'dp';
+  return 'Screen size ($unit)';
+}
+
+Future<bool?> chooseBrushSizeUnit(BuildContext context, bool current) =>
+    showDialog<bool>(
+      context: context,
+      builder: (context) => SimpleDialog(
+        title: const Text('Brush size unit'),
+        children: [
+          for (final screen in [false, true])
+            ListTile(
+              title: Text(_sizeUnitLabel(context, screen)),
+              selected: screen == current,
+              trailing: screen == current ? const Icon(Icons.check) : null,
+              onTap: () => Navigator.pop(context, screen),
+            ),
+        ],
+      ),
+    );
+
 Future<void> showGestureSettings(
   BuildContext context,
   GestureOptions g,
+  TipAdjustments tips,
 ) => showModalBottomSheet<void>(
   context: context,
   showDragHandle: true,
@@ -32,6 +57,18 @@ Future<void> showGestureSettings(
           child: ListView(
             padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
             children: [
+              ListTile(
+                leading: const Icon(Icons.straighten),
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Brush size unit'),
+                subtitle: Text(_sizeUnitLabel(context, tips.useScreenSize)),
+                onTap: () async {
+                  final screen = await chooseBrushSizeUnit(context, tips.useScreenSize);
+                  if (screen != null && context.mounted) {
+                    setState(() => tips.useScreenSize = screen);
+                  }
+                },
+              ),
               ListTile(
                 leading: const Icon(Icons.save_alt),
                 contentPadding: EdgeInsets.zero,

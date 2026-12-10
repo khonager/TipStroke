@@ -96,7 +96,7 @@ for source limits, authoring controls, and package compatibility.
 
 ## Brush size units and broad soft coverage
 
-In the shared editor, tap the unit above the size slider or hold the size track to choose **Canvas pixels** or **Screen size
+In the shared editor, open **Brush size unit** in Settings or the canvas three-dot menu to choose **Canvas pixels** or **Screen size
 (dp)**. This is one locally remembered preference shared by regular/custom brushes
 and eraser, independent of saved brush definitions and project files. Canvas pixels
 remain the default. Screen mode resolves `size × display density / camera zoom`

@@ -1291,10 +1291,15 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
         if (mounted) ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Canvas diagnostics copied')));
       }
+    } else if (v == 'brush-size-unit' && brushPrefs != null) {
+      final screen = await chooseBrushSizeUnit(context, doc.tips.useScreenSize);
+      if (screen == null || !mounted) return;
+      setState(() => doc.tips.useScreenSize = screen);
+      await _saveBrushPreferences();
     } else if (v == 'export-settings') {
       await showExportSettings(context);
     } else if (v == 'gestures' && brushPrefs != null) {
-      await showGestureSettings(context, brushPrefs!.gestures);
+      await showGestureSettings(context, brushPrefs!.gestures, doc.tips);
       if (!mounted) return;
       setState(() {
         finger = brushPrefs!.finger;
@@ -1931,6 +1936,11 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
                       icon: const Icon(Icons.more_horiz),
                       onSelected: _canvasAction,
                       itemBuilder: (_) => [
+                        PopupMenuItem(
+                          value: 'brush-size-unit',
+                          enabled: brushPrefs != null,
+                          child: const Text('Brush size unit'),
+                        ),
                         const PopupMenuItem(
                           value: 'document',
                           child: Text('Canvas and layers'),
