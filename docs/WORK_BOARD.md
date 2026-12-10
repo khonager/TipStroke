@@ -33,6 +33,12 @@ The physical Pad 6 check found occasional trailing ink, stock Ink lag near 1000 
 
 7. A new Kotlin library opens the chooser on three starter favorites. With no saved favorites Flutter opened the larger Pinned section. Fresh libraries now start with Pencil, Ink and Airbrush. Explicitly empty native or shared favorites stay empty.
 
+## Canvas space follow-up
+
+1. Remove the permanent tip-group strip. Keep brush groups, nibs and tuning available on demand.
+2. Stack size above opacity on one narrow edge rail in portrait and landscape, including the compact adjustment view.
+3. Dock Layers at the screen edge and keep the live canvas visible during changes. Verify phone, tablet and large-text layouts.
+
 ## What you can install
 
 - **Android via Core · .44 verified.** Choose TipStroke → Development → Other versions → 0.1.0-flutter.44. The Core picker upgraded .43 on an emulator. This build adds drawing through toolbar gaps, drawing-progress export speed and two-sided drops for timed media layers. [Core upgrade](https://github.com/khonager/TipStroke/actions/runs/47204199148) · [Signed APK](https://github.com/khonager/TipStroke/releases/tag/flutter-lab-44)
