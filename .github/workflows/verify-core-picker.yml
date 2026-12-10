@@ -27,9 +27,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           [[ "$RELEASE_NUMBER" =~ ^[1-9][0-9]*$ ]] || exit 1
-          until gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[].tag_name' | grep -Fxq "flutter-lab-$RELEASE_NUMBER"; do
-            sleep 60
-          done
+          gh release view "flutter-lab-$RELEASE_NUMBER" --repo "$GITHUB_REPOSITORY" >/dev/null
 
   install-from-core:
     needs: wait-for-release
