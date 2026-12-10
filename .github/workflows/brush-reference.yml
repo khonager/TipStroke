@@ -1,0 +1,41 @@
+name: Brush reference pixels
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'paint/**'
+      - 'drawing-android/src/main/cpp/**'
+      - 'drawing-android/src/main/kotlin/dev/tipstroke/drawing/android/*Brush*'
+      - 'drawing-android/src/main/kotlin/dev/tipstroke/drawing/android/*Stroke*'
+      - '.github/workflows/brush-reference.yml'
+permissions:
+  contents: read
+
+jobs:
+  reference:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 paint/tests/test_eraser.py
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Build Android instruments
+        run: ./gradlew :drawing-android:assembleDebug :drawing-android:assembleDebugAndroidTest
+      - name: Allow the emulator to use KVM
+        run: sudo chmod a+rw /dev/kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          script: ./gradlew :drawing-android:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.useTestStorageService=true -Pandroid.testInstrumentationRunnerArguments.class=dev.tipstroke.drawing.android.BrushVisualInstrumentedTest#productionBrushesRenderReviewableReferenceSheets,dev.tipstroke.drawing.android.JetpackInkInstrumentedTest#comparisonTipsCommitTheirActualGpuAppearanceAndUndoAsOneStroke
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: android-brush-reference
+          path: drawing-android/build/outputs/connected_android_test_additional_output/**/*.png
+          if-no-files-found: error
