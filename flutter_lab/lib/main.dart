@@ -1434,7 +1434,8 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     Widget pinnedButton(int index, LibraryBrush brush) {
       final selected = doc.tool == DrawingTool.pen &&
           (doc.activePixelTip?.id ?? doc.libraryBrush?.id) == brush.id;
-      return Tooltip(
+      final pixel = brushPrefs?.pixelTool(brush);
+      return Semantics(selected: selected, child: Tooltip(
         message: 'Pinned brush: ${brush.name}',
         child: TextButton(
           onPressed: () {
@@ -1454,7 +1455,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
           child: tabletRails
               ? SizedBox(
                   width: 44,
-                  child: BrushSpecimen(
+                  child: pixel != null ? Center(child: PixelTipPreview(pixel)) : BrushSpecimen(
                     brush: brush,
                     revision: identical(brush, doc.activeBrush) ? brushPreviewRevision : 0,
                     height: 24,
@@ -1469,7 +1470,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
                   _ => Icons.brush_outlined,
                 }, size: 15),
         ),
-      );
+      ));
     }
     final tabletPins = tabletRails ? brushPrefs?.pinnedTips : null;
     final nibControls = Column(
