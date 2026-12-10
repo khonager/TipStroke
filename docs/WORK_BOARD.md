@@ -31,7 +31,7 @@ The chooser restoration, airbrush opacity fix and wide-round overlap optimizatio
 
 The physical Pad 6 check found occasional trailing ink, stock Ink lag near 1000 px and a flickering hover outline near 2000 px. Compare stock Ink separately from Jetpack Round and check a moving large hover rim. A physical iPad is unavailable. The shared iOS host already routes system Pencil tap and squeeze actions. Use only gestures the hardware reports. On the Pad 6 the revised stock Ink showed 56 advances at full pressure and 42 at 70% pressure. The 2000 px moving rim retained stronger contrast on both sides. The tester repeated the slow hover and fast Ink stroke with the physical pen and accepted both. The S25 exported a readable 2048 × 2048 PNG to Gallery and returned from 83% zoom to its 50% fit with a fast inward pinch. The local Android JVM tests and Android lint passed.
 
-7. A new Kotlin library opens the chooser on three starter favorites. With no saved favorites Flutter opened the larger Pinned section. Initialize fresh libraries with Pencil, Ink and Airbrush while preserving deliberately emptied favorites.
+7. A new Kotlin library opens the chooser on three starter favorites. With no saved favorites Flutter opened the larger Pinned section. Fresh libraries now start with Pencil, Ink and Airbrush. Explicitly empty native or shared favorites stay empty.
 
 ## What you can install
 
@@ -43,7 +43,7 @@ The physical Pad 6 check found occasional trailing ink, stock Ink lag near 1000 
 | Work | Current status |
 | --- | --- |
 | Next bundle | Bucket Fill and the eyedropper stay legible on white paper. A failed video seek clears the old frame and its sampled colors. Moving photos reuse decoded sources during export. Gallery drops preview their destination, onion controls avoid redundant redraws, and paged exports discard tile lookup entries from earlier cels. The shared suite passed 513 tests. A separate check passed the Android → Flutter → Android editable round trip and replayed the result in Flutter. [Development review](https://github.com/khonager/TipStroke/pull/6) · [Native file exchange](https://github.com/khonager/TipStroke/actions/runs/47217554624) |
-| Animation parity | Reopened split PNGs and videos respect paint layer order and onion skins. Export omits the ghosts. Android and iPhone also exported a moving video over a second video with 24 changing paint cels and verified three positions from the MP4. Sustained playback on physical devices remains open. [Measurements](PERFORMANCE.md#changing-paint-over-two-video-layers) [Animation checklist](FLUTTER_PARITY.md#animation-and-the-native-editor-cutover) |
+| Animation parity | Reopened split PNGs and videos respect paint layer order and onion skins. Export omits the ghosts. Android and iPhone also exported a moving video over a second video with 24 changing paint cels and verified three positions from the MP4. A 48-cel 1024 px raster animation on the physical Pad 6 displayed 23.96 updates/s at a 24 fps target. Sustained multilayer video playback remains open. [Measurements](PERFORMANCE.md#changing-paint-over-two-video-layers) [Animation checklist](FLUTTER_PARITY.md#animation-and-the-native-editor-cutover) |
 
 ## Next milestones
 

@@ -688,8 +688,11 @@ class BrushPreferences {
             .take(200);
       }
 
-      if (!prefs.containsKey('favorites'))
-        result.favorites.addAll(ids('favorites'));
+      if (!prefs.containsKey('favorites')) {
+        result.favorites.addAll(legacy?['favorites'] == null
+            ? const ['pencil-v1', 'ink-v1', 'airbrush-v1']
+            : ids('favorites'));
+      }
       if (!prefs.containsKey('libraryOrder'))
         result._libraryOrder.addAll(ids('libraryOrder'));
     }

@@ -226,6 +226,20 @@ void main() {
       expect(mark(1.5), full);
     },
   );
+  test('a fresh chooser starts with native favorites and respects an empty native list', () async {
+    final directory = Directory.systemTemp.createTempSync('tip-fresh-favorites');
+    addTearDown(() => directory.deleteSync(recursive: true));
+    const channel = MethodChannel('dev.tipstroke/media');
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    final legacy = <String, Object>{};
+    messenger.setMockMethodCallHandler(channel, (_) async => legacy);
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    expect((await BrushPreferences.load(directory)).favorites.toList(),
+        ['pencil-v1', 'ink-v1', 'airbrush-v1']);
+    legacy['favorites'] = '[]';
+    expect((await BrushPreferences.load(directory)).favorites, isEmpty);
+  });
+
   test(
     'native favorites and gallery order keep their order and respect shared choices',
     () async {
