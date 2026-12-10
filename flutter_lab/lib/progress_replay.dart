@@ -70,20 +70,13 @@ class _ReplayState extends State<_Replay> {
         elapsed
           ..reset()
           ..start();
-        final android = widget.recording.androidSource(requested);
-        final ui.Image next;
-        if (android != null) {
-          next = await android.image(requested, 512);
-        } else {
-          final doc = await widget.recording.frame(requested);
-          final scale = math.min(1.0, 512 / math.max(doc.width, doc.height));
-          final w = math.max(1, (doc.width * scale).round()),
-              h = math.max(1, (doc.height * scale).round());
-          if (!mounted || desired != requested) continue;
-          final rgba = await renderClipFrame(doc, w, h);
-          if (!mounted || desired != requested) continue;
-          next = await decodePreviewPixels(rgba, w, h);
-        }
+        final recording = widget.recording;
+        final scale = math.min(1.0, 512 / math.max(recording.width, recording.height));
+        final w = math.max(1, (recording.width * scale).round());
+        final h = math.max(1, (recording.height * scale).round());
+        final rgba = await renderProgressFrame(recording, requested, w, h);
+        if (!mounted || desired != requested) continue;
+        final next = await decodePreviewPixels(rgba, w, h);
         if (!mounted || desired != requested) {
           next.dispose();
           continue;

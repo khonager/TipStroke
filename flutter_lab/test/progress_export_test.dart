@@ -59,11 +59,29 @@ void main() {
           .where((f) => f.path.endsWith('.z'))
           .length;
       expect(files, 2);
-      doc.resizeCanvas(64, 64);
+      doc.resizeCanvas(64, 32, offsetX: 16);
       reopened.capture(doc);
       await reopened.drained;
-      expect(reopened.stopped, contains('resized'));
-      expect(reopened.count, 5);
+      expect(reopened.stopped, isNull);
+      dab(doc, 0xff224466, x: 42);
+      reopened.capture(doc);
+      await reopened.drained;
+      final replay = ProgressRecording(dir);
+      await replay.openForReplay();
+      expect([replay.width, replay.height, replay.count], [64, 32, 7]);
+      for (final index in [4, 5]) {
+        final pixels = await renderProgressFrame(replay, index, 64, 32);
+        expect(pixels.sublist((8 * 64 + 24) * 4, (8 * 64 + 24) * 4 + 4),
+            [0x23, 0x45, 0x67, 255]);
+      }
+      expect((await replay.frame(6)).read(42, 8), 0xff224466);
+      await File('${dir.path}/stopped.txt').writeAsString(
+        'Recording stopped when the canvas was resized.');
+      final recovered = ProgressRecording(dir);
+      await recovered.open(doc);
+      await recovered.drained;
+      expect(recovered.stopped, isNull);
+      expect(recovered.count, 8);
     },
   );
   test(

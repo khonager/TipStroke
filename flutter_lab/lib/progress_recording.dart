@@ -125,7 +125,13 @@ class ProgressRecording {
     await _openOriginal();
     final newIssue = await _readInventory();
     if (newIssue) await _persistReason();
-    if (_localCount == 0 && stopped == null) capture(doc);
+    final resumeResize = stopped == _resizeStop;
+    if (resumeResize) {
+      await File('${directory.path}/stopped.txt').delete();
+      stopped = null;
+    }
+    if (stopped == null && (_localCount == 0 || resumeResize ||
+        _width != doc.width || _height != doc.height)) capture(doc);
   }
 
   /// Completed recording steps are independent of the writer’s current manifest.
@@ -177,6 +183,8 @@ class ProgressRecording {
     }
   }
 
+  static const _resizeStop = 'Recording stopped when the canvas was resized.';
+
   Future<bool> _readInventory() async {
     final reason = File('${directory.path}/stopped.txt');
     if (await reason.exists()) stopped = await reason.readAsString();
@@ -185,7 +193,7 @@ class ProgressRecording {
     bytes = inventory.bytes;
     _width = inventory.width ?? _width;
     _height = inventory.height ?? _height;
-    if (inventory.issue == null || stopped != null) return false;
+    if (inventory.issue == null || (stopped != null && stopped != _resizeStop)) return false;
     stopped = inventory.issue;
     return true;
   }
@@ -202,10 +210,6 @@ class ProgressRecording {
 
   void capture(Sketch doc) {
     if (stopped != null) return;
-    if (doc.width != _width || doc.height != _height) {
-      _stop('Recording stopped when the canvas was resized.');
-      return;
-    }
     if (_localCount + _queued >= actionLimit) {
       _stop('Recording reached its action limit.');
       return;
@@ -243,6 +247,8 @@ class ProgressRecording {
             final frame = _frame(_localCount);
             final temp = await store.file.copy('${frame.path}.tmp');
             await temp.rename(frame.path);
+            _width = image.width;
+            _height = image.height;
             _localCount++;
             bytes += added;
           } catch (e) {

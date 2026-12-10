@@ -289,13 +289,7 @@ ClipSource progressSource(
 }) => (
   playbackMode: PlaybackMode.loop,
   count: progress.count,
-  renderVideo: progress.androidSource(0) == null
-      ? null
-      : (index, w, h) async {
-          final android = progress.androidSource(index);
-          if (android != null) return android.rgba(index, w, h);
-          return renderClipFrame(await progress.frame(index), w, h);
-        },
+  renderVideo: (index, w, h) => renderProgressFrame(progress, index, w, h),
   sameRenderedFrame: null,
   fps: speed.fps,
   width: width,
@@ -303,6 +297,34 @@ ClipSource progressSource(
   frame: progress.frame,
   ticks: (_) => 1,
 );
+
+/// Keep the entire historical sheet visible inside the final replay frame.
+Future<Uint8List> renderProgressFrame(
+  ProgressRecording recording, int index, int width, int height,
+) async {
+  final android = recording.androidSource(index);
+  final doc = android == null ? await recording.frame(index) : null;
+  final sourceWidth = android?.width ?? doc!.width;
+  final sourceHeight = android?.height ?? doc!.height;
+  final scale = math.min(width / sourceWidth, height / sourceHeight);
+  final w = (sourceWidth * scale).round().clamp(1, width);
+  final h = (sourceHeight * scale).round().clamp(1, height);
+  final pixels = android == null
+      ? await renderClipFrame(doc!, w, h)
+      : await android.rgba(index, w, h);
+  if (w == width && h == height) return pixels;
+  final output = Uint8List(width * height * 4);
+  final paper = doc?.effectiveBackground ?? 0xffffffff;
+  final rgba = ((paper & 0xffffff) << 8) | (paper >>> 24);
+  final color = ByteData(4)..setUint32(0, rgba);
+  Uint32List.view(output.buffer).fillRange(0, width * height, color.getUint32(0, Endian.host));
+  final x = (width - w) ~/ 2, y = (height - h) ~/ 2;
+  for (var row = 0; row < h; row++) {
+    final start = ((y + row) * width + x) * 4;
+    output.setRange(start, start + w * 4, pixels, row * w * 4);
+  }
+  return output;
+}
 
 typedef _FrameInput = ({
   SketchDiskImage snapshot,

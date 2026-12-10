@@ -47,6 +47,8 @@ The updated Android build was installed alongside the original app on the Pad 6.
 
 The edge tracks show their labels and values during hover or contact. Horizontal distance controls vertical drag sensitivity. The Pad 6 check moved the size from 89 to 90 px with one fine drag. The shared widget tests also check one percentage-point opacity changes and stylus hover on both rail layouts.
 
+Shared drawing progress continues through canvas resizing. Replay and export fit earlier steps into the latest recorded canvas.
+
 Colors can create a **New linked color layer**. Changing its color updates the artwork across the whole animation in one undo step. The Pad 6 check drew on two cels, reopened the drawing and changed its color through the picker. Automated checks compare translucent ink and independent paint after save/reopen, Undo/Redo and native package export. [Input](INPUT.md#painting-with-a-linked-color) · [Storage](PROJECT_FORMAT.md#linked-animation-colors)
 
 ## What you can install
