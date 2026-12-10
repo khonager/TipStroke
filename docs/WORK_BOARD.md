@@ -23,6 +23,10 @@ The local `flutter-tablet-parity` build is installed alongside the existing app 
 3. The 32 px Hard airbrush ramp darkened toward solid ink in Flutter while Kotlin retained the preset’s translucent stroke. Check within-stroke overlap against opacity and verify that a second stroke still builds color.
 4. On blank paper, the 1032 px Flutter round brush delivered only 2–3 distinct advances of the stroke edge during the injected sweep. Kotlin showed 37–41. Test whether skipping the already-solid overlap between neighboring dabs restores interactive feedback.
 
+The chooser restoration, airbrush opacity fix and wide-round overlap optimization are on the development branch. At 1032 px, Flutter now shows 53–59 advances against Kotlin’s 37–41 across three captures. The Android JVM suite passed. All 518 enabled Flutter tests passed, and the fixture-dependent native interchange tests passed separately. The S25 passed portrait save/reopen and landscape drawing on a second layer. [Matched captures and timings](PERFORMANCE.md#matched-pad-6-strokes-on-blank-paper-10-december-2026)
+
+5. Compare the library Pencil’s broad tilted marks. The Flutter ramp becomes much darker than the native graphite at high tilt. Preserve grain and pressure under overlapping dabs and check the second stroke independently.
+
 ## What you can install
 
 - **Android via Core · .44 verified.** Choose TipStroke → Development → Other versions → 0.1.0-flutter.44. The Core picker upgraded .43 on an emulator. This build adds drawing through toolbar gaps, drawing-progress export speed and two-sided drops for timed media layers. [Core upgrade](https://github.com/khonager/TipStroke/actions/runs/47204199148) · [Signed APK](https://github.com/khonager/TipStroke/releases/tag/flutter-lab-44)

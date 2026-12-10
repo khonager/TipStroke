@@ -1257,3 +1257,18 @@ For consecutive opaque round ink dabs, the rasterizer skips the intersection
 of their fully covered scanline interiors. A different pigment, a new stroke,
 or any intervening tile mutation invalidates the remembered coverage. The rim
 still uses the original antialiasing and sparse tile writes.
+
+### Matched Pad 6 strokes on blank paper, 10 December 2026
+
+Both editors opened the same 2816 px square at 63% zoom. For each diameter, three 700 ms horizontal Jetpack Round strokes received 101 injected stylus samples at full pressure. Undo returned the sheet to blank after each trial. A 1440 × 900 Android screen recording captured each sweep. We counted successive frames where the leading edge moved more than one encoded pixel along the centerline. The last two columns give the median of the three within-trial 95th-percentile gaps between advances. The recording measures displayed movement. Sensor latency and pen-to-glass delay require physical checks.
+
+| Diameter | Kotlin advances | Earlier Flutter advances | Flutter at 4ec70e51 | Kotlin gap | Flutter gap |
+| --- | --- | --- | --- | --- | --- |
+| 32 px | 41–44 | 60–66 | 62–67 | 18.9 ms | 13.3 ms |
+| 256 px | 39–43 | 59–64 | 59–64 | 22.5 ms | 14.3 ms |
+| 512 px | 36–42 | 58–60 | 57–71 | 20.8 ms | 15.8 ms |
+| 1032 px | 37–41 | 2–3 | 53–59 | 21.7 ms | 15.3 ms |
+
+For brush appearance, five 32 px strokes followed the same curve as pressure rose from 0.1 to 1 and tilt rose from upright to 1.25 radians. From top to bottom the brushes are Ink, Pencil, Airbrush, Hard airbrush and Jetpack Round. Each pair shows Kotlin on the left and Flutter on the right. The revised Hard airbrush retains translucency. The Flutter Pencil still darkens abruptly in the broad tilted section. The soft airbrush has a narrower visible footprint and Jetpack Round a finer start. [Original marks](performance/pad6/brushes-before.png) · [Revised marks](performance/pad6/brushes-after.png) · [Tip choosers](performance/pad6/tip-choosers.png)
+
+On the Galaxy S25 a disposable 2048 px drawing retained its stroke through Undo, Redo and gallery reopen in portrait. In landscape the layer palette added and selected a second paint layer. A 700 ms injected 10 px Direct round sweep captured at 1170 × 540 produced 39 visible advances, with an 18.7 ms 95th-percentile gap in one recording. The phone returned to its original portrait rotation lock.
