@@ -66,7 +66,7 @@ void main() {
     final archive = ZipDecoder().decodeBytes(await package.readAsBytes());
     final nativeTile = archive.files.firstWhere((file) =>
         file.name.endsWith('/layers/${doc.layerId(1)}/tiles/0_0.png'));
-    final pixel = img.decodePng(nativeTile.content as Uint8List)!.getPixel(12, 12);
+    final pixel = img.decodePng(nativeTile.content)!.getPixel(12, 12);
     expect([pixel.r, pixel.g, pixel.b, pixel.a], [16, 64, 160, alpha]);
     check((await openNativePackage(package)).single.sketch);
   });
