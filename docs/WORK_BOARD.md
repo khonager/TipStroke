@@ -1,6 +1,6 @@
 # TipStroke work board
 
-**Last updated 10 December 2026.** The goal is to retire the original editor once existing drawings open, edit and export reliably in Flutter on Android, iPhone and iPad. Linux uses the Android app.
+**Last updated 11 December 2026.** The goal is to retire the original editor once existing drawings open, edit and export reliably in Flutter on Android, iPhone and iPad. Linux uses the Android app.
 
 ## Tablet comparison, 10 December
 
@@ -55,7 +55,7 @@ Colors can create a **New linked color layer** with a name such as Face or Jacke
 
 ## What you can install
 
-- **Android via Core · .44 verified.** Choose TipStroke → Development → Other versions → 0.1.0-flutter.44. The Core picker upgraded .43 on an emulator. This build adds drawing through toolbar gaps, drawing-progress export speed and two-sided drops for timed media layers. [Core upgrade](https://github.com/khonager/TipStroke/actions/runs/47204199148) · [Signed APK](https://github.com/khonager/TipStroke/releases/tag/flutter-lab-44)
+- **Android via Core · .45 published.** Choose TipStroke → Development → Other versions → 0.1.0-flutter.45. Slider previews render the current brush size, so resizing Manga dots changes the painted area while the dots keep their spacing. The signed release passed the Android upgrade checks and all four editor comparisons. Core displayed .45 in its version picker. [Signed APK](https://github.com/khonager/TipStroke/releases/tag/flutter-lab-45) · [Release checks](https://github.com/khonager/TipStroke/actions/runs/48878784381) · [Core install check](https://github.com/khonager/TipStroke/actions/runs/48884607407)
 - **iPhone and iPad via TestFlight · .44 verified.** Install TipStroke **0.1.1 (81)**. App Store Connect confirmed the build is in beta testing and linked to all three existing internal groups. The iPhone and iPad simulators both passed the drawing and vault workflows. [TestFlight confirmation](https://github.com/khonager/TipStroke/actions/runs/47204785517) · [Device checks](https://github.com/khonager/TipStroke/actions/runs/47204727088)
 
 ## In progress
