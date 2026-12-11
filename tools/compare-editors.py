@@ -13,6 +13,7 @@ import xml.etree.ElementTree as ET
 import zlib
 
 from PIL import Image, ImageChops
+from android_ui_labels import labels
 from comparison_pixels import inspect_project
 
 PACKAGE = "dev.tipstroke.app"
@@ -72,10 +73,6 @@ def tree(*, check_errors=True):
                 time.sleep(.8)
                 break
     return root
-
-
-def labels(n):
-    return set((n.get("text", "") + "\n" + n.get("content-desc", "")).splitlines())
 
 
 def center(n):

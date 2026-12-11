@@ -10,6 +10,7 @@ import xml.etree.ElementTree as ET
 
 from PIL import Image
 
+from android_ui_labels import labels
 from large_brush_probe import measure_large_brush
 
 PACKAGE = "dev.tipstroke.app"
@@ -43,12 +44,11 @@ def find(label, tap=False, identifier=None, scroll_filter_row=False, scroll_gall
             if any("could not be" in str(node.attrib).lower() for node in nodes):
                 raise RuntimeError("The editor reported a storage error")
             for node in nodes:
-                lines = [line.strip() for key in ("text", "content-desc") for line in node.get(key, "").splitlines()]
                 # Flutter exposes Semantics.identifier as an Android view ID.
                 view_id = node.get("resource-id", "").rsplit("/", 1)[-1]
                 if selected and node.get("selected") != "true":
                     continue
-                if label in lines or (identifier and view_id == identifier):
+                if label in labels(node) or (identifier and view_id == identifier):
                     if tap:
                         touch(node)
                     return node
