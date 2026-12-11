@@ -8,7 +8,7 @@ shared_debug() {
 }
 test_app() {
   (cd flutter_lab && flutter test)
-  ./gradlew test :core:jvmTest
+  ./gradlew :core:jvmTest :drawing-android:testDebugUnitTest
 }
 case "${1:-help}" in
   build|apk)
