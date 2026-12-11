@@ -1,5 +1,5 @@
 import UIKit
-import TipStrokeShared
+import TipStrokeCore
 
 /// Native raster adapter; arc-length, scatter, dynamics, source and grain coverage are shared Kotlin.
 final class NativeStampRenderer {

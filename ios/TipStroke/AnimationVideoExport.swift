@@ -1,6 +1,6 @@
 import UIKit
 import AVFoundation
-import TipStrokeShared
+import TipStrokeCore
 
 extension ProjectStore {
     /// AVFoundation requests frames on a worker queue. Retains one export buffer at a time.

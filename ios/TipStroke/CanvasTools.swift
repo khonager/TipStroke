@@ -1,5 +1,5 @@
 import UIKit
-import TipStrokeShared
+import TipStrokeCore
 
 enum CanvasMode: String, CaseIterable {
     case colorPush = "Color push"

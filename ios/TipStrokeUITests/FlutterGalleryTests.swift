@@ -4,7 +4,7 @@ import LocalAuthentication
 import UIKit
 
 final class FlutterGalleryTests: XCTestCase {
-    func testDrawSaveAndReopenThroughNativeGallery() throws {
+    func testDrawSaveAndReopenThroughFlutterGallery() throws {
         continueAfterFailure = false
         let app = XCUIApplication()
         func item(_ label: String) -> XCUIElement {
@@ -14,12 +14,6 @@ final class FlutterGalleryTests: XCTestCase {
             app.launch()
             XCTAssertTrue(item("Gallery options").waitForExistence(timeout: 25), app.debugDescription)
             XCTAssertTrue(item("New drawing").waitForExistence(timeout: 8), app.debugDescription)
-        }
-        func openNativeGallery() {
-            item("Gallery options").tap()
-            let native = item("Native gallery")
-            XCTAssertTrue(native.waitForExistence(timeout: 8), app.debugDescription)
-            native.tap()
         }
         try openSharedGallery()
         item("New drawing").tap()
@@ -33,9 +27,8 @@ final class FlutterGalleryTests: XCTestCase {
         XCTAssertTrue(migratedPaper.waitForExistence(timeout: 8), app.debugDescription)
         keep(app.screenshot(), "Stacked paper canvas sizes")
         create.tap()
-        let pen = item("Pen")
+        let pen = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Brushes")).firstMatch
         XCTAssertTrue(pen.waitForExistence(timeout: 15), app.debugDescription)
-        pen.tap()
         let clean = try countDarkCenterPixels(app.screenshot())
         let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.32, dy: 0.49))
         let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.68, dy: 0.49))
@@ -48,9 +41,6 @@ final class FlutterGalleryTests: XCTestCase {
         XCTAssertGreaterThan(ink - clean, 100)
         keep(painted, "Stroke before relaunch")
         let back = item("Back"), export = item("editor-export"), redo = item("Redo")
-        let editorBack = app.coordinate(withNormalizedOffset: .zero).withOffset(
-            CGVector(dx: back.frame.midX - app.frame.minX, dy: back.frame.midY - app.frame.minY)
-        )
         XCTAssertTrue(export.isHittable)
         XCTAssertTrue(redo.exists)
         XCTAssertLessThan(abs(back.frame.midX - export.frame.midX), abs(back.frame.midX - undo.frame.midX))
@@ -64,8 +54,6 @@ final class FlutterGalleryTests: XCTestCase {
         closeLayers.tap()
         item("Back").tap()
         XCTAssertTrue(item("New drawing").waitForExistence(timeout: 12))
-        openNativeGallery()
-        XCTAssertTrue(app.buttons["Open Flutter editor"].waitForExistence(timeout: 10))
         app.terminate()
 
         try openSharedGallery()
@@ -73,7 +61,6 @@ final class FlutterGalleryTests: XCTestCase {
         XCTAssertTrue(project.waitForExistence(timeout: 8), app.debugDescription)
         project.tap()
         XCTAssertTrue(pen.waitForExistence(timeout: 10), app.debugDescription)
-        pen.tap()
         let reopened = app.screenshot()
         // Same pen and viewport; the center lies inside blank white paper until the stroke is drawn.
         XCTAssertLessThanOrEqual(abs(try countDarkCenterPixels(reopened) - ink), max(20, (ink - clean) / 20))
@@ -187,45 +174,18 @@ final class FlutterGalleryTests: XCTestCase {
         }
 
         item("Back").tap()
-        openNativeGallery()
-        XCTAssertTrue(app.navigationBars.buttons["Add"].waitForExistence(timeout: 8))
-        app.navigationBars.buttons["Add"].tap()
-        XCTAssertTrue(item("Create").waitForExistence(timeout: 12))
-        item("Create").tap()
-        let nativeBack = app.buttons["Gallery"]
-        XCTAssertTrue(nativeBack.waitForExistence(timeout: 15), app.debugDescription)
-        nativeBack.tap()
-        let sharedEditor = app.buttons["Open Flutter editor"]
-        XCTAssertTrue(sharedEditor.waitForExistence(timeout: 12), app.debugDescription)
-        sharedEditor.tap()
-        let importButton = item("Import")
-        XCTAssertTrue(importButton.waitForExistence(timeout: 12), app.debugDescription)
-        importButton.tap()
-        let originals = item("Copy existing drawings")
-        XCTAssertTrue(originals.waitForExistence(timeout: 8), app.debugDescription)
-        originals.tap()
-        let select = item("Select all")
-        XCTAssertTrue(select.waitForExistence(timeout: 12), app.debugDescription)
-        select.tap()
-        let copy = item("Copy 1")
-        XCTAssertTrue(copy.waitForExistence(timeout: 8))
-        copy.tap()
+        let migrated = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Upgrade fixture")).firstMatch
+        XCTAssertTrue(migrated.waitForExistence(timeout: 12), app.debugDescription)
+        migrated.tap()
         // A pushed Flutter screen can paint before XCTest refreshes its
         // accessibility snapshot on iPad. Verify the canvas receives input.
-        if pen.waitForExistence(timeout: 8) { pen.tap() }
+        XCTAssertTrue(pen.waitForExistence(timeout: 8), app.debugDescription)
         let beforeCopyStroke = try countDarkCenterPixels(app.screenshot())
         start.press(forDuration: 0.12, thenDragTo: end)
         let drawnCopy = app.screenshot()
         keep(drawnCopy, "Editing the copied drawing")
         XCTAssertGreaterThan(try countDarkCenterPixels(drawnCopy) - beforeCopyStroke, 100)
-        if back.exists { back.tap() } else { editorBack.tap() }
-        if !item("New drawing").waitForExistence(timeout: 10) {
-            app.terminate()
-            try openSharedGallery()
-        }
-        importButton.tap()
-        originals.tap()
-        XCTAssertTrue(item("These drawings already have editable copies.").waitForExistence(timeout: 10))
+        back.tap()
         app.terminate()
         try openSharedGallery()
         item("Gallery options").tap()

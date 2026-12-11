@@ -1,6 +1,6 @@
 import XCTest
 import UIKit
-import TipStrokeShared
+import TipStrokeCore
 @testable import TipStroke
 
 final class CreativeToolsTests: XCTestCase {

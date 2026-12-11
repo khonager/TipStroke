@@ -1,5 +1,5 @@
 import UIKit
-import TipStrokeShared
+import TipStrokeCore
 import ImageIO
 import Compression
 

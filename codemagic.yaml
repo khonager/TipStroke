@@ -31,7 +31,7 @@ workflows:
           git diff --exit-code -- ios/TipStroke.xcodeproj
       - name: Test shared Kotlin on Apple Silicon
         script: |
-          ./gradlew -Ptipstroke.appleOnly=true :core:iosSimulatorArm64Test :shared-ui:iosSimulatorArm64Test
+          ./gradlew -Ptipstroke.appleOnly=true :core:iosSimulatorArm64Test
       - name: Test on iPhone and iPad
         script: ./tipstroke ios-test
       - name: Build unsigned device app
@@ -72,7 +72,7 @@ workflows:
           git diff --exit-code -- ios/TipStroke.xcodeproj
       - name: Test shared Kotlin on Apple Silicon
         script: |
-          ./gradlew -Ptipstroke.appleOnly=true :core:iosSimulatorArm64Test :shared-ui:iosSimulatorArm64Test
+          ./gradlew -Ptipstroke.appleOnly=true :core:iosSimulatorArm64Test
       - name: Test on iPhone and iPad
         script: ./tipstroke ios-test
       - name: Apply signing profiles

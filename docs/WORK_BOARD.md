@@ -1,6 +1,6 @@
 # TipStroke work board
 
-**Last updated 11 December 2026.** The goal is to retire the original editor once existing drawings open, edit and export reliably in Flutter on Android, iPhone and iPad. Linux uses the Android app.
+**Last updated 12 December 2026.** Android and iOS now launch the Flutter gallery directly. The upgrade migrates native drawings automatically. An Android API 35 in-place debug upgrade of a drawing created with the Kotlin editor preserved every painted pixel and the replay bytes. A cold restart showed one copy. Signed release and Apple simulator verification run in CI.
 
 ## Tablet comparison, 10 December
 

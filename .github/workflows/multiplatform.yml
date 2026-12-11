@@ -61,5 +61,5 @@ jobs:
           else
             simulator_test=iosX64Test
           fi
-          ./gradlew -Ptipstroke.appleOnly=true ":core:$simulator_test" ":shared-ui:$simulator_test" \
-            :shared-ui:linkReleaseFrameworkIosArm64
+          ./gradlew -Ptipstroke.appleOnly=true ":core:$simulator_test" \
+            :core:linkReleaseFrameworkIosArm64

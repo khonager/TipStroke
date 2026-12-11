@@ -69,7 +69,7 @@ jobs:
         run: |
           export TIPSTROKE_VERSION_CODE=$(( $(date -u +%s) - 1577836800 ))
           (cd flutter_lab && flutter test --no-pub)
-          ./gradlew -Ptipstroke.flutterLab=true test lint assembleRelease
+          ./gradlew test lint assembleRelease
 
       - name: Verify and prepare release files
         run: |

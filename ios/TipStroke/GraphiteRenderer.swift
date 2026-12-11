@@ -1,5 +1,5 @@
 import UIKit
-import TipStrokeShared
+import TipStrokeCore
 
 final class GraphiteRenderer {
     private let coverage = StrokeCoverage()

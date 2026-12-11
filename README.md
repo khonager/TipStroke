@@ -1,6 +1,6 @@
 # TipStroke
 
-TipStroke is a local-first raster drawing app. This migration branch builds the same Flutter gallery and editor for Android, iPhone and iPad. Each mobile host keeps access to its original drawings. Linux runs the Android app through Pantheon. See the [migration build and device checks](docs/FLUTTER_LAB.md).
+TipStroke is a local-first raster drawing app. Android, iPhone and iPad use one Flutter gallery and editor. Linux runs the Android app through Pantheon. See the [migration build and device checks](docs/FLUTTER_LAB.md).
 
 [Open the current Flutter migration work board](docs/WORK_BOARD.md)
 
@@ -16,7 +16,7 @@ Tap **Get it on Obtainium** above on an Android device to add TipStroke from its
 
 ## Editing an existing drawing
 
-In the shared gallery, choose **Import → Copy existing drawings**. Select one drawing to open it immediately or select several to bring them into the gallery together. The original stack names and order carry over when you copy a stack together. The source projects are available under **Gallery options → Native gallery**.
+On the first launch after an update, TipStroke brings older drawings into the Flutter gallery automatically. Drawings keep their stack names and order. Existing editable copies keep their edits and their place in Drawings, Trash, or the vault. If a drawing cannot be read, the gallery shows the error and offers Retry. The original files stay on the device.
 
 An editable `.tipstroke` export from the selection toolbar preserves the selected drawings' organization, including stack names and drawing order.
 
@@ -37,7 +37,7 @@ Each installation keeps its emulator and drawings on disk. [Linux installation a
 
 ## iPhone and iPad
 
-Android, iPhone and iPad open the same Flutter gallery and drawing editor on this branch. The iOS app supports iOS/iPadOS 16 and later. Use **Import → Copy existing drawings** to bring older art into the shared gallery on either mobile platform. Use a `.tipstroke` package to transfer artwork between installations.
+Android, iPhone and iPad open the same Flutter gallery and drawing editor on this branch. The iOS app supports iOS/iPadOS 16 and later. Use a `.tipstroke` package to transfer artwork between installations.
 
 The GitHub Actions embedded-editor workflow runs the app on an iPhone simulator and archives it for iPhone and iPad. A physical installation requires Apple signing. [iOS setup and TestFlight](docs/IOS.md)
 
@@ -61,7 +61,7 @@ For a USB install, enable USB debugging and confirm the device appears in `adb d
 
 The laptop launcher runs the same Android app in a resizable scrcpy window. Set `TIPSTROKE_EMULATOR_WINDOW=tablet` to use the emulator's own window. Pen pressure and tilt depend on what the host and emulator pass to Android.
 
-The iOS commands use Xcode, CocoaPods and the generated `ios/TipStrokeFlutter.xcworkspace` on macOS. A plain Gradle build of `:app` or the standalone `ios/TipStroke.xcodeproj` builds the original editor for compatibility work. [Shared-editor architecture](docs/MULTIPLATFORM.md)
+The iOS commands use Xcode, CocoaPods and the generated `ios/TipStrokeFlutter.xcworkspace` on macOS. [Shared-editor architecture](docs/MULTIPLATFORM.md)
 
 ### GitHub releases
 

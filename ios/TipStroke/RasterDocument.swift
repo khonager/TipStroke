@@ -1,5 +1,5 @@
 import UIKit
-import TipStrokeShared
+import TipStrokeCore
 
 // Main-thread owned. Only immutable CGImage snapshots cross onto the persistence queue.
 final class RasterDocument {

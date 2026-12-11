@@ -51,6 +51,8 @@ jobs:
         if: steps.source.outputs.exists != 'true'
       - uses: ./.github/actions/build-flutter-aar
         if: steps.source.outputs.exists != 'true' && steps.source.outputs.embedded == 'true'
+        with:
+          variants: both
       - name: Build signed channel APK
         if: steps.source.outputs.exists != 'true'
         env:

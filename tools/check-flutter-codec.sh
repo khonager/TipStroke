@@ -42,7 +42,11 @@ PYTHON
             adb shell -T "run-as '$pkg' sh -c 'cat >files/texture-preview.tmp && mv files/texture-preview.tmp files/texture-preview.png'" < "$out/texture-preview.png"
         }
         read_report() { adb exec-out run-as "$pkg" cat files/codec-smoke.txt 2>/dev/null; }
-        read_scene() { adb exec-out run-as "$pkg" cat files/brush-scene.argb; }
+        read_scene() {
+            # Pull the binary through adb sync and propagate errors from the device.
+            adb shell -T "run-as '$pkg' cat files/brush-scene.argb > /data/local/tmp/tipstroke-brush-scene.argb"
+            adb pull /data/local/tmp/tipstroke-brush-scene.argb "$out/brush-scene.argb"
+        }
         diagnostics() { adb logcat -d -s AndroidRuntime:E flutter:I MediaCodec:E > "$out/runtime.log"; }
         ;;
     ios)
@@ -77,7 +81,7 @@ PYTHON
         trap 'kill "$screenshot_pid" 2>/dev/null || true' EXIT
         xcrun simctl launch "$device" "$pkg"
         read_report() { cat "$sandbox/Library/Application Support/codec-smoke.txt" 2>/dev/null; }
-        read_scene() { cat "$sandbox/Library/Application Support/brush-scene.argb"; }
+        read_scene() { cp "$support/brush-scene.argb" "$out/brush-scene.argb"; }
         diagnostics() { xcrun simctl spawn "$device" log show --last 3m --predicate 'process == "Runner"' > "$out/runtime.log"; }
         ;;
     *) exit 2 ;;
@@ -124,7 +128,7 @@ for node in ET.parse(sys.stdin).iter("node"):
             adb exec-out cat "$movie_path" > "$out/exported.mp4"
             cmp "$out/source.mp4" "$out/exported.mp4"
         fi
-        read_scene > "$out/brush-scene.argb"
+        read_scene
         test "$(wc -c < "$out/brush-scene.argb")" -eq $((256 * 416 * 4))
         cat "$out/report.txt"
         exit 0

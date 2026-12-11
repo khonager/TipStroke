@@ -1,6 +1,6 @@
 import Foundation
 import CoreGraphics
-import TipStrokeShared
+import TipStrokeCore
 
 struct TileKey: Hashable, Codable {
     static let side = 256

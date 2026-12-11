@@ -182,6 +182,20 @@ with TemporaryDirectory() as directory:
     adb("shell", "chown", owner, native_library)
     adb("shell", "restorecon", native_library)
 
+# Place a known legacy document and recording in the old sandbox before the update.
+original = app_path + "/files/drawings/upgrade-fixture"
+fixture = Path(__file__).resolve().parents[1] / "drawing-android/src/test/resources/recording/v1.tsr"
+with TemporaryDirectory() as directory:
+    manifest = Path(directory) / "manifest.json"
+    manifest.write_text(json.dumps({"id": "upgrade-fixture", "schemaVersion": 14,
+        "name": "Upgrade fixture", "widthPx": 256, "heightPx": 256,
+        "selectedLayerId": "ink", "layers": [{"id": "ink", "name": "Ink", "kind": "raster"}]}))
+    adb("shell", "mkdir", "-p", original)
+    adb("push", str(manifest), original + "/manifest.json")
+    adb("push", str(fixture), original + "/process.tsr")
+    adb("shell", "chown", "-R", owner, app_path + "/files/drawings")
+    adb("shell", "restorecon", "-RF", original)
+
 # Verify the new release opens both generations of user data.
 adb("install", "-r", "TipStroke-Flutter-Lab.apk")
 launch()
@@ -290,33 +304,12 @@ Path("flutter-paper-chooser.png").write_bytes(
 
 measure_large_brush(PACKAGE, adb, launch, find, unified=True)
 
-# Create an original with the compatibility editor, then copy it from the
-# shared gallery. The signed app must reopen the same copy without duplicating it.
 adb("shell", "am", "force-stop", PACKAGE)
-adb("shell", "am", "start", "-W", "-n", PACKAGE + "/.MainActivity")
-find("New drawing", tap=True)
-find("Create", tap=True)
-find("Layers")
-draw(stylus=True)
-adb("shell", "input", "keyevent", "BACK")
-find("New drawing")
-adb("shell", "am", "force-stop", PACKAGE)
-# Retain a known three-action Android brush recording through a real gallery copy.
-manifests = adb("shell", "find", app_path + "/files/drawings", "-maxdepth", "2",
-                "-name", "manifest.json").splitlines()
-assert len(manifests) == 1, manifests
-native_replay = manifests[0].strip().rsplit("/", 1)[0] + "/process.tsr"
-fixture = Path(__file__).resolve().parents[1] / "drawing-android/src/test/resources/recording/v1.tsr"
-adb("push", str(fixture), native_replay)
-adb("shell", "chown", owner, native_replay)
-adb("shell", "restorecon", native_replay)
 launch()
-find("Import", tap=True)
-find("Copy existing drawings", tap=True)
-find("Select all", tap=True)
-find("Copy 1", tap=True)
+find("Upgrade fixture", tap=True, scroll_gallery=True)
 find("Brushes")
-ink_on_paper()
+draw(stylus=True)
+find("Undo")
 find("Canvas actions", tap=True)
 find("Replay drawing progress", tap=True, scroll_gallery=True)
 find("Drawing progress replay")
@@ -328,12 +321,7 @@ find("Play")
 find("Close", tap=True)
 
 adb("shell", "input", "keyevent", "BACK")
-find("Import", tap=True)
-find("Copy existing drawings", tap=True)
-find("These drawings already have editable copies.")
-
-# Save the new drawing and native copy as individual media assets in one export.
-adb("shell", "input", "keyevent", "BACK")
+find("Upgrade fixture", scroll_gallery=True)
 find("Gallery options", tap=True)
 find("Select drawings", tap=True)
 find("Select visible drawings", tap=True)

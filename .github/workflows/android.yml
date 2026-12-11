@@ -34,11 +34,11 @@ jobs:
       - uses: ./.github/actions/build-flutter-aar
         with:
           variants: debug
-      - name: Test both editors and verify the shared debug APK
+      - name: Test Flutter and legacy formats and verify the shared debug APK
         run: |
           ./tipstroke test
-          ./gradlew lint :core:compileCommonMainKotlinMetadata :shared-ui:compileCommonMainKotlinMetadata
-          ./gradlew -Ptipstroke.flutterLab=true :app:lintDebug :app:assembleDebug
+          ./gradlew :drawing-android:lintDebug :core:compileCommonMainKotlinMetadata
+          ./gradlew :app:lintDebug :app:assembleDebug
           python3 tools/check-flutter-apk.py --debug app/build/outputs/apk/debug/app-debug.apk
 
       - name: Upload debug APK

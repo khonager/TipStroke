@@ -73,7 +73,7 @@ Future<void> waitFor(WidgetTester tester, bool Function() ready) async {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   testWidgets(
-    'stop a gallery migration between drawings and resume the remaining originals',
+    'an upgrade recovers the last revision, respects the vault and retries damaged drawings',
     (t) async {
       final root = Directory.systemTemp.createTempSync('batch-native-copy');
       addTearDown(() => root.deleteSync(recursive: true));
@@ -94,6 +94,16 @@ void main() {
           );
         }
       });
+      final store = GalleryStore(Directory('${root.path}/flutter-ink-lab'));
+      final damaged = File('${root.path}/drawings/Two/manifest.json');
+      final repair = damaged.readAsBytesSync();
+      damaged.writeAsStringSync('{');
+      Directory('${root.path}/drawings/One').renameSync('${root.path}/drawings/.One.backup');
+      await t.runAsync(() async {
+        await store.initialize();
+        final existing = await store.createNativeCopy('Three', 'Private', (_) async {});
+        await store.moveVault(existing, intoVault: true);
+      });
       await t.pumpWidget(
         MaterialApp(
           home: GalleryPage(
@@ -102,44 +112,19 @@ void main() {
           ),
         ),
       );
-      Future<void> openPicker({bool fromEmptyGallery = false}) async {
-        if (fromEmptyGallery) {
-          final shortcut = find.text('Bring in existing drawings');
-          await waitFor(t, () => shortcut.evaluate().isNotEmpty);
-          await t.tap(shortcut);
-        } else {
-          await t.tap(find.byTooltip('Import'));
-          await t.pumpAndSettle();
-          await t.tap(find.text('Copy existing drawings'));
-        }
-        await waitFor(t, () => find.text('Select all').evaluate().isNotEmpty);
-        await t.pump(const Duration(milliseconds: 350));
-      }
-
-      await openPicker(fromEmptyGallery: true);
-      await t.tap(find.text('Select all'));
-      await t.pump();
-      await t.tap(find.text('Copy 3'));
-      await t.pump();
-      await t.pump(const Duration(milliseconds: 350));
-      final stop = find.byTooltip('Stop after this drawing');
-      expect(find.text('Copying 1 of 3'), findsOneWidget);
-      await t.tap(stop);
-      await waitFor(
-        t,
-        () => find.bySemanticsLabel('Open One').evaluate().isNotEmpty,
-      );
-      await openPicker();
-      expect(find.widgetWithText(CheckboxListTile, 'One'), findsNothing);
-      expect(find.byType(CheckboxListTile), findsNWidgets(2));
-      await t.tap(find.text('Select all'));
-      await t.pump();
-      await t.tap(find.text('Copy 2'));
-      await waitFor(
-        t,
-        () => find.bySemanticsLabel('Open Two').evaluate().isNotEmpty,
-      );
-      expect(find.bySemanticsLabel('Open Three'), findsOneWidget);
+      await waitFor(t, () => find.bySemanticsLabel('Open One').evaluate().isNotEmpty);
+      expect(find.bySemanticsLabel('Open Two'), findsNothing);
+      expect(find.bySemanticsLabel('Open Three'), findsNothing);
+      expect(find.textContaining('Could not migrate Two'), findsOneWidget);
+      damaged.writeAsBytesSync(repair);
+      await t.tap(find.text('Retry'));
+      await waitFor(t, () => find.bySemanticsLabel('Open Two').evaluate().isNotEmpty);
+      expect(find.bySemanticsLabel('Open One'), findsOneWidget);
+      await t.runAsync(() async {
+        expect((await store.list()).map((p) => p.name), unorderedEquals(['One', 'Two']));
+        expect((await store.listVault()).single.name, 'Private');
+        expect(await File('${store.root.path}/native-gallery-migrated-v1').exists(), isTrue);
+      });
     },
   );
   testWidgets(

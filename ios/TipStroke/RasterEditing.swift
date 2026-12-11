@@ -1,5 +1,5 @@
 import UIKit
-import TipStrokeShared
+import TipStrokeCore
 
 /// Transient selection in document coordinates. It never becomes painting data.
 struct CanvasSelection {

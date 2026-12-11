@@ -1,5 +1,5 @@
 import UIKit
-import TipStrokeShared
+import TipStrokeCore
 
 /// A stroke adds coverage only when the new segment raises the existing soft mask.
 final class StrokeCoverage {

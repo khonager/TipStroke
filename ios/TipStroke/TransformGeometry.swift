@@ -1,5 +1,5 @@
 import UIKit
-import TipStrokeShared
+import TipStrokeCore
 
 /// A normalized triangle mesh uses the same diagonal and handle weights as the shared PhotoWarp.
 struct TransformGeometry {
@@ -105,9 +105,9 @@ struct TransformGeometry {
             let angle = atan2(end.y-pivot.y,end.x-pivot.x) - atan2(start.y-pivot.y,start.x-pivot.x)
             result.pose = pose.concatenating(aroundPivot(CGAffineTransform(rotationAngle: angle)))
         default:
-            let shape = mesh.map { PhotoWarp(points: $0.map { TipStrokeShared.Point(x: Float($0.x), y: Float($0.y)) }) } ?? PhotoWarp.companion.identity()
+            let shape = mesh.map { PhotoWarp(points: $0.map { TipStrokeCore.Point(x: Float($0.x), y: Float($0.y)) }) } ?? PhotoWarp.companion.identity()
             let a = start.applying(pose.inverted()), b = end.applying(pose.inverted())
-            let delta = TipStrokeShared.Point(x: Float((b.x-a.x)/rect.width), y: Float((b.y-a.y)/rect.height))
+            let delta = TipStrokeCore.Point(x: Float((b.x-a.x)/rect.width), y: Float((b.y-a.y)/rect.height))
             let changed: PhotoWarp
             if tool == .distort || tool == .warp {
                 let n = tool == .distort ? 1 : divisions
@@ -122,7 +122,7 @@ struct TransformGeometry {
                 if tool == .distort { changed = shape.distortCorner(column: col, row: row, delta: delta) }
                 else { changed = shape.moveControl(column: col, row: row, divisions: Int32(n), delta: delta) }
             } else {
-                let center = TipStrokeShared.Point(x: Float((a.x-rect.minX)/rect.width), y: Float((a.y-rect.minY)/rect.height))
+                let center = TipStrokeCore.Point(x: Float((a.x-rect.minX)/rect.width), y: Float((a.y-rect.minY)/rect.height))
                 let native: PhotoEditTool = tool == .push ? .push : (tool == .bulge ? .bulge : .pinch)
                 changed = shape.deform(tool: native, center: center, delta: delta, radius: Float(max(0.001,radius/max(1,bounds.height))), aspect: Float(rect.width/rect.height))
             }

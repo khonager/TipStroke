@@ -230,7 +230,7 @@ void main() {
         item.name,
         (_) async {},
       );
-      organizeLegacyCopy(layout, copy, item, library.stacks);
+      organizeLegacyDrawing(layout, copy.id, item, library.stacks);
     }
     await layout.save();
     final reopened = GalleryLayout(store.root);

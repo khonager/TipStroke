@@ -4,7 +4,6 @@ import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 
 import 'gallery_layout.dart';
-import 'gallery_store.dart';
 import 'gallery_order.dart';
 import 'native_import.dart';
 
@@ -22,25 +21,12 @@ class LegacyGallery {
       names = Map<String, String>.from(result?['drawings'] as Map? ?? {});
       items = result?['items'] as List? ?? [];
     } else {
-      names = {
-        for (final drawing in await listNativeDrawings(support))
-          drawing.directory.uri.pathSegments.where((p) => p.isNotEmpty).last:
-              drawing.name,
-      };
+      names = await nativeDrawingNames(support);
       final file = File('${support.path}/drawings/gallery.json');
       items = await readGalleryOrderFile(file);
     }
 
     return readGalleryOrder(names, items);
-  }
-
-  Future<bool> hasUncopiedDrawings(GalleryStore store) async {
-    final copied = await store.copiedNativeIds();
-    if (Platform.isIOS) {
-      final order = await list();
-      return order.drawings.any((drawing) => !copied.contains(drawing.id));
-    }
-    return !await nativeDrawingEntries(support, exclude: copied).isEmpty;
   }
 
   Future<GallerySourceOrder> organizationFor(String id, String name) async {
@@ -65,7 +51,7 @@ class LegacyGallery {
       throw const FormatException('Invalid drawing ID.');
     if (!Platform.isIOS) {
       return (
-        directory: Directory('${support.path}/drawings/$id'),
+        directory: await nativeDrawingDirectory(support, id),
         staged: false,
       );
     }
@@ -81,9 +67,9 @@ class LegacyGallery {
   }
 }
 
-void organizeLegacyCopy(
+void organizeLegacyDrawing(
   GalleryLayout layout,
-  GalleryProject project,
+  String projectId,
   GallerySourceDrawing source,
   Map<String, String> stackNames,
 ) {
@@ -93,7 +79,7 @@ void organizeLegacyCopy(
     final id = 'native-stack-$stack';
     layout.stacks.putIfAbsent(id, () => stackName);
     if (!layout.order.contains(id)) layout.order.add(id);
-    layout.move(project.id, id);
+    layout.move(projectId, id);
   }
-  if (!layout.order.contains(project.id)) layout.order.add(project.id);
+  if (!layout.order.contains(projectId)) layout.order.add(projectId);
 }

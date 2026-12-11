@@ -1,5 +1,5 @@
 import UIKit
-import TipStrokeShared
+import TipStrokeCore
 
 final class LiveEffectSession {
     let snapshot: DocumentSnapshot
@@ -46,97 +46,6 @@ final class LiveEffectSession {
         RasterDocument.draw(filtered, in: masked, rect: bounds)
         guard let image = masked.makeImage() else { throw DrawingError.message("Could not display the selection.") }
         return image
-    }
-}
-
-extension EditorController: AppleAdjustmentActions {
-    func effectMenu() {
-        finishCanvasInteraction()
-        guard let layer = document.record.layers.first(where: { $0.id == document.activeLayer }),
-              layer.photoCelActive, layer.photo?.coverageOnly != true, layer.visible, !layer.locked else { showError(DrawingError.message("Select a visible, unlocked layer.")); return }
-        (timelinePanel?.topViewController as? TimelineController)?.pausePlayback()
-        let session = LiveEffectSession(document, layer: layer)
-        effectSession = session
-        let bar = sharedControls.effectController(callbacks: self)
-        session.controls = bar
-        addChild(bar)
-        bar.view.frame = view.bounds; bar.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-        bar.view.backgroundColor = .clear
-        view.addSubview(bar.view)
-        bar.didMove(toParent: self)
-    }
-    private func closeEffect(_ session: LiveEffectSession) {
-        session.work.cancelAllOperations()
-        session.controls?.willMove(toParent: nil)
-        session.controls?.view.removeFromSuperview()
-        session.controls?.removeFromParent()
-        effectSession = nil
-        viewport.canvas.setEffectImage(nil)
-        viewport.canvas.previewSnapshot = nil
-        viewport.canvas.refresh()
-    }
-    func cancelAdjustment() {
-        if let session = effectSession { closeEffect(session) }
-        else { dismiss(animated: false) }
-    }
-    func previewEffect(value: RasterEffectSettings, finished: @escaping (String?) -> Void) {
-        guard let session = effectSession else { finished("The effect was closed."); return }
-        session.work.addOperation {
-            let result = Result { try session.preview(value) }
-            DispatchQueue.main.async {
-                guard self.effectSession === session, self.document.revision == session.revision,
-                      self.document.activeLayer == session.layer.id else { finished("The drawing changed. Reopen the effect."); return }
-                do {
-                    let image = try result.get()
-                    let layers = session.snapshot.record.layers
-                    if layers.filter({ $0.visible && $0.photoCelActive }).count == 1 && session.layer.clipSource == nil &&
-                        session.layer.blendMode == "NORMAL" && session.snapshot.record.media == nil && session.snapshot.record.animation?.onionSkin != true {
-                        self.viewport.canvas.setEffectImage(image, opacity: Float(session.layer.opacity))
-                    } else {
-                        var preview = session.snapshot
-                        let id = session.layer.id
-                        let index = layers.firstIndex { $0.id == id }!
-                        let scale = CGAffineTransform(scaleX: CGFloat(preview.record.width) / CGFloat(image.width),
-                                                      y: CGFloat(preview.record.height) / CGFloat(image.height))
-                        var filtered = layers[index]
-                        filtered.photo = PhotoLayerRecord(width: image.width, height: image.height,
-                            transform: scale, source: PhotoSource(preview: image))
-                        if let animation = preview.record.animation, !animation.sharedLayerIDs.contains(id),
-                           layers[index].photo != nil, layers.contains(where: { $0.clipSource == id }) {
-                            preview.record.layers[index].photo?.coverageOnly = true
-                            filtered.id = UUID()
-                            preview.record.layers.insert(filtered, at: index + 1)
-                        } else {
-                            preview.record.layers[index] = filtered
-                        }
-                        preview.pixels[filtered.id] = [:]
-                        self.viewport.canvas.previewSnapshot = preview
-                        self.viewport.canvas.refresh()
-                    }
-                    finished(nil)
-                } catch { finished(error.localizedDescription) }
-            }
-        }
-    }
-    func applyEffect(value: RasterEffectSettings, finished: @escaping (String?) -> Void) {
-        guard let session = effectSession else { finished("The effect was closed."); return }
-        let job = BlockOperation()
-        job.addExecutionBlock { [weak job] in
-            let result = Result { try RasterDocument.effectTiles(session.snapshot, layer: session.layer.id,
-                selection: session.selection, settings: value, cancelled: { job?.isCancelled != false }) }
-            DispatchQueue.main.async {
-                guard self.effectSession === session, self.document.revision == session.revision,
-                    self.document.activeLayer == session.layer.id else { finished("The drawing changed. Reopen the effect."); return }
-                do {
-                    let tiles = try result.get()
-                    if session.layer.photo == nil { try self.document.replacePreparedTiles(tiles) }
-                    else { try self.document.installFilteredImage(tiles, original: session.layer) }
-                    finished(nil)
-                    self.closeEffect(session); self.changed()
-                } catch { finished(error.localizedDescription) }
-            }
-        }
-        session.work.addOperation(job)
     }
 }
 

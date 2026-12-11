@@ -38,34 +38,38 @@ Future<Map<String, dynamic>> _readJson(File f) async {
   return value;
 }
 
-Future<List<({String name, Directory directory})>> listNativeDrawings(
-  Directory support,
-) async {
-  final result = await nativeDrawingEntries(support).toList();
-  return result..sort((a, b) => a.name.compareTo(b.name));
+Future<Directory> nativeDrawingDirectory(Directory support, String id) async {
+  if (!isNativeDrawingId(id)) throw const FormatException('Invalid drawing ID.');
+  final directory = Directory('${support.path}/drawings/$id');
+  // Kotlin saved by renaming the previous revision before publishing its replacement.
+  if (await directory.exists()) return directory;
+  return Directory('${support.path}/drawings/.$id.backup');
 }
 
-Stream<({String name, Directory directory})> nativeDrawingEntries(
-  Directory support, {Set<String> exclude = const {}}
-) async* {
+Future<Map<String, String>> nativeDrawingNames(Directory support) async {
   final root = Directory('${support.path}/drawings');
-  if (!await root.exists()) return;
+  final names = <String, String>{};
+  if (!await root.exists()) return names;
+  final backup = RegExp(r'^\.([a-zA-Z0-9_-]+)\.backup$');
   await for (final entry in root.list(followLinks: false)) {
     if (entry is! Directory) continue;
-    final id = entry.uri.pathSegments.lastWhere((part) => part.isNotEmpty);
-    if (!_id.hasMatch(id) || exclude.contains(id)) continue;
-    final manifest = File('${entry.path}/manifest.json');
+    final folder = entry.uri.pathSegments.lastWhere((part) => part.isNotEmpty);
+    final id = backup.firstMatch(folder)?.group(1) ?? folder;
+    if (!isNativeDrawingId(id) || names.containsKey(id)) continue;
+    final source = await nativeDrawingDirectory(support, id);
+    final manifest = File('${source.path}/manifest.json');
     if (!await manifest.exists()) continue;
+    names[id] = id;
     try {
-      final m = await _readJson(manifest);
-      if (m['name'] is String)
-        yield (name: m['name'] as String, directory: entry);
+      final data = await _readJson(manifest);
+      if (data['name'] case final String name) names[id] = name;
     } on FormatException {
-      continue;
+      // Keep damaged projects in the batch so migration reports and retries them.
     } on FileSystemException {
-      continue;
+      // Other drawings can still be migrated.
     }
   }
+  return names;
 }
 
 /// Read editable artwork and retain any native replay alongside its source.

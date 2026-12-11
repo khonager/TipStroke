@@ -6,7 +6,7 @@ In Gallery, open **Settings → Export destination** for **Ask every time**, **P
 
 In the brush library, hold and drag a brush to reorder it. **Duplicate and edit** opens Brush Studio. Pencil has separate point size, grain and shading angles. For a stamp tip, use the image and drawing icons under **Stamp shape** and **Grain** to change its source. **Done** keeps your changes and **Cancel** restores your previous tip.
 
-Choose **Import → Copy existing drawings** in the shared gallery to copy one drawing or a set. Copies keep each stack name and the original order when imported together. A copy made from this version is reused on subsequent attempts, including after a rename. A trashed copy can be restored in **Trash**. **Gallery options → Native gallery** opens the compatibility gallery and its original files. Export a `.tipstroke` file to move the edited drawing between installations.
+On the first launch after an update, TipStroke brings older drawings into the Flutter gallery automatically. Drawings keep their stack names and order. Existing editable copies keep their edits and their place in Drawings, Trash, or the vault. If a drawing cannot be read, the gallery shows the error and offers Retry. The original files stay on the device.
 
 **Import → Photo** uses the photo's dimensions (fitted to the canvas limit where needed) and places editable paint above it. **Import → GIF or video** uses the media's oriented dimensions, opens on the first frame and keeps a local copy of the source. **Gallery options → Gestures and pen** uses the same preferences as the editor.
 
@@ -20,7 +20,7 @@ In the editor, **Export** sits beside **Back**, and **Undo** and **Redo** share 
 
 A quick inward two-finger pinch fits the canvas. Slow pinches adjust zoom normally. In **Layers**, hold and drag through the names to reorder, or drop on a thumbnail to group. The insertion line or highlighted thumbnail shows what dropping will do. Layer thumbnails are reused when reopening the panel during the same drawing session. Dragging layer opacity previews on the canvas and records one undo step when released. The [parity checklist](FLUTTER_PARITY.md) tracks ongoing comparisons with the original editors.
 
-When an original drawing contains a photo, **Edit copy in Flutter** keeps a usable selected paint layer. If the photo was selected, the copy opens on a writable layer above it, creating one if needed. This lets you draw across the photo or on the paper around it. Previously saved Flutter copies with a photo selected choose the paint layer on the first pen or pencil contact. Select the photo in **Layers** to transform it or erase its mask. At the 64-layer limit the editor uses an available paint layer or explains how to free one.
+When an original drawing contains a photo, the migration keeps a usable selected paint layer. If the photo was selected, the copy opens on a writable layer above it, creating one if needed. This lets you draw across the photo or on the paper around it. Previously saved Flutter copies with a photo selected choose the paint layer on the first pen or pencil contact. Select the photo in **Layers** to transform it or erase its mask. At the 64-layer limit the editor uses an available paint layer or explains how to free one.
 
 You can try several positions when moving a selection. Lift and drag again to keep positioning it. Tap the canvas, tap **Select** again, choose a brush or use **Place selection** to finish. The entire move takes one undo step. **Cancel move** restores the drawing to the start of the move.
 

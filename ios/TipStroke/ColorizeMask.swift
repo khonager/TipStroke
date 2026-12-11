@@ -1,5 +1,5 @@
 import UIKit
-import TipStrokeShared
+import TipStrokeCore
 
 extension RasterDocument {
     func colorizeOutput() -> UUID? {
@@ -84,79 +84,5 @@ extension RasterDocument {
             }
         }
         return output
-    }
-}
-
-extension EditorController {
-    func colorizeMenu() {
-        viewport.canvas.cancelStroke()
-        guard document.record.animation == nil else { showError(DrawingError.message("Colorize masks currently support still drawings.")); return }
-        let output = document.colorizeOutput()
-        let menu = UIAlertController(title: "Colorize mask", message: "Paint short color hints inside line art, then generate. Magenta marks transparent regions. Analysis is limited to 1024 pixels on the longest side; output stays at canvas resolution.", preferredStyle: .actionSheet)
-        menu.addAction(UIAlertAction(title: output == nil ? "Create mask & paint hints" : "Edit color hints", style: .default) { [weak self] _ in
-            guard let self else { return }
-            do {
-                let id = try output ?? self.document.createColorizeMask()
-                let recipe = try self.document.colorizeRecipe(id)
-                self.document.beginMetadataEdit()
-                if let index = self.document.record.layers.firstIndex(where: { $0.id.uuidString == recipe.hintsId }) {
-                    self.document.record.selectedLayer = self.document.record.layers[index].id
-                    self.document.record.layers[index].visible = true; self.document.record.layers[index].locked = false
-                }
-                self.document.endMetadataEdit()
-                self.document.selection = nil; self.document.paintInside = false; self.document.mirrorCopies = 0
-                let canvas = self.viewport.canvas
-                canvas.mode = .paint; canvas.elasticLine = false; canvas.perspectiveMode = 0
-                self.sharedControls.restore(id: "ink-v1", size: 16, opacity: 1, finger: canvas.fingerDrawing)
-                canvas.refreshSelection(); self.changed()
-            } catch { self.showError(error) }
-        })
-        if let output {
-            menu.addAction(UIAlertAction(title: "Preview generation…", style: .default) { [weak self] _ in self?.colorizeSettings(output) })
-            menu.addAction(UIAlertAction(title: "Use transparent hint color", style: .default) { [weak self] _ in guard let self else { return }; self.viewport.canvas.brushColor = .magenta; self.sharedControls.setColor(red: 1, green: 0, blue: 1) })
-        }
-        menu.addAction(UIAlertAction(title: "Cancel", style: .cancel)); anchor(menu); present(menu, animated: true)
-    }
-    private func colorizeSettings(_ output: UUID) {
-        do {
-            let recipe = try document.colorizeRecipe(output)
-            present(sharedControls.maskController(output: output.uuidString, recipe: recipe, callbacks: self), animated: true)
-        } catch { showError(error) }
-    }
-    func previewMask(output: String, recipe: NativeColorizeRecipe) {
-        guard let id = UUID(uuidString: output) else { return }
-        dismiss(animated: true) { self.previewColorize(id, recipe: recipe) }
-    }
-    private func previewColorize(_ output: UUID, recipe: NativeColorizeRecipe) {
-        let revision = document.revision
-        let snapshot = document.snapshot()
-        view.isUserInteractionEnabled = false
-        ProjectStore.shared.queue.async {
-            let result = Result { try RasterDocument.colorizeTiles(snapshot, recipe: recipe) }
-            DispatchQueue.main.async {
-                self.view.isUserInteractionEnabled = true
-                do {
-                    guard self.document.revision == revision else { throw DrawingError.message("The drawing changed. Generate a new preview.") }
-                    let tiles = try result.get()
-                    var preview = snapshot; preview.pixels[output] = tiles
-                    for i in preview.record.layers.indices {
-                        if preview.record.layers[i].id.uuidString == recipe.hintsId { preview.record.layers[i].visible = false }
-                        if preview.record.layers[i].id == output { preview.record.layers[i].visible = true }
-                    }
-                    self.viewport.canvas.previewSnapshot = preview; self.viewport.canvas.refresh()
-                    let alert = UIAlertController(title: "Colorize preview", message: "Apply generated colors? Your line art and editable hints are preserved.", preferredStyle: .alert)
-                    alert.addAction(UIAlertAction(title: "Cancel", style: .cancel) { _ in self.viewport.canvas.previewSnapshot = nil; self.viewport.canvas.refresh() })
-                    alert.addAction(UIAlertAction(title: "Apply", style: .default) { _ in
-                        self.viewport.canvas.previewSnapshot = nil
-                        do {
-                            guard self.document.revision == revision else { throw DrawingError.message("The drawing changed. Generate a new preview.") }
-                            try self.document.applyColorize(tiles, output: output, recipe: recipe); self.changed()
-                        }
-                        catch { self.viewport.canvas.refresh(); self.showError(error) }
-                    })
-                    self.present(alert, animated: true)
-                } catch { self.showError(error) }
-            }
-        }
     }
 }

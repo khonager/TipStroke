@@ -13,7 +13,6 @@ import 'gallery_masonry.dart';
 import 'gallery_thumbnail.dart';
 import 'gallery_export.dart';
 import 'gallery_layout.dart';
-import 'gallery_order.dart';
 import 'legacy_gallery.dart';
 import 'new_drawing_dialog.dart';
 import 'media_import.dart';
@@ -70,7 +69,7 @@ class _GalleryPageState extends State<GalleryPage> {
   var projects = <GalleryProject>[];
   var busy = true, trash = false, initialized = false;
   ({int current, int total, String name})? copyProgress;
-  bool stopCopying = false;
+  bool migrationFailed = false;
   String? error;
   @override
   void initState() {
@@ -90,8 +89,15 @@ class _GalleryPageState extends State<GalleryPage> {
       await store.initialize();
       layout = GalleryLayout(store.root);
       await layout.load();
-      projects = await store.list();
       initialized = true;
+      migrationFailed = false;
+      try {
+        await _migrateDrawings();
+      } catch (e) {
+        migrationFailed = true;
+        error = _message(e);
+      }
+      projects = await store.list();
       final id = nativeDrawingIdFromRoute(widget.initialRoute);
       if (id != null && mounted) {
         if (Platform.isIOS) {
@@ -132,7 +138,6 @@ class _GalleryPageState extends State<GalleryPage> {
     } finally {
       try {
         projects = await store.list(trash: trash);
-        _hasOriginals = null;
         await layout.load();
       } catch (e) {
         error ??= _message(e);
@@ -249,6 +254,7 @@ class _GalleryPageState extends State<GalleryPage> {
     Directory dir, {
     bool staged = false,
     String? sourceId,
+    bool migrating = false,
   }) async {
     try {
       sourceId ??= await readNativeDrawingId(dir);
@@ -266,6 +272,7 @@ class _GalleryPageState extends State<GalleryPage> {
         if (source.sketch.pendingVideoSources.isNotEmpty) {
           source.sketch.videoDirectory = file.parent;
         }
+        if (migrating) await File('${file.parent.path}/migration-layout.pending').create();
         await _saveNewSketch(file, source.sketch);
       }
 
@@ -291,7 +298,7 @@ class _GalleryPageState extends State<GalleryPage> {
       final order = await LegacyGallery(support).organizationFor(original, copy.name);
       final drawing = order.drawings.where((item) => item.id == original).firstOrNull;
       if (drawing != null) {
-        organizeLegacyCopy(layout, copy, drawing, order.stacks);
+        organizeLegacyDrawing(layout, copy.id, drawing, order.stacks);
         await layout.save();
       }
     }
@@ -351,78 +358,45 @@ class _GalleryPageState extends State<GalleryPage> {
     }
   });
 
-  Future<bool>? _hasOriginals;
-  Future<({List<GallerySourceDrawing> available, GallerySourceOrder library})> _legacyChoices() async {
-    final library = await LegacyGallery(support).list();
-    final copied = await store.copiedNativeIds();
-    return (
-      available: [for (final drawing in library.drawings) if (!copied.contains(drawing.id)) drawing],
-      library: library,
-    );
-  }
-
-  Future<void> _chooseImport() => _perform(() async {
+  Future<void> _migrateDrawings() async {
+    final complete = File('${store.root.path}/native-gallery-migrated-v1');
+    if (await complete.exists()) return;
     final legacy = LegacyGallery(support);
-    final (:available, :library) = await _legacyChoices();
-    if (!mounted) return;
-    final choice = await showModalBottomSheet<Set<String>>(
-      context: context,
-      showDragHandle: true,
-      useSafeArea: true,
-      isScrollControlled: true,
-      builder: (_) => _LegacyDrawingPicker(
-        drawings: available,
-        stackNames: library.stacks,
-        hasOriginals: library.drawings.isNotEmpty,
-      ),
-    );
-    if (choice == null) return;
-    final copied = <GalleryProject>[];
-    final failed = <String>[];
-    Object? firstError;
-    final batch = available.where((d) => choice.contains(d.id)).toList();
-    stopCopying = false;
+    final library = await legacy.list();
+    final copied = await store.copiedNativeIds();
+    final batch = <({String id, String name, String? stackId})>[];
+    for (final drawing in library.drawings) {
+      final id = store.nativeCopyId(drawing.id);
+      if (!copied.contains(drawing.id) ||
+          await File('${store.root.path}/projects/$id/migration-layout.pending').exists()) {
+        batch.add(drawing);
+      }
+    }
+    String? failure;
     try {
-      for (var index = 0; index < batch.length; index++) {
-        if (!mounted || stopCopying) break;
-        final drawing = batch[index];
+      for (final (index, drawing) in batch.indexed) {
+        if (!mounted) return;
         setState(() => copyProgress = (current: index + 1, total: batch.length, name: drawing.name));
         try {
-          final source = await legacy.open(drawing.id);
-          final copy = await _copyNative(
-            source.directory,
-            staged: source.staged,
-            sourceId: drawing.id,
-          );
-          organizeLegacyCopy(layout, copy, drawing, library.stacks);
+          var project = await store.nativeCopy(drawing.id);
+          if (project == null) {
+            final source = await legacy.open(drawing.id);
+            project = await _copyNative(source.directory, staged: source.staged,
+                sourceId: drawing.id, migrating: true);
+          }
+          organizeLegacyDrawing(layout, project.id, drawing, library.stacks);
           await layout.save();
-          copied.add(copy);
+          await File('${project.directory.path}/migration-layout.pending').delete();
         } catch (e) {
-          failed.add(drawing.name);
-          firstError ??= e;
+          failure ??= 'Could not migrate ${drawing.name}. ${_message(e)}';
         }
       }
+      if (failure != null) throw FormatException(failure);
+      await complete.create();
     } finally {
       if (mounted) setState(() => copyProgress = null);
     }
-    if (!mounted) return;
-    if (failed.isNotEmpty) {
-      final remaining = failed.length > 3
-          ? ' and ${failed.length - 3} others'
-          : '';
-      throw FormatException(
-        'Copied ${copied.length}. Could not copy ${failed.take(3).join(', ')}$remaining. '
-        '${_message(firstError!)}',
-      );
-    }
-    if (copied.length == 1 && !stopCopying) {
-      await _open(copied.single);
-    } else {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Copied ${copied.length} drawings.')),
-      );
-    }
-  });
+  }
 
   Future<void> _moveToStack(GalleryProject p) async {
     final options = layout.stacks.entries.toList();
@@ -502,9 +476,7 @@ class _GalleryPageState extends State<GalleryPage> {
         await store.moveVault(p, intoVault: true);
         await galleryThumbnail(p).evict();
         if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text(p.id.startsWith('native-')
-            ? 'Copy moved to vault. The original remains in the legacy gallery.'
-            : 'Moved to vault. Pull down from the top of Drawings and hold to open it.'),
+          content: Text('Moved to vault. Pull down from the top of Drawings and hold to open it.'),
         ));
       });
       return;
@@ -707,8 +679,6 @@ class _GalleryPageState extends State<GalleryPage> {
                       _fromClip();
                     case 'package':
                       _importPackage();
-                    case 'original':
-                      _chooseImport();
                   }
                 },
                 itemBuilder: (_) => const [
@@ -734,14 +704,6 @@ class _GalleryPageState extends State<GalleryPage> {
                       contentPadding: EdgeInsets.zero,
                       leading: Icon(Icons.folder_open_outlined),
                       title: Text('TipStroke project'),
-                    ),
-                  ),
-                  PopupMenuItem(
-                    value: 'original',
-                    child: ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      leading: Icon(Icons.collections_bookmark_outlined),
-                      title: Text('Copy existing drawings'),
                     ),
                   ),
                 ],
@@ -836,8 +798,6 @@ class _GalleryPageState extends State<GalleryPage> {
                   } else if (s == 'trash') {
                     reordering = false;
                     _toggleTrash();
-                  } else if (s == 'native') {
-                    _back();
                   } else if (s == 'settings') {
                     _openSettings();
                   }
@@ -864,11 +824,6 @@ class _GalleryPageState extends State<GalleryPage> {
                     value: 'settings',
                     child: Text('Settings'),
                   ),
-                  if (stack == null)
-                    const PopupMenuItem(
-                      value: 'native',
-                      child: Text('Native gallery'),
-                    ),
                 ],
               ),
           ],
@@ -883,13 +838,6 @@ class _GalleryPageState extends State<GalleryPage> {
                 ListTile(
                   title: Text('Copying ${progress.current} of ${progress.total}'),
                   subtitle: Text(progress.name, maxLines: 1, overflow: TextOverflow.ellipsis),
-                  trailing: progress.current == progress.total
-                      ? null
-                      : IconButton(
-                          tooltip: 'Stop after this drawing',
-                          onPressed: stopCopying ? null : () => setState(() => stopCopying = true),
-                          icon: const Icon(Icons.stop_circle_outlined),
-                        ),
                 ),
               ] else if (busy && (ModalRoute.isCurrentOf(context) ?? true))
                 const LinearProgressIndicator(),
@@ -900,10 +848,10 @@ class _GalleryPageState extends State<GalleryPage> {
                     TextButton(
                       onPressed: busy
                           ? null
-                          : initialized
+                          : initialized && !migrationFailed
                           ? () => setState(() => error = null)
                           : _initialize,
-                      child: Text(initialized ? 'Dismiss' : 'Retry'),
+                      child: Text(initialized && !migrationFailed ? 'Dismiss' : 'Retry'),
                     ),
                   ],
                 ),
@@ -912,15 +860,7 @@ class _GalleryPageState extends State<GalleryPage> {
                     ? Center(
                         child: busy || !initialized ? const SizedBox.shrink()
                           : trash ? const Text('Trash is empty')
-                          : stack != null ? const Text('No drawings yet')
-                          : FutureBuilder<bool>(
-                              future: _hasOriginals ??= LegacyGallery(support).hasUncopiedDrawings(store),
-                              builder: (_, result) => result.data == true
-                                  ? FilledButton.icon(onPressed: _chooseImport,
-                                      icon: const Icon(Icons.collections_bookmark_outlined),
-                                      label: const Text('Bring in existing drawings'))
-                                  : const Text('No drawings yet'),
-                            ),
+                          : const Text('No drawings yet'),
                       )
                     : _grid(ids, byId),
               ),
@@ -930,97 +870,6 @@ class _GalleryPageState extends State<GalleryPage> {
       ),
     );
   }
-}
-
-class _LegacyDrawingPicker extends StatefulWidget {
-  const _LegacyDrawingPicker({
-    required this.drawings,
-    required this.stackNames,
-    required this.hasOriginals,
-  });
-  final List<GallerySourceDrawing> drawings;
-  final Map<String, String> stackNames;
-  final bool hasOriginals;
-
-  @override
-  State<_LegacyDrawingPicker> createState() => _LegacyDrawingPickerState();
-}
-
-class _LegacyDrawingPickerState extends State<_LegacyDrawingPicker> {
-  final chosen = <String>{};
-
-  @override
-  Widget build(BuildContext context) => FractionallySizedBox(
-    heightFactor: .75,
-    child: Column(
-      children: [
-        ListTile(
-          title: const Text('Copy existing drawings'),
-          subtitle: widget.drawings.isEmpty
-              ? null
-              : const Text('Create editable copies from the original gallery.'),
-          trailing: widget.drawings.isEmpty
-              ? null
-              : TextButton(
-                  onPressed: () => setState(() {
-                    if (chosen.length == widget.drawings.length) {
-                      chosen.clear();
-                    } else {
-                      chosen.addAll(widget.drawings.map((d) => d.id));
-                    }
-                  }),
-                  child: Text(
-                    chosen.length == widget.drawings.length
-                        ? 'Clear'
-                        : 'Select all',
-                  ),
-                ),
-        ),
-        Expanded(
-          child: widget.drawings.isEmpty
-              ? Center(
-                  child: Text(
-                    widget.hasOriginals
-                        ? 'These drawings already have editable copies.'
-                        : 'No older drawings found on this device.',
-                  ),
-                )
-              : ListView.builder(
-                  itemCount: widget.drawings.length,
-                  itemBuilder: (context, index) {
-                    final drawing = widget.drawings[index];
-                    final stackName = widget.stackNames[drawing.stackId];
-                    return CheckboxListTile(
-                      title: Text(drawing.name),
-                      subtitle: stackName == null ? null : Text(stackName),
-                      value: chosen.contains(drawing.id),
-                      onChanged: (value) => setState(() {
-                        if (value == true) {
-                          chosen.add(drawing.id);
-                        } else {
-                          chosen.remove(drawing.id);
-                        }
-                      }),
-                    );
-                  },
-                ),
-        ),
-        if (widget.drawings.isNotEmpty)
-          Padding(
-            padding: const EdgeInsets.all(12),
-            child: FilledButton.icon(
-              onPressed: chosen.isEmpty
-                  ? null
-                  : () => Navigator.pop(context, chosen),
-              icon: const Icon(Icons.copy_outlined),
-              label: Text(
-                chosen.isEmpty ? 'Copy drawings' : 'Copy ${chosen.length}',
-              ),
-            ),
-          ),
-      ],
-    ),
-  );
 }
 
 class _NameDialog extends StatefulWidget {

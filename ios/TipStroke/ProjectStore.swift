@@ -20,15 +20,16 @@ final class ProjectStore {
         }
         return folder(id).appendingPathComponent(revision.uuidString, isDirectory: true)
     }
-    func list() throws -> [DocumentRecord] {
+    func publishedIDs() throws -> [UUID] {
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         return try FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)
-            .compactMap { url -> DocumentRecord? in
-                guard let id = UUID(uuidString: url.lastPathComponent) else { return nil }
-                // An interrupted initial save has no published document and is not gallery data.
+            .compactMap { url in
                 guard FileManager.default.fileExists(atPath: url.appendingPathComponent("current").path) else { return nil }
-                return try metadata(id)
-            }.sorted { $0.modified > $1.modified }
+                return UUID(uuidString: url.lastPathComponent)
+            }
+    }
+    func list() throws -> [DocumentRecord] {
+        try publishedIDs().map { try metadata($0) }.sorted { $0.modified > $1.modified }
     }
     func metadata(_ id: UUID) throws -> DocumentRecord {
         let data = try Data(contentsOf: revision(id).appendingPathComponent("manifest.json"))

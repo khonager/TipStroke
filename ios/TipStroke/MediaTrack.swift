@@ -2,7 +2,7 @@ import UIKit
 import AVFoundation
 import ImageIO
 import UniformTypeIdentifiers
-import TipStrokeShared
+import TipStrokeCore
 
 /// A private hard link pins the original bytes across atomic saves, undo, and gallery duplication.
 final class LocalMediaFile {
@@ -229,43 +229,6 @@ final class MediaBackdrop {
     }
 }
 
-extension EditorController {
-    func importMedia() {
-        viewport.canvas.cancelStroke()
-        importingMedia = true
-        let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.movie, .image], asCopy: true)
-        picker.delegate = self
-        present(picker, animated: true)
-    }
-    func addMediaFile(_ url: URL) {
-        view.isUserInteractionEnabled = false
-        ProjectStore.shared.queue.async {
-            let scoped = url.startAccessingSecurityScopedResource()
-            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-            let result = Result { try MediaFrameReader.inspect(url) }
-            DispatchQueue.main.async {
-                self.view.isUserInteractionEnabled = true
-                do {
-                    let asset = try result.get()
-                    try self.document.appendMedia(asset)
-                    self.changed()
-                    self.showMediaTimeline()
-                } catch { self.showError(error) }
-            }
-        }
-    }
-    func showMediaTimeline() {
-        guard let track = document.record.media else { return }
-        do {
-            let controller = try MediaTrackController(editor: self, track: track)
-            let navigation = EditorSheetNavigationController(rootViewController: controller)
-            navigation.modalPresentationStyle = .pageSheet
-            navigation.sheetPresentationController?.detents = [.medium(), .large()]
-            present(navigation, animated: true)
-        } catch { showError(error) }
-    }
-}
-
 extension AnimationRecord {
     func coverageIndex(at time: Int64) -> Int? {
         var index: Int?, latest = Int64.min
@@ -323,145 +286,6 @@ extension RasterDocument {
     }
 }
 
-final class MediaTrackController: UITableViewController {
-    private weak var editor: EditorController?
-    private var track: MediaTrack
-    private var plan: NativeVideoPlan
-    private let slider = UISlider()
-    private let clock = UILabel()
-    private var playback: CADisplayLink?
-    private var beganAt: CFTimeInterval = 0
-    private var beganUs: Int64 = 0
-
-    init(editor: EditorController, track: MediaTrack) throws {
-        self.editor = editor; self.track = track; plan = try track.plan()
-        super.init(style: .insetGrouped)
-    }
-    required init?(coder: NSCoder) { fatalError("Use init(editor:track:)") }
-    override func viewDidLoad() {
-        super.viewDidLoad(); title = "Media timeline"
-        navigationItem.rightBarButtonItem = sheetDoneButton()
-        navigationItem.leftBarButtonItem = UIBarButtonItem(systemItem: .add, primaryAction: UIAction { [weak self] _ in
-            self?.dismiss(animated: true) { [weak editor = self?.editor] in editor?.importMedia() }
-        })
-        tableView.register(UITableViewCell.self, forCellReuseIdentifier: "clip")
-        let play = UIButton(type: .system, primaryAction: UIAction(title: "Play / pause") { [weak self] _ in self?.toggle() })
-        let prev = UIButton(type: .system, primaryAction: UIAction(title: "Previous drawing") { [weak self] _ in self?.jump(-1) })
-        let next = UIButton(type: .system, primaryAction: UIAction(title: "Next drawing") { [weak self] _ in self?.jump(1) })
-        let row = UIStackView(arrangedSubviews: [prev, play, next]); row.distribution = .equalSpacing
-        clock.textAlignment = .center
-        slider.accessibilityLabel = "Source time"; slider.addTarget(self, action: #selector(scrub), for: .valueChanged)
-        let header = UIStackView(arrangedSubviews: [clock, slider, row]); header.axis = .vertical
-        header.isLayoutMarginsRelativeArrangement = true; header.layoutMargins = UIEdgeInsets(top: 8, left: 18, bottom: 8, right: 18)
-        header.frame = CGRect(x: 0, y: 0, width: view.bounds.width, height: 125)
-        tableView.tableHeaderView = header; seek(track.positionUs)
-    }
-    override func viewWillDisappear(_ animated: Bool) {
-        super.viewWillDisappear(animated); stop(); editor?.changed()
-    }
-    override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int { track.clips.count }
-    override func tableView(_ tableView: UITableView, cellForRowAt path: IndexPath) -> UITableViewCell {
-        let cell = tableView.dequeueReusableCell(withIdentifier: "clip", for: path)
-        let clip = track.clips[path.row]; var info = cell.defaultContentConfiguration()
-        info.text = clip.name; info.secondaryText = String(format: "%.2f s · %d keys", Double(clip.durationUs) / 1_000_000, clip.keyframes.count)
-        cell.contentConfiguration = info; cell.accessoryType = .disclosureIndicator; return cell
-    }
-    private func seek(_ value: Int64) {
-        let t = min(plan.durationUs - 1, max(0, value))
-        track.positionUs = t; editor?.document.seekMedia(t); editor?.viewport.canvas.refresh()
-        slider.value = Float(Double(t) / Double(plan.durationUs))
-        clock.text = String(format: "%.2f / %.2f s", Double(t) / 1_000_000, Double(plan.durationUs) / 1_000_000)
-    }
-    @objc private func scrub() { stop(); seek(Int64(Double(slider.value) * Double(plan.durationUs))) }
-    private func jump(_ direction: Int) {
-        stop()
-        let points = editor?.document.record.animation?.frames.compactMap(\.sourceTimeUs).sorted() ?? []
-        if direction < 0 { seek(points.last { $0 < track.positionUs } ?? 0) }
-        else { seek(points.first { $0 > track.positionUs } ?? plan.durationUs - 1) }
-    }
-    private func stop() { playback?.invalidate(); playback = nil }
-    private func toggle() {
-        if playback != nil { stop(); return }
-        beganUs = track.positionUs >= plan.durationUs - 1 ? 0 : track.positionUs
-        beganAt = CACurrentMediaTime()
-        let link = CADisplayLink(target: self, selector: #selector(tick))
-        link.preferredFramesPerSecond = min(60, max(1, Int(track.assets.map(\.frameRate).max() ?? 30)))
-        link.add(to: .main, forMode: .common); playback = link
-    }
-    @objc private func tick() {
-        let time = beganUs + Int64((CACurrentMediaTime() - beganAt) * 1_000_000)
-        seek(time); if time >= plan.durationUs - 1 { stop() }
-    }
-    private func apply(_ edit: (inout MediaTrack) throws -> Void) {
-        guard let document = editor?.document else { return }
-        do {
-            var updated = track; try edit(&updated); updated.normalizeTransitions(); let newPlan = try updated.plan()
-            updated.editID = UUID(); updated.positionUs = min(track.positionUs, newPlan.durationUs - 1)
-            document.beginMetadataEdit(); document.record.media = updated; document.endMetadataEdit()
-            track = updated; plan = newPlan; seek(track.positionUs); tableView.reloadData(); editor?.changed()
-        } catch { showError(error) }
-    }
-    override func tableView(_ tableView: UITableView, didSelectRowAt path: IndexPath) {
-        stop()
-        let i = path.row, clip = track.clips[i], start = plan.start(index: Int32(i))
-        if track.positionUs < start || track.positionUs >= start + clip.durationUs { seek(start) }
-        let local = track.positionUs - start
-        let menu = UIAlertController(title: clip.name, message: "Edits use the current playhead.", preferredStyle: .actionSheet)
-        func action(_ name: String, _ body: @escaping () -> Void) { menu.addAction(UIAlertAction(title: name, style: .default) { _ in body() }) }
-        action("Trim source range and crossfade…") { [weak self] in self?.trim(i) }
-        action("Set transform keyframe…") { [weak self] in self?.keyframe(i, local) }
-        if clip.keyframes.contains(where: { $0.timeUs == local }) { action("Remove keyframe") { [weak self] in self?.apply { $0.clips[i].keyframes.removeAll { $0.timeUs == local } } } }
-        if local > 0 && local < clip.durationUs {
-            action("Split at playhead") { [weak self] in self?.apply { track in
-                var later = track.clips[i]; later.id = UUID(); later.sourceInUs += local; later.durationUs -= local; later.transitionUs = 0
-                for k in later.keyframes.indices { later.keyframes[k].timeUs -= local }
-                track.clips[i].durationUs = local; track.clips.insert(later, at: i + 1)
-            } }
-        }
-        if i > 0 { action("Move earlier") { [weak self] in self?.apply { $0.clips.swapAt(i, i - 1) } } }
-        if i + 1 < track.clips.count { action("Move later") { [weak self] in self?.apply { $0.clips.swapAt(i, i + 1) } } }
-        if track.clips.count > 1 { action("Remove clip") { [weak self] in self?.apply { track in
-            track.clips.remove(at: i); let used = Set(track.clips.map(\.assetID)); track.assets.removeAll { !used.contains($0.id) }
-        } } }
-        menu.addAction(UIAlertAction(title: "Cancel", style: .cancel))
-        menu.popoverPresentationController?.sourceView = tableView; menu.popoverPresentationController?.sourceRect = tableView.rectForRow(at: path)
-        present(menu, animated: true)
-    }
-    private func fields(title: String, values: [(String, String)], apply: @escaping ([String]) -> Void) {
-        let dialog = UIAlertController(title: title, message: values.map(\.0).joined(separator: " · "), preferredStyle: .alert)
-        for (name, value) in values { dialog.addTextField { $0.placeholder = name; $0.accessibilityLabel = name; $0.text = value } }
-        dialog.addAction(UIAlertAction(title: "Apply", style: .default) { [weak dialog] _ in apply(dialog?.textFields?.map { $0.text ?? "" } ?? []) })
-        dialog.addAction(UIAlertAction(title: "Cancel", style: .cancel)); present(dialog, animated: true)
-    }
-    private func trim(_ i: Int) {
-        let c = track.clips[i]
-        fields(title: "Clip timing", values: [("In seconds", String(Double(c.sourceInUs)/1e6)), ("Out seconds", String(Double(c.sourceInUs+c.durationUs)/1e6)),
-            ("Crossfade seconds", String(Double(c.transitionUs)/1e6))]) { [weak self] text in
-            let us = text.compactMap(Double.init).filter { $0.isFinite && (0...86400).contains($0) }.map { Int64($0 * 1e6) }
-            guard us.count == 3, us[1] > us[0] else { self?.showError(DrawingError.message("Enter a valid source range and fade.")); return }
-            self?.apply { track in
-                let shift = us[0] - track.clips[i].sourceInUs
-                for k in track.clips[i].keyframes.indices { track.clips[i].keyframes[k].timeUs -= shift }
-                track.clips[i].sourceInUs = us[0]; track.clips[i].durationUs = us[1] - us[0]; track.clips[i].transitionUs = us[2]
-            }
-        }
-    }
-    private func keyframe(_ i: Int, _ local: Int64) {
-        let key = track.clips[i].keyframes.first { $0.timeUs == local } ?? MediaPoseKey(timeUs: local)
-        fields(title: "Transform keyframe", values: [("X (canvas widths)", String(key.x)), ("Y (canvas heights)", String(key.y)),
-            ("Scale", String(key.scale)), ("Degrees", String(key.rotation)), ("Opacity", String(key.opacity)), ("LINEAR / SMOOTH / HOLD", key.easing)]) { [weak self] text in
-            let n = text.prefix(5).compactMap(Float.init)
-            guard text.count == 6, n.count == 5 else { return }
-            self?.apply { track in
-                track.clips[i].keyframes.removeAll { $0.timeUs == local }
-                track.clips[i].keyframes.append(MediaPoseKey(timeUs: local, x: n[0], y: n[1], scale: n[2], rotation: n[3], opacity: n[4], easing: text[5].uppercased()))
-                track.clips[i].keyframes.sort { $0.timeUs < $1.timeUs }
-            }
-        }
-    }
-}
-
-/// Exposures render once for pure animation. A media track samples the entire edited duration.
 struct ExportSample { let frame: Int?; let startUs: Int64; let durationUs: Int64; let ticks: Int }
 struct AnimationRenderPlan {
     let samples: [ExportSample]

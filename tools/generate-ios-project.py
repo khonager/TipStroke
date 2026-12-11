@@ -41,7 +41,7 @@ main_group = obj("main-group", "PBXGroup", children=groups + [products], sourceT
 common = dict(IPHONEOS_DEPLOYMENT_TARGET="16.0", SDKROOT="iphoneos", SWIFT_VERSION="5.0",
               CLANG_ENABLE_MODULES="YES", CLANG_ENABLE_OBJC_ARC="YES", TARGETED_DEVICE_FAMILY="1,2",
               ENABLE_USER_SCRIPT_SANDBOXING="NO", SWIFT_STRICT_CONCURRENCY="minimal",
-              FRAMEWORK_SEARCH_PATHS=["$(inherited)", "$(SRCROOT)/../shared-ui/build/xcode-frameworks/$(CONFIGURATION)/$(SDK_NAME)"])
+              FRAMEWORK_SEARCH_PATHS=["$(inherited)", "$(SRCROOT)/../core/build/xcode-frameworks/$(CONFIGURATION)/$(SDK_NAME)"])
 
 
 def configurations(name, settings):
@@ -61,11 +61,11 @@ app_settings = dict(PRODUCT_BUNDLE_IDENTIFIER="de.khonager.tipstroke", PRODUCT_N
                     MARKETING_VERSION="0.1.1", ASSETCATALOG_COMPILER_APPICON_NAME="AppIcon",
                     SUPPORTED_PLATFORMS="iphoneos iphonesimulator", SUPPORTS_MACCATALYST="NO",
                     SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD="NO", LD_RUNPATH_SEARCH_PATHS="$(inherited) @executable_path/Frameworks")
-app_settings["OTHER_LDFLAGS"] = ["$(inherited)", "-framework", "TipStrokeShared", "-lsqlite3"]
+app_settings["OTHER_LDFLAGS"] = ["$(inherited)", "-framework", "TipStrokeCore", "-lsqlite3"]
 app_config = configurations("app", app_settings)
 kotlin_phase = obj("compile-kotlin", "PBXShellScriptBuildPhase", buildActionMask=2147483647,
                    files=[], inputPaths=[], outputPaths=[], alwaysOutOfDate=1,
-                   name="Build shared Kotlin controls and core", runOnlyForDeploymentPostprocessing=0,
+                   name="Build legacy drawing formats and replay", runOnlyForDeploymentPostprocessing=0,
                    shellPath="/bin/sh", shellScript='sh "$SRCROOT/../tools/build-ios-shared.sh"\n')
 asset_phase = obj("prepare-assets", "PBXShellScriptBuildPhase", buildActionMask=2147483647, files=[],
                   inputPaths=["$(SRCROOT)/../app/src/main/res/drawable-nodpi/tipstroke_launcher.png"],

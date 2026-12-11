@@ -1,10 +1,10 @@
 # iPhone and iPad
 
-TipStroke runs on iPhone and iPad with iOS/iPadOS 16 or later. This branch opens the same Flutter gallery and drawing editor as Android. Dart owns the brushes, layers, selection, animation, gallery and project storage. The Apple host supplies file and media integration. Use **Gallery options → Native gallery** to open an original drawing and make an editable Flutter copy. [Shared editor and project transfer](FLUTTER_LAB.md)
+TipStroke runs on iPhone and iPad with iOS/iPadOS 16 or later. This branch opens the same Flutter gallery and drawing editor as Android. Dart owns the brushes, layers, selection, animation, gallery and project storage. The Apple host supplies file and media integration. Original UIKit revisions migrate automatically on launch. [Shared editor and project transfer](FLUTTER_LAB.md)
 
-## Original UIKit editor
+## Historical UIKit editor
 
-The original editor uses UIKit for input and Core Graphics for sparse raster painting. Its Xcode target links `TipStrokeShared.framework` from `:shared-ui`, which exports the Kotlin `:core` module. Those modules supply the original editors with color and size controls, brush rules, quick-shape geometry, animation timing and brush package validation. The workflows below describe this original editor.
+The original editor used UIKit for input and Core Graphics for sparse raster painting. Its Xcode target linked the former shared controls module. Those modules supply the original editors with color and size controls, brush rules, quick-shape geometry, animation timing and brush package validation. The workflows below describe this original editor.
 
 ## Included native workflows
 
@@ -128,9 +128,7 @@ build uses the workflow run number plus seven. Version 0.1.1 starts with run 2
 record for `de.khonager.tipstroke`.
 
 Changes to `flutter_lab` and iOS sources on `unstable` publish the shared editor.
-Manual runs also default to the Flutter workspace. To test the legacy native
-editor, clear **Build the shared Flutter editor with its native gallery fallback**
-on the manual dispatch. The shared build checks the signed device binaries and
+The shared build checks the signed device binaries and
 reports Apple's processing state and linked tester groups. To reuse existing
 internal groups when a build has none, enter the previous build number in the
 optional group field.
@@ -219,7 +217,7 @@ Install Flutter 3.50.1, CocoaPods, JDK 17 and Xcode 27.0. The regular commands p
 ./tipstroke ios-test  # run the iPhone and iPad simulator suites
 ```
 
-To debug from Xcode, run `tools/prepare-ios-flutter-host.sh`, open `ios/TipStrokeFlutter.xcworkspace` and choose a simulator or physical device. A physical installation needs a development team under Signing & Capabilities. The standalone `ios/TipStroke.xcodeproj` is the original UIKit build. Apple-only Gradle tasks use `-Ptipstroke.appleOnly=true`.
+To debug from Xcode, run `tools/prepare-ios-flutter-host.sh`, open `ios/TipStrokeFlutter.xcworkspace` and choose a simulator or physical device. A physical installation needs a development team under Signing & Capabilities. The checked-in Xcode project supplies the target settings for the Flutter workspace. Apple-only Gradle tasks use `-Ptipstroke.appleOnly=true`.
 
 The checked-in project is generated deterministically using
 `python3 tools/generate-ios-project.py`. Regenerate it after adding Swift files

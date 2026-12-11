@@ -4,7 +4,9 @@
 
 `flutter_lab` contains the mobile gallery, brush engine, editable document and drawing surface. Android and iOS embed it and supply system pickers, storage and media integration. Linux runs the Android APK. [Platform boundaries](MULTIPLATFORM.md)
 
-## Original native editors
+## Historical native architecture
+
+The hosts launch Flutter directly. The following sections describe the editors that produced the legacy formats. The app keeps the format readers and replay renderers for upgrades.
 
 `:core` is platform-neutral Kotlin. It owns `Document`, `CanvasSpec`, the sealed `Layer` contract, `RasterLayer`, non-destructive `ImageLayer` metadata, versioned `BrushPreset`, colors, transform/tile math, samples, renderer contracts, and bounded undo history. It contains no Android or Ink types.
 

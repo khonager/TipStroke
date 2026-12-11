@@ -1,5 +1,10 @@
 # Native project format
 
+## Automatic gallery upgrade
+
+On the first launch after an update, TipStroke brings older drawings into the Flutter gallery automatically. Drawings keep their stack names and order. Existing editable copies keep their edits and their place in Drawings, Trash, or the vault. If a drawing cannot be read, the gallery shows the error and offers Retry. The original files stay on the device. The gallery stages each project under a temporary directory, then publishes it under its stable native source ID. A pending layout marker allows an interrupted stack assignment to resume. After every project succeeds, a completion file in `flutter-ink-lab` ends the migration.
+
+
 The current local representation is a versioned directory package, not a serialized Kotlin object graph:
 
 ```text
