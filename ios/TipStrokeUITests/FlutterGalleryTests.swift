@@ -15,6 +15,17 @@ final class FlutterGalleryTests: XCTestCase {
             XCTAssertTrue(item("Gallery options").waitForExistence(timeout: 25), app.debugDescription)
             XCTAssertTrue(item("New drawing").waitForExistence(timeout: 8), app.debugDescription)
         }
+        func canvasScreenshot(matching accepts: @escaping (Int) -> Bool) throws -> XCUIScreenshot {
+            var matched: XCUIScreenshot?
+            let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                let image = app.screenshot()
+                guard let count = try? self.countDarkCenterPixels(image), accepts(count) else { return false }
+                matched = image
+                return true
+            }, object: nil)
+            XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 15), .completed, app.debugDescription)
+            return try XCTUnwrap(matched)
+        }
         try openSharedGallery()
         item("New drawing").tap()
         let create = item("Create")
@@ -29,14 +40,15 @@ final class FlutterGalleryTests: XCTestCase {
         create.tap()
         let pen = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Brushes")).firstMatch
         XCTAssertTrue(pen.waitForExistence(timeout: 15), app.debugDescription)
-        let clean = try countDarkCenterPixels(app.screenshot())
+        // The controls can become accessible before the first paper frame.
+        let clean = try countDarkCenterPixels(canvasScreenshot { $0 == 0 })
         let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.32, dy: 0.49))
         let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.68, dy: 0.49))
         start.press(forDuration: 0.12, thenDragTo: end)
         let undo = item("Undo")
         XCTAssertTrue(undo.waitForExistence(timeout: 8))
         XCTAssertTrue(undo.isEnabled)
-        let painted = app.screenshot()
+        let painted = try canvasScreenshot { $0 > clean + 100 }
         let ink = try countDarkCenterPixels(painted)
         XCTAssertGreaterThan(ink - clean, 100)
         keep(painted, "Stroke before relaunch")
@@ -61,7 +73,7 @@ final class FlutterGalleryTests: XCTestCase {
         XCTAssertTrue(project.waitForExistence(timeout: 8), app.debugDescription)
         project.tap()
         XCTAssertTrue(pen.waitForExistence(timeout: 10), app.debugDescription)
-        let reopened = app.screenshot()
+        let reopened = try canvasScreenshot { abs($0 - ink) <= max(20, (ink - clean) / 20) }
         // Same pen and viewport; the center lies inside blank white paper until the stroke is drawn.
         XCTAssertLessThanOrEqual(abs(try countDarkCenterPixels(reopened) - ink), max(20, (ink - clean) / 20))
         keep(reopened, "Reopened Flutter drawing")
@@ -180,9 +192,9 @@ final class FlutterGalleryTests: XCTestCase {
         // A pushed Flutter screen can paint before XCTest refreshes its
         // accessibility snapshot on iPad. Verify the canvas receives input.
         XCTAssertTrue(pen.waitForExistence(timeout: 8), app.debugDescription)
-        let beforeCopyStroke = try countDarkCenterPixels(app.screenshot())
+        let beforeCopyStroke = try countDarkCenterPixels(canvasScreenshot { $0 == 0 })
         start.press(forDuration: 0.12, thenDragTo: end)
-        let drawnCopy = app.screenshot()
+        let drawnCopy = try canvasScreenshot { $0 > beforeCopyStroke + 100 }
         keep(drawnCopy, "Editing the copied drawing")
         XCTAssertGreaterThan(try countDarkCenterPixels(drawnCopy) - beforeCopyStroke, 100)
         back.tap()
