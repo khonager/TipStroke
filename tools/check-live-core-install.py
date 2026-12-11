@@ -131,8 +131,11 @@ def install():
         other = find(["Other versions"], scroll=True, timeout=90)
     tap(other)
     find(["App versions"])
-    find([PREVIOUS])
-    target = find([TARGET])
+    find([PREVIOUS], scroll=True)
+    # Reopen at the top after checking the previous release farther down.
+    adb("shell", "input", "keyevent", "BACK")
+    tap(find(["Other versions"], scroll=True))
+    target = find([TARGET], scroll=True)
     snapshot("1-core-version-picker")
     tap(target)
     find([TARGET])
