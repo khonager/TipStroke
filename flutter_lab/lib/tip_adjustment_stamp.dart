@@ -1,6 +1,10 @@
+import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+
 import 'brush_catalog.dart';
 import 'gallery_resample.dart';
 import 'sketch.dart';
@@ -11,33 +15,140 @@ class TipAdjustmentStamp extends StatefulWidget {
     super.key,
     required this.value,
     required Sketch doc,
-    required double canvasScale,
+    required this.canvasScale,
+    required Size viewport,
     required this.angle,
-  }) : diameter = doc.diameterAtScale(canvasScale) * canvasScale,
-       tool = doc.tool,
-       brush = doc.activeBrush,
-       nib = doc.nib,
-       pixel = doc.activePixelTip,
-       opacity = doc.tipOpacity,
-       color = doc.color,
-       sampleSize = doc.activePixelTip == null
-           ? 48.0
-           : doc.diameterAtScale(canvasScale);
-  final double diameter, opacity, sampleSize, angle;
+  }) : _request = _requestFor(doc, canvasScale, viewport, angle);
+  final double canvasScale, angle;
   final String value;
-  final DrawingTool tool;
-  final LibraryBrush? brush;
-  final InkNib nib;
-  final PixelTip? pixel;
-  final int color;
+  final _StampRequest _request;
 
   @override
   State<TipAdjustmentStamp> createState() => _TipAdjustmentStampState();
 }
 
+typedef _StampRequest = ({
+  int width,
+  int height,
+  int step,
+  double diameter,
+  DrawingTool tool,
+  LibraryBrush? brush,
+  InkNib nib,
+  PixelTip? pixel,
+  double opacity,
+  int color,
+});
+
+_StampRequest _requestFor(
+  Sketch doc,
+  double canvasScale,
+  Size viewport,
+  double angle,
+) {
+  final diameter = doc.diameterAtScale(canvasScale);
+  final brush = doc.activeBrush;
+  final scatter = brush?.dynamics?.value('scatter') ?? 0;
+  final square =
+      brush?.shape == 'SQUARE' ||
+      brush?.shape == 'IMAGE' ||
+      (brush?.inkRounding ?? 1) < 1;
+  // Angled square nibs reach farther than a round tip of the same diameter.
+  final reach = diameter * ((square ? math.sqrt1_2 : .5) + scatter) + 2;
+  final cos = math.cos(angle).abs(), sin = math.sin(angle).abs();
+  final halfWidth = math.min(
+    reach,
+    (viewport.width * cos + viewport.height * sin) / (2 * canvasScale) + 1,
+  );
+  final halfHeight = math.min(
+    reach,
+    (viewport.height * cos + viewport.width * sin) / (2 * canvasScale) + 1,
+  );
+  // Clip before painting and limit the work even when zoomed far out.
+  const maxSide = 1536;
+  final step = math.max(
+    1,
+    (2 * math.max(halfWidth, halfHeight) / maxSide).ceil(),
+  );
+  int edge(double half) => 2 * math.max(1, (half / step).ceil());
+  return (
+    width: edge(halfWidth),
+    height: edge(halfHeight),
+    step: step,
+    diameter: diameter,
+    tool: doc.tool,
+    brush: brush,
+    nib: doc.nib,
+    pixel: doc.activePixelTip,
+    opacity: doc.tipOpacity,
+    color: doc.color,
+  );
+}
+
+Uint8List _rasterize(_StampRequest request) {
+  final (
+    :width,
+    :height,
+    :step,
+    :diameter,
+    :tool,
+    :brush,
+    :nib,
+    :pixel,
+    :opacity,
+    :color,
+  ) = request;
+  final erase = tool == DrawingTool.eraser;
+  final sample =
+      Sketch.forTipPreview(
+          width: width,
+          height: height,
+          documentPixelsPerSample: step,
+        )
+        ..tool = tool == DrawingTool.smudge ? DrawingTool.pen : tool
+        ..pixelTip = pixel
+        ..libraryBrush = erase ? null : brush
+        ..eraserBrush = erase ? brush : null
+        ..nib = nib
+        ..color = color
+        ..size = diameter;
+  if (brush == null) sample.tipOpacity = opacity;
+  if (erase) {
+    final paper = Uint32List(Sketch.tilePixels)
+      ..fillRange(0, Sketch.tilePixels, 0xffffffff);
+    sample.addImportedTiles(0, {
+      for (var index = 0; index < sample.tileCount; index++) index: paper,
+    });
+  }
+  sample.start(Offset(width / 2, height / 2), 1, 0, 0);
+  sample.finish();
+
+  const tileEdge = Sketch.tileSize;
+  final bytes = Uint8List(width * height * 4);
+  for (var index = 0; index < sample.tileCount; index++) {
+    final tile = sample.compositeTile(index);
+    if (tile == null && !erase) continue;
+    final left = index % sample.columns * tileEdge;
+    final top = index ~/ sample.columns * tileEdge;
+    final right = math.min(left + tileEdge, width);
+    final bottom = math.min(top + tileEdge, height);
+    for (var y = top; y < bottom; y++) {
+      var source = (y - top) * tileEdge;
+      var target = (y * width + left) * 4;
+      for (var x = left; x < right; x++) {
+        final c = tile?[source++] ?? 0;
+        bytes[target++] = erase ? 255 : c >>> 16;
+        bytes[target++] = erase ? 255 : c >>> 8;
+        bytes[target++] = erase ? 255 : c;
+        bytes[target++] = erase ? 255 - (c >>> 24) : c >>> 24;
+      }
+    }
+  }
+  return bytes;
+}
+
 class _TipAdjustmentStampState extends State<TipAdjustmentStamp> {
-  static const edge = 64;
-  ui.Image? image;
+  ({ui.Image image, int step, bool pixel})? stamp;
   var pending = false, drawing = false;
 
   @override
@@ -49,14 +160,7 @@ class _TipAdjustmentStampState extends State<TipAdjustmentStamp> {
   @override
   void didUpdateWidget(TipAdjustmentStamp old) {
     super.didUpdateWidget(old);
-    if (widget.tool != old.tool ||
-        widget.brush != old.brush ||
-        widget.nib != old.nib ||
-        widget.opacity != old.opacity ||
-        widget.color != old.color ||
-        widget.pixel != old.pixel ||
-        widget.sampleSize != old.sampleSize)
-      schedule();
+    if (widget._request != old._request) schedule();
   }
 
   void schedule() {
@@ -66,47 +170,28 @@ class _TipAdjustmentStampState extends State<TipAdjustmentStamp> {
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (!mounted) return;
       pending = false;
-      final erase = widget.tool == DrawingTool.eraser;
-      final sample = Sketch(width: edge, height: edge)
-        ..tool = widget.tool == DrawingTool.smudge
-            ? DrawingTool.pen
-            : widget.tool
-        ..pixelTip = widget.pixel
-        ..libraryBrush = erase ? null : widget.brush
-        ..eraserBrush = erase ? widget.brush : null
-        ..nib = widget.nib
-        ..color = widget.color
-        ..size = widget.sampleSize;
-      // The selected library brush already supplies its actual opacity.
-      if (sample.activeBrush == null) sample.tipOpacity = widget.opacity;
-      if (erase) {
-        sample.addImportedTiles(0, {
-          0: Uint32List(Sketch.tilePixels)
-            ..fillRange(0, Sketch.tilePixels, 0xffffffff),
-        });
-      }
-      sample.start(const Offset(edge / 2, edge / 2), 1, 0, 0);
-      sample.finish();
-      final tile = sample.compositeTile(0);
-      final bytes = Uint8List(edge * edge * 4);
-      for (var y = 0; y < edge; y++) {
-        for (var x = 0; x < edge; x++) {
-          final c = tile?[y * Sketch.tileSize + x] ?? 0, i = (y * edge + x) * 4;
-          bytes[i] = erase ? 255 : c >>> 16;
-          bytes[i + 1] = erase ? 255 : c >>> 8;
-          bytes[i + 2] = erase ? 255 : c;
-          bytes[i + 3] = erase ? 255 - (c >>> 24) : c >>> 24;
-        }
-      }
+      final request = widget._request;
       try {
-        final next = await decodePreviewPixels(bytes, edge, edge);
-        if (!mounted || pending) {
+        final bytes = await compute(_rasterize, request);
+        if (!mounted) return;
+        final next = await decodePreviewPixels(
+          bytes,
+          request.width,
+          request.height,
+        );
+        if (!mounted) {
           next.dispose();
           return;
         }
-        final old = image;
-        setState(() => image = next);
-        old?.dispose();
+        final old = stamp;
+        setState(
+          () => stamp = (
+            image: next,
+            step: request.step,
+            pixel: request.pixel != null,
+          ),
+        );
+        old?.image.dispose();
       } finally {
         drawing = false;
         if (mounted && pending) schedule();
@@ -117,23 +202,30 @@ class _TipAdjustmentStampState extends State<TipAdjustmentStamp> {
 
   @override
   void dispose() {
-    image?.dispose();
+    stamp?.image.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    final ink = Color(0xff000000 | (~widget.color & 0x00ffffff));
+    final ink = Color(0xff000000 | (~widget._request.color & 0x00ffffff));
     final shadow = ink.computeLuminance() > .179 ? Colors.black : Colors.white;
+    final current = stamp;
+    final scale = widget.canvasScale * (current?.step ?? 1);
     return IgnorePointer(
       child: RepaintBoundary(
         child: CustomPaint(
-          painter: _StampPainter(
-            image,
-            widget.diameter * edge / widget.sampleSize,
-            widget.pixel != null,
-            widget.angle,
-          ),
+          painter: current == null
+              ? null
+              : _StampPainter(
+                  current.image,
+                  scale,
+                  widget.angle,
+                  current.pixel ||
+                          scale * View.of(context).devicePixelRatio >= 1
+                      ? FilterQuality.none
+                      : FilterQuality.medium,
+                ),
           child: Center(
             child: Transform.translate(
               offset: Offset(0, MediaQuery.textScalerOf(context).scale(19)),
@@ -157,23 +249,25 @@ class _TipAdjustmentStampState extends State<TipAdjustmentStamp> {
 }
 
 class _StampPainter extends CustomPainter {
-  const _StampPainter(this.image, this.extent, this.pixel, this.angle);
-  final ui.Image? image;
-  final double extent, angle;
-  final bool pixel;
+  const _StampPainter(this.image, this.scale, this.angle, this.filter);
+  final ui.Image image;
+  final double scale, angle;
+  final FilterQuality filter;
   @override
   void paint(Canvas canvas, Size size) {
-    final stamp = image;
-    if (stamp == null) return;
     canvas.save();
     canvas.clipRect(Offset.zero & size);
     canvas.translate(size.width / 2, size.height / 2);
     canvas.rotate(angle);
     canvas.drawImageRect(
-      stamp,
-      Rect.fromLTWH(0, 0, stamp.width.toDouble(), stamp.height.toDouble()),
-      Rect.fromCenter(center: Offset.zero, width: extent, height: extent),
-      Paint()..filterQuality = pixel ? FilterQuality.none : FilterQuality.low,
+      image,
+      Rect.fromLTWH(0, 0, image.width.toDouble(), image.height.toDouble()),
+      Rect.fromCenter(
+        center: Offset.zero,
+        width: image.width * scale,
+        height: image.height * scale,
+      ),
+      Paint()..filterQuality = filter,
     );
     canvas.restore();
   }
@@ -181,7 +275,7 @@ class _StampPainter extends CustomPainter {
   @override
   bool shouldRepaint(_StampPainter old) =>
       image != old.image ||
-      extent != old.extent ||
-      pixel != old.pixel ||
-      angle != old.angle;
+      scale != old.scale ||
+      angle != old.angle ||
+      filter != old.filter;
 }

@@ -4246,7 +4246,14 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
                 );
               },
             ),
-            if (tipStamp != null) TipAdjustmentStamp(value: tipStamp!, doc: doc, canvasScale: base * zoom, angle: rotation),
+            if (tipStamp != null)
+              TipAdjustmentStamp(
+                value: tipStamp!,
+                doc: doc,
+                canvasScale: base * zoom,
+                viewport: area,
+                angle: rotation,
+              ),
           ],
         ),
       );

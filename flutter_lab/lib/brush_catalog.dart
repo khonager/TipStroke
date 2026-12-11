@@ -506,4 +506,41 @@ class StampGrainTile {
     final row = (y / period * height).floor() % height;
     return samples[row * width + col] / 255;
   }
+
+  // Keep the average coverage of repeated dots when a preview pixel spans
+  // several document pixels. Filter the repeating grain once per dab.
+  StampGrainTile filteredForPreview(double footprint) {
+    if (footprint <= 1) return this;
+    final columns = (footprint / period * width).round().clamp(1, width);
+    final rows = (footprint / period * height).round().clamp(1, height);
+    if (columns == 1 && rows == 1) return this;
+
+    Uint8List filter(Uint8List input, int length, int lines, int step, int span) {
+      if (span == 1) return input;
+      final output = Uint8List(input.length);
+      for (var line = 0; line < lines; line++) {
+        final start = step == 1 ? line * length : line;
+        var first = length - span ~/ 2;
+        var sum = 0;
+        for (var i = 0; i < span; i++) {
+          sum += input[start + ((first + i) % length) * step];
+        }
+        for (var i = 0; i < length; i++) {
+          output[start + i * step] = (sum + span ~/ 2) ~/ span;
+          sum += input[start + ((first + span) % length) * step] -
+              input[start + (first % length) * step];
+          first++;
+        }
+      }
+      return output;
+    }
+
+    final horizontal = filter(samples, width, height, 1, columns);
+    return StampGrainTile(
+      filter(horizontal, height, width, width, rows),
+      width,
+      height,
+      period,
+    );
+  }
 }

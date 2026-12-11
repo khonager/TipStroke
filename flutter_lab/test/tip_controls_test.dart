@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ink_lab/brush_catalog.dart';
 import 'package:ink_lab/brush_preferences.dart';
 import 'package:ink_lab/sketch.dart';
 import 'package:ink_lab/tip_controls.dart';
@@ -90,6 +91,83 @@ void main() {
       await view.cycle();
     },
   );
+  testWidgets('resizing a Manga stamp preserves the actual screentone pixels', (
+    t,
+  ) async {
+    final catalog = await t.runAsync(
+      () => rootBundle.loadString('assets/brushes/android_presets.json'),
+    );
+    final brush = LibraryBrush.parse(
+      catalog!,
+    ).singleWhere((brush) => brush.id == 'manga-dots-50-v1');
+    final doc = Sketch()
+      ..tool = DrawingTool.pen
+      ..libraryBrush = brush
+      ..color = 0xff000000;
+    const viewport = Size(400, 352);
+    final view = CanvasSnapshot(t);
+    final size = ValueNotifier(64.0);
+    addTearDown(size.dispose);
+    await t.pumpWidget(
+      MaterialApp(
+        home: Center(
+          child: RepaintBoundary(
+            key: view.boundaryKey,
+            child: SizedBox.fromSize(
+              size: viewport,
+              child: ColoredBox(
+                color: Colors.white,
+                child: ValueListenableBuilder<double>(
+                  valueListenable: size,
+                  builder: (_, diameter, _) {
+                    doc.changeTipSize(diameter);
+                    return TipAdjustmentStamp(
+                      value: '${diameter.round()} px',
+                      doc: doc,
+                      canvasScale: 1,
+                      viewport: viewport,
+                      angle: 0,
+                    );
+                  },
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    const referenceCenter = Offset(192, 176);
+    for (final diameter in [64.0, 300.0, 1200.0]) {
+      size.value = diameter;
+      await t.pump();
+      final reference = Sketch(width: 384, height: 352)
+        ..tool = doc.tool
+        ..libraryBrush = brush
+        ..color = doc.color
+        ..size = diameter;
+      reference.start(referenceCenter, 1, 0, 0);
+      reference.finish();
+      final expected = [
+        for (final y in [-17, -5, 0])
+          for (var x = -160; x <= 160; x++)
+            255 - (reference.read(192 + x, 176 + y) >>> 24),
+      ];
+      expect(expected, containsAll([0, 255]));
+      final firstInk = expected.indexWhere((pixel) => pixel < 255);
+      List<int> preview = [];
+      for (var attempt = 0; attempt < 5; attempt++) {
+        final pixels = await view.pixels();
+        preview = [
+          for (final y in [-17, -5, 0])
+            for (var x = -160; x <= 160; x++) pixels(200 + x, 176 + y) >>> 24,
+        ];
+        // Wait for coverage beyond the previous rim while the worker paints.
+        if (preview[firstInk] < 255) break;
+      }
+      expect(preview, expected, reason: 'preview at ${diameter.round()} px');
+    }
+    expect(doc.undoCount, 0);
+  });
   test(
     'a partial pen pass holds opacity across repeated samples, with pencil and tilt grain',
     () {

@@ -520,6 +520,23 @@ class Sketch {
     _setGeometry(width, height);
   }
 
+  /// An isolated dab can sample a larger document footprint per raster pixel
+  /// when the viewport covers too many document pixels for a live preview.
+  factory Sketch.forTipPreview({
+    required int width,
+    required int height,
+    required int documentPixelsPerSample,
+  }) => Sketch(width: width, height: height)
+    .._dabPixelSize = documentPixelsPerSample.toDouble()
+    // Keep the paper grain anchored when the preview crop grows or shrinks.
+    .._dabDocumentOrigin = Offset(
+      (maxDimension - width * documentPixelsPerSample) / 2,
+      (maxDimension - height * documentPixelsPerSample) / 2,
+    );
+
+  double _dabPixelSize = 1;
+  Offset _dabDocumentOrigin = Offset.zero;
+
   static const tileSize = 128;
   static const tilePixels = tileSize * tileSize;
   static const maxDimension = 8192;
@@ -1904,7 +1921,7 @@ class Sketch {
         color,
       );
       if (dab.opacity <= 0) continue;
-      final center = point + dab.offset;
+      final center = point + dab.offset / _dabPixelSize;
       _dab(
         center,
         center,
@@ -2011,19 +2028,28 @@ class Sketch {
     final widthFactor =
         brush?.widthAt(pressure) ?? (fixed ? 1.0 : .22 + .78 * pressure);
     final libraryPencil = brush?.pencil == true;
+    final pixelSize = _dabPixelSize;
+    final pencilCenter = libraryPencil
+        ? center * pixelSize + _dabDocumentOrigin
+        : center;
     final double radius;
     if (libraryPencil) {
       // Native Graphite.contact keeps tilted contact broad even with light pressure.
       final released = math.sqrt(shade) * .95 * brush!.shadeSize.clamp(0.0, 1.0);
       final pressureSize = widthFactor + (1 - widthFactor) * released;
-      final variation = 1 + .006 * math.sin(center.dx * .071 + center.dy * .113)
-          + .003 * math.sin(center.dx * .029 - center.dy * .053);
+      final variation =
+          1 +
+          .006 * math.sin(pencilCenter.dx * .071 + pencilCenter.dy * .113) +
+          .003 * math.sin(pencilCenter.dx * .029 - pencilCenter.dy * .053);
       radius = math.max(.5, _strokeDiameter * sizeScale * .18 * brush.pointSize)
-          * pressureSize * taper * variation / 2;
+          * pressureSize * taper * variation / (2 * pixelSize);
     } else {
       final tiltScale = brush?.usesInkMesh == true
           ? 1 + brush!.tiltSize * (tilt / 1.2).clamp(0, 1) : 1.0;
-      radius = math.max(.75, _strokeDiameter * sizeScale * tiltScale * widthFactor * taper / 2);
+      radius = math.max(
+        .75,
+        _strokeDiameter * sizeScale * tiltScale * widthFactor * taper / 2,
+      ) / pixelSize;
     }
     // Tilt is measured from upright. Widen the short axis as well so a
     // stroke along the pen's bearing still shows the side of the tip.
@@ -2043,13 +2069,13 @@ class Sketch {
             : pencil
             ? 1 + 1.7 * tilt
             : 1);
-    final minor = libraryPencil ? math.max(.75, rawMinor) : rawMinor;
-    final wide = libraryPencil ? math.max(.75, rawWide) : rawWide;
+    final minor = libraryPencil ? math.max(.75 / pixelSize, rawMinor) : rawMinor;
+    final wide = libraryPencil ? math.max(.75 / pixelSize, rawWide) : rawWide;
     // Keep a subpixel point visible between pixel centers at its original density.
     final areaCoverage = libraryPencil ? (rawMinor * rawWide) / (minor * wide) : 1.0;
     final opacity = tipOpacity;
     final pencilDensity = libraryPencil
-        ? 1 + .015 * math.sin(center.dx * .047 + center.dy * .031)
+        ? 1 + .015 * math.sin(pencilCenter.dx * .047 + pencilCenter.dy * .031)
         : 1.0;
     final pigmentOpacity = brush == null
         ? 1.0
@@ -2159,12 +2185,22 @@ class Sketch {
     final feathered = brush != null && (brush.soft || brush.source['stamp'] != null);
     final hardness = !feathered ? 1.0 : brush.soft && brush.usesInkMesh ? .04 : brush.hardness;
     final customShape = brush?.shape == 'BRISTLES' || brush?.shape == 'IMAGE';
-    final grain = brush?.stampGrain;
+    final baseGrain = brush?.stampGrain;
+    final grain = pixelSize == 1
+        ? baseGrain
+        : baseGrain?.filteredForPreview(pixelSize);
     final stampGrain = grain != null && !brush!.grainOnCanvas;
-    final grainLeft = stampGrain ? center.dx - radius : 0.0;
-    final grainTop = stampGrain ? center.dy - radius : 0.0;
+    final grainLeft = stampGrain
+        ? (center.dx - radius) * pixelSize + _dabDocumentOrigin.dx
+        : 0.0;
+    final grainTop = stampGrain
+        ? (center.dy - radius) * pixelSize + _dabDocumentOrigin.dy
+        : 0.0;
     final inkGraphite = brush?.graphite == true;
     final graphite = pencil || shading || inkGraphite;
+    final sampleStep = pixelSize.toInt();
+    final sampleX = _dabDocumentOrigin.dx.toInt() + sampleStep ~/ 2;
+    final sampleY = _dabDocumentOrigin.dy.toInt() + sampleStep ~/ 2;
     final accumulateErase = brush?.singleCoverageTip != true;
     final graphiteValley = libraryPencil
         ? const [230, 190, 145, 100][(3 * shade * brush!.pencilGrain).round()]
@@ -2236,11 +2272,12 @@ class Sketch {
           solidEnd = ((center.dx - .5 + half).floor() + 1).clamp(solidStart, rowRight);
         }
       }
-      final grainRow = y * 19349663;
+      final documentY = sampleY + y * sampleStep;
+      final grainRow = documentY * 19349663;
       // Android draws the permanent Pencil grain at .38 document px per texel.
       final paperRow = libraryPencil
-          ? ((y * 50 + 25) ~/ 19 & 255) * 256
-          : inkGraphite ? ((y * 256 + 128) ~/ 48 & 255) * 256 : 0;
+          ? ((documentY * 50 + 25) ~/ 19 & 255) * 256
+          : inkGraphite ? ((documentY * 256 + 128) ~/ 48 & 255) * 256 : 0;
       final pickupRow = (y - top) * pickupWidth - left;
       for (int span = rowLeft; span < rowRight;) {
         if (span == solidStart && span < solidEnd) {
@@ -2298,13 +2335,14 @@ class Sketch {
           if (edge <= 0) continue;
           final old =
               smudged ?? (unrestricted ? (tile?[offset] ?? 0) : read(x, y));
+          final documentX = sampleX + x * sampleStep;
           int value;
           if (tool == DrawingTool.eraser && brush == null) {
             _eraseAt(x, y, edge * opacity, accumulate: opacity == 1);
             continue;
           } else if (graphiteAlphas != null && edge == 1 &&
               ((old >>> 24) == 0 || ((old ^ pigment) & 0xffffff) == 0)) {
-            final grain = ((x * 73856093) ^ grainRow) & 255;
+            final grain = ((documentX * 73856093) ^ grainRow) & 255;
             final index = (grain << 8) | (old >>> 24);
             var cached = graphiteAlphas[index];
             if (cached == 0) {
@@ -2329,19 +2367,24 @@ class Sketch {
               }
               final shapeCoverage = customShape ? brush.shapeAt(u, v)
                   : u.abs() > 1 || v.abs() > 1 ? 0.0 : 1.0;
-              amount *= grain == null ? shapeCoverage : shapeCoverage * grain.sample(x - grainLeft, y - grainTop);
+              amount *= grain == null
+                  ? shapeCoverage
+                  : shapeCoverage * grain.sample(
+                      documentX - grainLeft,
+                      documentY - grainTop,
+                    );
             }
             if (libraryPencil) {
-              final col = (x * 50 + 25) ~/ 19 & 255;
+              final col = (documentX * 50 + 25) ~/ 19 & 255;
               final tooth = nativeGraphiteGrain[paperRow + col];
               final coverage = graphiteValley + ((255 - graphiteValley) * tooth + 127) ~/ 255;
               amount *= coverage / 255;
             } else if (inkGraphite) {
               // Native Ink repeats its graphite texture every 48 stroke units.
-              final col = (x * 256 + 128) ~/ 48 & 255;
+              final col = (documentX * 256 + 128) ~/ 48 & 255;
               amount *= nativeGraphiteGrain[paperRow + col] / 255;
             } else if (graphite) {
-              final grain = ((x * 73856093) ^ grainRow) & 255;
+              final grain = ((documentX * 73856093) ^ grainRow) & 255;
               amount *= _pencilGrainCoverage(grain, pressure);
             }
             if (tool == DrawingTool.eraser) {

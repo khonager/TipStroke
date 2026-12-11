@@ -663,6 +663,8 @@ In the shared editor, tap a pinned swatch to equip it or a visible brush group t
 
 Size sits above opacity in a vertical rail up to 56 logical pixels wide. During adjustment or hover, the canvas tip preview shows the active size or percentage at a fixed position just below the preview center. The rounded digits use the inverse RGB of the selected ink at full opacity, with a contrasting shadow. Both tracks stay visible when the rail has room. In tighter layouts, **Adjust tip** opens the same stacked tracks against the edge.
 
+The preview renders a fresh dab at the selected size and current canvas zoom. For screentones such as Manga dots, size changes the painted area while the pattern keeps its spacing in canvas pixels.
+
 Layers docks at the right edge on a transparent backdrop. In portrait it uses at most 55% of the safe height so the rest of the sheet remains visible. Layer drag labels stay inside the palette.
 
 Holding a layer over a valid destination previews its stacking order on the live canvas. Leaving the list or canceling restores the original order. Dropping commits one undoable change.
