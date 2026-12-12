@@ -1,0 +1,1002 @@
+import 'export_destination.dart';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:math' as math;
+import 'dart:typed_data';
+import 'package:archive/archive_io.dart';
+import 'package:flutter/foundation.dart' show compute;
+import 'package:flutter/material.dart';
+import 'package:image/image.dart' as img;
+
+import 'mp4_export.dart';
+import 'sketch.dart';
+import 'page_orientation.dart';
+import 'progress_recording.dart';
+import 'video_renderer.dart';
+
+enum ClipFormat {
+  gif('Animated GIF', 'gif', 'image/gif'),
+  sequence('PNG sequence (ZIP)', 'zip', 'application/zip'),
+  mp4('MP4 video', 'mp4', 'video/mp4');
+
+  const ClipFormat(this.label, this.extension, this.mime);
+  final String label, extension, mime;
+}
+
+typedef ClipSource = ({
+  PlaybackMode playbackMode,
+  int count,
+  int fps,
+  int width,
+  int height,
+  Future<Sketch> Function(int) frame,
+  int Function(int) ticks,
+  Future<Uint8List> Function(int, int, int)? renderVideo,
+  bool Function(int, int)? sameRenderedFrame,
+});
+
+enum ProgressExportSpeed {
+  quarter('0.25×', 3),
+  half('0.5×', 6),
+  normal('1×', ProgressRecording.framesPerSecond),
+  doubleSpeed('2×', 24),
+  quadruple('4×', 48);
+
+  const ProgressExportSpeed(this.label, this.fps);
+  final String label;
+  final int fps;
+}
+
+class ProgressSpeedPicker extends StatelessWidget {
+  const ProgressSpeedPicker({
+    super.key,
+    required this.value,
+    required this.onChanged,
+    this.steps,
+  });
+  final ProgressExportSpeed value;
+  final ValueChanged<ProgressExportSpeed>? onChanged;
+  final int? steps;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      const Text('Playback speed'),
+      DropdownButton<ProgressExportSpeed>(
+        isExpanded: true,
+        value: value,
+        items: [
+          for (final speed in ProgressExportSpeed.values)
+            DropdownMenuItem(
+              value: speed,
+              child: Text('${speed.label} · ${speed.fps} steps/s'),
+            ),
+        ],
+        onChanged: onChanged == null ? null : (speed) => onChanged!(speed!),
+      ),
+      if (steps != null)
+        Text('Duration · ${(steps! / value.fps).toStringAsFixed(2)} s'),
+    ],
+  );
+}
+
+enum VideoExportTiming {
+  smooth('Smooth video + held drawings'),
+  drawing('Video at drawing FPS');
+
+  const VideoExportTiming(this.label);
+  final String label;
+}
+
+class VideoTimingPicker extends StatelessWidget {
+  const VideoTimingPicker({
+    super.key,
+    required this.value,
+    required this.onChanged,
+  });
+  final VideoExportTiming value;
+  final ValueChanged<VideoExportTiming>? onChanged;
+
+  @override
+  Widget build(BuildContext context) => DropdownButton<VideoExportTiming>(
+    value: value,
+    isExpanded: true,
+    items: [
+      for (final timing in VideoExportTiming.values)
+        DropdownMenuItem(value: timing, child: Text(timing.label)),
+    ],
+    onChanged: onChanged == null ? null : (v) => onChanged!(v!),
+  );
+}
+
+/// Keep at most 16 MiB of decoded stills while exporting moving photos.
+Future<T> withExportPhotoFrames<T>(
+  Future<T> Function(ClipPlacementFrames) encode,
+) async {
+  final frames = ClipPlacementFrames(
+    onlyStills: true,
+    maxEntries: 2,
+    maxPixelsPerImage: 2 * 1024 * 1024,
+  );
+  try {
+    return await encode(frames);
+  } finally {
+    frames.dispose();
+  }
+}
+
+// Apply the final page orientation once, after compositing all media and
+// fitting historical sheets. Individual recording frames may have older turns.
+ClipSource _oriented(ClipSource raw, int turns) {
+  if (turns == 0) return raw;
+  return (
+    playbackMode: raw.playbackMode,
+    count: raw.count,
+    fps: raw.fps,
+    width: turns.isOdd ? raw.height : raw.width,
+    height: turns.isOdd ? raw.width : raw.height,
+    frame: raw.frame,
+    ticks: raw.ticks,
+    sameRenderedFrame: raw.sameRenderedFrame,
+    renderVideo: (index, width, height) async {
+      final page = PageOrientation(
+        turns.isOdd ? height : width,
+        turns.isOdd ? width : height,
+        turns,
+      );
+      if (raw.renderVideo == null) {
+        // Ordinary animation writes directly into the oriented output buffer.
+        return renderClipFrame(
+          await raw.frame(index), page.width, page.height, turns: turns,
+        );
+      }
+      final rgba = await raw.renderVideo!(index, page.width, page.height);
+      return compute(_turnFrame, (page, rgba));
+    },
+  );
+}
+
+Uint8List _turnFrame((PageOrientation, Uint8List) input) {
+  final (page, rgba) = input;
+  final source = Uint32List.sublistView(rgba);
+  final result = Uint32List(source.length);
+  var i = 0;
+  for (var y = 0; y < page.displayHeight; y++) {
+    for (var x = 0; x < page.displayWidth; x++) {
+      final (sx, sy) = page.source(x, y);
+      result[i++] = source[sy * page.width + sx];
+    }
+  }
+  return result.buffer.asUint8List();
+}
+
+ClipSource timelineSource(
+  Sketch document, {
+  Directory? project,
+  VideoExportTiming timing = VideoExportTiming.smooth,
+  ClipFormat format = ClipFormat.gif,
+  Future<Sketch> Function(int)? readFrame,
+  ClipPlacementFrames? photoFrames,
+}) {
+  // Work on a copy so export never changes the visible cel or edit history.
+  final copy = readFrame == null
+      ? (Sketch()
+          ..restoreFromDisk(document.snapshotForDisk())
+          ..pendingVideoSources.addAll(document.pendingVideoSources))
+      : document;
+  final media = copy.videoEdit;
+  if (media != null) {
+    if (project == null)
+      throw StateError('The media files for this project are unavailable.');
+    double rate = copy.fps.toDouble();
+    if (timing == VideoExportTiming.smooth) {
+      final activeAssets = media.clips.map((clip) => clip.assetId).toSet();
+      for (final id in activeAssets) {
+        final asset = media.assets[id]!;
+        final recorded = asset.nativeMetadata?['frameRate'];
+        final fps = recorded is num && recorded.isFinite && recorded > 0
+            ? recorded.toDouble()
+            : asset.kind == 'gif'
+            ? 50.0
+            : asset.kind == 'video'
+            ? 30.0
+            : rate;
+        rate = math.max(rate, fps);
+      }
+    }
+    final fps = rate.round().clamp(
+      1,
+      format == ClipFormat.gif
+          ? 50
+          : format == ClipFormat.mp4
+          ? 60
+          : 120,
+    );
+
+    final count = math.max(1, (media.durationUs * fps / 1000000).ceil());
+    int time(int index) => (index * 1000000 / fps).round();
+    int? lastCel;
+    Future<Sketch>? lastPainting;
+    Future<Sketch> frame(int index) async {
+      final position = time(index);
+      if (readFrame != null) {
+        final cel = document.drawingFrameAtUs(position);
+        if (cel != lastCel) {
+          lastCel = cel;
+          lastPainting = cel >= 0
+              ? readFrame(cel)
+              : Future.value(
+                  Sketch()..restoreFromDisk(
+                    document.snapshotForDisk(
+                      currentFrameOnly: true,
+                      backgroundOnly: true,
+                    ),
+                  ),
+                );
+        }
+        return lastPainting!;
+      }
+      copy.seekVideo(position);
+      final n = copy.drawingFrameAtUs(position);
+      if (n >= 0 && copy.selectedFrame != n) copy.selectFrame(n);
+      return copy;
+    }
+
+    return _oriented((
+      playbackMode: copy.playbackMode,
+      count: count,
+      fps: fps,
+      width: copy.width,
+      height: copy.height,
+      ticks: (_) => 1,
+      frame: frame,
+      sameRenderedFrame: (a, b) {
+        final from = time(a), to = time(b);
+        return copy.drawingFrameAtUs(from) == copy.drawingFrameAtUs(to) &&
+            media.sameStillFrame(from, to);
+      },
+      renderVideo: (i, w, h) async {
+        final painting = await frame(i);
+        if (media.hasPaintLayerPlacement) {
+          final snapshot = painting.snapshotForDisk(
+            currentFrameOnly: true,
+            backgroundOnly: copy.drawingFrameAtUs(time(i)) < 0,
+          );
+          return renderLayeredClipSnapshot(
+            copy,
+            project,
+            time(i),
+            snapshot,
+            w,
+            h,
+            placementFrames: photoFrames,
+          );
+        }
+        final video = await videoFrameRgba(
+          copy,
+          project,
+          time(i),
+          w,
+          h,
+          placementFrames: photoFrames,
+        );
+        return renderClipFrame(
+          painting,
+          w,
+          h,
+          video: video,
+          backgroundOnly: copy.drawingFrameAtUs(time(i)) < 0,
+        );
+      },
+    ), copy.galleryRotationQuarterTurns);
+  }
+  final order = [
+    for (var i = 0; i < copy.frameCount; i++)
+      (frame: i, ticks: copy.frameExposure(i)),
+  ];
+  if (copy.playbackMode == PlaybackMode.pingPong) {
+    // Playback reverses on ticks, including the rest of each endpoint's hold.
+    // Keep identical consecutive frames together for the encoders.
+    for (var i = copy.frameCount - 1; i >= 0; i--) {
+      var ticks = copy.frameExposure(i);
+      if (i == copy.frameCount - 1) ticks--;
+      if (i == 0) ticks--;
+      if (ticks <= 0) continue;
+      if (order.last.frame == i) {
+        order.last = (frame: i, ticks: order.last.ticks + ticks);
+      } else {
+        order.add((frame: i, ticks: ticks));
+      }
+    }
+  }
+  return _oriented((
+    playbackMode: copy.playbackMode,
+    count: order.length,
+    renderVideo: null,
+    sameRenderedFrame: null,
+    fps: copy.fps,
+    width: copy.width,
+    height: copy.height,
+    frame: (i) async {
+      if (readFrame != null) return readFrame(order[i].frame);
+      copy.selectFrame(order[i].frame);
+      return copy;
+    },
+    ticks: (i) => order[i].ticks,
+  ), copy.galleryRotationQuarterTurns);
+}
+
+ClipSource progressSource(
+  ProgressRecording progress,
+  int width,
+  int height, {
+  ProgressExportSpeed speed = ProgressExportSpeed.normal,
+  int turns = 0,
+}) => _oriented((
+  playbackMode: PlaybackMode.loop,
+  count: progress.count,
+  renderVideo: (index, w, h) => renderProgressFrame(progress, index, w, h),
+  sameRenderedFrame: null,
+  fps: speed.fps,
+  width: width,
+  height: height,
+  frame: progress.frame,
+  ticks: (_) => 1,
+), turns);
+
+/// Keep the entire historical sheet visible inside the final replay frame.
+Future<Uint8List> renderProgressFrame(
+  ProgressRecording recording, int index, int width, int height,
+) async {
+  final android = recording.androidSource(index);
+  final doc = android == null ? await recording.frame(index) : null;
+  final sourceWidth = android?.width ?? doc!.width;
+  final sourceHeight = android?.height ?? doc!.height;
+  final scale = math.min(width / sourceWidth, height / sourceHeight);
+  final w = (sourceWidth * scale).round().clamp(1, width);
+  final h = (sourceHeight * scale).round().clamp(1, height);
+  final pixels = android == null
+      ? await renderClipFrame(doc!, w, h)
+      : await android.rgba(index, w, h);
+  if (w == width && h == height) return pixels;
+  final output = Uint8List(width * height * 4);
+  final paper = doc?.effectiveBackground ?? 0xffffffff;
+  final rgba = ((paper & 0xffffff) << 8) | (paper >>> 24);
+  final color = ByteData(4)..setUint32(0, rgba);
+  Uint32List.view(output.buffer).fillRange(0, width * height, color.getUint32(0, Endian.host));
+  final x = (width - w) ~/ 2, y = (height - h) ~/ 2;
+  for (var row = 0; row < h; row++) {
+    final start = ((y + row) * width + x) * 4;
+    output.setRange(start, start + w * 4, pixels, row * w * 4);
+  }
+  return output;
+}
+
+typedef _FrameInput = ({
+  SketchDiskImage snapshot,
+  int w,
+  int h,
+  Uint8List? video,
+  bool includePaper,
+  int turns,
+});
+Uint8List _render(_FrameInput input) {
+  final doc = Sketch()..restoreFromDisk(input.snapshot);
+  final paper = input.includePaper ? doc.effectiveBackground : 0;
+  final bytes = Uint8List(input.w * input.h * 4);
+  final page = PageOrientation(input.w, input.h, input.turns);
+  const tile = Sketch.tileSize;
+  var lastRow = -1;
+  var tiles = <Uint32List?>[];
+  for (int y = 0; y < input.h; y++) {
+    final sy = ((y + .5) * doc.height / input.h).floor();
+    if (input.video == null && sy ~/ tile != lastRow) {
+      lastRow = sy ~/ tile;
+      tiles = List.generate(
+        doc.columns,
+        (x) => doc.compositeTile(
+          lastRow * doc.columns + x,
+          includeBackground: input.includePaper,
+        ),
+      );
+    }
+    for (int x = 0; x < input.w; x++) {
+      final sx = ((x + .5) * doc.width / input.w).floor();
+      final i = page.destination(x, y) * 4;
+      final v = input.video;
+      final int p;
+      if (v == null) {
+        p = tiles[sx ~/ tile]?[(sy % tile) * tile + sx % tile] ?? paper;
+      } else {
+        p = compositeMediaPixel(doc, sx, sy, v, (y * input.w + x) * 4, paper);
+      }
+      bytes[i] = p >> 16 & 255;
+      bytes[i + 1] = p >> 8 & 255;
+      bytes[i + 2] = p & 255;
+      bytes[i + 3] = p >>> 24;
+    }
+  }
+  return bytes;
+}
+
+Future<Uint8List> renderClipFrame(
+  Sketch frame,
+  int w,
+  int h, {
+  Uint8List? video,
+  bool backgroundOnly = false,
+  int turns = 0,
+}) {
+  final visible = frame.snapshotForDisk(
+    currentFrameOnly: true,
+    backgroundOnly: backgroundOnly,
+  );
+  return renderClipSnapshot(visible, w, h, video: video, turns: turns);
+}
+
+Future<Uint8List> renderClipSnapshot(
+  SketchDiskImage snapshot,
+  int w,
+  int h, {
+  Uint8List? video,
+  bool includePaper = true,
+  int turns = 0,
+}) => compute(_render, (
+  turns: turns,
+  snapshot: snapshot,
+  w: w,
+  h: h,
+  video: video,
+  includePaper: includePaper,
+));
+
+/// Composite one occupied depth into the output before decoding the next.
+Future<Uint8List> renderLayeredClipSnapshot(
+  Sketch mediaDoc,
+  Directory project,
+  int timeUs,
+  SketchDiskImage paint,
+  int width,
+  int height, {
+  bool includePaper = true,
+  int? sampleStep,
+  VideoEdit? editOverride,
+  int firstDepth = 0,
+  int? lastDepth,
+  Set<String>? clipsAtBoundary,
+  int? boundaryDepth,
+  ClipPlacementFrames? placementFrames,
+}) async {
+  final ids = [
+    for (final layer in paint.layers) layer.metadata['id'] as String,
+  ];
+  final edit = editOverride ?? mediaDoc.videoEdit!;
+  final groups = edit.mediaByPaintDepth(timeUs, ids);
+  final end = lastDepth ?? ids.length;
+  final depths = {
+    firstDepth,
+    ...groups.keys.where((d) => d >= firstDepth && d <= end),
+  }.toList()..sort();
+  if (boundaryDepth != null && clipsAtBoundary != null) {
+    groups[boundaryDepth]?.retainAll(clipsAtBoundary);
+  }
+  Uint8List? previous;
+  for (var i = 0; i < depths.length; i++) {
+    final depth = depths[i];
+    final media = await videoFrameRgba(
+      mediaDoc,
+      project,
+      timeUs,
+      width,
+      height,
+      editOverride: edit,
+      includedClips: groups[depth] ?? const {},
+      placementFrames: placementFrames,
+    );
+    previous = await compute(_renderDepth, (
+      paint: paint,
+      width: width,
+      height: height,
+      previous: previous,
+      includePaper: includePaper,
+      sampleStep: sampleStep,
+      media: media,
+      first: depth,
+      end: i + 1 == depths.length ? end : depths[i + 1],
+    ));
+  }
+  return previous!;
+}
+
+Uint8List _renderDepth(
+  ({
+    SketchDiskImage paint,
+    int width,
+    int height,
+    Uint8List? previous,
+    Uint8List? media,
+    bool includePaper,
+    int? sampleStep,
+    int first,
+    int end,
+  })
+  input,
+) {
+  final doc = Sketch()..restoreFromDisk(input.paint);
+  final out = input.previous ?? Uint8List(input.width * input.height * 4);
+  final paper = input.includePaper ? doc.effectiveBackground : 0;
+  final step = input.sampleStep;
+  for (var y = 0; y < input.height; y++) {
+    final sy = step != null
+        ? y * step
+        : ((y + .5) * doc.height / input.height).floor();
+    for (var x = 0; x < input.width; x++) {
+      final i = 4 * (y * input.width + x);
+      var base = input.previous == null ? paper : rgbaPixel(out, i);
+      final media = input.media;
+      if (media != null) base = Sketch.blend(base, rgbaPixel(media, i), 1);
+      final sx = step != null
+          ? x * step
+          : ((x + .5) * doc.width / input.width).floor();
+      final p = doc.compositePixel(
+        sx,
+        sy,
+        baseColor: base,
+        firstLayer: input.first,
+        endLayer: input.end,
+      );
+      out[i] = p >> 16 & 255;
+      out[i + 1] = p >> 8 & 255;
+      out[i + 2] = p & 255;
+      out[i + 3] = p >>> 24;
+    }
+  }
+  return out;
+}
+
+typedef RasterFrame = ({int w, int h, Uint8List rgba});
+Uint8List encodeFramePng(RasterFrame frame) => img.encodePng(
+  img.Image.fromBytes(
+    width: frame.w,
+    height: frame.h,
+    bytes: frame.rgba.buffer,
+    bytesOffset: frame.rgba.offsetInBytes,
+    numChannels: 4,
+  ),
+);
+
+typedef _CombineInput = ({String directory, List<int> ticks, int fps, bool loop});
+Future<Uint8List> _combineGif(_CombineInput input) async {
+  final dir = input.directory;
+  String path(int i) => '$dir/frame-${(i + 1).toString().padLeft(6, '0')}.png';
+  final encoder = img.GifEncoder(
+    repeat: 0,
+    quantizerType: img.QuantizerType.octree,
+  );
+  int elapsed = 0, lastCs = 0;
+  for (int i = 0; i < input.ticks.length; i++) {
+    elapsed += input.ticks[i];
+    final cs = (elapsed * 100 / input.fps).round();
+    final pixels = img.decodePng(await File(path(i)).readAsBytes())!;
+    // GIF stores each delay in an unsigned 16-bit count of centiseconds.
+    var remaining = math.max(1, cs - lastCs);
+    while (remaining > 0) {
+      final duration = math.min(remaining, 65535);
+      encoder.addFrame(pixels, duration: duration);
+      if ((encoder.output?.length ?? 0) > 128 * 1024 * 1024) {
+        throw StateError('The GIF exceeds the 128 MiB export budget. Choose a smaller size.');
+      }
+      remaining -= duration;
+    }
+    lastCs = cs;
+  }
+  final bytes = encoder.finish()!;
+  if (input.loop) return bytes;
+
+  // GifEncoder emits this loop extension even when a GIF should play once.
+  // Its header has no global palette. Move just the header so the image
+  // payload can be returned as a view without copying a large animation.
+  const header = 13;
+  final loopExtension = [0x21, 0xff, 11, ...'NETSCAPE2.0'.codeUnits, 3, 1, 0, 0, 0];
+  for (var i = 0; i < loopExtension.length; i++) {
+    if (bytes[header + i] != loopExtension[i]) {
+      throw StateError('Unexpected GIF loop extension.');
+    }
+  }
+  bytes.setRange(loopExtension.length, loopExtension.length + header, bytes);
+  return Uint8List.sublistView(bytes, loopExtension.length);
+}
+
+(int, int) _clipSize(ClipSource source, int longEdge, double? scaleFraction) {
+  if (source.count < 1) throw StateError('There are no frames to export.');
+  final scale = math.min(
+    1.0,
+    scaleFraction ??
+        (longEdge == 0
+            ? 1.0
+            : longEdge / math.max(source.width, source.height)),
+  );
+  return (
+    math.max(1, (source.width * scale).round()),
+    math.max(1, (source.height * scale).round()),
+  );
+}
+
+Future<Uint8List> _renderSourceFrame(
+  ClipSource source,
+  int index,
+  int w,
+  int h,
+) async => source.renderVideo != null
+    ? source.renderVideo!(index, w, h)
+    : renderClipFrame(await source.frame(index), w, h);
+
+Stream<Uint8List> _samples(
+  ClipSource source,
+  int w,
+  int h,
+  void Function(int, int)? progress,
+) async* {
+  Uint8List? previous;
+  for (int i = 0; i < source.count; i++) {
+    if (i == 0 || source.sameRenderedFrame?.call(i - 1, i) != true) {
+      previous = null;
+      previous = await _renderSourceFrame(source, i, w, h);
+    }
+    final rgba = previous!;
+    for (int n = 0; n < source.ticks(i); n++) yield rgba;
+    progress?.call(i + 1, source.count);
+  }
+}
+
+Future<void> writeClipMp4(
+  File file,
+  ClipSource source, {
+  int longEdge = 0,
+  double? scaleFraction,
+  void Function(int, int)? progress,
+}) {
+  final (w, h) = _clipSize(source, longEdge, scaleFraction);
+  return writeMp4(
+    file,
+    width: w,
+    height: h,
+    fps: source.fps,
+    frames: _samples(source, w, h, progress),
+  );
+}
+
+/// Writes each PNG directly into the destination ZIP, keeping only the current
+/// encoded frame. Number each playback tick so a standard image sequence
+/// importer reproduces holds even when it ignores the timing manifest.
+Future<void> writeClipSequence(
+  File file,
+  ClipSource source, {
+  int longEdge = 0,
+  double? scaleFraction,
+  void Function(int, int)? progress,
+}) async {
+  final (w, h) = _clipSize(source, longEdge, scaleFraction);
+  final zip = ZipFileEncoder()..create(file.path, level: ZipFileEncoder.store);
+  try {
+    Uint8List? png;
+    var written = 0;
+    for (var i = 0; i < source.count; i++) {
+      if (i == 0 || source.sameRenderedFrame?.call(i - 1, i) != true) {
+        png = await compute(encodeFramePng, (
+          w: w,
+          h: h,
+          rgba: await _renderSourceFrame(source, i, w, h),
+        ));
+      }
+      for (var tick = 0; tick < source.ticks(i); tick++) {
+        written++;
+        final name = 'frame-${written.toString().padLeft(6, '0')}.png';
+        zip.addArchiveFile(ArchiveFile.bytes(name, png!));
+        if (written % 16 == 0) await Future<void>.delayed(Duration.zero);
+      }
+      progress?.call(i + 1, source.count);
+    }
+    zip.addArchiveFile(
+      ArchiveFile.string(
+        'timing.json',
+        jsonEncode({
+          'fps': source.fps,
+          'playbackMode': switch (source.playbackMode) {
+            PlaybackMode.once => 'ONCE',
+            PlaybackMode.loop => 'LOOP',
+            PlaybackMode.pingPong => 'PING_PONG',
+          },
+          'frameCount': written,
+          'durationUs': written * 1000000 ~/ source.fps,
+          'exposures': List.filled(written, 1),
+        }),
+      ),
+    );
+  } finally {
+    await zip.close();
+  }
+}
+
+Future<Uint8List> encodeClip(
+  ClipSource source,
+  ClipFormat format,
+  int longEdge, {
+  void Function(int, int)? progress,
+  double? scaleFraction,
+}) async {
+  final (w, h) = _clipSize(source, longEdge, scaleFraction);
+  Future<Uint8List> render(int index) =>
+      _renderSourceFrame(source, index, w, h);
+  if (format == ClipFormat.mp4) {
+    return encodeMp4(
+      width: w,
+      height: h,
+      fps: source.fps,
+      frames: _samples(source, w, h, progress),
+    );
+  }
+  final dir = await Directory.systemTemp.createTemp('tipstroke-frames-');
+  try {
+    if (format == ClipFormat.sequence) {
+      final file = File('${dir.path}/frames.zip');
+      await writeClipSequence(
+        file,
+        source,
+        longEdge: longEdge,
+        scaleFraction: scaleFraction,
+        progress: progress,
+      );
+      if (await file.length() > 256 * 1024 * 1024) {
+        throw StateError(
+          'The ZIP exceeds the 256 MiB in-memory export budget.',
+        );
+      }
+      return await file.readAsBytes();
+    }
+    int temporaryBytes = 0;
+    final ticks = <int>[];
+    for (int i = 0; i < source.count; i++) {
+      if (i > 0 && source.sameRenderedFrame?.call(i - 1, i) == true) {
+        ticks[ticks.length - 1] += source.ticks(i);
+        if (i % 64 == 0) await Future<void>.delayed(Duration.zero);
+      } else {
+        final bytes = await compute(encodeFramePng, (
+          w: w,
+          h: h,
+          rgba: await render(i),
+        ));
+        temporaryBytes += bytes.length;
+        if (temporaryBytes > 256 * 1024 * 1024) {
+          throw StateError('The sequence exceeds the 256 MiB export budget. Choose a smaller size.');
+        }
+        ticks.add(source.ticks(i));
+        await File(
+          '${dir.path}/frame-${ticks.length.toString().padLeft(6, '0')}.png',
+        ).writeAsBytes(bytes);
+      }
+      progress?.call(i + 1, source.count);
+    }
+    return await compute(_combineGif, (
+      directory: dir.path,
+      loop: source.playbackMode != PlaybackMode.once,
+      ticks: ticks,
+      fps: source.fps,
+    ));
+  } finally {
+    await dir.delete(recursive: true);
+  }
+}
+
+Future<void> showClipExport(
+  BuildContext context,
+  ClipSource source,
+  String title, {
+  ClipSource Function(ProgressExportSpeed)? progressAtSpeed,
+  Future<void> Function()? exportCurrentFrame,
+  ClipSource Function(VideoExportTiming, ClipFormat)? videoSource,
+}) async {
+  final still = await showDialog<bool>(
+    context: context,
+    builder: (_) => _ClipDialog(
+      source: source,
+      title: title,
+      progressAtSpeed: progressAtSpeed,
+      allowStill: exportCurrentFrame != null,
+      videoSource: videoSource,
+    ),
+    barrierDismissible: false,
+  );
+  if (still == true && context.mounted) await exportCurrentFrame?.call();
+}
+
+class _ClipDialog extends StatefulWidget {
+  const _ClipDialog({
+    required this.source,
+    required this.title,
+    required this.allowStill,
+    this.progressAtSpeed,
+    this.videoSource,
+  });
+  final ClipSource source;
+  final String title;
+  final bool allowStill;
+  final ClipSource Function(ProgressExportSpeed)? progressAtSpeed;
+  final ClipSource Function(VideoExportTiming, ClipFormat)? videoSource;
+  @override
+  State<_ClipDialog> createState() => _ClipDialogState();
+}
+
+class _ClipDialogState extends State<_ClipDialog> {
+  var speed = ProgressExportSpeed.normal;
+  var format = ClipFormat.gif;
+  late String fileName = exportBaseName(widget.title);
+  int get longest => math.max(widget.source.width, widget.source.height);
+  late double scale = math.min(1.0, 512 / longest);
+  Map<double, String> get sizes => {
+    for (final n in [512, 1024, 2048])
+      if (n < longest) n / longest: 'Up to $n px',
+    for (final part in [.25, .5, 1.0])
+      part:
+          '${part == 1 ? "Document size" : "${(part * 100).round()}%"} · '
+          '${math.max(1, (widget.source.width * part).round())} × ${math.max(1, (widget.source.height * part).round())}',
+  };
+  bool busy = false;
+  String? error;
+  int complete = 0;
+  late int total = widget.source.count;
+  var timing = VideoExportTiming.smooth;
+  ExportDestination? savingTo;
+  Future<void> save({bool share = false}) async {
+    setState(() {
+      busy = true;
+      error = null;
+      complete = 0;
+      savingTo = null;
+    });
+    try {
+      final destination = share
+          ? ExportDestination.share
+          : await chooseExportDestination(context, format.mime);
+      if (destination == null || !mounted) return;
+      final source =
+          widget.progressAtSpeed?.call(speed) ??
+          (format == ClipFormat.gif && timing == VideoExportTiming.smooth
+              ? widget.source
+              : widget.videoSource?.call(timing, format) ?? widget.source);
+      setState(() {
+        savingTo = destination;
+        total = source.count;
+      });
+      final name = '${exportBaseName(fileName)}.${format.extension}';
+      void progress(int i, int _) {
+        if (mounted) setState(() => complete = i);
+      }
+
+      final bool saved;
+      if (format == ClipFormat.mp4 || format == ClipFormat.sequence) {
+        final scratch = await Directory.systemTemp.createTemp(
+          'tipstroke-motion-',
+        );
+        try {
+          final file = File('${scratch.path}/$name');
+          final write = format == ClipFormat.mp4
+              ? writeClipMp4
+              : writeClipSequence;
+          await write(file, source, scaleFraction: scale, progress: progress);
+          if (!mounted) return;
+          saved = await deliverExportFile(
+            context,
+            destination,
+            file,
+            name,
+            format.mime,
+          );
+        } finally {
+          await scratch.delete(recursive: true);
+        }
+      } else {
+        final bytes = await encodeClip(
+          source,
+          format,
+          0,
+          scaleFraction: scale,
+          progress: progress,
+        );
+        if (!mounted) return;
+        saved = await deliverExport(
+          context,
+          destination,
+          name,
+          bytes,
+          format.mime,
+        );
+      }
+      if (saved && mounted) Navigator.pop(context);
+    } catch (e) {
+      if (mounted) setState(() => error = 'Export failed. $e');
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => PopScope(
+    canPop: !busy,
+    child: AlertDialog(
+      scrollable: true,
+      title: const Text('Export motion'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          DropdownButton<ClipFormat>(
+            isExpanded: true,
+            value: format,
+            items: [
+              for (final f in ClipFormat.values)
+                DropdownMenuItem(value: f, child: Text(f.label)),
+            ],
+            onChanged: busy ? null : (v) => setState(() => format = v!),
+          ),
+          if (widget.progressAtSpeed != null)
+            ProgressSpeedPicker(
+              value: speed,
+              steps: widget.source.count,
+              onChanged: busy ? null : (v) => setState(() => speed = v),
+            ),
+          if (widget.videoSource != null)
+            VideoTimingPicker(
+              value: timing,
+              onChanged: busy ? null : (v) => setState(() => timing = v),
+            ),
+          DropdownButton<double>(
+            isExpanded: true,
+            value: scale,
+            items: [
+              for (final e in sizes.entries)
+                DropdownMenuItem(value: e.key, child: Text(e.value)),
+            ],
+            onChanged: busy ? null : (v) => setState(() => scale = v!),
+          ),
+          TextFormField(
+            initialValue: fileName,
+            enabled: !busy,
+            decoration: InputDecoration(
+              labelText: 'Filename',
+              suffixText: '.${format.extension}',
+            ),
+            onChanged: (value) => fileName = value,
+          ),
+          if (widget.allowStill)
+            TextButton.icon(
+              onPressed: busy ? null : () => Navigator.pop(context, true),
+              icon: const Icon(Icons.image_outlined),
+              label: const Text('Export current frame as an image'),
+            ),
+          if (busy && savingTo != null) ...[
+            Text(
+              '${exportDestinationLabel(savingTo!)} · $complete of $total frames',
+            ),
+            LinearProgressIndicator(
+              value: complete == total ? null : complete / total,
+            ),
+          ],
+          if (error != null) Text(error!),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: busy ? null : () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        TextButton.icon(
+          onPressed: busy ? null : () => save(share: true),
+          icon: const Icon(Icons.ios_share),
+          label: const Text('Share'),
+        ),
+        FilledButton(onPressed: busy ? null : save, child: const Text('Save')),
+      ],
+    ),
+  );
+}

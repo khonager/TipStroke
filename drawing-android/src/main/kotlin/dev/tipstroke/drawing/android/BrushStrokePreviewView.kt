@@ -9,6 +9,7 @@ import android.graphics.RectF
 import android.util.AttributeSet
 import android.view.View
 import dev.tipstroke.core.drawing.CompletedStroke
+import dev.tipstroke.core.drawing.PixelTool
 import dev.tipstroke.core.drawing.PointerKind
 import dev.tipstroke.core.drawing.StrokeSample
 import dev.tipstroke.core.drawing.StrokeStyle
@@ -17,6 +18,7 @@ import dev.tipstroke.core.model.BlendBehavior
 import dev.tipstroke.core.model.BrushEngine
 import dev.tipstroke.core.model.BrushPreset
 import dev.tipstroke.core.model.RgbaColor
+import dev.tipstroke.core.model.StampGrain
 import kotlin.math.PI
 import kotlin.math.max
 import kotlin.math.sin
@@ -35,6 +37,8 @@ class BrushStrokePreviewView @JvmOverloads constructor(
     private var opacity = 1f
     private var color = RgbaColor(.25f, .25f, .28f)
     private var rendered: Bitmap? = null
+    private var usePresetSize = false
+    private var thumbnail = false
 
     init {
         setWillNotDraw(false)
@@ -45,13 +49,17 @@ class BrushStrokePreviewView @JvmOverloads constructor(
         erasing: Boolean,
         opacity: Float,
         color: RgbaColor,
+        usePresetSize: Boolean = false,
+        thumbnail: Boolean = false,
     ) {
         val safeOpacity = opacity.coerceIn(0f, 1f)
-        if (this.brush == brush && this.erasing == erasing && this.opacity == safeOpacity && this.color == color) return
+        if (this.brush == brush && this.erasing == erasing && this.opacity == safeOpacity && this.color == color && this.usePresetSize == usePresetSize && this.thumbnail == thumbnail) return
         this.brush = brush
         this.erasing = erasing
         this.opacity = safeOpacity
         this.color = color
+        this.usePresetSize = usePresetSize
+        this.thumbnail = thumbnail
         clearRenderedPreview()
         invalidate()
     }
@@ -73,15 +81,60 @@ class BrushStrokePreviewView @JvmOverloads constructor(
         super.onDetachedFromWindow()
     }
 
-    private fun renderPreview(width: Int, height: Int): Bitmap =
+    private fun renderPreview(width: Int, height: Int): Bitmap {
+        val grain = brush.stamp?.grain
+        val longestSide = max(width, height)
+        if (thumbnail && grain != null && grain != StampGrain.NONE && longestSide < 96) {
+            // Resolve sparse grain before reducing it to a folder cell. Each 2:1
+            // filtered step averages four pixels, preserving even isolated dots.
+            var factor = 2
+            while (longestSide * factor < 96) factor *= 2
+            var sample = renderStrokeBitmap(width * factor, height * factor)
+            while (factor > 1) {
+                factor /= 2
+                val smaller = Bitmap.createScaledBitmap(sample, width * factor, height * factor, true)
+                sample.recycle()
+                sample = smaller
+            }
+            return sample
+        }
+        return renderStrokeBitmap(width, height)
+    }
+
+    private fun renderStrokeBitmap(width: Int, height: Int): Bitmap =
         Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).also { bitmap ->
+            // This cache already matches the measured view in physical pixels.
+            bitmap.density = Bitmap.DENSITY_NONE
             val canvas = Canvas(bitmap)
-            if (erasing) drawEraserSample(canvas, width, height)
-            StrokeCanvasPainter.draw(canvas, previewStroke(width, height))
+            // A fixed document-space sample keeps grain, spacing, taper and speed independent
+            // of display density and thumbnail size.
+            val pixelTip = PixelTool.fromTipId(brush.id.value)
+            val sampleHeight = when {
+                !thumbnail -> height
+                pixelTip != null -> 14
+                else -> 160
+            }
+            val sampleWidth = if (thumbnail) (sampleHeight * (width.toFloat() / height).coerceIn(1f, 2.5f)).toInt() else width
+            val stroke = previewStroke(sampleWidth, sampleHeight, pixelTip)
+            if (thumbnail && !usePresetSize) {
+                val bounds = stroke.bounds
+                val frame = RectF(0f, 0f, sampleWidth.toFloat(), sampleHeight.toFloat())
+                frame.union(bounds.left, bounds.top, bounds.right, bounds.bottom)
+                val scale = minOf(width / frame.width(), height / frame.height()) * .94f
+                canvas.translate(width / 2f, height / 2f)
+                canvas.scale(scale, scale)
+                canvas.translate(-frame.centerX(), -frame.centerY())
+            } else if (thumbnail) {
+                val scale = minOf(width.toFloat() / sampleWidth, height.toFloat() / sampleHeight)
+                canvas.translate((width - sampleWidth * scale) / 2f, (height - sampleHeight * scale) / 2f)
+                canvas.scale(scale, scale)
+            }
+            if (erasing) drawEraserSample(canvas, sampleWidth, sampleHeight)
+            StrokeCanvasPainter.draw(canvas, stroke)
         }
 
-    private fun previewStroke(width: Int, height: Int): CompletedStroke {
-        val left = max(5f, width * .015f)
+    private fun previewStroke(width: Int, height: Int, pixelTip: PixelTool?): CompletedStroke {
+        val left = if (thumbnail) width * .1f else max(5f, width * .015f)
         val right = width - left
         val centerY = height * .5f
         val segmentCount = max(96, width / 3)
@@ -94,24 +147,29 @@ class BrushStrokePreviewView @JvmOverloads constructor(
                 pointerId = 0,
                 position = Point(
                     left + (right - left) * progress,
-                    centerY + sin(progress * PI * 2).toFloat() * height * .09f,
+                    centerY + if (pixelTip == PixelTool.LINE) (progress - .5f) * height * .5f
+                    else sin(progress * PI * 2).toFloat() * height * (if (pixelTip != null) .22f else .09f),
                 ),
                 pressure = pressure,
-                tiltRadians = if (!erasing && brush.engine == BrushEngine.PENCIL) {
+                tiltRadians = if (!erasing && (brush.engine == BrushEngine.PENCIL || brush.stamp != null || brush.ink != null)) {
                     progress * BrushPreset.MAX_PENCIL_FULL_TILT_RADIANS
                 } else {
                     0f
                 },
                 // Put the tilted Pencil's broad axis across the path so its changing contact is
                 // legible in this short horizontal sample.
-                orientationRadians = if (!erasing && brush.engine == BrushEngine.PENCIL) (PI / 2).toFloat() else 0f,
+                orientationRadians = if (!erasing && (brush.engine == BrushEngine.PENCIL || brush.stamp != null || brush.ink != null)) (PI / 2).toFloat() else 0f,
                 elapsedNanos = elapsedNanos,
                 buttonState = 0,
                 kind = PointerKind.STYLUS,
             )
         }
-        val nominalSize = when {
+        val sampleSize = when {
+            pixelTip == PixelTool.DITHER -> 3f
+            pixelTip != null -> 1f
+            usePresetSize -> brush.baseSizePx
             erasing -> height * .24f
+            brush.stamp != null -> height * .35f
             brush.engine == BrushEngine.PENCIL -> height * .29f
             brush.engine == BrushEngine.AIRBRUSH -> height * .28f
             else -> height * .18f
@@ -120,7 +178,8 @@ class BrushStrokePreviewView @JvmOverloads constructor(
             samples,
             StrokeStyle(
                 brush = brush,
-                sizePx = nominalSize,
+                pixelTool = pixelTip,
+                sizePx = sampleSize,
                 opacity = opacity,
                 color = color,
                 blend = if (erasing) BlendBehavior.ERASE else BlendBehavior.PAINT,

@@ -43,19 +43,27 @@ class DrawingLibrary(context: Context) {
     fun projectDirectory(id: String): File = File(root, requireSafeId(id))
     fun exists(id: String): Boolean = File(projectDirectory(id), MANIFEST).isFile
 
-    fun list(): List<DrawingSummary> = root.listFiles().orEmpty().mapNotNull { directory ->
-        if (!directory.isDirectory || directory.name.startsWith(".")) return@mapNotNull null
-        runCatching {
-            val json = JSONObject(File(directory, MANIFEST).readText())
-            DrawingSummary(
-                id = json.getString("id"), name = json.getString("name"),
-                widthPx = json.getInt("widthPx"), heightPx = json.getInt("heightPx"),
-                modifiedAtMillis = json.getLong("modifiedAtMillis"),
-                thumbnailFile = File(directory, THUMBNAIL),
-                galleryRotationQuarterTurns = json.optInt("galleryRotationQuarterTurns", 0).mod(4),
-            )
-        }.getOrNull()
-    }.sortedByDescending { it.modifiedAtMillis }
+    fun list(): List<DrawingSummary> {
+        root.listFiles().orEmpty().filter { it.isDirectory && it.name.startsWith(".") && it.name.endsWith(".backup") }
+            .forEach { backup ->
+                runCatching {
+                    ProjectPersistence.recoverInterruptedSave(File(root, backup.name.removePrefix(".").removeSuffix(".backup")))
+                }.onFailure { LocalDiagnostics.record("gallery recovery failed", it) }
+            }
+        return root.listFiles().orEmpty().mapNotNull { directory ->
+            if (!directory.isDirectory || directory.name.startsWith(".")) return@mapNotNull null
+            runCatching {
+                val json = JSONObject(File(directory, MANIFEST).readText())
+                DrawingSummary(
+                    id = json.getString("id"), name = json.getString("name"),
+                    widthPx = json.getInt("widthPx"), heightPx = json.getInt("heightPx"),
+                    modifiedAtMillis = json.getLong("modifiedAtMillis"),
+                    thumbnailFile = File(directory, THUMBNAIL),
+                    galleryRotationQuarterTurns = json.optInt("galleryRotationQuarterTurns", 0).mod(4),
+                )
+            }.getOrNull()
+        }.sortedByDescending { it.modifiedAtMillis }
+    }
 
     @Synchronized
     fun galleryItems(): List<GalleryItem> {
@@ -192,6 +200,26 @@ class DrawingLibrary(context: Context) {
         }
     }
 
+    @Synchronized
+    internal fun importGalleryLayout(file: File, mapping: Map<String, String>) {
+        val imported = mutableListOf<GalleryEntry>()
+        if (file.isFile) {
+            require(file.length() <= 8_388_608) { "Gallery index is too large" }
+            val items = JSONObject(file.readText()).getJSONArray("items")
+            for (i in 0 until items.length()) {
+                val item = items.getJSONObject(i)
+                if (item.getString("kind") == "drawing") {
+                    mapping[item.getString("id")]?.let { imported += GalleryEntry.Drawing(it) }
+                } else {
+                    val ids = item.getJSONArray("drawingIds")
+                    val mapped = (0 until ids.length()).mapNotNull { mapping[ids.getString(it)] }.toMutableList()
+                    imported += GalleryEntry.Stack("stack-${UUID.randomUUID()}", item.optString("name", "Stack"), mapped)
+                }
+            }
+        }
+        writeGalleryState(reconciledState(readGalleryState() + imported, list().map(DrawingSummary::id)))
+    }
+
     private fun mutateGallery(block: (MutableList<GalleryEntry>) -> Boolean): Boolean {
         val state = reconciledState(readGalleryState(), list().map(DrawingSummary::id)).toMutableList()
         if (!block(state)) return false
@@ -277,19 +305,18 @@ class DrawingLibrary(context: Context) {
     }
 }
 
-enum class ExportFormat(val extension: String, val mimeType: String) {
-    PNG("png", "image/png"), JPEG("jpg", "image/jpeg"), WEBP("webp", "image/webp")
-}
+typealias ExportFormat = dev.tipstroke.core.model.ExportFormat
 
-enum class AnimationExportFormat(val extension: String, val mimeType: String) {
-    MP4("mp4", "video/mp4"), GIF("gif", "image/gif"), PNG_SEQUENCE("zip", "application/zip"),
-}
+typealias AnimationExportFormat = dev.tipstroke.core.model.AnimationExportFormat
 
 internal sealed interface SavedLayerSnapshot {
     val id: LayerId
     val name: String
     val visible: Boolean
     val opacity: Float
+    val groupId: String?
+    val clipSourceId: LayerId?
+    val blendMode: LayerBlendMode
 }
 
 internal data class SavedRasterSnapshot(
@@ -299,6 +326,10 @@ internal data class SavedRasterSnapshot(
     override val opacity: Float,
     val tiles: Map<TileCoordinate, Bitmap>,
     val colorUsage: Map<Int, Long> = emptyMap(),
+    override val groupId: String? = null,
+    override val clipSourceId: LayerId? = null,
+    override val blendMode: LayerBlendMode = LayerBlendMode.NORMAL,
+    val colorizeMask: dev.tipstroke.core.effects.ColorizeMask? = null,
 ) : SavedLayerSnapshot
 
 internal data class SavedImageSnapshot(
@@ -311,6 +342,9 @@ internal data class SavedImageSnapshot(
     val originalHeightPx: Int,
     val transform: ImageTransform,
     val maskTiles: Map<TileCoordinate, Bitmap> = emptyMap(),
+    override val groupId: String? = null,
+    override val clipSourceId: LayerId? = null,
+    override val blendMode: LayerBlendMode = LayerBlendMode.NORMAL,
 ) : SavedLayerSnapshot
 
 internal data class DrawingSnapshot(
@@ -344,6 +378,9 @@ internal data class SavedAnimationSnapshot(
     val backgroundLayerIds: Set<LayerId>,
     val rasterCels: Map<LayerId, Map<FrameId, Map<TileCoordinate, Bitmap>>>,
     val imageCels: Map<LayerId, Map<FrameId, ImageTransform>>,
+    val encodedRasterCels: Map<LayerId, Map<FrameId, Map<TileCoordinate, EncodedTile>>> = emptyMap(),
+    val media: MediaSource? = null,
+    val mediaPositionUs: Long = 0,
 )
 
 internal data class LoadedProject(
@@ -364,27 +401,38 @@ internal sealed interface LoadedLayer {
     val name: String
     val visible: Boolean
     val opacity: Float
+    val groupId: String?
+    val clipSourceId: LayerId?
+    val blendMode: LayerBlendMode
 }
 
 internal data class LoadedRaster(
     override val id: LayerId, override val name: String, override val visible: Boolean, override val opacity: Float,
     val tiles: Map<TileCoordinate, Bitmap>, val colorUsage: Map<Int, Long> = emptyMap(),
+    override val groupId: String? = null,
+    override val clipSourceId: LayerId? = null,
+    override val blendMode: LayerBlendMode = LayerBlendMode.NORMAL,
+    val colorizeMask: dev.tipstroke.core.effects.ColorizeMask? = null,
 ) : LoadedLayer
 
 internal data class LoadedImage(
     override val id: LayerId, override val name: String, override val visible: Boolean, override val opacity: Float,
     val assetFile: File, val transform: ImageTransform, val originalWidthPx: Int, val originalHeightPx: Int,
     val maskTiles: Map<TileCoordinate, Bitmap> = emptyMap(),
+    override val groupId: String? = null,
+    override val clipSourceId: LayerId? = null,
+    override val blendMode: LayerBlendMode = LayerBlendMode.NORMAL,
 ) : LoadedLayer
 
 internal object ProjectPersistence {
-    private const val SCHEMA_VERSION = 3
+    internal const val SCHEMA_VERSION = 14
     private const val TILE_SIZE = 256
     val executor = Executors.newSingleThreadExecutor { task -> Thread(task, "TipStroke-project-io").apply { isDaemon = true } }
     val mainHandler = Handler(Looper.getMainLooper())
 
     fun save(resolver: ContentResolver, library: DrawingLibrary, id: String, name: String, snapshot: DrawingSnapshot): Result<DrawingSummary> = runCatching {
         val target = library.projectDirectory(id)
+        recoverInterruptedSave(target)
         val temporary = File(library.root, ".$id-${UUID.randomUUID()}.saving")
         temporary.mkdirs()
         try {
@@ -392,10 +440,13 @@ internal object ProjectPersistence {
             snapshot.layers.forEach { layer ->
                 val json = JSONObject()
                     .put("id", layer.id.value).put("name", layer.name)
-                    .put("visible", layer.visible).put("opacity", layer.opacity)
+                    .put("visible", layer.visible).put("opacity", layer.opacity).put("blendMode", layer.blendMode.name)
+                layer.groupId?.let { json.put("groupId", it) }
+                layer.clipSourceId?.let { json.put("clipSourceId", it.value) }
                 when (layer) {
                     is SavedRasterSnapshot -> {
                         json.put("kind", "raster")
+                        layer.colorizeMask?.let { json.put("colorizeMask",JSONObject(dev.tipstroke.core.effects.ColorizeMaskCodec.encode(it))) }
                         json.put("colorUsage", JSONArray().apply {
                             layer.colorUsage.entries.sortedByDescending { it.value }.forEach { (argb, weight) ->
                                 put(JSONObject().put("argb", argb).put("weight", weight))
@@ -412,7 +463,7 @@ internal object ProjectPersistence {
                         json.put("kind", "image")
                             .put("originalWidthPx", layer.originalWidthPx).put("originalHeightPx", layer.originalHeightPx)
                             .put("centerX", layer.transform.centerX).put("centerY", layer.transform.centerY)
-                            .put("scale", layer.transform.scale).put("rotationDegrees", layer.transform.rotationDegrees)
+                            .put("scale", layer.transform.scale).put("rotationDegrees", layer.transform.rotationDegrees).putPhotoTransform(layer.transform)
                         val asset = File(temporary, "assets/${layer.id.value}.source")
                         asset.parentFile?.mkdirs()
                         val sourceStream = if (layer.sourceUri.scheme == ContentResolver.SCHEME_FILE) {
@@ -434,6 +485,24 @@ internal object ProjectPersistence {
                 layersJson.put(json)
             }
             val animationJson = snapshot.animation?.let { animation ->
+                animation.media?.let { media ->
+                    val sources = if (media.kind == "sequence") media.assets.mapKeys { if (it.key == "original") MediaSource.ASSET_PATH else "assets/media/clips/${it.key}.source" }
+                        else mapOf(MediaSource.ASSET_PATH to media)
+                    sources.forEach { (path, source) ->
+                        val asset = File(temporary, path)
+                        asset.parentFile?.mkdirs()
+                        try { Files.createLink(asset.toPath(), source.file.toPath()) }
+                        catch (_: java.io.IOException) { source.file.copyTo(asset) }
+                    }
+                }
+                animation.encodedRasterCels.forEach { (layerId, cels) ->
+                    cels.forEach { (frameId, tiles) ->
+                        if (tiles.isNotEmpty()) {
+                            val directory = File(temporary, "animation/cels/${layerId.value}/${frameId.value}").apply { mkdirs() }
+                            tiles.forEach { (coordinate, bytes) -> bytes.writeTo(File(directory, "${coordinate.x}_${coordinate.y}.png")) }
+                        }
+                    }
+                }
                 animation.rasterCels.forEach { (layerId, cels) ->
                     cels.forEach { (frameId, tiles) ->
                         if (tiles.isNotEmpty()) {
@@ -447,6 +516,8 @@ internal object ProjectPersistence {
                     }
                 }
                 JSONObject()
+                    .put("media", animation.media?.json())
+                    .put("mediaPositionUs", animation.mediaPositionUs)
                     .put("fps", animation.fps)
                     .put("playbackMode", animation.playbackMode.name)
                     .put("selectedIndex", animation.selectedIndex)
@@ -454,7 +525,7 @@ internal object ProjectPersistence {
                     .put("onionAfter", animation.onionAfter)
                     .put("onionOpacity", animation.onionOpacity)
                     .put("frames", JSONArray().apply { animation.frames.forEach { frame ->
-                        put(JSONObject().put("id", frame.id.value).put("exposure", frame.exposure))
+                        put(JSONObject().put("id", frame.id.value).put("exposure", frame.exposure).put("sourceTimeUs", frame.sourceTimeUs).put("durationUs", frame.durationUs))
                     } })
                     .put("backgroundLayerIds", JSONArray().apply { animation.backgroundLayerIds.forEach { put(it.value) } })
                     .put("imageCels", JSONArray().apply { animation.imageCels.forEach { (layerId, cels) ->
@@ -462,13 +533,20 @@ internal object ProjectPersistence {
                             cels.forEach { (frameId, transform) -> put(JSONObject()
                                 .put("frameId", frameId.value)
                                 .put("centerX", transform.centerX).put("centerY", transform.centerY)
-                                .put("scale", transform.scale).put("rotationDegrees", transform.rotationDegrees)) }
+                                .put("scale", transform.scale).put("rotationDegrees", transform.rotationDegrees).putPhotoTransform(transform)) }
                         }))
                     } })
             }
             val modifiedAt = System.currentTimeMillis()
+            val poses = snapshot.layers.asSequence().filterIsInstance<SavedImageSnapshot>().map { it.transform } +
+                snapshot.animation?.imageCels.orEmpty().values.asSequence().flatMap { it.values.asSequence() }
+            val schema = when {
+                poses.any { it.coverageOnly } -> SCHEMA_VERSION
+                poses.any { it.crop != null } -> 13
+                else -> 12
+            }
             JSONObject()
-                .put("schemaVersion", SCHEMA_VERSION).put("id", id).put("name", name)
+                .put("schemaVersion", schema).put("id", id).put("name", name)
                 .put("widthPx", snapshot.widthPx).put("heightPx", snapshot.heightPx)
                 .put("modifiedAtMillis", modifiedAt)
                 .put("selectedLayerId", snapshot.selectedId.value)
@@ -489,6 +567,19 @@ internal object ProjectPersistence {
                 if (thumbnail !== rendered) rendered.recycle()
                 thumbnail.recycle()
             }
+            // Keep the native iOS layer flags and per-frame image masks across Android saves.
+            // Their stable layer/frame IDs let the importer ignore removed layers and frames.
+            for (name in listOf("ios-layer-settings.json", "ios-photo-masks")) {
+                val original = File(target, name)
+                if (!original.exists()) continue
+                original.walkTopDown().forEach { source ->
+                    val output = File(temporary, name).resolve(source.relativeTo(original))
+                    if (source.isDirectory) output.mkdirs() else {
+                        try { Files.createLink(output.toPath(), source.toPath()) }
+                        catch (_: java.io.IOException) { source.copyTo(output) }
+                    }
+                }
+            }
             snapshot.processRecording?.write(File(temporary, "process.tsr"))
                 ?: File(target, "process.tsr").takeIf { it.exists() }?.copyTo(File(temporary, "process.tsr"))
             replaceDirectoryAtomically(temporary, target)
@@ -499,7 +590,9 @@ internal object ProjectPersistence {
         }
     }
 
-    fun load(directory: File): Result<LoadedProject> = runCatching {
+    fun load(directory: File, lazyAnimation: Boolean = false, onProgress: (String) -> Unit = {}): Result<LoadedProject> = runCatching {
+        onProgress("Reading drawing manifest…")
+        recoverInterruptedSave(directory)
         val json = JSONObject(File(directory, DrawingLibrary.MANIFEST).readText())
         val schemaVersion = json.getInt("schemaVersion")
         require(schemaVersion in 1..SCHEMA_VERSION) { "Unsupported drawing version" }
@@ -508,16 +601,22 @@ internal object ProjectPersistence {
         val layersJson = json.getJSONArray("layers")
         val layers = buildList {
             for (index in 0 until layersJson.length()) {
+                onProgress("Loading layer ${index + 1} of ${layersJson.length()}…")
                 val layer = layersJson.getJSONObject(index)
                 val id = LayerId(layer.getString("id"))
                 val name = layer.getString("name")
                 val visible = layer.optBoolean("visible", true)
                 val opacity = layer.optDouble("opacity", 1.0).toFloat()
+                val blendMode = LayerBlendMode.fromStorage(layer.optString("blendMode"))
+                val groupId = layer.optString("groupId").takeIf { it.isNotBlank() }
+                val clipSourceId = layer.optString("clipSourceId").takeIf { it.isNotBlank() }?.let(::LayerId)
                 if (layer.getString("kind") == "raster") {
                     val tileDirectory = File(directory, "layers/${id.value}/tiles")
                     val tiles = tileDirectory.listFiles().orEmpty().mapNotNull { file ->
                         val match = Regex("(-?\\d+)_(-?\\d+)\\.png").matchEntire(file.name) ?: return@mapNotNull null
-                        val decoded = BitmapFactory.decodeFile(file.absolutePath) ?: return@mapNotNull null
+                        val decoded = requireNotNull(BitmapFactory.decodeFile(file.absolutePath)) {
+                            "Cannot decode saved raster tile ${file.name}"
+                        }
                         val bitmap = decoded.copy(Bitmap.Config.ARGB_8888, true).also { decoded.recycle() }
                         TileCoordinate(match.groupValues[1].toInt(), match.groupValues[2].toInt()) to bitmap
                     }.toMap()
@@ -531,7 +630,8 @@ internal object ProjectPersistence {
                             }
                         }
                     } else inferColorUsage(tiles.values)
-                    add(LoadedRaster(id, name, visible, opacity, tiles, usage))
+                    add(LoadedRaster(id, name, visible, opacity, tiles, usage, groupId, clipSourceId, blendMode,
+                        layer.optJSONObject("colorizeMask")?.let { dev.tipstroke.core.effects.ColorizeMaskCodec.decode(it.toString()) }))
                 } else {
                     val originalWidth = layer.getInt("originalWidthPx")
                     val originalHeight = layer.getInt("originalHeightPx")
@@ -539,11 +639,11 @@ internal object ProjectPersistence {
                     val maskTiles = loadTiles(maskDirectory)
                     add(LoadedImage(
                         id, name, visible, opacity, File(directory, "assets/${id.value}.source"),
-                        ImageTransform(
+                        layer.readPhotoTransform(ImageTransform(
                             layer.getDouble("centerX").toFloat(), layer.getDouble("centerY").toFloat(),
                             layer.getDouble("scale").toFloat(), layer.optDouble("rotationDegrees", 0.0).toFloat(),
-                        ),
-                        originalWidth, originalHeight, maskTiles,
+                        )),
+                        originalWidth, originalHeight, maskTiles, groupId, clipSourceId, blendMode,
                     ))
                 }
             }
@@ -552,13 +652,14 @@ internal object ProjectPersistence {
         val selected = LayerId(json.optString("selectedLayerId", layers.last().id.value)).let { wanted ->
             if (layers.any { it.id == wanted }) wanted else layers.last().id
         }
+        onProgress("Loading animation cels and video references…")
         val animation = json.optJSONObject("animation")?.let { saved ->
             val framesJson = saved.getJSONArray("frames")
             val frames = (0 until framesJson.length()).map { index ->
                 val frame = framesJson.getJSONObject(index)
                 val id = frame.getString("id")
                 require(id.matches(Regex("[A-Za-z0-9_-]+"))) { "Invalid frame ID" }
-                AnimationFrame(FrameId(id), frame.optInt("exposure", 1))
+                AnimationFrame(FrameId(id), frame.optInt("exposure", 1), if (frame.has("sourceTimeUs")) frame.getLong("sourceTimeUs") else null, if (frame.has("durationUs")) frame.getLong("durationUs") else null)
             }
             val timeline = AnimationTimeline(
                 frames,
@@ -577,27 +678,57 @@ internal object ProjectPersistence {
                     put(LayerId(entry.getString("layerId")), buildMap {
                         for (frameIndex in 0 until frameEntries.length()) {
                             val item = frameEntries.getJSONObject(frameIndex)
-                            put(FrameId(item.getString("frameId")), ImageTransform(
+                            put(FrameId(item.getString("frameId")), item.readPhotoTransform(ImageTransform(
                                 item.getDouble("centerX").toFloat(), item.getDouble("centerY").toFloat(),
                                 item.getDouble("scale").toFloat(), item.optDouble("rotationDegrees", 0.0).toFloat(),
-                            ))
+                            )))
                         }
                     })
                 }
             }
+            val selectedIndex = saved.optInt("selectedIndex", 0).coerceIn(frames.indices)
+            val encodedCels = if (lazyAnimation) layers.filterIsInstance<LoadedRaster>().associate { layer ->
+                layer.id to frames.filter { it.id != frames[selectedIndex].id }.associate { frame ->
+                    val celDirectory = File(directory, "animation/cels/${layer.id.value}/${frame.id.value}")
+                    frame.id to celDirectory.listFiles().orEmpty().mapNotNull { file ->
+                        val match = Regex("(-?\\d+)_(-?\\d+)\\.png").matchEntire(file.name) ?: return@mapNotNull null
+                        TileCoordinate(match.groupValues[1].toInt(), match.groupValues[2].toInt()) to CelStorage.forFilesDirectory(requireNotNull(directory.parentFile?.parentFile)).retain(file)
+                    }.toMap()
+                }.filterValues { it.isNotEmpty() }
+            } else emptyMap()
             val rasterCels = layers.filterIsInstance<LoadedRaster>().associate { layer ->
-                layer.id to frames.associate { frame ->
+                layer.id to frames.filter { !lazyAnimation || it.id == frames[selectedIndex].id }.associate { frame ->
                     frame.id to loadTiles(File(directory, "animation/cels/${layer.id.value}/${frame.id.value}"))
-                }
+                }.filterValues { it.isNotEmpty() }
             }
             SavedAnimationSnapshot(
                 frames, saved.optInt("selectedIndex", 0).coerceIn(frames.indices),
                 timeline.fps, timeline.playbackMode,
                 saved.optInt("onionBefore", 1), saved.optInt("onionAfter", 1),
                 saved.optDouble("onionOpacity", .3).toFloat(),
-                backgrounds, rasterCels, imageCels,
-            )
+                backgrounds, rasterCels, imageCels, encodedCels,
+                saved.optJSONObject("media")?.let { MediaSource.read(directory, it) },
+                saved.optLong("mediaPositionUs", frames[selectedIndex].sourceTimeUs ?: 0),
+            ).let { restored ->
+                if (schemaVersion >= 7 || restored.media == null) restored else {
+                    val painted = restored.rasterCels.values.flatMap { it.filterValues { tiles -> tiles.isNotEmpty() }.keys } +
+                        restored.encodedRasterCels.values.flatMap { it.keys } + restored.imageCels.values.flatMap { it.keys }
+                    val keep = restored.frames.filter { it.id in painted }.ifEmpty { listOf(restored.frames.first()) }
+                        .map { it.copy(durationUs = it.exposure * 1_000_000L / restored.fps) }
+                        .sortedBy { it.sourceTimeUs ?: 0L }
+                    restored.copy(frames = keep, selectedIndex = 0)
+                }
+            }.also { restored ->
+                restored.media?.let { source ->
+                    require(restored.mediaPositionUs in 0 until source.durationUs) { "Invalid media cursor" }
+                    require(restored.frames.zipWithNext().all { (a, b) -> (a.sourceTimeUs ?: 0) <= (b.sourceTimeUs ?: 0) }) { "Drawing times must be chronological" }
+                }
+                restored.frames.forEach { frame -> frame.sourceTimeUs?.let { time ->
+                    require(restored.media != null && (restored.media.edit != null || time < restored.media.durationUs)) { "Invalid media timestamp" }
+                } }
+            }
         }
+        onProgress("Reading drawing history…")
         val process = runCatching { ProcessRecording.read(File(directory, "process.tsr")) }
         LoadedProject(width, height, selected, layers, json.optInt("galleryRotationQuarterTurns", 0).mod(4), animation,
             json.optInt("backgroundColor", Color.WHITE), json.optDouble("backgroundOpacity", 1.0).toFloat().coerceIn(0f, 1f),
@@ -626,17 +757,24 @@ internal object ProjectPersistence {
     fun exportAnimation(
         resolver: ContentResolver, uri: Uri, snapshot: DrawingSnapshot,
         format: AnimationExportFormat, scale: Float,
+        timing: dev.tipstroke.core.model.MediaExportTiming = dev.tipstroke.core.model.MediaExportTiming.SMOOTH_VIDEO,
+        onProgress: (Float) -> Unit = {},
     ): Result<Unit> = runCatching {
         val animation = requireNotNull(snapshot.animation) { "This drawing has no animation" }
         require(scale > 0f && scale <= 1f)
         val pixels = snapshot.widthPx.toLong() * snapshot.heightPx.toLong() * scale * scale
         require(pixels <= 16_777_216L) { "Animation export is too large for this device" }
         val cache = mutableMapOf<Uri, Bitmap>()
+        val mediaDecoder = animation.media?.let(::MediaFrameDecoder)
+        val plan = animation.media?.let { source ->
+            val fps = if (timing == dev.tipstroke.core.model.MediaExportTiming.DRAWING_FPS) animation.fps.toDouble() else source.frameRate
+            dev.tipstroke.core.model.MediaExportPlan(source.durationUs, if (format == AnimationExportFormat.GIF) fps.coerceAtMost(50.0) else fps)
+        }
         try {
-            AnimationExporter.export(resolver, uri, animation, format) { frameIndex ->
-                render(snapshot, resolver, scale, transparent = false, frameIndex = frameIndex, imageCache = cache)
+            AnimationExporter.export(resolver, uri, animation, format, plan, onProgress) { frameIndex ->
+                render(snapshot, resolver, scale, transparent = false, frameIndex = frameIndex, imageCache = cache, mediaDecoder = mediaDecoder, mediaTimeUs = plan?.timeUs(frameIndex))
             }
-        } finally { cache.values.forEach(Bitmap::recycle) }
+        } finally { cache.values.forEach(Bitmap::recycle); mediaDecoder?.close() }
     }
 
     private fun render(
@@ -644,6 +782,8 @@ internal object ProjectPersistence {
         frameIndex: Int = snapshot.animation?.selectedIndex ?: 0,
         imageCache: MutableMap<Uri, Bitmap>? = null,
         opaqueBase: Boolean = false,
+        mediaDecoder: MediaFrameDecoder? = null,
+        mediaTimeUs: Long? = null,
     ): Bitmap {
         val outputWidth = (snapshot.widthPx * scale).roundToInt().coerceAtLeast(1)
         val outputHeight = (snapshot.heightPx * scale).roundToInt().coerceAtLeast(1)
@@ -655,49 +795,50 @@ internal object ProjectPersistence {
         canvas.scale(scale, scale)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
         val animation = snapshot.animation
-        val frameId = animation?.frames?.getOrNull(frameIndex)?.id
-        snapshot.layers.forEach { layer ->
-            if (!layer.visible || layer.opacity <= 0f) return@forEach
-            val shared = animation == null || layer.id in animation.backgroundLayerIds
-            paint.alpha = (layer.opacity * 255).roundToInt().coerceIn(0, 255)
-            when (layer) {
-                is SavedRasterSnapshot -> (if (shared) layer.tiles else animation?.rasterCels?.get(layer.id)?.get(frameId).orEmpty())
-                    .forEach { (coordinate, bitmap) ->
-                    canvas.drawBitmap(bitmap, (coordinate.x * TILE_SIZE).toFloat(), (coordinate.y * TILE_SIZE).toFloat(), paint)
-                }
-                is SavedImageSnapshot -> {
-                    val imageTransform = if (shared) layer.transform else animation?.imageCels?.get(layer.id)?.get(frameId)
-                        ?: return@forEach
-                    val source = imageCache?.getOrPut(layer.sourceUri) { decodeBitmap(resolver, layer.sourceUri) }
-                        ?: decodeBitmap(resolver, layer.sourceUri)
-                    try {
-                        val width = layer.originalWidthPx * imageTransform.scale
-                        val height = layer.originalHeightPx * imageTransform.scale
-                        val outerSave = canvas.save()
-                        canvas.rotate(imageTransform.rotationDegrees, imageTransform.centerX, imageTransform.centerY)
-                        val destination = RectF(imageTransform.centerX - width / 2, imageTransform.centerY - height / 2, imageTransform.centerX + width / 2, imageTransform.centerY + height / 2)
-                        if (layer.maskTiles.isEmpty()) {
-                            canvas.drawBitmap(source, null, destination, paint)
-                        } else {
-                            val layerSave = canvas.saveLayer(destination, paint)
-                            paint.alpha = 255
-                            canvas.drawBitmap(source, null, destination, paint)
-                            canvas.save()
-                            canvas.translate(destination.left, destination.top)
-                            canvas.scale(imageTransform.scale, imageTransform.scale)
-                            paint.xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_OUT)
-                            layer.maskTiles.forEach { (coordinate, bitmap) ->
+        val timeUs = mediaTimeUs ?: animation?.mediaPositionUs ?: 0L
+        val drawingIndex = if (animation?.media != null) dev.tipstroke.core.model.MediaTimeline.frameAt(animation.frames, timeUs, animation.fps) else frameIndex
+        val frameId = animation?.frames?.getOrNull(drawingIndex)?.id
+        animation?.media?.let { source ->
+            val decoder = mediaDecoder ?: MediaFrameDecoder(source)
+            try {
+                val frame = decoder.frame(timeUs, maxOf(outputWidth, outputHeight))
+                try { canvas.drawBitmap(frame, null, RectF(0f, 0f, source.width * source.canvasScale, source.height * source.canvasScale), paint) }
+                finally { frame.recycle() }
+            } catch (failure: Throwable) { output.recycle(); throw failure }
+            finally { if (mediaDecoder == null) decoder.close() }
+        }
+        fun drawLayer(layer: SavedLayerSnapshot, coverage: Boolean = false, ancestors: Set<LayerId> = emptySet()) {
+            if (layer.id in ancestors) return
+            if (!coverage && (!layer.visible || layer.opacity <= 0f)) return
+            val source = layer.clipSourceId?.let { id -> snapshot.layers.firstOrNull { it.id == id } }
+            drawWithLayerClip(canvas, source?.let { { drawLayer(it, true, ancestors + layer.id) } }, if (coverage) LayerBlendMode.NORMAL else layer.blendMode) {
+                val shared = animation == null || layer.id in animation.backgroundLayerIds
+                paint.alpha = (if (coverage) 255f else layer.opacity * 255).roundToInt().coerceIn(0, 255)
+                when (layer) {
+                    is SavedRasterSnapshot -> {
+                        (if (shared) layer.tiles else animation?.rasterCels?.get(layer.id)?.get(frameId).orEmpty())
+                            .forEach { (coordinate, bitmap) ->
                                 canvas.drawBitmap(bitmap, (coordinate.x * TILE_SIZE).toFloat(), (coordinate.y * TILE_SIZE).toFloat(), paint)
                             }
-                            paint.xfermode = null
-                            canvas.restore()
-                            canvas.restoreToCount(layerSave)
+                        if (!shared) animation?.encodedRasterCels?.get(layer.id)?.get(frameId)?.forEach { (coordinate, bytes) ->
+                            val bitmap = bytes.decode()
+                            try { canvas.drawBitmap(bitmap, (coordinate.x * TILE_SIZE).toFloat(), (coordinate.y * TILE_SIZE).toFloat(), paint) }
+                            finally { bitmap.recycle() }
                         }
-                        canvas.restoreToCount(outerSave)
-                    } finally { if (imageCache == null) source.recycle() }
+                    }
+                    is SavedImageSnapshot -> {
+                        val imageTransform = if (shared) layer.transform else animation?.imageCels?.get(layer.id)?.get(frameId)
+                            ?: return@drawWithLayerClip
+                        val source = imageCache?.getOrPut(layer.sourceUri) { decodeBitmap(resolver, layer.sourceUri) }
+                            ?: decodeBitmap(resolver, layer.sourceUri)
+                        try {
+                            canvas.drawPhoto(source, layer.originalWidthPx, layer.originalHeightPx, imageTransform, paint, layer.maskTiles, coverage = coverage)
+                        } finally { if (imageCache == null) source.recycle() }
+                    }
                 }
             }
         }
+        snapshot.layers.forEach { drawLayer(it) }
         return output
     }
 
@@ -720,7 +861,9 @@ internal object ProjectPersistence {
     private fun loadTiles(directory: File): Map<TileCoordinate, Bitmap> =
         directory.listFiles().orEmpty().mapNotNull { file ->
             val match = Regex("(-?\\d+)_(-?\\d+)\\.png").matchEntire(file.name) ?: return@mapNotNull null
-            val decoded = BitmapFactory.decodeFile(file.absolutePath) ?: return@mapNotNull null
+            val decoded = requireNotNull(BitmapFactory.decodeFile(file.absolutePath)) {
+                "Cannot decode saved tile ${file.name}"
+            }
             val bitmap = decoded.copy(Bitmap.Config.ARGB_8888, true).also { decoded.recycle() }
             TileCoordinate(match.groupValues[1].toInt(), match.groupValues[2].toInt()) to bitmap
         }.toMap()
@@ -748,6 +891,17 @@ internal object ProjectPersistence {
         return quantized.entries.sortedByDescending { it.value }.take(16).associate { it.toPair() }
     }
 
+    /** A process can die between the two directory renames; keep the last committed revision. */
+    @Synchronized
+    internal fun recoverInterruptedSave(target: File) {
+        val backup = File(target.parentFile, ".${target.name}.backup")
+        if (!target.exists() && backup.isDirectory) {
+            check(backup.renameTo(target)) { "Cannot recover the previous drawing revision" }
+            LocalDiagnostics.record("project recovered interrupted save id=${target.name}")
+        }
+    }
+
+    @Synchronized
     private fun replaceDirectoryAtomically(temporary: File, target: File) {
         val backup = File(target.parentFile, ".${target.name}.backup")
         backup.deleteRecursively()

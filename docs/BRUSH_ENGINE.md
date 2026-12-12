@@ -12,17 +12,15 @@ Pixel tools are a separate transient rendering mode over the same sparse raster 
 
 Pencil and Ink use the experimental custom-brush API pinned to Jetpack Ink `1.1.0-alpha08`. Ink meshes are rasterized into sparse tiles and discarded. Because the experimental Ink opacity and tilt targets are not visually dependable in the wet Pencil preview on all devices, Pencil feeds an effectively transparent Jetpack Ink authoring stroke while TipStroke's native sparse-tile renderer applies pressure, tilt, and barrel orientation immediately. Those exact live pixels become the permanent raster at pen-up in one bounded undo transaction; Pencil is never replaced by a differently smoothed or textured mesh after the stylus lifts. The alpha API is intentionally isolated in `TipStrokeInkBrushes`, so version churn does not enter the domain or persistence layers. Airbrush uses the native raster path described below because Ink cannot finalize its required single stamped falloff in the pinned release.
 
-Airbrush does not use multiple Ink coats. It follows the same native Android blur technique as the soft eraser. With opacity pressure disabled, all sampled widths are joined into one filled stroke silhouette before one `BlurMaskFilter` pass. With opacity pressure enabled, variable-alpha segments are drawn into one isolated layer using source replacement, then composited once; this preserves pressure changes without darker overlaps at input-sample boundaries. Both paths produce one continuous center-to-edge falloff like Procreate's Soft Airbrush. At 100% opacity the body covers underlying color while the edge fades continuously; hardness reduces the blur radius toward a hard edge. The native wet preview redraws only the current in-memory stroke; pen-up rasterizes only intersecting sparse tiles and creates one bounded undo transaction. The permanent result retains exact canvas-pixel resolution like every other raster mark.
-
-The Linux desktop preview uses the same one-stroke principle within its smaller AWT renderer: while drawing, it retains one temporary path and paints nested continuous bands rather than individual radial stamps. On pen-up, that exact path is rasterized into only the intersecting sparse tiles. This prevents low-event-rate mice and trackpads from exposing a row of circular input samples; it does not add desktop pressure, tilt, layers, or project-package support.
+Airbrush does not use multiple Ink coats. It follows the same native Android blur technique as the soft eraser. With opacity pressure disabled, all sampled widths are joined into one filled stroke silhouette before one `BlurMaskFilter` pass. With opacity pressure enabled, variable-alpha segments first form an unblurred coverage mask using source replacement. The combined mask is blurred once and tinted only when composited. Blurring each segment separately can leave colored ridges around overlapping caps. The pressure mask uses document-aligned 256 px scratch tiles with a blur halo, keeping temporary allocation independent of stroke length and matching preview and committed tile edges. Both paths produce one continuous center-to-edge falloff like Procreate's Soft Airbrush. At 100% opacity the body covers underlying color while the edge fades continuously; hardness reduces the blur radius toward a hard edge. The native wet preview redraws only the current in-memory stroke; pen-up rasterizes only intersecting sparse tiles and creates one bounded undo transaction. The permanent result retains exact canvas-pixel resolution like every other raster mark.
 
 Pencil treats the size control as shading capacity rather than the diameter of its upright point: the round HB point uses only 18% of the selected size, while the side contact can grow from that point to 10× on its long axis and 6.5× on its short axis before the user-selected tilted-size boost is applied. Its default shading-switch response keeps ordinary point drawing stable, then smoothly changes into side shading between user-selected start and full-shading angles. The optional gradual response retains the continuous aggressive ease-out curve from a small dead zone to a selected full-shading angle. Both are bounded to the observed Android tilt range of 0.08–1.2 radians (about 5–69°). Tilt rapidly decouples contact width from pressure—the exposed side of a real pencil remains broad under a light hand—while deposition falls to 62%, leaving pressure to control darkness more than shade width. Barrel orientation rotates the anisotropic contact, and fast movement can taper size/opacity. Upright lines use subtle, fine paper tooth so light strokes remain connected; tilted contacts use fine, continuous-tone graphite grain without large mottled patches or binary white flecks. Density and edge variation remain deliberately small so texture does not deform the silhouette. Current and historical motion samples retain their own tilt and orientation, so fast shading strokes do not collapse to the final pen angle. The native renderer filters duplicate positions, overlaps adjacent contact quads by less than one pixel, and fills their corner wedges instead of exposing one oval per input sample. New segments carry prior tangent context but never redraw an already-finished segment, so Android event batching cannot leave corrected ghost edges, corner gaps, or dark bands. Source replacement happens on an isolated sparse scratch layer; pen-up composites that scratch layer into the selected layer once as one bounded undo transaction. Only new segments and intersecting sparse tiles are processed, and the grouped layer preview keeps wet and dry pixels visually identical. Conservative stroke bounds cover the widest rotated tilt mark so sparse tile edges cannot clip it.
 
-Erasing paint is `BlendBehavior.ERASE` and uses `PorterDuff.CLEAR`, never the background color. Erasing an imported image instead paints into a sparse original-resolution mask; the encoded source asset is unchanged. Eraser hardness controls edge blur.
+Erasing paint is `BlendBehavior.ERASE` and uses `PorterDuff.DST_OUT`, never the background color. Opacity and pressure scale the removed coverage instead of being ignored by `CLEAR`. Bounds include the soft-edge halo regardless of the selected brush engine. Erasing an imported image instead paints into a sparse original-resolution mask; the encoded source asset is unchanged. The default Android eraser uses its adjustable radial falloff. Choosing an eraser tip stores its ID independently of the drawing brush. Custom stamps use their shape, grain, spacing and dynamics with destination-out blending. Legacy and Ink presets supply raster masks for erasure. Android and iOS share these mask definitions.
 
 Animation stroke recording builds cumulative sparse raster cels from the captured input samples. Each cel contains the line up to that frame's assigned progress; the frame tiles remain the permanent source of truth after recording. The reveal pass uses the native `StrokeCanvasPainter` path rather than retaining Ink objects in the project. Inspect a recorded Ink stroke on a device for any visible difference between the wet authoring stroke and the finished frame sequence.
 
-Brush Studio exposes edge hardness where supported, pressure affecting size, pressure affecting opacity, and optional faster-stroke taper. Pencil additionally exposes point size, a choice of shading-switch or gradual tilt behavior, angle controls for that behavior, tilted-size boost, side-contact opacity, and graphite grain. Switch mode directly controls the angles where shading starts and becomes full; gradual mode directly controls the full-shading angle. Tilted-size boost ranges from 0% (the upright point and tilted contact have the same dimensions) through subtle intermediate expansion to 400% of the built-in side-contact expansion. Combined with point size, this allows a near-one-pixel upright point to grow into a very broad shading contact. An always-visible simulated stroke runs from 0° to 69°, marks the selected response angles, and updates with every Pencil setting. Its separate hover calibration square reads `MotionEvent.AXIS_TILT` directly without requiring screen contact, previews the active response, displays the reported angle, and maps the held angle to the switch threshold or gradual full-shading angle. Disabling a pressure response, setting tilted-size boost to 0%, or setting Pencil side opacity to 100% omits the corresponding no-op Jetpack Ink behavior node because the Ink API rejects constant target ranges. Size and overall opacity remain direct canvas controls. Tuning, calibration, size, and opacity persist locally per built-in brush, while the eraser has an independent remembered setup. These local preferences avoid expanding the document format with a large brush library prematurely.
+Brush Studio exposes edge hardness where supported, pressure affecting size, pressure affecting opacity, and optional faster-stroke taper. Pencil additionally exposes point size, a choice of shading-switch or gradual tilt behavior, angle controls for that behavior, tilted-size boost, side-contact opacity, and graphite grain. Switch mode directly controls the angles where shading starts and becomes full; gradual mode directly controls the full-shading angle. Tilted-size boost ranges from 0% (the upright point and tilted contact have the same dimensions) through subtle intermediate expansion to 400% of the built-in side-contact expansion. Combined with point size, this allows a near-one-pixel upright point to grow into a very broad shading contact. An always-visible simulated stroke runs from 0° to 69°, marks the selected response angles, and updates with every Pencil setting. Its separate hover calibration square reads `MotionEvent.AXIS_TILT` directly without requiring screen contact, previews the active response, displays the reported angle, and maps the held angle to the switch threshold or gradual full-shading angle. Disabling a pressure response, setting tilted-size boost to 0%, or setting Pencil side opacity to 100% omits the corresponding no-op Jetpack Ink behavior node because the Ink API rejects constant target ranges. Size and overall opacity remain direct canvas controls. Tuning, calibration, size, and opacity persist locally per built-in brush, while the eraser has an independent remembered setup. Named custom presets now live in a separate local brush library with detailed creation/editing and portable sharing; see [Brush library](BRUSH_LIBRARY.md). This does not expand the document format.
 
 Opacity uses a separate pressure channel from size. Ink treats a rapid collapse toward zero across the final 120 ms as lift-off noise and reuses the last stable opacity pressure; raw pressure remains unchanged so size can still taper naturally. Sustained low-pressure drawing before pen-up remains unchanged. Ink finalization rebuilds the temporary mesh without its experimental opacity modifier, then applies the corrected bounded raster pressure mask. Pencil applies pressure directly in its live raster renderer and stabilizes only the terminal sample, so pen-up never retroactively changes pixels that were already shown.
 
@@ -30,12 +28,209 @@ Opacity uses a separate pressure channel from size. Ink treats a rapid collapse 
 
 Jetpack Ink 1.1 custom brushes are alpha API. TipStroke accepts that source-compatibility risk during the pre-release period and pins an exact version. Upgrades require device checks for family construction, texture rendering, live/final handoff, and project reopening. Project files contain raster pixels and versioned TipStroke brush settings—not serialized Ink objects—so an Ink API migration cannot invalidate existing artwork.
 
-`SelfOverlap.ACCUMULATE`, particle-gap custom coats, and `StampingTexture` airbrush coats currently render in `InProgressStrokesView` but produce an empty finalized image through `CanvasStrokeRenderer` in `1.1.0-alpha08`. Airbrush therefore uses the native blurred raster path for both its live result and permanent tiles. The connected-device visual regression test exercises that production path so an attractive wet preview cannot silently disappear at commit.
+`SelfOverlap.ACCUMULATE` and `StampingTexture` require the hardware mesh renderer on Android 14+. Drawing them directly to a software `Canvas(Bitmap)` can produce an empty result. The original Airbrush retains its blurred raster path. The separate Jetpack Ink comparison brushes use a hardware tile target for finalization, described below.
 
-Eraser gestures still use a cancellable sparse-tile transaction while the pointer is down because Ink does not author a clear-blend stroke over the already-composited lower layers. Only the new segment and intersecting tiles are processed; cancellation restores before snapshots and pen-up records one bounded undo transaction.
+Eraser gestures still use a cancellable sparse-tile transaction while the pointer is down because Ink does not author a clear-blend stroke over the already-composited lower layers. Only the new segment and intersecting tiles are processed. The normal live eraser computes a continuous capsule falloff directly in the reached pixel rectangles, interpolating pressure-driven width and opacity between sample endpoints. Adjacent segments share endpoint widths and the same radial falloff, so separately blurred caps cannot leave seams. The live eraser ignores speed taper: moving faster must not narrow the contact at event boundaries. Hardness controls a smooth radial feather with a one-pixel antialias transition at a hard edge. Selection/reference-constrained and pixel erasing retain their clipped mask path. The normal path retains coverage plus nearest-centerline distance per reached pixel. Width and opacity come from that nearest segment, with stronger coverage winning equal-distance ties. As the line continues, its pressure gradient replaces the provisional rounded endpoint, including reducing provisional coverage when pressure falls; retaining the strongest endpoint forever would leave circular opacity bands. Coverage is applied against the touch-down snapshot, so samples do not accumulate erasing and completed earlier gestures remain intact. Constrained/pixel erasing retains its maximum-coverage mask. Lifting and starting another gesture can erase further. Cancellation restores before snapshots and pen-up records one bounded undo transaction; both release the temporary coverage masks.
 
 ## Replay compatibility
 
 Process recording v1 stores complete brush parameters rather than mutable preset IDs alone. `ReplayPainterV1`, `ReplayBrushMathV1`, and `ReplayInkBrushesV1` are frozen compatibility implementations, including texture generation and pressure/tilt math. Never update them to match a new brush look. Introduce a new renderer version and keep v1 dispatch for earlier actions. Any new production brush algorithm must update recording dispatch as part of the same change; production-vs-replay pixel tests guard that seam.
 
 Native Ink is pinned to 1.1.0-alpha08. A dependency guard test requires explicit compatibility review before upgrading it; a string version tag alone cannot preserve an old native implementation. Run the connected native round-trip test and retain compatibility or migrate recordings before removing native support. Checked-in `recording/v1.tsr` and `v1.png` fixtures guard older raster recordings independently of current presets. Do not regenerate these fixtures to accommodate a brush change.
+
+### Pencil ends and closed shapes
+
+Continuous Pencil strokes terminate in the same textured contact ribbon used
+along the stroke, without separate oval end stamps. A stationary tap uses a
+textured, bevelled nib footprint. Once that tap becomes a moving stroke, its
+provisional sparse dot tiles are replaced once by the ribbon; normal subsequent
+samples continue to render incrementally. Tap texture uses the same tint/grain
+composition as the ribbon.
+
+Fitted closed outlines repeat their first point exactly. Closed Pencil ribbons
+join the final tangent to the initial tangent instead of drawing terminal caps;
+closed Ink/erase outlines use a closed path rather than overlapping endpoint
+stamps. Fitted closed shapes use average contact pressure/tilt and disable speed
+taper to avoid a visible pressure discontinuity at the seam. No new persistent
+shape types or project schema fields are required.
+
+The existing version-one process replay painter predates the joined Pencil
+ribbon and exact closed outlines. New recordings store the affected sparse
+raster tiles for those strokes, and for the corrected Airbrush and eraser rendering, so replay matches the committed artwork exactly;
+older recordings keep using their original version-one drawing commands.
+
+## iOS compatibility brushes
+
+UIKit joins successive contacts in document coordinates. Ink interpolates radius and
+opacity along each segment. Pencil also interpolates the oriented contact ellipse
+and samples graphite grain in fixed paper coordinates. Calligraphy, solid round
+non-particle Ink presets and the standard Ink-tip eraser use the same continuous
+coverage path. A stroke tracks its peak coverage per reached pixel, applying only
+the increase at overlapping joins. A new stroke starts a fresh mask. Airbrush
+retains its soft falloff. Particle presets, patterned tips and custom stamps
+keep their authored spacing and dynamics. Brush settings are frozen at touch-down.
+The tip specimens use these same native renderers.
+
+## Shape-and-grain custom brushes
+
+Schema 3 adds the optional `BrushPreset.stamp` definition. New brushes start with
+this renderer independently of the legacy Pencil/Ink/Airbrush algorithms. Sources
+are immutable grayscale coverage maps in `:core`; Android prepares a shape mask and
+a repeating grain shader once per live stroke. `StampPath` carries spacing,
+arc-length taper/fade, and deterministic per-stamp jitter across MotionEvent
+batches. Pressure, speed, tilt, color dynamics, scatter, count, and source placement
+are real rendering inputs. Custom strokes paint only new marks into reached sparse
+tiles; pen-up commits one undo transaction without rerendering the stroke. Sources
+are decoded before selection, with no pointer-time file IO. Stroke bounds cover
+maximum size/tilt/scatter. Reference and selection clipping retain their native paths.
+
+The built-in Calligraphy tip uses a smooth elliptical stamp with a 0.16 aspect
+ratio and a fixed −35° rotation in document coordinates. Pressure scales the nib
+from 62% to full width at constant ink flow.
+
+Custom rendering dispatch precedes the legacy engine selection. Process recording
+captures exact sparse patches for these strokes, and the frozen v1 command codec
+rejects a stamp definition rather than dropping it. Existing recorded v1 brush
+algorithms and project raster pixels are unaffected. See [Brush library](BRUSH_LIBRARY.md)
+for source limits, authoring controls, and package compatibility.
+
+## Brush size units and broad soft coverage
+
+In the shared editor, open **Brush size unit** in Settings or the canvas three-dot menu to choose **Canvas pixels** or **Screen size
+(dp)**. This is one locally remembered preference shared by regular/custom brushes
+and eraser, independent of saved brush definitions and project files. Canvas pixels
+remain the default. Screen mode resolves `size × display density / camera zoom`
+into document pixels at touch-down, so the nominal tip keeps its visible diameter
+across canvas resolutions and zoom levels. Pressure/tilt still shape that nominal
+tip. Hover and adjustment previews use the same conversion. The stroke retains its
+resolved size through completion. The number is reinterpreted when switching units;
+existing artwork and brush packages are not resized. Shared pixel tips round the resolved diameter to 1–32 canvas pixels. Smudge uses canvas pixels. The iOS dock offers the same choice using
+UIKit screen points. It divides the point size by the native viewport zoom at touch-down.
+
+Custom stamps without effective grain use a filtered shape-bitmap blit and reuse
+unchanged tint filters. Fixed size/angle/tint tips additionally bake that transform
+once into a reusable tip bitmap capped at 1024 × 1024; dynamic tips retain their
+per-stamp transform. The extra filtering can slightly change edge antialiasing. Grain-enabled stamps retain their world/stamp grain shaders.
+Neither spacing, flow nor the number of overlapping stamps is reduced for speed.
+Tiny document-space tips use subpixel stamp spacing instead of a one-pixel floor.
+
+The wet Airbrush samples visible coverage plus its blur halo in a reusable buffer
+of at most 1024 × 1024 pixels, using the camera zoom to avoid unnecessary offscreen
+resolution. It blurs that mask once per draw rather than rebuilding it for each
+visible document tile. A long stroke still costs time proportional to its sample
+count. Preview sampling can soften fine detail at extreme zoom-out; pen-up uses the
+permanent tile painter. For very broad soft tips, that painter samples only the soft
+coverage on a power-of-two grid and interpolates it into full-resolution raster
+tiles. The grid is chosen by softness, not by canvas resolution or camera zoom;
+hard edges retain full-resolution sampling. This intentionally approximates broad
+blur coverage to bound temporary memory. Existing artwork and frozen v1 replay
+renderers are unchanged; newly authored raster patches retain the new pixels exactly.
+
+## Android Jetpack Ink comparison library
+
+Schema 4 adds optional platform-independent `BrushPreset.ink` settings, mutually
+exclusive with `stamp` and restricted to the INK engine. The original built-in
+list remains unchanged; `libraryBuiltIns` also includes four Ink comparison tips.
+`TipStrokeInkBrushes` translates the settings into custom tips, behaviors, and
+solid, tiling graphite, or soft stamping paint. Smoothing maps to a 1–30 ms native
+window (Ink rejects zero). Pressure curves use a 33-point piecewise-linear approximation of the saved power
+curve, with denser sampling at light pressure. Accumulating tips always use
+particles: the pinned engine retains the initial contact size with continuous
+ACCUMULATE geometry, so particle geometry is needed for changing pressure/tilt.
+
+The supplied Jetpack Soft preset uses 0.02 base-size particle spacing and 0.03
+flow (previously 0.08 and 0.12). Ink measures spacing against the selected size,
+not the pressure-reduced tip: the old spacing reached 40% of the tip diameter
+at the default 20% size floor, exposing periodic stamp bands. The new spacing
+is 10% at that floor. Quarter flow approximately preserves buildup with four
+times as many particles; it does not make this accumulating spray identical to
+Airbrush's single blurred silhouette. Existing custom/saved definitions retain
+their chosen spacing and flow. Existing raster artwork and recorded patches do
+not change. A focused Android 14 device check measured at most 4/255 interior alpha
+variation across 16 straight-stroke cases. Subjective wet/final visual and
+sustained-stroke performance validation remain required.
+
+Keep the original Airbrush as the default soft painting tool. Specialized native
+renderers share the document, tile storage and history; a single brush algorithm
+is not a quality requirement. Consolidation should follow measured parity in
+stroke appearance, wet/final handoff and latency, rather than replacing the
+smooth Airbrush with accumulating Ink particles just for implementation uniformity.
+
+Ordinary freehand input goes directly from MotionEvent to InProgressStrokesView.
+Completion renders the finished native mesh through HardwareBufferRenderer into
+a reusable 256 × 256 target, then composites its pixels into reached raster tiles.
+This preserves the mesh-only opacity and texture features that the software Ink
+renderer cannot handle. The raster tile snapshots still provide undo, persistence,
+and exact process replay. No Ink objects or GPU buffers become project data.
+New definitions bypass the legacy Ink pressure-mask correction.
+
+Thumbnail, sample, fitted-shape, reference/clip-constrained, and animation painters
+use the same family construction and hardware tile renderer. These auxiliary paths
+can rebuild whole stroke geometry and have higher cost than ordinary native wet
+authoring. Pixel tools and erasing keep their existing rendering semantics. The
+comparison brushes require API 34; there is no silent CPU brush substitution on
+older Android. Native instrumentation checks real rendering, preview/commit pixel
+agreement, and undo/redo; host tests cannot load Android Ink's JNI implementation.
+
+## Android device-driven acceleration
+
+Freehand stamp tips, including Calligraphy, Manga, and imported tips, accumulate
+each new batch directly in the active layer’s sparse tiles on every Android
+version. Moving into another tile keeps the earlier marks visible. Lift retains
+the painted pixels as one undo transaction and cancellation restores the touched
+tiles. Jetpack Ink particles use a circular mask on quads to reduce geometry.
+
+Pencil and ordinary eraser raster work is grouped once per display frame while
+preserving every input sample. Pencil allocates tiles from its actual contact
+geometry. Eraser reads and allocates from its pressure-dependent outer radius and
+uses a native C++ implementation of the existing nearest-centerline pixel kernel;
+device differential tests require identical output to its Kotlin fallback.
+Soft Airbrush commits share blur halos across 4 × 4 tile regions and record
+exact replay patches. These changes preserve sparse permanent raster storage;
+large pen-up commits are still synchronous. See `PERFORMANCE.md` for physical
+measurements and their limits.
+
+Canvas brush size controls now reach twice the canvas diagonal (at least 4096,
+at most 65536 document units), allowing broad tips to cover the canvas with one
+centered dab at full pressure. Pixel tools retain their 1–32 range. Large size
+sliders use exponential travel; +/- still change by one unit. Preset persistence
+and import accept the expanded sizes. Stamp-tip caches remain capped at 1024 px;
+large dabs use the existing sparse tile renderer, without full-layer copies.
+
+## Layer color blending and harmony
+
+Android layer controls offer 17 native blend modes independently of a brush's
+paint/erase behavior. Clipped layer output is blended with its backdrop once;
+coverage masks ignore blend mode. For non-normal ink layers, the existing native
+raster wet-preview path composites the stroke inside its layer; pointer samples
+remain native and no Compose state is updated per sample. Sparse painted tiles
+remain the permanent source. Color Harmony suggests five HSV hue relationships
+without changing brush rendering. See [COLOR_FEATURES.md](COLOR_FEATURES.md) for
+usage, Procreate sources, and the explicitly unimplemented color tools.
+
+## Apple adapter
+
+The Apple app now consumes the core built-in presets, pressure curves and pencil
+shading response through `NativeBrush`. The wrapper is immutable for an entire
+stroke. Its UIKit/Core Graphics renderer paints sparse tiles and supplies native
+soft dabs for Airbrush, round Ink/Eraser marks and tilt-sized Pencil marks. This
+shares parameter semantics, not Jetpack Ink/stamp renderer output. Graphite grain,
+speed taper, stabilization and custom/Jetpack tip rendering remain unimplemented
+on Apple. Brush JSON encoding/validation is shared in `core/brush`; iOS uses it for
+local tuning preferences and Android uses it for existing library/pack workflows.
+
+## Native Apple stamp adapter
+
+Android and Apple now generate shape/grain coverage through core `BrushTip` and
+place stamps through core `StampPath`. UIKit prepares native masks outside input,
+then renders each sample batch into affected tiles. Imported source coverage and
+shared dynamics travel in the same brush packages. Apple's adapter for Jetpack Ink
+brush definitions approximates texture/flow/aspect/tilt with native stamps; Jetpack
+roundness, accumulation and particle behavior are not pixel-equivalent. Pencil
+and airbrush remain native approximations pending device comparison. Shared preset
+parameters alone are not evidence of rendering parity.
+
+The shared legacy Airbrush and Hard airbrush use one pressure-dependent coverage
+mask per stroke. Retracing before lift preserves the tip opacity. A new stroke
+composites over the earlier pigment. Custom stamp flow and Jetpack particle
+buildup continue to use their configured accumulation.

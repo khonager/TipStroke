@@ -24,6 +24,29 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [35])
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class DrawingSurfaceAirbrushTest {
+    @Test fun screenSizeIsResolvedAtTouchDownAndFrozenForTheStroke() {
+        val surface = DrawingSurface(RuntimeEnvironment.getApplication()).apply {
+            layout(0, 0, 800, 800)
+            configureBlank(4096, 4096)
+            settings.brush = BrushPreset.Airbrush
+            settings.sizePx = 60f
+            settings.sizeUnit = dev.tipstroke.core.drawing.BrushSizeUnit.SCREEN_DP
+        }
+        val raster = surface.getChildAt(0) as RasterCanvasView
+        val down = SystemClock.uptimeMillis()
+        surface.dispatchTouchEvent(stylusEvent(down, down, MotionEvent.ACTION_DOWN, 260f, 400f))
+        val documentSize = requireNotNull(raster.previewStroke).style.sizePx
+        assertEquals(60f * surface.resources.displayMetrics.density,
+            documentSize * raster.transform.scale, .001f)
+        surface.settings.sizePx = 20f
+        surface.settings.sizeUnit = dev.tipstroke.core.drawing.BrushSizeUnit.CANVAS_PIXELS
+        surface.dispatchTouchEvent(stylusEvent(down, down + 8, MotionEvent.ACTION_MOVE, 400f, 400f))
+        assertEquals(documentSize, requireNotNull(raster.previewStroke).style.sizePx, .001f)
+        surface.dispatchTouchEvent(stylusEvent(down, down + 16, MotionEvent.ACTION_CANCEL, 400f, 400f))
+        assertNull(raster.previewStroke)
+        assertEquals(0, requireNotNull(raster.layerStack.selectedStore()).allocatedTileCount)
+    }
+
     @Test fun penUpPressureUsesTheLastDrawingPressure() {
         assertEquals(.72f, stabilizedTerminalPressure(.72f, .01f), .001f)
         assertEquals(.4f, stabilizedTerminalPressure(null, .4f), .001f)
@@ -90,6 +113,7 @@ class DrawingSurfaceAirbrushTest {
         var canUndo = false
         var diagnostics = CanvasDiagnostics()
         surface.historyListener = { undo, _ -> canUndo = undo }
+        surface.settings.debug = true
         surface.diagnosticsListener = { diagnostics = it }
         val downTime = SystemClock.uptimeMillis()
 
@@ -113,6 +137,7 @@ class DrawingSurfaceAirbrushTest {
         var diagnostics = CanvasDiagnostics()
         val chromeOcclusionChanges = mutableListOf<Boolean>()
         surface.historyListener = { undo, _ -> canUndo = undo }
+        surface.settings.debug = true
         surface.diagnosticsListener = { diagnostics = it }
         surface.setChromeOcclusionInsets(topPx = 100f, bottomPx = 100f, approachMarginPx = 40f)
         surface.chromeOcclusionListener = { chromeOcclusionChanges += it }
@@ -147,6 +172,27 @@ class DrawingSurfaceAirbrushTest {
         surface.dispatchTouchEvent(fingerEvent(downTime, downTime + 16L, MotionEvent.ACTION_UP, 350f, 120f))
 
         assertEquals(listOf(true, false), chromeOcclusionChanges)
+    }
+
+    @Test fun landscapeChromeTracksSideRailsInsteadOfTopAndBottom() {
+        val surface = DrawingSurface(RuntimeEnvironment.getApplication()).apply {
+            layout(0, 0, 800, 400)
+            configureBlank(512, 512)
+            settings.brush = BrushPreset.Airbrush.copy(hardness = 1f)
+            settings.gestures = settings.gestures.copy(oneFingerDrag = FingerAction.DRAW)
+            setChromeOcclusionInsets(0f, 0f, 36f, leftPx = 64f, rightPx = 64f)
+        }
+        val changes = mutableListOf<Boolean>()
+        surface.chromeOcclusionListener = { changes += it }
+        val time = SystemClock.uptimeMillis()
+        surface.dispatchTouchEvent(fingerEvent(time, time, MotionEvent.ACTION_DOWN, 400f, 20f))
+        surface.dispatchTouchEvent(fingerEvent(time, time + 8, MotionEvent.ACTION_MOVE, 400f, 380f))
+        assertTrue(changes.isEmpty())
+        surface.dispatchTouchEvent(fingerEvent(time, time + 16, MotionEvent.ACTION_MOVE, 80f, 200f))
+        surface.dispatchTouchEvent(fingerEvent(time, time + 24, MotionEvent.ACTION_MOVE, 400f, 200f))
+        surface.dispatchTouchEvent(fingerEvent(time, time + 32, MotionEvent.ACTION_MOVE, 720f, 200f))
+        surface.dispatchTouchEvent(fingerEvent(time, time + 40, MotionEvent.ACTION_UP, 720f, 200f))
+        assertEquals(listOf(true, false, true, false), changes)
     }
 
     @Test fun secondFingerCancelsTouchMarkAndSwitchesToNavigation() {

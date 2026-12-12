@@ -17,6 +17,28 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [35])
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class LayerStackTest {
+    @Test fun layerDropsReorderAndPreviewDropsGroupWithoutChangingArtwork() {
+        val stack = LayerStack(RuntimeEnvironment.getApplication().contentResolver, 512, 512) {}
+        val back = stack.selectedId
+        val middle = stack.addRaster()
+        val front = stack.addRaster()
+        val tile = Bitmap.createBitmap(256, 256, Bitmap.Config.ARGB_8888).apply { setPixel(8, 8, Color.RED) }
+        (stack.layers.first { it.id == middle } as RasterLayerRuntime).tiles.replaceTiles(mapOf(TileCoordinate(0, 0) to tile))
+
+        assertTrue(stack.reorder(back, front, afterTarget = true))
+        assertEquals(listOf(back, front, middle), stack.summariesFrontToBack().map { it.id })
+        assertTrue(stack.group(back, middle))
+        val group = stack.summariesFrontToBack().first { it.id == back }.groupId
+        assertNotNull(group)
+        assertEquals(group, stack.summariesFrontToBack().first { it.id == middle }.groupId)
+        assertEquals(null, stack.summariesFrontToBack().first { it.id == front }.groupId)
+        assertEquals(Color.RED, (stack.layers.first { it.id == middle } as RasterLayerRuntime).tiles.colorAt(8, 8))
+
+        assertTrue(stack.reorder(back, front, afterTarget = false))
+        assertNull(stack.summariesFrontToBack().first { it.id == back }.groupId)
+        assertNull(stack.summariesFrontToBack().first { it.id == middle }.groupId)
+    }
+
     @Test fun selectedLayersCanBeDuplicated() {
         val stack = LayerStack(RuntimeEnvironment.getApplication().contentResolver, 512, 512) {}
         val original = stack.selectedRaster()!!
@@ -48,6 +70,24 @@ class LayerStackTest {
         assertEquals(Color.RED, stack.selectedRaster()!!.tiles.colorAt(20, 30))
         assertEquals(Color.TRANSPARENT, stack.selectedRaster()!!.tiles.colorAt(200, 210))
         assertEquals(Color.BLUE, original.tiles.colorAt(200, 210))
+    }
+
+    @Test fun canvasPreviewFitsTheDocumentAndCompositesVisibleLayers() {
+        val stack = LayerStack(RuntimeEnvironment.getApplication().contentResolver, 1024, 512) {}
+        stack.setBackground(color = Color.WHITE, opacity = 1f)
+        val paint = stack.selectedRaster()!!
+        val tile = Bitmap.createBitmap(256, 256, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.RED) }
+        paint.tiles.replaceTiles(mapOf(TileCoordinate(3, 1) to tile))
+        stack.setOpacity(.5f)
+        val preview = stack.canvasPreview(128, null, null)
+        assertEquals(128, preview.width)
+        assertEquals(64, preview.height)
+        assertEquals(Color.WHITE, preview.getPixel(16, 16))
+        val ink = preview.getPixel(112, 48)
+        assertEquals(255, Color.red(ink))
+        assertTrue(Color.green(ink) in 126..129)
+        stack.toggleVisible(paint.id)
+        assertEquals(Color.WHITE, stack.canvasPreview(128, null, null).getPixel(112, 48))
     }
 
     @Test fun layerPreviewFitsSparseContentInsteadOfTheWholeCanvas() {

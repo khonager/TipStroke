@@ -1,14 +1,104 @@
-# Xiaomi Pad 6 + Smart Pen manual checklist
+# Platform testing
+
+## iPhone and iPad
+
+Run Codemagic **ios-simulator** (no signing required), or `./tipstroke ios-test`
+on macOS/Xcode. The script discovers available iPhone and iPad simulators and
+runs the shared scheme on each. It saves `.xcresult` artifacts under `build/ios/`.
+The **ios-release** workflow repeats those tests before signing an App Store IPA.
+See [IOS.md](IOS.md) for signing and distribution setup.
+
+Automated XCTest coverage includes tile-edge clipping; transparent erase and
+undo/redo; cancellation; immutable save snapshots; PNG coordinate round trips;
+failed-save recovery; corrupt tiles; layer isolation; schema/coordinate validation;
+and stroke-budget rollback. XCUITest exercises create → draw → undo/redo → add
+layer → save → terminate → reopen, with a landscape transition on both families.
+These tests are added but require an Apple SDK runner; Linux syntax/configuration
+checks do not establish an iOS build or device pass.
+
+Before distributing, test on an actual iPhone and an iPad with compatible Pencil:
+
+1. Create a canvas, draw to every edge and across 256 px seams; verify continuous
+   lines, dots, slow curves and fast flicks. Compare export orientation with the screen.
+2. On iPad, vary Pencil pressure; use a pressureless Pencil if available. Confirm
+   the fallback, double-tap eraser switch and finger-drawing toggle. Check palms
+   do not add marks during Pencil input. Tilt/hover/squeeze are not supported yet.
+3. Add a second finger during finger drawing: the provisional mark must disappear
+   before pan/pinch, with no undo entry for that mark. Cancel via system interruption.
+4. Draw on two layers. Hide, reorder, rename, change opacity and erase the upper
+   layer. Verify the lower pixels survive; undo/redo applies to the original layer.
+5. Rotate iPhone/iPad; use narrow iPad Split View and large text. Controls and sheets
+   must remain reachable, sharing must anchor a valid iPad popover, and fit must
+   preserve pixels. Check VoiceOver labels on the drawing controls.
+6. Draw, immediately background, return, close to gallery and reopen. Relaunch after
+   **Saved on this device** appears. Artwork, layers and selected layer must survive.
+   iOS termination before a save commits can lose the uncommitted changes.
+7. Interrupt a save or exhaust storage. Verify a save error remains visible, retry
+   works, the prior revision opens, and a failed load never creates blank replacement
+   artwork. Gallery navigation must stay in the editor after a failed final save.
+8. Share PNG to Files, inspect dimensions and orientation, and compare visible layers
+   and opacity. Export is flattened over white; editable project transfer is absent.
+9. Profile sustained painting and repeated save/export on the smallest supported
+   physical devices. Verify history stays bounded and oversized strokes roll back
+   without losing earlier artwork. Memory/latency claims require device measurements.
+10. Install a signed Codemagic build through your chosen TestFlight or ad-hoc route.
+    Verify cold launch and offline use on both device families.
+
+## Xiaomi Pad 6 + Smart Pen manual checklist
 
 ## Linux laptop loop
 
-Run `./tipstroke laptop` after changes. It opens TipStroke as a regular Linux desktop application; it does not start Android or require an SDK. Primary-drag with a mouse, trackpad, or pen tablet to paint; secondary/middle/Space-drag to pan; scroll to pan; and Ctrl/Meta+scroll to zoom. Check all four tools, undo/redo, fit, PNG open/export, canvas-edge clipping, and drawing across 256 px tile boundaries.
+The supported laptop trial is `./tipstroke laptop`, which runs the current Android app in the emulator.
 
-The desktop renderer is intentionally smaller than Android: it uses constant-pressure JVM pointer input and does not currently load TipStroke project packages, layers, selections, or Jetpack Ink. Run `./tipstroke emulator-setup` once and `./tipstroke emulator` when a test needs the complete Android UI without a physical device. Always return to the physical-device checklist below for pressure/tilt response, hover/buttons, palm rejection, stroke latency, and wet/final handoff.
+Run `./tipstroke emulator-setup` once. Exercise opening, painting, saving, reopening and undo in the Android gallery. Use a physical stylus to measure pressure, tilt, hover, palm rejection and latency.
+
+The default laptop window uses scrcpy 4.0+ with `--new-display`, `--flex-display`
+and no virtual-display system decorations. The emulator starts headless when
+not already running. Android's viewport follows the window's dimensions; the
+project's pixel dimensions and the physical-tablet UI remain unchanged. The
+virtual display starts at 160 dpi, with the local IME enabled. Closing it moves
+content back to the main Android display for normal lifecycle handling; the
+AVD and saved projects remain available. Existing Qt emulator windows stay open
+until closed/restarted; new launches do not create one in dynamic mode.
+
+Verified live with the editor at 1100×700 and 600×950 window sizes:
+the guest display dimensions follow the window and controls switch layouts.
+Check tiled/floating/maximized windows, pointer alignment, keyboard entry,
+close/reopen, and drawing latency. scrcpy adds encoding/decoding to the path;
+these resize checks are not a pressure/tilt or latency certification. Compare
+with `TIPSTROKE_EMULATOR_WINDOW=tablet ./tipstroke laptop` for direct rendering.
+Restart the emulator when switching between headless and tablet-window modes;
+closing a scrcpy window alone leaves the Android emulator running.
+See [scrcpy virtual displays](https://github.com/Genymobile/scrcpy/blob/master/doc/virtual-display.md).
+
+For laptop feature/performance trials, `./tipstroke emulator` builds and installs the current Android debug app while preserving the AVD's drawings. It requests host GPU rendering by default. Check `.gradle/tipstroke-emulator.log` for the actual graphics adapter: SwiftShader/llvmpipe are software renderers and are not representative of host-GPU performance. If host graphics fail, close the emulator and run `TIPSTROKE_EMULATOR_GPU=auto ./tipstroke emulator` (or `swiftshader` for an explicit software fallback). GPU overrides apply only when starting the AVD, not when reusing an already-running one. Test continuous strokes, large brushes, layers/blending, undo, zoom/pan, and saving/reopening; a successful launch alone is not a latency measurement.
+
+In the optional `TIPSTROKE_EMULATOR_WINDOW=tablet` mode, Wayland emulator launches use Qt's XCB backend with Qt high-DPI scaling disabled, leaving the compositor to scale the whole window. This addresses independent scaling of its Qt controls and framebuffer, but does not fix unused space caused by tiling a fixed-aspect emulator window. Restart the emulator after changing this setting; `TIPSTROKE_EMULATOR_QT_HIDPI=1` preserves the inherited Qt configuration for comparison. The Android guest resolution/density and project pixels are not modified. Check framebuffer edges, pointer alignment, and controls after resizing and moving between monitors. Mixed-DPI and NVIDIA hardware validation remain required; see [Multiplatform migration](MULTIPLATFORM.md).
+
+In tablet-window mode, the laptop launcher floats and fits this AVD's main window on Hyprland when it
+was tiled. The Android framebuffer has a fixed aspect ratio; stretching the
+outer Qt window into a tall tile leaves a light-gray unused area outside Android.
+The helper uses the guest's current orientation and the monitor's logical size,
+preserves already-floating window placement, and does not change compositor
+configuration or Android resolution/density. Set `TIPSTROKE_EMULATOR_FLOAT=0`
+to opt out. Other tiling compositors may need a floating rule for the emulator.
+Verify both portrait and landscape; the guest screenshot and host window should
+show the same screen with no extra blank panel.
+
 
 Install with `adb install -r app/build/outputs/apk/debug/app-debug.apk`, enable the debug overlay, and test in both landscape and portrait.
 
 Before subjective pen testing, run `./tipstroke brushes` with a device attached. It renders the exact production Pencil and Airbrush paths, fails on empty/near-invisible output, and writes review PNGs under `drawing-android/build/outputs/connected_android_test_additional_output/`. Inspect those images whenever a brush renderer or Ink version changes; ordinary JVM tests cannot load Ink's native implementation.
+
+`JetpackInkInstrumentedTest.defaultSoftTipHasNoPeriodicBandsAtLightPressure`
+checks the actual GPU-rendered Jetpack Soft center and shoulder at 61% opacity,
+64/192 px sizes, four constant pressures and two input spacings. It exports
+review images under `jetpack-ink/soft-*.png` and allows at most four alpha levels
+of variation along the interior of each straight stroke. Run it on Android 14+
+with `./gradlew :drawing-android:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=dev.tipstroke.drawing.android.JetpackInkInstrumentedTest`.
+Also compare Airbrush and Jetpack Soft on the tablet at 100%, 362%, and 1200%
+zoom, including curves, changing pressure, crossings, and pen-up. Recheck broad
+sustained strokes: the denser Soft preset emits four times as many particles.
 
 ## Pen
 
@@ -37,7 +127,7 @@ Before subjective pen testing, run `./tipstroke brushes` with a device attached.
 
 ## Animation and selection checks
 
-1. Enable animation on an existing drawing, choosing both **background** and **first frame** in separate runs. Add, duplicate, reorder, and delete frames. Set a hold, then verify playback keeps that frame visible for the requested number of ticks.
+1. Enable animation on an existing drawing, choosing both **background** and **first frame** in separate runs. Add frames, duplicate with the strip button, long-press drag a frame to reorder, and delete frames. Confirm each thumbnail shows that frame's artwork, remains attached to its frame after reordering, and updates after painting. Set a hold, drag the scrubber across it, then verify playback keeps that frame visible for the requested number of ticks. Type FPS values including 1 and 60 in Playback options and verify playback/export timing.
 2. Put a layer in the shared background, switch frames, and confirm its content stays visible. Return it to animated content and confirm it can vary by frame without copying the other layers.
 3. Enable onion skins, draw on neighboring frames, and confirm their ghosts follow the current frame. Start playback and confirm ghosts disappear during playback.
 4. Draw a lasso around sparse pixels, choose **Move**, and drag them. Repeat with **Move selection to new layer**; verify source pixels are removed, the new layer contains only selected pixels, and the app does not crash.
@@ -61,6 +151,10 @@ Before subjective pen testing, run `./tipstroke brushes` with a device attached.
 4. Relaunch TipStroke and verify top-level order, stack name, membership, and internal order persist.
 5. Delete a stacked drawing and verify its project is removed while the gallery index remains valid. Unstack and confirm all project contents and thumbnails are unchanged.
 
+## Canvas resize
+
+Open **Resize canvas**. Drag each edge and a corner inward and outward; confirm the pixel size updates, added paper previews in the document background color, and cropped artwork is shaded. Extend far enough to require a second drag, then verify the bounds refit and handles remain reachable. Reset and Cancel must preserve the original pixels and size. Repeat and Apply; verify the new size and pixel placement after saving and reopening.
+
 ## Stress
 
 1. Fill marks across all four canvas quadrants and watch allocated/dirty tile counts remain local to strokes.
@@ -70,6 +164,17 @@ Before subjective pen testing, run `./tipstroke brushes` with a device attached.
 5. Trigger interrupted gestures and app-switch during contact to exercise cancellation.
 
 Record a 120/240 fps external video of nib and pixels for input-to-photon/handoff review; unit tests cannot measure drawing feel.
+
+## Screen lock, recreation, and diagnostics
+
+Automated coverage: `EditorPersistenceTest` verifies painted pixels and a positioned image across pending saves and a replacement editor with a stale “new drawing” flag, failed-load overwrite prevention, missing-document handling, and interrupted directory replacement recovery. `MainActivityRestorationTest` exercises actual activity recreation and a fresh activity restored from a saved bundle, preserving image layers, scale, paper color, and document identity. `LocalDiagnosticsTest` checks crash persistence/delegation, rotation limits, clearing, and failure to write diagnostics.
+
+1. Create a new drawing, draw several strokes, import an image, and move/resize/rotate it. Lock and unlock within 30 seconds (before periodic autosave). Verify both paint and image placement, then return to the gallery and reopen.
+2. Repeat with Developer options **Don't keep activities** enabled, backgrounding the app and returning. Also trigger a non-handled configuration change such as system light/dark mode while editing. Disable the developer option afterward.
+3. With the app backgrounded and a completed save visible in diagnostics, use `adb shell am kill dev.tipstroke.app` and resume from Recents. The same document should reopen. Force-stop is a separate user action and does not guarantee task restoration.
+4. Repeat while a larger drawing is saving, adding an edit before locking. After reopening, check the last edit and inspect queued/completed save events.
+5. Open **Settings → Troubleshooting → Crash and debug log**. Verify process start/version, activity events, and save/load results. Copy the report and paste it into a text editor; clear it and refresh.
+6. On a disposable debug installation, exercise an uncaught exception with a debugger. Relaunch and verify the exception, cause, and stack trace remain in settings. On Android 11+, inspect system exit reasons too; a system memory kill or native crash need not have a Java stack trace. Do not deliberately crash while working on valuable unsaved artwork.
 
 ## Drawing-progress recording
 
@@ -81,5 +186,440 @@ Manual first-version test:
 2. Open **Export → Drawing progress**. Play, pause, restart, and scrub. Compare the end with the canvas. Return to drawing and verify the artwork/undo stack did not change.
 3. Save, leave, reopen, add more marks, and replay again. Earlier strokes must retain their original brush settings. Export MP4 and GIF and open both outside TipStroke.
 4. Open an old raster-only project: replay starts from its current artwork, not its lost past. Imported-image and animation projects show the unsupported-operation stop reason.
-5. Resize or import an image during a new recording: recording stops with a reason, the earlier prefix stays playable, and editing still works. Stress large selections/undo to exercise the queue/archive limits.
+5. Import a 32×32 image during recording, enlarge it past 16×, move/rotate it, erase and undo its mask, then paint on another layer. Replay and export must reach the current artwork, including after reopening. A legacy image-stopped recording must resume with an explicit current-artwork checkpoint and a gap notice. Canvas resizing still stops recording with a reason and preserves the earlier prefix. Stress large selections/undo to exercise the queue/archive limits.
 6. Test rapid stylus input and long sessions on the physical tablet with recording enabled; watch frame pacing, memory, and heat. Native Ink exactness must be rechecked whenever its dependency changes.
+
+`AnimatedFillTest` covers circular wave shape and speed, transparent and flattened
+antialiased edge overlap, preservation of solid outlines, containment, a one-pixel leak, sparse tile boundaries,
+selection clipping, isolated preview cancellation, no-op colors, and a single
+undo/redo transaction. `ColorDropTest` verifies tap-versus-drag behavior and window
+coordinates when releasing outside the circle. On a device, drag the current color circle in portrait and
+landscape; repeat after pan/zoom/rotation, undo a leaking fill, close the line,
+refill, undo, and reopen the saved drawing. Tapping the circle must still open the
+picker. Verify translucent colors and reduced layer opacity match the final fill.
+
+`FillRevealTest` verifies the 2,500 ms timeline across areas and zoom levels, native
+mask rendering, drawing/erasing during reveal, and undo order. `DrawingSurfaceFillTest`
+checks pan and drawing input during an actual worker-prepared reveal, stale-result
+recomputation after edits, and cancellation without a delayed commit. On-device,
+repeat with Pencil and eraser while panning/pinching, change layers, stop the effect,
+and save midway; the saved image must contain the full fill and subsequent strokes.
+
+Fill edge regressions cover two-pixel diagonal corners, repeated recoloring next
+to solid outlines, translucent old-color fringes with exact alpha preservation,
+and an open background spanning 153 tiles (past the former 32 MiB rejection).
+Worker cache coverage reads beyond 128 source tiles and then reloads an evicted
+tile. Spill commit/undo checks verify the background changes while solid ink stays
+intact. Repeat on a large device canvas with open and closed contours.
+
+Fill-speed tests cover preference defaults, persistence and clamping, configured
+250–5,000 ms reveal clocks, immediate drop feedback, hover preparation without a
+commit, immediate reuse of a ready result, large-hover yielding/resumption,
+cancelled or invalidated hover work, and a nearby drop across a closed boundary.
+On-device, compare a quick drag against pausing briefly over the destination,
+change the duration in Settings, and check pan/drawing responsiveness on a large
+fill. Preparation can still take time; the duration setting controls the reveal.
+
+Export regressions: `AnimationExporterTest` decodes all GIF pixels with the host JVM ImageIO decoder, exercising LZW dictionary growth/reset over several noisy odd-sized frames. `ProcessImageGestureTest` checks that many drag moves create exactly one release action. Device `ProcessRecordingInstrumentedTest` also decodes short, single-frame, odd-sized MP4s and overwrites an existing export; `ProcessRecordingPlayerTest` checks stable control bounds while awaiting playback frames.
+
+## Layer interaction regression checks
+
+- Select a layer: its settings stay closed. Expand its chevron and verify icon actions appear beneath that row. Collapse it again and confirm the same layer remains selected. Selecting another layer closes the expanded controls. Verify rename, duplicate, clipping, reference, delete, and image actions; Back/Front buttons must be absent.
+- Long-press a row and move in both axes, including edge scrolling. Rows must stay still while a compact label follows the pointer. On the name side, verify the blue line and above/below label; on the preview side, verify a thumbnail highlight and grouping label. Passing through gaps between thumbnails must never show an insertion line. Release to commit the indicated action, or cancel to keep the original order.
+- Select a group by its heading; add/remove individual layers with right swipes. Erase across selected paint and image layers, then cancel or undo/redo. Unselected layers and original image assets must remain unchanged.
+- Move a marquee across several selected layers. Artwork must follow before release. Cancel must leave pixels untouched; release and undo/redo must affect all targets together. Move with no marquee selects the full canvas.
+
+`LayerDropTargetTest` covers insertion/group boundaries. `DrawingSurfaceMultiLayerTest` covers live native move rendering, cancellation, mixed paint/image erasing, unselected-layer isolation, and compound undo/redo.
+
+`LayerDragLifecycleTest` drives a real Compose long press, movement, release and
+cancellation with a composed floating label. It verifies reorder happens only on
+release and covers invalid drag-coordinate rounding. Release callbacks use the
+real `DrawingSurface`/native layer stack with the same painter-order direction
+as `CanvasScreen`. A five-layer matrix checks all 30 source/boundary combinations;
+gesture tests check stationary targets, both directions, group boundaries, grouping,
+switching modes, edge scrolling, cancellation, and outside release. A full
+`CanvasScreen` gesture test verifies the production callback wiring in both directions. Hover screenshots are written
+to `app/build/screenshots/layer-*-hover.png`. This runs under Robolectric;
+confirm physical tablet behavior separately, using Troubleshooting crash logs if
+any device-specific failure remains.
+
+`GalleryLandscapeTest` verifies a 800 × 360 dp window with twelve extreme portrait
+drawings: thumbnail heights remain bounded, the grid keeps most of the viewport,
+and scrolling reaches the last drawing while the heading scrolls away. Phone
+landscape screenshot cases now set matching Android display qualifiers as well as
+view dimensions, including gallery and layers. Review phone portrait, tablet
+portrait/landscape and resized-window screenshots alongside these cases.
+
+`LayerDragLifecycleTest` also opens the canvas background editor, switches among
+its three color modes, and verifies a hex value updates the background. Inspect
+the layer drag outline on a device for visual confirmation: the selected layer
+should retain orange, while a potential insertion uses a blue line.
+Drag a layer across at least two rows in both directions and release it. Confirm
+its final neighbors exactly match the blue line, including adjacent moves and
+the first and last positions. Repeat around group headers and within a group.
+Try grabbing near the top and bottom of the source: the pointer must select the
+same boundary regardless of grab offset. Hover a preview, move through the gaps
+in its column, and switch sideways to the name side; verify the label and guide
+always agree with the action on release. Cancel and release outside the panel;
+neither should change order or membership. Hold at each edge to auto-scroll and
+repeat reorder/group drops after scrolling. Physical finger and stylus feel still
+requires a device check.
+
+Selection regression coverage: `SelectionRegionTest` checks boolean containment,
+translation and reverse-drag ellipses. Native-graphics `ReferenceStrokesTest` checks
+cross-tile soft coverage, source preservation, same-layer alpha preservation,
+live cancellation, undo/redo, empty sources and selection-constrained erasing.
+
+`LayerClippingTest` exercises sparse/soft clipping, non-destructive removal,
+source edits, undo/redo, cycle rejection, source deletion, project save/load,
+transparent PNG export and process replay. Selection screenshot fixtures cover
+portrait and phone controls in the former slider area; no Android device was
+required for these native-graphics Robolectric checks.
+
+Quick-shape regressions: `QuickShapeTest` exercises fitted geometry, rotated
+rectangles, arrows, degenerate strokes, and selection constraints in all drag
+quadrants. `DrawingSurfaceShapeTest` exercises native hold timing, preview,
+commit/undo, cancellation, and modifier-pointer ownership. On a stylus device,
+check 650 ms holds with Pencil, Ink, Airbrush and Eraser, including selections
+under a rotated/zoomed camera, and check that palm/finger release never commits
+the pen stroke. Check that a moving stroke remains freehand and short pauses do
+not snap; inspect pressure/tilt appearance before and after recognition.
+The JVM shape tests cover Airbrush preview/commit and live-tile eraser rollback
+with each regular brush preset. Jetpack Ink's wet-preview replacement for Ink
+and Pencil requires a device/emulator: the Android Ink native library cannot be
+loaded by this project's desktop Robolectric runtime.
+
+Shape adjustment regressions cover anchored endpoint steering, proportional
+circle resizing with exact closure, the extra-finger arrow shortcut, final-position
+flush on lift, cancellation, and one-step undo. Raster tests check that moving
+Pencil strokes lose their provisional dot, keep textured ribbon ends, and match
+committed pixels; a translucent closed Ink loop must have the same opacity at
+its seam as on its opposite side. Device QA should include tilted Pencil starts
+and ends, circle seams, and repeated scale/rotation adjustments before lift.
+Process-recording verification includes a Pencil preview that starts as a
+provisional dot, becomes a ribbon, and is followed by a live eraser stroke.
+Its final replay frame must match every pixel of the canvas.
+
+## Photo editing and layer creation
+
+1. Tap **＋ Layer** once: one paint layer appears immediately, without a menu. Tap **Import** separately and select a photo.
+2. In Move, drag, pinch and twist. Enable Snap; approach canvas corners/centers, another photo's edges, and 15-degree angles. Move away slowly to confirm magnets release; disable Snap and repeat freely. Repeat with a rotated/zoomed camera.
+3. Stretch horizontally and vertically. Push individual landmarks. Bulge an eye with a small area, then use a large area for a spherical bulge; Pinch should shrink the same region. Confirm edits remain local and the grid does not fold over.
+4. Undo/redo each gesture, cancel a pointer gesture, and reset shape. Repeat with pen and finger, then a two-finger-to-one-finger handoff. After Done, draw and erase normally.
+5. Combine two photo layers at reduced opacity, align/reshape them, then erase overlapping unwanted regions and draw on a paint layer above. Check masks remain aligned after further warping.
+6. Save/reopen, duplicate the photo, export PNG, inspect the gallery preview and process playback. Repeat with animated image cels. Check positions, stretch, warp and masks agree in each output.
+
+Automated coverage: `PhotoWarpTest` checks local deformation/inversion/foldover rejection; `PhotoEditingTest` checks transform metadata compatibility, rendered mask alignment, gesture undo and cancellation. Physical-device latency and visual review remain required.
+
+## Android debug installation
+
+Run `./tipstroke install` with a connected device. Debug builds use
+`dev.tipstroke.app.debug` and the launcher name **TipStroke Debug**, so they can
+coexist with signed releases without downgrade or signature conflicts. Confirm
+both apps remain installed and the release library is intact; the debug app has
+its own library. To launch debug from adb, use
+`adb shell am start -n dev.tipstroke.app.debug/dev.tipstroke.app.MainActivity`.
+
+## Android brush creator
+
+`StampPathTest` checks batch-independent spacing/randomness, stamp count, and source
+immutability. `StampBrushRenderingTest` exercises arbitrary masks/grain, live versus
+committed tiles, cancellation, one-step undo/redo, and real DrawingSurface input.
+`ProcessRecordingTest` checks custom stamp replay through exact patches.
+
+`BrushLibraryTest` checks legacy/new package round trips including source bytes,
+malformed/oversized files, import ID isolation, atomic library mutation, and exact
+selected dynamics. `BrushCreatorFlowTest` creates a fresh brush, changes grain,
+saves it, and cancels an edit; it emits a native screenshot for review.
+`BrushFavoritesDockTest` checks measured capacity, shrinking without scroll actions,
+ordered pin persistence, and access to tools. Existing canvas screenshots cover
+phone/tablet portrait and landscape layouts.
+
+On a device, import a transparent shape and an opaque grain image, paint/erase the
+source, rotate/invert it, and test with finger and stylus. Check responsiveness with
+large tips, scatter/count, and rapid pressure/tilt changes. Draw across tile boundaries,
+undo, save/reopen, and replay. Share a `.tipbrush` attachment to another device and
+verify both sources survive. Rotate and resize the window with a full favorites
+bar: it must never scroll or overflow, and the full library remains reachable.
+Share-sheet recipients and real stylus latency still need physical-device validation.
+
+## Android media canvas import and playback
+
+`VideoFrameDecoderTest` injects Android retriever failures to cover null/throwing
+scaled decoding at 830 ms, same-timestamp unscaled recovery, orientation-aware
+downscaling, bitmap ownership, remembered fallback mode, one bounded reopen,
+source-open failures, diagnostic reporting, and no extra allocations after OOM.
+These JVM tests exercise recovery policy, not vendor codec support. On the
+affected device, retry the original video at 830 ms, scrub in both directions,
+save/reopen, and export; if it still fails, collect the new local decode events
+and original media for a codec-specific reproduction. Include HEVC/HDR phone
+recordings as well as H.264 in physical-device checks.
+`VideoFrameDecoderInstrumentedTest` forces the scaled API to return null while
+using the real Android decoder for fallback. It compares portrait H.264 frame
+pixels and preview sizes across forward/backward seeks and the last frame.
+The fallback regression and all 13 existing media/clip instrumentation checks
+passed on the API 35 tablet emulator. `assembleDebug test lint` also passed;
+the original failing Samsung video still needs physical-device verification.
+
+Core MediaTimelineTest covers gaps, overlap replacement, unchanged holds after FPS
+changes, grid snapping, fractional export cadence, and equal source duration across
+export modes. Runtime tests cover free scrubbing without new cels, authored drawing
+creation, active layers in gaps, and sparse cel retention across 10,000 positions.
+
+MediaImportInstrumentedTest uses Android codecs for EXIF sizing, GIF seeking,
+60 FPS MP4 import without source slots, local asset independence, repeated saves,
+portable transfer, latest-only previews, and correct paint/source export samples.
+MediaPlaybackInstrumentedTest exercises the real native player and DrawingSurface:
+source-speed playback at low drawing FPS, rapid seeks, hardware-video/raster pixel
+alignment in a screenshot, adding a drawing in a gap, background/resume behavior,
+one-tap restart at the end, and both MP4 export cadences with original duration
+and timestamps. Migration coverage includes the early source asset location.
+
+Validated on the API 35 tablet emulator: all seven media instrumentation tests
+passed. The complete Gradle build, unit suites (313 distinct tests), and lint also
+passed. Manual UI checks covered reopening an older media project and the export
+timing choices.
+
+```sh
+./gradlew :drawing-android:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=dev.tipstroke.drawing.android.MediaImportInstrumentedTest,dev.tipstroke.drawing.android.MediaPlaybackInstrumentedTest
+```
+
+On physical devices, import portrait, rotated, long-GOP, and variable-rate videos,
+and transparent GIFs with disposal changes. Scrub both directions, add drawings,
+change holds/FPS, paint/undo, save/reopen, background/resume, and compare exports.
+Verify zoom/pan alignment, no thumbnail refresh churn, drawing only after matching
+seeks, and stable memory. Emulator checks do not establish physical-device frame
+pacing, battery/thermal cost, or stylus latency. MP4 output codec limits vary by device.
+
+## Tip icons, hover labels, and visual slider limits
+
+- `BrushFavoritesDockTest` checks icon accessibility, fitting without scrolling,
+  delayed hover labels, leaving before the delay, touch holds, and tip selection.
+- `BrushStrokePreviewViewTest` checks thumbnail changes for custom shape/grain,
+  tilt and color dynamics, plus bitmap cache invalidation and endpoint size.
+- `BrushCreatorFlowTest` checks editing and applying a drawn source, cancel,
+  endpoint previews without draft mutation, and saving/reopening the definition.
+- Review native screenshots of the phone and tablet docks and the Tip Studio
+  grain controls. On a hover-capable Android device, move the pencil between tips
+  without touching: only the currently hovered name should appear after 650 ms.
+  Touch/pen taps must still select immediately; test a touch hold for labels on
+  devices without hover. Import transparent PNG and opaque textured images from
+  the Shape/Grain image-plus actions, edit them with Draw source, and share/reimport
+  the resulting `.tipbrush` to confirm both source masks travel with the tip.
+
+
+## Long animation working storage and resolution reduction
+
+`AnimationStorageTest` covers edited-cel eviction/reload, stale compression after
+an intervening edit, and storage failure retaining original pixels.
+`LazyAnimationTest` verifies disk-backed cels survive atomic saves and export with
+no resident PNG payload. `ResolutionReductionTest` compares filtered pixels across
+tile boundaries, preserves IDs/groups/image masks/timing across save/reopen,
+reduces a 2,160-frame (three-minute at 12 FPS) timeline while cold cels remain
+unloaded, verifies preparation failure rollback, media-scale compatibility, and
+an increased layer allowance through the surface entry point.
+
+Physical-device follow-up: import a three-minute clip, draw across the timeline,
+watch memory after leaving frames, revisit and edit cold cels, reduce resolution,
+save/reopen and export both cadences. Verify video/GIF/color-picker alignment at
+50% and 25%, backgrounding during reduction, and storage-full behavior. Inspect
+actual playback frame pacing, export time, thermals and pen latency on the tablet;
+JVM tests do not establish those properties. MP4 export remains silent.
+
+## Single-track video editing
+
+`VideoEditTest` checks split/delete/reorder source ranges, boundary selection,
+overlap duration, validation, keyframe replacement, and exact curve preservation
+through splits/trims and source-range restoration for all three easing modes. JVM `ClipMediaTest` checks
+bounded history, retained drawing times after shortening the track, and invalid
+asset references/ranges. `MediaTimelinePanelTest` exercises splitting, saving a
+scale keyframe, and extending a photo hold; it writes `build/qa/video-timeline.png`.
+
+`ClipMediaInstrumentedTest` uses real Android image/video decoding. It checks
+crossfade pixels and keyed movement, repeated atomic saves/reopen/undo, converted
+legacy source paths, mixed-video cut order in MP4 output, edited duration,
+portable transfer, latest-only seeks, native preview pixels, real-time playback,
+and background/resume. File-backed ImageDecoder is not implemented by the JVM
+Robolectric runtime; these checks belong in instrumentation.
+
+```sh
+./gradlew :drawing-android:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=dev.tipstroke.drawing.android.ClipMediaInstrumentedTest,dev.tipstroke.drawing.android.MediaImportInstrumentedTest,dev.tipstroke.drawing.android.MediaPlaybackInstrumentedTest
+```
+
+On a physical tablet: combine portrait and landscape photos/video, set two pose
+keys, crossfade, split twice/remove the middle, reorder clips and undo/redo.
+Save/reopen/share the project; compare exported timing and pixels to the preview.
+Test long-GOP/high-resolution footage, cancellation, low disk space, and pen input
+after scrubbing/import. Confirm drawing overlays stay at overall timeline times.
+Review short-landscape and portrait controls; **Drawings** expands the overlay
+controls while clip tools remain a single horizontally scrollable row. MP4 is
+silent; emulator correctness checks do not establish physical playback throughput.
+
+Validated on the API 35 tablet emulator: all six clip-editing instrumentation
+checks and all seven existing media import/playback checks passed. The full
+`assembleDebug test lint` run passed; final clip lookup/control adjustments also
+passed core/UI tests, lint, APK assembly, and the six clip instrumentation checks.
+
+### Dense brushes and size units
+
+`BrushSizeControlsTest`, `BrushSizeUnitTest`, `StampPathTest`,
+`DrawingSurfaceAirbrushTest`, `AirbrushPreviewTest`, and `StampBrushRenderingTest`
+cover the unit menu/persistence, zoom conversion, subpixel continuity, frozen stroke
+size, cancellation, bounded preview memory, preview coverage, and the supplied
+180 px / 0.02-spacing / 0.5834822-flow round stamp reproduction. Existing native
+`TileStoreTest` pressure, batch, undo, and replay cases cover the eraser changes.
+
+On a physical tablet, run:
+
+```sh
+./gradlew :drawing-android:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=dev.tipstroke.drawing.android.BrushPerformanceInstrumentedTest,dev.tipstroke.drawing.android.LiveEraserInstrumentedTest
+```
+
+Inspect `brush-qa/render-times.txt` and `eraser-qa/update-times.txt` in connected-test
+additional output. These report rendering time, not pen-to-photon latency. Compare
+fast diagonal/looping stylus and finger strokes on 128, 2048 and 8192 px canvases,
+with the imported round stamp, Airbrush and soft Eraser. Try both size units at fit,
+1× and high zoom, a long pressure-changing stroke, cancellation, undo/redo,
+selection/reference clips, and painting over lower visible layers. Watch both the
+moving tip and pen-up handoff. No physical Android device was connected for the
+November 8, 2026 implementation checks, so device timings remain to be collected.
+
+
+For physical-device brush profiling at the maximum one-layer tablet reproduction
+size (5632 square), run `ScreenStrokePerformanceTest`. It writes
+`brush-qa/screen-strokes.txt` to connected-test additional output. Use
+`LiveStampInstrumentedTest` for shape/grain/rotation coverage and exact undo/redo,
+`JetpackInkInstrumentedTest` for native Ink/GPU handoff and touch cancellation,
+and `OneLayerMemoryInstrumentedTest` for fully painted one-layer memory headroom.
+`StampBrushRenderingTest` draws across tiles through the normal input path for every bundled stamp tip and the custom tip template. It compares the visible frames before and after lift and verifies undo.
+The landscape Ink Studio layout is covered by `BrushCreatorFlowTest`, which saves
+`app/build/qa/ink-studio-landscape.png`. Synthetic event timings exclude physical
+input and display scanout; they cannot prove a no-lag stylus experience.
+
+`LiveEraserInstrumentedTest.nativeCoverageMatchesKotlinForPressureChangesAndCrossings`
+requires the packaged NDK kernel to load and compares its output byte-for-byte with
+the Kotlin fallback. `AirbrushCommitInstrumentedTest` checks shared blur-region
+coverage across tile boundaries, selection clipping, and exact undo/redo. NDK
+28.2.13676358 and CMake 3.22.1 are pinned in `:drawing-android`.
+
+For sustained coverage use `ScreenStrokePerformanceTest#reportFastWholeCanvasCoverage`:
+32 sweeps over four seconds at 250 Hz on a 5632 square. Optional instrumentation
+arguments `performanceTip` and `performanceSpacing` isolate construction costs.
+Read the timing report: successful test completion is not a latency pass.
+`InkPreviewInstrumentedTest` verifies automatic initial/changed previews;
+`UndoPixelSnapshotInstrumentedTest` checks compressed premultiplied bytes exactly.
+
+Soft preset device check (2026-11-14, Xiaomi 23043RP34G / Android 14): all 16
+size/pressure/input-spacing cases rendered; maximum measured interior alpha
+range was 4/255. The initial strict 2/255 assertion failed. The regression budget
+is now explicitly 4/255; that revised assertion has not been rerun on device.
+This is a limited straight-stroke measurement, not visual/performance sign-off.
+
+## Layer blends and color harmony
+
+`ColorHarmonyTest` checks all five hue relationships, wraparound and invalid input.
+`LayerBlendingTest` runs with native Robolectric graphics and checks all 17 modes
+against composite sampling at partial opacity on both sides of a tile boundary,
+known Multiply values, metadata undo/redo, duplication, save/load, PNG export and
+process replay. For device QA, draw overlapping strokes on a non-normal layer,
+change opacity, clip to a partially transparent layer, then compare an exported PNG
+with the canvas. Check the Harmony tab on a narrow phone and a tablet, including
+selecting a suggestion and saving it in the existing color shelf.
+
+`BlendModeScrollerTest` verifies drag-to-preview without tapping, initial selection,
+first/last modes, and one finish callback on dismissal. `LayerBlendingTest` also
+checks a comparison's single undo step, selection changes and no-op comparisons.
+
+## Integrated Apple/shared controls checks
+
+Codemagic's `ios-simulator` workflow uses JDK 17 and Xcode 27.0. It runs common
+Kotlin tests on Apple Silicon, then `tools/ios-test.sh` on iPhone and iPad and an
+unsigned device build. The app build invokes the shared Kotlin framework itself.
+The UI test opens the shared brush and color panels, draws, undoes/redoes, rotates,
+adds a layer, saves and reopens. App-hosted tests exercise actual Swift ↔ Kotlin
+callbacks and preference round trips, layer locks, duplication, image import,
+blend composition, version-1 document migration and transparent PNG output.
+
+On Linux, run `:core:jvmTest :shared-ui:jvmTest :app:testDebugUnitTest` and
+`:app:assembleDebug`. The common color and brush package tests are the same sources
+compiled for Apple. `-Ptipstroke.appleOnly=true :core:jvmTest :shared-ui:jvmTest`
+also checks that Apple-only Gradle configuration does not require the Android SDK.
+None of these Linux checks substitutes for the Xcode job or physical iPad testing.
+
+On a physical iPad, check force/tilt shading, Pencil double-tap, finger palm
+rejection, two-finger navigation/cancellation, eyedropper cancellation, a continuous
+airbrush stroke, keyboard shortcuts, Split View/Stage Manager resizing and sheet
+scrolling in landscape. Verify image imports fit the canvas and can be undone,
+all blend modes agree between display and PNG, and alpha lock preserves transparent
+pixels. Review input latency and peak memory on a large multi-layer document.
+
+Local parity-port check (2026-11-18, Linux, Kotlin 2.2.21): 62 core JVM tests,
+6 shared UI JVM tests, 102 Android app unit tests and 244 Android drawing unit tests
+passed (414 total). `:app:assembleDebug` and `:app:lintDebug` passed; lint reports
+26 warnings and no errors. Swift 5.10 syntax parsing includes app, unit and UI test
+sources. Generated project determinism and `git diff --check` pass. These results do
+not include an Apple compile, simulator execution or physical-device validation.
+
+New common checks cover imported-tip coverage/borders, grain depth, stamp placement
+across sample batches, Android brush library/pack formats, exposure-based ping-pong
+and saved-palette validation/persistence. New Apple tests cover selected fill across
+a tile boundary, selection move/undo, dither coordinates, frame-aware undo and
+save/reopen, GIF frame count, clipping/reference constraints, pigment-conserving
+smudge, and imported Kotlin brush sources rendered by Core Graphics. They are
+checked in for the Codemagic iPhone/iPad run, not executed on Linux.
+
+Additional physical checks: draw a custom tip across tile boundaries with scatter,
+rotation and grain; compare Android/iOS exports. Test fill cancellation/error limits,
+selection/inversion/clear and transform undo. Create two different animation frames,
+change holds and FPS, play all modes, toggle onion skins, reopen and compare GIF/MP4
+orientation and duration. Verify MP4 encoding on actual supported hardware. Exercise
+palettes, the quick-color row, imported/captured tip sources, clipping, reference
+strokes, merge, gallery thumbnails and document resize in portrait, landscape and
+narrow iPad windows. Native brush quality and all remaining `IOS.md` gaps must be
+resolved before claiming the two apps have full feature or visual parity.
+
+The creative-tools regression suite includes `PaintInsideTest`, `ElasticLineInputTest`,
+`MirrorWheelTest`, `ColorPushTest`, and `ShadowPullTest` in
+`:drawing-android`, plus portable curve geometry tests in `:core`.
+These cover native input cancellation, transient preview, sparse tile boundaries,
+selection/alpha constraints, exact recording patches, and one-gesture undo.
+
+Colorize/effects/ruler regressions: `MangaTipsTest`, `PerspectiveRulerTest`,
+`RasterEffectsTest`, and `ColorizeMaskTest` exercise portable rules. Android adds
+`PerspectiveRulerInputTest`, `RasterAdjustmentTest`, `RasterColorizeTest`, and
+`ColorizePersistenceTest` for native snapping, halos, source preservation,
+worker cancellation/revision checks, undo, saved recipes, and archive exchange.
+
+## iOS creative-tool regression suite
+
+`CreativeToolsTests` exercises shrinking lasso previews, cancellation, soft-alpha
+Paint inside, mirrored undo and document-coordinate selection clipping, Shadow
+pull across tiles, Color push undo, blur halo/immutable preview, colorize recipe
+save/reopen and compound undo, and manga grain registration across strokes.
+`NativeCreativeToolsTest` runs shared adapter checks on JVM and Apple targets.
+
+Run the existing `ios-simulator` Codemagic workflow or `./tipstroke ios-test` on
+macOS for UIKit compilation and XCTest. Before device signoff, use Pencil and
+finger input to check lasso backtracking, Calligraphy hairlines and broad downstrokes, Elastic hold/bend/lift,
+mirror placement, off-canvas ruler coordinates, Shadow pull Cancel, and effect /
+colorize Preview → Cancel/Apply → Undo/Redo. Test at tile boundaries and zoomed in.
+Swift syntax parsing and JVM success on Linux do not execute these UIKit tests.
+
+The iOS editor flow also opens Tips, selects a Manga tip from the native group
+menu, makes a rectangular selection, and clears it with the canvas shortcut.
+
+### Mirror eraser and sliding picker
+
+On a fresh Android API 35 emulator installation, create a 1200×800 white canvas.
+Hold the sidebar eraser, slide to **Adjust tip**, pause for its name, then slide
+to **Brush aids** and release. Enable four-copy Mirror wheel, paint with a
+contrasting color, then erase across one copy. Check all four positions while
+the finger is still down and again after release. On a second layer, repeat with
+colored paint underneath to check that both the preview and saved stroke expose
+the lower layer.
+
+On 2026-11-20 the clean-install emulator run opened the icon grid, displayed
+the dwell label and selected Brush aids on release. All four sampled locations
+changed from coral to white during erasure and stayed white after release.
+The app process survived and the crash buffer stayed empty. The Android raster
+regression test separately checks the live preview over a colored lower layer.

@@ -1,0 +1,1901 @@
+part of 'document_settings.dart';
+
+/// Dock at the screen edge and use the toolbar anchor for vertical clearance.
+/// The transparent barrier lets artists compare their layers against the paper.
+Future<void> showLayersPanel(
+  BuildContext context,
+  Sketch doc,
+  VoidCallback onChanged, {
+  Rect? anchor,
+  Rect Function()? visibleDocumentRect,
+  LayerThumbnailCache? thumbnails,
+  VoidCallback? onPreview,
+  Future<void> Function(String layerId)? onCanvasTransform,
+  Future<void> Function(String layerId)? onCanvasFilter,
+  VoidCallback? onMediaTrack,
+  ValueChanged<String>? onMediaClip,
+  ValueChanged<String>? onMediaTransform,
+}) {
+  final overlay = Navigator.of(
+    context,
+    rootNavigator: true,
+  ).overlay?.context.findRenderObject();
+  final point = anchor == null || overlay is! RenderBox
+      ? anchor
+      : Rect.fromPoints(
+          overlay.globalToLocal(anchor.topLeft),
+          overlay.globalToLocal(anchor.bottomRight),
+        );
+  return showGeneralDialog<void>(
+    context: context,
+    barrierDismissible: true,
+    barrierColor: Colors.transparent,
+    barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
+    transitionDuration: const Duration(milliseconds: 130),
+    pageBuilder: (context, _, _) => LayoutBuilder(
+      builder: (context, box) {
+        final media = MediaQuery.of(context);
+        const gap = 8.0;
+        final safe = Rect.fromLTRB(
+          media.padding.left + gap,
+          media.padding.top + gap,
+          box.maxWidth - media.padding.right - gap,
+          box.maxHeight -
+              math.max(media.padding.bottom, media.viewInsets.bottom) -
+              gap,
+        );
+        if (safe.isEmpty) return const SizedBox.shrink();
+        final width = math.min(
+          safe.width,
+          (safe.width * .67).clamp(260.0, 312.0),
+        );
+        final hasAnchor =
+            point != null &&
+            point.overlaps(Rect.fromLTWH(0, 0, box.maxWidth, box.maxHeight));
+        final below = hasAnchor
+            ? (point.bottom + gap).clamp(safe.top, safe.bottom)
+            : safe.top;
+        final above = hasAnchor
+            ? (point.top - gap).clamp(safe.top, safe.bottom)
+            : safe.top;
+        final opensUp =
+            hasAnchor &&
+            safe.bottom - below < math.min(safe.height * .58, 280) &&
+            above - safe.top > safe.bottom - below;
+        final available = opensUp ? above - safe.top : safe.bottom - below;
+        final maxHeight = math.min(
+          available,
+          math.min(560.0, safe.height * (safe.height > safe.width ? .55 : .84)),
+        );
+        final left = safe.right - width;
+        return Stack(
+          children: [
+            Positioned(
+              left: left,
+              width: width,
+              top: opensUp ? null : below,
+              bottom: opensUp ? box.maxHeight - above : null,
+              child: Material(
+                key: const ValueKey('layers-palette'),
+                elevation: 12,
+                clipBehavior: Clip.antiAlias,
+                color: canvasControlSurface,
+                shadowColor: Colors.transparent,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(15),
+                  side: const BorderSide(color: Color(0xff45464c)),
+                ),
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(maxHeight: maxHeight),
+                  child: _LayerControls(
+                    doc: doc,
+                    thumbnails: thumbnails,
+                    onPreview: onPreview,
+                    onCanvasTransform: onCanvasTransform,
+                    onCanvasFilter: onCanvasFilter,
+                    onMediaTrack: onMediaTrack,
+                    onMediaClip: onMediaClip,
+                    onMediaTransform: onMediaTransform,
+                    onChanged: onChanged,
+                    visibleDocumentRect: visibleDocumentRect,
+                    floating: true,
+                    height: maxHeight,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        );
+      },
+    ),
+  );
+}
+
+/// Keep the track and adjacent controls fixed as the percentage changes.
+class _OpacityLabel extends StatelessWidget {
+  const _OpacityLabel(this.value, this.style, {this.prefix = ''});
+  final double value;
+  final TextStyle style;
+  final String prefix;
+
+  @override
+  Widget build(BuildContext context) => IndexedStack(
+    index: 1,
+    alignment: AlignmentDirectional.centerStart,
+    children: [
+      Text('${prefix}100%', style: style),
+      Text('$prefix${(value * 100).round()}%', style: style),
+    ],
+  );
+}
+
+class _LayerControls extends StatefulWidget {
+  const _LayerControls({
+    required this.doc,
+    required this.onChanged,
+    this.thumbnails,
+    this.onPreview,
+    this.onImporting,
+    this.onCanvasTransform,
+    this.onCanvasFilter,
+    this.onMediaTrack,
+    this.onMediaClip,
+    this.onMediaTransform,
+    this.visibleDocumentRect,
+    this.floating = false,
+    this.height = double.infinity,
+  });
+  final Sketch doc;
+  final VoidCallback onChanged;
+  final LayerThumbnailCache? thumbnails;
+  final VoidCallback? onPreview;
+  final ValueChanged<bool>? onImporting;
+  final Future<void> Function(String layerId)? onCanvasTransform, onCanvasFilter;
+  final VoidCallback? onMediaTrack;
+  final ValueChanged<String>? onMediaClip, onMediaTransform;
+  final Rect Function()? visibleDocumentRect;
+  final bool floating;
+  final double height;
+
+  @override
+  State<_LayerControls> createState() => _LayerControlsState();
+}
+
+class _LayerControlsState extends State<_LayerControls>
+    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
+  static const accent = Color(0xffff836d);
+  static const dropColor = Color(0xff75a7ff);
+  double rowHeight = 58;
+  static const groupHeadingHeight = 44.0;
+  Sketch get doc => widget.doc;
+  late final scroll = ScrollController(
+    initialScrollOffset: _layerTop(doc.activeLayer),
+  );
+  final _rowKeys = <String, GlobalKey>{},
+      _thumbnailKeys = <String, GlobalKey>{};
+  ScrollableState? _dragScroll;
+  EdgeDraggingAutoScroller? _mediaScroll;
+  late final Ticker _dragTicker = createTicker(_scrollDrag);
+  Duration _lastDragTick = Duration.zero;
+  OverlayEntry? _dragOverlay;
+  String? _dragging;
+  int? _dragPointer;
+  final _otherDragContacts = <int>{};
+  bool _dragMoved = false;
+  final _dropPreviewFrame = _LayerPreviewFrame();
+  (String, bool, bool)? _proposedDrop;
+  Offset _dragPoint = Offset.zero, _dragStart = Offset.zero;
+  final draftOpacity = ValueNotifier<double?>(null);
+  final _opacityFrame = _LayerPreviewFrame();
+  String? opacityLayer;
+  String? expandedLayer, editableName;
+  bool importing = false;
+  String? importError;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final scaler = MediaQuery.textScalerOf(context);
+    rowHeight = math.max(58, (scaler.scale(13) + scaler.scale(11)) * 1.5 + 6);
+  }
+
+  @override
+  void didHaveMemoryPressure() {
+    setState(doc.reportMemoryPressure);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _clearDrag();
+    _stopMediaScroll();
+    _dragTicker.dispose();
+    clearOpacity();
+    doc.releaseOpacityPreviewCache();
+    draftOpacity.dispose();
+    scroll.dispose();
+    super.dispose();
+  }
+
+  bool _startsGroup(int i) {
+    final group = doc.layerGroup(i);
+    return group != null &&
+        (i + 1 == doc.layerCount || doc.layerGroup(i + 1) != group);
+  }
+
+  void _stopMediaScroll() {
+    _mediaScroll?.stopAutoScroll();
+    _mediaScroll = null;
+  }
+
+  double _layerTop(int index) {
+    var top = 0.0;
+    for (var i = doc.layerCount - 1; i > index; i--) {
+      top += rowHeight + (_startsGroup(i) ? groupHeadingHeight : 0);
+    }
+    return top;
+  }
+
+  Rect? _bounds(BuildContext? context) {
+    final box = context?.findRenderObject();
+    if (box is! RenderBox || !box.attached || !box.hasSize) return null;
+    return box.localToGlobal(Offset.zero) & box.size;
+  }
+
+  List<LayerDropRow> _dropRows() => [
+    for (var i = doc.layerCount - 1; i >= 0; i--)
+      (
+        id: doc.layerId(i),
+        group: doc.layerGroup(i),
+        bounds: _bounds(_rowKeys[doc.layerId(i)]?.currentContext),
+        thumbnail: _bounds(_thumbnailKeys[doc.layerId(i)]?.currentContext),
+      ),
+  ];
+
+  int _findLayer(String id) =>
+      List.generate(doc.layerCount, doc.layerId).indexOf(id);
+
+  Rect? _dragViewport() => _bounds(_dragScroll?.context);
+
+  void _startDrag(
+    String id,
+    ScrollableState scrollable,
+    PointerDownEvent down,
+  ) {
+    if (_dragPointer != null) return;
+    setState(() => _dragging = id);
+    _dragPoint = _dragStart = down.position;
+    _dragMoved = false;
+    _dragScroll = scrollable;
+    _dragPointer = down.pointer;
+    GestureBinding.instance.pointerRouter.addGlobalRoute(_dragEvent);
+    final overlay = Overlay.of(context);
+    final entry = OverlayEntry(builder: (_) => _dragFeedback(overlay));
+    _dragOverlay = entry;
+    overlay.insert(entry);
+    _moveDrag(down.position);
+  }
+
+  // The held row can scroll out of the list and be disposed before release.
+  void _dragEvent(PointerEvent event) {
+    if (event.pointer != _dragPointer) {
+      if (event is PointerDownEvent) {
+        _otherDragContacts.add(event.pointer);
+        _dropPreviewFrame.schedule(_previewDrag);
+      }
+      if (event is PointerUpEvent || event is PointerCancelEvent) {
+        _otherDragContacts.remove(event.pointer);
+      }
+      return;
+    }
+    if (event is PointerMoveEvent) {
+      _dragMoved |= (event.position - _dragStart).distance > 4;
+      _moveDrag(event.position);
+    } else if (event is PointerUpEvent) {
+      if (_otherDragContacts.isNotEmpty) {
+        _clearDrag();
+      } else if (_dragMoved) {
+        _finishDrag(event.position);
+      } else {
+        final layer = _findLayer(_dragging!);
+        _clearDrag();
+        if (layer >= 0) toggleSelection(layer);
+      }
+      if (mounted) setState(() {});
+    } else if (event is PointerCancelEvent) {
+      _clearDrag();
+      if (mounted) setState(() {});
+    }
+  }
+
+  void _moveDrag(Offset point) {
+    _dragPoint = point;
+    if (_dragMoved) _dropPreviewFrame.schedule(_previewDrag);
+    _dragOverlay?.markNeedsBuild();
+    if (_dragSpeed() == 0) {
+      _dragTicker.stop();
+    } else if (!_dragTicker.isActive) {
+      _lastDragTick = Duration.zero;
+      _dragTicker.start();
+    }
+  }
+
+  double _dragSpeed() {
+    final viewport = _dragViewport();
+    // A held row can travel beyond the top or bottom while scrolling.
+    // Leaving the list sideways stops scrolling; dropping still requires
+    // a point inside the list.
+    if (viewport == null || viewport.isEmpty ||
+        _dragPoint.dx < viewport.left || _dragPoint.dx >= viewport.right) return 0;
+    final edge = math.min(40.0, viewport.height / 2);
+    final fromTop = _dragPoint.dy - viewport.top;
+    final fromBottom = viewport.bottom - _dragPoint.dy;
+    if (fromTop < edge) return -750 * (1 - fromTop / edge).clamp(0, 1);
+    if (fromBottom < edge) return 750 * (1 - fromBottom / edge).clamp(0, 1);
+    return 0;
+  }
+
+  void _scrollDrag(Duration elapsed) {
+    final position = _dragScroll?.position;
+    final speed = _dragSpeed();
+    final seconds = (elapsed - _lastDragTick).inMicroseconds / 1000000;
+    _lastDragTick = elapsed;
+    if (position == null || speed == 0) {
+      _dragTicker.stop();
+    } else if (seconds > 0) {
+      final next = (position.pixels + speed * seconds.clamp(0, .05)).clamp(
+        position.minScrollExtent,
+        position.maxScrollExtent,
+      );
+      if (next != position.pixels) {
+        position.jumpTo(next);
+        _dropPreviewFrame.schedule(_previewDrag);
+        _dragOverlay?.markNeedsBuild();
+      } else {
+        _dragTicker.stop();
+      }
+    }
+  }
+
+  void _previewDrag() {
+    final id = _dragging, viewport = _dragViewport();
+    final target = id == null || viewport == null || _otherDragContacts.isNotEmpty
+        ? null : locateLayerDrop(_dropRows(), id, _dragPoint, viewport);
+    final next = target == null ? null : (target.id, target.above, target.lineY == null);
+    if (_proposedDrop == next) return;
+    _proposedDrop = next;
+    final changed = next == null
+        ? doc.clearLayerDropPreview()
+        : doc.previewLayerDrop(_findLayer(id!), _findLayer(next.$1),
+            above: next.$2, group: next.$3);
+    if (changed) widget.onPreview?.call();
+  }
+
+  void _clearDrag() {
+    _dropPreviewFrame.cancel();
+    _proposedDrop = null;
+    if (doc.clearLayerDropPreview()) widget.onPreview?.call();
+    if (_dragPointer != null) {
+      GestureBinding.instance.pointerRouter.removeGlobalRoute(_dragEvent);
+    }
+    _otherDragContacts.clear();
+    _dragPointer = null;
+    _dragTicker.stop();
+    _dragScroll = null;
+    _dragOverlay?.remove();
+    _dragOverlay?.dispose();
+    _dragOverlay = null;
+    _dragging = null;
+  }
+
+  void _finishDrag(Offset point) {
+    final id = _dragging, viewport = _dragViewport();
+    final target = id == null || viewport == null
+        ? null
+        : locateLayerDrop(_dropRows(), id, point, viewport);
+    _clearDrag();
+    if (id == null || target == null) return;
+    update(
+      doc.dropLayer(
+        _findLayer(id),
+        _findLayer(target.id),
+        above: target.above,
+        group: target.lineY == null,
+      ),
+    );
+  }
+
+  Widget _dragFeedback(OverlayState overlay) {
+    final id = _dragging, viewport = _dragViewport();
+    final box = overlay.context.findRenderObject();
+    if (id == null || viewport == null || box is! RenderBox || !box.hasSize) {
+      return const SizedBox.shrink();
+    }
+    final from = _findLayer(id);
+    if (from < 0) return const SizedBox.shrink();
+    final rows = _dropRows();
+    final target = locateLayerDrop(rows, id, _dragPoint, viewport);
+    var hint = 'Release to keep in place';
+    if (target != null) {
+      final destination = _findLayer(target.id);
+      final name = doc.layerName(destination);
+      final group = doc.layerGroup(destination);
+      if (target.lineY == null) {
+        hint = group == null ? 'Group with $name' : "Add to $name’s group";
+      } else {
+        final unit = group != null && group != doc.layerGroup(from)
+            ? '$name’s group'
+            : name;
+        hint = 'Move ${target.above ? 'above' : 'below'} $unit';
+      }
+    }
+    final origin = box.localToGlobal(Offset.zero);
+    final local = _dragPoint - origin;
+    final line = target?.lineY;
+    final thumb = line != null || target == null
+        ? null
+        : rows
+              .firstWhere((row) => row.id == target.id)
+              .thumbnail
+              ?.shift(-origin);
+    return IgnorePointer(
+      child: Stack(
+        children: [
+          if (line != null)
+            Positioned(
+              key: const ValueKey('layer-insertion-line'),
+              left: viewport.left - origin.dx + 8,
+              right: box.size.width - viewport.right + origin.dx + 8,
+              top: line - origin.dy - 1,
+              height: 2,
+              child: const ColoredBox(color: dropColor),
+            ),
+          if (thumb != null)
+            Positioned.fromRect(
+              key: const ValueKey('layer-group-target'),
+              rect: thumb,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  border: Border.all(color: dropColor, width: 2),
+                ),
+              ),
+            ),
+          Positioned(
+            left: (local.dx + 14).clamp(viewport.left - origin.dx,
+                math.max(viewport.left - origin.dx, viewport.right - origin.dx - 156)),
+            top: (local.dy - 54).clamp(0, math.max(0, box.size.height - 54)),
+            width: 156,
+            child: Material(
+              elevation: 5,
+              color: const Color(0xff282930),
+              borderRadius: BorderRadius.circular(8),
+              child: Padding(
+                padding: const EdgeInsets.all(7),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      doc.layerName(from),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(color: Colors.white),
+                    ),
+                    Semantics(
+                      liveRegion: true,
+                      child: Text(
+                        hint,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(color: dropColor, fontSize: 11),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void clearOpacity() {
+    if (opacityLayer == null) return;
+    _opacityFrame.cancel();
+    opacityLayer = null;
+    draftOpacity.value = null;
+    if (doc.clearLayerAppearancePreview()) widget.onPreview?.call();
+  }
+
+  void update(bool changed) {
+    if (!changed) return;
+    widget.onChanged();
+    if (mounted) setState(() {});
+  }
+
+  void revealActive() {
+    if (!widget.floating) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !scroll.hasClients) return;
+      final top = _layerTop(doc.activeLayer);
+      final extent = scroll.position.viewportDimension;
+      final offset = top < scroll.offset
+          ? top
+          : math.max(scroll.offset, top + rowHeight - extent);
+      scroll.jumpTo(offset.clamp(0, scroll.position.maxScrollExtent));
+    });
+  }
+
+  void add() {
+    expandedLayer = editableName = null;
+    update(doc.addLayer());
+    revealActive();
+  }
+
+  Future<void> importPhoto() async {
+    if (importing) return;
+    final changed = widget.onChanged;
+    final onImporting = widget.onImporting;
+    onImporting?.call(true);
+    setState(() {
+      importing = true;
+      importError = null;
+    });
+    try {
+      if (await importLayerPhoto(doc)) {
+        changed();
+        if (mounted) revealActive();
+      }
+    } catch (error) {
+      if (mounted)
+        setState(
+          () => importError = error is FormatException
+              ? error.message
+              : 'Could not import the photo. $error',
+        );
+    } finally {
+      onImporting?.call(false);
+      if (mounted) setState(() => importing = false);
+    }
+  }
+
+  void toggleSelection(int index) {
+    final prior = doc.activeLayer;
+    if (!doc.toggleLayerSelection(index)) return;
+    if (doc.activeLayer != prior) widget.onChanged();
+    setState(() {});
+  }
+
+  void _selectRow(int index, {bool expand = false}) {
+    final id = doc.layerId(index);
+    final open = expand && expandedLayer != id;
+    clearOpacity();
+    setState(() {
+      expandedLayer = open ? id : null;
+      editableName = id;
+    });
+    update(doc.selectLayer(index));
+    if (open) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final row = _rowKeys[id]?.currentContext;
+        if (mounted && row != null && expandedLayer == id) {
+          Scrollable.ensureVisible(
+            row,
+            alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
+          );
+        }
+      });
+    }
+  }
+
+  Widget actionIcon(
+    String label,
+    IconData icon,
+    VoidCallback? action, {
+    Color? color,
+  }) => IconButton(
+    tooltip: label,
+    onPressed: action,
+    visualDensity: VisualDensity.compact,
+    constraints: const BoxConstraints(minWidth: 40, minHeight: 40),
+    padding: EdgeInsets.zero,
+    icon: Icon(icon, size: 19, color: color),
+  );
+
+  Future<void> settings(int i) => showDialog<void>(
+    context: context,
+    builder: (_) => _LayerSettings(
+      doc: doc,
+      index: i,
+      onChanged: () => update(true),
+      onPreview: widget.onPreview,
+    ),
+  );
+
+  Widget _groupHeading(int index) {
+    final group = doc.layerGroup(index);
+    var count = 0, selected = true;
+    for (int i = 0; i < doc.layerCount; i++) {
+      if (doc.layerGroup(i) != group) continue;
+      count++;
+      if (!doc.isLayerSelected(i)) selected = false;
+    }
+    return SizedBox(
+      height: groupHeadingHeight,
+      child: Row(
+        children: [
+          Expanded(
+            child: Semantics(
+              selected: selected,
+              child: Tooltip(
+                message: 'Select group',
+                child: TextButton.icon(
+                  style: TextButton.styleFrom(
+                    alignment: AlignmentDirectional.centerStart,
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                  ),
+                  onPressed: () => update(doc.selectLayerGroup(index)),
+                  icon: Icon(
+                    selected ? Icons.check : Icons.folder_outlined,
+                    size: 16,
+                  ),
+                  label: Text(
+                    'Group · $count layers',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ),
+            ),
+          ),
+          actionIcon(
+            'Ungroup',
+            Icons.layers_clear_outlined,
+            () => update(doc.ungroup(index)),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget row(int i) {
+    final id = doc.layerId(i);
+    return Column(
+      key: _rowKeys.putIfAbsent(id, GlobalKey.new),
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (_startsGroup(i)) _groupHeading(i),
+        SizedBox(
+          height: rowHeight,
+          child: _LayerDragGesture(
+            start: (scrollable, down) => _startDrag(id, scrollable, down),
+            dragging: _dragging == id,
+            select: () => toggleSelection(i),
+            child: _layerRow(i),
+          ),
+        ),
+        if (doc.activeLayer == i && expandedLayer == id) _inlineSettings(i),
+      ],
+    );
+  }
+
+  Widget _layerRow(int i) {
+    final floating = widget.floating;
+    final active = i == doc.activeLayer, selected = doc.isLayerSelected(i);
+    final scheme = Theme.of(context).colorScheme;
+    final textColor = floating ? const Color(0xfff5f2ee) : scheme.onSurface;
+    final secondary = floating
+        ? const Color(0xffbdbbc1)
+        : scheme.onSurfaceVariant;
+    final marker = floating ? accent : scheme.primary;
+    Widget opacityLabel(double value) =>
+        _OpacityLabel(value, TextStyle(color: secondary, fontSize: 11));
+    final linkedColor = doc.layerLinkedColor(i);
+    final kind = linkedColor != null ? 'Linked color' : doc.layerPhoto(i) == null ? 'Paint' : 'Image';
+    final mode = doc.layerBlendMode(i);
+    final indented = doc.layerGroup(i) != null;
+    final selectionLabel =
+        '${selected ? 'Remove' : 'Add'} ${doc.layerName(i)} ${selected ? 'from' : 'to'} selection';
+    return Padding(
+      padding: EdgeInsets.fromLTRB(indented ? 16 : 6, 2, 6, 2),
+      child: Material(
+        color: selected
+            ? (floating ? const Color(0x8054484a) : scheme.secondaryContainer)
+            : (floating ? Colors.transparent : Colors.transparent),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(15),
+          side: BorderSide(
+            color: active
+                ? marker.withValues(alpha: .87)
+                : selected
+                ? dropColor
+                : const Color(0xff414349),
+          ),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: () => _selectRow(i),
+          child: Row(
+            children: [
+              Tooltip(
+                message: selectionLabel,
+                child: Semantics(
+                  button: true,
+                  label: selectionLabel,
+                  child: InkWell(
+                    onTap: () => toggleSelection(i),
+                    child: SizedBox(
+                      width: 46,
+                      height: 48,
+                      child: Center(
+                        child: Stack(
+                          clipBehavior: Clip.none,
+                          children: [
+                            ClipRRect(
+                              key: _thumbnailKeys.putIfAbsent(
+                                doc.layerId(i),
+                                GlobalKey.new,
+                              ),
+                              borderRadius: BorderRadius.circular(4),
+                              child: LayerArtworkThumbnail(
+                                doc: doc,
+                                index: i,
+                                size: layerThumbnailSize,
+                                cache: widget.thumbnails,
+                              ),
+                            ),
+                            if (linkedColor != null)
+                              Positioned(
+                                left: 0,
+                                bottom: 0,
+                                child: Container(
+                                  width: 14, height: 14,
+                                  decoration: BoxDecoration(
+                                    shape: BoxShape.circle, color: Color(linkedColor),
+                                    border: Border.all(color: Colors.white),
+                                  ),
+                                ),
+                              ),
+                            if (selected && doc.selectedLayerCount > 1)
+                              Positioned(
+                                right: -3,
+                                bottom: -3,
+                                child: DecoratedBox(
+                                  decoration: BoxDecoration(
+                                    color: marker,
+                                    shape: BoxShape.circle,
+                                  ),
+                                  child: const Icon(
+                                    Icons.check,
+                                    size: 13,
+                                    color: Color(0xff201c1b),
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (active && editableName == doc.layerId(i))
+                      _InlineLayerName(
+                        key: ValueKey(doc.layerId(i)),
+                        name: doc.layerName(i),
+                        color: textColor,
+                        onCommit: (name) => update(doc.renameLayer(i, name)),
+                      )
+                    else
+                      Text(
+                        doc.layerName(i),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: textColor,
+                          fontSize: 13,
+                          fontWeight: active
+                              ? FontWeight.w700
+                              : FontWeight.w500,
+                        ),
+                      ),
+                    Text(
+                      [
+                        if (active) 'Active',
+                        kind,
+                        if (mode != LayerBlendMode.normal) mode.label,
+                      ].join(' · '),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(color: secondary, fontSize: 11),
+                    ),
+                  ],
+                ),
+              ),
+              if (doc.isLayerLocked(i))
+                Icon(Icons.lock_outline, size: 13, color: secondary),
+              if (active)
+                RepaintBoundary(
+                  child: ValueListenableBuilder<double?>(
+                    valueListenable: draftOpacity,
+                    builder: (_, draft, _) => opacityLabel(
+                      opacityLayer == doc.layerId(i) && draft != null
+                          ? draft
+                          : doc.layerOpacity(i),
+                    ),
+                  ),
+                )
+              else
+                opacityLabel(doc.layerOpacity(i)),
+              actionIcon(
+                '${expandedLayer == doc.layerId(i) ? 'Collapse' : 'Expand'} settings for ${doc.layerName(i)}',
+                expandedLayer == doc.layerId(i)
+                    ? Icons.expand_less
+                    : Icons.expand_more,
+                () => _selectRow(i, expand: true),
+              ),
+              actionIcon(
+                '${doc.isLayerVisible(i) ? 'Hide' : 'Show'} layer ${i + 1}',
+                doc.isLayerVisible(i)
+                    ? Icons.visibility_outlined
+                    : Icons.visibility_off_outlined,
+                () => update(doc.setLayerVisible(i, !doc.isLayerVisible(i))),
+                color: doc.isLayerVisible(i) ? textColor : secondary,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _inlineSettings(int i) {
+    final photo = doc.layerPhoto(i);
+    return Padding(
+      padding: EdgeInsets.fromLTRB(doc.layerGroup(i) != null ? 16 : 6, 2, 6, 4),
+      child: Material(
+        borderRadius: BorderRadius.circular(15),
+        color: const Color(0xff292a2e),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              _InlineLayerBlend(
+                doc: doc,
+                index: i,
+                begin: clearOpacity,
+                onPreview: widget.onPreview,
+                onChanged: () => update(true),
+              ),
+              _opacitySlider(i, label: 'Layer opacity'),
+              if (photo != null)
+                PhotoScaleSlider(
+                  key: ValueKey(doc.layerId(i)),
+                  doc: doc,
+                  index: i,
+                  visibleDocumentRect: widget.visibleDocumentRect,
+                  onPreview: widget.onPreview,
+                  onChanged: widget.onChanged,
+                ),
+              if (photo != null)
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        'Original ${photo.width} × ${photo.height} px',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    actionIcon(
+                      'Move, resize or rotate image',
+                      Icons.open_with,
+                      doc.isLayerLocked(i) ? null : () => _transformPhoto(i),
+                    ),
+                  ],
+                ),
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: [
+                    actionIcon(
+                      'Duplicate layer',
+                      Icons.library_add_outlined,
+                      doc.layerCount + doc.selectedLayerCount <=
+                              Sketch.maxLayers
+                          ? () => update(doc.duplicateLayer(i))
+                          : null,
+                    ),
+                    PopupMenuButton<int>(
+                      tooltip: 'Clip to layer',
+                      icon: Icon(
+                        Icons.link,
+                        color: doc.layerClip(i) != null ? dropColor : null,
+                      ),
+                      onSelected: (source) => update(
+                        doc.setLayerClip(i, source < 0 ? null : source),
+                      ),
+                      itemBuilder: (_) => [
+                        const PopupMenuItem(value: -1, child: Text('None')),
+                        for (var source = 0; source < doc.layerCount; source++)
+                          if (doc.canClipLayer(i, source))
+                            PopupMenuItem(
+                              value: source,
+                              child: Text(doc.layerName(source)),
+                            ),
+                      ],
+                    ),
+                    if (photo == null)
+                      actionIcon(
+                        doc.isReferenceLayer(i)
+                            ? 'Turn off Reference strokes'
+                            : 'Use as Reference strokes',
+                        Icons.gesture,
+                        () => update(
+                          doc.setReferenceLayer(i, !doc.isReferenceLayer(i)),
+                        ),
+                        color: doc.isReferenceLayer(i) ? dropColor : null,
+                      ),
+                    if (photo != null) ...[
+                      actionIcon(
+                        'Fit image to canvas',
+                        Icons.fit_screen_outlined,
+                        doc.isLayerLocked(i)
+                            ? null
+                            : () => _resizePhoto(i, fit: true),
+                      ),
+                      actionIcon(
+                        'Original image size',
+                        Icons.photo_size_select_actual_outlined,
+                        doc.isLayerLocked(i)
+                            ? null
+                            : () => _resizePhoto(i, fit: false),
+                      ),
+                    ],
+                    actionIcon(
+                      'Merge down',
+                      Icons.merge_outlined,
+                      doc.canMergeLayerDown(i) ? () => _mergeDown(i) : null,
+                    ),
+                    actionIcon(
+                      'Delete layer',
+                      Icons.delete_outline,
+                      doc.layerCount > 1 && !doc.isLayerLocked(i)
+                          ? () => update(doc.deleteLayer(i))
+                          : null,
+                    ),
+                    menu(i),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _mergeDown(int index) {
+    try {
+      if (!doc.mergeLayerDown(index)) return;
+      expandedLayer = editableName = null;
+      update(true);
+      revealActive();
+    } on FormatException catch (error) {
+      showDialog<void>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Merge down'),
+          content: Text(error.message),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('OK'),
+            ),
+          ],
+        ),
+      );
+    }
+  }
+
+  Future<void> _transformPhoto(int index) async {
+    final transform = widget.onCanvasTransform;
+    if (transform == null) {
+      if (await editPhotoTransform(context, doc, index) && mounted)
+        update(true);
+      return;
+    }
+    final id = doc.layerId(index);
+    Navigator.pop(context);
+    await transform(id);
+  }
+
+  Future<void> _resizePhoto(int index, {required bool fit}) async {
+    final photo = doc.layerPhoto(index);
+    if (photo == null || importing) return;
+    final x = doc.width / 2, y = doc.height / 2;
+    final scale = fit
+        ? math.min(doc.width / photo.width, doc.height / photo.height)
+        : 1.0;
+    if (photo.x == x && photo.y == y && photo.scale == scale) return;
+    setState(() => importing = true);
+    try {
+      if (await doc.placePhoto(
+            index,
+            photo.positioned(x, y, scale, photo.angle),
+          ) &&
+          mounted) {
+        update(true);
+      }
+    } catch (error) {
+      if (mounted)
+        setState(() => importError = 'Could not resize the image. $error');
+    } finally {
+      if (mounted) setState(() => importing = false);
+    }
+  }
+
+  Widget menu(int i) => PopupMenuButton<String>(
+    tooltip: 'Options for ${doc.layerName(i)}',
+    constraints: const BoxConstraints(minWidth: 180),
+    icon: const Icon(Icons.more_vert, size: 18),
+    iconSize: 18,
+    padding: EdgeInsets.zero,
+    onSelected: (action) async {
+      switch (action) {
+        case 'filter':
+          if (widget.onCanvasFilter case final edit?) {
+            final id = doc.layerId(i);
+            Navigator.pop(context);
+            await edit(id);
+          } else if (await editFilter(context, doc, i) && mounted) {
+            update(true);
+          }
+        case 'colorize':
+          if (await editColorize(context, doc, i) && mounted) update(true);
+        case 'photo':
+          await _transformPhoto(i);
+        case 'photo-details':
+          if (await editPhotoTransform(context, doc, i) && mounted)
+            update(true);
+        case 'settings':
+          await settings(i);
+        case 'group':
+          update(doc.groupWithBelow(i));
+        case 'ungroup':
+          update(doc.ungroup(i));
+        case 'group-up':
+          update(doc.moveGroup(i, 1));
+        case 'group-down':
+          update(doc.moveGroup(i, -1));
+        case 'up':
+          update(doc.moveLayer(i, i + 1));
+        case 'down':
+          update(doc.moveLayer(i, i - 1));
+        case 'copy':
+          update(doc.duplicateLayer(i));
+        case 'merge':
+          _mergeDown(i);
+        case 'delete':
+          update(doc.deleteLayer(i));
+      }
+    },
+    itemBuilder: (_) => [
+      const PopupMenuItem(value: 'filter', child: Text('Raster adjustment')),
+      const PopupMenuItem(
+        value: 'colorize',
+        child: Text('Colorize from hints'),
+      ),
+      if (doc.layerPhoto(i) != null) ...[
+        PopupMenuItem(
+          value: 'photo',
+          enabled: !doc.isLayerLocked(i),
+          child: const Text('Transform image'),
+        ),
+        if (widget.onCanvasTransform != null)
+          PopupMenuItem(
+            value: 'photo-details',
+            enabled: !doc.isLayerLocked(i),
+            child: const Text('Edit image values and mask'),
+          ),
+      ],
+      if (i > 0 &&
+          (doc.layerGroup(i) == null ||
+              doc.layerGroup(i) != doc.layerGroup(i - 1)))
+        const PopupMenuItem(
+          value: 'group',
+          child: Text('Group with layer below'),
+        ),
+      if (doc.layerGroup(i) != null) ...[
+        const PopupMenuItem(value: 'ungroup', child: Text('Ungroup')),
+        PopupMenuItem(
+          value: 'group-up',
+          enabled: doc.layerGroup(i) != doc.layerGroup(doc.layerCount - 1),
+          child: const Text('Move group up'),
+        ),
+        PopupMenuItem(
+          value: 'group-down',
+          enabled: doc.layerGroup(i) != doc.layerGroup(0),
+          child: const Text('Move group down'),
+        ),
+      ],
+      const PopupMenuItem(value: 'settings', child: Text('Layer settings')),
+      PopupMenuItem(
+        value: 'up',
+        enabled: i + 1 < doc.layerCount,
+        child: const Text('Move up'),
+      ),
+      PopupMenuItem(
+        value: 'down',
+        enabled: i > 0,
+        child: const Text('Move down'),
+      ),
+      PopupMenuItem(
+        value: 'copy',
+        enabled:
+            doc.layerCount +
+                (doc.isLayerSelected(i) ? doc.selectedLayerCount : 1) <=
+            Sketch.maxLayers,
+        child: Text(
+          doc.isLayerSelected(i) && doc.selectedLayerCount > 1
+              ? 'Duplicate selected layers'
+              : 'Duplicate',
+        ),
+      ),
+      PopupMenuItem(
+        value: 'merge',
+        enabled: doc.canMergeLayerDown(i),
+        child: const Text('Merge down'),
+      ),
+      PopupMenuItem(
+        value: 'delete',
+        enabled: doc.layerCount > 1 && !doc.isLayerLocked(i),
+        child: const Text('Delete layer'),
+      ),
+    ],
+  );
+
+  Widget _opacitySlider(int index, {required String label}) {
+    final id = doc.layerId(index);
+    final controls = ValueListenableBuilder<double?>(
+      valueListenable: draftOpacity,
+      builder: (context, draft, _) {
+        final opacity = opacityLayer == id
+            ? draft ?? doc.layerOpacity(index)
+            : doc.layerOpacity(index);
+        final percentage = _OpacityLabel(
+          opacity,
+          const TextStyle(fontSize: 12, color: Color(0xffd5d3d5)),
+          prefix: 'Opacity ',
+        );
+        final slider = Semantics(
+          label: label,
+          child: Listener(
+            onPointerCancel: (_) => clearOpacity(),
+            child: Slider(
+              value: opacity,
+              activeColor: accent,
+              inactiveColor: const Color(0xff49484e),
+              onChangeStart: (_) => opacityLayer = id,
+              onChanged: (v) {
+                if (opacityLayer != id ||
+                    index >= doc.layerCount ||
+                    doc.layerId(index) != id)
+                  return;
+                draftOpacity.value = v;
+                _opacityFrame.schedule(() {
+                  final draft = draftOpacity.value;
+                  if (opacityLayer != id ||
+                      index >= doc.layerCount ||
+                      doc.layerId(index) != id ||
+                      draft == null) {
+                    return;
+                  }
+                  doc.previewLayerAppearance(
+                    index,
+                    draft,
+                    doc.layerBlendMode(index),
+                  );
+                  widget.onPreview?.call();
+                });
+              },
+              onChangeEnd: (v) {
+                final target = opacityLayer;
+                clearOpacity();
+                if (target == id &&
+                    index < doc.layerCount &&
+                    doc.layerId(index) == id) {
+                  update(doc.setLayerOpacity(index, v));
+                }
+              },
+            ),
+          ),
+        );
+        return Padding(
+          padding: const EdgeInsets.fromLTRB(8, 3, 5, 0),
+          child: LayoutBuilder(
+            builder: (context, bounds) {
+              final labelSize = MediaQuery.textScalerOf(context).scale(12);
+              if (bounds.maxWidth < labelSize * 'Opacity 100%'.length + 96) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [percentage, slider],
+                );
+              }
+              return Row(
+                children: [
+                  percentage,
+                  Expanded(child: slider),
+                ],
+              );
+            },
+          ),
+        );
+      },
+    );
+    return RepaintBoundary(
+      key: ValueKey('opacity-track-$label'),
+      child: controls,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final floating = widget.floating;
+    final availableLayers = Sketch.maxLayers - doc.layerCount;
+    final canAdd = !importing && availableLayers > 0;
+    final selectedCount = doc.selectedLayerCount;
+    final canImport = canAdd && doc.mediaDrawingActive;
+    final title = Text(
+      'Layers (${doc.layerCount})',
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: floating
+          ? const TextStyle(
+              fontSize: 18,
+              fontWeight: FontWeight.w600,
+              color: Color(0xfff7f5f2),
+            )
+          : Theme.of(context).textTheme.titleMedium,
+    );
+    final header = Padding(
+      padding: EdgeInsets.fromLTRB(floating ? 14 : 0, 3, floating ? 4 : 0, 0),
+      child: Row(
+        children: [
+          Expanded(child: title),
+          if (doc.selectedLayerCount > 1)
+            actionIcon(
+              'Duplicate ${doc.selectedLayerCount} selected layers',
+              Icons.copy_all,
+              selectedCount <= availableLayers
+                  ? () => update(doc.duplicateLayer(doc.activeLayer))
+                  : null,
+            ),
+          if (floating)
+            IconButton(
+              tooltip: 'Canvas background',
+              icon: DecoratedBox(
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: Color(doc.effectiveBackground),
+                  border: Border.all(color: Colors.white70),
+                ),
+                child: const SizedBox.square(dimension: 20),
+              ),
+              onPressed: () async {
+                final changed = await _editPaper(
+                  context,
+                  doc,
+                  widget.onPreview,
+                );
+                if (mounted) update(changed);
+              },
+            ),
+          if (floating)
+            actionIcon(
+              'Close layers',
+              Icons.close,
+              () => Navigator.pop(context),
+            ),
+          if (!floating) ...[
+            actionIcon(
+              'Import photo',
+              Icons.add_photo_alternate_outlined,
+              canImport ? importPhoto : null,
+            ),
+            TextButton.icon(
+              onPressed: canAdd ? add : null,
+              icon: const Icon(Icons.add),
+              label: const Text('Add layer'),
+            ),
+          ],
+        ],
+      ),
+    );
+    final actions = Padding(
+      padding: const EdgeInsets.fromLTRB(12, 1, 12, 7),
+      child: Row(
+        children: [
+          Expanded(
+            child: TextButton.icon(
+              onPressed: canAdd ? add : null,
+              icon: const Icon(Icons.add, size: 17),
+              label: const Text('Add layer'),
+              style: TextButton.styleFrom(
+                backgroundColor: const Color(0xff34343b),
+                foregroundColor: const Color(0xfff6f3f0),
+                padding: const EdgeInsets.symmetric(horizontal: 4),
+              ),
+            ),
+          ),
+          const SizedBox(width: 6),
+          Expanded(
+            child: TextButton.icon(
+              onPressed: canImport ? importPhoto : null,
+              icon: const Icon(Icons.add_photo_alternate_outlined, size: 16),
+              label: const Text('Import photo'),
+              style: TextButton.styleFrom(
+                backgroundColor: const Color(0xff34343b),
+                foregroundColor: const Color(0xfff6f3f0),
+                padding: const EdgeInsets.symmetric(horizontal: 4),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+    final active = doc.activeLayer;
+    final footer = Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        const Divider(height: 1, color: Color(0xff3d3c41)),
+        if (expandedLayer != doc.layerId(active))
+          _opacitySlider(active, label: 'Active layer opacity'),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 7),
+          child: Row(
+            children: [
+              actionIcon(
+                'Move active layer up',
+                Icons.arrow_upward,
+                active + 1 < doc.layerCount
+                    ? () {
+                        update(doc.moveLayer(active, active + 1));
+                        revealActive();
+                      }
+                    : null,
+              ),
+              actionIcon(
+                'Move active layer down',
+                Icons.arrow_downward,
+                active > 0
+                    ? () {
+                        update(doc.moveLayer(active, active - 1));
+                        revealActive();
+                      }
+                    : null,
+              ),
+              const Spacer(),
+              actionIcon(
+                'Active layer settings',
+                Icons.tune,
+                () => settings(active),
+              ),
+              actionIcon(
+                'Delete active layer',
+                Icons.delete_outline,
+                doc.layerCount > 1
+                    ? () {
+                        update(doc.deleteLayer(active));
+                        revealActive();
+                      }
+                    : null,
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+    final feedback = [
+      if (availableLayers == 0 || selectedCount > availableLayers)
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+          child: Semantics(
+            liveRegion: true,
+            child: Text(
+              availableLayers == 0
+                  ? 'All ${Sketch.maxLayers} layers are in use. You can keep drawing on existing layers.'
+                  : 'Duplicating $selectedCount layers needs $selectedCount free slots. ${availableLayers == 1 ? '1 is' : '$availableLayers are'} available.',
+            ),
+          ),
+        ),
+      if (doc.hasMemoryWarning)
+        Padding(
+          padding: const EdgeInsets.only(left: 12, right: 4),
+          child: Row(
+            children: [
+              Expanded(
+                child: Semantics(
+                  liveRegion: true,
+                  child: Text(
+                    'Your device reported low memory. Photos and undo history also use memory.',
+                  ),
+                ),
+              ),
+              IconButton(
+                tooltip: 'Dismiss memory warning',
+                icon: const Icon(Icons.close, size: 16),
+                onPressed: () => setState(() => doc.hasMemoryWarning = false),
+              ),
+            ],
+          ),
+        ),
+      if (importing) const LinearProgressIndicator(minHeight: 2),
+      if (importError != null)
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          child: Semantics(
+            liveRegion: true,
+            child: Text(
+              importError!,
+              style: TextStyle(color: Theme.of(context).colorScheme.error),
+            ),
+          ),
+        ),
+    ];
+    if (!floating)
+      return SliverMainAxisGroup(
+        slivers: [
+          SliverToBoxAdapter(child: header),
+          for (final message in feedback) SliverToBoxAdapter(child: message),
+          SliverList.builder(
+            itemCount: doc.layerCount,
+            itemBuilder: (_, index) => row(doc.layerCount - 1 - index),
+          ),
+        ],
+      );
+    final compactHeight =
+        270 +
+        (doc.hasMemoryWarning ? 72 : 0) +
+        (availableLayers == 0 || selectedCount > availableLayers ? 54 : 0);
+    final cramped =
+        widget.height <
+        compactHeight * MediaQuery.textScalerOf(context).scale(1);
+    final edit = doc.videoEdit;
+    Widget mediaRow(int index) {
+      final clip = edit?.clips[index];
+      final overlay = edit?.isOverlay(index) ?? false;
+      final start = edit?.startUs(index) ?? 0;
+      final reorderable = overlay && edit != null &&
+          doc.layerCount > 0;
+      final tile = ListTile(
+        leading: reorderable && clip != null
+            ? Builder(builder: (handleContext) => Tooltip(
+                message: 'Drag to reorder ${clip.name}',
+                child: Draggable<VideoClip>(
+                  data: clip,
+                  maxSimultaneousDrags: 1,
+                  onDragStarted: () {
+                    _mediaScroll?.stopAutoScroll();
+                    _mediaScroll = EdgeDraggingAutoScroller(
+                      Scrollable.of(handleContext), velocityScalar: 8,
+                    );
+                  },
+                  onDragUpdate: (event) => _mediaScroll?.startAutoScrollIfNecessary(
+                    Rect.fromCenter(center: event.globalPosition, width: 1, height: 50),
+                  ),
+                  onDragCompleted: _stopMediaScroll,
+                  onDraggableCanceled: (_, _) => _stopMediaScroll(),
+                  feedback: Material(
+                    elevation: 4,
+                    child: Padding(padding: const EdgeInsets.all(8), child: Text(clip.name)),
+                  ),
+                  child: const SizedBox.square(dimension: 40, child: Icon(Icons.drag_handle)),
+                ),
+              ))
+            : Icon(overlay ? Icons.layers_outlined : Icons.movie_outlined),
+        title: Text(clip?.name ?? 'Add timed media', maxLines: 1, overflow: TextOverflow.ellipsis),
+        subtitle: Text(
+          clip == null ? 'Video, GIF or still image'
+              : overlay ? '${(start / 1e6).toStringAsFixed(2)}–${((start + clip.durationUs) / 1e6).toStringAsFixed(2)} s'
+              : 'Media track',
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
+        trailing: edit != null && clip != null && (overlay || widget.onMediaTransform != null)
+            ? Row(mainAxisSize: MainAxisSize.min, children: [
+                if (widget.onMediaTransform != null)
+                  IconButton(
+                    tooltip: 'Transform ${clip.name}',
+                    icon: const Icon(Icons.open_with),
+                    onPressed: () {
+                      Navigator.pop(context);
+                      widget.onMediaTransform!(clip.id);
+                    },
+                  ),
+                if (overlay) IconButton(
+                  tooltip: '${clip.overlayHidden ? 'Show' : 'Hide'} ${clip.name}',
+                  icon: Icon(clip.overlayHidden ? Icons.visibility_off_outlined : Icons.visibility_outlined),
+                  onPressed: () {
+                    setState(() => doc.setVideoEdit(edit.replace(index, clip.toggleOverlayVisibility())));
+                    widget.onChanged();
+                  },
+                ),
+              ])
+            : const Icon(Icons.chevron_right),
+        onTap: () {
+          Navigator.pop(context);
+          if (clip != null && widget.onMediaClip != null) {
+            widget.onMediaClip!(clip.id);
+          } else {
+            widget.onMediaTrack?.call();
+          }
+        },
+      );
+      if (!reorderable || clip == null) return tile;
+      return DragTarget<VideoClip>(
+        onWillAcceptWithDetails: (details) => details.data.id != clip.id,
+        onAcceptWithDetails: (details) {
+          final current = doc.videoEdit;
+          if (current == null) return;
+          final from = current.clips.indexWhere((c) => c.id == details.data.id);
+          final to = current.clips.indexWhere((c) => c.id == clip.id);
+          if (from < current.sequenceLength || to < current.sequenceLength || from == to) return;
+          final source = current.clips[from];
+          final anchor = current.clips[to].abovePaintLayer;
+          final aligned = source.abovePaintLayer == anchor ? current
+              : current.replace(from, source.placedAbove(anchor));
+          setState(() => doc.setVideoEdit(aligned.move(from, to)));
+          widget.onChanged();
+        },
+        builder: (_, candidates, _) => ColoredBox(
+          color: candidates.isEmpty ? Colors.transparent : dropColor.withValues(alpha: .2),
+          child: tile,
+        ),
+      );
+    }
+    final anchors = <String?, List<int>>{};
+    final paintIds = {for (var i = 0; i < doc.layerCount; i++) doc.layerId(i)};
+    if (edit != null && widget.onMediaClip != null) {
+      for (int i = edit.clips.length - 1; i >= edit.sequenceLength; i--) {
+        final id = edit.clips[i].abovePaintLayer;
+        (anchors[paintIds.contains(id) ? id : null] ??= []).add(i);
+      }
+    }
+    Widget paintRow(int i) {
+      final child = row(i);
+      if (anchors.isEmpty) return child;
+      Widget dropHalf(bool above) {
+        final anchor = above ? doc.layerId(i) : (i > 0 ? doc.layerId(i - 1) : null);
+        return Expanded(
+          child: DragTarget<VideoClip>(
+            onWillAcceptWithDetails: (details) => details.data.abovePaintLayer != anchor,
+            onAcceptWithDetails: (details) {
+              final current = doc.videoEdit;
+              if (current == null) return;
+              final from = current.clips.indexWhere((c) => c.id == details.data.id);
+              if (from < current.sequenceLength) return;
+              setState(() => doc.setVideoEdit(current.replace(from,
+                  current.clips[from].placedAbove(anchor))));
+              widget.onChanged();
+            },
+            builder: (_, candidates, _) => IgnorePointer(
+              child: Align(
+                alignment: above ? Alignment.topCenter : Alignment.bottomCenter,
+                child: candidates.isEmpty ? null : Container(height: 3, color: dropColor),
+              ),
+            ),
+          ),
+        );
+      }
+      return Stack(children: [
+        child,
+        Positioned.fill(child: Column(children: [dropHalf(true), dropHalf(false)])),
+      ]);
+    }
+    final entries = <({int index, bool media})>[
+      for (int i = doc.layerCount - 1; i >= 0; i--) ...[
+        for (final m in anchors[doc.layerId(i)] ?? const <int>[]) (index: m, media: true),
+        (index: i, media: false),
+      ],
+      for (final m in anchors[null] ?? const <int>[]) (index: m, media: true),
+      if (widget.onMediaTrack != null && (edit == null || edit.sequenceLength > 0))
+        (index: edit?.indexAt(doc.videoPositionUs) ?? 0, media: true),
+    ];
+    Widget entry(int i) => entries[i].media ? mediaRow(entries[i].index) : paintRow(entries[i].index);
+    final contents = cramped
+        ? ListView(
+            shrinkWrap: true,
+            padding: EdgeInsets.zero,
+            children: [
+              header,
+              actions,
+              ...feedback,
+              for (int i = 0; i < entries.length; i++) entry(i),
+              footer,
+            ],
+          )
+        : Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              header,
+              actions,
+              ...feedback,
+              Flexible(
+                child: ListView.builder(
+                  shrinkWrap: true,
+                  controller: scroll,
+                  padding: EdgeInsets.zero,
+                  itemCount: entries.length,
+                  itemBuilder: (_, index) => entry(index),
+                ),
+              ),
+              footer,
+            ],
+          );
+    return Theme(
+      data: Theme.of(context).copyWith(
+        brightness: Brightness.dark,
+        iconButtonTheme: IconButtonThemeData(
+          style: IconButton.styleFrom(
+            foregroundColor: const Color(0xffdedce0),
+            disabledForegroundColor: const Color(0xff59595f),
+          ),
+        ),
+      ),
+      child: PopScope(
+        canPop: !importing,
+        child: AbsorbPointer(absorbing: importing, child: contents),
+      ),
+    );
+  }
+}
+
+class _InlineLayerBlend extends StatefulWidget {
+  const _InlineLayerBlend({
+    required this.doc,
+    required this.index,
+    required this.begin,
+    required this.onChanged,
+    this.onPreview,
+  });
+  final Sketch doc;
+  final int index;
+  final VoidCallback begin, onChanged;
+  final VoidCallback? onPreview;
+
+  @override
+  State<_InlineLayerBlend> createState() => _InlineLayerBlendState();
+}
+
+class _InlineLayerBlendState extends State<_InlineLayerBlend> {
+  FixedExtentScrollController? controller;
+  LayerBlendMode? draft;
+
+  void _discard() {
+    if (draft == null) return;
+    draft = null;
+    if (widget.doc.clearLayerAppearancePreview()) widget.onPreview?.call();
+  }
+
+  void _settle() {
+    if (!mounted || controller == null) return;
+    final mode = draft;
+    if (mode == null) return;
+    _discard();
+    if (widget.doc.setLayerBlendMode(widget.index, mode)) widget.onChanged();
+    setState(() {});
+  }
+
+  void _toggle() {
+    final previous = controller;
+    if (previous != null) {
+      _discard();
+      setState(() => controller = null);
+      WidgetsBinding.instance.addPostFrameCallback((_) => previous.dispose());
+    } else {
+      widget.begin();
+      setState(() {
+        controller = FixedExtentScrollController(
+          initialItem: widget.doc.layerBlendMode(widget.index).index,
+        );
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _discard();
+    controller?.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final mode = draft ?? widget.doc.layerBlendMode(widget.index);
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Row(
+          children: [
+            Expanded(child: Text(mode.label)),
+            IconButton(
+              tooltip: controller == null
+                  ? 'Choose blend mode'
+                  : 'Close blend modes',
+              icon: const Icon(Icons.blur_on, size: 19),
+              onPressed: _toggle,
+            ),
+          ],
+        ),
+        if (controller case final scroll?)
+          _BlendWheel(
+            controller: scroll,
+            mode: mode,
+            onChanged: (next) {
+              if (next == (draft ?? widget.doc.layerBlendMode(widget.index)))
+                return;
+              widget.begin();
+              setState(() => draft = next);
+              widget.doc.previewLayerAppearance(
+                widget.index,
+                widget.doc.layerOpacity(widget.index),
+                next,
+              );
+              widget.onPreview?.call();
+            },
+            onSettled: _settle,
+          ),
+      ],
+    );
+  }
+}
+
+class _InlineLayerName extends StatefulWidget {
+  const _InlineLayerName({
+    super.key,
+    required this.name,
+    required this.color,
+    required this.onCommit,
+  });
+
+  final String name;
+  final Color color;
+  final ValueChanged<String> onCommit;
+
+  @override
+  State<_InlineLayerName> createState() => _InlineLayerNameState();
+}
+
+class _InlineLayerNameState extends State<_InlineLayerName> {
+  late final _text = TextEditingController(text: widget.name);
+  final _focus = FocusNode();
+
+  @override
+  void initState() {
+    super.initState();
+    _focus.addListener(_focusChanged);
+  }
+
+  @override
+  void didUpdateWidget(_InlineLayerName oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!_focus.hasFocus && oldWidget.name != widget.name)
+      _text.text = widget.name;
+  }
+
+  void _focusChanged() {
+    if (_focus.hasFocus) return;
+    final name = _text.text.trim();
+    if (name.isEmpty) {
+      _text.text = widget.name;
+    } else {
+      _text.text = name;
+      widget.onCommit(name);
+    }
+  }
+
+  @override
+  void dispose() {
+    _focus.removeListener(_focusChanged);
+    _focus.dispose();
+    _text.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    label: 'Rename layer',
+    child: TextField(
+      controller: _text,
+      focusNode: _focus,
+      textInputAction: TextInputAction.done,
+      inputFormatters: [LengthLimitingTextInputFormatter(80)],
+      onTapOutside: (_) => _focus.unfocus(),
+      onEditingComplete: _focus.unfocus,
+      cursorColor: _LayerControlsState.accent,
+      style: TextStyle(
+        color: widget.color,
+        fontSize: 13,
+        fontWeight: FontWeight.w600,
+      ),
+      decoration: const InputDecoration(
+        isCollapsed: true,
+        border: InputBorder.none,
+      ),
+    ),
+  );
+}
+
+class _LayerDragGesture extends StatefulWidget {
+  const _LayerDragGesture({
+    required this.start,
+    required this.dragging,
+    required this.select,
+    required this.child,
+  });
+
+  final void Function(ScrollableState, PointerDownEvent) start;
+  final bool dragging;
+  final VoidCallback select;
+  final Widget child;
+
+  @override
+  State<_LayerDragGesture> createState() => _LayerDragGestureState();
+}
+
+class _LayerDragGestureState extends State<_LayerDragGesture> {
+  PointerDownEvent? down;
+  double swipe = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    return Listener(
+      onPointerDown: (event) => down ??= event,
+      onPointerUp: (event) {
+        if (down?.pointer == event.pointer) down = null;
+      },
+      onPointerCancel: (event) {
+        if (down?.pointer == event.pointer) down = null;
+      },
+      child: GestureDetector(
+        behavior: HitTestBehavior.translucent,
+        onLongPressStart: (_) {
+          if (down case final event?) {
+            widget.start(Scrollable.of(context), event);
+          }
+        },
+        onHorizontalDragUpdate: (details) => setState(() {
+          swipe = math.max(0, swipe + details.delta.dx);
+        }),
+        onHorizontalDragEnd: (_) {
+          final select = swipe >= 34;
+          setState(() => swipe = 0);
+          if (select) widget.select();
+        },
+        onHorizontalDragCancel: () => setState(() => swipe = 0),
+        child: Transform.translate(
+          offset: Offset(math.min(34, swipe), 0),
+          child: Opacity(
+            opacity: widget.dragging ? .55 : 1,
+            child: widget.child,
+          ),
+        ),
+      ),
+    );
+  }
+}

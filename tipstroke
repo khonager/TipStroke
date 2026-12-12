@@ -1,66 +1,66 @@
 #!/usr/bin/env sh
 set -eu
-
 cd "$(dirname "$0")"
 
+shared_debug() {
+  bash tools/build-flutter-aar.sh debug
+  ./gradlew "$@"
+}
+test_app() {
+  (cd flutter_lab && flutter test)
+  ./gradlew :core:jvmTest :drawing-android:testDebugUnitTest
+}
 case "${1:-help}" in
   build|apk)
-    ./gradlew assembleDebug
+    shared_debug :app:assembleDebug
     printf '\nAPK: app/build/outputs/apk/debug/app-debug.apk\n'
     ;;
-  install)
-    ./gradlew installDebug
-    ;;
-  laptop|desktop)
-    if [ -e /etc/NIXOS ] && [ "${TIPSTROKE_NIX_SHELL:-}" != 1 ] && command -v nix >/dev/null 2>&1; then
-      exec nix develop --command ./gradlew :desktop:run
+  install) shared_debug :app:installDebug ;;
+  ios|ios-test)
+    if ! command -v xcodebuild >/dev/null 2>&1; then
+      printf 'iOS builds require macOS with Xcode. Use the iOS simulator workflow in the cloud.\n' >&2
+      exit 1
     fi
-    exec ./gradlew :desktop:run
-    ;;
-  desktop-package)
-    if [ -e /etc/NIXOS ] && [ "${TIPSTROKE_NIX_SHELL:-}" != 1 ] && command -v nix >/dev/null 2>&1; then
-      exec nix develop --command ./gradlew :desktop:createDistributable
+    if [ "$1" = ios-test ]; then
+      bash tools/ios-test.sh --flutter "${2:-both}"
+    else
+      bash tools/prepare-ios-flutter-host.sh
+      xcodebuild -workspace ios/TipStrokeFlutter.xcworkspace -scheme TipStroke -configuration Debug -destination 'generic/platform=iOS Simulator' -derivedDataPath build/ios/DerivedData CODE_SIGNING_ALLOWED=NO build
     fi
-    exec ./gradlew :desktop:createDistributable
     ;;
-  emulator-setup|laptop-setup)
-    if [ "${1:-}" = laptop-setup ]; then
-      printf 'The native desktop app needs no setup. This legacy command sets up the optional Android emulator.\n'
-    fi
-    sh tools/laptop-emulator.sh setup
-    ;;
-  emulator|android-emulator)
-    sh tools/laptop-emulator.sh run
-    ;;
-  test)
-    ./gradlew test
-    ;;
+  linux) shift; cd flutter_lab; exec flutter run -d linux "$@" ;;
+  emulator-setup|laptop-setup) sh tools/laptop-emulator.sh setup ;;
+  laptop|desktop|emulator|android-emulator) sh tools/laptop-emulator.sh run ;;
+  test) test_app ;;
   brushes)
     ./gradlew :drawing-android:connectedDebugAndroidTest
     printf '\nBrush review images: drawing-android/build/outputs/connected_android_test_additional_output/\n'
     ;;
   check)
-    ./gradlew test lint assembleDebug :desktop:jar
+    test_app
+    ./gradlew :drawing-android:lintDebug
+    shared_debug :app:lintDebug :app:assembleDebug
+    python3 tools/check-flutter-apk.py --debug app/build/outputs/apk/debug/app-debug.apk
     ;;
   clean)
     ./gradlew clean
+    (cd flutter_lab && flutter clean)
     ;;
   help|--help|-h)
     printf '%s\n' \
       'TipStroke developer commands:' \
-      '  ./tipstroke build    Build a debug APK' \
-      '  ./tipstroke install  Build and install on a connected phone/emulator' \
-      '  ./tipstroke laptop   Run the native Linux desktop app' \
-      '  ./tipstroke desktop-package  Build a self-contained desktop distribution' \
-      '  ./tipstroke emulator-setup  Create the optional Android tablet emulator' \
+      '  ./tipstroke build    Build the shared editor Android debug APK' \
+      '  ./tipstroke install  Install it on a connected Android phone or emulator' \
+      '  ./tipstroke ios      Build the shared iOS simulator app (macOS/Xcode)' \
+      '  ./tipstroke ios-test [iPhone|iPad|both]  Test the shared iOS app and native regressions' \
+      '  ./tipstroke linux    Run the native Flutter desktop app' \
+      '  ./tipstroke laptop   Build and run the Android app in the Linux emulator' \
+      '  ./tipstroke emulator-setup  Create the Android tablet emulator (one time)' \
       '  ./tipstroke emulator Build and run the Android app in that emulator' \
-      '  ./tipstroke test     Run local tests' \
-      '  ./tipstroke brushes  Render and verify production brushes on a connected device' \
-      '  ./tipstroke check    Test, lint, and build' \
+      '  ./tipstroke test     Run shared Flutter and native regression tests' \
+      '  ./tipstroke brushes  Verify native brushes on a connected Android device' \
+      '  ./tipstroke check    Test, lint and verify the shared debug APK' \
       '  ./tipstroke clean    Remove generated build output'
     ;;
-  *)
-    printf 'Unknown command: %s\n' "$1" >&2
-    exit 2
-    ;;
+  *) printf 'Unknown command: %s\n' "$1" >&2; exit 2 ;;
 esac

@@ -1,0 +1,476 @@
+import 'dart:io';
+import 'dart:async';
+import 'dart:ui' show FrameTiming, PointerDeviceKind;
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:ink_lab/canvas_diagnostics.dart';
+import 'package:ink_lab/editor_chrome.dart';
+import 'package:ink_lab/main.dart';
+import 'package:ink_lab/sketch.dart';
+import 'package:ink_lab/sketch_store.dart';
+
+import 'support/canvas_snapshot.dart';
+
+void main() {
+  testWidgets('artwork stays visible and drawable between toolbar buttons', (
+    tester,
+  ) async {
+    addTearDown(() => rootBundle.evict('assets/brushes/android_presets.json'));
+    final view = CanvasSnapshot(tester);
+    final seed = Sketch(width: 630, height: 1130)..setBackground(0xff517b67, 1);
+    await view.open(seed);
+    final surface = tester.renderObject(view.canvas);
+    final dynamic paper = view.paper;
+    final Sketch doc = paper.widget.doc;
+    doc
+      ..tool = DrawingTool.pen
+      ..nib = InkNib.direct
+      ..color = 0xffc93722
+      ..size = 5;
+    final before = await view.pixels();
+    final points = <Offset>[];
+    for (final y in [
+      tester.getCenter(find.byTooltip('Undo')).dy,
+      tester.getTopLeft(find.byKey(const ValueKey('dock-pen'))).dy - 5,
+    ]) {
+      final point = [for (var x = 2; x < 628; x += 2) Offset(x.toDouble(), y)]
+          .firstWhere(
+            (p) =>
+                before(p.dx.round(), p.dy.round()) == 0x517b67ff &&
+                tester
+                    .hitTestOnBinding(p)
+                    .path
+                    .any((entry) => identical(entry.target, surface)),
+          );
+      final gesture = await tester.startGesture(
+        point,
+        kind: PointerDeviceKind.stylus,
+      );
+      await gesture.up();
+      await gesture.removePointer();
+      await tester.pump();
+      points.add(point);
+    }
+    final after = await view.pixels();
+    for (final p in points) {
+      expect(after(p.dx.round(), p.dy.round()), 0xc93722ff);
+    }
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets(
+    'a half turn swaps landscape rails without moving or rebuilding the canvas state',
+    (tester) async {
+      final rotations = StreamController<bool>.broadcast();
+      addTearDown(rotations.close);
+      final canvasKey = GlobalKey();
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: LandscapeCanvasWorkspace(
+              rotation: rotations.stream,
+              canvas: SizedBox(key: canvasKey),
+              tools: const Text('Tools'),
+              colors: const Text('Palette'),
+            ),
+          ),
+        ),
+      );
+      final paper = tester.getRect(find.byKey(canvasKey));
+      final element = canvasKey.currentContext;
+      for (final reversed in [false, true, false]) {
+        rotations.add(reversed);
+        await tester.pump();
+        await tester.pump();
+        final tools = tester.getCenter(find.text('Tools')).dx;
+        final colors = tester.getCenter(find.text('Palette')).dx;
+        expect(tools < paper.left, !reversed);
+        expect(colors < paper.left, reversed);
+        expect(tester.getRect(find.byKey(canvasKey)), paper);
+        expect(canvasKey.currentContext, same(element));
+      }
+    },
+  );
+
+  testWidgets('diagnostics reports recent frame stages at the display rate', (
+    tester,
+  ) async {
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    const channel = MethodChannel('dev.tipstroke/media');
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      expect(call.method, 'diagnosticDevice');
+      return 'SM-S931B · Android 16 · test build';
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    final measures = CanvasMeasurements();
+    tester.view.display.refreshRate = 120;
+    addTearDown(tester.view.display.resetRefreshRate);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: CanvasDiagnostics(doc: Sketch(), measurements: measures),
+      ),
+    );
+    await tester.pump();
+    expect(measures.report, contains('SM-S931B · Android 16 · test build'));
+    expect(find.textContaining('Waiting for frame timings'), findsOneWidget);
+
+    FrameTiming frame(int build, int raster, {int number = -1}) => FrameTiming(
+      frameNumber: number,
+      vsyncStart: 0,
+      buildStart: 0,
+      buildFinish: build,
+      rasterStart: build,
+      rasterFinish: build + raster,
+      rasterFinishWallTime: build + raster,
+    );
+    measures.markFrame(9, 'Layer opacity', 120);
+    measures.markFrame(10, 'Pinch to fit', 60);
+    tester.platformDispatcher.onReportTimings!([
+      frame(10000, 2500, number: 9),
+      frame(3000, 2000, number: 10),
+      frame(50000, 50000),
+      ...List.filled(114, frame(5000, 7000)),
+      ...List.filled(3, frame(9000, 7000)),
+      ...List.filled(3, frame(5000, 9000)),
+    ]);
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(
+      find.textContaining('Layer opacity · p95 10.0 / 2.5 ms'),
+      findsOneWidget,
+    );
+    expect(
+      find.textContaining('Pinch to fit · p95 3.0 / 2.0 ms'),
+      findsOneWidget,
+    );
+    expect(
+      find.textContaining('p95 build 5.0 ms · raster 7.0 ms'),
+      findsOneWidget,
+    );
+    expect(
+      find.textContaining('6 / 120 over 8.3 ms per stage (120 Hz)'),
+      findsOneWidget,
+    );
+    expect(measures.report, contains('Pinch to fit · p95 3.0 / 2.0 ms'));
+    tester.view.display.refreshRate = 60;
+    measures.markFrame(11, 'Layer opacity', 60);
+    tester.platformDispatcher.onReportTimings!([
+      frame(10000, 2500, number: 11),
+    ]);
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(
+      measures.report,
+      contains('1 / 2 over the per-frame budget (60–120 Hz)'),
+    );
+    expect(measures.report, contains('Layers 1 · Frames 1'));
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('the touch mode switches between drawing and navigation', (
+    tester,
+  ) async {
+    final directory = Directory.systemTemp.createTempSync('tipstroke-touch');
+    addTearDown(() => directory.deleteSync(recursive: true));
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: tipStrokeTheme(),
+        home: DrawingPage(
+          sketchFile: File('${directory.path}/sketch'),
+          brushDirectory: directory,
+        ),
+      ),
+    );
+    final surface = find.byKey(const ValueKey('drawing-surface'));
+    Finder icon(String label) =>
+        find.byWidgetPredicate((w) => w is IconButton && w.tooltip == label);
+    final draws = icon('Touch draws; switch to navigation');
+    final navigates = icon('Touch navigates; switch to drawing');
+    final undo = icon('Undo');
+    for (var i = 0; i < 100; i++) {
+      if (surface.evaluate().isNotEmpty &&
+          draws.evaluate().isNotEmpty &&
+          tester.widget<IconButton>(draws).onPressed != null) {
+        break;
+      }
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 12)),
+      );
+      await tester.pump();
+    }
+    expect(
+      find.bySemanticsLabel(RegExp(r'Canvas zoom \d+ percent')),
+      findsOneWidget,
+    );
+    await tester.tap(draws);
+    await tester.pump();
+    await tester.tapAt(tester.getCenter(surface));
+    await tester.pump();
+    expect(tester.widget<IconButton>(undo).onPressed, isNull);
+    await tester.tap(navigates);
+    await tester.pump();
+    await tester.tapAt(tester.getCenter(surface));
+    await tester.pump();
+    expect(tester.widget<IconButton>(undo).onPressed, isNotNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+  });
+
+  for (final (size, textScale) in [
+    (const Size(320, 568), 1.0),
+    (const Size(360, 700), 1.0),
+    (const Size(640, 320), 1.0),
+    (const Size(736, 360), 1.0),
+    (const Size(768, 1024), 1.0),
+    (const Size(1024, 768), 1.0),
+    (const Size(320, 568), 2.0),
+    (const Size(640, 320), 2.0),
+  ]) {
+    final viewport = '$size with ${textScale}x text';
+    testWidgets('canvas controls stay reachable and anchored at $viewport', (
+      tester,
+    ) async {
+      tester.platformDispatcher.textScaleFactorTestValue = textScale;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = size;
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      final directory = Directory.systemTemp.createTempSync('tipstroke-chrome');
+      addTearDown(() => directory.deleteSync(recursive: true));
+      final file = File('${directory.path}/sketch');
+      const dim = 1024;
+      await tester.runAsync(
+        () => SketchStore(file).save(Sketch(width: dim, height: dim)),
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: tipStrokeTheme(),
+          initialRoute: '/drawing',
+          routes: {
+            '/': (_) => const SizedBox.shrink(),
+            '/drawing': (_) => DrawingPage(
+              sketchFile: file,
+              brushDirectory: directory,
+              title: 'The orchard',
+            ),
+          },
+        ),
+      );
+      final surface = find.byKey(const ValueKey('drawing-surface'));
+      for (int i = 0; i < 100 && surface.evaluate().isEmpty; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 12)),
+        );
+        await tester.pump();
+      }
+      expect(surface, findsOneWidget);
+      expect(tester.takeException(), isNull);
+      final exit = tester.getCenter(find.byTooltip('Back'));
+
+      final undo = tester.getCenter(find.byTooltip('Undo'));
+      final redo = tester.getCenter(find.byTooltip('Redo'));
+      if (size.width >= 360) {
+        final export = tester.getCenter(find.bySemanticsIdentifier('editor-export'));
+        expect((exit - export).distance, lessThan((export - undo).distance));
+        expect((undo - redo).distance, lessThan((export - undo).distance));
+      }
+      final layers = find.bySemanticsIdentifier('editor-layers');
+      expect(layers.hitTestable(), findsOneWidget);
+      expect(find.text('Layers').hitTestable(), findsOneWidget);
+      expect(find.byTooltip('Colors').hitTestable(), findsOneWidget);
+      expect(find.text('Tools').hitTestable(), findsOneWidget);
+      if (size.shortestSide >= 600) {
+        expect(tester.getCenter(find.byKey(const ValueKey('dock-pen'))).dx, lessThan(80));
+      }
+      final dockPen = find.byKey(const ValueKey('dock-pen'));
+      final penPosition = tester.getCenter(dockPen);
+      if (size.shortestSide >= 600 && size.width >= 900 && size.width > size.height) {
+        final eraser = tester.getCenter(find.byKey(const ValueKey('dock-eraser')));
+        expect(eraser.dx, penPosition.dx);
+        expect(eraser.dy, greaterThan(penPosition.dy));
+        expect(tester.getCenter(find.byTooltip('Colors')).dy, closeTo(undo.dy, 4));
+      }
+      final paperRect = tester.getRect(surface);
+      expect(paperRect, Offset.zero & size);
+      final canvasBox = tester.renderObject(surface);
+      bool hitsCanvas(Offset point) => tester
+          .hitTestOnBinding(point)
+          .path
+          .any((entry) => identical(entry.target, canvasBox));
+      expect(hitsCanvas(Offset(2, exit.dy)), isTrue);
+      expect(hitsCanvas(Offset(2, size.height - 2)), isTrue);
+      expect(hitsCanvas(exit), isFalse);
+      expect(hitsCanvas(penPosition), isFalse);
+      final landscapePhone =
+          size.width > size.height && size.shortestSide < 600;
+      if (landscapePhone) {
+        double fittedSquare() {
+          final dynamic painter = tester
+              .widget<CustomPaint>(
+                find
+                    .descendant(of: surface, matching: find.byType(CustomPaint))
+                    .first,
+              )
+              .painter;
+          return (painter.scale as double) * dim;
+        }
+
+        expect(fittedSquare(), greaterThan(size.height * .73));
+        expect(
+          tester.getRect(find.byKey(const ValueKey('dock-tools'))).right,
+          lessThan(paperRect.center.dx),
+        );
+        expect(
+          tester.getCenter(find.byTooltip('Colors')).dy,
+          closeTo(undo.dy, 4),
+        );
+        expect(dockPen.hitTestable(), findsOneWidget);
+        for (final label in ['Size', 'Opacity']) {
+          expect(
+            find.byKey(ValueKey('tip-$label')),
+            findsNothing,
+          );
+        }
+        await tester.tap(find.byTooltip('Canvas actions'));
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(find.text('Animation timeline'));
+        await tester.tap(find.text('Animation timeline'));
+        await tester.pumpAndSettle();
+        expect(find.byTooltip('Play animation'), findsOneWidget);
+        expect(fittedSquare(), greaterThan(size.height * .55));
+        for (final name in [
+          'Pen',
+          'Eraser',
+          'Select',
+          'Tools',
+        ]) {
+          expect(find.byKey(ValueKey('dock-${name.toLowerCase()}')).hitTestable(), findsOneWidget);
+        }
+        await tester.tap(find.byTooltip('Timeline options'));
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(find.text('Close timeline'));
+        await tester.tap(find.text('Close timeline'));
+        await tester.pumpAndSettle();
+      } else {
+        expect(paperRect.width, greaterThan(size.width * .9));
+      }
+      if (size.shortestSide < 600) {
+        final original = tester.getRect(surface);
+        dynamic canvasPainter() => tester
+            .widget<CustomPaint>(
+              find
+                  .descendant(of: surface, matching: find.byType(CustomPaint))
+                  .first,
+            )
+            .painter;
+        (Offset, double) camera() {
+          final dynamic painter = canvasPainter();
+          return (
+            tester.getTopLeft(surface) + (painter.origin as Offset),
+            painter.scale as double,
+          );
+        }
+
+        final Sketch doc = canvasPainter().doc;
+        doc.tool = DrawingTool.pen;
+        doc.nib = InkNib.direct;
+        final startCamera = camera();
+        void expectSameCamera() {
+          final current = camera();
+          expect((current.$1 - startCamera.$1).distance, lessThan(1e-8));
+          expect(current.$2, closeTo(startCamera.$2, 1e-12));
+        }
+        final edge = landscapePhone
+            ? Offset(original.left + 12, original.center.dy)
+            : Offset(original.center.dx, original.top + 12);
+        final gesture = await tester.startGesture(
+          original.center,
+          kind: PointerDeviceKind.stylus,
+        );
+        await gesture.moveTo(edge);
+        await tester.pump();
+        expect(find.byTooltip('Canvas actions'), findsNothing);
+        expect(tester.getRect(surface).size, size);
+        expectSameCamera();
+        final returnPoint = original.center + const Offset(38, 28);
+        await gesture.moveTo(returnPoint);
+        await tester.pump();
+        expect(find.byTooltip('Canvas actions'), findsOneWidget);
+        expectSameCamera();
+        await gesture.moveTo(edge);
+        await tester.pump();
+        await gesture.up();
+        await tester.pump();
+        final pixel = (returnPoint - startCamera.$1) / startCamera.$2;
+        expect(
+          doc.layerPixel(doc.activeLayer, pixel.dx.floor(), pixel.dy.floor()),
+          isNonZero,
+        );
+        final cancelled = await tester.startGesture(
+          original.center,
+          kind: PointerDeviceKind.stylus,
+        );
+        await cancelled.moveTo(edge);
+        await tester.pump();
+        await cancelled.cancel();
+        await tester.pump();
+        expect(find.byTooltip('Canvas actions'), findsOneWidget);
+        expectSameCamera();
+        expect(
+          tester
+              .widget<IconButton>(
+                find.byWidgetPredicate(
+                  (w) => w is IconButton && w.tooltip == 'Undo',
+                ),
+              )
+              .onPressed,
+          isNotNull,
+        );
+      }
+      expect(paperRect.contains(size.center(Offset.zero)), true);
+      await tester.tap(find.byKey(const ValueKey('dock-eraser')));
+      await tester.pumpAndSettle();
+      expect(tester.getCenter(dockPen), penPosition);
+      await tester.tap(find.byTooltip(size.width < 360 ? 'Canvas actions' : 'Export'));
+      await tester.pumpAndSettle();
+      expect(find.text('Export artwork'), findsOneWidget);
+      expect(find.text('Export editable project'), findsOneWidget);
+      await tester.tapAt(Offset(size.width - 2, size.height - 2));
+      await tester.pumpAndSettle();
+      await tester.tap(layers);
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('Close layers'), findsOneWidget);
+      await tester.tap(find.byTooltip('Close layers'));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      await tester.tap(find.byKey(const ValueKey('dock-select')));
+      await tester.pumpAndSettle();
+      expect(tester.getSize(surface).height, greaterThan(size.height / 3));
+      for (final label in [
+        'Lasso selection',
+        'Select all',
+        'Reference strokes',
+      ]) {
+        final action = find.byTooltip(label);
+        await tester.ensureVisible(action);
+        await tester.pumpAndSettle();
+        expect(action.hitTestable(), findsOneWidget);
+      }
+      expect(tester.takeException(), isNull);
+      await tester.tap(find.byType(BackButton));
+      for (int i = 0; i < 500 && surface.evaluate().isNotEmpty; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 12)),
+        );
+        await tester.pump(const Duration(milliseconds: 20));
+      }
+      expect(surface, findsNothing);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 80)),
+      );
+    });
+  }
+}

@@ -1,0 +1,253 @@
+import UIKit
+import Flutter
+import FlutterPluginRegistrant
+
+#if canImport(tipstroke_media)
+import tipstroke_media
+#endif
+
+@main
+final class AppDelegate: UIResponder, UIApplicationDelegate {
+    func application(_ application: UIApplication, didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
+        #if canImport(tipstroke_media)
+        VaultResetNotice.shared.install()
+        #endif
+        return true
+    }
+}
+
+private final class EditorDisplayRotation: NSObject, FlutterStreamHandler {
+    weak var editor: UIViewController?
+    private var send: FlutterEventSink?
+    private var last: Bool?
+
+    func update() {
+        guard let send, let scene = editor?.viewIfLoaded?.window?.windowScene else { return }
+        let reversed = scene.interfaceOrientation == .landscapeLeft
+        if last != reversed {
+            last = reversed
+            send(reversed)
+        }
+    }
+
+    func onListen(withArguments arguments: Any?, eventSink events: @escaping FlutterEventSink) -> FlutterError? {
+        send = events
+        last = nil
+        update()
+        return nil
+    }
+
+    func onCancel(withArguments arguments: Any?) -> FlutterError? {
+        send = nil
+        return nil
+    }
+}
+
+private final class SharedEditorController: FlutterViewController, UIPencilInteractionDelegate {
+    private var drawingFocus: Bool?
+    override var prefersStatusBarHidden: Bool {
+        drawingFocus != nil || super.prefersStatusBarHidden
+    }
+    override var prefersHomeIndicatorAutoHidden: Bool {
+        drawingFocus == true || super.prefersHomeIndicatorAutoHidden
+    }
+    let displayRotation = EditorDisplayRotation()
+    private lazy var rotationChannel = FlutterEventChannel(
+        name: "dev.tipstroke/display-rotation", binaryMessenger: binaryMessenger
+    )
+    private let pencil = UIPencilInteraction()
+    private lazy var stylusCommands = FlutterMethodChannel(
+        name: "dev.tipstroke/stylus", binaryMessenger: binaryMessenger
+    )
+    private lazy var legacyGallery = FlutterMethodChannel(
+        name: "dev.tipstroke/legacy-gallery", binaryMessenger: binaryMessenger
+    )
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        displayRotation.editor = self
+        rotationChannel.setStreamHandler(displayRotation)
+        pencil.isEnabled = false
+        pencil.delegate = self
+        view.addInteraction(pencil)
+        stylusCommands.setMethodCallHandler { [weak self] call, result in
+            if call.method == "setDrawingFocus" {
+                self?.drawingFocus = call.arguments as? Bool
+                self?.setNeedsStatusBarAppearanceUpdate()
+                self?.setNeedsUpdateOfHomeIndicatorAutoHidden()
+                result(nil)
+                return
+            }
+            if call.method == "legacyDrawingPreferences" {
+                let defaults = UserDefaults.standard
+                var preferences = [String: Any]()
+                for (key, old) in [
+                    ("focusedDrawing", "canvas.focused"), ("holdToolPicker", "holdDrawingTools"),
+                    ("rotationLocked", "canvas.rotationLocked"), ("hover", "canvas.hoverPreview"),
+                    ("holdMs", "finger.holdDelay"), ("smudge", "finger.smudgeStrength"),
+                    ("imageSnapping", "photoSnap"), ("imageSnapStrength", "photoSnapStrength")
+                ] {
+                    if let value = defaults.object(forKey: old) as? NSNumber { preferences[key] = value }
+                }
+                for (key, binding) in [("drag", FingerBinding.drag), ("hold", .hold), ("two", .two), ("three", .three)] {
+                    guard defaults.object(forKey: "finger." + binding.rawValue) != nil else { continue }
+                    switch binding.command {
+                    case .draw: preferences[key] = "draw"
+                    case .navigate: preferences[key] = "navigate"
+                    case .smudge: preferences[key] = "smudge"
+                    case .pick: preferences[key] = "pick"
+                    case .undo: preferences[key] = "undo"
+                    case .redo: preferences[key] = "redo"
+                    case .disabled: preferences[key] = binding == .drag ? "disabled" : "none"
+                    }
+                }
+                if let angle = defaults.object(forKey: "photoSnapAngle") as? NSNumber {
+                    preferences["imageSnapAngle"] = angle.intValue
+                }
+                if defaults.object(forKey: "fillSeconds") != nil {
+                    preferences["fillAnimationMs"] = Int((defaults.fillSeconds * 1000).rounded())
+                }
+                result(preferences)
+                return
+            }
+            guard call.method == "setEditorActive" else {
+                result(FlutterMethodNotImplemented)
+                return
+            }
+            guard let active = call.arguments as? Bool else {
+                result(FlutterError(code: "invalid_argument", message: "Expected an editor activity flag.", details: nil))
+                return
+            }
+            self?.pencil.isEnabled = active
+            result(nil)
+        }
+        legacyGallery.setMethodCallHandler { call, result in
+            let store = ProjectStore.shared
+            switch call.method {
+            case "list":
+                store.queue.async {
+                    let reply: Any
+                    do {
+                        let records = try store.publishedIDs().map { id in
+                            let record = try? store.metadata(id)
+                            return (id: id, name: record?.name ?? id.uuidString,
+                                    modified: record?.modified ?? Date.distantPast)
+                        }.sorted { $0.modified > $1.modified }
+                        var layout = UserDefaults.standard.data(forKey: "gallery.stacks")
+                            .flatMap { try? JSONDecoder().decode(GalleryStacks.self, from: $0) } ?? GalleryStacks()
+                        layout.reconcile(records.map { $0.id })
+                        let items = layout.order.map { id -> [String: Any] in
+                            if let stack = layout.stacks[id] {
+                                return ["kind": "stack", "id": id.uuidString, "name": stack.name,
+                                        "drawingIds": stack.members.map(\.uuidString)]
+                            }
+                            return ["kind": "drawing", "id": id.uuidString]
+                        }
+                        reply = ["items": items, "drawings": Dictionary(uniqueKeysWithValues:
+                            records.map { ($0.id.uuidString, $0.name) })]
+                    } catch {
+                        reply = FlutterError(code: "legacy_list", message: error.localizedDescription, details: nil)
+                    }
+                    DispatchQueue.main.async { result(reply) }
+                }
+            case "prepareAndroidReplay":
+                guard let path = call.arguments as? String else {
+                    result(FlutterError(code: "legacy_replay", message: "Missing drawing folder.", details: nil))
+                    return
+                }
+                store.queue.async {
+                    let reply: Any
+                    do {
+                        let project = URL(fileURLWithPath: path, isDirectory: true).resolvingSymlinksInPath()
+                        let library = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask,
+                            appropriateFor: nil, create: false).appendingPathComponent("flutter-ink-lab").resolvingSymlinksInPath()
+                        let collection = project.deletingLastPathComponent()
+                        guard ["projects", "vault", "trash"].contains(collection.lastPathComponent),
+                              collection.deletingLastPathComponent().standardizedFileURL.path == library.standardizedFileURL.path else {
+                            throw AndroidProcess.invalid
+                        }
+                        try AndroidProcess.prepareFlutterReplay(project: project)
+                        reply = true
+                    } catch {
+                        reply = FlutterError(code: "legacy_replay", message: error.localizedDescription, details: nil)
+                    }
+                    DispatchQueue.main.async { result(reply) }
+                }
+            case "stage":
+                guard let text = call.arguments as? String, let id = UUID(uuidString: text) else {
+                    result(FlutterError(code: "legacy_id", message: "Invalid drawing ID.", details: nil))
+                    return
+                }
+                store.queue.async {
+                    let reply: Any
+                    do {
+                        reply = try store.stageFlutterCopy(id)
+                    } catch {
+                        reply = FlutterError(code: "legacy_copy", message: error.localizedDescription, details: nil)
+                    }
+                    DispatchQueue.main.async { result(reply) }
+                }
+            default:
+                result(FlutterMethodNotImplemented)
+            }
+        }
+    }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        displayRotation.update()
+    }
+
+    func pencilInteractionDidTap(_ interaction: UIPencilInteraction) {
+        sendShortcut(for: UIPencilInteraction.preferredTapAction)
+    }
+
+    @available(iOS 17.5, *)
+    func pencilInteraction(_ interaction: UIPencilInteraction, didReceiveTap tap: UIPencilInteraction.Tap) {
+        sendShortcut(for: UIPencilInteraction.preferredTapAction)
+    }
+
+    @available(iOS 17.5, *)
+    func pencilInteraction(_ interaction: UIPencilInteraction, didReceiveSqueeze squeeze: UIPencilInteraction.Squeeze) {
+        if squeeze.phase == .ended {
+            sendShortcut(for: UIPencilInteraction.preferredSqueezeAction)
+        }
+    }
+
+    private func sendShortcut(for preference: UIPencilPreferredAction) {
+        guard pencil.isEnabled, presentedViewController == nil else { return }
+        let command: String
+        switch preference {
+        case .switchEraser: command = "toggleEraser"
+        case .switchPrevious: command = "previousTool"
+        case .showColorPalette: command = "colors"
+        case .showInkAttributes: command = "adjustTip"
+        default:
+            guard #available(iOS 17.5, *), preference == .showContextualPalette else { return }
+            command = "tools"
+        }
+        stylusCommands.invokeMethod("shortcut", arguments: command)
+    }
+}
+
+final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
+    var window: UIWindow?
+
+    func windowScene(_ windowScene: UIWindowScene, didUpdate previousCoordinateSpace: UICoordinateSpace,
+                     interfaceOrientation previousInterfaceOrientation: UIInterfaceOrientation,
+                     traitCollection previousTraitCollection: UITraitCollection) {
+        (window?.rootViewController as? SharedEditorController)?.displayRotation.update()
+    }
+
+    func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options connectionOptions: UIScene.ConnectionOptions) {
+        guard let windowScene = scene as? UIWindowScene else { return }
+        let window = UIWindow(windowScene: windowScene)
+        let engine = FlutterEngine(name: "TipStroke.Drawing", project: nil, allowHeadlessExecution: false)
+        precondition(engine.run(), "Could not start Flutter")
+        GeneratedPluginRegistrant.register(with: engine)
+        window.rootViewController = SharedEditorController(engine: engine, nibName: nil, bundle: nil)
+        window.tintColor = .systemOrange
+        self.window = window
+        window.makeKeyAndVisible()
+    }
+}

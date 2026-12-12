@@ -1,5 +1,8 @@
 package dev.tipstroke.drawing.android
 
+import dev.tipstroke.core.drawing.Graphite
+import dev.tipstroke.core.drawing.PencilTipDynamics
+import dev.tipstroke.core.drawing.mirrorCopies
 import android.graphics.BlurMaskFilter
 import android.graphics.Bitmap
 import android.graphics.BitmapShader
@@ -119,8 +122,9 @@ internal object StrokeCanvasPainter {
             style = Paint.Style.STROKE
             color = stroke.style.color.toArgb()
             alpha = (stroke.style.opacity.coerceIn(0f, 1f) * stroke.style.color.alpha * 255).roundToInt()
-            xfermode = if (stroke.style.blend == BlendBehavior.ERASE) PorterDuffXfermode(PorterDuff.Mode.CLEAR) else null
+            xfermode = if (stroke.style.blend == BlendBehavior.ERASE) PorterDuffXfermode(PorterDuff.Mode.DST_OUT) else null
             val soften = when {
+                stroke.style.lassoFill -> 0f
                 stroke.style.blend == BlendBehavior.ERASE -> 1f - stroke.style.brush.hardness
                 stroke.style.brush.engine == BrushEngine.AIRBRUSH -> 1f - stroke.style.brush.hardness
                 else -> 0f
@@ -130,11 +134,57 @@ internal object StrokeCanvasPainter {
             }
     }
 
-    fun draw(canvas: Canvas, stroke: CompletedStroke, paint: Paint = preparePaint(stroke)) {
+    fun draw(canvas: Canvas, stroke: CompletedStroke, paint: Paint = preparePaint(stroke), airbrushBlockSize: Int = 256) {
+        if (stroke.style.mirrorWheel != null) {
+            stroke.mirrorCopies().forEach { draw(canvas, it, preparePaint(it), airbrushBlockSize) }
+            return
+        }
+        if (!stroke.style.lassoFill && stroke.style.brush.stamp != null && stroke.style.pixelTool == null) {
+            StampBrushRenderer(stroke.style).use { it.drawClipped(canvas, it.path.append(stroke.samples)) }
+            return
+        }
+        val reference = stroke.style.referenceStrokes as? ReferenceStrokes
+        if (reference != null) {
+            val bounds = stroke.bounds
+            val clip = canvas.clipBounds
+            if (!clip.intersect(floor(bounds.left).toInt(), floor(bounds.top).toInt(), ceil(bounds.right).toInt(), ceil(bounds.bottom).toInt())) return
+            val restorePaint = Paint().apply { xfermode = PorterDuffXfermode(
+                if (stroke.style.blend == BlendBehavior.ERASE) PorterDuff.Mode.DST_OUT
+                else if (reference.sameLayer) PorterDuff.Mode.SRC_ATOP else PorterDuff.Mode.SRC_OVER) }
+            val saved = canvas.saveLayer(RectF(clip), restorePaint)
+            val unconstrained = stroke.copy(style = stroke.style.copy(referenceStrokes = null, blend = BlendBehavior.PAINT))
+            draw(canvas, unconstrained)
+            reference.drawCoverage(canvas, clip)
+            canvas.restoreToCount(saved)
+            return
+        }
         val saveCount = canvas.save()
         stroke.style.selection?.let { canvas.clipPath(it.toAndroidPath()) }
+        if (stroke.style.lassoFill) {
+            val points = stroke.samples.map { it.position }
+            if (points.size >= 3) {
+                val path = Path().apply {
+                    fillType = Path.FillType.EVEN_ODD
+                    moveTo(points.first().x, points.first().y)
+                    for (i in 1 until points.size) {
+                        val point = points[i]
+                        lineTo(point.x, point.y)
+                    }
+                    close()
+                }
+                paint.style = Paint.Style.FILL
+                canvas.drawPath(path, paint)
+            }
+            canvas.restoreToCount(saveCount)
+            return
+        }
         if (stroke.style.pixelTool != null) {
             drawPixelStroke(canvas, stroke, paint)
+            canvas.restoreToCount(saveCount)
+            return
+        }
+        if (stroke.style.brush.ink != null && stroke.style.blend == BlendBehavior.PAINT) {
+            JetpackInkRendering.draw(canvas, stroke)
             canvas.restoreToCount(saveCount)
             return
         }
@@ -144,16 +194,26 @@ internal object StrokeCanvasPainter {
             canvas.restoreToCount(saveCount)
             return
         }
-        if (stroke.style.blend == BlendBehavior.PAINT && stroke.style.brush.engine == BrushEngine.AIRBRUSH) {
-            if (pressureBehaviorEnabled(stroke.style.brush.pressureToOpacity)) {
-                drawPressureResponsiveAirbrush(canvas, stroke, paint)
+        if (stroke.style.blend == BlendBehavior.ERASE || stroke.style.brush.engine == BrushEngine.AIRBRUSH) {
+            if (pressureBehaviorEnabled(stroke.style.brush.pressureToOpacity) || (stroke.style.sizePx > 256f && stroke.style.brush.hardness < .99f)) {
+                drawPressureResponsiveAirbrush(canvas, stroke, paint, airbrushBlockSize)
             } else {
                 drawUnifiedAirbrushMask(canvas, stroke, paint)
             }
             canvas.restoreToCount(saveCount)
             return
         }
-        if (samples.size == 1) {
+        if (stroke.isClosed) {
+            val sample = samples.first()
+            paint.strokeWidth = stroke.style.sizePx * sample.pressureSize(stroke)
+            paint.alpha = (stroke.style.opacity * stroke.style.color.alpha * sample.pressureOpacity(stroke) * 255).roundToInt().coerceIn(0, 255)
+            val outline = Path().apply {
+                moveTo(sample.position.x, sample.position.y)
+                samples.drop(1).dropLast(1).forEach { lineTo(it.position.x, it.position.y) }
+                close()
+            }
+            canvas.drawPath(outline, paint)
+        } else if (samples.size == 1) {
             val sample = samples.first()
             paint.style = Paint.Style.FILL
             paint.alpha = (stroke.style.opacity * stroke.style.color.alpha * sample.pressureOpacity(stroke) * 255)
@@ -225,6 +285,21 @@ internal object StrokeCanvasPainter {
         capEnd: Boolean = false,
         skipFirstSegment: Boolean = false,
     ) {
+        val reference = stroke.style.referenceStrokes as? ReferenceStrokes
+        if (reference != null) {
+            val bounds = stroke.bounds
+            val clip = canvas.clipBounds
+            if (!clip.intersect(floor(bounds.left).toInt(), floor(bounds.top).toInt(), ceil(bounds.right).toInt(), ceil(bounds.bottom).toInt())) return
+            val restorePaint = Paint().apply { xfermode = PorterDuffXfermode(
+                if (stroke.style.blend == BlendBehavior.ERASE) PorterDuff.Mode.DST_OUT
+                else if (reference.sameLayer) PorterDuff.Mode.SRC_ATOP else PorterDuff.Mode.SRC_OVER) }
+            val saved = canvas.saveLayer(RectF(clip), restorePaint)
+            val unconstrained = stroke.copy(style = stroke.style.copy(referenceStrokes = null, blend = BlendBehavior.PAINT))
+            draw(canvas, unconstrained)
+            reference.drawCoverage(canvas, clip)
+            canvas.restoreToCount(saved)
+            return
+        }
         val saveCount = canvas.save()
         stroke.style.selection?.let { canvas.clipPath(it.toAndroidPath()) }
         drawPencil(
@@ -255,7 +330,8 @@ internal object StrokeCanvasPainter {
         skipFirstSegment: Boolean = false,
     ) {
         val samples = buildList<StrokeSample> {
-            stroke.samples.forEach { sample ->
+            val source = if (stroke.isClosed) stroke.samples + stroke.samples[1] else stroke.samples
+            source.forEach { sample ->
                 val previous = lastOrNull()
                 if (previous == null || hypot(
                         sample.position.x - previous.position.x,
@@ -283,16 +359,28 @@ internal object StrokeCanvasPainter {
 
         fun drawCap(sample: StrokeSample, speedScale: Float = 1f) {
             val dynamics = pencilTipDynamics(stroke, sample, speedScale)
-            paint.alpha = dynamics.alpha
             configureGrain(sample)
+            val grain = paint.shader!!
+            val color = stroke.style.color.toOpaqueRgb()
+            val tint = Color.argb(dynamics.alpha, Color.red(color), Color.green(color), Color.blue(color))
+            paint.shader = ComposeShader(LinearGradient(0f, 0f, 1f, 0f, tint, tint, Shader.TileMode.CLAMP), grain, PorterDuff.Mode.DST_IN)
+            paint.colorFilter = null
+            paint.alpha = 255
             val halfWidth = dynamics.width / 2f
             val halfHeight = dynamics.height / 2f
-            val cap = Path().apply { addOval(RectF(
-                sample.position.x - halfWidth,
-                sample.position.y - halfHeight,
-                sample.position.x + halfWidth,
-                sample.position.y + halfHeight,
-            ), Path.Direction.CW) }
+            // A tap uses a textured, bevelled graphite contact, not a round brush stamp.
+            val cap = Path().apply {
+                val x = sample.position.x; val y = sample.position.y
+                moveTo(x - halfWidth * .8f, y - halfHeight)
+                lineTo(x + halfWidth * .8f, y - halfHeight)
+                lineTo(x + halfWidth, y - halfHeight * .7f)
+                lineTo(x + halfWidth, y + halfHeight * .7f)
+                lineTo(x + halfWidth * .8f, y + halfHeight)
+                lineTo(x - halfWidth * .8f, y + halfHeight)
+                lineTo(x - halfWidth, y + halfHeight * .7f)
+                lineTo(x - halfWidth, y - halfHeight * .7f)
+                close()
+            }
             cap.transform(Matrix().apply {
                 setRotate(Math.toDegrees(sample.orientationRadians.toDouble()).toFloat(), sample.position.x, sample.position.y)
             })
@@ -300,7 +388,7 @@ internal object StrokeCanvasPainter {
         }
 
         if (samples.size == 1) {
-            if (capStart || capEnd) drawCap(samples.first())
+            if (capStart) drawCap(samples.first())
         } else {
             data class Section(val left: Point, val right: Point)
             data class Segment(
@@ -437,8 +525,8 @@ internal object StrokeCanvasPainter {
                 }
             }
             paint.colorFilter = PorterDuffColorFilter(stroke.style.color.toOpaqueRgb(), PorterDuff.Mode.SRC_IN)
-            if (capStart) drawCap(samples.first(), samples[1].speedSize(stroke, samples.first()))
-            if (capEnd) drawCap(samples.last(), samples.last().speedSize(stroke, samples[samples.lastIndex - 1]))
+            // Continuous strokes end in the textured ribbon itself. Separate tip ellipses
+            // protruded from tilted ribbons and made both freehand and fitted ends bulbous.
         }
         paint.shader = null
         paint.colorFilter = null
@@ -446,55 +534,93 @@ internal object StrokeCanvasPainter {
         layer?.let(canvas::restoreToCount)
     }
 
-    internal data class PencilTipDynamics(val width: Float, val height: Float, val alpha: Int)
-
-    internal fun pencilTipDynamics(stroke: CompletedStroke, sample: StrokeSample, speedScale: Float = 1f): PencilTipDynamics {
-        val brush = stroke.style.brush
-        val tiltResponse = brush.pencilTiltResponse(sample.tiltRadians)
-        val widthMultiplier = 1f +
-            (TipStrokeInkBrushes.PENCIL_MAX_TILT_WIDTH_MULTIPLIER - 1f) * brush.pencilShadeSize * tiltResponse
-        val heightMultiplier = 1f +
-            (TipStrokeInkBrushes.PENCIL_MAX_TILT_HEIGHT_MULTIPLIER - 1f) * brush.pencilShadeSize * tiltResponse
-        val tiltOpacity = 1f + (brush.pencilShadeOpacity - 1f) * tiltResponse
-        val rawPressureSize = sample.pressureSize(stroke)
-        // The exposed side of a real pencil remains broad under light pressure; pressure mostly
-        // controls how much graphite it deposits. Keep pressure sizing for the upright point,
-        // then progressively decouple contact width as the barrel approaches the paper.
-        val pressureDecoupling = sqrt(tiltResponse) * .95f * brush.pencilShadeSize.coerceIn(0f, 1f)
-        val pressureSize = rawPressureSize + (1f - rawPressureSize) * pressureDecoupling
-        val edgeVariation = 1f +
-            sin(sample.position.x * .071f + sample.position.y * .113f) * .006f +
-            sin(sample.position.x * .029f - sample.position.y * .053f) * .003f
-        val densityVariation = 1f + sin(sample.position.x * .047f + sample.position.y * .031f) * .015f
-        val baseDiameter = (
-            stroke.style.sizePx * TipStrokeInkBrushes.PENCIL_BASE_TIP_SCALE * brush.pencilPointSize
-            ).coerceAtLeast(.5f)
-        return PencilTipDynamics(
-            width = baseDiameter * pressureSize * speedScale * widthMultiplier * edgeVariation,
-            height = baseDiameter * pressureSize * speedScale * heightMultiplier * edgeVariation,
-            alpha = (stroke.style.opacity * stroke.style.color.alpha * sample.pressureOpacity(stroke) * tiltOpacity * densityVariation * 255f)
-                .roundToInt().coerceIn(0, 255),
-        )
+    /** Bound the actual graphite contact, including rotated tap corners and join overlap. */
+    internal fun pencilBounds(stroke: CompletedStroke): dev.tipstroke.core.geometry.Rect {
+        var left = Float.POSITIVE_INFINITY
+        var top = Float.POSITIVE_INFINITY
+        var right = Float.NEGATIVE_INFINITY
+        var bottom = Float.NEGATIVE_INFINITY
+        stroke.samples.forEach { sample ->
+            // Speed taper only shrinks the contact, so the untapered tip is conservative.
+            val tip = pencilTipDynamics(stroke, sample)
+            val radius = hypot(tip.width, tip.height) * .5f + 2f
+            left = minOf(left, sample.position.x - radius)
+            top = minOf(top, sample.position.y - radius)
+            right = maxOf(right, sample.position.x + radius)
+            bottom = maxOf(bottom, sample.position.y + radius)
+        }
+        return dev.tipstroke.core.geometry.Rect(left, top, right, bottom)
     }
 
-    /**
-     * Draws variable-opacity airbrush segments into an isolated layer. SRC replacement inside
-     * that layer prevents overlapping samples from becoming darker while pressure still varies
-     * along the stroke; restoring the layer composites the result over existing paint once.
+    internal fun pencilTipDynamics(stroke: CompletedStroke, sample: StrokeSample, speedScale: Float = 1f) =
+        Graphite.contact(stroke.style.brush, stroke.style.sizePx, stroke.style.opacity * stroke.style.color.alpha,
+            sample.position.x, sample.position.y, sample.pressure, sample.opacityPressure, sample.tiltRadians, speedScale)
+
+    /** Assemble coverage first, then blur once. Blurring SRC segments separately leaves
+     * the preceding segment showing through each new blurred cap, creating colored ridges.
+     * Work in document-aligned tiles with a blur halo, including for the wet preview.
      */
-    private fun drawPressureResponsiveAirbrush(canvas: Canvas, stroke: CompletedStroke, paint: Paint) {
-        val samples = stroke.samples
-        val padding = stroke.style.sizePx
+    private fun drawPressureResponsiveAirbrush(canvas: Canvas, stroke: CompletedStroke, paint: Paint, tileSize: Int) {
+        val clip = canvas.clipBounds
         val bounds = stroke.bounds
-        val layer = canvas.saveLayer(
-            bounds.left - padding,
-            bounds.top - padding,
-            bounds.right + padding,
-            bounds.bottom + padding,
-            null,
-        )
-        val originalMode = paint.xfermode
-        paint.xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC)
+        if (!clip.intersect(floor(bounds.left).toInt(), floor(bounds.top).toInt(),
+                ceil(bounds.right).toInt(), ceil(bounds.bottom).toInt())) return
+        // Screen-sized tips can cover thousands of document pixels. Soft coverage
+        // has no texture detail at that scale: sample its mask on a power-of-two
+        // grid and interpolate into the permanent full-resolution tiles. This also
+        // bounds blur workspaces instead of allocating an enormous halo per tile.
+        val softSize = if (paint.maskFilter != null) stroke.style.sizePx * (1f - stroke.style.brush.hardness) else 0f
+        var maskScale = 1f
+        while (softSize * maskScale > 256f) maskScale *= .5f
+        val halo = ceil(softSize * 1.5f * maskScale).toInt() + 2
+        val edge = ceil(tileSize * maskScale).toInt() + 2 * halo
+        val source = Bitmap.createBitmap(edge, edge, Bitmap.Config.ARGB_8888)
+        val sharpPaint = Paint(paint).apply {
+            maskFilter = null
+            xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC)
+        }
+        val outputPaint = Paint(paint).apply { maskFilter = null; alpha = 255; isFilterBitmap = maskScale < 1f }
+        val blurPaint = Paint().apply {
+            maskFilter = if (maskScale == 1f) paint.maskFilter else {
+                val radius = stroke.style.sizePx * .42f * (1f - stroke.style.brush.hardness) * maskScale
+                if (radius > .01f) BlurMaskFilter(radius, BlurMaskFilter.Blur.NORMAL) else null
+            }
+        }
+        val offset = IntArray(2)
+        try {
+            for (ty in Math.floorDiv(clip.top, tileSize)..Math.floorDiv(clip.bottom - 1, tileSize)) {
+                for (tx in Math.floorDiv(clip.left, tileSize)..Math.floorDiv(clip.right - 1, tileSize)) {
+                    val left = tx * tileSize
+                    val top = ty * tileSize
+                    source.eraseColor(Color.TRANSPARENT)
+                    val scratch = Canvas(source)
+                    scratch.translate(halo - left * maskScale, halo - top * maskScale)
+                    scratch.scale(maskScale, maskScale)
+                    drawAirbrushCoverage(scratch, stroke, sharpPaint)
+                    val mask = source.extractAlpha(blurPaint, offset)
+                    try {
+                        val save = canvas.save()
+                        canvas.clipRect(left, top, left + tileSize, top + tileSize)
+                        val x = left + (offset[0] - halo) / maskScale
+                        val y = top + (offset[1] - halo) / maskScale
+                        canvas.drawBitmap(mask, null,
+                            RectF(x, y, x + mask.width / maskScale, y + mask.height / maskScale), outputPaint)
+                        canvas.restoreToCount(save)
+                    } finally { mask.recycle() }
+                }
+            }
+        } finally { source.recycle() }
+    }
+
+    internal fun drawAirbrushCoverage(canvas: Canvas, stroke: CompletedStroke, paint: Paint) {
+        if (pressureBehaviorEnabled(stroke.style.brush.pressureToOpacity)) {
+            paint.xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC)
+            drawSharpPressureMask(canvas, stroke, paint)
+        } else drawUnifiedAirbrushMask(canvas, stroke, paint)
+    }
+
+    private fun drawSharpPressureMask(canvas: Canvas, stroke: CompletedStroke, paint: Paint) {
+        val samples = stroke.samples
         paint.style = Paint.Style.STROKE
         paint.strokeCap = Paint.Cap.ROUND
         val baseAlpha = stroke.style.opacity * stroke.style.color.alpha * 255f
@@ -519,8 +645,6 @@ internal object StrokeCanvasPainter {
                 canvas.drawLine(previous.position.x, previous.position.y, current.position.x, current.position.y, paint)
             }
         }
-        paint.xfermode = originalMode
-        canvas.restoreToCount(layer)
     }
 
     /** Builds one filled variable-width silhouette, then applies the blur to that union once. */
@@ -575,6 +699,7 @@ internal object StrokeCanvasPainter {
     private fun StrokeSample.pressureSize(stroke: CompletedStroke) = stroke.style.brush.pressureToSize.map(pressure)
     private fun StrokeSample.pressureOpacity(stroke: CompletedStroke) = stroke.style.brush.pressureToOpacity.map(opacityPressure)
     private fun StrokeSample.speedSize(stroke: CompletedStroke, previous: StrokeSample): Float {
+        if (stroke.isClosed) return 1f
         val taper = stroke.style.brush.speedTaper
         if (taper <= 0f) return 1f
         val elapsedMillis = ((elapsedNanos - previous.elapsedNanos).coerceAtLeast(1L)) / 1_000_000f

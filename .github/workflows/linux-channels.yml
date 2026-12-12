@@ -34,6 +34,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           CHANNEL: ${{ matrix.channel }}
         run: |
+          if [[ -f .github/actions/build-flutter-aar/action.yml ]]; then
+            echo 'embedded=true' >> "$GITHUB_OUTPUT"
+          fi
           revision=$(git rev-parse HEAD)
           echo "revision=$revision" >> "$GITHUB_OUTPUT"
           if gh release view "linux-$CHANNEL-$revision" >/dev/null 2>&1; then
@@ -46,9 +49,14 @@ jobs:
           java-version: '17'
       - uses: gradle/actions/setup-gradle@v4
         if: steps.source.outputs.exists != 'true'
+      - uses: ./.github/actions/build-flutter-aar
+        if: steps.source.outputs.exists != 'true' && steps.source.outputs.embedded == 'true'
+        with:
+          variants: both
       - name: Build signed channel APK
         if: steps.source.outputs.exists != 'true'
         env:
+          EMBEDDED_EDITOR: ${{ steps.source.outputs.embedded }}
           TIPSTROKE_SIGNING_KEY: ${{ secrets.TIPSTROKE_SIGNING_KEY }}
           TIPSTROKE_KEYSTORE_PASSWORD: ${{ secrets.TIPSTROKE_KEYSTORE_PASSWORD }}
           TIPSTROKE_KEY_ALIAS: ${{ secrets.TIPSTROKE_KEY_ALIAS }}
@@ -61,7 +69,13 @@ jobs:
           trap 'rm -f "$TIPSTROKE_KEYSTORE_FILE"' EXIT
           printf '%s' "$TIPSTROKE_SIGNING_KEY" | base64 --decode > "$TIPSTROKE_KEYSTORE_FILE"
           export TIPSTROKE_VERSION_CODE=$(( $(date -u +%s) - 1577836800 ))
-          ./gradlew test lint assembleRelease
+          ./gradlew test lint
+          if [[ "$EMBEDDED_EDITOR" == true ]]; then
+            ./gradlew -Ptipstroke.flutterLab=true :app:assembleRelease
+            python3 tools/check-flutter-apk.py app/build/outputs/apk/release/app-release.apk
+          else
+            ./gradlew :app:assembleRelease
+          fi
           apksigner=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -n 1)
           "$apksigner" verify --verbose app/build/outputs/apk/release/app-release.apk
       - name: Publish immutable APK and channel pointer

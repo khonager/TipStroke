@@ -1,0 +1,257 @@
+# Android tip creation, selection, and sharing
+
+Hold a dock swatch and choose **Library**. The library has All tips,
+Jetpack Ink, My tips, and Favorites sections, stroke previews, search, import, and
+**Create tip**. Tip selection is independent of the adjustment controls.
+
+The library uses one column on narrow phones and a responsive grid of at least
+280 dp-wide cards on larger windows, capped at 1040 dp overall. A small title/action
+bar stays visible; filters, search, and status messages scroll with the cards so
+short landscape windows retain room for complete previews. Cards show an 80 dp
+stroke preview, pinning, use, and edit/customize actions. More actions expands
+sharing, export, duplicate/delete, description, and favorite reordering inline.
+The preview itself selects the tip. All card content remains scrollable at large
+font sizes and in split windows.
+
+The folder icon beside the filters opens all brush categories. Create an empty group, choose its brushes, rename it, change dock visibility or reorder it by dragging or using the arrows. Removing a category keeps its brushes.
+
+The import icon beside the library filters opens a tip or pack. Importing a named pack opens its category and clears the previous search so its brushes are visible. Large pack decoding runs off the drawing UI thread.
+
+Pixel pencil, Pixel line and Dither are available in the drawing brush library. They use the pixel renderer and can be favorited, categorized, reordered and assigned to dock slots. Previously saved native slot and category references resolve by their original tip IDs.
+
+You can find stock brushes by searching for their author, TipStroke. Imported tips retain their supplied author.
+
+Saving a created or edited tip equips it for drawing and keeps the library open. Opening the library from a dock slot also assigns the saved tip to that slot.
+
+In the Flutter library, open a category and tap its export icon to save the complete pack in shelf order. Search only changes which brushes are shown. **Export visible brushes** in Library actions saves the filtered selection. Each category holds up to 200 brushes. At capacity, existing members can still be removed. Importing a pack that would overflow an existing category leaves the library intact.
+
+## Original tips
+
+Create tip offers **Custom tip** (the existing shape-and-grain creator) and
+**Jetpack Ink tip** (Ink Studio). Custom tip starts an independent shape-and-grain
+definition rather than copying Pencil, Ink, or Airbrush. Its native raster renderer lays down a sequence of stamps. The three
+legacy tips remain available; Customize retains their existing editor and
+**Design with shape & grain** converts a copy to the new renderer.
+
+Tip Studio has six sections:
+
+- **About:** name, creator, description/sharing terms, size, and opacity.
+- **Shape:** round, square, oval, bristles, or an imported/drawn image; edge hardness
+  for procedural shapes; aspect ratio, rotation, direction following, rotation
+  randomness, and multiple stamps per step.
+- **Grain:** none, noise, paper, lines, or an imported/drawn image; depth, scale, and
+  placement fixed to canvas coordinates or moving with each stamp.
+- **Stroke path:** real stamp spacing, position scatter, flow, start taper, and
+  fade-out distance. Flow accumulates where stamps overlap.
+- **Dynamics:** pressure size/opacity curves, speed taper, tilt size boost, and
+  size/opacity randomness.
+- **Color:** per-stamp hue and saturation randomness based on the canvas color.
+
+Image sources can be imported, painted, erased, inverted, and rotated. The source
+pad can edit an existing imported or drawn source. White represents coverage and
+black represents no paint. Transparent input images use their alpha channel;
+opaque images use luminance. Import checks encoded size (16 MiB) and dimensions
+(up to 16,384 on either axis), downsamples before allocation, and letterboxes into
+a 256 × 256 source. Sources are embedded in the shared tip, with no path/URI
+references or external downloads.
+
+The native drawing pad accepts finger/stylus input and lets users clear or generate
+a pressure/tilt sample. Changes redraw the existing test strokes with the current
+settings. It retains at most 16 strokes of 2,048 samples and a 1,600 × 600 preview
+bitmap. Pointer samples remain in native views and do not become Compose state.
+Save and use atomically saves the draft and selects its dynamics; Cancel discards
+only the draft. Editing a saved tip does not change already-painted artwork.
+
+This is an extensible stamp renderer, not full Procreate parity. Wet pigment
+mixing, dual-tip blending, arbitrary shader/code execution, and Procreate
+`.brush`/`.brushset` compatibility are not implemented. Legacy stabilization is
+still reserved; the custom editor does not expose an ineffective smoothing slider.
+
+Reference: [Procreate Brush Studio settings](https://help.procreate.com/procreate/handbook/brushes/brush-studio-settings)
+uses shape, grain, and stroke-path controls; the native implementation and source
+assets here are TipStroke's own.
+
+## Jetpack Ink comparison tips
+
+The **Jetpack Ink** category contains Jetpack Round, Jetpack Stamp, Jetpack
+Graphite, and Jetpack Soft, plus saved Ink definitions. Existing custom tips and
+Pencil/Ink/Airbrush are retained. These comparison tips require **Android 14+**;
+older devices can manage their files but cannot select them for drawing.
+
+**Create tip → Jetpack Ink tip** opens Ink Studio with About, Tip, Stroke, and
+Dynamics sections. Controls cover solid/graphite/soft texture, aspect, roundness,
+angle, continuous or separate stamps, spacing, overlapping buildup, flow,
+smoothing, pressure size/opacity, tilt size, and speed taper. Accumulating tips require
+separate stamps; soft texture and pressure opacity imply overlapping buildup.
+The live pad uses the canvas's native Ink authoring surface. Changing a setting
+clears the pad; Sample draws a pressure/tilt test. Save, customize, duplicate,
+favorite, import, and export use the same local library as other tips.
+
+These are comparison brushes, not automatic conversions of existing tips.
+Jetpack Soft is an accumulating textured spray, with a different appearance from
+the original Airbrush's single blurred silhouette. Erasing retains the existing
+raster eraser. Imported image sources, scatter, and color jitter remain in the
+Custom tip creator. iOS integration is deferred; no cross-platform input path is
+introduced.
+
+## Favorites and pinned shortcuts
+
+The Flutter editor reads the original editor’s saved custom tips on Android and iOS. Current brush settings and artist-defined reset values carry over independently. A shared brush with the same ID keeps its settings. After migration, deleting a custom tip in Flutter persists across reopening. The library has room for 200 custom tips in addition to the bundled brushes. Native favorites and library order carry over when the corresponding Flutter preference is missing.
+
+Each brush row shows a stroke rendered with its own settings, pressure variation and pencil tilt. Visible rows request samples from a background worker and reuse them when scrolling back. Hold and drag a brush row to reorder it. All, Favorites, Pinned and each category remember their own order after reopening. A filtered search moves the brush relative to the target in its section. Select a category and use its folder button to rename, move or remove it, or to choose its members from a searchable checklist.
+
+In the shared brush library, tap **Create tip** (+) to start with the original blank stamp or Ink preset. Draw in the Studio pad to test pressure, tilt and the current canvas color. Change a setting to see the same test stroke with the new tip. Clear empties the pad, and Sample restores the pressure example. Done adds a personal tip to the library. Cancel discards the draft.
+
+Use **Duplicate and edit** to customize a copy, or **Edit tip** to change a custom brush. Brush Studio saves its name, author, description and tip settings together. Size and opacity response exponents independently control how quickly pressure reaches the tip’s full strength. Done and Cancel stay beside the stroke preview while scrolling. Cancel discards the edits. For a newly created or duplicated personal tip, select **Use these settings as my default** before Done to change what Reset brush restores. The eraser keeps its own adjustments.
+
+The shared Pencil uses the native contact size and tilt response. **Point size** adjusts the upright width. Tilting the Pencil widens the contact in both directions and reduces how much pressure affects its width. **Graphite grain** controls how strongly the paper texture shows through when shading.
+
+In Flutter Brush Studio, stamp tips have separate shape and grain controls. Import a picture or draw the source directly. White applies the tip and black cuts it away. Transparent images use alpha coverage, while opaque images use brightness. Each source can be inverted or rotated clockwise. The preview reflects the edited tip and a shared brush file includes both sources.
+
+
+In the shared brush library, open a tip’s options and choose **Share tip** to send its editable `.tipbrush` file through the system share sheet. **Export tip** saves the same file to Files. **Delete tip** removes a custom brush after confirmation. If it occupied a pin, the shortcut restores an available previous tip. Painted artwork stays in its drawing.
+
+The shared Flutter editor starts with five pen shortcuts. An existing native dock retains its assigned tips, order and replacement history. Brush categories can be shown or hidden in the dock from the category menu. Tap a dock tip to open its library. Choosing a replacement equips it and updates the slot. Hold a tip to equip it and show Size and Opacity. Hold the same tip again or tap the workspace outside the paper to hide its sliders. Drawing leaves them pinned. The library menu can move a pin earlier or later. Each slot remembers its previous tips independently from Favorites.
+
+A smaller window shows the leading swatches. The rest return in order when space permits.
+If you move a tip to another slot, its former slot restores its most recent available tip,
+then falls back to the first unused starter brush. New docks start with Ink, Pencil,
+Airbrush (soft), Hard airbrush and Calligraphy. Existing pins keep their order.
+
+Tap Eraser to erase. Tap the active eraser to pick its independently remembered tip.
+Picking a drawing shortcut returns to painting. Each picker starts in Favorites and remembers
+its filter and scroll position while the editor stays open. **Library** opens creation,
+import, export and advanced editing.
+
+## Visual controls and endpoint previews
+
+Tip actions use icons with accessible names. Hover with a supported stylus or mouse
+for 650 ms to see the name next to the vertical dock, or above horizontal controls.
+Leaving cancels the pending label; touch users can hold an icon to show it for two
+seconds. Popup labels stay within the window. Library entries retain readable tip
+names, and section tabs and setting labels remain text.
+
+Favorites, library entries, and both ends of creator/adjustment sliders render a
+representative stroke through `BrushStrokePreviewView` and the native raster
+painter. Custom image shape and grain sources use the same path as painted strokes.
+The sample varies pressure, speed, and tilt, including tilt for custom stamp tips.
+A fixed 400 × 160 document-space sample makes texture and dynamics independent of
+screen density. Small grained swatches sample the stroke at higher resolution
+and average it down so sparse dots remain visible in folder cells. Android draws
+the cached bitmap at its measured pixel dimensions on every display. Each view
+caches only its output-sized bitmap and invalidates it
+when its preset, color, opacity, rendering mode, or dimensions change.
+
+Slider endpoints are pure copies of the current definition at that control's
+minimum/maximum. They never modify the draft. The size slider uses the actual size. Other thumbnails use a common display size
+to make texture and dynamics legible. Toolbar and picker thumbnails leave room
+for the tip footprint at both ends, including in the dock.
+A shared blue sample makes hue/saturation changes visible. Equal-looking endpoints
+are possible: rotation of a round shape or grain controls with grain disabled do
+not change the result. Hover, hold, or tap an endpoint to read its value. The native
+test pad remains available for evaluating longer strokes and actual pen input.
+
+Use the image-plus icon in **Shape** or **Grain** to import a source, or the drawing
+icon to paint/edit one. Invert and rotate appear when an image source exists.
+The checkmark applies the source; the close icon cancels that source edit.
+
+## Native rendering and replay
+
+`BrushPreset.stamp` supplies the new tip definition, with platform-independent,
+immutable coverage sources in `:core`. `StampPath` samples arc length with a
+one-document-pixel minimum step, carrying spacing and deterministic randomness
+across event batches. Each update renders only new stamps. Android paints freehand stamps
+directly into intersecting 256 px raster tiles during input. Undo is one bounded
+sparse transaction, and cancellation restores the before snapshots.
+
+The stamp renderer composites a shape mask and a repeating grain mask in document
+coordinates, with bounded size, tilt, scatter, and count. Extremely large corrupt
+input jumps are bounded to 8,192 path steps per segment. Blank faded stamps do not
+allocate tiles. The live pixels become the permanent stroke on lift. Custom paint is
+recorded as exact sparse patches using the existing replay format; the frozen v1
+tip renderer is not changed, and its codec refuses custom tip commands.
+
+## Format and storage
+
+`.tipbrush` JSON uses `format: "tipstroke-brush"`, package `version: 2`, and tip
+`schemaVersion: 3` or `4` for shape-and-grain tips. Jetpack Ink definitions use
+package `version: 3`, tip `schemaVersion: 4`, and an `ink` object instead of
+`stamp`; older readers reject them rather than silently changing the brush. The optional `stamp` object contains the
+parameters and source images as bounded base64 coverage bytes with dimensions.
+Existing package v1 / tip schema 2 files still import as legacy presets. Unknown
+versions, invalid ranges/enums, missing image sources, and oversized/invalid source
+data fail without modifying the library. Pressure curves end at 1 to match the
+canvas controls.
+
+Packages are capped at 512 KiB; names at 60 characters, author at 80, description
+at 1,000. `files/brush-library.json` stores at most 200 presets and 32 MiB, using
+AtomicFile replacement. Parsing and file IO run off the input thread. A failed
+load preserves the file and disables mutations. Shared attachments use a dedicated
+FileProvider cache directory bounded to 20 recent files. Imports always receive a
+new local ID, never overwrite presets, and include both custom sources.
+
+The artwork document schema, sparse raster tile format, and frozen replay v1
+algorithms are unchanged. iOS and desktop do not gain this editor in this change.
+Public publishing, rankings, and a network-backed community store remain outside
+the current no-network policy. The library includes actual bundled and local
+tips, with no fabricated popularity or publisher verification.
+
+
+Native previews in the advanced library and slider endpoints inherit the
+current canvas drawing color, including changes from the color picker or eyedropper.
+Selection changes highlight the cell without replacing the stroke color. Native
+preview caches invalidate on color changes; contrasting neutral backdrops keep
+both light and dark tips visible. Live native stroke previews use the same color.
+
+
+On short landscape windows, Ink Studio places the native comparison pad beside
+scrolling settings, with Cancel/Save in the header. Portrait keeps the pad above
+the settings. The pad preserves its viewport aspect ratio within a 1600 × 600
+limit and fits its document to the available space, avoiding a flattened strip.
+
+Ink Studio automatically redraws its sample 180 ms after an adjustment settles,
+and on opening/resizing. Clear cancels a queued sample. Sample render time is
+measured on the device and explicitly describes only the small preview; it is
+not a full-canvas latency rating. Dense overlapping stamps show a cost warning
+and a “Try wider spacing” action (.12 tip widths), which deliberately changes
+the preview so the user can judge the appearance. Existing saved tip values are
+preserved. Full-canvas tablet benchmarks still show unacceptable latency for
+some tips; the creator does not certify them as fluid.
+
+The picker and pinned shortcuts show white pressure strokes on charcoal, rendered with the native brush engine. The stroke broadens in the middle and tapers at the ends. The selected name uses the accent color and favorites have a star.
+
+### Custom categories and packs
+
+The library's **Categories** control creates, renames, removes, and orders named categories. A tip's **More → Categories** control adds it to any number of groups, including built-in tips. Select a category and use each tip's Earlier/Later actions to arrange the pack. Removing a category leaves its tips intact; deleting a custom tip removes its memberships.
+
+**Export [category] pack** writes an ordered `.tipbrushpack` JSON file (`tipstroke-brush-pack`, version 1), including each tip's settings, attribution, and embedded shape/grain textures. Import accepts both packs and existing `.tipbrush` files. Packs are fully validated before saving; imported tips receive new IDs and a new category, preserving existing tips. Limits: 64 categories, 200 tips per category/pack and in the custom library, 32 MiB per pack, and the existing individual-tip bounds. Category order and membership are local preferences, separate from drawing data. Pack reads/writes and library persistence run off the input thread.
+
+Tips can be held and dragged to reorder. A floating stroke preview follows the pointer, with an insertion marker at the destination and edge scrolling for longer libraries. All tips, Ink and My tips share a persisted library order; categories and Favorites keep their own persisted order. Search filters preserve the relative order of hidden tips.
+
+Library cards show edit, category, export, share and (for custom tips) duplicate/delete actions directly below the stroke preview. Cards do not expand; actions wrap on narrow screens. Tap the preview to use a tip.
+
+## Group membership
+
+Open **Tips → Groups** to search the directory. Tap a name to browse its members, or
+**Edit** to rename the group, add or remove tips, and change their order. Done saves the
+draft. Deleting a group keeps its tips, favorites, and pins. The tip menu's **Edit groups**
+changes one tip's membership across multiple groups.
+
+## Manga tips
+
+The Manga shelf includes 10/30/50% dot tones, hatching, crosshatching, and parallel
+shading. These are ordinary shared stamp presets with embedded canvas-anchored grain
+textures, so export/import needs no new schema. Use a selection or Paint inside to
+limit shading; keep opacity at 100% for crisp dots. Size controls brush coverage,
+while Grain scale controls pattern spacing. Scaling finished tone artwork can cause
+moiré; choose tone spacing at the intended output resolution.
+
+iOS **Drawing tools → Manga tips** exposes all six shared presets with usage guidance. The
+native stamp adapter uses nearest-neighbor pattern sampling for crisp tones;
+canvas-anchored grain keeps separate strokes registered.
+
+## Brush settings and defaults
+
+Open Adjust tip to tune the selected brush. Reset loads its saved default into the editor. Cancel discards the session, including a reset. Done keeps the settings. Built-in tips use their factory settings. Imported tips retain their imported definition. Tips created or duplicated in the library have a “Use these settings as my default” option when adjusting them. A duplicate starts with its own independent default.
+
+Libraries from earlier versions have no ownership or original-import record. Their last saved library definition becomes their reset point. Duplicate one of these tips to choose a new default. Exported tips and packs contain the current library definition and omit local ownership and reset history.

@@ -1,0 +1,23 @@
+// Hosted runners intermittently receive HTTP 429 on these pinned coordinates.
+// Use Google's Maven Central mirror first for these downloads in both the
+// Flutter SDK's included build and the host. Existing repositories remain fallbacks.
+settingsEvaluated { settings ->
+    def plugins = settings.pluginManagement.repositories
+    if (plugins.isEmpty()) plugins.gradlePluginPortal()
+    [plugins, settings.dependencyResolutionManagement.repositories].each { repositories ->
+        def mirror = repositories.maven {
+            name = 'TipStrokePinnedCentralMirror'
+            url = uri('https://maven-central.storage-download.googleapis.com/maven2/')
+            content {
+                // Flutter's Gradle SDK resolves the whole Kotlin family through this BOM.
+                includeVersionByRegex('org[.]jetbrains[.]kotlin', '.*', '2[.](2|3)[.]20')
+                includeVersion('org.robolectric', 'nativeruntime-dist-compat', '1.0.18')
+                ['10-robolectric-5803371-i7', '15-robolectric-13954326-i7', '16-robolectric-13921718-i7'].each { sdk ->
+                    includeVersion('org.robolectric', 'android-all-instrumented', sdk)
+                }
+            }
+        }
+        repositories.remove(mirror)
+        repositories.addFirst(mirror)
+    }
+}

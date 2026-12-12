@@ -1,29 +1,51 @@
 # TipStroke agent guide
 
-TipStroke is an Android-first, local-first drawing app. Optimize for “open canvas → draw”: keep the canvas dominant and permanent controls minimal.
+TipStroke is a local-first drawing app for Android and iOS. Optimize for “open canvas → draw”: keep the canvas dominant and permanent controls minimal.
 
 ## Non-negotiables
 
-- The latency-sensitive surface stays native Android (`MotionEvent` + Jetpack Ink/native views), never behind a cross-platform UI abstraction or per-sample Compose state.
-- Jetpack Ink authors wet strokes only. Raster tiles are the permanent painting source of truth.
+- The shared mobile editor in `flutter_lab` owns the gallery, input interpretation, brush engine, editable document and user-facing controls. Implement product changes and regressions here once for both hosts. Keep per-sample drawing out of widget rebuilds.
+- The Flutter gallery automatically migrates original Jetpack Ink and UIKit drawings. Keep their source files intact. Permanent paint lives in sparse raster tiles.
 - `:core` stays free of Android, Compose, Bitmap, MotionEvent, and Jetpack Ink types.
-- Raster layers are sparse 256 px tiles. Never copy a full canvas/layer per stroke, redraw all tiles per sample, block the input thread on I/O, or keep unlimited history.
+- Raster tile sizes belong to each storage format (128 px in Flutter, 256 px in the native format). Never copy a full canvas/layer per stroke, redraw all tiles per sample, block the input thread on I/O, or keep unlimited history.
 - Layer/document IDs and schema versions are stable extension points for future vector layers, masks, and animation. Do not implement those features speculatively.
 - No accounts, network dependency, telemetry, ads, or cloud requirement.
 
+## Preserve the app design
+
+Use the current Flutter editor and gallery as the visual reference unless the user asks for a design change. Before adding a control, find the closest existing equivalent and reuse its component or theme. For on-canvas controls, start with `flutter_lab/lib/editor_chrome.dart` and use `ChromeIsland` for grouped overlays such as the page navigator. Match the shared surface opacity, border, corner radius, text and icon styles, and spacing. Use `tipStrokeTheme` for dialogs and menus.
+
+Review new controls next to the existing ones on the rendered screen. Check contrast and opacity over both light and dark artwork, and check placement and accessibility on narrow and wide layouts and with large text. Keep the canvas dominant.
+
 ## Modules
 
-- `:core`: document/layer/brush models, transforms, tile math, drawing contracts, undo concepts.
+- `flutter_lab/`: shared Dart gallery, drawing surface, project storage, native interchange and device plugin adapters.
+- `:core`: Kotlin Multiplatform document/layer/brush models, transforms, tile math, drawing contracts, undo concepts (`commonMain` / `commonTest`; JVM and iOS targets).
 - `:drawing-android`: stylus routing, Jetpack Ink authoring, sparse Android bitmap tiles, compositing, gestures.
-- `:app`: lifecycle and minimal Compose controls around the native surface.
+- `:app` embeds the Flutter module and Android plugins.
+- `ios/` embeds the Flutter module and Apple plugins. The host links `TipStrokeCore.framework` for legacy project and replay compatibility. See [iOS builds](docs/IOS.md).
 
 ## Commands
 
 ```sh
-./gradlew assembleDebug
-./gradlew test
-./gradlew lint
-adb install -r app/build/outputs/apk/debug/app-debug.apk
+./tipstroke build
+./tipstroke install
+./tipstroke test
+./tipstroke check
+./tipstroke linux    # native Flutter Linux desktop
+./tipstroke laptop   # Linux, using the Android build
+./tipstroke ios      # macOS, using the Flutter workspace
+./tipstroke ios-test
 ```
 
+Use these entry points for the shared editor.
+
 Update the relevant document in `docs/` whenever architecture, input behavior, brush semantics, performance constraints, project format, or roadmap changes.
+
+Keep the canonical board on `unstable` in `docs/WORK_BOARD.md` current when active milestones, release verification or blockers change. Bundle updates with the work.
+
+## Shared feature development
+
+- Use existing Kotlin document contracts when working on legacy interchange. Preserve each original native drawing when opening its editable Flutter copy.
+- Limit platform adapters to device capabilities and OS integration. Exercise the shared document and renderer in Flutter tests and verify installation, persistence, real file exchange and native plugins on each mobile host.
+- Apple CI uses JDK 17, Xcode 27.0 on Codemagic and GitHub Actions, and `-Ptipstroke.appleOnly=true`; no Android SDK is needed for that build path.

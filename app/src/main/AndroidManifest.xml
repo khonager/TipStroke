@@ -1,13 +1,19 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:tools="http://schemas.android.com/tools" xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
     <uses-feature android:name="android.hardware.type.pc" android:required="false" />
     <uses-feature android:name="android.hardware.touchscreen.multitouch.distinct" android:required="false" />
-    <application android:allowBackup="false" android:fullBackupContent="false" android:dataExtractionRules="@xml/data_extraction_rules" android:label="TipStroke" android:theme="@style/Theme.TipStroke" android:supportsRtl="true">
-        <activity android:name=".MainActivity" android:screenOrientation="fullSensor" android:resizeableActivity="true" android:configChanges="orientation|screenLayout|screenSize|smallestScreenSize|keyboardHidden" android:exported="true">
+    <application android:name=".TipStrokeApplication" android:allowBackup="false" android:fullBackupContent="false" android:dataExtractionRules="@xml/data_extraction_rules" android:icon="@drawable/tipstroke_launcher" android:roundIcon="@drawable/tipstroke_launcher" android:label="${appLabel}" android:theme="@style/Theme.TipStroke" android:supportsRtl="true">
+        <receiver android:name=".FlutterDiagnosticsReceiver" android:exported="false" />
+        <meta-data android:name="flutterEmbedding" android:value="2" />
+        <activity tools:ignore="MissingClass" android:name="dev.tipstroke.media.StylusActivity" android:exported="false"
+            android:hardwareAccelerated="true" android:screenOrientation="fullSensor"
+            android:resizeableActivity="true" android:windowSoftInputMode="adjustResize"
+            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|locale|layoutDirection|fontScale|screenLayout|density|uiMode" />
+        <activity-alias android:name=".MainActivity" android:targetActivity="dev.tipstroke.media.StylusActivity" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-        </activity>
+        </activity-alias>
     </application>
 </manifest>

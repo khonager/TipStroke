@@ -27,7 +27,11 @@ internal sealed class CanvasLayerRuntime {
     abstract var name: String
     abstract var visible: Boolean
     abstract var opacity: Float
+    var blendMode: LayerBlendMode = LayerBlendMode.NORMAL
     var activeAtFrame: Boolean = true
+    var groupId: String? = null
+    var colorizeMask: dev.tipstroke.core.effects.ColorizeMask? = null
+    var clipSourceId: LayerId? = null
     abstract fun summary(): LayerSummary
 }
 
@@ -38,7 +42,7 @@ internal class RasterLayerRuntime(
     override var opacity: Float = 1f,
     var tiles: TileStore,
 ) : CanvasLayerRuntime() {
-    override fun summary() = LayerSummary(id, name, LayerKind.RASTER, visible, opacity)
+    override fun summary() = LayerSummary(id, name, LayerKind.RASTER, visible, opacity, groupId = groupId, clipSourceId = clipSourceId, blendMode = blendMode)
 }
 
 internal class ImageLayerRuntime(
@@ -53,7 +57,7 @@ internal class ImageLayerRuntime(
 ) : CanvasLayerRuntime() {
     override fun summary() = LayerSummary(
         id, name, LayerKind.IMAGE, visible, opacity,
-        source.width, source.height, transform.scale,
+        source.width, source.height, transform.scale, groupId, clipSourceId, blendMode,
     )
 }
 
@@ -63,6 +67,8 @@ internal class LayerStack(
     var canvasHeight: Int,
     private val invalidate: () -> Unit,
 ) {
+    var mediaColorAt: ((Float, Float) -> Int)? = null
+
     /** Back-to-front painter's order. */
     val layers = mutableListOf<CanvasLayerRuntime>()
     var backgroundColor: Int = android.graphics.Color.WHITE
@@ -94,6 +100,59 @@ internal class LayerStack(
     fun summariesFrontToBack(): List<LayerSummary> = layers.asReversed().map { it.summary() }
     fun previewsFrontToBack(sizePx: Int): Map<LayerId, Bitmap> = layers.asReversed().associate { layer ->
         layer.id to renderPreview(layer, sizePx.coerceAtLeast(1))
+    }
+
+    fun canvasPreview(size: Int, media: MediaSource?, frame: Bitmap?): Bitmap {
+        val scale = minOf(1f, size.toFloat() / maxOf(canvasWidth, canvasHeight))
+        val preview = Bitmap.createBitmap((canvasWidth * scale).roundToInt().coerceAtLeast(1),
+            (canvasHeight * scale).roundToInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(preview)
+        canvas.scale(preview.width.toFloat() / canvasWidth, preview.height.toFloat() / canvasHeight)
+        canvas.drawColor((backgroundColor and 0x00ffffff) or ((backgroundOpacity * 255).roundToInt() shl 24))
+        if (media != null && frame != null) {
+            canvas.drawBitmap(frame, null, RectF(0f, 0f, media.width * media.canvasScale, media.height * media.canvasScale),
+                Paint(Paint.FILTER_BITMAP_FLAG))
+        }
+        for (layer in layers) {
+            if (layer.visible && layer.opacity > 0f) drawLayerContent(canvas, layer, composite = true)
+        }
+        return preview
+    }
+
+    /** Small composite preview for a timeline frame, without installing its cels. */
+    fun renderAnimationFrameThumbnail(animation: AnimationRuntime, frameId: FrameId, sizePx: Int, mediaBitmap: Bitmap? = null): Bitmap {
+        val size = sizePx.coerceAtLeast(1)
+        val preview = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(preview)
+        val scale = minOf(size.toFloat() / canvasWidth, size.toFloat() / canvasHeight)
+        canvas.drawColor((backgroundColor and 0x00ffffff) or
+            ((backgroundOpacity * 255).roundToInt().coerceIn(0, 255) shl 24))
+        canvas.translate((size - canvasWidth * scale) / 2f, (size - canvasHeight * scale) / 2f)
+        canvas.scale(scale, scale)
+        canvas.clipRect(0f, 0f, canvasWidth.toFloat(), canvasHeight.toFloat())
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+        animation.media?.let { media -> mediaBitmap?.let {
+            canvas.drawBitmap(it, null, RectF(0f, 0f, media.width * media.canvasScale, media.height * media.canvasScale), paint)
+        } }
+        fun drawFrameLayer(layer: CanvasLayerRuntime, coverage: Boolean = false, ancestors: Set<LayerId> = emptySet()) {
+            if (layer.id in ancestors || (!coverage && (!layer.visible || layer.opacity <= 0f))) return
+            val clipSource = layer.clipSourceId?.let { id -> layers.firstOrNull { it.id == id } }
+            drawWithLayerClip(canvas, clipSource?.let { { drawFrameLayer(it, true, ancestors + layer.id) } }, if (coverage) LayerBlendMode.NORMAL else layer.blendMode) {
+                val shared = animation.isBackground(layer.id)
+                paint.alpha = (if (coverage) 255f else layer.opacity * 255).roundToInt().coerceIn(0, 255)
+                when (layer) {
+                    is RasterLayerRuntime -> (if (shared) layer.tiles else animation.celRaster(layer.id, frameId))?.draw(canvas, paint)
+                    is ImageLayerRuntime -> {
+                        val transform = if (shared) layer.transform else animation.celImageTransform(layer.id, frameId)
+                        if (transform != null) layer.source.bitmapOrRequest()?.let { source ->
+                            canvas.drawPhoto(source, layer.source.width, layer.source.height, transform, paint, layer.mask.photoMaskTiles(), coverage = coverage)
+                        }
+                    }
+                }
+            }
+        }
+        layers.forEach { drawFrameLayer(it) }
+        return preview
     }
     fun allocatedTiles(): Int = layers.sumOf { layer ->
         when (layer) {
@@ -197,8 +256,13 @@ internal class LayerStack(
     fun duplicateSelected(): List<LayerId> {
         val originals = layers.filter { it.id in selectedIds }
         if (originals.isEmpty()) return emptyList()
-        val insertionIndex = originals.maxOf { layers.indexOf(it) } + 1
+        val insertionIndex = indexAboveGroupAt(originals.maxOf { layers.indexOf(it) })
         val duplicates = originals.map(::duplicateLayer)
+        val copiedIds = originals.zip(duplicates).associate { (source, copy) -> source.id to copy.id }
+        duplicates.forEach { copy ->
+            copy.clipSourceId = copiedIds[copy.clipSourceId] ?: copy.clipSourceId
+            copy.colorizeMask = copy.colorizeMask?.let { it.copy(lineArtId=copiedIds[it.lineArtId] ?: it.lineArtId,hintsId=copiedIds[it.hintsId] ?: it.hintsId) }
+        }
         layers.addAll(insertionIndex, duplicates)
         val primaryIndex = originals.indexOfFirst { it.id == selectedId }.coerceAtLeast(0)
         selectedId = duplicates[primaryIndex].id
@@ -212,11 +276,11 @@ internal class LayerStack(
         val originals = selectedRasters()
         val duplicates = originals.mapNotNull { original ->
             original.tiles.duplicate(selection).takeIf { it.allocatedTileCount > 0 }?.let { tiles ->
-                RasterLayerRuntime(newId(), "${original.name} selection", original.visible, original.opacity, tiles)
+                RasterLayerRuntime(newId(), "${original.name} selection", original.visible, original.opacity, tiles).also { it.blendMode = original.blendMode }
             }
         }
         if (duplicates.isEmpty()) return emptyList()
-        val insertionIndex = originals.maxOf { layers.indexOf(it) } + 1
+        val insertionIndex = indexAboveGroupAt(originals.maxOf { layers.indexOf(it) })
         layers.addAll(insertionIndex, duplicates)
         selectedId = duplicates.last().id
         selectedIds.clear()
@@ -234,6 +298,15 @@ internal class LayerStack(
         }
     }
 
+    fun selectGroup(groupId: String) {
+        val members = layers.filter { it.groupId == groupId }
+        if (members.isEmpty()) return
+        selectedIds.clear()
+        selectedIds += members.map { it.id }
+        if (selectedId !in selectedIds) selectedId = members.last().id
+        invalidate()
+    }
+
     fun toggleAdditionalSelection(id: LayerId) {
         if (layers.none { it.id == id }) return
         if (id in selectedIds) {
@@ -246,15 +319,55 @@ internal class LayerStack(
         invalidate()
     }
 
+    private var blendAdjustment: Pair<CanvasLayerRuntime, LayerBlendMode>? = null
+    val isBlendAdjustmentInProgress: Boolean get() = blendAdjustment != null
+
+    fun beginBlendAdjustment() {
+        if (blendAdjustment?.first === selected()) return
+        finishBlendAdjustment()
+        blendAdjustment = selected() to selected().blendMode
+    }
+
+    fun finishBlendAdjustment() {
+        val (layer, previous) = blendAdjustment ?: return
+        blendAdjustment = null
+        if (layer in layers) recordBlendChange(layer, previous, layer.blendMode)
+    }
+
+    private fun recordBlendChange(layer: CanvasLayerRuntime, previous: LayerBlendMode, mode: LayerBlendMode) {
+        if (previous == mode) return
+        val store = when (layer) {
+            is RasterLayerRuntime -> layer.tiles
+            is ImageLayerRuntime -> layer.mask
+        }
+        store.history.push(object : dev.tipstroke.core.drawing.UndoTransaction {
+            override val estimatedBytes = 32L
+            override fun undo() { layer.blendMode = previous; invalidate() }
+            override fun redo() { layer.blendMode = mode; invalidate() }
+        })
+    }
+
+    fun setBlendMode(mode: LayerBlendMode) {
+        val layer = selected()
+        // A queued scroll callback must not edit a newly selected layer before disposal.
+        if (blendAdjustment != null && blendAdjustment?.first !== layer) return
+        val previous = layer.blendMode
+        if (previous == mode) return
+        layer.blendMode = mode
+        if (blendAdjustment?.first !== layer) recordBlendChange(layer, previous, mode)
+        invalidate()
+    }
+
     fun setOpacity(value: Float) {
         selected().opacity = value.coerceIn(0f, 1f)
         invalidate()
     }
 
-    fun renameSelected(name: String) {
+    fun renameSelected(name: String, id: LayerId = selectedId) {
+        val layer = layers.firstOrNull { it.id == id } ?: return
         val cleaned = name.trim().take(80)
-        if (cleaned.isNotEmpty() && cleaned != selected().name) {
-            selected().name = cleaned
+        if (cleaned.isNotEmpty() && cleaned != layer.name) {
+            layer.name = cleaned
             invalidate()
         }
     }
@@ -265,7 +378,7 @@ internal class LayerStack(
 
     fun setImageScale(value: Float) {
         (selected() as? ImageLayerRuntime)?.let {
-            it.transform = it.transform.copy(scale = value.coerceIn(.02f, 4f))
+            if (value.isFinite() && value > 0f) it.transform = it.transform.copy(scale = value.coerceAtLeast(.0001f))
             invalidate()
         }
     }
@@ -303,17 +416,70 @@ internal class LayerStack(
     fun moveSelected(towardFront: Boolean) {
         val index = layers.indexOfFirst { it.id == selectedId }
         val destination = (index + if (towardFront) 1 else -1).coerceIn(0, layers.lastIndex)
-        if (index != destination) {
-            val layer = layers.removeAt(index)
-            layers.add(destination, layer)
-            invalidate()
-        }
+        if (index != destination) reorder(selectedId, layers[destination].id, towardFront)
+    }
+
+    /** Reorders one layer in the flat painter stack. Leaving a group removes its membership. */
+    fun reorder(sourceId: LayerId, targetId: LayerId, afterTarget: Boolean): Boolean {
+        if (sourceId == targetId) return false
+        val source = layers.firstOrNull { it.id == sourceId } ?: return false
+        val target = layers.firstOrNull { it.id == targetId } ?: return false
+        val oldIndex = layers.indexOf(source)
+        val targetIndex = layers.indexOf(target)
+        // An outside drop beside a group goes beyond the whole group, preserving contiguity.
+        val sameGroup = source.groupId != null && source.groupId == target.groupId
+        val anchor = if (target.groupId != null && !sameGroup) {
+            val members = layers.indices.filter { layers[it].groupId == target.groupId }
+            if (afterTarget) members.last() else members.first()
+        } else targetIndex
+        val insertion = (anchor + if (afterTarget) 1 else 0) - if (oldIndex < anchor + if (afterTarget) 1 else 0) 1 else 0
+        if (insertion == oldIndex && (sameGroup || source.groupId == null)) return false
+        layers.removeAt(oldIndex)
+        layers.add(insertion, source)
+        if (!sameGroup) source.groupId = null
+        dissolveSingleMemberGroups()
+        invalidate()
+        return true
+    }
+
+    /** A thumbnail drop joins the target's group or creates a new two-layer group. */
+    fun group(sourceId: LayerId, targetId: LayerId): Boolean {
+        if (sourceId == targetId) return false
+        val source = layers.firstOrNull { it.id == sourceId } ?: return false
+        val target = layers.firstOrNull { it.id == targetId } ?: return false
+        if (source.groupId != null && source.groupId == target.groupId) return false
+        val groupId = target.groupId ?: UUID.randomUUID().toString()
+        layers.remove(source)
+        val targetIndex = layers.indexOf(target)
+        val members = layers.indices.filter { layers[it].groupId == groupId }
+        val insertion = if (members.isEmpty()) targetIndex + 1 else members.last() + 1
+        layers.add(insertion, source)
+        target.groupId = groupId
+        source.groupId = groupId
+        dissolveSingleMemberGroups()
+        invalidate()
+        return true
+    }
+
+    fun ungroup(groupId: String): Boolean {
+        val members = layers.filter { it.groupId == groupId }
+        if (members.isEmpty()) return false
+        members.forEach { it.groupId = null }
+        invalidate()
+        return true
+    }
+
+    private fun dissolveSingleMemberGroups() {
+        val counts = layers.mapNotNull { it.groupId }.groupingBy { it }.eachCount()
+        layers.forEach { if (it.groupId != null && counts[it.groupId] == 1) it.groupId = null }
     }
 
     fun deleteSelected(): Boolean {
         if (layers.size == 1) return false
         val index = layers.indexOfFirst { it.id == selectedId }
         val removed = layers.removeAt(index)
+        layers.forEach { if (it.clipSourceId == removed.id) it.clipSourceId = null }
+        dissolveSingleMemberGroups()
         if (removed is ImageLayerRuntime) removed.source.close()
         selectedId = layers[index.coerceAtMost(layers.lastIndex)].id
         selectedIds.clear()
@@ -329,11 +495,11 @@ internal class LayerStack(
                 is RasterLayerRuntime -> SavedRasterSnapshot(
                     layer.id, layer.name, layer.visible, layer.opacity,
                     if (animation == null || animation.isBackground(layer.id)) layer.tiles.snapshotTiles() else emptyMap(),
-                    layer.tiles.snapshotColorUsage(),
+                    layer.tiles.snapshotColorUsage(), layer.groupId, layer.clipSourceId, layer.blendMode, layer.colorizeMask,
                 )
                 is ImageLayerRuntime -> SavedImageSnapshot(
                     layer.id, layer.name, layer.visible, layer.opacity, layer.source.uri,
-                    layer.source.width, layer.source.height, layer.transform, layer.mask.snapshotTiles(),
+                    layer.source.width, layer.source.height, layer.transform, layer.mask.snapshotTiles(), layer.groupId, layer.clipSourceId, layer.blendMode,
                 )
             }
         }, galleryRotationQuarterTurns.mod(4), animation?.snapshot(), backgroundColor, backgroundOpacity,
@@ -344,7 +510,7 @@ internal class LayerStack(
         layers.filterIsInstance<ImageLayerRuntime>().forEach { it.source.close() }
         layers.clear()
         loaded.layers.forEach { layer ->
-            layers += when (layer) {
+            layers += (when (layer) {
                 is LoadedRaster -> RasterLayerRuntime(
                     layer.id, layer.name, layer.visible, layer.opacity,
                     TileStore(loaded.widthPx, loaded.heightPx).apply {
@@ -357,7 +523,10 @@ internal class LayerStack(
                     OriginalImageSource(resolver, Uri.fromFile(layer.assetFile), invalidate), layer.transform,
                     mask = TileStore(layer.originalWidthPx, layer.originalHeightPx).apply { replaceTiles(layer.maskTiles) },
                 )
-            }
+            }).also { it.groupId = layer.groupId; it.clipSourceId = layer.clipSourceId; it.blendMode = layer.blendMode; it.colorizeMask = (layer as? LoadedRaster)?.colorizeMask }
+        }
+        layers.forEach { layer ->
+            layer.clipSourceId?.let { if (!canClipTo(layer.id, it)) layer.clipSourceId = null }
         }
         selectedId = loaded.selectedId
         selectedIds.clear()
@@ -375,29 +544,48 @@ internal class LayerStack(
         )
     }
 
+    private fun layerColorAt(layer: CanvasLayerRuntime, x: Float, y: Float): Int {
+        if (!layer.activeAtFrame) return android.graphics.Color.TRANSPARENT
+        val source = when (layer) {
+                is RasterLayerRuntime -> layer.tiles.colorAt(x.roundToInt(), y.roundToInt())
+                is ImageLayerRuntime -> {
+                    val bitmap = layer.source.bitmapOrRequest() ?: return android.graphics.Color.TRANSPARENT
+                    val crop = layer.transform.crop
+                    if (crop != null) {
+                        val local = layer.transform.copy(warp = null).sourcePoint(x, y, layer.source.width, layer.source.height)
+                        if (local == null || !crop.contains(local)) return android.graphics.Color.TRANSPARENT
+                    }
+                    val point = layer.transform.sourcePoint(x,y,layer.source.width,layer.source.height)
+                        ?: return android.graphics.Color.TRANSPARENT
+                    val imageX = kotlin.math.floor(point.x * layer.source.width).toInt()
+                    val imageY = kotlin.math.floor(point.y * layer.source.height).toInt()
+                    if (imageX in 0 until layer.source.width && imageY in 0 until layer.source.height) {
+                        val color = bitmap.getPixel(imageX * bitmap.width / layer.source.width, imageY * bitmap.height / layer.source.height)
+                        val alpha = android.graphics.Color.alpha(color) * (255 - android.graphics.Color.alpha(layer.mask.colorAt(imageX, imageY))) / 255
+                        (color and 0x00ffffff) or (alpha shl 24)
+                    } else android.graphics.Color.TRANSPARENT
+                }
+            }
+        val reference = layer.clipSourceId?.let { id -> layers.firstOrNull { it.id == id } }
+        val alpha = android.graphics.Color.alpha(source)
+        val clippedAlpha = reference?.let { alpha * android.graphics.Color.alpha(layerColorAt(it, x, y)) / 255 } ?: alpha
+        return (source and 0x00ffffff) or (clippedAlpha shl 24)
+    }
+
+    private val blendSampler = ColorBlendSampler()
+
     private fun compositedColorAt(x: Float, y: Float, transparentBackground: Boolean, originalImageColors: Boolean = false): Int {
         var result = if (transparentBackground) android.graphics.Color.TRANSPARENT else
             (backgroundColor and 0x00ffffff) or ((backgroundOpacity * 255).roundToInt() shl 24)
+        mediaColorAt?.invoke(x, y)?.let { result = sourceOver(it, result, 1f) }
         layers.forEach { layer ->
             if (!layer.visible || !layer.activeAtFrame ||
                 (layer.opacity <= 0f && !(originalImageColors && layer is ImageLayerRuntime))) return@forEach
-            val source = when (layer) {
-                is RasterLayerRuntime -> layer.tiles.colorAt(x.roundToInt(), y.roundToInt())
-                is ImageLayerRuntime -> {
-                    val bitmap = layer.source.bitmapOrRequest() ?: return@forEach
-                    val radians = Math.toRadians((-layer.transform.rotationDegrees).toDouble())
-                    val dx = x - layer.transform.centerX
-                    val dy = y - layer.transform.centerY
-                    val unrotatedX = (dx * cos(radians) - dy * sin(radians)).toFloat()
-                    val unrotatedY = (dx * sin(radians) + dy * cos(radians)).toFloat()
-                    val imageX = (unrotatedX / layer.transform.scale + layer.source.width / 2f).toInt()
-                    val imageY = (unrotatedY / layer.transform.scale + layer.source.height / 2f).toInt()
-                    if (imageX in 0 until bitmap.width && imageY in 0 until bitmap.height &&
-                        android.graphics.Color.alpha(layer.mask.colorAt(imageX, imageY)) == 0
-                    ) bitmap.getPixel(imageX, imageY) else android.graphics.Color.TRANSPARENT
-                }
-            }
-            result = sourceOver(source, result, if (originalImageColors && layer is ImageLayerRuntime) 1f else layer.opacity)
+            if (layer is ImageLayerRuntime && layer.transform.coverageOnly) return@forEach
+            val source = layerColorAt(layer, x, y)
+            val opacity = if (originalImageColors && layer is ImageLayerRuntime) 1f else layer.opacity
+            result = if (layer.blendMode == LayerBlendMode.NORMAL) sourceOver(source, result, opacity)
+                else blendSampler.composite(source, result, opacity, layer.blendMode)
         }
         return result
     }
@@ -462,11 +650,15 @@ internal class LayerStack(
         return red * red * .3f + green * green * .59f + blue * blue * .11f
     }
 
-    private fun indexAboveSelected() = (layers.indexOfFirst { it.id == selectedId } + 1).coerceAtMost(layers.size)
+    private fun indexAboveSelected() = indexAboveGroupAt(layers.indexOfFirst { it.id == selectedId })
+    private fun indexAboveGroupAt(index: Int): Int {
+        val groupId = layers.getOrNull(index)?.groupId ?: return (index + 1).coerceAtMost(layers.size)
+        return layers.indexOfLast { it.groupId == groupId } + 1
+    }
     private fun newRaster(name: String) = RasterLayerRuntime(newId(), name, tiles = TileStore(canvasWidth, canvasHeight))
     private fun newId() = LayerId(UUID.randomUUID().toString())
 
-    private fun duplicateLayer(layer: CanvasLayerRuntime): CanvasLayerRuntime = when (layer) {
+    private fun duplicateLayer(layer: CanvasLayerRuntime): CanvasLayerRuntime = (when (layer) {
         is RasterLayerRuntime -> RasterLayerRuntime(
             newId(), "${layer.name} copy", layer.visible, layer.opacity, layer.tiles.duplicate(),
         )
@@ -475,7 +667,7 @@ internal class LayerStack(
             OriginalImageSource(resolver, layer.source.uri, invalidate), layer.transform,
             layer.mask.duplicate(),
         )
-    }
+    }).also { it.clipSourceId = layer.clipSourceId; it.blendMode = layer.blendMode; it.colorizeMask = layer.colorizeMask }
 
     private fun renderPreview(layer: CanvasLayerRuntime, sizePx: Int): Bitmap {
         val preview = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
@@ -490,61 +682,68 @@ internal class LayerStack(
         val scale = minOf(sizePx * .82f / contentWidth, sizePx * .82f / contentHeight)
         canvas.translate(sizePx / 2f - contentBounds.centerX() * scale, sizePx / 2f - contentBounds.centerY() * scale)
         canvas.scale(scale, scale)
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-        when (layer) {
-            is RasterLayerRuntime -> layer.tiles.draw(canvas, paint)
-            is ImageLayerRuntime -> layer.source.bitmapOrRequest()?.let { source ->
-                val width = layer.source.width * layer.transform.scale
-                val height = layer.source.height * layer.transform.scale
-                val destination = RectF(
-                    layer.transform.centerX - width / 2f,
-                    layer.transform.centerY - height / 2f,
-                    layer.transform.centerX + width / 2f,
-                    layer.transform.centerY + height / 2f,
-                )
-                canvas.save()
-                canvas.rotate(layer.transform.rotationDegrees, layer.transform.centerX, layer.transform.centerY)
-                if (layer.mask.allocatedTileCount == 0) {
-                    canvas.drawBitmap(source, null, destination, paint)
-                } else {
-                    val saved = canvas.saveLayer(destination, paint)
-                    canvas.drawBitmap(source, null, destination, paint)
-                    canvas.save()
-                    canvas.translate(destination.left, destination.top)
-                    canvas.scale(layer.transform.scale, layer.transform.scale)
-                    paint.xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_OUT)
-                    layer.mask.draw(canvas, paint)
-                    paint.xfermode = null
-                    canvas.restore()
-                    canvas.restoreToCount(saved)
-                }
-                canvas.restore()
-            }
-        }
+        drawLayerContent(canvas, layer)
         return preview
     }
 
+    fun canClipTo(layerId: LayerId, sourceId: LayerId): Boolean {
+        val visited = mutableSetOf(layerId)
+        var current: LayerId? = sourceId
+        while (current != null) {
+            if (!visited.add(current)) return false
+            val source = layers.firstOrNull { it.id == current } ?: return false
+            current = source.clipSourceId
+        }
+        return true
+    }
+
+    fun setClipSource(sourceId: LayerId?): Boolean {
+        val layer = selected()
+        if (sourceId != null && !canClipTo(layer.id, sourceId)) return false
+        if (layer.clipSourceId == sourceId) return false
+        val previous = layer.clipSourceId
+        layer.clipSourceId = sourceId
+        selectedStore()?.history?.push(object : dev.tipstroke.core.drawing.UndoTransaction {
+            override val estimatedBytes = 64L
+            private fun apply(id: LayerId?) {
+                layer.clipSourceId = id?.takeIf { canClipTo(layer.id, it) }
+                invalidate()
+            }
+            override fun undo() = apply(previous)
+            override fun redo() = apply(sourceId)
+        })
+        invalidate()
+        return true
+    }
+
+    fun withClip(canvas: Canvas, layer: CanvasLayerRuntime, blend: Boolean = false, content: () -> Unit) {
+        val source = layer.clipSourceId?.let { id -> layers.firstOrNull { it.id == id } }
+        drawWithLayerClip(canvas, source?.let { { drawLayerContent(canvas, it) } }, if (blend) layer.blendMode else LayerBlendMode.NORMAL, content)
+    }
+
+    /** Raw painted coverage ignores layer visibility/opacity but follows nested clipping. */
+    private fun drawLayerContent(canvas: Canvas, layer: CanvasLayerRuntime, composite: Boolean = false) {
+        if (!layer.activeAtFrame) return
+        withClip(canvas, layer, blend = composite) {
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+            if (composite) paint.alpha = (layer.opacity * 255).roundToInt()
+            when (layer) {
+                is RasterLayerRuntime -> layer.tiles.draw(canvas, paint)
+                is ImageLayerRuntime -> layer.source.bitmapOrRequest()?.let { source ->
+                    canvas.drawPhoto(source, layer.source.width, layer.source.height, layer.transform, paint, layer.mask.photoMaskTiles(), coverage = !composite)
+                }
+            }
+        }
+    }
+
     private fun imageDocumentBounds(layer: ImageLayerRuntime): RectF {
-        val width = layer.source.width * layer.transform.scale
-        val height = layer.source.height * layer.transform.scale
-        val radians = Math.toRadians(layer.transform.rotationDegrees.toDouble())
-        val rotatedWidth = kotlin.math.abs(cos(radians)) * width + kotlin.math.abs(sin(radians)) * height
-        val rotatedHeight = kotlin.math.abs(sin(radians)) * width + kotlin.math.abs(cos(radians)) * height
-        return RectF(
-            layer.transform.centerX - rotatedWidth.toFloat() / 2f,
-            layer.transform.centerY - rotatedHeight.toFloat() / 2f,
-            layer.transform.centerX + rotatedWidth.toFloat() / 2f,
-            layer.transform.centerY + rotatedHeight.toFloat() / 2f,
-        )
+        return layer.transform.photoBounds(layer.source.width, layer.source.height)
     }
 
     fun imagePointFromDocument(image: ImageLayerRuntime, point: android.graphics.PointF): android.graphics.PointF {
-        val radians = Math.toRadians((-image.transform.rotationDegrees).toDouble())
-        val dx = point.x - image.transform.centerX
-        val dy = point.y - image.transform.centerY
-        val x = (dx * cos(radians) - dy * sin(radians)).toFloat() / image.transform.scale + image.source.width / 2f
-        val y = (dx * sin(radians) + dy * cos(radians)).toFloat() / image.transform.scale + image.source.height / 2f
-        return android.graphics.PointF(x, y)
+        val p = image.transform.sourcePoint(point.x, point.y, image.source.width, image.source.height)
+        val local = p ?: image.transform.copy(warp = null).sourcePoint(point.x, point.y, image.source.width, image.source.height)!!
+        return android.graphics.PointF(local.x * image.source.width, local.y * image.source.height)
     }
 
     private fun sourceOver(source: Int, destination: Int, layerOpacity: Float): Int {
@@ -587,9 +786,7 @@ internal class OriginalImageSource(
             loading = true
             decodeExecutor.execute {
                 val decoded = runCatching {
-                    ImageDecoder.decodeBitmap(decoderSource(resolver, uri)) { decoder, _, _ ->
-                        decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
-                    }
+                    decodeBitmap()
                 }.getOrNull()
                 mainHandler.post {
                     if (closed) decoded?.recycle() else bitmap = decoded
@@ -601,9 +798,48 @@ internal class OriginalImageSource(
         return null
     }
 
+    // Called only by the recording worker; independent of the disposable UI decode cache.
+    fun recordingPng(): ByteArray {
+        val stream = if (uri.scheme == ContentResolver.SCHEME_FILE) File(requireNotNull(uri.path)).inputStream()
+            else requireNotNull(resolver.openInputStream(uri))
+        val encoded = java.io.ByteArrayOutputStream()
+        stream.use { input ->
+            val buffer = ByteArray(64 * 1024)
+            while (true) {
+                val count = input.read(buffer)
+                if (count < 0) break
+                require(encoded.size().toLong() + count <= ProcessRecording.MAX_BYTES) { "Image exceeds recording storage budget" }
+                encoded.write(buffer, 0, count)
+            }
+        }
+        val decoded = ImageDecoder.decodeBitmap(ImageDecoder.createSource(java.nio.ByteBuffer.wrap(encoded.toByteArray()))) { decoder, _, _ ->
+            decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+        }
+        return try {
+            val output = object : java.io.ByteArrayOutputStream() {
+                override fun write(bytes: ByteArray, offset: Int, length: Int) {
+                    require(size().toLong() + length <= ProcessRecording.MAX_BYTES) { "Image exceeds recording storage budget" }
+                    super.write(bytes, offset, length)
+                }
+                override fun write(value: Int) {
+                    require(size().toLong() < ProcessRecording.MAX_BYTES) { "Image exceeds recording storage budget" }
+                    super.write(value)
+                }
+            }
+            check(decoded.compress(Bitmap.CompressFormat.PNG, 100, output))
+            output.toByteArray()
+        } finally { decoded.recycle() }
+    }
+
     fun cachedBitmapBytes(): Long = bitmap?.allocationByteCount?.toLong() ?: 0L
 
-    fun close() { closed = true; bitmap?.recycle(); bitmap = null }
+    // An effect worker may still hold the immutable decoded source after the layer closes.
+    fun close() { closed = true; bitmap = null }
+
+    fun readForEffect(): Bitmap = bitmap ?: decodeBitmap()
+    private fun decodeBitmap(): Bitmap = ImageDecoder.decodeBitmap(decoderSource(resolver, uri)) { decoder, _, _ ->
+        decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+    }
 
     companion object {
         private val decodeExecutor = Executors.newSingleThreadExecutor { task -> Thread(task, "TipStroke-image-decode").apply { isDaemon = true } }
@@ -622,8 +858,11 @@ internal class OriginalImageSource(
         }
 
         private fun decoderSource(resolver: ContentResolver, uri: Uri): ImageDecoder.Source =
-            if (uri.scheme == ContentResolver.SCHEME_FILE) ImageDecoder.createSource(File(requireNotNull(uri.path)))
-            else ImageDecoder.createSource(resolver, uri)
+            if (uri.scheme == ContentResolver.SCHEME_FILE) {
+                File(requireNotNull(uri.path)).inputStream().channel.use { channel ->
+                    ImageDecoder.createSource(channel.map(java.nio.channels.FileChannel.MapMode.READ_ONLY, 0, channel.size()))
+                }
+            } else ImageDecoder.createSource(resolver, uri)
     }
 }
 

@@ -1,0 +1,666 @@
+import 'dart:async';
+import 'dart:io';
+import 'package:archive/archive.dart';
+import 'package:ink_lab/brush_catalog.dart';
+import 'package:ink_lab/brush_exchange.dart';
+import 'package:ink_lab/brush_preferences.dart';
+import 'package:ink_lab/brush_shelf.dart';
+import 'package:ink_lab/gallery_export.dart';
+import 'package:ink_lab/gallery_store.dart';
+import 'package:ink_lab/sketch_store.dart';
+
+import 'package:flutter/material.dart';
+import 'package:file_picker_linux/file_picker_linux.dart'
+    show LinuxPlatformFile;
+import 'package:file_picker_platform_interface/file_picker_platform_interface.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:ink_lab/export_destination.dart';
+import 'package:ink_lab/motion_export.dart';
+import 'package:ink_lab/photo_import.dart';
+import 'package:ink_lab/sketch.dart';
+import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
+
+class _Paths extends PathProviderPlatform {
+  _Paths(this.root);
+  final Directory root;
+  @override
+  Future<String?> getApplicationSupportPath() async => root.path;
+}
+
+class _Files extends FilePickerPlatform {
+  Uint8List? saved;
+  FileType? picked;
+  PlatformFile? nextFile;
+  List<String>? extensions;
+  @override
+  Future<PlatformFile?> pickFile({
+    String? dialogTitle,
+    String? initialDirectory,
+    FileType type = FileType.any,
+    List<String>? allowedExtensions,
+    Function(FilePickerStatus)? onFileLoading,
+    int compressionQuality = 0,
+    AndroidOptions androidOptions = const AndroidOptions(),
+    DarwinOptions darwinOptions = const DarwinOptions(),
+    WindowsOptions windowsOptions = const WindowsOptions(),
+    LinuxOptions linuxOptions = const LinuxOptions(),
+    WebOptions webOptions = const WebOptions(),
+  }) async {
+    picked = type;
+    extensions = allowedExtensions;
+    return nextFile;
+  }
+
+  @override
+  Future<Uri?> saveFile({
+    required String fileName,
+    required Uint8List bytes,
+    required String mimeType,
+    String? dialogTitle,
+    String? initialDirectory,
+    Function(FilePickerStatus)? onFileSaving,
+    WindowsOptions windowsOptions = const WindowsOptions(),
+    LinuxOptions linuxOptions = const LinuxOptions(),
+    WebOptions webOptions = const WebOptions(),
+  }) async {
+    saved = bytes;
+    return Uri.file('/picked/$fileName');
+  }
+}
+
+void main() {
+  testWidgets(
+    'category pack exports every member in shelf order during search',
+    (tester) async {
+      final dir = Directory.systemTemp.createTempSync('category-pack');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final brushes = LibraryBrush.parse(
+        File('assets/brushes/android_presets.json').readAsStringSync(),
+      );
+      final prefs = BrushPreferences(File('${dir.path}/brushes.json'), brushes);
+      final ids = [brushes.last.id, brushes.first.id];
+      prefs.category('Studio');
+      prefs.categories['Studio']!.addAll(ids);
+      final files = _Files();
+      final previous = FilePickerPlatform.instance;
+      FilePickerPlatform.instance = files;
+      addTearDown(() => FilePickerPlatform.instance = previous);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: BrushShelf(
+              library: prefs,
+              active: brushes.first,
+              initialCategory: 'Studio',
+            ),
+          ),
+        ),
+      );
+      await tester.enterText(find.byType(TextField), 'no matching tip');
+      await tester.pump();
+      expect(find.text('No matching brushes.'), findsOneWidget);
+      await tester.tap(find.byTooltip('Export Studio pack'));
+      await tester.pump();
+      final pack = decodeBrushFile(files.saved!);
+      expect(pack.group, 'Studio');
+      expect(pack.brushes.map((brush) => brush.id), ids);
+      for (
+        var i = 0;
+        i < 50 && find.byType(LinearProgressIndicator).evaluate().isNotEmpty;
+        i++
+      ) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 5)),
+        );
+        await tester.pump();
+      }
+    },
+  );
+  testWidgets(
+    'importing a named pack opens its category and clears stale search',
+    (tester) async {
+      final dir = Directory.systemTemp.createTempSync('brush-pack-picker');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final brushes = LibraryBrush.parse(
+        File('assets/brushes/android_presets.json').readAsStringSync(),
+      );
+      final prefs = BrushPreferences(File('${dir.path}/brushes.json'), brushes);
+      final file = File('${dir.path}/Studio.tipbrushpack')
+        ..writeAsBytesSync(encodeBrushFile([brushes.first], group: 'Studio'));
+      final files = _Files()..nextFile = LinuxPlatformFile.fromPath(file.path);
+      final previous = FilePickerPlatform.instance;
+      FilePickerPlatform.instance = files;
+      addTearDown(() => FilePickerPlatform.instance = previous);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: BrushShelf(library: prefs, active: brushes.last),
+          ),
+        ),
+      );
+      await tester.enterText(find.byType(TextField), 'no matching tip');
+      await tester.pump();
+      expect(find.text('No matching brushes.'), findsOneWidget);
+      await tester.tap(find.byTooltip('Import tip or pack'));
+      for (var i = 0; i < 150; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 15)),
+        );
+        await tester.pump(const Duration(milliseconds: 25));
+        if (prefs.categories.containsKey('Studio') &&
+            find.byType(LinearProgressIndicator).evaluate().isEmpty)
+          break;
+      }
+      expect(
+        tester
+            .widget<ChoiceChip>(find.widgetWithText(ChoiceChip, 'Studio'))
+            .selected,
+        true,
+      );
+      expect(
+        tester.widget<TextField>(find.byType(TextField)).controller!.text,
+        isEmpty,
+      );
+      expect(
+        find.byKey(ValueKey(prefs.categories['Studio']!.single)),
+        findsOneWidget,
+      );
+    },
+  );
+  testWidgets('landscape GIF export keeps Save reachable at large text sizes', (
+    t,
+  ) async {
+    t.view.physicalSize = const Size(640, 280);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.resetPhysicalSize);
+    addTearDown(t.view.resetDevicePixelRatio);
+    final doc = Sketch(width: 32, height: 32)..addFrame();
+    await t.pumpWidget(
+      MaterialApp(
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(
+            context,
+          ).copyWith(textScaler: const TextScaler.linear(1.6)),
+          child: child!,
+        ),
+        home: Builder(
+          builder: (ctx) => Scaffold(
+            body: TextButton(
+              onPressed: () =>
+                  showClipExport(ctx, timelineSource(doc), 'animation'),
+              child: const Text('Export'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await t.tap(find.text('Export'));
+    await t.pumpAndSettle();
+    expect(t.takeException(), isNull);
+    expect(find.text('Save').hitTestable(), findsOneWidget);
+    await t.tap(find.text('Cancel'));
+    await t.pumpAndSettle();
+  });
+  testWidgets('progress export previews duration when the speed changes', (
+    t,
+  ) async {
+    final source = timelineSource(Sketch(width: 32, height: 32)..addFrame());
+    await t.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) => TextButton(
+            onPressed: () => showClipExport(
+              context,
+              source,
+              'Drawing progress',
+              progressAtSpeed: (_) => source,
+            ),
+            child: const Text('Export'),
+          ),
+        ),
+      ),
+    );
+    await t.tap(find.text('Export'));
+    await t.pumpAndSettle();
+    expect(find.text('Duration · 0.17 s'), findsOneWidget);
+    await t.tap(find.text('1× · 12 steps/s'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('4× · 48 steps/s').last);
+    await t.pumpAndSettle();
+    expect(find.text('Duration · 0.04 s'), findsOneWidget);
+  });
+  testWidgets('motion export offers proportional sizes and the current frame', (
+    t,
+  ) async {
+    var openedStill = false;
+    final doc = Sketch(width: 101, height: 77)..addFrame();
+    await t.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (ctx) => Scaffold(
+            body: TextButton(
+              onPressed: () => showClipExport(
+                ctx,
+                timelineSource(doc),
+                'motion',
+                exportCurrentFrame: () async {
+                  openedStill = true;
+                },
+              ),
+              child: const Text('Export'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await t.tap(find.text('Export'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Document size · 101 × 77'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('25% · 25 × 19').last);
+    await t.pumpAndSettle();
+    expect(find.text('25% · 25 × 19').hitTestable(), findsOneWidget);
+    await t.tap(find.text('Export current frame as an image'));
+    await t.pumpAndSettle();
+    expect(openedStill, isTrue);
+    expect(find.text('Export motion'), findsNothing);
+    expect(doc.selectedFrame, 1);
+  });
+  for (final platform in [TargetPlatform.android, TargetPlatform.iOS]) {
+    testWidgets('Files receives both numbered PNG sequences when drawing names match on $platform', (t) async {
+      final root = Directory.systemTemp.createTempSync('batch-sequence');
+      addTearDown(() => root.deleteSync(recursive: true));
+      await t.pumpWidget(const MaterialApp(home: Scaffold()));
+      final ctx = t.element(find.byType(Scaffold));
+      final messenger = t.binding.defaultBinaryMessenger;
+      const media = MethodChannel('dev.tipstroke/media');
+      File? temporary;
+      messenger.setMockMethodCallHandler(media, (call) async {
+        expect(call.method, 'saveFileFromPath');
+        expect(call.arguments['name'], 'Drawings.zip');
+        final file = temporary = File(call.arguments['path']);
+        final zip = ZipDecoder().decodeBytes(file.readAsBytesSync(), verify: true);
+        expect(zip.files.map((e) => e.name), ['001-Scene.zip', '002-Scene.zip']);
+        for (final entry in zip) {
+          final frames = ZipDecoder().decodeBytes(entry.content, verify: true);
+          expect(frames.files.map((f) => f.name), ['frame-000001.png', 'frame-000002.png', 'timing.json']);
+        }
+        return true;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(media, null));
+      final saved = await t.runAsync(() async {
+        final store = GalleryStore(root);
+        await store.initialize();
+        final doc = Sketch(width: 8, height: 8)..addFrame();
+        final projects = [
+          for (var i = 0; i < 2; i++)
+            await store.create('Scene', initializeDrawing: (f) => SketchStore(f).save(doc)),
+        ];
+        return deliverSelectedMedia(ctx, projects, BatchFormat.sequence, 0, (_, _) {},
+          destination: ExportDestination.files);
+      });
+      expect(saved, isTrue);
+      expect(temporary!.existsSync(), isFalse);
+    }, variant: TargetPlatformVariant.only(platform));
+    testWidgets(
+      'mobile movie export hands a completed file to Files and the media library on $platform',
+      (t) async {
+        final dir = Directory.systemTemp.createTempSync('movie-path');
+        addTearDown(() => dir.deleteSync(recursive: true));
+        final file = File('${dir.path}/film.mp4');
+        const length = 600 * 1024 * 1024;
+        final handle = file.openSync(mode: FileMode.write);
+        handle.truncateSync(length);
+        handle.closeSync();
+        await t.pumpWidget(const MaterialApp(home: Scaffold()));
+        final ctx = t.element(find.byType(Scaffold));
+        final messenger =
+            TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+        const media = MethodChannel('dev.tipstroke/media');
+        final calls = <String>[];
+        bool accept = false;
+        messenger.setMockMethodCallHandler(media, (call) async {
+          calls.add(call.method);
+          expect(call.arguments, {
+            'path': file.path,
+            'name': 'film.mp4',
+            'mime': 'video/mp4',
+          });
+          expect(file.lengthSync(), length);
+          return call.method == 'saveFileFromPath' ? accept : null;
+        });
+        addTearDown(() => messenger.setMockMethodCallHandler(media, null));
+        Future<bool> save(ExportDestination dest) =>
+            deliverExportFile(ctx, dest, file, 'film.mp4', 'video/mp4');
+        expect(await save(ExportDestination.files), isFalse);
+        accept = true;
+        expect(await save(ExportDestination.files), isTrue);
+        expect(await save(ExportDestination.library), isTrue);
+        expect(calls, [
+          'saveFileFromPath',
+          'saveFileFromPath',
+          'saveToLibrary',
+        ]);
+      },
+      variant: TargetPlatformVariant.only(platform),
+    );
+    testWidgets('GIF progress names the chosen library on $platform', (
+      t,
+    ) async {
+      final releaseFrame = Completer<void>();
+      final source = (
+        count: 2,
+        fps: 8,
+        width: 8,
+        height: 8,
+        frame: (int _) async {
+          await releaseFrame.future;
+          throw const FormatException('Unreadable frame');
+        },
+        ticks: (int _) => 1,
+        renderVideo: null,
+        playbackMode: PlaybackMode.loop,
+        sameRenderedFrame: null,
+      );
+      final root = Directory.systemTemp.createTempSync('gif-progress');
+      final original = PathProviderPlatform.instance;
+      PathProviderPlatform.instance = _Paths(root);
+      addTearDown(() {
+        PathProviderPlatform.instance = original;
+        root.deleteSync(recursive: true);
+      });
+      await t.pumpWidget(
+        MaterialApp(
+          home: Builder(
+            builder: (ctx) => Scaffold(
+              body: TextButton(
+                onPressed: () => showClipExport(ctx, source, 'motion'),
+                child: const Text('Export'),
+              ),
+            ),
+          ),
+        ),
+      );
+      Future<void> waitFor(String label) async {
+        for (var i = 0; i < 50 && find.text(label).evaluate().isEmpty; i++) {
+          await t.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 10)),
+          );
+          await t.pump(const Duration(milliseconds: 350));
+        }
+        expect(find.text(label), findsOneWidget);
+      }
+
+      await t.tap(find.text('Export'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Save'));
+      final library = platform == TargetPlatform.iOS ? 'Photos' : 'Gallery';
+      await waitFor(library);
+      await t.pumpAndSettle();
+      await t.tap(find.text(library));
+      await waitFor('$library · 0 of 2 frames');
+      releaseFrame.complete();
+      await waitFor('Export failed. FormatException: Unreadable frame');
+      expect(find.text('$library · 0 of 2 frames'), findsNothing);
+    }, variant: TargetPlatformVariant.only(platform));
+    testWidgets(
+      'media export defaults, preferences and original bytes on $platform',
+      (t) async {
+        final dir = Directory.systemTemp.createTempSync('export-pref-');
+        final original = PathProviderPlatform.instance;
+        PathProviderPlatform.instance = _Paths(dir);
+        addTearDown(() {
+          PathProviderPlatform.instance = original;
+          dir.deleteSync(recursive: true);
+        });
+        final messenger =
+            TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+        const channel = MethodChannel('dev.tipstroke/media');
+        final bytes = Uint8List.fromList([71, 73, 70, 56, 57, 97, 0, 255, 0]);
+        String? path;
+        messenger.setMockMethodCallHandler(channel, (call) async {
+          expect(call.method, 'saveToLibrary');
+          expect(call.arguments['mime'], 'image/gif');
+          expect(call.arguments['name'], 'motion.gif');
+          path = call.arguments['path'];
+          expect(File(path!).readAsBytesSync(), bytes);
+          return null;
+        });
+        addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+        late BuildContext ctx;
+        await t.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: Builder(
+                builder: (c) {
+                  ctx = c;
+                  return const SizedBox();
+                },
+              ),
+            ),
+          ),
+        );
+        final library = platform == TargetPlatform.iOS ? 'Photos' : 'Gallery';
+        Future<void> cycle() async {
+          await t.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 15)),
+          );
+          await t.pump(const Duration(milliseconds: 350));
+        }
+
+        Future<T> finish<T>(Future<T> future) async {
+          var complete = false;
+          future.whenComplete(() => complete = true);
+          for (var i = 0; !complete && i < 80; i++) {
+            await cycle();
+          }
+          expect(complete, true);
+          return future;
+        }
+
+        Future<void> waitFor(String label) async {
+          for (var i = 0; i < 50 && find.text(label).evaluate().isEmpty; i++) {
+            await cycle();
+          }
+          expect(find.text(label), findsOneWidget);
+          await t.pumpAndSettle();
+        }
+
+        final first = chooseExportDestination(ctx, 'image/gif');
+        await waitFor(library);
+        await t.tap(find.text('Cancel'));
+        await t.pumpAndSettle();
+        expect(await first, isNull);
+        final settingFile = File('${dir.path}/tipstroke-export-destination');
+        settingFile.writeAsBytesSync([0xff, 0xfd]);
+        final corrupt = chooseExportDestination(ctx, 'image/gif');
+        await waitFor(library);
+        await t.tap(find.text(library));
+        await t.pumpAndSettle();
+        expect(await finish(corrupt), ExportDestination.library);
+        for (final preferred in [
+          ExportDestination.library,
+          ExportDestination.files,
+          ExportDestination.ask,
+        ]) {
+          final setting = showExportSettings(ctx);
+          await waitFor('Ask every time');
+          final label = preferred == ExportDestination.library
+              ? library
+              : preferred == ExportDestination.files
+              ? 'Files'
+              : 'Ask every time';
+          await t.tap(find.text(label));
+          await t.pumpAndSettle();
+          await finish(setting);
+          final chosen = chooseExportDestination(ctx, 'image/gif');
+          if (preferred == ExportDestination.ask) {
+            await waitFor(library);
+            await t.tap(find.text(library));
+            await t.pumpAndSettle();
+          }
+          expect(
+            await finish(chosen),
+            preferred == ExportDestination.ask
+                ? ExportDestination.library
+                : preferred,
+          );
+        }
+        expect(
+          await chooseExportDestination(ctx, 'application/zip'),
+          ExportDestination.files,
+        );
+        expect(
+          await t.runAsync(
+            () => deliverExport(
+              ctx,
+              ExportDestination.library,
+              'motion.gif',
+              bytes,
+              'image/gif',
+            ),
+          ),
+          true,
+        );
+        expect(File(path!).existsSync(), false);
+        final previousFiles = FilePickerPlatform.instance;
+        final files = _Files();
+        FilePickerPlatform.instance = files;
+        addTearDown(() => FilePickerPlatform.instance = previousFiles);
+        await finish(choosePhoto());
+        expect(files.picked, FileType.image);
+        final importSetting = showImageImportSettings(ctx);
+        await waitFor('Image import picker');
+        await t.tap(find.text('Files'));
+        await t.pumpAndSettle();
+        await finish(importSetting);
+        await finish(choosePhoto());
+        expect(files.picked, FileType.custom);
+        expect(files.extensions, containsAll(['png', 'gif']));
+        expect(settingFile.readAsStringSync(), 'ask');
+        messenger.setMockMethodCallHandler(channel, (_) async {
+          throw PlatformException(code: 'permission', message: 'Access denied');
+        });
+        final retry = deliverExport(
+          ctx,
+          ExportDestination.library,
+          'motion.gif',
+          bytes,
+          'image/gif',
+        );
+        await waitFor('Save to Files');
+        expect(files.saved, isNull);
+        await t.tap(find.text('Save to Files'));
+        await t.pumpAndSettle();
+        expect(await finish(retry), true);
+        expect(files.saved, same(bytes));
+        final projects = (await t.runAsync(() async {
+          final gallery = GalleryStore(dir);
+          await gallery.initialize();
+          final result = <GalleryProject>[];
+          for (final paper in [0xff112233, 0xff446688]) {
+            final doc = Sketch(width: 8, height: 8)
+              ..setBackground(paper, 1)
+              ..addFrame();
+            result.add(
+              await gallery.create(
+                'Same name',
+                initializeDrawing: (f) => SketchStore(f).save(doc),
+              ),
+            );
+          }
+          return result;
+        }))!;
+        const sharing = MethodChannel('dev.fluttercommunity.plus/share');
+        final shared = <File>[];
+        var dismissShare = false;
+        messenger.setMockMethodCallHandler(sharing, (call) async {
+          expect(call.method, 'share');
+          expect(call.arguments['originWidth'], greaterThan(0));
+          expect(call.arguments['originHeight'], greaterThan(0));
+          for (final path in call.arguments['paths'] as List) {
+            final attachment = File(path as String);
+            expect(attachment.existsSync(), isTrue);
+            shared.add(attachment);
+          }
+          expect(call.arguments['mimeTypes'], everyElement('image/gif'));
+          if (shared.length == 1)
+            expect(shared.single.readAsBytesSync(), bytes);
+          return dismissShare ? '' : 'test';
+        });
+        addTearDown(() => messenger.setMockMethodCallHandler(sharing, null));
+        expect(
+          await t.runAsync(
+            () => deliverExport(
+              ctx,
+              ExportDestination.share,
+              'motion.gif',
+              bytes,
+              'image/gif',
+            ),
+          ),
+          isTrue,
+        );
+        expect(shared.single.existsSync(), isFalse);
+        shared.clear();
+        dismissShare = true;
+        expect(
+          await t.runAsync(
+            () => deliverSelectedMedia(
+              ctx,
+              projects,
+              BatchFormat.gif,
+              0,
+              (_, _) {},
+              share: true,
+            ),
+          ),
+          isFalse,
+        );
+        expect(shared.map((f) => f.path).toSet(), hasLength(2));
+        expect(shared.every((f) => !f.existsSync()), isTrue);
+        final staged = <String, Uint8List>{};
+        messenger.setMockMethodCallHandler(channel, (call) async {
+          if (call.method == 'saveFileFromPath') {
+            files.saved = File(
+              call.arguments['path'] as String,
+            ).readAsBytesSync();
+            return true;
+          }
+          expect(call.method, 'saveBatchToLibrary');
+          for (final file in call.arguments['files'] as List) {
+            expect(file['name'], 'Same name.gif');
+            expect(file['mime'], 'image/gif');
+            final f = File(file['path'] as String);
+            staged[f.path] = f.readAsBytesSync();
+          }
+          throw PlatformException(code: 'permission');
+        });
+        late Future<bool> batch;
+        await t.runAsync(() async {
+          batch = deliverSelectedMedia(
+            ctx,
+            projects,
+            BatchFormat.gif,
+            0,
+            (_, __) {},
+          );
+          await Future<void>.delayed(const Duration(milliseconds: 10));
+        });
+        await waitFor('Save to Files');
+        await t.tap(find.text('Save to Files'));
+        await t.pumpAndSettle();
+        expect(await finish(batch), true);
+        expect(staged.length, 2);
+        final zip = ZipDecoder().decodeBytes(files.saved!);
+        for (final item in staged.entries) {
+          expect(File(item.key).existsSync(), false);
+          expect(zip.findFile(item.key.split('/').last)!.content, item.value);
+        }
+        await t.pumpAndSettle();
+      },
+      variant: TargetPlatformVariant.only(platform),
+    );
+  }
+}

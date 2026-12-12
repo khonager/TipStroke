@@ -1,0 +1,139 @@
+import 'dart:math' as math;
+
+/// Serialized names match the Kotlin document model. RGB inputs and outputs are
+/// straight (unpremultiplied) sRGB; the blend stage operates before source-over.
+enum LayerBlendMode {
+  normal('NORMAL', 'Normal'),
+  multiply('MULTIPLY', 'Multiply'),
+  darken('DARKEN', 'Darken'),
+  colorBurn('COLOR_BURN', 'Color Burn'),
+  lighten('LIGHTEN', 'Lighten'),
+  screen('SCREEN', 'Screen'),
+  colorDodge('COLOR_DODGE', 'Color Dodge'),
+  add('ADD', 'Add'),
+  overlay('OVERLAY', 'Overlay'),
+  softLight('SOFT_LIGHT', 'Soft Light'),
+  hardLight('HARD_LIGHT', 'Hard Light'),
+  difference('DIFFERENCE', 'Difference'),
+  exclusion('EXCLUSION', 'Exclusion'),
+  hue('HUE', 'Hue'),
+  saturation('SATURATION', 'Saturation'),
+  color('COLOR', 'Color'),
+  luminosity('LUMINOSITY', 'Luminosity');
+
+  const LayerBlendMode(this.storage, this.label);
+  final String storage, label;
+
+  static LayerBlendMode fromStorage(String name) => values.firstWhere(
+    (mode) => mode.storage == name,
+    orElse: () => throw FormatException('Unsupported layer blend mode: $name'),
+  );
+}
+
+typedef _Rgb = (double, double, double);
+
+double _lum(_Rgb c) => .3 * c.$1 + .59 * c.$2 + .11 * c.$3;
+double _min(_Rgb c) => math.min(c.$1, math.min(c.$2, c.$3));
+double _max(_Rgb c) => math.max(c.$1, math.max(c.$2, c.$3));
+double _sat(_Rgb c) => _max(c) - _min(c);
+
+_Rgb _withSat(_Rgb c, double target) {
+  final lo = _min(c), span = _max(c) - lo;
+  if (span == 0) return (0, 0, 0);
+  final scale = target / span;
+  return ((c.$1 - lo) * scale, (c.$2 - lo) * scale, (c.$3 - lo) * scale);
+}
+
+_Rgb _withLum(_Rgb c, double target) {
+  final delta = target - _lum(c);
+  var shifted = (c.$1 + delta, c.$2 + delta, c.$3 + delta);
+  final lo = _min(shifted), hi = _max(shifted);
+  double correct(double v) {
+    if (lo < 0 && target > lo)
+      v = target + (v - target) * target / (target - lo);
+    if (hi > 1 && hi > target)
+      v = target + (v - target) * (1 - target) / (hi - target);
+    return v;
+  }
+
+  return (correct(shifted.$1), correct(shifted.$2), correct(shifted.$3));
+}
+
+double _hardLight(double b, double s) =>
+    s <= .5 ? 2 * s * b : 1 - 2 * (1 - b) * (1 - s);
+
+double _separable(double b, double s, LayerBlendMode mode) => switch (mode) {
+  LayerBlendMode.normal => s,
+  LayerBlendMode.multiply => b * s,
+  LayerBlendMode.darken => math.min(b, s),
+  LayerBlendMode.colorBurn =>
+    b == 1
+        ? 1
+        : s == 0
+        ? 0
+        : 1 - math.min(1, (1 - b) / s),
+  LayerBlendMode.lighten => math.max(b, s),
+  LayerBlendMode.screen => b + s - b * s,
+  LayerBlendMode.colorDodge =>
+    b == 0
+        ? 0
+        : s == 1
+        ? 1
+        : math.min(1, b / (1 - s)),
+  LayerBlendMode.overlay => _hardLight(s, b),
+  LayerBlendMode.hardLight => _hardLight(b, s),
+  LayerBlendMode.softLight =>
+    s <= .5
+        ? b - (1 - 2 * s) * b * (1 - b)
+        : b +
+              (2 * s - 1) *
+                  ((b <= .25 ? ((16 * b - 12) * b + 4) * b : math.sqrt(b)) - b),
+  LayerBlendMode.difference => (b - s).abs(),
+  LayerBlendMode.exclusion => b + s - 2 * b * s,
+  _ => throw StateError('This blend mode operates on RGB jointly'),
+};
+
+int compositeLayerPixel(
+  int dest,
+  int src,
+  double opacity,
+  LayerBlendMode mode,
+) {
+  final sa = (src >>> 24) / 255 * opacity;
+  if (sa == 0) return dest;
+  final da = (dest >>> 24) / 255;
+  if (da == 0) {
+    final alpha = (sa * 255).round();
+    return alpha == 0 ? 0 : (alpha << 24) | (src & 0xffffff);
+  }
+  if (mode == LayerBlendMode.normal && sa == 1) return src;
+  final plus = mode == LayerBlendMode.add;
+  final alpha = plus ? math.min(1.0, sa + da) : sa + da * (1 - sa);
+  if ((alpha * 255).round() == 0) return 0;
+  double channel(int color, int shift) => ((color >>> shift) & 255) / 255;
+  final b = (channel(dest, 16), channel(dest, 8), channel(dest, 0));
+  final s = (channel(src, 16), channel(src, 8), channel(src, 0));
+  final blend = switch (mode) {
+    LayerBlendMode.hue => _withLum(_withSat(s, _sat(b)), _lum(b)),
+    LayerBlendMode.saturation => _withLum(_withSat(b, _sat(s)), _lum(b)),
+    LayerBlendMode.color => _withLum(s, _lum(b)),
+    LayerBlendMode.luminosity => _withLum(b, _lum(s)),
+    LayerBlendMode.add => s,
+    _ => (
+      _separable(b.$1, s.$1, mode),
+      _separable(b.$2, s.$2, mode),
+      _separable(b.$3, s.$3, mode),
+    ),
+  };
+  int out(double back, double source, double mixed) {
+    final c = plus
+        ? math.min(alpha, sa * source + da * back)
+        : sa * (1 - da) * source + sa * da * mixed + (1 - sa) * da * back;
+    return (255 * c / alpha).round().clamp(0, 255);
+  }
+
+  return ((alpha * 255).round() << 24) |
+      (out(b.$1, s.$1, blend.$1) << 16) |
+      (out(b.$2, s.$2, blend.$2) << 8) |
+      out(b.$3, s.$3, blend.$3);
+}

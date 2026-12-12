@@ -1,0 +1,175 @@
+import 'dart:math' as math;
+import 'dart:typed_data';
+import 'dart:ui' as ui;
+
+import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
+
+import 'media_preferences.dart';
+
+import 'photo_layer.dart';
+import 'sketch.dart';
+
+typedef _Target = (int, String, String);
+
+_Target _target(Sketch doc) => (
+  doc.generation,
+  doc.layerId(doc.activeLayer),
+  doc.frameId(doc.selectedFrame),
+);
+
+void _checkTarget(Sketch doc) {
+  if (doc.layerCount >= Sketch.maxLayers) {
+    throw const FormatException('The drawing has reached its 64-layer limit.');
+  }
+  if (!doc.mediaDrawingActive) {
+    throw const FormatException('Choose a drawing frame to import a photo.');
+  }
+}
+
+Future<bool> importLayerPhoto(Sketch doc) async {
+  _checkTarget(doc);
+  final target = _target(doc);
+  final file = await choosePhoto();
+  if (file == null) return false;
+  return _place(doc, await _readPhoto(file), file.name, target);
+}
+
+enum ImageImportPicker { library, files }
+
+String _sourceLabel(ImageImportPicker value) => value == ImageImportPicker.files
+    ? 'Files'
+    : defaultTargetPlatform == TargetPlatform.iOS
+    ? 'Photos'
+    : 'Gallery';
+
+Future<void> showImageImportSettings(BuildContext context) =>
+    MediaPreference.importPicker.choose(
+      context,
+      title: 'Image import picker',
+      values: ImageImportPicker.values,
+      label: _sourceLabel,
+    );
+
+Future<PlatformFile?> choosePhoto() async {
+  final files =
+      await MediaPreference.importPicker.read() == ImageImportPicker.files.name;
+  return FilePicker.pickFile(
+    dialogTitle: 'Import photo',
+    type: files ? FileType.custom : FileType.image,
+    allowedExtensions: files
+        ? [
+            'png',
+            'jpg',
+            'jpeg',
+            'gif',
+            'webp',
+            'bmp',
+            'heic',
+            'heif',
+            'avif',
+            'tif',
+            'tiff',
+          ]
+        : null,
+    darwinOptions: const DarwinOptions(
+      assetRepresentationMode: DarwinAssetRepresentationMode.current,
+    ),
+  );
+}
+
+Future<Uint8List> _readPhoto(PlatformFile file) async {
+  final length = await file.length();
+  if (length != null && length > 128 * 1024 * 1024) {
+    throw const FormatException('The selected photo exceeds 128 MiB.');
+  }
+  try {
+    return await file.readAsBytes();
+  } on Exception {
+    throw const FormatException('The selected photo could not be read.');
+  }
+}
+
+Future<Sketch> photoDrawing(PlatformFile file) async =>
+    photoDrawingBytes(await _readPhoto(file), file.name);
+
+Future<Sketch> photoDrawingBytes(Uint8List bytes, String name) async {
+  final (width, height) = await _photoSize(bytes);
+  final ratio = math.min(1.0, Sketch.maxDimension / math.max(width, height));
+  final doc = Sketch(
+    width: (width * ratio).round().clamp(16, Sketch.maxDimension),
+    height: (height * ratio).round().clamp(16, Sketch.maxDimension),
+  );
+  await _insert(doc, bytes, name, width, height);
+  doc.resetHistory();
+  return doc;
+}
+
+Future<bool> importLayerPhotoBytes(
+  Sketch doc,
+  Uint8List bytes, {
+  required String name,
+}) {
+  return _place(doc, bytes, name, _target(doc));
+}
+
+Future<bool> _place(
+  Sketch doc,
+  Uint8List bytes,
+  String name,
+  _Target target,
+) async {
+  _checkTarget(doc);
+  final (width, height) = await _photoSize(bytes);
+  if (_target(doc) != target) {
+    throw const FormatException('The drawing changed. Import the photo again.');
+  }
+  return _insert(doc, bytes, name, width, height);
+}
+
+Future<(int, int)> _photoSize(Uint8List bytes) async {
+  ui.ImmutableBuffer? buffer;
+  ui.ImageDescriptor? descriptor;
+  try {
+    buffer = await ui.ImmutableBuffer.fromUint8List(bytes);
+    descriptor = await ui.ImageDescriptor.encoded(buffer);
+    return (descriptor.width, descriptor.height);
+  } on Exception {
+    throw const FormatException('This file could not be opened as an image.');
+  } finally {
+    descriptor?.dispose();
+    buffer?.dispose();
+  }
+}
+
+Future<bool> _insert(
+  Sketch doc,
+  Uint8List bytes,
+  String name,
+  int width,
+  int height,
+) async {
+  final photo = PhotoLayer.fromMetadata({
+    'width': width,
+    'height': height,
+    'imageBytes': bytes.length,
+    'masks': <List<int>>[],
+    'x': doc.width / 2,
+    'y': doc.height / 2,
+    'scale': math.min(1.0, math.min(doc.width / width, doc.height / height)),
+    'angle': 0,
+    'stretchX': 1,
+    'stretchY': 1,
+    'filtered': true,
+  }, bytes);
+  final title = name.trim();
+  if (!await doc.insertPhotoLayer(
+    title.isEmpty ? 'Imported image' : title,
+    photo,
+  )) {
+    _checkTarget(doc);
+    throw const FormatException('The drawing changed. Import the photo again.');
+  }
+  return true;
+}

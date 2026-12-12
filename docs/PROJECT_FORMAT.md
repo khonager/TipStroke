@@ -1,5 +1,10 @@
 # Native project format
 
+## Automatic gallery upgrade
+
+On the first launch after an update, TipStroke brings older drawings into the Flutter gallery automatically. Drawings keep their stack names and order. Existing editable copies keep their edits and their place in Drawings, Trash, or the vault. If a drawing cannot be read, the gallery shows the error and offers Retry. The original files stay on the device. The gallery stages each project under a temporary directory, then publishes it under its stable native source ID. A pending layout marker allows an interrupted stack assignment to resume. After every project succeeds, a completion file in `flutter-ink-lab` ends the migration.
+
+
 The current local representation is a versioned directory package, not a serialized Kotlin object graph:
 
 ```text
@@ -15,7 +20,9 @@ animation/cels/<stable-layer-id>/<stable-frame-id>/<x>_<y>.png
 
 The app-private `drawings/` root also contains `gallery.json`, a separate versioned index of top-level drawing IDs and named stacks. It owns only presentation order and membership. Drawing directories keep their stable IDs and locations when reordered or stacked, so gallery organization cannot corrupt artwork and can be rebuilt by reconciling the index with existing manifests. Empty or one-item stacks dissolve automatically.
 
-`manifest.json` begins with `schemaVersion`, stable document/layer IDs, canvas dimensions, ordered typed layer records, transforms, opacity, visibility, and modification time. It also stores a gallery-preview orientation as zero through three quarter-turns; this is snapped from the editor camera on save and never rotates the underlying artwork. Raster layer records also carry optional color-usage weights for the editor's most-used-color shortcuts; the raster tiles remain the artwork source of truth. Image layers may carry sparse mask tiles in original image coordinates; absence means the source is fully visible. The transient editor selection is not persisted. Version 2 adds image masks and still reads version 1 projects. Projects without usage metadata infer an approximate palette from sparse raster tiles on the project I/O thread while loading. Unsupported schema versions produce a clear load error. Color-space metadata and forward-compatible unknown-field handling remain migration work before a distributable native file format.
+`manifest.json` begins with `schemaVersion`, stable document/layer IDs, canvas dimensions, ordered typed layer records, transforms, opacity, visibility, and modification time. It also stores a gallery-preview orientation as zero through three quarter-turns; this is snapped from the editor camera on save and never rotates the underlying artwork. Raster layer records also carry optional color-usage weights for the editor's most-used-color shortcuts; the raster tiles remain the artwork source of truth. Image layers may carry sparse mask tiles in original image coordinates; absence means the source is fully visible. The transient editor selection is not persisted. Version 2 adds image masks and still reads version 1 projects. Projects without usage metadata infer an approximate palette from sparse raster tiles on the project I/O thread while loading. Unsupported schema versions produce a clear load error. Color-space metadata remains migration work. Portable archives retain the project files and their unknown fields verbatim, except for the document ID assigned on import.
+
+Layer records may also carry an optional `groupId`. Layers with the same ID form a contiguous organizational group in painter order. Group membership does not affect pixels or opacity, so older version-3 readers can safely ignore this field. Ungrouped layers omit it. Moving a layer out of a group clears its ID; groups with one member dissolve.
 
 Version 3 adds an optional `animation` object to the manifest and still reads versions 1 and 2. It stores ordered stable frame IDs, per-frame exposure counts, selected frame, FPS, playback mode, onion settings, shared background layer IDs, and image transforms keyed by layer and frame ID. An animated raster layer's sparse cel tiles live under `animation/cels/`; its ordinary `layers/.../tiles/` directory remains empty. Shared raster layers keep their ordinary tile path and are never copied into every frame. Image source bytes and erase masks remain shared by the image layer, while frame transforms are metadata. Deleting a frame removes its cel references when the next atomic save replaces the project directory.
 
@@ -23,12 +30,248 @@ The manifest also stores `backgroundColor` as an ARGB integer and `backgroundOpa
 
 Autosave writes to a temporary sibling directory on the project executor and atomically replaces the prior committed revision, retaining a backup until replacement succeeds. It snapshots immutable allocated tiles and never encodes or writes from the input path. Autosave runs periodically, on app backgrounding, and when returning to the gallery.
 
+If Android terminates the process between moving the prior project to `.<id>.backup` and installing its replacement, the next gallery listing or project open restores that committed backup when the target is absent. Recovery and the directory swap share a lock so recovery cannot race a live swap. Invalid saved PNG tiles fail loading instead of silently becoming missing paint. Neither an unreadable project nor a restored missing document is replaced with a blank drawing.
+
 Image layer records refer to an original asset by stable ID and store transforms and masks separately. Saving copies the original encoded bytes into `assets/`; it never saves a canvas-sized resample as the layer source. Mask tiles contain only alpha-removal coverage and remain sparse at source resolution.
 
-No empty future directories are created. PNG/JPEG/WebP export uses the same back-to-front layer snapshot and finite canvas bounds as thumbnails. Packaging a project for transfer/import is still future work; the gallery directories are app-private.
+No empty future directories are created. PNG/JPEG/WebP export uses the same back-to-front layer snapshot and finite canvas bounds as thumbnails. The gallery directories are app-private; portable `.tipstroke` packages provide transfer and import.
 
 ## Optional process recording
 
-`process.tsr` is an optional sidecar inside the atomic project directory. Existing schema-3 artwork stays compatible; recording has its own `TipStroke-process-1` header, canvas dimensions, optional stopped reason, action count, and length-prefixed independently gzip-compressed actions. Actions contain layer/background metadata, explicit v1 brush/style/sample commands, or tile-coordinate/PNG replacement patches (zero length deletes a tile). Native Ink commands retain the finalized input batch and `androidx-ink-1.1.0-alpha08` identifier. No video frames or temporary export videos are stored in the project.
+`process.tsr` is an optional sidecar inside the atomic project directory. Existing schema-3 artwork stays compatible; recording has its own `TipStroke-process-2` header (the reader also accepts version 1), canvas dimensions, optional stopped reason, action count, and length-prefixed independently gzip-compressed actions. Actions contain layer/background metadata, explicit v1 brush/style/sample commands, or tile-coordinate/PNG replacement patches (zero length deletes a tile). Action 3 embeds a source-resolution PNG for an imported image; image metadata includes dimensions and transform, while `<layer-id>:mask` patches retain non-destructive erasing. Action 4 marks a recovery discontinuity and clears replay state before a current-artwork baseline. Older apps reject these unknown actions during replay; authoritative project artwork remains compatible. Native Ink commands retain the finalized input batch and `androidx-ink-1.1.0-alpha08` identifier. No video frames or temporary export videos are stored in the project. The recording snapshot is captured at the same logical point as the raster snapshot; subsequent edits cannot leak into a queued earlier save. Disposable replay-cache tiles live outside the project and do not change this format.
 
 Saving snapshots the immutable compressed action list on the same serial executor after earlier captures, alongside the artwork snapshot. Gallery duplication copies the sidecar; deleting the project removes it. The compressed payload budget is 32 MiB with at most 30,000 actions; header/length overhead is additional. Corrupt/unknown sidecars are preserved when saving otherwise valid artwork, so they cannot silently erase history. Exported videos/GIFs are separate user-selected destination files.
+
+## Portable TipStroke packages (version 1)
+
+A `.tipstroke` file is a ZIP archive with `tipstroke.json` (`format: "TipStroke"`, `version: 1`, and a `drawings` array of document IDs), `gallery.json`, and complete project directories at `drawings/<id>/`. One format supports a single drawing, selected drawings, or the whole gallery. It preserves sparse layers, source image bytes, masks, animation cels/timing, background settings, thumbnails, and optional process recordings. Gallery metadata includes only selected drawings and preserves their stack names and order. Undo history and editor camera state are not portable project data.
+
+Gallery **Import** opens Android's document picker. Imports are staged privately, checked for supported versions, safe paths, duplicate IDs, required assets and valid tile dimensions, then installed as new document IDs. Layer and frame IDs are retained. Existing drawings are never replaced; repeated imports make separate copies. Failed imports remove staged/new directories. Packages have limits of 2 GiB expanded bytes, 100,000 entries, and 10,000 drawings. Future unsupported package/project versions are rejected. Import does not interpret media ZIP exports as editable projects.
+
+Gallery **Export / select drawings** supports individual or multiple selections and **Select whole gallery**. Each drawing's menu also provides Export. TipStroke export preserves editability; PNG/JPEG/WebP flatten the selected frame, and MP4/GIF/PNG-sequence require animation in every selected drawing. Multiple media exports are bundled in an ordinary ZIP with numbered filenames. Media render sequentially, holding one drawing at a time; package copying and rendering use the serial project I/O executor. The editor also offers editable TipStroke export after committing its current state.
+
+Version 4 adds optional `clipSourceId` to raster and image layer records. It names
+another stable layer ID and changes compositing without modifying either layer's
+pixels. Absence means unclipped. Versions 1–3 still load as before; invalid links
+are removed when constructing runtime layers. Version 4 prevents older readers
+from silently displaying clipped artwork incorrectly. Portable import/export and
+process-recording layer metadata preserve clipping IDs.
+
+Version 5 adds optional `stretchX`, `stretchY` (positive finite floats, default 1) and `warp` to image transforms, including animation cels. `warp` is a row-major flat array of 578 finite normalized coordinates: X/Y pairs for the 17×17 vertices of a 16×16 mesh. Absent mesh means identity. Original assets and source-coordinate sparse masks are unchanged. Readers accept versions 1–5; older readers reject version 5 instead of silently displaying an undeformed image. Process metadata includes the same optional fields; recordings stop with an explicit status if metadata would exceed the legacy UTF record size.
+
+## iOS local projects (separate format)
+
+iOS writes `format: "dev.tipstroke.ios.raster"` and selects schema 4–7 according
+to the document contents. The reader accepts versions 1–7. Version 2 adds stable blend-mode names (matching `LayerBlendMode`),
+`locked` and `alphaLocked`; absent fields in version 1 default to NORMAL/false/false.
+Existing documents are upgraded on their next successful save. Unknown schema
+versions and blend modes fail validation rather than being silently flattened.
+The editable Android archive is generated on export. The local revision lives
+under Application Support/TipStroke in the app sandbox.
+
+```text
+<document UUID>/current                       # atomic revision UUID pointer
+<document UUID>/<revision UUID>/manifest.json
+<document UUID>/<revision UUID>/<layer UUID>/<x>_<y>.png
+<document UUID>/<revision UUID>/frames/<frame UUID>/<layer UUID>/<x>_<y>.png
+<document UUID>/<revision UUID>/thumbnail.png
+```
+
+The manifest stores identity, name, finite dimensions, modified date, selected
+layer ID and back-to-front layer metadata (ID, name, visibility, opacity, blend
+mode, lock flags and tile coordinates). Tiles are 256×256 sRGB PNGs; unallocated pixels are transparent over
+configurable paper. Dimensions are 16–8192 px per side, with at most 32 layers and
+512 resident tiles. Other cels can use private disk-backed tile files. Undo history is transient.
+
+Apple schema 3 adds clipping-source IDs, a reference-strokes flag, optional paper
+color/opacity and an optional animation record. Animation stores stable frame IDs,
+selected index, FPS, playback mode, onion-skin preference and per-frame exposure
+and layer tile keys. The selected frame uses the ordinary layer directories;
+other frames use `frames/`. The selected frame's manifest tile lists must match
+its ordinary layer lists. Loading validates every frame and all tile budgets,
+rejecting missing pixels instead of opening a partial animation. Animated documents
+support up to 10,000 frames. Reference-stroke coverage constrains subsequent
+painting without changing export visibility. At most one reference is allowed;
+clipping sources must precede their dependent layers.
+
+Save writes a fresh revision completely, then atomically replaces `current`.
+A failed save leaves the prior pointer intact. Old revisions are removed only
+after publication; unpublished initial revisions are excluded from the gallery.
+Open validates versions, dimensions, IDs, opacity, coordinate ranges, counts and
+PNG dimensions, and fails explicitly on missing/corrupt tiles. An unreadable
+project is preserved rather than overwritten with blank artwork. Process death
+can still lose edits whose save has not completed. Both hosts exchange editable `.tipstroke` archives. PNG, GIF and MP4 exports
+contain the rendered artwork.
+
+Process version 2 adds action 5 to clear an individual raster store before a replacement baseline. Layer metadata may name a separate raster `store`, and `stores` retains inactive animation drawings in the bounded replay cache. Layer IDs and clipping relationships remain unchanged. Animated projects establish a fresh exact baseline when reopened so runtime store aliases need not be persisted.
+
+Animation lazy loading is a runtime optimization: the on-disk PNG tile layout and schema do not change. Unloaded cel PNGs are retained in immutable private working files independently of the project directory so atomic autosave cannot invalidate their backing. Save links or copies those files without decoding; frame export decodes transient tiles on the export worker.
+
+## Portable custom brushes
+
+The independent `.tipbrush` package uses version 2 with brush schema 3 or 4 for
+shape-and-grain definitions. Jetpack Ink definitions use package version 3 and
+brush schema 4, with an `ink` object containing texture, aspect, roundness,
+rotation, particle mode, accumulation, flow, and tilt size. They cannot also
+contain `stamp`, and require the INK engine. Older readers reject the new schema. An optional
+stamp definition embeds two bounded grayscale source images (shape and grain) as
+base64 bytes and all current stamp dynamics. Version 1 / schema 2 and version 2 / schema 3 packages remain
+readable. Imports allocate new local IDs. Library storage and package bounds are
+documented in [Brush library](BRUSH_LIBRARY.md). Raster documents do not store live
+brush objects; completed custom marks are permanent raster tiles, and process
+recording uses existing exact tile-patch actions for them.
+
+## Android version 7: independent media and drawing clocks
+
+Readers accept versions 1–7. Optional `animation.media` contains `kind` (`gif` or
+`video`), oriented `width`/`height`, `durationUs`, and source `frameRate` (a double).
+Its encoded asset is `assets/media/timeline.source`; no URI grant is needed after
+import. Optional `animation.mediaPositionUs` retains the scrub cursor, including
+gaps with no drawing. `selectedIndex` retains an authored drawing selection.
+
+Media drawing records contain stable `id`, `sourceTimeUs`, and positive `durationUs`.
+Duration is absolute source time, independent of animation.fps; FPS is the drawing
+grid. Intervals are start-inclusive/end-exclusive. Later starts replace earlier
+ones, including overlap; an expired later drawing never reveals older paint.
+Ordinary cel projects keep exposure-based timing and omit these fields.
+
+Version 6 media projects migrate by retaining painted/image cels and their stable
+IDs/timestamps, removing empty source slots, and converting exposure/FPS to explicit
+durations. A completely blank project retains one initial drawing. Source cadence
+is read from the file when older manifests omit it. Early builds using
+`assets/timeline.source` are normalized to the canonical path on the project worker
+without deleting the original before a successful save. Earlier rearranged/held source
+slots now follow original video time; media speed is always 1×. Migration happens
+in memory and is written by the next normal atomic save. Older apps reject version
+7 rather than dropping timing information. Blank cel directories stay absent.
+Portable packages preserve the source and timing fields.
+
+Export timing is a per-export choice and does not modify the project. MP4 remains
+silent; PNG timing.json includes output FPS and source duration. Still exports and
+gallery thumbnails composite the saved scrub position, including empty gaps.
+
+
+## Android version 8: reduced drawing resolution
+
+Readers accept versions 1–8. Optional `animation.media.canvasScale` is a finite
+positive uniform display scale up to 1 (default 1 for older files). Media width,
+height, cadence, duration and encoded bytes retain their source meaning. The
+canvas, raster tiles and image transforms store their new reduced coordinates.
+Older readers reject version 8 instead of displaying a reduced video's placement
+incorrectly. Native playback, preview, color sampling and export all apply this
+scale; ordinary crop/expand leaves it unchanged. IDs and timeline timing are stable.
+
+Disk-backed inactive cels retain the existing `animation/cels/.../*.png` layout.
+Private animation working files are transient and never part of portable projects;
+snapshot handles keep them alive until save/export finishes. Undo is not persisted.
+
+## Version 9: edited media track
+
+`animation.media.kind = "sequence"` stores an ordered `edit` clip array and an
+`assets` object keyed by stable asset IDs. Each asset retains the prior media
+metadata (`kind`, oriented dimensions, duration, frame rate); `image` is now a
+supported asset kind. Files live at `assets/media/clips/<asset-id>.source`.
+The reserved `original` asset retains `assets/media/timeline.source` when an
+older single-source canvas becomes editable, preserving live source references
+across atomic saves. Recursive sequences and unsafe asset IDs are rejected.
+
+Each clip has stable `id`/`assetId`, a display `name`, `sourceInUs`, `durationUs`,
+`transitionUs`, and ordered `keyframes`. Keyframes contain clip-local `timeUs`,
+normalized canvas-relative `x`/`y`, fit-relative `scale`, degree `rotation`,
+`opacity`, and outgoing `easing` (`LINEAR`, `SMOOTH`, `HOLD`). Splitting/trimming
+shifts keys without discarding surrounding keys, so negative/local out-of-range
+key times are valid and preserve the original interpolation curve. They are not
+shown as editable diamonds outside the current clip window.
+
+Incoming transitions overlap the previous clip; their length is at most half
+of either clip. Duration is the sum of clip durations minus transitions. Limits:
+1,000 clips, 1,000 assets, 1,000 keys per clip, 10,000 keys per track, 24 hours total. Video/GIF source
+ranges must be in bounds; still images can hold longer than their default duration.
+Source assets are retained after clip deletion so session undo survives saves.
+Timeline undo/redo is bounded to 50 metadata revisions and is not serialized.
+
+Drawing overlays remain in overall timeline time. A shorter edit can leave
+existing drawings beyond the new end; version 9 preserves these cels and times
+without rendering them until the timeline extends again. Frame-based animations
+receive equivalent microsecond start/duration values when media is first added.
+Versions 1–8 continue to load; older apps reject version 9 rather than silently
+losing edits. Transfer uses the existing package size limits.
+
+## Version 10: reflected images and interpolation
+
+Readers accept versions 1–10. Image transforms (including animation cels) now
+allow finite, nonzero signed `stretchX`/`stretchY`; a negative sign reflects that
+source axis. Optional `filtered` defaults to true and selects bilinear sampling;
+false selects nearest neighbor. Both fields are retained by save/export and
+process replay. Old readers reject version 10 instead of misreading reflections.
+The existing 17×17 rendering mesh is unchanged: 2×2/4×4/8×8 control grids and
+perspective corner edits write into that mesh, so no control-grid state is saved.
+Animation interpolation blends scale magnitudes and switches reflection signs
+and filtering discretely at the midpoint, avoiding singular zero scales.
+
+Process sidecars now write `TipStroke-process-3` and read versions 1–3. The new
+header protects reflection/filter semantics from older replay readers; action
+encoding is unchanged. Raster selection edits remain ordinary sparse tile
+changes; their interactive meshes and original preview snapshots are transient.
+
+## Version 11: layer blend modes
+
+Raster and image layer records store an optional `blendMode` string using the stable
+`LayerBlendMode` enum names (for example `NORMAL`, `MULTIPLY`, `COLOR_BURN`). Versions
+1–10 and records without a mode load as `NORMAL`; unknown names fall back to `NORMAL`.
+Older readers reject schema 11. Snapshot duplication, portable media export and
+process-recording metadata preserve the mode. Raster tile pixels remain unmodified.
+See [COLOR_FEATURES.md](COLOR_FEATURES.md) for supported modes and limitations.
+
+### Schema 12: editable colorize generation inputs
+
+Raster layers may carry optional `colorizeMask` version-1 metadata with stable
+`lineArtId` and `hintsId` references, `gap` (0–4 analysis cells), `threshold`
+(0.02–1), and a `transparentColor` ARGB integer. Both input layers remain ordinary
+saved raster layers. The generated output tiles are always the painting source of
+truth; opening a document does not run a solver. Older schema versions load with
+no colorize metadata. Unknown mask versions fail explicitly. Archive exchange
+preserves metadata. Missing referenced layers disable regeneration without deleting
+existing output. Duplicating a whole set remaps references to duplicated input IDs;
+duplicating only output shares its original inputs.
+
+The iOS raster format introduced colorize masks in schema 4. A layer may store an
+optional `colorizeMask` string encoded by the shared version-1 ColorizeMaskCodec.
+It links stable UUIDs of ordinary saved line-art/hints layers. Generated pixels
+remain authoritative. Missing inputs prevent regeneration without losing output;
+duplicating an output preserves its input links. Apple files remain a distinct
+format namespace from Android project manifests.
+
+Android project archives can include `process-portable.tsr`. It carries the same committed steps as `process.tsr`, with Android brush commands rendered to lossless PNG tile patches for offline replay on iOS. The original command stream stays in the archive. Both use the existing recording size limit. Projects with older brush commands can still be exchanged when the companion is unavailable.
+
+The iOS exporter includes its native journal in `ios-progress/` and, when it fits the Android recording limits, exports visual steps in the Android recording format. After importing an iOS recording, the Android recorder can start a new native recording from the current drawing.
+
+Flutter editable packages can include `flutter-progress-v1/` in each drawing. It contains completed `frame-NNNNNN.json` steps, referenced tile and photo files under `current.tiles/`, and an optional `stopped.txt`. A blob referenced by several frames is stored once. On import Flutter rebuilds the writable checkpoint from the last completed frame, so the owner can continue recording. Original Apple and Android recordings keep their existing paths.
+
+
+The standard image-layer mask represents the current frame when exporting an iOS drawing. Optional `ios-photo-masks/` retains distinct native masks by layer and frame. Android saves preserve these files and `ios-layer-settings.json` for subsequent transfer. Shared Android masks initialize the corresponding native frame masks during import.
+
+Cropped photos use package schema 13 and native iOS schema 8. A photo pose can carry four crop corners in normalized coordinates after mesh deformation and before affine placement. Import places the entire image. Crop image takes the bounds of a canvas selection and replaces the crop window in one undoable edit. The original bytes, mesh and source-space erase mask remain editable. Uncropped documents continue to use their previous schemas.
+
+After a save failure, both editors keep unsaved edits open, pause automatic save attempts and expose retry and explicit exit without saving. The last published revision remains available in the gallery.
+
+An image cel can optionally set `coverageOnly` to true. On that frame the photo supplies
+alpha to layers clipped to it while a separate paint cel displays the filtered result.
+Drawings using this flag use package schema 14 and iOS schema 9 so older readers
+can detect the feature. An absent flag displays the photo normally.
+
+### Flutter page orientation
+
+Each page uses the existing `galleryRotationQuarterTurns` field for its clockwise orientation (0–3, default 0). A 1600 × 900 sheet turned once displays and exports at 900 × 1600. Width, height, paint tiles, cel data and photo poses stay in the original coordinate system. The editor maps visible resize edges to that grid. Fit, reopening, previews and exports use the saved turn. All replay steps use the final page orientation, including imported recordings and steps from before the turn. Original recordings without a saved page use zero turns.
+
+A gesture changes the camera while fingers move. Finishing in a different quarter-turn triggers the existing asynchronous save and reuses unchanged tile files. PNG export streams one tile row or column at a time. Ordinary animation writes directly into the oriented output frame. Video and drawing progress exports rotate the composed frame on a worker.
+
+### Flutter editable copies
+
+Opening a native drawing in Flutter creates a separate project. Layer and frame IDs, the selected cel, exposure, shared backgrounds, image transforms, and page orientation survive editable package exchange. A one-frame animation retains its timing. Flutter reads the selected raster cel from its frame directory, with a fallback to ordinary layer tiles for older exchange writers.
+
+Native drawing-process recordings and undo history stay with the original project. Flutter starts a new recording from the imported artwork. Exporting the edited copy as `.tipstroke` carries the artwork and timeline. Use drawing-progress video or frame-sequence export to share a Flutter recording.
+
+### Linked animation colors
+
+A shared raster layer may carry an opaque ARGB integer in `linkedColor`. Each cel stores its own sparse paint coverage, including brush opacity and antialiasing. The compositor uses the layer's RGB for every covered pixel. Editing this value is one undoable layer edit and does not materialize inactive cels. Layers without the field keep their stored pixel colors. Editable package export also writes the resolved RGB into the native PNG tiles so readers can display the drawing without interpreting the optional field.

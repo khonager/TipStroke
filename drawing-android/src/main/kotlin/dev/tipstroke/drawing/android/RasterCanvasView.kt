@@ -7,8 +7,10 @@ import dev.tipstroke.core.drawing.CompletedStroke
 import dev.tipstroke.core.geometry.CanvasTransform
 import dev.tipstroke.core.geometry.TileCoordinate
 import dev.tipstroke.core.geometry.TileGrid
+import dev.tipstroke.core.geometry.transformed
 import dev.tipstroke.core.geometry.Point
 import dev.tipstroke.core.geometry.SelectionRegion
+import dev.tipstroke.core.model.BlendBehavior
 import dev.tipstroke.core.model.LayerId
 import kotlin.math.ceil
 import kotlin.math.floor
@@ -23,6 +25,7 @@ internal data class StylusHoverPreview(
 internal class RasterCanvasView(context: Context, var layerStack: LayerStack) : View(context) {
     var animation: AnimationRuntime? = null
         set(value) { field = value; invalidate() }
+    var hardwareVideo = false
     var animationPlaying: Boolean = false
         set(value) { field = value; invalidate() }
     val transformMatrix = Matrix()
@@ -39,14 +42,38 @@ internal class RasterCanvasView(context: Context, var layerStack: LayerStack) : 
     }
     var selectionRegion: SelectionRegion? = null
         set(value) { field = value; invalidate() }
+    var previousSelectionOutline: SelectionRegion? = null
+        set(value) { field = value; invalidate() }
+    var selectionDraftVertices = false
     var selectionDraftPoints: List<Point> = emptyList()
         set(value) { field = value; invalidate() }
+    var movingLayerIds: Set<LayerId> = emptySet()
+    var movingSelectionPath: Path? = null
+    var selectionMeshTransform: dev.tipstroke.core.geometry.SelectionTransform? = null
+    val selectionSources = mutableMapOf<LayerId, TileStore>()
+    var transformMeshDivisions = 4
+    var transformHandles = false
+    var selectionPreviewMatrix: Matrix? = null
+        set(value) { field = value; invalidate() }
+    var selectionPreviewFiltered = true
     var selectionPreviewOffset = Point(0f, 0f)
         set(value) { field = value; invalidate() }
+    var photoBrushArea: Pair<dev.tipstroke.core.geometry.Point, Float>? = null
     var showImageTransformBounds = false
         set(value) { field = value; invalidate() }
+    private val airbrushPreview = AirbrushPreview()
+    internal var effectPreview: Pair<CanvasLayerRuntime, Bitmap>? = null
+    internal var adjustmentPreview: RasterAdjustmentPreview? = null
+    internal var shadowPreview: ShadowPullPreview? = null
+    var perspective: dev.tipstroke.core.geometry.PerspectiveRuler? = null
+    var mirrorCenter: dev.tipstroke.core.geometry.Point? = null
+    var mirrorEnabled = false
     var previewStroke: CompletedStroke? = null
-        set(value) { field = value; postInvalidateOnAnimation() }
+        set(value) {
+            field = value
+            if (value == null) airbrushPreview.close()
+            postInvalidateOnAnimation()
+        }
     private var pencilPreviewStore: TileStore? = null
     private var pencilPreviewLayerId: LayerId? = null
     var adjustmentPreviewStroke: CompletedStroke? = null
@@ -57,8 +84,71 @@ internal class RasterCanvasView(context: Context, var layerStack: LayerStack) : 
     var pixelToolActive = false
         set(value) { if (field != value) { field = value; invalidate() } }
     private val pixelArtCanvas get() =
-        pixelToolActive || (layerStack.canvasWidth <= 128 && layerStack.canvasHeight <= 128) || transform.scale >= 8f
+        pixelToolActive || (layerStack.canvasWidth <= 128 && layerStack.canvasHeight <= 128) || transform.scale >= dev.tipstroke.core.drawing.PixelTool.SHORTCUT_ZOOM
     var transformChangedListener: ((CanvasTransform) -> Unit)? = null
+
+    internal data class FillFeedback(val x: Float, val y: Float, val color: Int, val startedAt: Long)
+    internal var fillFeedback: FillFeedback? = null
+        private set
+    private val fillFeedbackPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private var fillPreparationPreview: Bitmap? = null
+    private var fillPreparationCellSize = 1
+    private val fillPreparationBounds = RectF()
+
+    fun showFillFeedback(x: Float, y: Float, color: Int) {
+        clearFillFeedback()
+        fillFeedback = FillFeedback(x, y, color, android.os.SystemClock.uptimeMillis())
+        fillFeedbackPaint.colorFilter = PorterDuffColorFilter(color or 0xff000000.toInt(), PorterDuff.Mode.SRC_IN)
+        invalidateFillFeedback()
+    }
+
+    fun updateFillPreparation(preview: Bitmap, cellSize: Int) {
+        if (fillFeedback == null) { preview.recycle(); return }
+        fillPreparationPreview?.recycle()
+        fillPreparationPreview = preview
+        fillPreparationCellSize = cellSize
+        invalidate()
+    }
+
+    fun clearFillFeedback() {
+        if (fillPreparationPreview != null) invalidate() else invalidateFillFeedback()
+        fillPreparationPreview?.recycle()
+        fillPreparationPreview = null
+        fillFeedback = null
+    }
+
+    fun invalidateFillFeedback() {
+        val feedback = fillFeedback ?: return
+        if (fillPreparationPreview != null) return // Worker snapshots drive updates once progress arrives.
+        val point = floatArrayOf(feedback.x, feedback.y)
+        transformMatrix.mapPoints(point)
+        val radius = 32f * resources.displayMetrics.density
+        postInvalidateOnAnimation((point[0] - radius).toInt(), (point[1] - radius).toInt(),
+            (point[0] + radius).toInt() + 1, (point[1] + radius).toInt() + 1)
+    }
+
+    private fun drawFillFeedback(canvas: Canvas) {
+        val feedback = fillFeedback ?: return
+        val paint = fillFeedbackPaint
+        paint.style = Paint.Style.FILL
+        paint.isFilterBitmap = true
+        val preview = fillPreparationPreview
+        if (preview != null) {
+            // A translucent skeleton of the reachable region, not permanent paint.
+            paint.alpha = 72
+            fillPreparationBounds.set(0f, 0f, (preview.width * fillPreparationCellSize).toFloat(),
+                (preview.height * fillPreparationCellSize).toFloat())
+            canvas.drawBitmap(preview, null, fillPreparationBounds, paint)
+        } else {
+            // Immediate outward response before the worker returns its first bounded batch.
+            val units = resources.displayMetrics.density / transform.scale
+            val elapsed = (android.os.SystemClock.uptimeMillis() - feedback.startedAt).coerceAtLeast(0L)
+            val progress = (elapsed / 120f).coerceAtMost(1f)
+            paint.color = feedback.color
+            paint.alpha = 60
+            canvas.drawCircle(feedback.x, feedback.y, (3f + 9f * progress) * units, paint)
+        }
+    }
 
     fun setPencilPreview(store: TileStore?, layerId: LayerId?) {
         pencilPreviewStore = store
@@ -89,7 +179,11 @@ internal class RasterCanvasView(context: Context, var layerStack: LayerStack) : 
         updateTransform(screenX - anchor[0], screenY - anchor[1], scale, rotation)
     }
 
-    fun fitCanvas(rotationDegrees: Float = 0f) {
+    private var fitAnimator: android.animation.ValueAnimator? = null
+    fun stopFitting() { fitAnimator?.cancel(); fitAnimator = null }
+
+    fun fitCanvas(rotationDegrees: Float = 0f, animated: Boolean = false) {
+        stopFitting()
         if (width == 0 || height == 0) return
         val radians = Math.toRadians(rotationDegrees.toDouble())
         val rotatedWidth = kotlin.math.abs(kotlin.math.cos(radians)) * layerStack.canvasWidth +
@@ -97,7 +191,26 @@ internal class RasterCanvasView(context: Context, var layerStack: LayerStack) : 
         val rotatedHeight = kotlin.math.abs(kotlin.math.sin(radians)) * layerStack.canvasWidth +
             kotlin.math.abs(kotlin.math.cos(radians)) * layerStack.canvasHeight
         val scale = minOf(width * .76f / rotatedWidth.toFloat(), height * .83f / rotatedHeight.toFloat())
-        updateTransform(width / 2f, height / 2f, scale, rotationDegrees)
+        val cx = width / 2f
+        val cy = height / 2f
+        if (!animated || !android.animation.ValueAnimator.areAnimatorsEnabled()) {
+            updateTransform(cx, cy, scale, rotationDegrees)
+            return
+        }
+        val start = transform
+        val anchor = screenToDocument(cx, cy)
+        val turn = ((rotationDegrees - start.rotationDegrees) % 360f + 540f) % 360f - 180f
+        fitAnimator = android.animation.ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 220
+            interpolator = android.view.animation.DecelerateInterpolator(1.6f)
+            addUpdateListener {
+                val t = it.animatedValue as Float
+                val zoom = start.scale * kotlin.math.exp(kotlin.math.ln(scale / start.scale) * t)
+                updateTransformAround(anchor.x + (layerStack.canvasWidth / 2f - anchor.x) * t,
+                    anchor.y + (layerStack.canvasHeight / 2f - anchor.y) * t, cx, cy, zoom, start.rotationDegrees + turn * t)
+            }
+            start()
+        }
     }
 
     private fun rebuildMatrix() {
@@ -137,51 +250,123 @@ internal class RasterCanvasView(context: Context, var layerStack: LayerStack) : 
         if (w > 0 && h > 0 && (w != oldw || h != oldh)) fitCanvas(transform.rotationDegrees)
     }
 
+    override fun onDetachedFromWindow() {
+        stopFitting()
+        airbrushPreview.close()
+        super.onDetachedFromWindow()
+    }
+
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         bitmapPaint.isFilterBitmap = !pixelArtCanvas
         canvas.save(); canvas.concat(transformMatrix)
         canvasPaint.color = layerStack.backgroundColor
         canvasPaint.alpha = (layerStack.backgroundOpacity * 255).toInt()
+        val backgroundSave = canvas.save()
+        if (hardwareVideo) animation?.media?.let { canvas.clipOutRect(0f, 0f, it.width.toFloat(), it.height.toFloat()) }
         canvas.drawRect(0f, 0f, layerStack.canvasWidth.toFloat(), layerStack.canvasHeight.toFloat(), canvasPaint)
+        canvas.restoreToCount(backgroundSave)
         canvas.clipRect(0f, 0f, layerStack.canvasWidth.toFloat(), layerStack.canvasHeight.toFloat())
+        animation?.let { active -> active.media?.let { media -> active.mediaPreview?.takeIf { (animationPlaying || it.timeUs == active.mediaPositionUs) }?.bitmap?.let { frame ->
+            bitmapPaint.alpha = 255
+            canvas.drawBitmap(frame, null, RectF(0f, 0f, media.width * media.canvasScale, media.height * media.canvasScale), bitmapPaint)
+        } } }
         layerStack.layers.forEach { layer ->
             drawOnionForLayer(canvas, layer)
-            if (!layer.visible || !layer.activeAtFrame || layer.opacity <= 0f) return@forEach
-            when (layer) {
-                is RasterLayerRuntime -> {
-                    val preview = pencilPreviewStore?.takeIf { layer.id == pencilPreviewLayerId }
-                    if (preview == null) {
-                        bitmapPaint.alpha = (layer.opacity * 255).toInt().coerceIn(0, 255)
-                        layer.tiles.draw(canvas, bitmapPaint)
-                    } else if (layer.opacity >= .999f) {
-                        bitmapPaint.alpha = 255
-                        layer.tiles.draw(canvas, bitmapPaint)
-                        preview.draw(canvas, bitmapPaint)
-                    } else {
-                        layerOpacityPaint.alpha = (layer.opacity * 255).toInt().coerceIn(0, 255)
-                        val visible = canvas.clipBounds
-                        val group = canvas.saveLayer(
-                            visible.left.toFloat(), visible.top.toFloat(),
-                            visible.right.toFloat(), visible.bottom.toFloat(),
-                            layerOpacityPaint,
-                        )
-                        bitmapPaint.alpha = 255
-                        layer.tiles.draw(canvas, bitmapPaint)
-                        preview.draw(canvas, bitmapPaint)
-                        canvas.restoreToCount(group)
-                    }
+            if (layer.id in adjustmentPreview?.hiddenLayers.orEmpty()) return@forEach
+            if ((!layer.visible && adjustmentPreview?.layer?.id != layer.id) || !layer.activeAtFrame || layer.opacity <= 0f) return@forEach
+            layerStack.withClip(canvas, layer, blend = true) {
+                val proxy = effectPreview
+                if (proxy?.first === layer && proxy != null) {
+                    bitmapPaint.alpha = (layer.opacity * 255).toInt()
+                    canvas.drawBitmap(proxy.second, null, RectF(0f, 0f, layerStack.canvasWidth.toFloat(), layerStack.canvasHeight.toFloat()), bitmapPaint)
+                    return@withClip
                 }
-                is ImageLayerRuntime -> layer.source.bitmapOrRequest()?.let { bitmap ->
-                    bitmapPaint.alpha = (layer.opacity * 255).toInt().coerceIn(0, 255)
-                    drawImageLayer(canvas, layer, bitmap)
+                when (layer) {
+                    is RasterLayerRuntime -> {
+                        val preview = pencilPreviewStore?.takeIf { layer.id == pencilPreviewLayerId }
+                        val strokePreview = previewStroke?.takeIf { layer.id == layerStack.selectedId }
+                        val movingPath = movingSelectionPath.takeIf { layer.id in movingLayerIds }
+                        val shadow = shadowPreview?.takeIf { it.layer.id == layer.id }
+                        val adjustment=adjustmentPreview?.takeIf { it.layer.id==layer.id }
+                        if(adjustment!=null) {
+                            layerOpacityPaint.alpha=(layer.opacity*255).toInt().coerceIn(0,255)
+                            val saved=canvas.saveLayer(null,layerOpacityPaint)
+                            bitmapPaint.alpha=255; adjustment.draw(canvas,bitmapPaint)
+                            canvas.restoreToCount(saved)
+                        } else if (shadow != null) {
+                            layerOpacityPaint.alpha = (layer.opacity * 255).toInt().coerceIn(0,255)
+                            val saved = canvas.saveLayer(null, layerOpacityPaint)
+                            shadow.draw(canvas)
+                            bitmapPaint.alpha = 255
+                            layer.tiles.draw(canvas, bitmapPaint)
+                            canvas.restoreToCount(saved)
+                        } else if (movingPath != null) {
+                            drawMovingRaster(canvas, layer, movingPath)
+                        } else if (preview == null && strokePreview == null) {
+                            bitmapPaint.alpha = (layer.opacity * 255).toInt().coerceIn(0, 255)
+                            layer.tiles.draw(canvas, bitmapPaint)
+                        } else if (layer.opacity >= .999f && strokePreview?.style?.blend != BlendBehavior.ERASE) {
+                            bitmapPaint.alpha = 255
+                            layer.tiles.draw(canvas, bitmapPaint)
+                            preview?.draw(canvas, bitmapPaint)
+                            strokePreview?.let { drawStrokePreview(canvas, it) }
+                        } else {
+                            layerOpacityPaint.alpha = (layer.opacity * 255).toInt().coerceIn(0, 255)
+                            val visible = canvas.clipBounds
+                            val group = canvas.saveLayer(
+                                visible.left.toFloat(), visible.top.toFloat(),
+                                visible.right.toFloat(), visible.bottom.toFloat(),
+                                layerOpacityPaint,
+                            )
+                            bitmapPaint.alpha = 255
+                            layer.tiles.draw(canvas, bitmapPaint)
+                            preview?.draw(canvas, bitmapPaint)
+                            strokePreview?.let { drawStrokePreview(canvas, it) }
+                            canvas.restoreToCount(group)
+                        }
+                    }
+                    is ImageLayerRuntime -> layer.source.bitmapOrRequest()?.let { bitmap ->
+                        bitmapPaint.alpha = (layer.opacity * 255).toInt().coerceIn(0, 255)
+                        val offset = selectionPreviewOffset
+                        val imageTransform = if (layer.id in movingLayerIds) layer.transform.copy(
+                            centerX = layer.transform.centerX + offset.x, centerY = layer.transform.centerY + offset.y,
+                        ) else layer.transform
+                        drawImageLayer(canvas, layer, bitmap, imageTransform)
+                    }
                 }
             }
         }
-        previewStroke?.let { StrokeCanvasPainter.draw(canvas, it) }
+        perspective?.let { ruler ->
+            val guide = Paint(Paint.ANTI_ALIAS_FLAG).apply { color=Color.argb(85,70,145,245); strokeWidth=1f/transform.scale }
+            val extent = kotlin.math.hypot(layerStack.canvasWidth.toFloat(),layerStack.canvasHeight.toFloat())*4f
+            val points = if (ruler.mode == dev.tipstroke.core.geometry.PerspectiveMode.TWO_POINT) listOf(ruler.first,ruler.second) else listOf(ruler.first)
+            points.forEach { vp ->
+                for (i in 0 until 16) {
+                    val a=i*kotlin.math.PI.toFloat()/8
+                    canvas.drawLine(vp.x,vp.y,vp.x+kotlin.math.cos(a)*extent,vp.y+kotlin.math.sin(a)*extent,guide)
+                }
+                guide.style=Paint.Style.STROKE
+                canvas.drawCircle(vp.x,vp.y,6f/transform.scale,guide)
+            }
+        }
+        if (mirrorEnabled) {
+            val center = mirrorCenter ?: dev.tipstroke.core.geometry.Point(layerStack.canvasWidth / 2f, layerStack.canvasHeight / 2f)
+            val guide = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.GRAY; strokeWidth = 1.5f / transform.scale }
+            val r = 8f / transform.scale
+            canvas.drawLine(center.x-r, center.y, center.x+r, center.y, guide)
+            canvas.drawLine(center.x, center.y-r, center.x, center.y+r, guide)
+        }
+        drawFillFeedback(canvas)
         stylusHoverPreview?.let { preview -> drawStylusHoverPreview(canvas, preview) }
-        if (showImageTransformBounds) drawSelectedImageBounds(canvas)
+        if (showImageTransformBounds) {
+            drawSelectedImageBounds(canvas)
+            photoBrushArea?.let { (center,radius) -> canvas.drawCircle(center.x,center.y,radius,transformBorderPaint) }
+        }
         drawSelection(canvas)
+        if (transformHandles) selectionMeshTransform?.let { edit -> edit.sourceBounds?.let { bounds ->
+            drawTransformGrid(canvas) { u, v -> edit.map(Point(bounds.left+(bounds.right-bounds.left)*u, bounds.top+(bounds.bottom-bounds.top)*v)) }
+        } }
         bitmapPaint.alpha = 255
         canvas.drawRect(0f, 0f, layerStack.canvasWidth.toFloat(), layerStack.canvasHeight.toFloat(), borderPaint)
         canvas.restore()
@@ -202,9 +387,45 @@ internal class RasterCanvasView(context: Context, var layerStack: LayerStack) : 
         }
     }
 
+    private fun drawStrokePreview(canvas: Canvas, stroke: CompletedStroke) {
+        if (stroke.style.blend == BlendBehavior.PAINT && stroke.style.mirrorWheel == null && !stroke.style.lassoFill && stroke.style.pixelTool == null && stroke.style.brush.engine == dev.tipstroke.core.model.BrushEngine.AIRBRUSH) {
+            airbrushPreview.draw(canvas, stroke, transform.scale)
+        } else StrokeCanvasPainter.draw(canvas, stroke)
+    }
+
+    /** Reuses sparse source tiles; pointer moves only update a translation and invalidate. */
+    private fun drawMovingRaster(canvas: Canvas, layer: RasterLayerRuntime, path: Path) {
+        val opacity = (layer.opacity * 255).toInt().coerceIn(0, 255)
+        val group = if (opacity < 255) {
+            layerOpacityPaint.alpha = opacity
+            val bounds = canvas.clipBounds
+            canvas.saveLayer(RectF(bounds), layerOpacityPaint)
+        } else canvas.save()
+        bitmapPaint.alpha = 255
+        val stationary = canvas.save()
+        canvas.clipOutPath(path)
+        layer.tiles.draw(canvas, bitmapPaint)
+        canvas.restoreToCount(stationary)
+        val moving = canvas.save()
+        val mesh = selectionMeshTransform
+        if (mesh != null) {
+            val paint = Paint(bitmapPaint).apply { isFilterBitmap = selectionPreviewFiltered }
+            selectionSources[layer.id]?.drawTransformed(canvas, mesh, paint)
+        } else {
+        selectionPreviewMatrix?.let(canvas::concat) ?: canvas.translate(selectionPreviewOffset.x, selectionPreviewOffset.y)
+        canvas.clipPath(path)
+        val previousFilter = bitmapPaint.isFilterBitmap
+        bitmapPaint.isFilterBitmap = selectionPreviewFiltered
+        layer.tiles.draw(canvas, bitmapPaint)
+        bitmapPaint.isFilterBitmap = previousFilter
+        }
+        canvas.restoreToCount(moving)
+        canvas.restoreToCount(group)
+    }
+
     private fun drawOnionForLayer(canvas: Canvas, layer: CanvasLayerRuntime) {
         val active = animation ?: return
-        if (animationPlaying || active.isBackground(layer.id) || !layer.visible) return
+        if (animationPlaying || !active.mediaDrawingActive || active.isBackground(layer.id) || !layer.visible) return
         val current = active.selectedIndex
         fun drawNeighbor(index: Int, distance: Int, tint: Int) {
             if (index !in active.frames.indices) return
@@ -255,32 +476,7 @@ internal class RasterCanvasView(context: Context, var layerStack: LayerStack) : 
     }
 
     private fun drawImageLayer(canvas: Canvas, layer: ImageLayerRuntime, bitmap: Bitmap, imageTransform: dev.tipstroke.core.model.ImageTransform = layer.transform) {
-        val displayedWidth = layer.source.width * imageTransform.scale
-        val displayedHeight = layer.source.height * imageTransform.scale
-        val destination = RectF(
-            imageTransform.centerX - displayedWidth / 2f,
-            imageTransform.centerY - displayedHeight / 2f,
-            imageTransform.centerX + displayedWidth / 2f,
-            imageTransform.centerY + displayedHeight / 2f,
-        )
-        val outerSave = canvas.save()
-        canvas.rotate(imageTransform.rotationDegrees, imageTransform.centerX, imageTransform.centerY)
-        if (layer.mask.allocatedTileCount == 0) {
-            canvas.drawBitmap(bitmap, null, destination, bitmapPaint)
-        } else {
-            val layerSave = canvas.saveLayer(destination, bitmapPaint)
-            bitmapPaint.alpha = 255
-            canvas.drawBitmap(bitmap, null, destination, bitmapPaint)
-            canvas.save()
-            canvas.translate(destination.left, destination.top)
-            canvas.scale(imageTransform.scale, imageTransform.scale)
-            bitmapPaint.xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_OUT)
-            layer.mask.draw(canvas, bitmapPaint)
-            bitmapPaint.xfermode = null
-            canvas.restore()
-            canvas.restoreToCount(layerSave)
-        }
-        canvas.restoreToCount(outerSave)
+        canvas.drawPhoto(bitmap, layer.source.width, layer.source.height, imageTransform, bitmapPaint, layer.mask.photoMaskTiles())
     }
 
     private fun drawSelection(canvas: Canvas) {
@@ -288,7 +484,19 @@ internal class RasterCanvasView(context: Context, var layerStack: LayerStack) : 
         selectionPaint.pathEffect = DashPathEffect(
             floatArrayOf(10f / transform.scale.coerceAtLeast(.08f), 7f / transform.scale.coerceAtLeast(.08f)), 0f,
         )
-        selectionRegion?.let { canvas.drawPath(it.toAndroidPath(selectionPreviewOffset.x, selectionPreviewOffset.y), selectionPaint) }
+        previousSelectionOutline?.let { canvas.drawPath(it.toAndroidPath(), selectionPaint) }
+        selectionRegion?.let {
+            val region = selectionMeshTransform?.let { transform -> it.transformed(transform) } ?: it
+            val path = region.toAndroidPath(selectionPreviewOffset.x, selectionPreviewOffset.y)
+            selectionPreviewMatrix?.let(path::transform)
+            canvas.drawPath(path, selectionPaint)
+        }
+        if (selectionDraftVertices) {
+            selectionPaint.pathEffect = null
+            selectionDraftPoints.forEachIndexed { index, point ->
+                canvas.drawCircle(point.x, point.y, (if (index == 0) 7f else 4f) / transform.scale.coerceAtLeast(.08f), selectionPaint)
+            }
+        }
         if (selectionDraftPoints.size >= 2) {
             val draft = Path().apply {
                 moveTo(selectionDraftPoints.first().x, selectionDraftPoints.first().y)
@@ -298,26 +506,31 @@ internal class RasterCanvasView(context: Context, var layerStack: LayerStack) : 
         }
     }
 
+    private fun drawTransformGrid(canvas: Canvas, point: (Float, Float) -> Point) {
+        val divisions = transformMeshDivisions
+        transformBorderPaint.strokeWidth = 1f / transform.scale.coerceAtLeast(.08f)
+        for (row in 0..divisions) {
+            val horizontal = Path(); val vertical = Path()
+            for (i in 0..16) {
+                val h = point(i/16f, row.toFloat()/divisions)
+                val v = point(row.toFloat()/divisions, i/16f)
+                if (i == 0) { horizontal.moveTo(h.x,h.y); vertical.moveTo(v.x,v.y) }
+                else { horizontal.lineTo(h.x,h.y); vertical.lineTo(v.x,v.y) }
+            }
+            canvas.drawPath(horizontal, transformBorderPaint); canvas.drawPath(vertical, transformBorderPaint)
+            for (col in 0..divisions) {
+                val p = point(col.toFloat()/divisions,row.toFloat()/divisions)
+                canvas.drawCircle(p.x,p.y,5f/transform.scale.coerceAtLeast(.08f),transformBorderPaint)
+            }
+        }
+    }
+
     private fun drawSelectedImageBounds(canvas: Canvas) {
         val image = layerStack.selectedImage() ?: return
-        val halfWidth = image.source.width * image.transform.scale / 2f
-        val halfHeight = image.source.height * image.transform.scale / 2f
-        val bounds = RectF(
-            image.transform.centerX - halfWidth,
-            image.transform.centerY - halfHeight,
-            image.transform.centerX + halfWidth,
-            image.transform.centerY + halfHeight,
-        )
-        val lineWidth = 2f / transform.scale.coerceAtLeast(.08f)
-        val handleRadius = 5f / transform.scale.coerceAtLeast(.08f)
+        val lineWidth = 1f / transform.scale.coerceAtLeast(.08f)
         transformBorderPaint.strokeWidth = lineWidth
-        canvas.save()
-        canvas.rotate(image.transform.rotationDegrees, image.transform.centerX, image.transform.centerY)
-        canvas.drawRect(bounds, transformBorderPaint)
-        listOf(bounds.left to bounds.top, bounds.right to bounds.top, bounds.right to bounds.bottom, bounds.left to bounds.bottom).forEach { (x, y) ->
-            canvas.drawCircle(x, y, handleRadius, transformHandlePaint)
-            canvas.drawCircle(x, y, handleRadius, transformBorderPaint)
-        }
-        canvas.restore()
+        fun point(u: Float,v: Float) = image.transform.documentPoint(u,v,image.source.width,image.source.height)
+        drawTransformGrid(canvas, ::point)
+
     }
 }

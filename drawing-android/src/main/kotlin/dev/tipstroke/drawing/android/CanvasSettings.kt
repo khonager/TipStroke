@@ -5,12 +5,21 @@ import dev.tipstroke.core.model.*
 import dev.tipstroke.core.drawing.PixelTool
 
 class CanvasSettings {
+    @Volatile var perspective: dev.tipstroke.core.geometry.PerspectiveRuler? = null
+    @Volatile var mirrorCopies: Int = 1
+    @Volatile var mirrorCenter: dev.tipstroke.core.geometry.Point? = null
+    @Volatile var assists = dev.tipstroke.core.drawing.BrushAssists()
     @Volatile var brush: BrushPreset = BrushPreset.Ink
     @Volatile var pixelTool: PixelTool? = null
+    @Volatile var sizeUnit = dev.tipstroke.core.drawing.BrushSizeUnit.CANVAS_PIXELS
     @Volatile var sizePx: Float = BrushPreset.Ink.baseSizePx
     @Volatile var opacity: Float = 1f
     @Volatile var color: RgbaColor = RgbaColor(0.05f, 0.05f, 0.06f)
+    @Volatile var eraserBrush: BrushPreset? = null
     @Volatile var erasing: Boolean = false
+    @Volatile var lassoFill: Boolean = false
+    @Volatile var colorPushing: Boolean = false
+    @Volatile var smudging: Boolean = false
     @Volatile var eraserHardness: Float = .35f
     @Volatile var debug: Boolean = false
     @Volatile var gestures: GestureSettings = GestureSettings()

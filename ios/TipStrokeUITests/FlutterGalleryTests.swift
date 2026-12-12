@@ -1,0 +1,404 @@
+#if TIPSTROKE_FLUTTER_HOST
+import XCTest
+import LocalAuthentication
+import UIKit
+
+final class FlutterGalleryTests: XCTestCase {
+    func testDrawSaveAndReopenThroughFlutterGallery() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        func item(_ label: String) -> XCUIElement {
+            app.descendants(matching: .any).matching(NSPredicate(format: "label == %@ OR identifier == %@", label, label)).firstMatch
+        }
+        func openSharedGallery() throws {
+            app.launch()
+            XCTAssertTrue(item("Gallery options").waitForExistence(timeout: 25), app.debugDescription)
+            XCTAssertTrue(item("New drawing").waitForExistence(timeout: 8), app.debugDescription)
+        }
+        func canvasScreenshot(matching accepts: @escaping (Int) -> Bool) throws -> XCUIScreenshot {
+            var matched: XCUIScreenshot?
+            let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                let image = app.screenshot()
+                guard let count = try? self.countDarkCenterPixels(image), accepts(count) else { return false }
+                matched = image
+                return true
+            }, object: nil)
+            XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 15), .completed, app.debugDescription)
+            return try XCTUnwrap(matched)
+        }
+        try openSharedGallery()
+        item("New drawing").tap()
+        let create = item("Create")
+        XCTAssertTrue(create.waitForExistence(timeout: 8))
+        XCTAssertTrue(item("Choose your paper").exists, app.debugDescription)
+        XCTAssertTrue(item("From image").isHittable, app.debugDescription)
+        let migratedPaper = app.descendants(matching: .any).matching(
+            NSPredicate(format: "label CONTAINS %@", "Studio postcard")
+        ).firstMatch
+        XCTAssertTrue(migratedPaper.waitForExistence(timeout: 8), app.debugDescription)
+        keep(app.screenshot(), "Stacked paper canvas sizes")
+        create.tap()
+        let pen = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Brushes")).firstMatch
+        XCTAssertTrue(pen.waitForExistence(timeout: 15), app.debugDescription)
+        // The controls can become accessible before the first paper frame.
+        let clean = try countDarkCenterPixels(canvasScreenshot { $0 == 0 })
+        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.32, dy: 0.49))
+        let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.68, dy: 0.49))
+        start.press(forDuration: 0.12, thenDragTo: end)
+        let undo = item("Undo")
+        XCTAssertTrue(undo.waitForExistence(timeout: 8))
+        XCTAssertTrue(undo.isEnabled)
+        let painted = try canvasScreenshot { $0 > clean + 100 }
+        let ink = try countDarkCenterPixels(painted)
+        XCTAssertGreaterThan(ink - clean, 100)
+        keep(painted, "Stroke before relaunch")
+        let back = item("Back"), export = item("editor-export"), redo = item("Redo")
+        XCTAssertTrue(export.isHittable)
+        XCTAssertTrue(redo.exists)
+        XCTAssertLessThan(abs(back.frame.midX - export.frame.midX), abs(back.frame.midX - undo.frame.midX))
+        XCTAssertLessThan(abs(redo.frame.midX - undo.frame.midX), abs(export.frame.midX - undo.frame.midX))
+        let layers = item("editor-layers")
+        XCTAssertTrue(layers.isHittable, app.debugDescription)
+        layers.tap()
+        let closeLayers = item("Close layers")
+        XCTAssertTrue(closeLayers.waitForExistence(timeout: 5), app.debugDescription)
+        keep(app.screenshot(), "Layers over the drawing")
+        closeLayers.tap()
+        item("Back").tap()
+        XCTAssertTrue(item("New drawing").waitForExistence(timeout: 12))
+        app.terminate()
+
+        try openSharedGallery()
+        let project = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", "Untitled")).firstMatch
+        XCTAssertTrue(project.waitForExistence(timeout: 8), app.debugDescription)
+        project.tap()
+        XCTAssertTrue(pen.waitForExistence(timeout: 10), app.debugDescription)
+        let reopened = try canvasScreenshot { abs($0 - ink) <= max(20, (ink - clean) / 20) }
+        // Same pen and viewport; the center lies inside blank white paper until the stroke is drawn.
+        XCTAssertLessThanOrEqual(abs(try countDarkCenterPixels(reopened) - ink), max(20, (ink - clean) / 20))
+        keep(reopened, "Reopened Flutter drawing")
+
+        export.tap()
+        item("Export editable project").tap()
+        let filesSave = app.buttons["Save"].firstMatch
+        XCTAssertTrue(filesSave.waitForExistence(timeout: 30), app.debugDescription)
+        if !filesSave.isEnabled {
+            let location = item(app.frame.width < 600 ? "On My iPhone" : "On My iPad")
+            if location.exists && location.isHittable { location.tap() }
+        }
+        let canSave = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            filesSave.exists && filesSave.isEnabled && filesSave.isHittable
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [canSave], timeout: 10), .completed, app.debugDescription)
+        keep(app.screenshot(), "Editable project in Files")
+        filesSave.tap()
+        // A remote Files picker can dismiss before Flutter rebuilds its
+        // accessibility tree. Wait for dismissal, then use a fresh button query.
+        XCTAssertTrue(filesSave.waitForNonExistence(timeout: 90), app.debugDescription)
+        let canvasActions = app.buttons["Canvas actions"]
+        let actionsReady = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            canvasActions.exists && canvasActions.isEnabled && canvasActions.isHittable
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [actionsReady], timeout: 30), .completed, app.debugDescription)
+        canvasActions.tap()
+        item("Animation timeline").tap()
+        item("Add blank frame").tap()
+        export.tap()
+        item("Export animation").tap()
+        item("Share").tap()
+        let sheet = item("ActivityListView")
+        let remote = item("ShareSheet.RemoteContainerView")
+        XCTAssertTrue(sheet.waitForExistence(timeout: 30) || remote.exists, app.debugDescription)
+        keep(app.screenshot(), "System GIF share sheet")
+        let copyActivity = app.cells.matching(NSPredicate(format: "label == %@", "Copy")).firstMatch
+        let copyButton = app.buttons["Copy"].firstMatch
+        let copyReady = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            (copyActivity.exists && copyActivity.isHittable) || (copyButton.exists && copyButton.isHittable)
+        }, object: nil)
+        func sheetClosed(within seconds: TimeInterval) -> Bool {
+            let closed = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                !sheet.exists && !remote.exists
+            }, object: nil)
+            return XCTWaiter.wait(for: [closed], timeout: seconds) == .completed
+        }
+        if XCTWaiter.wait(for: [copyReady], timeout: 6) == .completed {
+            if copyActivity.exists && copyActivity.isHittable { copyActivity.tap() } else { copyButton.tap() }
+        } else {
+            // A compact remote sheet can expose only its container and the
+            // backdrop. Tap an uncovered point; the backdrop's center can be
+            // inside the sheet and would deliver the tap to the shared file.
+            let frame = sheet.exists ? sheet.frame : remote.frame
+            let window = app.frame
+            if frame.minY > window.minY + 30 {
+                let point = CGVector(dx: frame.midX - window.minX, dy: (frame.minY - window.minY) / 2)
+                app.coordinate(withNormalizedOffset: .zero).withOffset(point).tap()
+            }
+            if !sheetClosed(within: 3) {
+                let start = app.coordinate(withNormalizedOffset: .zero).withOffset(
+                    CGVector(dx: frame.midX - window.minX, dy: frame.minY - window.minY + 12))
+                let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.99))
+                start.press(forDuration: 0.1, thenDragTo: end)
+            }
+        }
+        XCTAssertTrue(sheetClosed(within: 15), app.debugDescription)
+        // Some activities complete the export while dismissing their sheet.
+        if !item("Export motion").exists && export.isHittable {
+            export.tap()
+            item("Export animation").tap()
+        }
+        let save = item("Save")
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in save.exists && save.isEnabled && save.isHittable }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 10), .completed, app.debugDescription)
+        save.tap()
+        let photos = item("Photos")
+        XCTAssertTrue(photos.waitForExistence(timeout: 6))
+        photos.tap()
+        let permissions = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.firstMatch
+        // A busy simulator can surface Photos permission after encoding finishes.
+        // Keep watching for the decision until the export dialog actually closes.
+        let deadline = Date().addingTimeInterval(100)
+        while item("Export motion").exists && Date() < deadline {
+            if permissions.exists {
+                let allow = permissions.buttons.matching(NSPredicate(format: "label BEGINSWITH[c] 'Allow' OR label BEGINSWITH[c] 'Add'")).firstMatch
+                if allow.exists && allow.isHittable { allow.tap() }
+            }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.5))
+        }
+        XCTAssertFalse(item("Export motion").exists, app.debugDescription)
+        item("Undo").tap()
+        item("Canvas actions").tap()
+        item("Animation timeline").tap()
+
+        if app.frame.width < 600 {
+            // A half turn keeps the same logical width and height. The rails
+            // must still exchange edges without re-opening the editor.
+            defer { XCUIDevice.shared.orientation = .portrait }
+            for orientation in [UIDeviceOrientation.landscapeLeft, .landscapeRight] {
+                XCUIDevice.shared.orientation = orientation
+                let aligned = NSPredicate { _, _ in
+                    guard app.frame.width > app.frame.height, pen.isHittable else { return false }
+                    let right = pen.frame.midX > app.frame.midX
+                    return right == (orientation == .landscapeRight)
+                }
+                let check = XCTNSPredicateExpectation(predicate: aligned, object: nil)
+                XCTAssertEqual(XCTWaiter.wait(for: [check], timeout: 10), .completed, app.debugDescription)
+            }
+        }
+
+        item("Back").tap()
+        let migrated = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Upgrade fixture")).firstMatch
+        XCTAssertTrue(migrated.waitForExistence(timeout: 12), app.debugDescription)
+        migrated.tap()
+        // A pushed Flutter screen can paint before XCTest refreshes its
+        // accessibility snapshot on iPad. Verify the canvas receives input.
+        XCTAssertTrue(pen.waitForExistence(timeout: 8), app.debugDescription)
+        let beforeCopyStroke = try countDarkCenterPixels(canvasScreenshot { $0 == 0 })
+        start.press(forDuration: 0.12, thenDragTo: end)
+        let drawnCopy = try canvasScreenshot { $0 > beforeCopyStroke + 100 }
+        keep(drawnCopy, "Editing the copied drawing")
+        XCTAssertGreaterThan(try countDarkCenterPixels(drawnCopy) - beforeCopyStroke, 100)
+        back.tap()
+        app.terminate()
+        try openSharedGallery()
+        item("Gallery options").tap()
+        item("Select drawings").tap()
+        item("Select visible drawings").tap()
+        item("Export selected drawings").tap()
+        item("Editable TipStroke project").tap()
+        item("PNG").tap()
+        item("Save").tap()
+        item("Photos").tap()
+        let batchSaved = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            !item("Export 2 drawings").exists && item("Export selected drawings").isHittable
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [batchSaved], timeout: 40), .completed, app.debugDescription)
+    }
+
+    func testGallerySettingsReadDeviceLog() {
+        let app = XCUIApplication()
+        app.launch()
+        func item(_ label: String) -> XCUIElement {
+            app.descendants(matching: .any).matching(NSPredicate(format: "label == %@ OR identifier == %@", label, label)).firstMatch
+        }
+        let gear = item("Settings")
+        XCTAssertTrue(gear.waitForExistence(timeout: 25), app.debugDescription)
+        gear.tap()
+        let log = item("Crash and debug log")
+        XCTAssertTrue(log.waitForExistence(timeout: 8), app.debugDescription)
+        log.tap()
+        let copy = item("Copy log")
+        let loaded = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            copy.exists && copy.isEnabled && copy.isHittable
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [loaded], timeout: 12), .completed, app.debugDescription)
+        item("Close").tap()
+    }
+
+    #if targetEnvironment(simulator)
+    func testVaultRequiresAuthenticationAgainAfterReturningFromHome() {
+        continueAfterFailure = false
+        let authentication = LAContext()
+        var policyError: NSError?
+        let enrolled = authentication.canEvaluatePolicy(
+            .deviceOwnerAuthenticationWithBiometrics, error: &policyError)
+        XCTAssertTrue(enrolled, "Simulator biometric enrollment failed: \(String(describing: policyError))")
+        XCTAssertTrue(authentication.canEvaluatePolicy(.deviceOwnerAuthentication, error: &policyError),
+            "Device owner authentication unavailable: \(String(describing: policyError))")
+        let app = XCUIApplication()
+        let system = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        app.launch()
+        func item(_ label: String) -> XCUIElement {
+            app.descendants(matching: .any).matching(NSPredicate(
+                format: "label == %@ OR identifier == %@", label, label
+            )).firstMatch
+        }
+        let create = item("New drawing")
+        XCTAssertTrue(create.waitForExistence(timeout: 25), app.debugDescription)
+        let vault = item("Vault")
+        func authenticate(retryAfterFailure: (() -> Void)? = nil, until completed: @escaping () -> Bool) {
+            var retries = 0
+            var retryAfter = Date.distantPast
+            let opened = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                if completed() { return true }
+                // On a cold simulator the OS may time out launching its own
+                // authentication UI. On the iPad the service first activated
+                // 24 seconds after the second rejected request. Give it time
+                // to launch before the final attempt at the same user action.
+                if let action = retryAfterFailure, retries < 2, Date() >= retryAfter,
+                   item("Authentication failure.").exists {
+                    retries += 1
+                    retryAfter = Date().addingTimeInterval(35)
+                    action()
+                    return false
+                }
+                // Privacy consent can belong to the app or SpringBoard. Its Face ID
+                // explanation may be a child label of an otherwise unnamed alert.
+                for host in [app, system] {
+                    let alert = host.alerts.firstMatch
+                    if alert.exists {
+                        for label in ["Allow", "OK"] where alert.buttons[label].exists {
+                            alert.buttons[label].tap()
+                            break
+                        }
+                    }
+                }
+                return false
+            }, object: nil)
+            XCTAssertEqual(XCTWaiter.wait(for: [opened], timeout: retryAfterFailure == nil ? 35 : 100), .completed,
+                "\(app.debugDescription)\nSystem UI: \(system.debugDescription)")
+        }
+        let options = app.descendants(matching: .any).matching(
+            NSPredicate(format: "label BEGINSWITH %@", "Options for "))
+        // Reuse a gallery drawing from the export check. When run in isolation
+        // on a fresh install, create one using the default name.
+        if !options.firstMatch.waitForExistence(timeout: 5) {
+            create.tap()
+            let confirm = item("Create")
+            XCTAssertTrue(confirm.waitForExistence(timeout: 10), app.debugDescription)
+            confirm.tap()
+            let back = item("Back")
+            XCTAssertTrue(back.waitForExistence(timeout: 15), app.debugDescription)
+            back.tap()
+        }
+        let drawingOptions = options.firstMatch
+        XCTAssertTrue(drawingOptions.waitForExistence(timeout: 12), app.debugDescription)
+        let drawingLabel = drawingOptions.label
+        let sameName = app.descendants(matching: .any).matching(
+            NSPredicate(format: "label == %@", drawingLabel))
+        let originalCount = sameName.count
+        func moveDrawing() {
+            sameName.firstMatch.tap()
+            let move = item("Move to vault")
+            XCTAssertTrue(move.waitForExistence(timeout: 8), app.debugDescription)
+            move.tap()
+        }
+        moveDrawing()
+        authenticate(retryAfterFailure: moveDrawing) {
+            sameName.count == originalCount - 1 && create.exists && create.isHittable
+        }
+        // The empty gallery has no scroll view. The gesture belongs to the
+        // gallery body immediately below the toolbar in either layout.
+        let start = app.coordinate(withNormalizedOffset: .zero).withOffset(
+            CGVector(dx: 16, dy: create.frame.maxY - app.frame.minY + 24))
+        let end = start.withOffset(CGVector(dx: 0, dy: 90))
+        start.press(forDuration: 0.1, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 1.1)
+        authenticate { vault.exists && vault.isHittable }
+        XCUIDevice.shared.press(.home)
+        app.activate()
+        let unlock = item("Unlock vault")
+        XCTAssertTrue(unlock.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertFalse(vault.exists)
+        unlock.tap()
+        authenticate { vault.exists && vault.isHittable }
+        item("Vault passcode").tap()
+        let pin = "951370"
+        func enterPin(_ title: String, _ action: String) {
+            XCTAssertTrue(item(title).waitForExistence(timeout: 10), app.debugDescription)
+            let field = app.secureTextFields.firstMatch
+            XCTAssertTrue(field.waitForExistence(timeout: 10), app.debugDescription)
+            field.tap()
+            app.typeText(pin)
+            item(action).tap()
+        }
+        enterPin("Choose vault passcode", "Continue")
+        enterPin("Confirm vault passcode", "Save")
+        XCTAssertTrue(item("Vault passcode").waitForExistence(timeout: 10))
+        XCUIDevice.shared.press(.home)
+        app.activate()
+        XCTAssertTrue(unlock.waitForExistence(timeout: 10))
+        unlock.tap()
+        let forgot = item("Forgot passcode?")
+        XCTAssertTrue(forgot.waitForExistence(timeout: 10))
+        forgot.tap()
+        item("Start 24-hour wait").tap()
+        let cancelReset = item("Cancel reset")
+        let requested = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            if cancelReset.exists && cancelReset.isHittable { return true }
+            for host in [app, system] {
+                let allow = host.alerts.buttons["Allow"].firstMatch
+                if allow.exists { allow.tap() }
+            }
+            return false
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [requested], timeout: 25), .completed, app.debugDescription)
+        cancelReset.tap()
+        XCTAssertTrue(item("Start 24-hour wait").waitForExistence(timeout: 10))
+        item("Cancel").tap()
+        unlock.tap()
+        enterPin("Forgot passcode?", "Unlock")
+        XCTAssertTrue(vault.waitForExistence(timeout: 10), app.debugDescription)
+        let restore = item("Return to gallery")
+        XCTAssertTrue(restore.waitForExistence(timeout: 10), app.debugDescription)
+        restore.tap()
+        XCTAssertTrue(item("No drawings in the vault").waitForExistence(timeout: 10))
+        item("Back").tap()
+        let restored = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            create.exists && sameName.count == originalCount
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [restored], timeout: 10), .completed, app.debugDescription)
+    }
+    #endif
+
+    private func countDarkCenterPixels(_ source: XCUIScreenshot) throws -> Int {
+        let image = try XCTUnwrap(source.image.cgImage)
+        let width = CGFloat(image.width), height = CGFloat(image.height)
+        let area = CGRect(x: width * 0.4, y: height * 0.45, width: width * 0.2, height: height * 0.08).integral
+        let cropped = try XCTUnwrap(image.cropping(to: area))
+        var samples = [UInt8](repeating: 0, count: cropped.width * cropped.height)
+        try samples.withUnsafeMutableBytes { bytes in
+            let bitmap = try XCTUnwrap(CGContext(data: bytes.baseAddress, width: cropped.width, height: cropped.height,
+                bitsPerComponent: 8, bytesPerRow: cropped.width, space: CGColorSpaceCreateDeviceGray(),
+                bitmapInfo: CGImageAlphaInfo.none.rawValue))
+            bitmap.draw(cropped, in: CGRect(x: 0, y: 0, width: cropped.width, height: cropped.height))
+        }
+        return samples.filter { $0 < 120 }.count
+    }
+
+    private func keep(_ image: XCUIScreenshot, _ name: String) {
+        let attachment = XCTAttachment(screenshot: image)
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+}
+#endif
