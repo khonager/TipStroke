@@ -9,6 +9,26 @@ void start(Sketch s, double x, double y) => s.start(Offset(x, y), .25, .4, .7);
 void move(Sketch s, double x, double y) => s.extend(Offset(x, y), .7, .3, 1);
 
 void main() {
+  test('pixel eraser adjustments are saved separately from the pen', () {
+    final doc = tip(PixelTip.pencil)
+      ..changeTipSize(3)
+      ..tipOpacity = .7
+      ..tool = DrawingTool.eraser;
+    expect((doc.preferredSize, doc.tipOpacity), (3, .7));
+    doc
+      ..changeTipSize(9)
+      ..tipOpacity = .4
+      ..tool = DrawingTool.pen;
+    expect((doc.preferredSize, doc.tipOpacity), (3, .7));
+
+    final restored = tip(PixelTip.pencil);
+    restored.tips.restore(doc.tips.toJson());
+    restored.tool = DrawingTool.eraser;
+    expect((restored.preferredSize, restored.tipOpacity), (9, .4));
+    restored.usePixelEraser = false;
+    expect((restored.preferredSize, restored.tipOpacity), (34, 1));
+  });
+
   test(
     'native pixel pencil covers exactly the integer cells from start to finish',
     () {

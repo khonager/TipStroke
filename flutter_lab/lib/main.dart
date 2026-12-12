@@ -185,7 +185,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
   Timer? _thumbnailWarmup;
   final _canvasContacts = <int>{};
 
-  String? _adjustingTip;
+  Object? _adjustingTip;
   final _tipDrag = TipPanelDrag();
   final _tipValue = ValueNotifier<String?>(null);
   Timer? _hideTipPreview;
@@ -243,7 +243,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
         event.timeStamp - down.timeStamp < kLongPressTimeout &&
         (event.position - down.position).distance <= _deskTapSlop &&
         _outsidePaper(event.position)) {
-      setState(() => _adjustingTip = null);
+      _closeTipControls();
     }
     final taps = _playbackTap.up(
       event.pointer,
@@ -270,6 +270,10 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       colorAction == null &&
       drawingAction == null &&
       (doc.tool == DrawingTool.pen || doc.tool == DrawingTool.pencil);
+  bool get _eraserSelected =>
+      colorAction == null &&
+      drawingAction == null &&
+      doc.tool == DrawingTool.eraser;
 
   _ToolChoice? previousTool;
   _ToolChoice get _toolChoice => (
@@ -514,6 +518,29 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
   void _clearTipPreview() {
     _hideTipPreview?.cancel();
     _tipValue.value = null;
+  }
+
+  void _closeTipControls() {
+    _clearTipPreview();
+    if (_adjustingTip != null) setState(() => _adjustingTip = null);
+  }
+
+  Future<void> _holdTip(
+    Object tip, {
+    required bool Function() isSelected,
+    required Future<void> Function() select,
+  }) async {
+    _tipDrag.reset();
+    if (_adjustingTip == tip) {
+      _closeTipControls();
+      return;
+    }
+    if (!isSelected()) await select();
+    if (mounted && isSelected()) setState(() => _adjustingTip = tip);
+  }
+
+  void _moveTipAdjustment(Object tip, Offset position) {
+    if (_adjustingTip == tip) _tipDrag.move(position);
   }
 
   void _tipAdjusted() {
@@ -1798,30 +1825,20 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
             behavior: HitTestBehavior.opaque,
             onTap: () {
               if (selected) {
-                _clearTipPreview();
-                setState(() => _adjustingTip = null);
+                _closeTipControls();
                 _pickLibraryBrush(pin: index);
               } else {
                 select();
               }
             },
-            onLongPressStart: (_) async {
-              _tipDrag.reset();
-              if (_adjustingTip == id) {
-                _clearTipPreview();
-                setState(() => _adjustingTip = null);
-                return;
-              }
-              if (!selected) await select();
-              if (!mounted ||
-                  !_drawingTipSelected ||
-                  (_drawingTipId ?? 'current-tip') != id)
-                return;
-              setState(() => _adjustingTip = id);
-            },
-            onLongPressMoveUpdate: (event) {
-              if (_adjustingTip == id) _tipDrag.move(event.globalPosition);
-            },
+            onLongPressStart: (_) => _holdTip(
+              id,
+              isSelected: () =>
+                  _drawingTipSelected && (_drawingTipId ?? 'current-tip') == id,
+              select: select,
+            ),
+            onLongPressMoveUpdate: (event) =>
+                _moveTipAdjustment(id, event.globalPosition),
             onLongPressEnd: (_) => _tipDrag.finish(),
             onLongPressCancel: _tipDrag.finish,
             child: Container(
@@ -1836,32 +1853,9 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
               ),
               alignment: Alignment.center,
               child: ExcludeSemantics(
-                child: ValueListenableBuilder<String?>(
-                  valueListenable: _tipValue,
-                  builder: (_, value, sample) {
-                    final readout = selected ? value : null;
-                    return IndexedStack(
-                      index: readout == null ? 0 : 1,
-                      sizing: StackFit.expand,
-                      children: [
-                        Center(child: sample),
-                        if (readout != null)
-                          FittedBox(
-                            fit: BoxFit.scaleDown,
-                            child: Text(
-                              readout,
-                              maxLines: 1,
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 13,
-                                fontWeight: FontWeight.w700,
-                                fontFeatures: [ui.FontFeature.tabularFigures()],
-                              ),
-                            ),
-                          ),
-                      ],
-                    );
-                  },
+                child: TipDockReadout(
+                  value: _tipValue,
+                  selected: selected,
                   child: pixel != null
                       ? PixelTipPreview(pixel)
                       : brush == null
@@ -1911,12 +1905,23 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       vertical: landscapeRails || tabletRails,
       action: drawingAction,
       eraserName: (doc.usePixelEraser ? doc.pixelTip?.label : null) ?? doc.eraserBrush?.name ?? 'Round eraser',
+      eraserAdjustment: (
+        onHold: () => _holdTip(
+          DrawingTool.eraser,
+          isSelected: () => _eraserSelected,
+          select: () => _select(DrawingTool.eraser),
+        ),
+        onMove: (position) => _moveTipAdjustment(DrawingTool.eraser, position),
+        onFinish: _tipDrag.finish,
+        value: _tipValue,
+      ),
       brushName: doc.pixelTip?.label ?? (lastDrawingTip == DrawingTool.pencil
           ? 'Sketch pencil' : doc.libraryBrush?.name ?? _nibs[doc.nib]!),
       onSelect: (tool) {
         if (tool == DrawingTool.pen) {
           _pickLibraryBrush();
-        } else if (tool == DrawingTool.eraser && doc.tool == tool && drawingAction == null) {
+        } else if (tool == DrawingTool.eraser && _eraserSelected) {
+          _closeTipControls();
           _pickLibraryBrush(erasing: true);
         } else {
           _select(tool);
@@ -1950,7 +1955,9 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
           );
     final tiltStatus = tipControls != null &&
             (doc.activeBrush?.pencil == true ||
-                (doc.libraryBrush == null && doc.nib == InkNib.tiltShading))
+                (doc.tool == DrawingTool.pen &&
+                    doc.libraryBrush == null &&
+                    doc.nib == InkNib.tiltShading))
         ? ValueListenableBuilder<int?>(
             valueListenable: tiltDegrees,
             builder: (_, angle, _) => Padding(

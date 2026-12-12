@@ -119,6 +119,8 @@ then falls back to the first unused starter brush. New docks start with Ink, Pen
 Airbrush (soft), Hard airbrush and Calligraphy. Existing pins keep their order.
 
 Tap Eraser to erase. Tap the active eraser to pick its independently remembered tip.
+Hold Eraser to open its Size and Opacity sliders and see the current value in
+the Eraser button. Pixel erasers remember their own adjustments once tuned.
 Picking a drawing shortcut returns to painting. Each picker starts in Favorites and remembers
 its filter and scroll position while the editor stays open. **Library** opens creation,
 import, export and advanced editing.

@@ -1172,9 +1172,11 @@ class Sketch {
     return activePixelTip == null ? diameter : diameter.roundToDouble().clamp(1, 32);
   }
   TipAdjustments tips = TipAdjustments();
+  static const _pixelEraserKey = 'eraser.pixel';
   String get _tipKey => tool == DrawingTool.pen ? 'pen.${nib.name}' : tool.name;
   double get preferredSize => activePixelTip != null
-      ? _pixelSize
+      ? (tool == DrawingTool.eraser ? tips.sizes[_pixelEraserKey] : null) ??
+            _pixelSize
       : activeBrush?.size ??
             tips.sizes[_tipKey] ??
             switch (tool) {
@@ -1184,7 +1186,12 @@ class Sketch {
             };
   void changeTipSize(double value) {
     if (activePixelTip != null) {
-      size = _pixelSize = value.roundToDouble().clamp(1, 32);
+      size = value.roundToDouble().clamp(1, 32);
+      if (tool == DrawingTool.eraser) {
+        tips.sizes[_pixelEraserKey] = size;
+      } else {
+        _pixelSize = size;
+      }
       return;
     }
     size = value;
@@ -1196,11 +1203,16 @@ class Sketch {
   }
 
   double get tipOpacity => activePixelTip != null
-      ? _pixelOpacity
+      ? (tool == DrawingTool.eraser ? tips.opacities[_pixelEraserKey] : null) ??
+            _pixelOpacity
       : activeBrush?.opacity ?? tips.opacities[_tipKey] ?? 1;
   set tipOpacity(double value) {
     if (activePixelTip != null) {
-      _pixelOpacity = value.clamp(0, 1);
+      if (tool == DrawingTool.eraser) {
+        tips.opacities[_pixelEraserKey] = value.clamp(0, 1);
+      } else {
+        _pixelOpacity = value.clamp(0, 1);
+      }
       return;
     }
     if (activeBrush case final brush?) {

@@ -1,8 +1,10 @@
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 import 'editor_chrome.dart';
 import 'sketch.dart';
+import 'tip_controls.dart';
 
 enum DrawingAction {
   lassoFill('Lasso fill', Icons.gesture),
@@ -24,6 +26,13 @@ const _coral = Color(0xffed6a5a);
 const _ink = Color(0xffebe9e6);
 const _panel = canvasControlSurface;
 
+typedef TipDockAdjustment = ({
+  VoidCallback onHold,
+  ValueChanged<Offset> onMove,
+  VoidCallback onFinish,
+  ValueListenable<String?> value,
+});
+
 /// The editor's permanent tool targets. Only the Tools control indicates a
 /// secondary drawing mode; the eraser always selects the actual eraser.
 class ToolDock extends StatelessWidget {
@@ -35,6 +44,7 @@ class ToolDock extends StatelessWidget {
     required this.onTools,
     this.brushName,
     this.eraserName,
+    this.eraserAdjustment,
     this.vertical = false,
     this.showBrushButton = true,
   });
@@ -44,6 +54,7 @@ class ToolDock extends StatelessWidget {
   final ValueChanged<DrawingTool> onSelect;
   final VoidCallback onTools;
   final String? brushName, eraserName;
+  final TipDockAdjustment? eraserAdjustment;
   final bool vertical, showBrushButton;
   @override
   Widget build(BuildContext context) {
@@ -56,6 +67,7 @@ class ToolDock extends StatelessWidget {
             (currentTool == tool ||
                 tool == DrawingTool.pen && currentTool == DrawingTool.pencil),
         onPressed: () => onSelect(tool),
+        adjustment: tool == DrawingTool.eraser ? eraserAdjustment : null,
         glyph: _ToolGlyph(tool),
         hint: tool == DrawingTool.pen && brushName != null
             ? 'Brushes · $brushName'
@@ -140,37 +152,62 @@ class _ToolButton extends StatelessWidget {
     required this.glyph,
     required this.label,
     this.hint,
+    this.adjustment,
     required this.selected,
     required this.onPressed,
   });
   final Widget glyph;
   final String label;
   final String? hint;
+  final TipDockAdjustment? adjustment;
   final bool selected;
   final VoidCallback onPressed;
 
   @override
-  Widget build(BuildContext context) => Semantics(
-    selected: selected,
-    button: true,
-    label: label,
-    value: hint,
-    child: Tooltip(
-      message: hint ?? label,
-      excludeFromSemantics: true,
-      child: Material(
-        color: selected ? const Color(0xff4b3535) : Colors.transparent,
+  Widget build(BuildContext context) {
+    final adjustment = this.adjustment;
+    final face = _ToolFace(glyph: glyph, label: label, selected: selected);
+    final button = Material(
+      color: selected ? const Color(0xff4b3535) : Colors.transparent,
+      borderRadius: BorderRadius.circular(9),
+      child: InkWell(
+        onTap: onPressed,
         borderRadius: BorderRadius.circular(9),
-        child: InkWell(
-          onTap: onPressed,
-          borderRadius: BorderRadius.circular(9),
-          child: ExcludeSemantics(
-            child: _ToolFace(glyph: glyph, label: label, selected: selected),
-          ),
+        child: ExcludeSemantics(
+          child: adjustment == null
+              ? face
+              : TipDockReadout(
+                  value: adjustment.value,
+                  selected: selected,
+                  child: face,
+                ),
         ),
       ),
-    ),
-  );
+    );
+    return Semantics(
+      selected: selected,
+      button: true,
+      label: label,
+      value: hint,
+      hint: adjustment == null ? null : 'Hold for size and opacity.',
+      child: Tooltip(
+        message: hint ?? label,
+        excludeFromSemantics: true,
+        triggerMode: adjustment == null ? null : TooltipTriggerMode.manual,
+        child: adjustment == null
+            ? button
+            : GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onLongPressStart: (_) => adjustment.onHold(),
+                onLongPressMoveUpdate: (event) =>
+                    adjustment.onMove(event.globalPosition),
+                onLongPressEnd: (_) => adjustment.onFinish(),
+                onLongPressCancel: adjustment.onFinish,
+                child: button,
+              ),
+      ),
+    );
+  }
 }
 
 class _ToolFace extends StatelessWidget {

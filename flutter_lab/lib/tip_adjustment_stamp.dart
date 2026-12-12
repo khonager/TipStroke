@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import 'brush_catalog.dart';
+import 'editor_chrome.dart' show canvasDesk;
 import 'gallery_resample.dart';
 import 'sketch.dart';
 
@@ -46,6 +47,7 @@ _StampRequest _requestFor(
 ) {
   final diameter = doc.diameterAtScale(canvasScale);
   final brush = doc.activeBrush;
+  final paper = Color.alphaBlend(Color(doc.effectiveBackground), canvasDesk);
   final scatter = brush?.dynamics?.value('scatter') ?? 0;
   final square =
       brush?.shape == 'SQUARE' ||
@@ -79,7 +81,11 @@ _StampRequest _requestFor(
     nib: doc.nib,
     pixel: doc.activePixelTip,
     opacity: doc.tipOpacity,
-    color: doc.color,
+    color: doc.tool == DrawingTool.eraser
+        ? paper.computeLuminance() > .179
+              ? 0xff25232b
+              : 0xffffffff
+        : doc.color,
   );
 }
 
@@ -135,9 +141,10 @@ Uint8List _rasterize(_StampRequest request) {
       var target = (y * width + left) * 4;
       for (var x = left; x < right; x++) {
         final c = tile?[source++] ?? 0;
-        bytes[target++] = erase ? 255 : c >>> 16;
-        bytes[target++] = erase ? 255 : c >>> 8;
-        bytes[target++] = erase ? 255 : c;
+        final rgb = erase ? color : c;
+        bytes[target++] = rgb >>> 16;
+        bytes[target++] = rgb >>> 8;
+        bytes[target++] = rgb;
         bytes[target++] = erase ? 255 - (c >>> 24) : c >>> 24;
       }
     }

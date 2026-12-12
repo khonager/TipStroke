@@ -5,11 +5,104 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ink_lab/brush_shelf.dart';
 import 'package:ink_lab/editor_chrome.dart';
 import 'package:ink_lab/sketch.dart';
+import 'package:ink_lab/tip_adjustment_stamp.dart';
 
 import 'support/canvas_snapshot.dart';
 
 void main() {
   setUp(() => rootBundle.evict('assets/brushes/android_presets.json'));
+
+  testWidgets('Eraser shares the dock sliders and keeps its own settings', (
+    t,
+  ) async {
+    final view = CanvasSnapshot(t);
+    final seed = Sketch(width: 128, height: 128)..setBackground(0xffffffff, 1);
+    await view.open(seed);
+    await t.binding.setSurfaceSize(const Size(360, 780));
+    await t.pump();
+    final doc = view.paper.widget.doc as Sketch;
+    final eraser = find.byKey(const ValueKey('dock-eraser'));
+    final brush = find.bySemanticsIdentifier('editor-current-tip');
+    final size = find.byKey(const ValueKey('tip-Size'));
+    final opacity = find.byKey(const ValueKey('tip-Opacity'));
+    final brushSettings = (doc.size, doc.tipOpacity);
+    final eraserBounds = t.getRect(eraser);
+    expect(
+      t.getSemantics(eraser),
+      containsSemantics(
+        isButton: true,
+        hasTapAction: true,
+        hasLongPressAction: true,
+      ),
+    );
+    Finder readout(String value) =>
+        find.descendant(of: eraser, matching: find.text(value));
+
+    await t.tap(eraser);
+    await t.pump();
+    expect(doc.tool, DrawingTool.eraser);
+    expect(size, findsNothing);
+    await t.tap(brush);
+    await t.pump();
+    final held = await t.startGesture(t.getCenter(eraser));
+    await t.pump(kLongPressTimeout + const Duration(milliseconds: 20));
+    await t.pump();
+    expect(doc.tool, DrawingTool.eraser);
+    expect(t.getRect(eraser), eraserBounds);
+    expect(t.getRect(size).right, t.getRect(opacity).left);
+    expect(find.byType(BrushShelf), findsNothing);
+    final oldSize = doc.size;
+    await held.moveTo(t.getCenter(size));
+    await t.pump();
+    expect(doc.size, greaterThan(oldSize));
+    expect(readout('${doc.size.round()} px'), findsOneWidget);
+    expect(find.byType(TipAdjustmentStamp), findsOneWidget);
+    final center = t.getCenter(view.canvas);
+    final image = await view.pixels();
+    expect(image(center.dx.floor(), center.dy.floor()), 0x25232bff);
+    expect(doc.read(64, 64), 0);
+    await held.up();
+    await t.pump();
+
+    await t.tap(opacity);
+    await t.pump();
+    expect(doc.tipOpacity, inInclusiveRange(.51, .54));
+    expect(readout('${(doc.tipOpacity * 100).round()}%'), findsOneWidget);
+    final eraserSettings = (doc.size, doc.tipOpacity);
+    await t.pump(const Duration(milliseconds: 301));
+    expect(find.text('Eraser'), findsOneWidget);
+    expect(find.byType(TipAdjustmentStamp), findsNothing);
+    await t.longPress(eraser);
+    await t.pump();
+    expect(size, findsNothing);
+
+    await t.tap(brush);
+    await t.pump();
+    expect((doc.size, doc.tipOpacity), brushSettings);
+    await t.longPress(eraser);
+    await t.pump();
+    expect((doc.size, doc.tipOpacity), eraserSettings);
+    expect(size, findsOneWidget);
+    await t.binding.setSurfaceSize(const Size(1024, 768));
+    await t.pump();
+    final landscapeDock = t.getRect(find.byType(CanvasDock));
+    expect(t.getRect(size).height, landscapeDock.height);
+    expect(t.getRect(size).right, t.getRect(opacity).left);
+    for (
+      var i = 0;
+      i < 80 &&
+          find.byKey(const ValueKey('tip-button-ink-v1')).evaluate().isEmpty;
+      i++
+    ) {
+      await view.cycle();
+    }
+    await t.tap(eraser);
+    await t.pumpAndSettle();
+    expect(t.widget<BrushShelf>(find.byType(BrushShelf)).erasing, isTrue);
+    expect(size, findsNothing);
+    await t.pumpWidget(const SizedBox.shrink());
+    await view.cycle();
+  });
 
   testWidgets('a tap equips an inactive pin and the next tap replaces it', (
     t,

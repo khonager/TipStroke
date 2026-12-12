@@ -1,4 +1,7 @@
 import 'dart:math' as math;
+import 'dart:ui' show FontFeature;
+
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
 
 import 'package:flutter/material.dart';
@@ -8,6 +11,49 @@ import 'sketch.dart';
 const _accent = Color(0xffed6a5a);
 const _foreground = Color(0xfff0eeea);
 const _edge = Color(0xff4a474e);
+
+class TipDockReadout extends StatelessWidget {
+  const TipDockReadout({
+    super.key,
+    required this.value,
+    required this.selected,
+    required this.child,
+  });
+
+  final ValueListenable<String?> value;
+  final bool selected;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder<String?>(
+    valueListenable: value,
+    builder: (_, value, sample) {
+      final readout = selected ? value : null;
+      return IndexedStack(
+        index: readout == null ? 0 : 1,
+        sizing: StackFit.expand,
+        children: [
+          Center(child: sample),
+          if (readout != null)
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                readout,
+                maxLines: 1,
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                  fontFeatures: [FontFeature.tabularFigures()],
+                ),
+              ),
+            ),
+        ],
+      );
+    },
+    child: child,
+  );
+}
 
 /// Routes a continuous press-and-slide from the dock to the mounted sliders.
 class TipPanelDrag {

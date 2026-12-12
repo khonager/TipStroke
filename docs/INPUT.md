@@ -689,3 +689,7 @@ adjusted size or opacity, and the canvas shows the tip footprint. Hold the
 same sample again or tap the workspace outside the paper to close the
 sliders. Drawing a stroke or dot keeps them open. The tip strip scrolls
 independently of the fixed Eraser, Select and Tools buttons.
+
+Hold **Eraser** to select it and show the same sliders for its tip. The
+Eraser button shows the current value while you adjust it. Tap the active
+Eraser to choose a different eraser tip.
