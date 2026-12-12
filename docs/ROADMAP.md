@@ -23,6 +23,10 @@ Continue the shared Flutter editor on Android and iOS, with the Android APK prov
 5. Refine the initial animation workflow: physical-device profiling of long projects, live recording and MP4 encoding, richer cel manipulation, and more compact iconography after usability review. Disk-backed edited cels, worker decoding, whole-project resolution reduction and copy-on-write frame duplication are available. The separate frame/cel model, shared backgrounds, holds, onion skins, playback modes, live motion/line recording, and MP4/GIF/PNG-sequence export are in the first Android slice.
 6. Real vector layers and the icon/logo workflow with SVG import/export.
 
+## Proposed comic workflow
+
+[Comic projects](COMICS.md) describes a horizontal page desk in the shared Flutter editor, page-level storage for long books, and linked colors across pages. Scheduling is open.
+
 ## LATER
 
 Additional brush families/effects, masks and blend modes, richer vector editing, advanced animation/export, Linux, iPad/iOS native input/rendering, and optional Windows/macOS clients.

@@ -190,6 +190,8 @@ Future<int?> chooseArtistColor(
   List<int> Function(int)? sampleDrawing,
   void Function(int, String)? addLinkedLayer,
   String? linkedLayerName,
+  bool bookColors = false,
+  Widget? existingColors,
 }) async {
   int? draft;
   final picked = await showDialog<int>(
@@ -204,6 +206,8 @@ Future<int?> chooseArtistColor(
         sampleDrawing: sampleDrawing,
         addLinkedLayer: addLinkedLayer,
         linkedLayerName: linkedLayerName,
+        bookColors: bookColors,
+        existingColors: existingColors,
         onDraft: (value) => draft = value,
       ),
     ),
@@ -222,6 +226,8 @@ class _ColorPanel extends StatefulWidget {
     required this.sampleDrawing,
     required this.addLinkedLayer,
     required this.linkedLayerName,
+    required this.bookColors,
+    this.existingColors,
     required this.onDraft,
   });
   final int start;
@@ -230,6 +236,8 @@ class _ColorPanel extends StatefulWidget {
   final List<int> Function(int)? sampleDrawing;
   final void Function(int, String)? addLinkedLayer;
   final String? linkedLayerName;
+  final bool bookColors;
+  final Widget? existingColors;
   final ValueChanged<int?> onDraft;
   @override
   State<_ColorPanel> createState() => _ColorPanelState();
@@ -466,10 +474,11 @@ class _ColorPanelState extends State<_ColorPanel> {
               ),
             ),
           ],
+          if (widget.existingColors case final controls?) controls,
           if (widget.addLinkedLayer != null)
             TextButton.icon(
               icon: const Icon(Icons.link),
-              label: const Text('New linked color layer'),
+              label: Text(widget.bookColors ? 'New project color layer' : 'New linked color layer'),
               onPressed: error == null ? createLinkedLayer : null,
             ),
           if (widget.sampleDrawing != null)
@@ -584,7 +593,7 @@ class _ColorPanelState extends State<_ColorPanel> {
             flex: 3,
             child: TextButton(
               onPressed: error == null ? useColor : null,
-              child: Text(widget.linkedLayerName != null ? 'Recolor all frames' : 'Use color'),
+              child: Text(widget.linkedLayerName != null ? (widget.bookColors ? 'Recolor across pages' : 'Recolor all frames') : 'Use color'),
             ),
           ),
           IconButton(

@@ -29,8 +29,8 @@ android {
         applicationId = "dev.tipstroke.app"
         minSdk = 29
         targetSdk = 36
-        versionCode = ciVersionCode ?: 1
-        versionName = ciVersionName ?: "0.1.0"
+        versionCode = ciVersionCode ?: 2
+        versionName = ciVersionName ?: "0.1.2"
         manifestPlaceholders["appLabel"] = "TipStroke"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

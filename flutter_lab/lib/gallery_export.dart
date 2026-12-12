@@ -10,6 +10,7 @@ import 'package:flutter/material.dart';
 import 'artwork_export.dart';
 import 'gallery_layout.dart';
 import 'gallery_store.dart';
+import 'page_exchange.dart';
 import 'motion_export.dart';
 import 'native_package.dart';
 import 'progress_recording.dart';
@@ -22,6 +23,7 @@ enum BatchFormat {
     'tipstroke',
     'application/octet-stream',
   ),
+  pages('All pages · PNG sequence','zip','application/zip'),
   png('PNG', 'png', 'image/png'),
   jpeg('JPEG', 'jpg', 'image/jpeg'),
   webp('WebP', 'webp', 'image/webp'),
@@ -35,7 +37,7 @@ enum BatchFormat {
   const BatchFormat(this.label, this.ext, this.mime);
   final String label, ext, mime;
   bool get isSequence =>
-      this == BatchFormat.sequence || this == BatchFormat.progressSequence;
+      this == BatchFormat.pages || this == BatchFormat.sequence || this == BatchFormat.progressSequence;
 }
 
 String safeExportName(String value) {
@@ -95,6 +97,18 @@ Future<T> _withGalleryClip<T>(
   });
 }
 
+Future<void> _writeEditableBooks(File output, List<GalleryProject> projects, void Function(int,String) progress) async {
+  final ordinary = projects.where((p)=>p.book==null).toList();
+  File? drawings;
+  try {
+    if(ordinary.isNotEmpty){
+      final data=await encodeGallerySelection(ordinary,BatchFormat.editable,0,progress);
+      drawings=await File('${output.path}.drawings').writeAsBytes(data.bytes);
+    }
+    await writePageArchive(output,[for(final p in projects) if(p.book!=null)(directory:p.directory,title:p.name)],drawings:drawings);
+  } finally { if(drawings!=null && await drawings.exists()) await drawings.delete(); }
+}
+
 Future<({Uint8List bytes, String name, String mime})> encodeGallerySelection(
   List<GalleryProject> projects,
   BatchFormat format,
@@ -109,6 +123,11 @@ Future<({Uint8List bytes, String name, String mime})> encodeGallerySelection(
   final package = <ProjectPackageInput>[], covers = <int, Uint8List>{};
   ZipFileEncoder? zip;
   try {
+    if(format==BatchFormat.editable && projects.any((p)=>p.book!=null)){
+      final file=File('${temp.path}/books.tipstroke');
+      await _writeEditableBooks(file,projects,progress);
+      return (bytes:await file.readAsBytes(),name:projects.length==1?'${safeExportName(projects.first.name)}.tipstroke':'Drawings.tipstroke',mime:format.mime);
+    }
     if (projects.length > 1 && format != BatchFormat.editable)
       zip = ZipFileEncoder()..create('${temp.path}/selected.zip');
     int total = 0;
@@ -127,6 +146,7 @@ Future<({Uint8List bytes, String name, String mime})> encodeGallerySelection(
       final store = SketchStore(p.sketchFile);
       if (still) {
         await store.readArtwork(doc);
+        p.book?.resolveColors(doc);
       } else if (format == BatchFormat.editable) {
         await store.open(doc);
       }
@@ -134,6 +154,12 @@ Future<({Uint8List bytes, String name, String mime})> encodeGallerySelection(
       if (format == BatchFormat.editable) {
         await addEditableDrawing(package, covers, doc, p.name, p.directory);
         continue;
+      } else if(format==BatchFormat.pages){
+        final book=p.book;
+        if(book==null)throw StateError('Select a multi-page project.');
+        final sequence=File('${temp.path}/pages-$i.zip');
+        await writePageSequence(sequence,book,(page)=>progress(i,'${p.name} · page ${page+1}'));
+        data=await sequence.readAsBytes();
       } else if (still) {
         final f = switch (format) {
           BatchFormat.png => ArtworkFormat.png,
@@ -259,7 +285,9 @@ Future<bool> deliverSelectedMedia(
           ? ''
           : '${(index + 1).toString().padLeft(3, '0')}-';
       final file = File('${dir.path}/$prefix$name');
-      if (format == BatchFormat.mp4 ||
+      if (format == BatchFormat.pages) {
+        await writePageSequence(file,project.book!, (page) => progress(index,'${project.name} · page ${page+1}'));
+      } else if (format == BatchFormat.mp4 ||
           format == BatchFormat.progressMp4 ||
           format.isSequence) {
         progress(index, project.name);
@@ -377,7 +405,16 @@ class _BatchState extends State<_Batch> {
       }
 
       bool saved;
-      if (format == BatchFormat.editable) {
+      if (format == BatchFormat.editable && widget.projects.any((p) => p.book != null)) {
+        final tmp = await Directory.systemTemp.createTemp('tipstroke-mixed-');
+        try {
+          final filename=widget.projects.length==1?'${safeExportName(widget.projects.single.name)}.tipstroke':'Drawings.tipstroke';
+          final output=File('${tmp.path}/$filename');
+          await _writeEditableBooks(output,widget.projects,progress);
+          if(!mounted)return;
+          saved=await deliverExportFile(context,destination,output,filename,format.mime);
+        } finally { await tmp.delete(recursive:true); }
+      } else if (format == BatchFormat.editable) {
         final drawings = <ProjectPackageInput>[], covers = <int, Uint8List>{};
         for (final (i, project) in widget.projects.indexed) {
           progress(i, project.name);
@@ -460,7 +497,9 @@ class _BatchState extends State<_Batch> {
             isExpanded: true,
             value: format,
             items: [
-              for (final f in BatchFormat.values)
+              for (final f in BatchFormat.values.where((f) =>
+                  (f != BatchFormat.pages || widget.projects.every((p)=>p.book!=null)) &&
+                  (widget.projects.every((p)=>p.book==null) || [BatchFormat.pages,BatchFormat.editable,BatchFormat.png,BatchFormat.webp,BatchFormat.jpeg].contains(f))))
                 DropdownMenuItem(value: f, child: Text(f.label)),
             ],
             onChanged: busy ? null : (v) => setState(() => format = v!),

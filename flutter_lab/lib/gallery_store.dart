@@ -2,6 +2,7 @@ import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
 
+import 'page_book.dart';
 import 'native_import.dart' show isNativeDrawingId;
 
 class GalleryProject {
@@ -10,12 +11,14 @@ class GalleryProject {
     this.name,
     this.modified, {
     this.aspectRatio = 1,
+    this.book,
   });
   final Directory directory;
   final String name;
   final DateTime modified;
   final double aspectRatio;
-  File get sketchFile => File('${directory.path}/sketch.bin');
+  final PageBook? book;
+  File get sketchFile => book?.artwork(book!.currentId) ?? File('${directory.path}/sketch.bin');
   String get id => directory.uri.pathSegments.where((s) => s.isNotEmpty).last;
 }
 
@@ -63,15 +66,19 @@ class GalleryStore {
   Future<GalleryProject> _read(Directory dir) async {
     final name = File('${dir.path}/name.txt');
     final title = await name.readAsString();
-    final manifest = File('${dir.path}/sketch.bin');
+    final header = File('${dir.path}/pages.json');
+    final book = await header.exists() ? await PageBook.open(dir) : null;
+    final manifest = book?.artwork(book.currentId) ?? File('${dir.path}/sketch.bin');
     final timestamp = await manifest.exists()
         ? await manifest.lastModified()
         : await name.lastModified();
+    final headerTime = book == null ? timestamp : await header.lastModified();
     return GalleryProject(
       dir,
       title,
-      timestamp,
-      aspectRatio: await _aspect(dir, manifest),
+      headerTime.isAfter(timestamp) ? headerTime : timestamp,
+      book: book,
+      aspectRatio: await _aspect(manifest.parent, manifest),
     );
   }
 
@@ -256,7 +263,7 @@ class GalleryStore {
   Future<GalleryProject> duplicate(GalleryProject p) => _stage(
     '${p.name.substring(0, min(p.name.length, 115))} copy',
     _id(),
-    (dir) => _copy(p.directory, dir),
+    (dir) => p.book?.copyPublishedTo(dir) ?? _copy(p.directory, dir),
   );
 
   Future<void> rename(GalleryProject p, String name) async {

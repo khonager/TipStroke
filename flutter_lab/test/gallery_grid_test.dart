@@ -461,10 +461,14 @@ void main() {
       final b = await t.startGesture(center + const Offset(8, 0), pointer: 22);
       await a.moveTo(center - const Offset(54, 0));
       await b.moveTo(center + const Offset(54, 0));
+      await t.pump();
+      final close = find.byTooltip('Close preview');
+      expect(close, findsNothing);
       await a.up();
       await b.up();
-      await t.pumpAndSettle();
-      expect(find.byTooltip('Close preview'), findsOneWidget);
+      await t.pump();
+      expect(close.hitTestable(), findsOneWidget);
+      expect(ModalRoute.of(t.element(close))!.animation!.isCompleted, isTrue);
       bool detail() => t
           .widgetList<Image>(find.byType(Image))
           .any((i) => i.image is MemoryImage);
@@ -472,7 +476,7 @@ void main() {
         await cycle();
       }
       expect(detail(), true);
-      await t.tap(find.byTooltip('Close preview'));
+      await t.tap(close);
       await t.pumpAndSettle();
       expect(t.getTopLeft(target), before);
       expect(find.text('Editor'), findsNothing);

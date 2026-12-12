@@ -21,13 +21,16 @@ class _GridImage extends ImageProvider<_GridImage> {
   ImageStreamCompleter loadImage(_GridImage key, ImageDecoderCallback decode) =>
       MultiFrameImageStreamCompleter(codec: _decode(decode), scale: 1);
   Future<ui.Codec> _decode(ImageDecoderCallback decode) async {
-    final file = File('${project.directory.path}/thumbnail.png');
+    final folder = project.sketchFile.parent;
+    final file = File('${folder.path}/thumbnail.png');
+    final marker = File('${folder.path}/preview.palette');
+    final fresh = project.book == null || (await marker.exists() && await marker.readAsString() == project.book!.paletteRevision);
     final buffer =
-        await galleryAreaMarker(project.directory).exists() &&
+        fresh && await galleryAreaMarker(folder).exists() &&
             await file.exists()
         ? await ui.ImmutableBuffer.fromFilePath(file.path)
         : await ui.ImmutableBuffer.fromUint8List(
-            await galleryArtworkFile(project.sketchFile, 144),
+            await galleryArtworkFile(project.sketchFile, 144,book:project.book),
           );
     return decode(buffer);
   }
@@ -58,6 +61,7 @@ class InspectionCache {
       _image = galleryArtworkFile(
         project.sketchFile,
         2048,
+        book:project.book,
       ).then((data) => MemoryImage(data));
     }
     return _image!;
@@ -67,14 +71,30 @@ class InspectionCache {
 Future<void> inspectDrawing(
   BuildContext context,
   GalleryProject project,
-  InspectionCache cache,
-) => Navigator.push<void>(
-  context,
-  MaterialPageRoute(
-    fullscreenDialog: true,
-    builder: (_) => _Inspection(project: project, cache: cache),
-  ),
-);
+  InspectionCache cache, {
+  bool fromPinch = false,
+}) {
+  final preview = _Inspection(project: project, cache: cache);
+  // The pinch overlay has already animated the artwork into view.
+  return Navigator.push<void>(
+    context,
+    fromPinch
+        ? PageRouteBuilder<void>(
+            fullscreenDialog: true,
+            transitionDuration: Duration.zero,
+            reverseTransitionDuration: Duration.zero,
+            pageBuilder: (_, _, _) => Semantics(
+              scopesRoute: true,
+              explicitChildNodes: true,
+              child: preview,
+            ),
+          )
+        : MaterialPageRoute<void>(
+            fullscreenDialog: true,
+            builder: (_) => preview,
+          ),
+  );
+}
 
 class _Inspection extends StatefulWidget {
   const _Inspection({required this.project, required this.cache});
@@ -156,12 +176,13 @@ class PinchArtwork extends StatefulWidget {
   const PinchArtwork({
     super.key,
     required this.project,
-    required this.inspect,
+    required this.cache,
     required this.open,
     required this.enabled,
   });
   final GalleryProject project;
-  final VoidCallback inspect, open;
+  final InspectionCache cache;
+  final VoidCallback open;
   final bool enabled;
   @override
   State<PinchArtwork> createState() => _PinchArtworkState();
@@ -174,6 +195,11 @@ class _PinchArtworkState extends State<PinchArtwork> {
   double startSpan = 0, initial = .2, zoom = .2;
   bool pinched = false;
   Rect origin = Rect.zero;
+
+  void inspect({bool fromPinch = false}) {
+    inspectDrawing(context, widget.project, widget.cache, fromPinch: fromPinch);
+  }
+
   void clear() {
     overlay?.remove();
     overlay = null;
@@ -255,7 +281,7 @@ class _PinchArtworkState extends State<PinchArtwork> {
     }
     if (points.isNotEmpty || overlay == null) return;
     clear();
-    if (zoom >= .5 && zoom > initial) widget.inspect();
+    if (zoom >= .5 && zoom > initial) inspect(fromPinch: true);
   }
 
   @override
@@ -270,10 +296,7 @@ class _PinchArtworkState extends State<PinchArtwork> {
       label: 'Open ${widget.project.name}',
       onTap: widget.enabled ? widget.open : null,
       customSemanticsActions: widget.enabled
-          ? {
-              const CustomSemanticsAction(label: 'Inspect drawing'):
-                  widget.inspect,
-            }
+          ? {const CustomSemanticsAction(label: 'Inspect drawing'): inspect}
           : null,
       excludeSemantics: true,
       child: InkWell(

@@ -5,7 +5,9 @@ import 'canvas_presets.dart';
 import 'paper_size_browser.dart';
 import 'sketch.dart';
 
-typedef NewDrawing = ({String name, int width, int height});
+import 'page_book.dart';
+
+typedef NewDrawing = ({String name, int width, int height, PageLayout? layout});
 
 Future<NewDrawing?> showNewDrawingDialog(
   BuildContext context,
@@ -58,6 +60,7 @@ class _NewDrawingState extends State<_NewDrawingDialog> {
   final width = TextEditingController(),
       height = TextEditingController(),
       presetName = TextEditingController();
+  PageLayout? pageLayout;
   late String? selected;
   String? error;
   bool saving = false;
@@ -323,6 +326,18 @@ class _NewDrawingState extends State<_NewDrawingDialog> {
         );
       },
     );
+    final projectKind = DropdownButtonFormField<String>(
+      initialValue: pageLayout?.name ?? 'single',
+      decoration: const InputDecoration(labelText: 'Page layout'),
+      items: [
+        const DropdownMenuItem(value: 'single', child: Text('Single canvas')),
+        for (final layout in PageLayout.values)
+          DropdownMenuItem(value: layout.name, child: Text('Pages · ${layout.label}')),
+      ],
+      onChanged: saving ? null : (value) => setState(() {
+        pageLayout = value == 'single' ? null : PageLayout.values.byName(value!);
+      }),
+    );
     return AlertDialog(
       title: Row(
         children: [
@@ -360,7 +375,7 @@ class _NewDrawingState extends State<_NewDrawingDialog> {
                       flex: 5,
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
-                        children: [nameField, fields],
+                        children: [nameField, projectKind, fields],
                       ),
                     ),
                   ],
@@ -370,6 +385,7 @@ class _NewDrawingState extends State<_NewDrawingDialog> {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     nameField,
+                    projectKind,
                     const SizedBox(height: 16),
                     browser,
                     fields,
@@ -391,6 +407,7 @@ class _NewDrawingState extends State<_NewDrawingDialog> {
                       : name.text.trim(),
                   width: dims.width,
                   height: dims.height,
+                  layout: pageLayout,
                 )),
           icon: const Icon(Icons.check_rounded),
           label: const Text('Create'),
