@@ -12,7 +12,7 @@ const _edge = Color(0xff4a474e);
 /// Routes a continuous press-and-slide from the dock to the mounted sliders.
 class TipPanelDrag {
   final sizeKey = GlobalKey(), opacityKey = GlobalKey();
-  Slider? _last;
+  VoidCallback? _finish;
 
   void move(Offset global) {
     for (final key in [sizeKey, opacityKey]) {
@@ -21,23 +21,30 @@ class TipPanelDrag {
       if (context == null || box is! RenderBox) continue;
       final point = box.globalToLocal(global);
       if (!(Offset.zero & box.size).contains(point)) continue;
-      final slider = context.widget as Slider;
-      final value = ((point.dx - 8) / math.max(1, box.size.width - 16)).clamp(
-        0.0,
-        1.0,
-      );
-      slider.onChanged?.call(value);
-      _last = slider;
+      final slider = context.widget as _PrecisionSlider;
+      slider.change(_trackPosition(slider.axis, point, box.size));
+      _finish = slider.onFinished;
       return;
     }
   }
 
   void finish() {
-    _last?.onChangeEnd?.call(_last!.value);
+    _finish?.call();
     reset();
   }
 
-  void reset() => _last = null;
+  void reset() => _finish = null;
+}
+
+const _trackInset = 16.0;
+
+double _trackTravel(double length) => math.max(1.0, length - 2 * _trackInset);
+
+double _trackPosition(Axis axis, Offset point, Size size) {
+  final horizontal = axis == Axis.horizontal;
+  final distance = horizontal ? point.dx : size.height - point.dy;
+  final length = horizontal ? size.width : size.height;
+  return ((distance - _trackInset) / _trackTravel(length)).clamp(0, 1);
 }
 
 /// Size and opacity share one edge rail. A compact readout opens the same
@@ -128,23 +135,18 @@ class TipControls extends StatelessWidget {
         ),
       ),
     );
-    if (!vertical && drag == null) return readout();
-    if (!vertical) {
-      return ChromeIsland(
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-          child: _PrecisionControls(
-            doc: doc,
-            colorPush: colorPush,
-            horizontal: true,
-            drag: drag,
-            onPreview: onPreview,
-            onChanged: onChanged,
-            onFinished: onFinished,
-          ),
-        ),
+    if (drag != null) {
+      return _PrecisionControls(
+        doc: doc,
+        colorPush: colorPush,
+        dockAxis: vertical ? Axis.vertical : Axis.horizontal,
+        drag: drag,
+        onPreview: onPreview,
+        onChanged: onChanged,
+        onFinished: onFinished,
       );
     }
+    if (!vertical) return readout();
     return LayoutBuilder(
       builder: (context, bounds) {
         final height = math.min(384.0, bounds.maxHeight);
@@ -190,7 +192,7 @@ String _unit(BuildContext context, Sketch doc) =>
 class _PrecisionControls extends StatelessWidget {
   const _PrecisionControls({
     required this.doc,
-    this.horizontal = false,
+    this.dockAxis,
     this.drag,
     required this.colorPush,
     required this.onPreview,
@@ -198,7 +200,8 @@ class _PrecisionControls extends StatelessWidget {
     required this.onFinished,
   });
   final Sketch doc;
-  final bool colorPush, horizontal;
+  final bool colorPush;
+  final Axis? dockAxis;
   final TipPanelDrag? drag;
   final ValueChanged<String?> onPreview;
   final VoidCallback onChanged, onFinished;
@@ -227,6 +230,8 @@ class _PrecisionControls extends StatelessWidget {
     String sizeValue() => '${doc.size.round()} $unit';
     String opacityValue() => '${(doc.tipOpacity * 100).round()}%';
     final size = _PrecisionSlider(
+      key: drag?.sizeKey,
+      axis: dockAxis ?? Axis.vertical,
       label: 'Size',
       preview: () => onPreview(sizeValue()),
       endPreview: () => onPreview(null),
@@ -251,6 +256,8 @@ class _PrecisionControls extends StatelessWidget {
       onFinished: onFinished,
     );
     final opacity = _PrecisionSlider(
+      key: drag?.opacityKey,
+      axis: dockAxis ?? Axis.vertical,
       label: colorPush ? 'Strength' : 'Opacity',
       preview: () => onPreview(opacityValue()),
       endPreview: () => onPreview(null),
@@ -264,29 +271,12 @@ class _PrecisionControls extends StatelessWidget {
       },
       onFinished: onFinished,
     );
-    if (horizontal) {
-      Widget row(_PrecisionSlider control, String value) => Row(
+    if (dockAxis != null) {
+      return Row(
         children: [
-          Text(control.label),
-          Expanded(
-            child: KeyedSubtree(
-              key: ValueKey('tip-${control.label}'),
-              child: Slider(
-                key: control == size ? drag?.sizeKey : drag?.opacityKey,
-                padding: const EdgeInsets.symmetric(horizontal: 8),
-                value: control.position.clamp(0, 1),
-                semanticFormatterCallback: control.format,
-                onChanged: control.change,
-                onChangeEnd: (_) => onFinished(),
-              ),
-            ),
-          ),
-          Text(value),
+          Expanded(child: size),
+          Expanded(child: opacity),
         ],
-      );
-      return Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [row(size, sizeValue()), row(opacity, opacityValue())],
       );
     }
     return Column(
@@ -305,6 +295,8 @@ class _PrecisionControls extends StatelessWidget {
 
 class _PrecisionSlider extends StatefulWidget {
   const _PrecisionSlider({
+    super.key,
+    required this.axis,
     required this.label,
     required this.preview,
     required this.endPreview,
@@ -314,6 +306,7 @@ class _PrecisionSlider extends StatefulWidget {
     required this.change,
     required this.onFinished,
   });
+  final Axis axis;
   final String label;
   final VoidCallback preview, endPreview;
   final double position;
@@ -334,8 +327,11 @@ class _PrecisionSliderState extends State<_PrecisionSlider> {
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, bounds) {
-      const inset = 16.0;
-      final travel = math.max(1.0, bounds.maxHeight - 2 * inset);
+      final horizontal = widget.axis == Axis.horizontal;
+      final length = horizontal ? bounds.maxWidth : bounds.maxHeight;
+      final breadth = horizontal ? bounds.maxHeight : bounds.maxWidth;
+      final travel = _trackTravel(length);
+      final size = bounds.biggest;
       return MouseRegion(
         onHover: (_) {
           if (pointer == null) widget.preview();
@@ -359,28 +355,31 @@ class _PrecisionSliderState extends State<_PrecisionSlider> {
           onPointerMove: (event) {
             if (event.pointer != pointer) return;
             final next = event.localPosition;
-            final dy = previous.dy - next.dy;
+            final delta = horizontal
+                ? next.dx - previous.dx
+                : previous.dy - next.dy;
+            final cross = horizontal ? next.dy : next.dx;
             final distance = math.max(
               0.0,
-              (next.dx - bounds.maxWidth / 2).abs() - bounds.maxWidth / 2,
+              (cross - breadth / 2).abs() - breadth / 2,
             );
             final coarse = math
                 .pow((1 - distance / 120).clamp(0.0, 1.0), 3)
                 .toDouble();
             previous = next;
             moved |= (next - down).distance > 2;
-            if (dy == 0) return;
+            if (delta == 0) return;
             position =
                 (position +
-                        coarse * dy / travel +
-                        (1 - coarse) * widget.fineDelta(position, dy / 6))
+                        coarse * delta / travel +
+                        (1 - coarse) * widget.fineDelta(position, delta / 6))
                     .clamp(0.0, 1.0);
             widget.change(position);
           },
           onPointerUp: (event) {
             if (pointer != event.pointer) return;
             if (!moved) {
-              widget.change((1 - (down.dy - inset) / travel).clamp(0.0, 1.0));
+              widget.change(_trackPosition(widget.axis, down, size));
             }
             widget.onFinished();
             pointer = null;
@@ -390,22 +389,26 @@ class _PrecisionSliderState extends State<_PrecisionSlider> {
             widget.onFinished();
             pointer = null;
           },
-          child: IgnorePointer(
-            child: RotatedBox(
-              quarterTurns: 3,
-              child: Directionality(
-                textDirection: TextDirection.ltr,
-                child: Semantics(
-                  label: widget.label,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              RotatedBox(
+                quarterTurns: horizontal ? 0 : 3,
+                child: Directionality(
+                  textDirection: TextDirection.ltr,
                   child: SliderTheme(
                     data: SliderTheme.of(context).copyWith(
                       trackHeight: 4,
                       thumbShape: const _PrecisionThumb(),
                       activeTrackColor: _accent,
                       inactiveTrackColor: _edge,
+                      showValueIndicator: ShowValueIndicator.never,
                     ),
                     child: Slider(
-                      padding: const EdgeInsets.symmetric(horizontal: inset),
+                      label: widget.label,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: _trackInset,
+                      ),
                       value: widget.position.clamp(0, 1),
                       semanticFormatterCallback: widget.format,
                       onChanged: widget.change,
@@ -414,7 +417,10 @@ class _PrecisionSliderState extends State<_PrecisionSlider> {
                   ),
                 ),
               ),
-            ),
+              // Route pointer input through the precision gesture above and
+              // keep the Material slider's accessibility actions available.
+              const Listener(behavior: HitTestBehavior.opaque),
+            ],
           ),
         ),
       );

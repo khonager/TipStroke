@@ -46,18 +46,13 @@ void main() {
       await t.tap(find.byKey(const ValueKey('tip-Size')).first);
       await t.pump();
       expect(find.byType(TipAdjustmentStamp), findsOneWidget);
-      expect(
-        t.widget<TipAdjustmentStamp>(find.byType(TipAdjustmentStamp)).value,
-        '${doc.size.round()} px',
-      );
-      final sizeCaption = find.descendant(
-        of: find.byType(TipAdjustmentStamp),
-        matching: find.text('${doc.size.round()} px'),
-      );
-      final sizeLabel = t.widget<Text>(sizeCaption);
-      expect(sizeLabel.style!.color, const Color(0xff11efef));
-      expect(sizeLabel.style!.fontFamily, 'Nunito');
-      final captionY = t.getCenter(sizeCaption).dy;
+      final tip = find.byKey(const ValueKey('dock-pen'));
+      Finder dockReadout(String value) =>
+          find.descendant(of: tip, matching: find.text(value));
+      final sizeReadout = '${doc.size.round()} px';
+      expect(dockReadout(sizeReadout), findsOneWidget);
+      expect(find.text(sizeReadout), findsOneWidget);
+      expect(t.getCenter(dockReadout(sizeReadout)), t.getCenter(tip));
       final pixels = await view.pixels();
       expect([
         for (var y = -24; y <= 24; y++)
@@ -68,6 +63,7 @@ void main() {
       expect(doc.undoCount, history);
       await t.pump(const Duration(milliseconds: 301));
       expect(find.byType(TipAdjustmentStamp), findsNothing);
+      expect(dockReadout(sizeReadout), findsNothing);
       expect(
         (await view.pixels())(center.dx.floor(), center.dy.floor()),
         before,
@@ -76,18 +72,10 @@ void main() {
       doc.color = 0x40808080;
       await t.tap(find.byKey(const ValueKey('tip-Opacity')).first);
       await t.pump();
-      final stamp = find.byType(TipAdjustmentStamp);
       final readout = '${(doc.tipOpacity * 100).round()}%';
-      expect(t.widget<TipAdjustmentStamp>(stamp).value, readout);
-      final opacityCaption = find.descendant(
-        of: stamp,
-        matching: find.text(readout),
-      );
-      expect(t.getCenter(opacityCaption).dy, captionY);
-      expect(
-        t.widget<Text>(opacityCaption).style!.color,
-        const Color(0xff7f7f7f),
-      );
+      expect(find.byType(TipAdjustmentStamp), findsOneWidget);
+      expect(dockReadout(readout), findsOneWidget);
+      expect(find.text(readout), findsOneWidget);
       await t.pump(const Duration(milliseconds: 301));
       await t.pumpWidget(const SizedBox.shrink());
       await view.cycle();
@@ -124,7 +112,6 @@ void main() {
                   builder: (_, diameter, _) {
                     doc.changeTipSize(diameter);
                     return TipAdjustmentStamp(
-                      value: '${diameter.round()} px',
                       doc: doc,
                       canvasScale: 1,
                       viewport: viewport,

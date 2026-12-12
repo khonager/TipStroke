@@ -7,7 +7,7 @@ The native Linux runner opens the shared Flutter gallery. Desktop checks cover d
 
 ## 0.1.2 release verification
 
-The compact tip dock exposed its brush samples as images on iPhone and iPad. The active tip now exposes the Brushes button and its name. A shared widget test verifies the button role and tap action. The release checks include drawing and reopening on both simulators, TestFlight processing, the signed Android APK and both Pantheon channels.
+The compact tip dock exposed its brush samples as images on iPhone and iPad. The active tip now exposes the Brushes button and its name. Tap selects a tip and tapping the selected tip opens its replacement picker. Holding a tip shows side-by-side dock sliders with the value in the selected swatch. Shared widget tests cover button semantics, tap and hold behavior, and placement across phone and tablet layouts. The release checks include drawing and reopening on both simulators, TestFlight processing, the signed Android APK and both Pantheon channels.
 
 ## Multi-page editor
 

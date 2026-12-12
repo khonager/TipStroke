@@ -56,7 +56,7 @@ In the shared Flutter Tip Studio, the pinned specimen uses a pressure ramp and s
 
 Drawing mode hides the Android navigation bar by default and uses transient-bar swipe behavior, preventing an ordinary canvas stroke at the bottom edge from immediately navigating away. The focused drawing mode setting can keep the navigation bar visible; gallery and settings screens always restore it.
 
-On compact phone windows, portrait centers the top commands and bottom tip dock, leaving unused space on both sides. The two rails stay on their original physical edges as the phone turns. In reverse landscape the tips are on the left and the commands on the right, including when the phone flips directly between landscape orientations. In landscape each rail wraps the visible buttons and centers them within the safe height. The command rail scrolls vertically if needed. Ordered pins fill the space beside the fixed actions. Narrower windows show fewer swatches and restore the remaining slots as space returns. Size and opacity expand beside the landscape dock or above the portrait dock only when requested. All controls respect safe system insets. Chrome hides only as the active pointer approaches an occupied edge and returns on lift, cancellation, or the transition to two-finger navigation. The explicit **Hide controls** action remains persistent until the small top-edge handle or Android Back restores it.
+On compact phone windows, portrait centers the top commands and bottom tip dock, leaving unused space on both sides. The two rails stay on their original physical edges as the phone turns. In reverse landscape the tips are on the left and the commands on the right, including when the phone flips directly between landscape orientations. In landscape each rail wraps the visible buttons and centers them within the safe height. The command rail scrolls vertically if needed. Ordered pins fill the space beside the fixed actions. Narrower windows show fewer swatches and restore the remaining slots as space returns. Hold a tip to expand side-by-side size and opacity sliders against the dock. They sit above the bottom dock in portrait and along the inside edge of a landscape rail. All controls respect safe system insets. Chrome hides only as the active pointer approaches an occupied edge and returns on lift, cancellation, or the transition to two-finger navigation. The explicit **Hide controls** action remains persistent until the small top-edge handle or Android Back restores it.
 
 The tablet color dock exposes the current drawing's most-used colors. In landscape it sits in the top-right toolbar immediately after Layers; in portrait it remains above the bottom adjustment controls. Phones keep the current-color circle in the command rail. Tapping the large current-color circle opens the color chooser; canvas hold remains the eyedropper gesture for sampling existing artwork. The color chooser's **Original image colors** switch makes the eyedropper and visible-artwork palette sample image layers at their original opacity, even when those layers are faded on the canvas; paint layers still use their displayed opacity. Adjust opens the compact Tip Studio for edge hardness, pressure-to-size, pressure-to-opacity, and optional speed taper. Tuning, size, and opacity are stored locally for each built-in tip; the eraser has its own remembered size, opacity, hardness, and dynamics.
 
@@ -681,9 +681,11 @@ The shared editor uses translucent charcoal control surfaces so artwork shows th
 
 ### Brush tip dock
 
-Tap a stroke sample to open its tip library. Hold a sample to equip that tip
-and pin its Size and Opacity sliders beside the dock. Drag either slider, or
-continue the original hold into a slider and release. Hold the same sample
-again or tap the workspace outside the paper to close the panel. Drawing a
-stroke or dot keeps it open. The tip strip scrolls independently of the fixed
-Eraser, Select and Tools buttons.
+Tap a stroke sample to select that tip. Tap the selected sample to open the
+library and replace it. Hold a sample to select it and show Size and Opacity
+side by side along the length of the dock. Drag either slider, or continue the
+original hold into a slider and release. The dock sample briefly shows the
+adjusted size or opacity, and the canvas shows the tip footprint. Hold the
+same sample again or tap the workspace outside the paper to close the
+sliders. Drawing a stroke or dot keeps them open. The tip strip scrolls
+independently of the fixed Eraser, Select and Tools buttons.

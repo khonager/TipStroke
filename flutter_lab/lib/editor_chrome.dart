@@ -280,32 +280,98 @@ class CanvasHeader extends StatelessWidget {
   );
 }
 
+/// The adjustments share the dock's surface and follow its long edge.
+class CanvasDock extends StatelessWidget {
+  const CanvasDock({
+    super.key,
+    required this.child,
+    this.adjustments,
+    this.status,
+    this.vertical = false,
+    this.reverse = false,
+  });
+
+  static const adjustmentWidth = 88.0;
+  final Widget child;
+  final Widget? adjustments, status;
+  final bool vertical, reverse;
+
+  @override
+  Widget build(BuildContext context) => ChromeIsland(
+    child: Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (status != null) status!,
+        if (!vertical) ...[
+          if (adjustments != null) SizedBox(height: 44, child: adjustments),
+          child,
+        ] else
+          Flexible(
+            child: Stack(
+              children: [
+                Padding(
+                  padding: EdgeInsets.only(
+                    left: reverse && adjustments != null ? adjustmentWidth : 0,
+                    right: !reverse && adjustments != null
+                        ? adjustmentWidth
+                        : 0,
+                  ),
+                  child: child,
+                ),
+                if (adjustments != null)
+                  Positioned(
+                    top: 0,
+                    bottom: 0,
+                    left: reverse ? 0 : null,
+                    right: reverse ? null : 0,
+                    width: adjustmentWidth,
+                    child: adjustments!,
+                  ),
+              ],
+            ),
+          ),
+      ],
+    ),
+  );
+}
+
 /// The main tools keep the same order and bottom anchor at every size.
-/// Large windows have room for the tip options alongside the dock.
 class CanvasFooter extends StatelessWidget {
   const CanvasFooter({
     super.key,
     required this.tools,
     this.brush,
+    this.adjustments,
+    this.adjustmentStatus,
     this.selection,
     this.deselect,
   });
   final Widget tools;
-  final Widget? brush, selection, deselect;
+  final Widget? brush, adjustments, adjustmentStatus, selection, deselect;
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, constraints) {
       return Padding(
         padding: const EdgeInsets.fromLTRB(6, 2, 6, 6),
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          if (selection != null) ChromeIsland(child: selection!),
-          ChromeIsland(child: Row(children: [
-            if (brush != null) Expanded(child: SizedBox(height: 48, child: brush)),
-            if (deselect != null) deselect!,
-            tools,
-          ])),
-        ]),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (selection != null) ChromeIsland(child: selection!),
+            CanvasDock(
+              adjustments: adjustments,
+              status: adjustmentStatus,
+              child: Row(
+                children: [
+                  if (brush != null)
+                    Expanded(child: SizedBox(height: 48, child: brush)),
+                  if (deselect != null) deselect!,
+                  tools,
+                ],
+              ),
+            ),
+          ],
+        ),
       );
     },
   );
@@ -321,6 +387,8 @@ class LandscapeCanvasWorkspace extends StatelessWidget {
     required this.colors,
     this.brush,
     this.tip,
+    this.adjustments,
+    this.adjustmentStatus,
     this.selection,
     this.deselect,
     this.rotation,
@@ -330,7 +398,7 @@ class LandscapeCanvasWorkspace extends StatelessWidget {
   final Stream<bool>? rotation;
   final bool hideRails, showTools;
   final Widget canvas, tools, colors;
-  final Widget? brush, tip, selection, deselect;
+  final Widget? brush, tip, adjustments, adjustmentStatus, selection, deselect;
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
@@ -340,6 +408,8 @@ class LandscapeCanvasWorkspace extends StatelessWidget {
           box.maxHeight < 280 || MediaQuery.textScalerOf(context).scale(12) > 16
           ? 100.0
           : 56.0;
+      final adjustedWidth =
+          dockWidth + (adjustments == null ? 0 : CanvasDock.adjustmentWidth);
       return StreamBuilder<bool>(
         stream: rotation ?? reverseLandscape,
         initialData: false,
@@ -356,7 +426,7 @@ class LandscapeCanvasWorkspace extends StatelessWidget {
                 child: Offstage(
                   offstage: hideRails,
                   child: SizedBox(
-                    width: gutter,
+                    width: math.max(gutter, adjustedWidth + 6),
                     child: Padding(
                       padding: EdgeInsets.fromLTRB(
                         reverse ? 0 : 6,
@@ -370,18 +440,25 @@ class LandscapeCanvasWorkspace extends StatelessWidget {
                             : Alignment.centerLeft,
                         child: ConstrainedBox(
                           constraints: BoxConstraints(
-                            maxWidth: dockWidth,
+                            maxWidth: adjustedWidth,
                             maxHeight: 350,
                           ),
-                          child: ChromeIsland(
-                            child: Padding(
-                              padding: const EdgeInsets.all(2),
-                              child: Column(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  if (brush != null) Expanded(child: brush!),
-                                  Flexible(flex: 3, child: tools),
-                                ],
+                          child: CanvasDock(
+                            vertical: true,
+                            reverse: reverse,
+                            adjustments: adjustments,
+                            status: adjustmentStatus,
+                            child: ConstrainedBox(
+                              constraints: BoxConstraints(maxWidth: dockWidth),
+                              child: Padding(
+                                padding: const EdgeInsets.all(2),
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    if (brush != null) Expanded(child: brush!),
+                                    Flexible(flex: 3, child: tools),
+                                  ],
+                                ),
                               ),
                             ),
                           ),

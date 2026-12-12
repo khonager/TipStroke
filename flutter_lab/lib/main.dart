@@ -186,7 +186,8 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
 
   String? _adjustingTip;
   final _tipDrag = TipPanelDrag();
-  Offset _tipAnchor = Offset.zero;
+  final _tipValue = ValueNotifier<String?>(null);
+  Timer? _hideTipPreview;
   static const _deskTapSlop = 8.0;
   PointerDownEvent? _emptyTap;
 
@@ -210,6 +211,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
   }
 
   void _beginCanvasContact(PointerEvent event) {
+    if (event is PointerDownEvent) _clearTipPreview();
     if (animationPlaying &&
         !doc.liveRecording &&
         event is PointerDownEvent &&
@@ -260,6 +262,14 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
 
   late final stylusHost = StylusHost(_hostShortcut);
   DrawingTool lastDrawingTip = DrawingTool.pen;
+  String? get _drawingTipId => lastDrawingTip == DrawingTool.pencil
+      ? null
+      : doc.pixelTip?.id ?? doc.libraryBrush?.id;
+  bool get _drawingTipSelected =>
+      colorAction == null &&
+      drawingAction == null &&
+      (doc.tool == DrawingTool.pen || doc.tool == DrawingTool.pencil);
+
   _ToolChoice? previousTool;
   _ToolChoice get _toolChoice => (
     tool: doc.tool,
@@ -272,6 +282,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
   );
   void _changeTool(VoidCallback change) {
     final before = _toolChoice;
+    _clearTipPreview();
     setState(() {
       colorAction = null;
       _adjustingTip = null;
@@ -384,6 +395,8 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     stylusHost.setDrawingFocus(null);
     _paletteTimer?.cancel();
     _drawingColors.dispose();
+    _hideTipPreview?.cancel();
+    _tipValue.dispose();
     _clearFillHover();
     _pendingFill?.cancel();
     _editableFill?.cancel();
@@ -482,11 +495,24 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
   }
 
   void _previewTipValue(String? value) {
+    if (!mounted) return;
+    _hideTipPreview?.cancel();
     if (value == null) {
-      surface.currentState?.endTipStamp();
-    } else {
-      surface.currentState?.showTipStamp(value);
+      if (_tipValue.value != null) {
+        _hideTipPreview = Timer(
+          const Duration(milliseconds: 300),
+          _clearTipPreview,
+        );
+      }
+    } else if (surface.currentState?.active == null &&
+        drawingAction != DrawingAction.lassoFill) {
+      _tipValue.value = value;
     }
+  }
+
+  void _clearTipPreview() {
+    _hideTipPreview?.cancel();
+    _tipValue.value = null;
   }
 
   void _tipAdjusted() {
@@ -495,7 +521,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
   }
 
   void _finishTipAdjustment() {
-    surface.currentState?.endTipStamp();
+    _previewTipValue(null);
     _saveBrushPreferences();
   }
 
@@ -1732,13 +1758,9 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       onPressed: !ready || brushPrefs == null ? null : _toggleTouchDrawing,
     );
     Widget pinnedButton(int? index, LibraryBrush? brush) {
-      final id = brush?.id ?? doc.pixelTip?.id ?? 'current-tip';
-      final current =
-          index == null || (doc.pixelTip?.id ?? doc.libraryBrush?.id) == id;
-      final selected =
-          current &&
-          drawingAction == null &&
-          (doc.tool == DrawingTool.pen || doc.tool == DrawingTool.pencil);
+      final id = brush?.id ?? _drawingTipId ?? 'current-tip';
+      final current = index == null || _drawingTipId == id;
+      final selected = current && _drawingTipSelected;
       final pixel = brush == null ? doc.pixelTip : brushPrefs?.pixelTool(brush);
       final name =
           pixel?.label ??
@@ -1747,60 +1769,88 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
               ? 'Sketch pencil'
               : _nibs[doc.nib]!);
       final label = current ? 'Brushes · $name' : 'Pinned brush: $name';
-      return Builder(
+
+      Future<void> select() async {
+        if (brush == null) {
+          await _select(lastDrawingTip);
+        } else {
+          await _equipBrush(brush, erasing: false);
+        }
+      }
+
+      return Tooltip(
         key: ValueKey('slot-$id'),
-        builder: (buttonContext) => Tooltip(
-          message: label,
-          excludeFromSemantics: true,
-          triggerMode: TooltipTriggerMode.manual,
-          child: Semantics(
-            button: true,
-            selected: selected,
-            label: label,
-            hint: 'Tap for tip library. Hold for size and opacity.',
-            child: GestureDetector(
-              key: ValueKey('tip-button-$id'),
-              behavior: HitTestBehavior.opaque,
-              onTap: () {
+        message: label,
+        excludeFromSemantics: true,
+        triggerMode: TooltipTriggerMode.manual,
+        child: Semantics(
+          button: true,
+          selected: selected,
+          label: label,
+          hint: selected
+              ? 'Tap for tip library. Hold for size and opacity.'
+              : 'Tap to select. Hold for size and opacity.',
+          child: GestureDetector(
+            key: ValueKey('tip-button-$id'),
+            behavior: HitTestBehavior.opaque,
+            onTap: () {
+              if (selected) {
+                _clearTipPreview();
                 setState(() => _adjustingTip = null);
                 _pickLibraryBrush(pin: index);
-              },
-              onLongPressStart: (_) async {
-                _tipDrag.reset();
-                if (_adjustingTip == id) {
-                  setState(() => _adjustingTip = null);
-                  return;
-                }
-                final box = buttonContext.findRenderObject() as RenderBox;
-                final anchor = box.localToGlobal(box.size.center(Offset.zero));
-                if (brush != null && !selected)
-                  await _equipBrush(brush, erasing: false);
-                if (brush == null && !selected) await _select(lastDrawingTip);
-                if (!mounted) return;
-                setState(() {
-                  _tipAnchor = anchor;
-                  _adjustingTip = id;
-                });
-              },
-              onLongPressMoveUpdate: (event) {
-                if (_adjustingTip == id) _tipDrag.move(event.globalPosition);
-              },
-              onLongPressEnd: (_) => _tipDrag.finish(),
-              onLongPressCancel: _tipDrag.finish,
-              child: Container(
-                key: current ? const ValueKey('dock-pen') : null,
-                width: 46,
-                height: 44,
-                padding: const EdgeInsets.all(5),
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(12),
-                  border: selected
-                      ? Border.all(color: canvasAccent, width: 2)
-                      : null,
-                ),
-                alignment: Alignment.center,
-                child: ExcludeSemantics(
-                  // The sample is decorative. Expose one actionable brush button.
+              } else {
+                select();
+              }
+            },
+            onLongPressStart: (_) async {
+              _tipDrag.reset();
+              if (_adjustingTip == id) {
+                _clearTipPreview();
+                setState(() => _adjustingTip = null);
+                return;
+              }
+              if (!selected) await select();
+              if (!mounted ||
+                  !_drawingTipSelected ||
+                  (_drawingTipId ?? 'current-tip') != id)
+                return;
+              setState(() => _adjustingTip = id);
+            },
+            onLongPressMoveUpdate: (event) {
+              if (_adjustingTip == id) _tipDrag.move(event.globalPosition);
+            },
+            onLongPressEnd: (_) => _tipDrag.finish(),
+            onLongPressCancel: _tipDrag.finish,
+            child: Container(
+              key: current ? const ValueKey('dock-pen') : null,
+              width: 46,
+              height: 44,
+              padding: const EdgeInsets.all(5),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(12),
+                border: selected
+                    ? Border.all(color: canvasAccent, width: 2)
+                    : null,
+              ),
+              alignment: Alignment.center,
+              child: ExcludeSemantics(
+                child: ValueListenableBuilder<String?>(
+                  valueListenable: _tipValue,
+                  builder: (_, value, sample) => !selected || value == null
+                      ? sample!
+                      : FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(
+                            value,
+                            maxLines: 1,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 13,
+                              fontWeight: FontWeight.w700,
+                              fontFeatures: [ui.FontFeature.tabularFigures()],
+                            ),
+                          ),
+                        ),
                   child: pixel != null
                       ? PixelTipPreview(pixel)
                       : brush == null
@@ -1820,11 +1870,14 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       );
     }
 
+    final currentBrush =
+        lastDrawingTip == DrawingTool.pencil || doc.pixelTip != null
+        ? null
+        : doc.libraryBrush;
     final pins = brushPrefs?.pinnedTips ?? <LibraryBrush>[];
     final shortcuts = <Widget>[
-      if (pins.isEmpty ||
-          !pins.any((b) => b.id == (doc.pixelTip?.id ?? doc.libraryBrush?.id)))
-        pinnedButton(null, doc.pixelTip == null ? doc.libraryBrush : null),
+      if (!pins.any((b) => b.id == _drawingTipId))
+        pinnedButton(null, currentBrush),
       for (final (index, brush) in pins.indexed) pinnedButton(index, brush),
       for (final category in brushPrefs?.dockCategories ?? const <String>[])
         TextButton(
@@ -1873,15 +1926,32 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
         onSelected: _selectInk,
       ),
     );
-    final tipControls = TipControls(
-      doc: doc,
-      vertical: false,
-      drag: _tipDrag,
-      colorPush: drawingAction == DrawingAction.colorPush,
-      onPreview: _previewTipValue,
-      onChanged: _tipAdjusted,
-      onFinished: _finishTipAdjustment,
-    );
+    final tipControls = _adjustingTip == null || _controlsHidden ||
+            _transformingPhoto || _strokeViewport != null
+        ? null
+        : TipControls(
+            doc: doc,
+            vertical: landscapeRails || tabletRails,
+            drag: _tipDrag,
+            onPreview: _previewTipValue,
+            onChanged: _tipAdjusted,
+            onFinished: _finishTipAdjustment,
+          );
+    final tiltStatus = tipControls != null &&
+            (doc.activeBrush?.pencil == true ||
+                (doc.libraryBrush == null && doc.nib == InkNib.tiltShading))
+        ? ValueListenableBuilder<int?>(
+            valueListenable: tiltDegrees,
+            builder: (_, angle, _) => Padding(
+              padding: const EdgeInsets.fromLTRB(6, 4, 6, 0),
+              child: Text(
+                angle == null ? 'Touch pen to measure tilt' : 'Pen tilt ${angle}°',
+                textAlign: TextAlign.center,
+                style: const TextStyle(fontSize: 11),
+              ),
+            ),
+          )
+        : null;
     final selectionControls = Stack(
       alignment: Alignment.center,
       children: [
@@ -1948,6 +2018,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
             zoomPercent: zoomPercent,
             diagnostics: _measurements,
             shadowOpacity: _lastBrushOpacity,
+            tipValue: _tipValue,
             onChanged: () {
               if (doc.tool == DrawingTool.pen || doc.tool == DrawingTool.pencil)
                 colors.record(doc.color);
@@ -2049,44 +2120,6 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
           PageDesk(key: _pages, book: book, paper: paper, onTurn: _turnPage)
         else paper,
         SafeArea(child: controls),
-        if (_adjustingTip != null &&
-            !_controlsHidden &&
-            !_transformingPhoto &&
-            _strokeViewport == null)
-          Positioned(
-            left:
-                ((landscapeRails || tabletRails)
-                        ? (_tipAnchor.dx < screen.width / 2
-                              ? _tipAnchor.dx + 28
-                              : _tipAnchor.dx - 248)
-                        : _tipAnchor.dx - 110)
-                    .clamp(6.0, math.max(6.0, screen.width - 226)),
-            top: (_tipAnchor.dy - (landscapeRails || tabletRails ? 52 : 140))
-                .clamp(
-                  MediaQuery.paddingOf(context).top + 4,
-                  math.max(
-                    MediaQuery.paddingOf(context).top + 4,
-                    screen.height - 110,
-                  ),
-                ),
-            width: math.min(220, screen.width - 12),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                tipControls,
-                if (doc.activeBrush?.pencil == true ||
-                    (doc.libraryBrush == null && doc.nib == InkNib.tiltShading))
-                  ValueListenableBuilder<int?>(
-                    valueListenable: tiltDegrees,
-                    builder: (_, angle, _) => Text(
-                      angle == null
-                          ? 'Touch pen to measure tilt'
-                          : 'Pen tilt ${angle}°',
-                    ),
-                  ),
-              ],
-            ),
-          ),
       ],
     );
     final editor = PopScope<void>(
@@ -2369,7 +2402,8 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
                       tools: tools,
                       colors: const SizedBox.shrink(),
                       brush: brushShortcuts,
-                      tip: null,
+                      adjustments: tipControls,
+                      adjustmentStatus: tiltStatus,
                       selection: selection,
                       deselect: deselect,
                     ),
@@ -2386,26 +2420,36 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
                             child: Padding(
                               padding: const EdgeInsets.only(left: 8),
                               child: ConstrainedBox(
-                                constraints: const BoxConstraints(maxWidth: 72),
-                                child: ChromeIsland(
-                                  child: Column(mainAxisSize: MainAxisSize.min, children: [
-                                    if (shortcuts.isNotEmpty)
+                                constraints: BoxConstraints(
+                                  maxWidth: 72 + (tipControls == null
+                                      ? 0
+                                      : CanvasDock.adjustmentWidth),
+                                ),
+                                child: CanvasDock(
+                                  vertical: true,
+                                  adjustments: tipControls,
+                                  status: tiltStatus,
+                                  child: ConstrainedBox(
+                                    constraints: const BoxConstraints(maxWidth: 72),
+                                    child: Column(mainAxisSize: MainAxisSize.min, children: [
+                                      if (shortcuts.isNotEmpty)
+                                        Flexible(
+                                          child: ListView(
+                                            key: const ValueKey('brush-shortcuts'),
+                                            primary: false,
+                                            shrinkWrap: true,
+                                            itemExtent: 42,
+                                            children: shortcuts,
+                                          ),
+                                        ),
                                       Flexible(
-                                        child: ListView.builder(
-                                          primary: false,
-                                          shrinkWrap: true,
-                                          itemCount: shortcuts.length,
-                                          itemExtent: 42,
-                                          itemBuilder: (_, i) => shortcuts[i],
+                                        child: ConstrainedBox(
+                                          constraints: const BoxConstraints(maxHeight: 380),
+                                          child: tools,
                                         ),
                                       ),
-                                    Flexible(
-                                      child: ConstrainedBox(
-                                        constraints: const BoxConstraints(maxHeight: 380),
-                                        child: tools,
-                                      ),
-                                    ),
-                                  ]),
+                                    ]),
+                                  ),
                                 ),
                               ),
                             ),
@@ -2436,7 +2480,8 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
                       brush: brushShortcuts,
                       selection: selection,
                       deselect: deselect,
-
+                      adjustments: tipControls,
+                      adjustmentStatus: tiltStatus,
                     )),
                 ],
               ],
@@ -2539,6 +2584,7 @@ class _Paper extends StatefulWidget {
     required this.zoomPercent,
     required this.diagnostics,
     required this.shadowOpacity,
+    required this.tipValue,
     required this.tiltDegrees,
     required this.gestures,
     required this.onShortcut,
@@ -2564,6 +2610,7 @@ class _Paper extends StatefulWidget {
   final SelectionOperation selectionOperation;
   final DrawingAction? drawingAction;
   final double shadowOpacity;
+  final ValueNotifier<String?> tipValue;
   final GestureOptions gestures;
   final Future<void> Function() saveGestures;
   final void Function(PenShortcut, Offset) onShortcut;
@@ -3003,21 +3050,6 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
     widget.onSelection();
     _schedule();
     return true;
-  }
-
-  String? tipStamp;
-  Timer? _hideTipStamp;
-  void showTipStamp(String value) {
-    _hideTipStamp?.cancel();
-    if (active == null && widget.drawingAction != DrawingAction.lassoFill && tipStamp != value) {
-      setState(() => tipStamp = value);
-    }
-  }
-  void endTipStamp() {
-    _hideTipStamp?.cancel();
-    if (tipStamp != null) _hideTipStamp = Timer(const Duration(milliseconds: 300), () {
-      if (mounted) setState(() => tipStamp = null);
-    });
   }
 
   double zoom = 1, base = 1, rotation = 0;
@@ -3815,7 +3847,6 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
     widget.clipPlayback.removeListener(_playbackChanged);
     clearPushFrame();
     clearSmudgeFrame();
-    _hideTipStamp?.cancel();
     cancelOpacityWarmup();
     hoverPoint.dispose();
     fingerSample.dispose();
@@ -4035,10 +4066,6 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
       _hoverButtonPointer = e.pointer;
       if (!widget.navigationOnly) barrelAction(e);
       return;
-    }
-    if (tipStamp != null) {
-      _hideTipStamp?.cancel();
-      setState(() => tipStamp = null);
     }
     _interruptFit();
     trackpad = null;
@@ -4651,14 +4678,17 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
                 );
               },
             ),
-            if (tipStamp != null)
-              TipAdjustmentStamp(
-                value: tipStamp!,
-                doc: doc,
-                canvasScale: base * zoom,
-                viewport: area,
-                angle: rotation,
-              ),
+            ValueListenableBuilder<String?>(
+              valueListenable: widget.tipValue,
+              builder: (_, value, _) => value == null
+                  ? const SizedBox.shrink()
+                  : TipAdjustmentStamp(
+                      doc: doc,
+                      canvasScale: base * zoom,
+                      viewport: area,
+                      angle: rotation,
+                    ),
+            ),
           ],
         ),
       );

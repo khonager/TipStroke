@@ -13,14 +13,12 @@ import 'sketch.dart';
 class TipAdjustmentStamp extends StatefulWidget {
   TipAdjustmentStamp({
     super.key,
-    required this.value,
     required Sketch doc,
     required this.canvasScale,
     required Size viewport,
     required this.angle,
   }) : _request = _requestFor(doc, canvasScale, viewport, angle);
   final double canvasScale, angle;
-  final String value;
   final _StampRequest _request;
 
   @override
@@ -208,8 +206,6 @@ class _TipAdjustmentStampState extends State<TipAdjustmentStamp> {
 
   @override
   Widget build(BuildContext context) {
-    final ink = Color(0xff000000 | (~widget._request.color & 0x00ffffff));
-    final shadow = ink.computeLuminance() > .179 ? Colors.black : Colors.white;
     final current = stamp;
     final scale = widget.canvasScale * (current?.step ?? 1);
     return IgnorePointer(
@@ -226,22 +222,7 @@ class _TipAdjustmentStampState extends State<TipAdjustmentStamp> {
                       ? FilterQuality.none
                       : FilterQuality.medium,
                 ),
-          child: Center(
-            child: Transform.translate(
-              offset: Offset(0, MediaQuery.textScalerOf(context).scale(19)),
-              child: Text(
-                widget.value,
-                style: TextStyle(
-                  fontFamily: 'Nunito',
-                  fontSize: 14,
-                  fontVariations: const [ui.FontVariation('wght', 700)],
-                  fontFeatures: const [ui.FontFeature.tabularFigures()],
-                  color: ink,
-                  shadows: [Shadow(color: shadow, blurRadius: 2)],
-                ),
-              ),
-            ),
-          ),
+          size: Size.infinite,
         ),
       ),
     );

@@ -356,6 +356,30 @@ void main() {
       } else {
         expect(paperRect.width, greaterThan(size.width * .9));
       }
+      await tester.longPress(dockPen);
+      await tester.pump();
+      final dock = tester.getRect(find.byType(CanvasDock));
+      final sizeTrack = find.byKey(const ValueKey('tip-Size'));
+      final opacityTrack = find.byKey(const ValueKey('tip-Opacity'));
+      final sizeRect = tester.getRect(sizeTrack);
+      final opacityRect = tester.getRect(opacityTrack);
+      expect(sizeTrack.hitTestable(), findsOneWidget);
+      expect(opacityTrack.hitTestable(), findsOneWidget);
+      expect(sizeRect.size, opacityRect.size);
+      expect(sizeRect.right, opacityRect.left);
+      expect(tester.getCenter(dockPen), penPosition);
+      if (landscapePhone || (size.width >= 900 && size.width > size.height)) {
+        expect(sizeRect.top, dock.top);
+        expect(sizeRect.bottom, dock.bottom);
+        expect(sizeRect.left, greaterThanOrEqualTo(tester.getRect(dockPen).right));
+      } else {
+        expect(sizeRect.left, dock.left);
+        expect(opacityRect.right, dock.right);
+        expect(sizeRect.bottom, lessThan(tester.getCenter(dockPen).dy));
+      }
+      await tester.longPress(dockPen);
+      await tester.pump();
+      expect(sizeTrack, findsNothing);
       if (size.shortestSide < 600) {
         final original = tester.getRect(surface);
         dynamic canvasPainter() => tester

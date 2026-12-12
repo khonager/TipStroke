@@ -410,12 +410,15 @@ void main() {
       await send(t, 'previousTool');
       expect(doc.tool, DrawingTool.eraser);
       await t.tap(find.byKey(const ValueKey('dock-pen')));
+      await t.pump();
+      expect(doc.tool, DrawingTool.pencil);
+      await t.tap(find.byKey(const ValueKey('dock-pen')));
       await t.pumpAndSettle();
       await t.tap(find.byKey(const ValueKey<Object>(InkNib.chisel)));
       await t.pumpAndSettle();
       expect(doc.nib, InkNib.chisel);
       await send(t, 'previousTool');
-      expect(doc.tool, DrawingTool.eraser);
+      expect(doc.tool, DrawingTool.pencil);
       await send(t, 'previousTool');
       expect(doc.nib, InkNib.chisel);
       await send(t, 'tools');
