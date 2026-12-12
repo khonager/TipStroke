@@ -41,6 +41,8 @@ void main() {
         center.dx.floor(),
         center.dy.floor(),
       );
+      await t.longPress(find.byKey(const ValueKey('dock-pen')));
+      await t.pump();
       await t.tap(find.byKey(const ValueKey('tip-Size')).first);
       await t.pump();
       expect(find.byType(TipAdjustmentStamp), findsOneWidget);

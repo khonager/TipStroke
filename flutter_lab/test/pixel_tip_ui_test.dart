@@ -37,11 +37,11 @@ void main() {
         await tester.pump();
       }
       await tester.pumpAndSettle();
-      final library = find.text('Brushes');
+      final library = find.byKey(const ValueKey('dock-pen'));
       expect(find.byTooltip('Brushes · Pixel pencil'), findsOneWidget);
       expect(find.text('1 px'), findsNothing);
-      expect(tester.widgetList<Slider>(find.byType(Slider)).first.value, 0);
-      for (int i = 0; i < 80 && find.byTooltip('Pinned brush: Ink').evaluate().isEmpty; i++) {
+      expect(find.byKey(const ValueKey('tip-Size')), findsNothing);
+      for (int i = 0; i < 80 && find.byKey(const ValueKey('tip-button-ink-v1')).evaluate().isEmpty; i++) {
         await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 15)));
         await tester.pump();
       }

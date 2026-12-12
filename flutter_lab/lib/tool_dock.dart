@@ -36,6 +36,7 @@ class ToolDock extends StatelessWidget {
     this.brushName,
     this.eraserName,
     this.vertical = false,
+    this.showBrushButton = true,
   });
 
   final DrawingTool currentTool;
@@ -43,7 +44,7 @@ class ToolDock extends StatelessWidget {
   final ValueChanged<DrawingTool> onSelect;
   final VoidCallback onTools;
   final String? brushName, eraserName;
-  final bool vertical;
+  final bool vertical, showBrushButton;
   @override
   Widget build(BuildContext context) {
     Widget toolButton(DrawingTool tool) {
@@ -66,7 +67,7 @@ class ToolDock extends StatelessWidget {
 
     final entries = [
       for (final tool in [
-        DrawingTool.pen,
+        if (showBrushButton) DrawingTool.pen,
         DrawingTool.eraser,
         DrawingTool.select,
       ])

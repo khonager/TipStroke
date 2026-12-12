@@ -46,7 +46,7 @@ void main() {
           ),
         );
         final surface = find.byKey(const ValueKey('drawing-surface'));
-        final ink = find.byTooltip('Pinned brush: Ink');
+        final ink = find.byKey(const ValueKey('tip-button-ink-v1'));
         for (int i = 0; i < 120 && (surface.evaluate().isEmpty ||
             confirmation == 'Ink' && ink.evaluate().isEmpty); i++) {
           await tester.runAsync(
@@ -106,7 +106,7 @@ void main() {
         if (confirmation == 'canvas tap') {
           await tester.tapAt(screen(200, 40));
         } else if (confirmation == 'Ink') {
-          await tester.tap(ink);
+          await tester.longPress(ink);
         } else if (confirmation == 'Cancel move') {
           await tester.tap(find.byTooltip('Cancel move'));
         } else {

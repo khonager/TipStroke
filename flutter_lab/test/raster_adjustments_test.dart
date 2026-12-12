@@ -3,7 +3,7 @@ import 'dart:typed_data';
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ink_lab/tip_controls.dart';
+import 'support/editor_document.dart';
 import 'support/canvas_snapshot.dart';
 import 'package:ink_lab/filter_dialogs.dart';
 import 'package:ink_lab/layer_filters.dart';
@@ -105,7 +105,7 @@ void main() {
       expect(seed.canOverlayFilterPreview(0), isTrue);
       final canvas = CanvasSnapshot(t);
       await canvas.open(seed);
-      final doc = t.widget<TipControls>(find.byType(TipControls)).doc;
+      final doc = editorDocument(t);
       final history = doc.undoCount;
       final edge = canvas.screen(252, 320), middle = canvas.screen(320, 320);
       int read(int Function(int, int) pixels, Offset at) =>
@@ -180,7 +180,7 @@ void main() {
         ..selectLayer(1);
       final canvas = CanvasSnapshot(t);
       await canvas.open(seed);
-      final doc = t.widget<TipControls>(find.byType(TipControls)).doc;
+      final doc = editorDocument(t);
       final left = canvas.screen(29.5, 15.5), cover = canvas.screen(34.5, 15.5);
       int read(int Function(int, int) pixels, Offset at) =>
           pixels(at.dx.floor(), at.dy.floor());
@@ -314,7 +314,7 @@ void main() {
     (t) async {
       final canvas = CanvasSnapshot(t);
       await canvas.open(Sketch(width: 32, height: 32));
-      final doc = t.widget<TipControls>(find.byType(TipControls)).doc;
+      final doc = editorDocument(t);
       Future<void> openMask() async {
         await t.tap(find.byKey(const ValueKey('dock-tools')));
         await t.pumpAndSettle();

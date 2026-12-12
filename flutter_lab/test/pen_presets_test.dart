@@ -69,7 +69,7 @@ void main() {
         await tester.pump();
       }
       expect(find.byKey(const ValueKey('drawing-surface')), findsOneWidget);
-      await tester.tap(find.text('Brushes'));
+      await tester.tap(find.byKey(const ValueKey('dock-pen')));
       await tester.pumpAndSettle();
       for (final name in [
         'Stabilized round',
@@ -83,6 +83,8 @@ void main() {
         find.byKey(const ValueKey<Object>(InkNib.tiltShading)),
       );
       await tester.pumpAndSettle();
+      await tester.longPress(find.byKey(const ValueKey('dock-pen')));
+      await tester.pump();
       expect(find.text('Touch pen to measure tilt'), findsOneWidget);
       expect(find.byTooltip('Brushes · Tilt shader'), findsOneWidget);
       final p = tester.getCenter(find.byKey(const ValueKey('drawing-surface')));

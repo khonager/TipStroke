@@ -20,7 +20,7 @@ import 'artwork_export.dart';
 import 'color_tools.dart';
 import 'color_pick_loupe.dart';
 import 'drawing_palette.dart';
-import 'brush_specimen.dart' show BrushSpecimen;
+import 'brush_specimen.dart' show BrushSpecimen, PenNibSample;
 import 'pixel_tip_preview.dart';
 import 'fill_feedback.dart';
 import 'tile_overview.dart';
@@ -141,21 +141,69 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
   Timer? _thumbnailWarmup;
   final _canvasContacts = <int>{};
 
+  String? _adjustingTip;
+  final _tipDrag = TipPanelDrag();
+  Offset _tipAnchor = Offset.zero;
+  static const _deskTapSlop = 8.0;
+  PointerDownEvent? _emptyTap;
+
+  bool _outsidePaper(Offset global) {
+    final canvas = surface.currentState;
+    final box = surface.currentContext?.findRenderObject();
+    return canvas != null &&
+        box is RenderBox &&
+        !canvas.canvasBounds.contains(
+          canvas.logical(box.globalToLocal(global)),
+        );
+  }
+
+  void _moveCanvasContact(PointerMoveEvent event) {
+    _playbackTap.move(event.pointer, event.position);
+    final down = _emptyTap;
+    if (down != null &&
+        (event.position - down.position).distance > _deskTapSlop) {
+      _emptyTap = null;
+    }
+  }
+
   void _beginCanvasContact(PointerEvent event) {
-    if (animationPlaying && !doc.liveRecording &&
-        event is PointerDownEvent && event.buttons == kPrimaryButton) {
+    if (animationPlaying &&
+        !doc.liveRecording &&
+        event is PointerDownEvent &&
+        event.buttons == kPrimaryButton) {
       _playbackTap.down(event.pointer, event.position, event.timeStamp);
     } else {
       _playbackTap.clear();
     }
+    _emptyTap =
+        _adjustingTip != null &&
+            _canvasContacts.isEmpty &&
+            event is PointerDownEvent &&
+            event.buttons == kPrimaryButton &&
+            _outsidePaper(event.position)
+        ? event
+        : null;
     _canvasContacts.add(event.pointer);
     _thumbnailWarmup?.cancel();
     layerThumbnails.pauseBackground(true);
   }
 
   void _endCanvasContact(PointerEvent event) {
-    final taps = _playbackTap.up(event.pointer, event.timeStamp,
-        cancelled: event is! PointerUpEvent);
+    final down = _emptyTap;
+    _emptyTap = null;
+    if (down != null &&
+        event is PointerUpEvent &&
+        down.pointer == event.pointer &&
+        event.timeStamp - down.timeStamp < kLongPressTimeout &&
+        (event.position - down.position).distance <= _deskTapSlop &&
+        _outsidePaper(event.position)) {
+      setState(() => _adjustingTip = null);
+    }
+    final taps = _playbackTap.up(
+      event.pointer,
+      event.timeStamp,
+      cancelled: event is! PointerUpEvent,
+    );
     if (taps == 1) _timelineKey.currentState?.pausePlayback();
     if (_canvasContacts.remove(event.pointer) && _canvasContacts.isEmpty) {
       _warmLayerThumbnails();
@@ -183,6 +231,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     final before = _toolChoice;
     setState(() {
       colorAction = null;
+      _adjustingTip = null;
       change();
     });
     if (_toolChoice != before) previousTool = before;
@@ -449,7 +498,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
         library: prefs,
         centered: tabletChooser,
         position: position,
-        builtIns: pin != null ? const {} : erasing
+        builtIns: erasing
             ? {DrawingTool.eraser: 'Round eraser', if (pixel != null) pixel: '${pixel.label} eraser'}
             : {DrawingTool.pencil: 'Sketch pencil', ..._nibs},
         selectedBuiltIn: builtIn,
@@ -1462,6 +1511,17 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     builder: (context, constraints) => _buildEditor(context, constraints.biggest),
   );
 
+  void _toggleTouchDrawing() {
+    final prefs = brushPrefs;
+    if (prefs == null) return;
+    surface.currentState?.abort();
+    setState(() {
+      prefs.finger = !prefs.finger;
+      finger = prefs.finger;
+    });
+    _saveBrushPreferences();
+  }
+
   Widget _buildEditor(BuildContext context, Size screen) {
     final tablet = screen.shortestSide >= 600;
     final tabletRails = tablet && screen.width > screen.height && screen.width >= 900;
@@ -1479,97 +1539,114 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
             : Icons.pan_tool_outlined,
         size: 19,
       ),
-      onPressed: !ready || brushPrefs == null
-          ? null
-          : () {
-              surface.currentState?.abort();
-              setState(() {
-                brushPrefs!.finger = !brushPrefs!.finger;
-                finger = brushPrefs!.finger;
-              });
-              _saveBrushPreferences();
-            },
+      onPressed: !ready || brushPrefs == null ? null : _toggleTouchDrawing,
     );
-    Widget pinnedButton(int index, LibraryBrush brush) {
-      final selected = drawingAction == null && doc.tool == DrawingTool.pen &&
-          (doc.activePixelTip?.id ?? doc.libraryBrush?.id) == brush.id;
-      final pixel = brushPrefs?.pixelTool(brush);
-      return Semantics(selected: selected, child: Tooltip(
-        message: 'Pinned brush: ${brush.name}',
-        child: TextButton(
-          onPressed: () {
-            if (selected) {
-              _pickLibraryBrush(pin: index);
-            } else {
-              _equipBrush(brush, erasing: false);
-            }
-          },
-          onLongPress: () => _pickLibraryBrush(pin: index),
-          style: TextButton.styleFrom(
-            minimumSize: const Size(36, 34),
-            padding: const EdgeInsets.symmetric(horizontal: 6),
-            foregroundColor: selected ? canvasAccent : null,
-            backgroundColor: selected ? canvasAccent : null,
-          ),
-          child: SizedBox(
-            width: tabletRails ? 44 : 32,
-            child: pixel != null
-                ? Center(child: PixelTipPreview(pixel))
-                : BrushSpecimen(
-                    brush: brush,
-                    revision: identical(brush, doc.activeBrush) ? brushPreviewRevision : 0,
-                    height: 24,
-                  ),
-          ),
-        ),
-      ));
-    }
-    final shortcuts = <Widget>[
-      if (brushPrefs case final prefs?) ...[
-        for (final (index, brush) in prefs.pinnedTips.indexed)
-          pinnedButton(index, brush),
-        for (final category in prefs.dockCategories)
-          TextButton(
-            onPressed: () => _pickLibraryBrush(category: category),
-            child: Text(category, maxLines: 1, overflow: TextOverflow.ellipsis),
-          ),
-      ],
-    ];
-    final brushShortcuts = Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        if (shortcuts.isNotEmpty)
-          SizedBox(
-            height: 42,
-            child: ListView.builder(
-              key: const ValueKey('brush-shortcuts'),
-              primary: false,
-              scrollDirection: Axis.horizontal,
-              itemCount: shortcuts.length,
-              itemBuilder: (_, i) => shortcuts[i],
-            ),
-          ),
-        if (doc.activeBrush?.pencil == true ||
-            (doc.tool == DrawingTool.pen &&
-                doc.libraryBrush == null &&
-                doc.nib == InkNib.tiltShading))
-          ValueListenableBuilder<int?>(
-            valueListenable: tiltDegrees,
-            builder: (_, angle, _) => Tooltip(
-              message: 'Last pen contact. 0° is upright, 90° is flat.',
-              child: Text(
-                angle == null
-                    ? 'Touch pen to measure tilt'
-                    : 'Pen tilt ${angle}°',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontSize: 11),
+    Widget pinnedButton(int? index, LibraryBrush? brush) {
+      final id = brush?.id ?? doc.pixelTip?.id ?? 'current-tip';
+      final current =
+          index == null || (doc.pixelTip?.id ?? doc.libraryBrush?.id) == id;
+      final selected =
+          current &&
+          drawingAction == null &&
+          (doc.tool == DrawingTool.pen || doc.tool == DrawingTool.pencil);
+      final pixel = brush == null ? doc.pixelTip : brushPrefs?.pixelTool(brush);
+      final name =
+          pixel?.label ??
+          brush?.name ??
+          (lastDrawingTip == DrawingTool.pencil
+              ? 'Sketch pencil'
+              : _nibs[doc.nib]!);
+      return Builder(
+        key: ValueKey('slot-$id'),
+        builder: (buttonContext) => Tooltip(
+          message: current ? 'Brushes · $name' : 'Pinned brush: $name',
+          triggerMode: TooltipTriggerMode.manual,
+          child: Semantics(
+            selected: selected,
+            label: name,
+            hint: 'Tap for tip library. Hold for size and opacity.',
+            child: GestureDetector(
+              key: ValueKey('tip-button-$id'),
+              behavior: HitTestBehavior.opaque,
+              onTap: () {
+                setState(() => _adjustingTip = null);
+                _pickLibraryBrush(pin: index);
+              },
+              onLongPressStart: (_) async {
+                _tipDrag.reset();
+                if (_adjustingTip == id) {
+                  setState(() => _adjustingTip = null);
+                  return;
+                }
+                final box = buttonContext.findRenderObject() as RenderBox;
+                final anchor = box.localToGlobal(box.size.center(Offset.zero));
+                if (brush != null && !selected)
+                  await _equipBrush(brush, erasing: false);
+                if (brush == null && !selected) await _select(lastDrawingTip);
+                if (!mounted) return;
+                setState(() {
+                  _tipAnchor = anchor;
+                  _adjustingTip = id;
+                });
+              },
+              onLongPressMoveUpdate: (event) {
+                if (_adjustingTip == id) _tipDrag.move(event.globalPosition);
+              },
+              onLongPressEnd: (_) => _tipDrag.finish(),
+              onLongPressCancel: _tipDrag.finish,
+              child: Container(
+                key: current ? const ValueKey('dock-pen') : null,
+                width: 46,
+                height: 44,
+                padding: const EdgeInsets.all(5),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(12),
+                  border: selected
+                      ? Border.all(color: canvasAccent, width: 2)
+                      : null,
+                ),
+                alignment: Alignment.center,
+                child: pixel != null
+                    ? PixelTipPreview(pixel)
+                    : brush == null
+                    ? PenNibSample(doc.nib)
+                    : BrushSpecimen(
+                        brush: brush,
+                        revision: identical(brush, doc.activeBrush)
+                            ? brushPreviewRevision
+                            : 0,
+                        height: 24,
+                      ),
               ),
             ),
           ),
-      ],
+        ),
+      );
+    }
+
+    final pins = brushPrefs?.pinnedTips ?? <LibraryBrush>[];
+    final shortcuts = <Widget>[
+      if (pins.isEmpty ||
+          !pins.any((b) => b.id == (doc.pixelTip?.id ?? doc.libraryBrush?.id)))
+        pinnedButton(null, doc.pixelTip == null ? doc.libraryBrush : null),
+      for (final (index, brush) in pins.indexed) pinnedButton(index, brush),
+      for (final category in brushPrefs?.dockCategories ?? const <String>[])
+        TextButton(
+          onPressed: () => _pickLibraryBrush(category: category),
+          child: Text(category),
+        ),
+    ];
+    final brushShortcuts = ListView(
+      key: const ValueKey('brush-shortcuts'),
+      primary: false,
+      scrollDirection: landscapeRails || tabletRails
+          ? Axis.vertical
+          : Axis.horizontal,
+      itemExtent: 46,
+      children: shortcuts,
     );
     final tools = ToolDock(
+      showBrushButton: false,
       currentTool: doc.tool,
       vertical: landscapeRails || tabletRails,
       action: drawingAction,
@@ -1590,7 +1667,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     final inkControls = ValueListenableBuilder<List<int>>(
       valueListenable: _drawingColors,
       builder: (_, drawn, _) => QuickColorShelf(
-        vertical: landscapeRails,
+        compact: screen.width < 700,
         colors: colors,
         drawn: drawn,
         selected: doc.color,
@@ -1602,7 +1679,8 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     );
     final tipControls = TipControls(
       doc: doc,
-      vertical: true,
+      vertical: false,
+      drag: _tipDrag,
       colorPush: drawingAction == DrawingAction.colorPush,
       onPreview: _previewTipValue,
       onChanged: _tipAdjusted,
@@ -1692,7 +1770,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       onAcceptWithDetails: _dropColor,
       builder: (_, _, _) => Listener(
         onPointerDown: _beginCanvasContact,
-        onPointerMove: (e) => _playbackTap.move(e.pointer, e.position),
+        onPointerMove: _moveCanvasContact,
         onPointerUp: _endCanvasContact,
         onPointerCancel: _endCanvasContact,
         onPointerPanZoomStart: _beginCanvasContact,
@@ -1766,7 +1844,48 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     Widget workspace(Widget controls) => Stack(
       key: _deskKey,
       fit: StackFit.expand,
-      children: [paper, SafeArea(child: controls)],
+      children: [
+        paper,
+        SafeArea(child: controls),
+        if (_adjustingTip != null &&
+            !_controlsHidden &&
+            !_transformingPhoto &&
+            _strokeViewport == null)
+          Positioned(
+            left:
+                ((landscapeRails || tabletRails)
+                        ? (_tipAnchor.dx < screen.width / 2
+                              ? _tipAnchor.dx + 28
+                              : _tipAnchor.dx - 248)
+                        : _tipAnchor.dx - 110)
+                    .clamp(6.0, math.max(6.0, screen.width - 226)),
+            top: (_tipAnchor.dy - (landscapeRails || tabletRails ? 52 : 140))
+                .clamp(
+                  MediaQuery.paddingOf(context).top + 4,
+                  math.max(
+                    MediaQuery.paddingOf(context).top + 4,
+                    screen.height - 110,
+                  ),
+                ),
+            width: math.min(220, screen.width - 12),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                tipControls,
+                if (doc.activeBrush?.pencil == true ||
+                    (doc.libraryBrush == null && doc.nib == InkNib.tiltShading))
+                  ValueListenableBuilder<int?>(
+                    valueListenable: tiltDegrees,
+                    builder: (_, angle, _) => Text(
+                      angle == null
+                          ? 'Touch pen to measure tilt'
+                          : 'Pen tilt ${angle}°',
+                    ),
+                  ),
+              ],
+            ),
+          ),
+      ],
     );
     final editor = PopScope<void>(
       canPop: false,
@@ -1802,7 +1921,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
                 if (!_controlsHidden && _strokeViewport == null)
                   _drawingChrome(CanvasHeader(
                     title: widget.title,
-                    colors: tabletRails ? inkControls : null,
+                    colors: inkControls,
                     exit: Navigator.canPop(context) ? _exitEditor : null,
                     layerName: doc.layerName(doc.activeLayer),
                     touchMode: touchMode,
@@ -1874,8 +1993,21 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
                     more: PopupMenuButton<String>(
                       tooltip: 'Canvas actions',
                       icon: const Icon(Icons.more_horiz),
-                      onSelected: _canvasAction,
+                      onSelected: (value) {
+                        if (value == 'touch-mode') {
+                          _toggleTouchDrawing();
+                        } else {
+                          _canvasAction(value);
+                        }
+                      },
                       itemBuilder: (_) => [
+                        if (screen.width < 440)
+                          PopupMenuItem(value: 'touch-mode', enabled: ready && brushPrefs != null, child: Text(touchMode.tooltip!)),
+                        if (screen.width < 360) ...[
+                          const PopupMenuItem(value: 'export', child: Text('Export artwork')),
+                          const PopupMenuItem(value: 'projectExport', child: Text('Export editable project')),
+                          const PopupMenuItem(value: 'export-animation', child: Text('Export animation')),
+                        ],
                         PopupMenuItem(
                           value: 'brush-size-unit',
                           enabled: brushPrefs != null,
@@ -2031,9 +2163,9 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
                       showTools: !_transformingPhoto,
                       canvas: canvasOverlays,
                       tools: tools,
-                      colors: inkControls,
+                      colors: const SizedBox.shrink(),
                       brush: brushShortcuts,
-                      tip: selection == null ? tipControls : null,
+                      tip: null,
                       selection: selection,
                       deselect: deselect,
                     ),
@@ -2091,31 +2223,16 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
                               ),
                             ),
                         ],
-                        if (!_controlsHidden && !_transformingPhoto && _strokeViewport == null && selection == null)
-                          Align(
-                            alignment: Alignment.centerRight,
-                            child: Padding(
-                              padding: const EdgeInsets.only(right: 4),
-                              child: ConstrainedBox(
-                                constraints: const BoxConstraints(
-                                  maxWidth: 56,
-                                  maxHeight: 384,
-                                ),
-                                child: tipControls,
-                              ),
-                            ),
-                          ),
                       ],
                     ),
                   ),
                   if (!tabletRails && !_controlsHidden && _strokeViewport == null)
                     _drawingChrome(CanvasFooter(
                       tools: tools,
-                      colors: inkControls,
                       brush: brushShortcuts,
                       selection: selection,
                       deselect: deselect,
-                      touchMode: screen.width < 360 ? touchMode : null,
+
                     )),
                 ],
               ],

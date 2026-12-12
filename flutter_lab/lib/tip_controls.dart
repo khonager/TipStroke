@@ -9,6 +9,37 @@ const _accent = Color(0xffed6a5a);
 const _foreground = Color(0xfff0eeea);
 const _edge = Color(0xff4a474e);
 
+/// Routes a continuous press-and-slide from the dock to the mounted sliders.
+class TipPanelDrag {
+  final sizeKey = GlobalKey(), opacityKey = GlobalKey();
+  Slider? _last;
+
+  void move(Offset global) {
+    for (final key in [sizeKey, opacityKey]) {
+      final context = key.currentContext;
+      final box = context?.findRenderObject();
+      if (context == null || box is! RenderBox) continue;
+      final point = box.globalToLocal(global);
+      if (!(Offset.zero & box.size).contains(point)) continue;
+      final slider = context.widget as Slider;
+      final value = ((point.dx - 8) / math.max(1, box.size.width - 16)).clamp(
+        0.0,
+        1.0,
+      );
+      slider.onChanged?.call(value);
+      _last = slider;
+      return;
+    }
+  }
+
+  void finish() {
+    _last?.onChangeEnd?.call(_last!.value);
+    reset();
+  }
+
+  void reset() => _last = null;
+}
+
 /// Size and opacity share one edge rail. A compact readout opens the same
 /// stacked controls when the available height is limited.
 class TipControls extends StatelessWidget {
@@ -17,12 +48,14 @@ class TipControls extends StatelessWidget {
     required this.doc,
     required this.vertical,
     this.colorPush = false,
+    this.drag,
     required this.onPreview,
     required this.onChanged,
     required this.onFinished,
   });
   final Sketch doc;
   final bool vertical, colorPush;
+  final TipPanelDrag? drag;
   final ValueChanged<String?> onPreview;
   final VoidCallback onChanged, onFinished;
 
@@ -95,7 +128,23 @@ class TipControls extends StatelessWidget {
         ),
       ),
     );
-    if (!vertical) return readout();
+    if (!vertical && drag == null) return readout();
+    if (!vertical) {
+      return ChromeIsland(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+          child: _PrecisionControls(
+            doc: doc,
+            colorPush: colorPush,
+            horizontal: true,
+            drag: drag,
+            onPreview: onPreview,
+            onChanged: onChanged,
+            onFinished: onFinished,
+          ),
+        ),
+      );
+    }
     return LayoutBuilder(
       builder: (context, bounds) {
         final height = math.min(384.0, bounds.maxHeight);
@@ -141,13 +190,16 @@ String _unit(BuildContext context, Sketch doc) =>
 class _PrecisionControls extends StatelessWidget {
   const _PrecisionControls({
     required this.doc,
+    this.horizontal = false,
+    this.drag,
     required this.colorPush,
     required this.onPreview,
     required this.onChanged,
     required this.onFinished,
   });
   final Sketch doc;
-  final bool colorPush;
+  final bool colorPush, horizontal;
+  final TipPanelDrag? drag;
   final ValueChanged<String?> onPreview;
   final VoidCallback onChanged, onFinished;
 
@@ -212,6 +264,31 @@ class _PrecisionControls extends StatelessWidget {
       },
       onFinished: onFinished,
     );
+    if (horizontal) {
+      Widget row(_PrecisionSlider control, String value) => Row(
+        children: [
+          Text(control.label),
+          Expanded(
+            child: KeyedSubtree(
+              key: ValueKey('tip-${control.label}'),
+              child: Slider(
+                key: control == size ? drag?.sizeKey : drag?.opacityKey,
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                value: control.position.clamp(0, 1),
+                semanticFormatterCallback: control.format,
+                onChanged: control.change,
+                onChangeEnd: (_) => onFinished(),
+              ),
+            ),
+          ),
+          Text(value),
+        ],
+      );
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [row(size, sizeValue()), row(opacity, opacityValue())],
+      );
+    }
     return Column(
       children: [
         Expanded(child: size),
