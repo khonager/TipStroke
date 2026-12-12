@@ -368,6 +368,18 @@ class SketchStore {
     return index['revision'] as String;
   }
 
+  Future<bool?> readTimelinePreference() async {
+    final preference = File('${file.path}.timeline-visible');
+    try {
+      if (await preference.exists()) {
+        return bool.tryParse((await preference.readAsString()).trim());
+      }
+    } on FileSystemException {
+      // Use the document default if the optional preference is unavailable.
+    }
+    return null;
+  }
+
   /// Read the pixels needed for a gallery still without inflating dormant cels
   /// or reading original image sources. The editable open validates all blobs.
   Future<void> readArtwork(Sketch doc) => _exclusive(() async {
@@ -404,7 +416,7 @@ class SketchStore {
           initial,
           source,
           manifest: manifest,
-          preview: paged,
+          preview: true,
           frameTiles: frameTiles,
         ),
       );

@@ -5,6 +5,9 @@ import 'package:flutter/foundation.dart' show SynchronousFuture;
 import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart' show CustomSemanticsAction;
 import 'gallery_store.dart';
+import 'motion_export.dart';
+import 'sketch.dart';
+import 'sketch_store.dart';
 import 'gallery_thumbnail.dart';
 
 ImageProvider galleryThumbnail(GalleryProject project, {int? maxEdge}) {
@@ -60,19 +63,69 @@ Widget artworkImage(ImageProvider image, {BoxFit fit = BoxFit.contain}) => Image
   errorBuilder: (_, __, ___) => const Center(child: Icon(Icons.draw_outlined)),
 );
 
-/// Keep one high-resolution preview, invalidated when the project's manifest changes.
+/// The editor can hide the timeline without changing the saved artwork.
 class InspectionCache {
-  (String, DateTime)? _source;
+  (String, DateTime, bool?)? _source;
   Future<ImageProvider>? _image;
-  Future<ImageProvider> load(GalleryProject project) {
-    final key = (project.id, project.modified);
+
+  Object? _pending;
+
+  void cancelPending() {
+    if (_pending == null) return;
+    _source = null;
+    _image = null;
+    _pending = null;
+  }
+
+  Future<ImageProvider> load(
+    GalleryProject project, {
+    bool Function()? closed,
+  }) async {
+    final store = SketchStore(project.sketchFile);
+    final preference = await store.readTimelinePreference();
+    if (closed?.call() == true) return galleryThumbnail(project);
+    final key = (store.file.path, project.modified, preference);
     if (_source != key) {
       _source = key;
-      _image = galleryArtworkFile(
-        project.sketchFile,
-        2048,
-        book:project.book,
-      ).then((data) => MemoryImage(data));
+      final token = _pending = Object();
+      _image = store
+          .withAnimationFrames<ImageProvider>((doc, readFrame) async {
+            final book = project.book;
+            book?.resolveColors(doc);
+            if (doc.frameCount > 1 &&
+                (preference ?? doc.hasAnimationTimeline)) {
+              try {
+                final bytes = await withExportPhotoFrames(
+                  (frames) => encodePreviewGif(
+                    timelineSource(
+                      doc,
+                      project: store.file.parent,
+                      timing: VideoExportTiming.drawing,
+                      readFrame: readFrame == null || book == null
+                          ? readFrame
+                          : (i) async {
+                              final frame = await readFrame(i);
+                              book.resolveColors(frame);
+                              return frame;
+                            },
+                      photoFrames: frames,
+                    ),
+                    cancelled: () => _pending != token,
+                  ),
+                );
+                return MemoryImage(bytes);
+              } catch (_) {
+                if (_pending != token) rethrow;
+                // A missing dormant cel should not prevent inspecting the still.
+              }
+            }
+            return MemoryImage(
+              await renderGalleryCover(doc, store.file.parent, 2048),
+            );
+          })
+          .whenComplete(() {
+            if (_pending == token) _pending = null;
+          });
     }
     return _image!;
   }
@@ -115,7 +168,14 @@ class _Inspection extends StatefulWidget {
 }
 
 class _InspectionState extends State<_Inspection> {
-  late final source = widget.cache.load(widget.project);
+  late final source = widget.cache.load(widget.project, closed: () => !mounted);
+
+  @override
+  void dispose() {
+    widget.cache.cancelPending();
+    super.dispose();
+  }
+
   double zoom = 1, initial = 1;
   Offset pan = Offset.zero, anchor = Offset.zero;
   @override

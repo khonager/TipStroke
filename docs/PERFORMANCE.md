@@ -192,6 +192,8 @@ the longest uninterrupted slice changed from 57.1, 18.9 and 11.8 ms to 15.6,
 and scheduling on the cloud host. The repeatable probe lives in
 `tool/thumbnail_work_benchmark_test.dart`.
 
+The gallery grid uses static thumbnails. Opening a multi-frame drawing with its timeline visible builds a looping GIF in memory. The preview reads saved cels on demand, reuses the export renderer and limits the long edge to 384 pixels. It reduces resolution as the frame count grows to keep raw output frames within 16 MiB. Above 240 frames it samples intervals and combines their delays. Closing the preview stops remaining frame reads. A hidden timeline or a single frame keeps the detailed still.
+
 ## Original Android editor
 
 The latency budget belongs to stylus sampling and wet rendering. `MotionEvent`s go directly to the native drawing surface—Jetpack Ink for Pencil and Ink, a native raster preview for Airbrush, and sparse tile transactions for erasing. Compose sees only occasional diagnostics/control state.

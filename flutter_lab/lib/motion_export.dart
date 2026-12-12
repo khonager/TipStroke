@@ -556,17 +556,59 @@ Uint8List _renderDepth(
 }
 
 typedef RasterFrame = ({int w, int h, Uint8List rgba});
-Uint8List encodeFramePng(RasterFrame frame) => img.encodePng(
-  img.Image.fromBytes(
-    width: frame.w,
-    height: frame.h,
-    bytes: frame.rgba.buffer,
-    bytesOffset: frame.rgba.offsetInBytes,
-    numChannels: 4,
-  ),
+Uint8List encodeFramePng(RasterFrame frame) =>
+    img.encodePng(_frameImage(frame));
+
+img.Image _frameImage(RasterFrame frame) => img.Image.fromBytes(
+  width: frame.w,
+  height: frame.h,
+  bytes: frame.rgba.buffer,
+  bytesOffset: frame.rgba.offsetInBytes,
+  numChannels: 4,
 );
 
-typedef _CombineInput = ({String directory, List<int> ticks, int fps, bool loop});
+// Keep at most 16 MiB of raw preview pixels, without writing temporary
+// frames. For long clips combine intervals while preserving total duration.
+Future<Uint8List> encodePreviewGif(
+  ClipSource source, {
+  required bool Function() cancelled,
+}) async {
+  final count = math.min(source.count, 240);
+  final edge = math.min(384, math.sqrt(4 * 1024 * 1024 / count).floor());
+  final (w, h) = _clipSize(source, edge, null);
+  final frames = <RasterFrame>[];
+  final ticks = <int>[];
+  for (var i = 0; i < count; i++) {
+    if (cancelled()) throw const FormatException('Preview closed.');
+    final first = i * source.count ~/ count;
+    final end = (i + 1) * source.count ~/ count;
+    var duration = 0;
+    for (var j = first; j < end; j++) {
+      duration += source.ticks(j);
+    }
+    frames.add((
+      w: w,
+      h: h,
+      rgba: await _renderSourceFrame(source, first, w, h),
+    ));
+    ticks.add(duration);
+  }
+  return compute(_combineGif, (
+    directory: null,
+    preview: frames,
+    ticks: ticks,
+    fps: source.fps,
+    loop: true,
+  ));
+}
+
+typedef _CombineInput = ({
+  String? directory,
+  List<RasterFrame>? preview,
+  List<int> ticks,
+  int fps,
+  bool loop,
+});
 Future<Uint8List> _combineGif(_CombineInput input) async {
   final dir = input.directory;
   String path(int i) => '$dir/frame-${(i + 1).toString().padLeft(6, '0')}.png';
@@ -578,7 +620,10 @@ Future<Uint8List> _combineGif(_CombineInput input) async {
   for (int i = 0; i < input.ticks.length; i++) {
     elapsed += input.ticks[i];
     final cs = (elapsed * 100 / input.fps).round();
-    final pixels = img.decodePng(await File(path(i)).readAsBytes())!;
+    final preview = input.preview;
+    final pixels = preview == null
+        ? img.decodePng(await File(path(i)).readAsBytes())!
+        : _frameImage(preview[i]);
     // GIF stores each delay in an unsigned 16-bit count of centiseconds.
     var remaining = math.max(1, cs - lastCs);
     while (remaining > 0) {
@@ -780,6 +825,7 @@ Future<Uint8List> encodeClip(
     }
     return await compute(_combineGif, (
       directory: dir.path,
+      preview: null,
       loop: source.playbackMode != PlaybackMode.once,
       ticks: ticks,
       fps: source.fps,

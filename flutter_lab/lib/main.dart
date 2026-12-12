@@ -758,16 +758,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       if (parked == null && doc.width <= 128 && doc.height <= 128)
         doc.choosePixelTip(PixelTip.pencil);
       store = opened;
-      final preference = File('${file.path}.timeline-visible');
-      try {
-        if (await preference.exists()) {
-          timelinePreference = bool.tryParse(
-            (await preference.readAsString()).trim(),
-          );
-        }
-      } on FileSystemException catch (e) {
-        debugPrint('Reading timeline preference failed: $e');
-      }
+      timelinePreference = await opened.readTimelinePreference();
       doc.setOnionPreview(timelineVisible);
       try {
         final history = ProgressRecording(Directory('${file.path}.progress'));
