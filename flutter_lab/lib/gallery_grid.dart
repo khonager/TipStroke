@@ -231,38 +231,8 @@ extension _GalleryGrid on _GalleryPageState {
             );
           } else if (project != null) {
             face = artworkImage(galleryThumbnail(project), fit: BoxFit.cover);
-          } else if (members.isEmpty) {
-            face = Center(child: Icon(Icons.folder_outlined, size: math.min(24, width)));
           } else {
-            final inset = math.min(2.0, width * .04);
-            face = Padding(
-              padding: EdgeInsets.all(inset * 2),
-              child: Column(
-                children: [
-                  for (var row = 0; row < 2; row++)
-                    Expanded(
-                      child: Row(
-                        children: [
-                          for (var col = 0; col < 2; col++)
-                            Expanded(
-                              child: row * 2 + col < members.length
-                                  ? Padding(
-                                      padding: EdgeInsets.all(inset),
-                                      child: artworkImage(
-                                        galleryThumbnail(
-                                          members[row * 2 + col],
-                                          maxEdge: thumbnailEdge,
-                                        ),
-                                      ),
-                                    )
-                                  : const SizedBox(),
-                            ),
-                        ],
-                      ),
-                    ),
-                ],
-              ),
-            );
+            face = _StackCover(members, thumbnailEdge);
           }
           if (project != null &&
               showCaption &&
@@ -518,5 +488,59 @@ extension _GalleryGrid on _GalleryPageState {
         ],
       );
     },
+  );
+}
+
+/// Show the first drawing on top, in the same order as the open stack.
+class _StackCover extends StatelessWidget {
+  const _StackCover(this.members, this.thumbnailEdge);
+
+  final List<GalleryProject> members;
+  final int? thumbnailEdge;
+
+  @override
+  Widget build(BuildContext context) => Stack(
+    fit: StackFit.expand,
+    children: [
+      for (var i = members.length.clamp(2, 3) - 1; i >= 0; i--)
+        FractionallySizedBox(
+          key: ValueKey('stack-sheet-$i'),
+          widthFactor: .76,
+          heightFactor: .76,
+          alignment: const [
+            Alignment.center,
+            Alignment(-.54, -.28),
+            Alignment(.54, -.28),
+          ][i],
+          child: Transform.rotate(
+            angle: const [0.0, -.13, .13][i],
+            child: DecoratedBox(
+              decoration: const BoxDecoration(
+                color: Color(0xffd9d5cb),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black54,
+                    blurRadius: 5,
+                    offset: Offset(0, 2),
+                  ),
+                ],
+              ),
+              child: DecoratedBox(
+                position: DecorationPosition.foreground,
+                decoration: BoxDecoration(
+                  color: const [null, Color(0x29000000), Color(0x48000000)][i],
+                  border: Border.all(color: Colors.white54),
+                ),
+                child: i < members.length
+                    ? artworkImage(
+                        galleryThumbnail(members[i], maxEdge: thumbnailEdge),
+                        fit: BoxFit.cover,
+                      )
+                    : const SizedBox.expand(),
+              ),
+            ),
+          ),
+        ),
+    ],
   );
 }

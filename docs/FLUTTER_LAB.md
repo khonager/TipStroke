@@ -6,6 +6,8 @@ In Gallery, open **Settings → Export destination** for **Ask every time**, **P
 
 In the brush library, hold and drag a brush to reorder it. **Duplicate and edit** opens Brush Studio. Pencil has separate point size, grain and shading angles. For a stamp tip, use the image and drawing icons under **Stamp shape** and **Grain** to change its source. **Done** keeps your changes and **Cancel** restores your previous tip.
 
+Gallery stacks show up to three overlapping sheets in gallery order, with the first drawing on top.
+
 On the first launch after an update, TipStroke brings older drawings into the Flutter gallery automatically. Drawings keep their stack names and order. Existing editable copies keep their edits and their place in Drawings, Trash, or the vault. If a drawing cannot be read, the gallery shows the error and offers Retry. The original files stay on the device.
 
 **Import → Photo** uses the photo's dimensions (fitted to the canvas limit where needed) and places editable paint above it. **Import → GIF or video** uses the media's oriented dimensions, opens on the first frame and keeps a local copy of the source. **Gallery options → Gestures and pen** uses the same preferences as the editor.

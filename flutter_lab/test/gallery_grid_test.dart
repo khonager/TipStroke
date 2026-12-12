@@ -318,6 +318,14 @@ void main() {
       await ready();
       expect(find.text('2 drawings'), findsOneWidget);
       await menu('Done reordering');
+      Rect sheet(int i) => t.getRect(
+        find.descendant(
+          of: find.byKey(ValueKey('stack-sheet-$i')),
+          matching: find.byType(Image),
+        ),
+      );
+      expect(sheet(0).overlaps(sheet(1)), isTrue);
+      expect(sheet(0).center, isNot(sheet(1).center));
       await t.tap(find.text('Stack'));
       await t.pumpAndSettle();
       expect(
