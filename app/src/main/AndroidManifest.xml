@@ -6,13 +6,31 @@
         <receiver android:name=".FlutterDiagnosticsReceiver" android:exported="false" />
         <meta-data android:name="flutterEmbedding" android:value="2" />
         <activity tools:ignore="MissingClass" android:name="dev.tipstroke.media.StylusActivity" android:exported="false"
-            android:hardwareAccelerated="true" android:screenOrientation="fullSensor"
+            android:launchMode="singleTask" android:hardwareAccelerated="true" android:screenOrientation="fullSensor"
             android:resizeableActivity="true" android:windowSoftInputMode="adjustResize"
-            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|locale|layoutDirection|fontScale|screenLayout|density|uiMode" />
+            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|locale|layoutDirection|fontScale|screenLayout|density|uiMode">
+            <meta-data android:name="flutter_deeplinking_enabled" android:value="false" />
+        </activity>
         <activity-alias android:name=".MainActivity" android:targetActivity="dev.tipstroke.media.StylusActivity" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <!-- Chat providers often hide the filename behind an opaque content URI. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" />
+                <data android:mimeType="application/vnd.tipstroke" />
+                <data android:mimeType="application/octet-stream" />
+                <data android:mimeType="application/zip" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="application/vnd.tipstroke" />
+                <data android:mimeType="application/octet-stream" />
+                <data android:mimeType="application/zip" />
             </intent-filter>
         </activity-alias>
     </application>

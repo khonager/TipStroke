@@ -208,6 +208,11 @@ available height. Selecting a different tool keeps the pins within reach.
 
 The wide shared gallery exposes Reorder, Import project, Preview size and Select
 drawings directly in the header. Compact windows and large text use the existing menus.
+Preview size opens a slider above the grid. Drag to resize the cards live, tap
+the grid icon to fit all previews in the current gallery or stack, or tap the
+wide rectangle to show one preview across the entire gallery width. The gallery
+saves the slider position. Tight overviews hide card captions to give the artwork
+more room. Selection, reordering and Trash keep their card controls visible.
 
 Replacing a pinned tip or choosing an eraser tip opens
 a compact grid of named swatches. Search and section filters carry over when

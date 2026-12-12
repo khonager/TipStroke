@@ -1,5 +1,11 @@
 # Native project format
 
+## Opening shared projects
+
+Opening a `.tipstroke` attachment imports an independent editable copy through the gallery’s existing package reader. Android accepts View and Share content URIs. Chat apps can report a generic binary or ZIP type and hide the filename in the URI, so Android may also offer TipStroke for unrelated files. The host checks the display name when available and Flutter validates the package. iOS registers the `dev.tipstroke.project` document type and handles file URLs on scene launch and resume.
+
+The host stages a temporary file off the UI thread when the gallery is ready. If another drawing is open, return to Drawings to finish importing. A single imported project opens immediately. If a chat app omits the system chooser, save the attachment and use **Drawings → Import → TipStroke project**.
+
 ## Automatic gallery upgrade
 
 On the first launch after an update, TipStroke brings older drawings into the Flutter gallery automatically. Drawings keep their stack names and order. Existing editable copies keep their edits and their place in Drawings, Trash, or the vault. If a drawing cannot be read, the gallery shows the error and offers Retry. The original files stay on the device. The gallery stages each project under a temporary directory, then publishes it under its stable native source ID. A pending layout marker allows an interrupted stack assignment to resume. After every project succeeds, a completion file in `flutter-ink-lab` ends the migration.

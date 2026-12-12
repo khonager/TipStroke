@@ -162,7 +162,19 @@ Future<void> visitNativePackage(File file, NativeDrawingVisitor visit, {Future<v
       }
     });
 
-Future<void> chooseNativePackage(NativeDrawingVisitor visit, {Future<void> Function(Directory, String)? visitBook}) async {
+Future<void> chooseNativePackage(
+  NativeDrawingVisitor visit, {
+  File? incoming,
+  Future<void> Function(Directory, String)? visitBook,
+}) async {
+  if (incoming != null) {
+    try {
+      await visitNativePackage(incoming, visit, visitBook: visitBook);
+    } finally {
+      await incoming.delete();
+    }
+    return;
+  }
   final picked = await FilePicker.pickFile(
     dialogTitle: 'Import TipStroke project',
   );

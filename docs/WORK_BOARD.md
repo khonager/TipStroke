@@ -9,6 +9,10 @@ The native Linux runner opens the shared Flutter gallery. Desktop checks cover d
 
 The compact tip dock exposed its brush samples as images on iPhone and iPad. The active tip now exposes the Brushes button and its name. Tap selects a tip and tapping the selected tip opens its replacement picker. Holding a tip or Eraser shows side-by-side dock sliders with the value in the selected control. Shared widget tests cover button semantics, tap and hold behavior, and placement across phone and tablet layouts. The release checks include drawing and reopening on both simulators, TestFlight processing, the signed Android APK and both Pantheon channels.
 
+## Opening shared projects
+
+Android View and Share and iOS document opening now feed the gallery importer. Verify tapping a real WhatsApp attachment on Android and opening from Files on iOS, both from a cold start and during editing. Android built successfully, but the connected phone rejected the debug update for insufficient storage.
+
 ## Multi-page editor
 
 Multi-page projects support horizontal and vertical page turns, a thumbnail gallery, linked project colors, and editable exchange. The page navigator shares the editor toolbar surface. The shared tests cover a 10,000-page index jump, editing across page turns, and project exchange. Physical iPad page-turn performance remains open.
@@ -23,7 +27,7 @@ The shared editor keeps each page’s nearest quarter-turn through Fit, reopenin
 | --- | --- | --- |
 | 1. Tip switching | Kotlin shows recognizable pinned stroke samples and opens a compact tip chooser. Flutter shows generic pin icons and opens the full management shelf to replace a pin. | Put samples beside the canvas and give pinned slots a quick searchable chooser with a path to the full library. Preserve custom tips, categories, library editing and drag ordering. |
 | 2. Canvas controls | On the landscape Xiaomi Pad 6 the Flutter favorites and colors sit below the drawing. Kotlin keeps tips at the left and colors near Layers. | Use the available tablet width. Check narrow windows, large text and access to every tool. |
-| 3. Gallery | Reorder, import, preview size and selection take an extra menu visit in the wide Flutter gallery. | Expose the actions on wide screens and keep the compact menus. |
+| 3. Gallery | Reorder, import, preview size and selection take an extra menu visit in the wide Flutter gallery. | The wide header exposes these actions. Preview size opens a live slider from fitting all artwork in the current gallery to a single full-width column. Shared tests cover both limits and reopening at the chosen size. |
 | 4. Pen feedback | Flutter repaints artwork to move the hover outline and processes successive Smudge moves before the next display frame. | Isolate cursor painting and check release, cancellation and undo when combining Smudge moves. |
 | 5. Large ink strokes | A 1032 px round brush on the installed Flutter build leaves visible gaps between displayed frames. | Measure the same diameter and path, and verify exact saved pixels after optimizing the rasterizer. |
 | 6. Large-tip hover | On the tablet the tip-size indicator is normal at 515 px, fades at 516 px and disappears at 517 px. | Check these three adjacent sizes and a tip wider than the visible paper. Keep the true diameter and a visible pen location. |

@@ -12,6 +12,7 @@ class GalleryLayout {
   final membership = <String, String>{};
   final order = <String>[];
   int cardWidth = 156;
+  double? previewSize;
 
   Future<void> load() async {
     final file = File('${root.path}/organization.json');
@@ -31,6 +32,10 @@ class GalleryLayout {
       }
     }
     cardWidth = [156, 220, 320].contains(width) ? width as int : 156;
+    final size = data?['previewSize'];
+    previewSize = size is num && size.isFinite && size >= 0 && size <= 1
+        ? size.toDouble()
+        : null;
     if (data == null) return;
     stacks
       ..clear()
@@ -51,6 +56,7 @@ class GalleryLayout {
         'membership': membership,
         'order': order,
         'cardWidth': cardWidth,
+        if (previewSize != null) 'previewSize': previewSize,
       }),
       flush: true,
     );

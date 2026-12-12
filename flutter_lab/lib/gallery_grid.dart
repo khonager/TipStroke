@@ -5,36 +5,56 @@ class _GalleryCardId extends ValueKey<String> {
 }
 
 extension _GalleryGrid on _GalleryPageState {
-  Future<void> _sizePicker() async {
-    final width = await showModalBottomSheet<int>(
-      context: context,
-      showDragHandle: true,
-      useSafeArea: true,
-      builder: (context) => Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const ListTile(title: Text('Preview size')),
-          for (final (name, width) in [
-            ('Compact', 156),
-            ('Medium', 220),
-            ('Large', 320),
-          ])
-            ListTile(
-              title: Text(name),
-              trailing: layout.cardWidth == width
-                  ? const Icon(Icons.check)
-                  : null,
-              onTap: () => Navigator.pop(context, width),
-            ),
-        ],
-      ),
-    );
-    if (width != null && mounted)
-      await _perform(() async {
-        layout.cardWidth = width;
-        await layout.save();
-      });
+  void _togglePreviewSize() => setState(() {
+    _previewSizeOpen = !_previewSizeOpen;
+    _previewSizeDraft = null;
+  });
+
+  Future<void> _savePreviewSize(double size) async {
+    setState(() => _previewSizeDraft = null);
+    if (layout.previewSize == size) return;
+    await _perform(() async {
+      layout.previewSize = size;
+      await layout.save();
+    }, reloadGallery: false);
   }
+
+  Widget _previewSizeSlider(double size) => Row(
+    children: [
+      IconButton(
+        tooltip: 'Fit all previews',
+        icon: const Icon(Icons.apps),
+        onPressed: busy ? null : () => _savePreviewSize(0),
+      ),
+      Expanded(
+        child: Semantics(
+          label: 'Preview size',
+          child: Slider(
+            value: size,
+            semanticFormatterCallback: (value) => switch (value) {
+              0 => 'Fit all previews',
+              1 => 'Full width',
+              _ => '${(value * 100).round()}%',
+            },
+            onChanged: busy
+                ? null
+                : (value) => setState(() => _previewSizeDraft = value),
+            onChangeEnd: _savePreviewSize,
+          ),
+        ),
+      ),
+      IconButton(
+        tooltip: 'Full width',
+        icon: const Icon(Icons.crop_landscape_outlined),
+        onPressed: busy ? null : () => _savePreviewSize(1),
+      ),
+      IconButton(
+        tooltip: 'Close preview size',
+        icon: const Icon(Icons.close),
+        onPressed: _togglePreviewSize,
+      ),
+    ],
+  );
 
   Future<void> _moveCard(List<String> ids, int from, int to) async {
     if (from == to || from < 0 || to < 0 || to >= ids.length) return;
@@ -127,16 +147,23 @@ extension _GalleryGrid on _GalleryPageState {
     Map<String, GalleryProject> byId,
   ) => LayoutBuilder(
     builder: (context, c) {
-      final masonry = GalleryMasonryDelegate.forViewport(c,
+      final showSlider = _previewSizeOpen && !trash && !selecting && !reordering;
+      final sliderHeight = showSlider ? math.min(48.0, c.maxHeight) : 0.0;
+      final masonry = GalleryMasonryDelegate.forViewport(
+        c.deflate(EdgeInsets.only(top: sliderHeight)),
         preferredWidth: layout.cardWidth,
         scaledCaption: MediaQuery.textScalerOf(context).scale(36),
         artworkRatios: ids.map((id) => byId[id]?.aspectRatio ?? 1.4),
+        previewSize: _previewSizeDraft ?? layout.previewSize,
+        requireCaption: selecting || trash || reordering,
         extraCaption: reordering ? 40 : 0,
       );
-      final width = masonry.cardWidth(c.maxWidth);
+      final width = masonry.cardWidth;
+      final showCaption = masonry.caption > 0;
+      final pixelWidth = width * View.of(context).devicePixelRatio;
       final grid = GridView.builder(
         key: PageStorageKey('drawings-${trash ? 'trash' : stack ?? 'home'}'),
-        padding: EdgeInsets.all(masonry.gap),
+        padding: EdgeInsets.symmetric(vertical: masonry.gap),
         gridDelegate: masonry,
         itemCount: ids.length,
         itemBuilder: (context, index) {
@@ -188,6 +215,11 @@ extension _GalleryGrid on _GalleryPageState {
                   ('delete', 'Move to Trash'),
                 ];
           Widget face;
+          // Small overview cards can share decoded thumbnails at a few sizes.
+          final pixelEdge = pixelWidth / math.min(1, masonry.ratios[index]);
+          final thumbnailEdge = !showCaption && pixelEdge <= 64
+              ? (pixelEdge <= 32 ? 32 : 64)
+              : null;
           if (project != null && !selecting && !trash && !reordering) {
             face = PinchArtwork(
               key: ValueKey('thumbnail-$id'),
@@ -195,14 +227,16 @@ extension _GalleryGrid on _GalleryPageState {
               open: open,
               cache: inspectionCache,
               enabled: !busy,
+              thumbnailEdge: thumbnailEdge,
             );
           } else if (project != null) {
             face = artworkImage(galleryThumbnail(project), fit: BoxFit.cover);
           } else if (members.isEmpty) {
-            face = const Center(child: Icon(Icons.folder_outlined));
+            face = Center(child: Icon(Icons.folder_outlined, size: math.min(24, width)));
           } else {
+            final inset = math.min(2.0, width * .04);
             face = Padding(
-              padding: const EdgeInsets.all(4),
+              padding: EdgeInsets.all(inset * 2),
               child: Column(
                 children: [
                   for (var row = 0; row < 2; row++)
@@ -213,10 +247,11 @@ extension _GalleryGrid on _GalleryPageState {
                             Expanded(
                               child: row * 2 + col < members.length
                                   ? Padding(
-                                      padding: const EdgeInsets.all(2),
+                                      padding: EdgeInsets.all(inset),
                                       child: artworkImage(
                                         galleryThumbnail(
                                           members[row * 2 + col],
+                                          maxEdge: thumbnailEdge,
                                         ),
                                       ),
                                     )
@@ -230,6 +265,7 @@ extension _GalleryGrid on _GalleryPageState {
             );
           }
           if (project != null &&
+              showCaption &&
               !trash &&
               !selecting &&
               !reordering &&
@@ -280,7 +316,7 @@ extension _GalleryGrid on _GalleryPageState {
                               ),
                   ),
                 ),
-                Expanded(
+                if (showCaption) Expanded(
                   child: Row(
                     children: [
                       Expanded(
@@ -443,7 +479,7 @@ extension _GalleryGrid on _GalleryPageState {
           );
         },
       );
-      return DragTarget<String>(
+      final dropTarget = DragTarget<String>(
         onWillAcceptWithDetails: (d) =>
             !busy && !trash && !selecting && ids.contains(d.data),
         onMove: (d) {
@@ -470,6 +506,16 @@ extension _GalleryGrid on _GalleryPageState {
           }
         },
         builder: (_, _, _) => grid,
+      );
+      return Column(
+        children: [
+          if (showSlider)
+            SizedBox(
+              height: sliderHeight,
+              child: _previewSizeSlider(masonry.previewSize),
+            ),
+          Expanded(child: dropTarget),
+        ],
       );
     },
   );

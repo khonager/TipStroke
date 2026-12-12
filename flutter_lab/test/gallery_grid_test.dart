@@ -175,21 +175,38 @@ void main() {
       await t.pageBack();
       await ready();
       await menu('Preview size');
-      await t.tap(find.text('Large'));
+      final slider = find.byType(Slider);
+      final sliderBounds = t.getRect(slider);
+      final firstCard = find.byKey(ValueKey('thumbnail-${projects.first.id}'));
+      final originalWidth = t.getSize(firstCard).width;
+      final resize = await t.startGesture(sliderBounds.center);
+      await resize.moveTo(
+        Offset(sliderBounds.right - 42, sliderBounds.center.dy),
+      );
+      await t.pump();
+      expect(t.getSize(firstCard).width, greaterThan(originalWidth));
+      expect(t.getSize(firstCard).width, lessThan(380));
+      await resize.moveTo(sliderBounds.centerRight);
+      await resize.up();
       await ready();
+      expect(t.getRect(firstCard).left, 0);
+      expect(t.getRect(firstCard).right, 380);
+      await t.tap(find.byTooltip('Close preview size'));
+      await t.pumpAndSettle();
       expect(
         t.getTopLeft(find.text('Page 0')).dy,
         lessThan(t.getTopLeft(find.text('Page 1')).dy),
       );
       await t.pumpWidget(const SizedBox.shrink());
       await launch();
+      expect(t.getSize(firstCard).width, 380);
       expect(
         t.getTopLeft(find.text('Page 0')).dy,
         lessThan(t.getTopLeft(find.text('Page 1')).dy),
       );
       // The grid starts below the app bar. A held drag must scroll when
       // the finger reaches its visible bottom edge in window coordinates.
-      final gridScroll = t.state<ScrollableState>(
+      ScrollableState galleryScroll() => t.state<ScrollableState>(
         find
             .descendant(
               of: find.byType(GridView),
@@ -197,6 +214,7 @@ void main() {
             )
             .first,
       );
+      final gridScroll = galleryScroll();
       final viewport = t.getRect(find.byType(GridView));
       final held = await t.startGesture(t.getCenter(find.text('Page 0')));
       await t.pump(const Duration(milliseconds: 600));
@@ -233,8 +251,12 @@ void main() {
       await t.pumpWidget(const SizedBox.shrink());
       await launch();
       await menu('Preview size');
-      await t.tap(find.text('Compact'));
+      await t.tap(find.byTooltip('Fit all previews'));
       await ready();
+      expect(t.widget<Slider>(slider).value, 0);
+      expect(galleryScroll().position.maxScrollExtent, 0);
+      await t.tap(find.byTooltip('Close preview size'));
+      await t.pumpAndSettle();
       await menu('Reorder');
       await t.tap(find.byTooltip('Later Page 0'));
       await ready();
@@ -352,7 +374,11 @@ void main() {
       await t.pumpAndSettle();
       final grid = t.widget<GridView>(find.byType(GridView));
       final delegate = grid.gridDelegate as GalleryMasonryDelegate;
-      expect(delegate.columns, 4);
+      expect(delegate.columns, greaterThan(1));
+      expect(find.descendant(
+        of: find.byTooltip('Import'),
+        matching: find.byIcon(Icons.move_to_inbox_outlined),
+      ), findsOneWidget);
       for (final action in ['Reorder', 'Import project', 'Preview size', 'Select drawings']) {
         expect(find.byTooltip(action), findsOneWidget);
       }
@@ -362,6 +388,20 @@ void main() {
       await t.tap(find.byTooltip('Cancel selection'));
       await t.pumpAndSettle();
       expect(find.text('New drawing'), findsOneWidget);
+      t.view.physicalSize = const Size(320, 330);
+      await t.pumpAndSettle();
+      await menu('Preview size');
+      expect(t.widget<Slider>(slider).value, 0);
+      final overview = t.widget<GridView>(find.byType(GridView));
+      expect((overview.gridDelegate as GalleryMasonryDelegate).caption, 0);
+      final gallery = t.getRect(find.byType(GridView));
+      for (final project in projects) {
+        final card = t.getRect(find.byKey(ValueKey('thumbnail-${project.id}')));
+        expect(card.top, greaterThanOrEqualTo(gallery.top));
+        expect(card.bottom, lessThanOrEqualTo(gallery.bottom));
+        expect(card.left, greaterThanOrEqualTo(gallery.left));
+        expect(card.right, lessThanOrEqualTo(gallery.right));
+      }
       expect(t.takeException(), isNull);
       await t.pumpWidget(const SizedBox.shrink());
       await t.pumpAndSettle();

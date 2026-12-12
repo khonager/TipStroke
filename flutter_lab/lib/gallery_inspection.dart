@@ -7,7 +7,17 @@ import 'package:flutter/semantics.dart' show CustomSemanticsAction;
 import 'gallery_store.dart';
 import 'gallery_thumbnail.dart';
 
-ImageProvider galleryThumbnail(GalleryProject project) => _GridImage(project);
+ImageProvider galleryThumbnail(GalleryProject project, {int? maxEdge}) {
+  final image = _GridImage(project);
+  return maxEdge == null
+      ? image
+      : ResizeImage(
+          image,
+          width: maxEdge,
+          height: maxEdge,
+          policy: ResizeImagePolicy.fit,
+        );
+}
 
 /// The image cache keys on the saved revision. Legacy projects that predate
 /// gallery thumbnails render a small image lazily as they scroll into view.
@@ -179,11 +189,13 @@ class PinchArtwork extends StatefulWidget {
     required this.cache,
     required this.open,
     required this.enabled,
+    this.thumbnailEdge,
   });
   final GalleryProject project;
   final InspectionCache cache;
   final VoidCallback open;
   final bool enabled;
+  final int? thumbnailEdge;
   @override
   State<PinchArtwork> createState() => _PinchArtworkState();
 }
@@ -306,7 +318,7 @@ class _PinchArtworkState extends State<PinchArtwork> {
               }
             : null,
         child: artworkImage(
-          galleryThumbnail(widget.project),
+          galleryThumbnail(widget.project, maxEdge: widget.thumbnailEdge),
           fit: BoxFit.cover,
         ),
       ),

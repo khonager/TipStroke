@@ -8,7 +8,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart' show defaultTargetPlatform, listEquals;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart'
-    show Clipboard, ClipboardData, HardwareKeyboard, HapticFeedback, KeyUpEvent, KeyRepeatEvent, LogicalKeyboardKey;
+    show MethodChannel, Clipboard, ClipboardData, HardwareKeyboard, HapticFeedback, KeyUpEvent, KeyRepeatEvent, LogicalKeyboardKey;
 import 'package:flutter/material.dart';
 import 'package:path_provider/path_provider.dart';
 
@@ -75,6 +75,9 @@ class InkLab extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final gallery = GalleryPage(
+      incomingProjects: Platform.isAndroid || Platform.isIOS
+          ? const MethodChannel('dev.tipstroke/incoming-projects')
+          : null,
       initialRoute: WidgetsBinding.instance.platformDispatcher.defaultRouteName,
       editor: (project) => project.book != null
           ? BookEditor(book: project.book!, title: project.name)

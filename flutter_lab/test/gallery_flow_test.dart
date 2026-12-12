@@ -41,11 +41,12 @@ void main() {
       final layout = GalleryLayout(root);
       await layout.load();
       expect(layout.cardWidth, 320);
-      layout.cardWidth = 220;
+      layout.previewSize = .6;
       await layout.save();
       final reopened = GalleryLayout(root);
       await reopened.load();
-      expect(reopened.cardWidth, 220);
+      expect(reopened.cardWidth, 320);
+      expect(reopened.previewSize, .6);
       expect(reads, 1);
     },
   );

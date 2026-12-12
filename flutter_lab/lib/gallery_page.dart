@@ -7,7 +7,7 @@ import 'package:flutter/gestures.dart' show HitTestResult;
 import 'package:flutter/rendering.dart' show BoxHitTestEntry, RenderMetaData;
 import 'package:path_provider/path_provider.dart';
 
-import 'package:flutter/services.dart' show PlatformException, SystemNavigator;
+import 'package:flutter/services.dart' show MethodChannel, PlatformException, SystemNavigator;
 import 'gallery_store.dart';
 import 'page_book.dart';
 import 'gallery_masonry.dart';
@@ -33,10 +33,12 @@ class GalleryPage extends StatefulWidget {
     super.key,
     required this.editor,
     this.supportDirectory,
+    this.incomingProjects,
     this.initialRoute = '/',
   });
   final Widget Function(GalleryProject project) editor;
   final Directory? supportDirectory;
+  final MethodChannel? incomingProjects;
   final String initialRoute;
   @override
   State<GalleryPage> createState() => _GalleryPageState();
@@ -48,6 +50,8 @@ class _GalleryPageState extends State<GalleryPage> {
   late GalleryLayout layout;
   String? stack;
   bool selecting = false, reordering = false;
+  bool _previewSizeOpen = false;
+  double? _previewSizeDraft;
   final inspectionCache = InspectionCache();
   EdgeDraggingAutoScroller? dragScroller;
   Offset? _dragPoint;
@@ -61,6 +65,7 @@ class _GalleryPageState extends State<GalleryPage> {
 
   @override
   void dispose() {
+    widget.incomingProjects?.setMethodCallHandler(null);
     _stopDragScroll();
     _dropHighlight.dispose();
     super.dispose();
@@ -75,6 +80,16 @@ class _GalleryPageState extends State<GalleryPage> {
   @override
   void initState() {
     super.initState();
+    widget.incomingProjects?.setMethodCallHandler((call) async {
+      if (call.method != 'available') return;
+      _incoming = true;
+      if (initialized && busy && mounted && ModalRoute.of(context)?.isCurrent == false) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Return to Drawings to import the project.')),
+        );
+      }
+      _takeProject();
+    });
     _initialize();
   }
 
@@ -114,8 +129,45 @@ class _GalleryPageState extends State<GalleryPage> {
     } catch (e) {
       error = _message(e);
     } finally {
-      if (mounted) setState(() => busy = false);
+      _finishAction();
     }
+  }
+
+  // Check once at startup for a cold launch, then only on host notifications.
+  bool _incoming = true;
+
+  void _finishAction() {
+    if (!mounted) return;
+    setState(() => busy = false);
+    _takeProject();
+  }
+
+  Future<void> _takeProject() async {
+    final channel = widget.incomingProjects;
+    if (channel == null || !initialized || busy || !_incoming) return;
+    _incoming = false;
+    setState(() => busy = true);
+    final String? path;
+    try {
+      path = await channel.invokeMethod<String>('take');
+    } catch (e) {
+      error = _message(e);
+      _finishAction();
+      return;
+    }
+    if (path == null || !mounted) {
+      if (path != null) await File(path).delete();
+      _finishAction();
+      return;
+    }
+    final file = File(path);
+    busy = false;
+    await _perform(() async {
+      trash = selecting = reordering = false;
+      selected.clear();
+      stack = null;
+      await _importPackageFile(file);
+    });
   }
 
   String _message(Object error) {
@@ -126,7 +178,10 @@ class _GalleryPageState extends State<GalleryPage> {
     return 'Could not complete this operation. ${error is FileSystemException ? error.message : error}';
   }
 
-  Future<void> _perform(Future<void> Function() action) async {
+  Future<void> _perform(
+    Future<void> Function() action, {
+    bool reloadGallery = true,
+  }) async {
     if (busy) return;
     setState(() {
       busy = true;
@@ -137,13 +192,15 @@ class _GalleryPageState extends State<GalleryPage> {
     } catch (e) {
       error = _message(e);
     } finally {
-      try {
-        projects = await store.list(trash: trash);
-        await layout.load();
-      } catch (e) {
-        error ??= _message(e);
+      if (reloadGallery || error != null) {
+        try {
+          projects = await store.list(trash: trash);
+          await layout.load();
+        } catch (e) {
+          error ??= _message(e);
+        }
       }
-      if (mounted) setState(() => busy = false);
+      _finishAction();
     }
   }
 
@@ -310,7 +367,9 @@ class _GalleryPageState extends State<GalleryPage> {
     projects = await store.list();
   }
 
-  Future<void> _importPackage() => _perform(() async {
+  Future<void> _importPackage() => _perform(() => _importPackageFile(null));
+
+  Future<void> _importPackageFile(File? incoming) async {
     final copied =
         <({GalleryProject project, String? stackId, String? stackName})>[];
     try {
@@ -330,7 +389,7 @@ class _GalleryPageState extends State<GalleryPage> {
           stackId: item.stackId,
           stackName: stackName,
         ));
-      }, visitBook: (source, name) async {
+      }, incoming: incoming, visitBook: (source, name) async {
         final project = await store.create(name, initializeDrawing: (file) async {
           final book = await PageBook.open(source);
           await book.copyPublishedTo(file.parent,validate:true);
@@ -366,7 +425,7 @@ class _GalleryPageState extends State<GalleryPage> {
         SnackBar(content: Text('Imported ${copied.length} drawings.')),
       );
     }
-  });
+  }
 
   Future<void> _migrateDrawings() async {
     final complete = File('${store.root.path}/native-gallery-migrated-v1');
@@ -468,7 +527,14 @@ class _GalleryPageState extends State<GalleryPage> {
   Future<void> _openVault() => _perform(() async {
     final shield = VaultShield.of(context);
     if (shield == null || !await authenticateVault(context, store) || !mounted) return;
-    final route = MaterialPageRoute<void>(builder: (_) => PrivateDrawings(store: store, editor: widget.editor, cardWidth: layout.cardWidth));
+    final route = MaterialPageRoute<void>(
+      builder: (_) => PrivateDrawings(
+        store: store,
+        editor: widget.editor,
+        cardWidth: layout.cardWidth,
+        previewSize: layout.previewSize,
+      ),
+    );
     await shield.begin(store);
     try {
       if (!mounted) return;
@@ -586,13 +652,21 @@ class _GalleryPageState extends State<GalleryPage> {
   Future<void> _toggleTrash() => _perform(() async => trash = !trash);
 
   void _selectDrawings() => setState(() {
+    _previewSizeOpen = false;
     selecting = true;
     reordering = false;
   });
 
-  void _toggleReorder() => setState(() => reordering = !reordering);
+  void _toggleReorder() => setState(() {
+    _previewSizeOpen = false;
+    reordering = !reordering;
+  });
 
   void _back() {
+    if (_previewSizeOpen) {
+      _togglePreviewSize();
+      return;
+    }
     if (reordering) {
       setState(() => reordering = false);
       return;
@@ -632,7 +706,8 @@ class _GalleryPageState extends State<GalleryPage> {
     final allSelected =
         visibleDrawings.isNotEmpty && visibleDrawings.every(selected.contains);
     return PopScope<void>(
-      canPop: !selecting && !reordering && !trash && stack == null,
+      canPop:
+          !_previewSizeOpen && !selecting && !reordering && !trash && stack == null,
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop && !busy) _back();
       },
@@ -679,7 +754,7 @@ class _GalleryPageState extends State<GalleryPage> {
             if (initialized && !trash && !selecting && !reordering)
               PopupMenuButton<String>(
                 tooltip: 'Import',
-                icon: const Icon(Icons.file_upload_outlined),
+                icon: const Icon(Icons.move_to_inbox_outlined),
                 enabled: !busy,
                 onSelected: (choice) {
                   switch (choice) {
@@ -742,7 +817,8 @@ class _GalleryPageState extends State<GalleryPage> {
               IconButton(
                 tooltip: 'Preview size',
                 icon: const Icon(Icons.grid_view_outlined),
-                onPressed: busy ? null : _sizePicker,
+                isSelected: _previewSizeOpen,
+                onPressed: busy || ids.isEmpty ? null : _togglePreviewSize,
               ),
               IconButton(
                 tooltip: 'Select drawings',
@@ -802,11 +878,12 @@ class _GalleryPageState extends State<GalleryPage> {
                   } else if (s == 'select') {
                     _selectDrawings();
                   } else if (s == 'size') {
-                    _sizePicker();
+                    _togglePreviewSize();
                   } else if (s == 'reorder') {
                     _toggleReorder();
                   } else if (s == 'trash') {
                     reordering = false;
+                    _previewSizeOpen = false;
                     _toggleTrash();
                   } else if (s == 'settings') {
                     _openSettings();
@@ -817,9 +894,10 @@ class _GalleryPageState extends State<GalleryPage> {
                     const PopupMenuItem(value: 'rename', child: Text('Rename stack')),
                     const PopupMenuItem(value: 'unstack', child: Text('Unstack')),
                   ],
-                  const PopupMenuItem(
+                  PopupMenuItem(
                     value: 'size',
-                    child: Text('Preview size'),
+                    enabled: !reordering && ids.isNotEmpty,
+                    child: const Text('Preview size'),
                   ),
                   PopupMenuItem(
                     value: 'reorder',

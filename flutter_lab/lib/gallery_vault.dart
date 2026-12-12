@@ -269,8 +269,10 @@ class PrivateDrawings extends StatefulWidget {
     required this.store,
     required this.editor,
     required this.cardWidth,
+    this.previewSize,
   });
   final int cardWidth;
+  final double? previewSize;
   final GalleryStore store;
   final Widget Function(GalleryProject) editor;
   @override
@@ -354,9 +356,11 @@ class _PrivateDrawingsState extends State<PrivateDrawings> {
               preferredWidth: widget.cardWidth,
               scaledCaption: MediaQuery.textScalerOf(context).scale(36),
               artworkRatios: projects.map((p) => p.aspectRatio),
+              previewSize: widget.previewSize,
+              requireCaption: true,
             );
             return GridView.builder(
-              padding: EdgeInsets.all(masonry.gap),
+              padding: EdgeInsets.symmetric(vertical: masonry.gap),
               gridDelegate: masonry,
               itemCount: projects.length,
               itemBuilder: (_, index) {

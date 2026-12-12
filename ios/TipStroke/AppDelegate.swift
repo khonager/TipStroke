@@ -232,6 +232,40 @@ private final class SharedEditorController: FlutterViewController, UIPencilInter
 
 final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     var window: UIWindow?
+    private var projects: FlutterMethodChannel?
+    private var pending: [URL] = []
+
+    func scene(_ scene: UIScene, openURLContexts contexts: Set<UIOpenURLContext>) {
+        for context in contexts {
+            let url = context.url
+            guard url.isFileURL, url.pathExtension.lowercased() == "tipstroke" else { continue }
+            pending.append(url)
+        }
+        if !pending.isEmpty { projects?.invokeMethod("available", arguments: nil) }
+    }
+
+    private func takeProject(_ result: @escaping FlutterResult) {
+        guard !pending.isEmpty else { result(nil); return }
+        let source = pending.removeFirst()
+        if !pending.isEmpty { projects?.invokeMethod("available", arguments: nil) }
+        DispatchQueue.global(qos: .userInitiated).async {
+            let scoped = source.startAccessingSecurityScopedResource()
+            defer { if scoped { source.stopAccessingSecurityScopedResource() } }
+            let target = FileManager.default.temporaryDirectory
+                .appendingPathComponent("incoming-\(UUID().uuidString).tipstroke")
+            do {
+                let size = try source.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
+                guard size <= 2 * 1024 * 1024 * 1024 else { throw CocoaError(.fileReadTooLarge) }
+                try FileManager.default.copyItem(at: source, to: target)
+                DispatchQueue.main.async { result(target.path) }
+            } catch {
+                try? FileManager.default.removeItem(at: target)
+                DispatchQueue.main.async {
+                    result(FlutterError(code: "open_project", message: "Could not read this TipStroke project.", details: nil))
+                }
+            }
+        }
+    }
 
     func windowScene(_ windowScene: UIWindowScene, didUpdate previousCoordinateSpace: UICoordinateSpace,
                      interfaceOrientation previousInterfaceOrientation: UIInterfaceOrientation,
@@ -245,6 +279,12 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         let engine = FlutterEngine(name: "TipStroke.Drawing", project: nil, allowHeadlessExecution: false)
         precondition(engine.run(), "Could not start Flutter")
         GeneratedPluginRegistrant.register(with: engine)
+        projects = FlutterMethodChannel(name: "dev.tipstroke/incoming-projects", binaryMessenger: engine.binaryMessenger)
+        projects?.setMethodCallHandler { [weak self] call, result in
+            guard call.method == "take", let self else { result(FlutterMethodNotImplemented); return }
+            self.takeProject(result)
+        }
+        self.scene(scene, openURLContexts: connectionOptions.urlContexts)
         window.rootViewController = SharedEditorController(engine: engine, nibName: nil, bundle: nil)
         window.tintColor = .systemOrange
         self.window = window

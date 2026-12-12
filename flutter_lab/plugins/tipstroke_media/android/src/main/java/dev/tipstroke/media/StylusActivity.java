@@ -1,5 +1,6 @@
 package dev.tipstroke.media;
 
+import android.content.Intent;
 import android.content.SharedPreferences;
 import android.os.Build;
 import android.os.PowerManager;
@@ -26,6 +27,13 @@ import java.util.Set;
 /** Android key events expose device identity that Flutter's KeyEvent discards. */
 public final class StylusActivity extends FlutterActivity {
     private MethodChannel stylus;
+    private IncomingProjects projects;
+
+    @Override protected void onNewIntent(@NonNull Intent intent) {
+        super.onNewIntent(intent);
+        projects.receive(intent);
+    }
+
     private EventChannel rotationChannel;
     private DisplayManager.DisplayListener rotationListener;
 
@@ -42,6 +50,8 @@ public final class StylusActivity extends FlutterActivity {
 
     @Override public void configureFlutterEngine(@NonNull FlutterEngine engine) {
         super.configureFlutterEngine(engine);
+        projects = new IncomingProjects(getApplicationContext(), engine.getDartExecutor().getBinaryMessenger());
+        projects.receive(getIntent());
         rotationChannel = new EventChannel(engine.getDartExecutor().getBinaryMessenger(), "dev.tipstroke/display-rotation");
         rotationChannel.setStreamHandler(new EventChannel.StreamHandler() {
             @Override public void onListen(Object arguments, EventChannel.EventSink sink) {
@@ -92,6 +102,7 @@ public final class StylusActivity extends FlutterActivity {
     }
 
     @Override public void cleanUpFlutterEngine(@NonNull FlutterEngine engine) {
+        projects.close();
         stopDisplayListener();
         if (rotationChannel != null) rotationChannel.setStreamHandler(null);
         rotationChannel = null;
