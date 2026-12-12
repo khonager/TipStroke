@@ -187,9 +187,7 @@ class _FramePreview extends ValueNotifier<ui.Image?> {
       for (final layer in snapshot.layers)
         {
           for (final key in layer.tiles.keys)
-            key: WeakReference(
-              CelTiles.identityOf(layer.tiles, key)!,
-            ),
+            key: WeakReference(CelTiles.identityOf(layer.tiles, key)!),
         },
     ];
     pending = (snapshot, target);
@@ -260,8 +258,12 @@ class _FrameThumbnailState extends State<FrameThumbnail> {
     dimension: widget.size,
     child: ValueListenableBuilder<ui.Image?>(
       valueListenable: entry!,
-      builder: (context, image, child) =>
-          image == null ? child! : RawImage(image: image, fit: BoxFit.contain),
+      builder: (context, image, child) => image == null
+          ? child!
+          : RotatedBox(
+              quarterTurns: widget.doc.galleryRotationQuarterTurns,
+              child: RawImage(image: image, fit: BoxFit.contain),
+            ),
       child: const SizedBox.shrink(),
     ),
   );

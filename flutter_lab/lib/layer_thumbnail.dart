@@ -217,7 +217,7 @@ class _LayerArtworkThumbnailState extends State<LayerArtworkThumbnail> {
     dimension: widget.size,
     child: Center(
       child: AspectRatio(
-        aspectRatio: widget.doc.width / widget.doc.height,
+        aspectRatio: widget.doc.pageWidth / widget.doc.pageHeight,
         child: CustomPaint(
           painter: const _Checkerboard(),
           child: _entry == null
@@ -226,15 +226,20 @@ class _LayerArtworkThumbnailState extends State<LayerArtworkThumbnail> {
                   valueListenable: _entry!,
                   builder: (context, image, child) => image == null
                       ? const SizedBox()
-                      : RawImage(
-                          image: image,
-                          color: switch (widget.doc.layerLinkedColor(widget.index)) {
-                            final color? => Color(color),
-                            null => null,
-                          },
-                          colorBlendMode: BlendMode.srcIn,
-                          fit: BoxFit.fill,
-                          filterQuality: FilterQuality.low,
+                      : RotatedBox(
+                          quarterTurns: widget.doc.galleryRotationQuarterTurns,
+                          child: RawImage(
+                            image: image,
+                            color: switch (widget.doc.layerLinkedColor(
+                              widget.index,
+                            )) {
+                              final color? => Color(color),
+                              null => null,
+                            },
+                            colorBlendMode: BlendMode.srcIn,
+                            fit: BoxFit.fill,
+                            filterQuality: FilterQuality.low,
+                          ),
                         ),
                 ),
         ),

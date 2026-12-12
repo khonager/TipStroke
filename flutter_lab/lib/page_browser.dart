@@ -85,24 +85,27 @@ class _PreviewState extends State<_Preview> {
   }
 
   @override
-  Widget build(BuildContext context) => Center(
-    child: AspectRatio(
-      aspectRatio: widget.book.width / widget.book.height,
-      child: ColoredBox(
-        color: Theme.of(context).colorScheme.surfaceContainerHighest,
-        child: FutureBuilder<File?>(
-          future: preview,
-          builder: (_, shot) => shot.data == null
-              ? Center(child: Text('${widget.index + 1}'))
-              : Image.file(
-                  shot.data!,
-                  fit: BoxFit.contain,
-                  errorBuilder: (_, _, _) =>
-                      Center(child: Text('${widget.index + 1}')),
-                ),
+  Widget build(BuildContext context) => FutureBuilder<File?>(
+    future: preview,
+    builder: (_, shot) {
+      // The PNG already has this individual page's size and orientation.
+      Widget placeholder() => Center(
+        child: AspectRatio(
+          aspectRatio: widget.book.width / widget.book.height,
+          child: ColoredBox(
+            color: Theme.of(context).colorScheme.surfaceContainerHighest,
+            child: Center(child: Text('${widget.index + 1}')),
+          ),
         ),
-      ),
-    ),
+      );
+      return shot.data == null
+          ? placeholder()
+          : Image.file(
+              shot.data!,
+              fit: BoxFit.contain,
+              errorBuilder: (_, _, _) => placeholder(),
+            );
+    },
   );
 }
 

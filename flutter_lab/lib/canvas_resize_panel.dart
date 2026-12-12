@@ -22,7 +22,7 @@ class _ResizePanel extends StatefulWidget {
 }
 
 class _ResizePanelState extends State<_ResizePanel> {
-  late final int w = widget.doc.width, h = widget.doc.height;
+  late final int w = widget.doc.pageWidth, h = widget.doc.pageHeight;
   final fields = {
     for (final k in ['Width', 'Height', 'Left', 'Top', 'Right', 'Bottom'])
       k: TextEditingController(),
@@ -61,7 +61,8 @@ class _ResizePanelState extends State<_ResizePanel> {
       for (int x = 0; x < tw; x++) {
         final px = math.min(w - 1, (x * factor).floor()),
             py = math.min(h - 1, (y * factor).floor());
-        final p = widget.doc.compositePixel(px, py), a = (p >>> 24) / 255;
+        final (sx, sy) = widget.doc.page.source(px, py);
+        final p = widget.doc.compositePixel(sx, sy), a = (p >>> 24) / 255;
         final i = (y * tw + x) * 4;
         for (var c = 0; c < 3; c++)
           buffer[i + c] = (((p >> (16 - c * 8)) & 255) * a + 255 * (1 - a))
@@ -144,12 +145,7 @@ class _ResizePanelState extends State<_ResizePanel> {
   Future<void> apply() async {
     setState(() => busy = true);
     try {
-      final applied = await widget.doc.resizeArtwork(
-        edges.width(w),
-        edges.height(h),
-        offsetX: edges.left,
-        offsetY: edges.top,
-      );
+      final applied = await widget.doc.resizePage(edges);
       if (mounted) Navigator.pop(context, applied);
     } catch (e) {
       if (mounted)

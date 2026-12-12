@@ -9,8 +9,9 @@ import 'motion_export.dart';
 Future<void> showDrawingProgress(
   BuildContext context,
   ProgressRecording recording,
-  String name,
-) async {
+  String name, {
+  int turns = 0,
+}) async {
   await recording.drained;
   if (!context.mounted) return;
   final ready = recording.prepareOriginalPlayback();
@@ -20,7 +21,7 @@ Future<void> showDrawingProgress(
       builder: (_) => FutureBuilder<void>(
         future: ready,
         builder: (_, state) => state.connectionState == ConnectionState.done
-            ? _Replay(recording: recording, name: name)
+            ? _Replay(recording: recording, name: name, turns: turns)
             : const AlertDialog(
                 title: Text('Opening drawing progress'),
                 content: LinearProgressIndicator(),
@@ -34,7 +35,12 @@ Future<void> showDrawingProgress(
 }
 
 class _Replay extends StatefulWidget {
-  const _Replay({required this.recording, required this.name});
+  const _Replay({
+    required this.recording,
+    required this.name,
+    required this.turns,
+  });
+  final int turns;
   final ProgressRecording recording;
   final String name;
   @override
@@ -71,7 +77,10 @@ class _ReplayState extends State<_Replay> {
           ..reset()
           ..start();
         final recording = widget.recording;
-        final scale = math.min(1.0, 512 / math.max(recording.width, recording.height));
+        final scale = math.min(
+          1.0,
+          512 / math.max(recording.width, recording.height),
+        );
         final w = math.max(1, (recording.width * scale).round());
         final h = math.max(1, (recording.height * scale).round());
         final rgba = await renderProgressFrame(recording, requested, w, h);
@@ -162,7 +171,10 @@ class _ReplayState extends State<_Replay> {
                       Semantics(
                         image: true,
                         label: 'Drawing progress replay',
-                        child: RawImage(image: image, fit: BoxFit.contain),
+                        child: RotatedBox(
+                          quarterTurns: widget.turns,
+                          child: RawImage(image: image, fit: BoxFit.contain),
+                        ),
                       ),
                     if (desired != displayed && !playing && error == null)
                       const Align(
@@ -225,10 +237,15 @@ class _ReplayState extends State<_Replay> {
                   setState(() => playing = false);
                   showClipExport(
                     context,
-                    progressSource(r, r.width, r.height),
+                    progressSource(r, r.width, r.height, turns: widget.turns),
                     '${widget.name} progress',
-                    progressAtSpeed: (speed) =>
-                        progressSource(r, r.width, r.height, speed: speed),
+                    progressAtSpeed: (speed) => progressSource(
+                      r,
+                      r.width,
+                      r.height,
+                      turns: widget.turns,
+                      speed: speed,
+                    ),
                   );
                 },
           child: const Text('Export'),

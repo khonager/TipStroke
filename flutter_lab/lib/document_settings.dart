@@ -10,6 +10,7 @@ import 'photo_controls.dart';
 import 'photo_scale_slider.dart';
 import 'filter_dialogs.dart';
 import 'canvas_resize_panel.dart';
+import 'canvas_resize.dart';
 import 'photo_import.dart';
 import 'layer_thumbnail.dart';
 import 'layer_drop.dart';
@@ -90,7 +91,7 @@ class _DocumentSettingsState extends State<_DocumentSettings> {
               Padding(
                 padding: const EdgeInsets.only(top: 12),
                 child: Text(
-                  '${doc.width} × ${doc.height} → ${(doc.width + divisor - 1) ~/ divisor} × ${(doc.height + divisor - 1) ~/ divisor} px',
+                  '${doc.pageWidth} × ${doc.pageHeight} → ${(doc.pageWidth + divisor - 1) ~/ divisor} × ${(doc.pageHeight + divisor - 1) ~/ divisor} px',
                 ),
               ),
               const Text(
@@ -130,7 +131,7 @@ class _DocumentSettingsState extends State<_DocumentSettings> {
   bool importingPhoto = false;
 
   Future<void> resize(int width, int height) async {
-    if (width < doc.width || height < doc.height) {
+    if (width < doc.pageWidth || height < doc.pageHeight) {
       final approved = await showDialog<bool>(
         context: context,
         builder: (context) => AlertDialog(
@@ -152,7 +153,9 @@ class _DocumentSettingsState extends State<_DocumentSettings> {
       );
       if (approved != true || !mounted) return;
     }
-    final changed = await doc.resizeArtwork(width, height);
+    final changed = await doc.resizePage(
+      CanvasEdges(0, 0, width - doc.pageWidth, height - doc.pageHeight),
+    );
     if (mounted) update(changed);
   }
 
@@ -163,7 +166,7 @@ class _DocumentSettingsState extends State<_DocumentSettings> {
     final canvasOptions = <Widget>[
       Text('Canvas and layers', style: theme.titleLarge),
       const SizedBox(height: 12),
-      Text('${doc.width} × ${doc.height} px', style: theme.titleMedium),
+      Text('${doc.pageWidth} × ${doc.pageHeight} px', style: theme.titleMedium),
       Align(
         alignment: Alignment.centerLeft,
         child: TextButton.icon(
@@ -196,7 +199,7 @@ class _DocumentSettingsState extends State<_DocumentSettings> {
           ])
             ChoiceChip(
               label: Text(w == h ? '$w square' : '$w × $h'),
-              selected: doc.width == w && doc.height == h,
+              selected: doc.pageWidth == w && doc.pageHeight == h,
               onSelected: (selected) {
                 if (selected) resize(w, h);
               },

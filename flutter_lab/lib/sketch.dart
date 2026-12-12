@@ -21,6 +21,7 @@ import 'tip_adjustments.dart';
 
 import 'selection_geometry.dart';
 import 'canvas_resize.dart';
+import 'page_orientation.dart';
 import 'cel_tiles.dart';
 part 'selection_edits.dart';
 part 'shadow_pull.dart';
@@ -261,6 +262,19 @@ class SketchDiskImage {
 
 class Sketch {
   int galleryRotationQuarterTurns = 0;
+  PageOrientation get page => PageOrientation(width, height, galleryRotationQuarterTurns);
+  int get pageWidth => page.displayWidth;
+  int get pageHeight => page.displayHeight;
+
+  Future<bool> resizePage(CanvasEdges edges) {
+    // Undo each clockwise turn of the visible edge labels.
+    for (var i = 0; i < galleryRotationQuarterTurns; i++) {
+      edges = CanvasEdges(edges.top, edges.right, edges.bottom, edges.left);
+    }
+    return resizeArtwork(edges.width(width), edges.height(height),
+        offsetX: edges.left, offsetY: edges.top);
+  }
+
   int _onionBefore = 1, _onionAfter = 1;
   double _onionOpacity = .3;
   bool _onionPreview = false;

@@ -260,9 +260,15 @@ alpha to layers clipped to it while a separate paint cel displays the filtered r
 Drawings using this flag use package schema 14 and iOS schema 9 so older readers
 can detect the feature. An absent flag displays the photo normally.
 
+### Flutter page orientation
+
+Each page uses the existing `galleryRotationQuarterTurns` field for its clockwise orientation (0–3, default 0). A 1600 × 900 sheet turned once displays and exports at 900 × 1600. Width, height, paint tiles, cel data and photo poses stay in the original coordinate system. The editor maps visible resize edges to that grid. Fit, reopening, previews and exports use the saved turn. All replay steps use the final page orientation, including imported recordings and steps from before the turn. Original recordings without a saved page use zero turns.
+
+A gesture changes the camera while fingers move. Finishing in a different quarter-turn triggers the existing asynchronous save and reuses unchanged tile files. PNG export streams one tile row or column at a time. Ordinary animation writes directly into the oriented output frame. Video and drawing progress exports rotate the composed frame on a worker.
+
 ### Flutter editable copies
 
-Opening a native drawing in Flutter creates a separate project. Layer and frame IDs, the selected cel, exposure, shared backgrounds, image transforms, and gallery orientation survive editable package exchange. A one-frame animation retains its timing. Flutter reads the selected raster cel from its frame directory, with a fallback to ordinary layer tiles for older exchange writers.
+Opening a native drawing in Flutter creates a separate project. Layer and frame IDs, the selected cel, exposure, shared backgrounds, image transforms, and page orientation survive editable package exchange. A one-frame animation retains its timing. Flutter reads the selected raster cel from its frame directory, with a fallback to ordinary layer tiles for older exchange writers.
 
 Native drawing-process recordings and undo history stay with the original project. Flutter starts a new recording from the imported artwork. Exporting the edited copy as `.tipstroke` carries the artwork and timeline. Use drawing-progress video or frame-sequence export to share a Flutter recording.
 

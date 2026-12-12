@@ -9,6 +9,10 @@ The native Linux runner opens the shared Flutter gallery. Desktop checks cover d
 
 Multi-page projects support horizontal and vertical page turns, a thumbnail gallery, linked project colors, and editable exchange. The page navigator shares the editor toolbar surface. The shared tests cover a 10,000-page index jump, editing across page turns, and project exchange. Physical iPad page-turn performance remains open.
 
+## Page orientation
+
+The shared editor keeps each page’s nearest quarter-turn through Fit, reopening, drawing progress and animation export. Regression tests cover rotated edges, unchanged tile files and pixel placement in portrait exports. On Android and iOS, verify a 16:9 sheet turned to 9:16 beside an unchanged landscape page, then check replay and an exported movie on the device.
+
 ## Tablet comparison, 10 December
 
 | Priority | Observed difference | Change to check |

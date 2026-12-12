@@ -3,6 +3,7 @@ import 'dart:math';
 import 'dart:typed_data';
 
 import 'page_book.dart';
+import 'page_orientation.dart';
 import 'native_import.dart' show isNativeDrawingId;
 
 class GalleryProject {
@@ -117,8 +118,7 @@ class GalleryStore {
             await input.setPosition(max(0, length - 256));
             footer = String.fromCharCodes(await input.read(256));
           }
-          final turns = RegExp(r'"galleryRotationQuarterTurns":(-?\d+)').firstMatch(footer);
-          final rotated = int.tryParse(turns?[1] ?? '')?.isOdd ?? false;
+          final rotated = PageOrientation.fromFooter(footer)?.isOdd ?? false;
           return rotated ? h / w : w / h;
         }
       }

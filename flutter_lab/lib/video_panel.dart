@@ -182,6 +182,7 @@ Future<ClipKey?> showClipPlacement(
     local,
     clip,
     doc.width / doc.height,
+    doc.galleryRotationQuarterTurns,
     () => clipSourceFrame(
       doc,
       project,
@@ -639,7 +640,9 @@ class _VideoPanelState extends State<_VideoPanel> with SingleTickerProviderState
               onTap: !_ticker.isActive ? null : _play,
               child: ColoredBox(
                 color: Colors.black,
-                child: texturePose != null
+                child: RotatedBox(
+                  quarterTurns: doc.galleryRotationQuarterTurns,
+                  child: texturePose != null
                     ? Center(
                         child: AspectRatio(
                           aspectRatio: doc.width / doc.height,
@@ -650,6 +653,7 @@ class _VideoPanelState extends State<_VideoPanel> with SingleTickerProviderState
                         ),
                       )
                     : RawImage(image: image, fit: BoxFit.contain),
+                ),
               ),
             ),
           ),
@@ -1102,6 +1106,7 @@ class _PoseDialog extends StatefulWidget {
     this.local,
     this.clip,
     this.aspect,
+    this.turns,
     this.load,
     this.previewFrame,
     this.blendedFrame,
@@ -1121,6 +1126,7 @@ class _PoseDialog extends StatefulWidget {
   final ValueChanged<ClipKey?> finish;
   final Future<Uint8List> Function(ClipKey) previewFrame;
   final double aspect;
+  final int turns;
   final Future<ui.Image> Function() load;
   final int local;
   final VideoClip clip;
@@ -1179,11 +1185,14 @@ class _PoseState extends State<_PoseDialog> {
                         return const Text('Could not preview this frame.');
                       if (!result.hasData)
                         return const CircularProgressIndicator();
-                      return Image.memory(
-                        result.data!,
-                        fit: BoxFit.contain,
-                        width: double.infinity,
-                        height: double.infinity,
+                      return RotatedBox(
+                        quarterTurns: widget.turns,
+                        child: Image.memory(
+                          result.data!,
+                          fit: BoxFit.contain,
+                          width: double.infinity,
+                          height: double.infinity,
+                        ),
                       );
                     },
                   ),
@@ -1290,7 +1299,13 @@ class _PoseState extends State<_PoseDialog> {
 
   Widget get placementPad => SizedBox(
     height: expanded ? double.infinity : 160,
-    child: Center(
+    child: RotatedBox(
+      quarterTurns: widget.viewport == null ? widget.turns : 0,
+      child: _placementSurface,
+    ),
+  );
+
+  Widget get _placementSurface => Center(
       child: AspectRatio(
         aspectRatio: widget.aspect,
         child: LayoutBuilder(
@@ -1386,8 +1401,7 @@ class _PoseState extends State<_PoseDialog> {
           },
         ),
       ),
-    ),
-  );
+    );
 
   Widget slider(
     String name,

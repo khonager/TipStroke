@@ -181,7 +181,7 @@ class _CanvasPreviewState extends State<CanvasPreview>
     builder: (context, constraints) {
       final area = constraints.biggest;
       if (area.width < 48 || area.height < 48) return const SizedBox.shrink();
-      final ratio = (widget.doc.width / widget.doc.height).clamp(.4, 2.5);
+      final ratio = (widget.doc.pageWidth / widget.doc.pageHeight).clamp(.4, 2.5);
       final limit = math.min(420.0, math.min(area.width, area.height * ratio));
       final minWidth = math.min(limit, math.max(64.0, 56 * ratio));
       final width =
@@ -352,7 +352,7 @@ class _CanvasPreviewState extends State<CanvasPreview>
                               ? Center(
                                   child: AspectRatio(
                                     aspectRatio:
-                                        widget.doc.width / widget.doc.height,
+                                        widget.doc.pageWidth / widget.doc.pageHeight,
                                     child: ColoredBox(
                                       color: Color(
                                         widget.doc.effectiveBackground,
@@ -360,7 +360,10 @@ class _CanvasPreviewState extends State<CanvasPreview>
                                     ),
                                   ),
                                 )
-                              : RawImage(image: _image, fit: BoxFit.contain),
+                              : RotatedBox(
+                                  quarterTurns: widget.doc.galleryRotationQuarterTurns,
+                                  child: RawImage(image: _image, fit: BoxFit.contain),
+                                ),
                         ),
                 ),
               ),

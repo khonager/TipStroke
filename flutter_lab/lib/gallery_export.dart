@@ -69,6 +69,7 @@ Future<T> _withGalleryClip<T>(
           recording,
           recording.width,
           recording.height,
+          turns: await SketchStore(project.sketchFile).readOrientation(),
           speed: speed,
         ),
       );

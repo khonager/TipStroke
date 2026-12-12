@@ -1586,7 +1586,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     } else if (v == 'progress') {
       final history = recording;
       if (history != null) {
-        await showDrawingProgress(context, history, widget.title);
+        await showDrawingProgress(context, history, widget.title, turns: doc.galleryRotationQuarterTurns);
       } else if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
@@ -1931,7 +1931,10 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
               if (_strokeViewport != rect) setState(() => _strokeViewport = rect);
             },
             doc: doc,
-            onOrientationChanged: _save,
+            onOrientationChanged: () {
+              setState(() {});
+              _save();
+            },
             onPhotoErase: _finishPhotoErase,
             saveGestures: _saveBrushPreferences,
             clipPlayback: clipPlayback,
@@ -3159,6 +3162,8 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
       )
       .clamp(.01, 10);
 
+  double get _fitAngle => widget.doc.galleryRotationQuarterTurns * math.pi / 2;
+
   void _animateFit() {
     final start = fitStart;
     if (start == null) return;
@@ -3171,9 +3176,10 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
     setState(() {
       // Both original editors interpolate magnification by a ratio and move
       // the document point beneath the viewport center toward the paper center.
-      final scale = start.scale * math.exp(math.log(_fitScale(0) / start.scale) * progress);
+      final target = _fitScale(widget.doc.galleryRotationQuarterTurns);
+      final scale = start.scale * math.exp(math.log(target / start.scale) * progress);
       zoom = scale / _fitScale(fittedTurns);
-      rotation = start.angle * remaining;
+      rotation = _fitAngle + start.angle * remaining;
       pan = rotate(start.centerOffset * (remaining * scale), rotation);
     });
   }
@@ -3182,9 +3188,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
     fitStart = null;
     setState(() {
       zoom = 1;
-      fittedTurns = 0;
-      rotation = 0;
-      saveOrientation();
+      restoreOrientation();
       pan = Offset.zero;
     });
   }
@@ -3196,11 +3200,11 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
     }
     fitStart = (
       scale: base * zoom,
-      angle: math.atan2(math.sin(rotation), math.cos(rotation)),
+      angle: math.atan2(math.sin(rotation - _fitAngle), math.cos(rotation - _fitAngle)),
       centerOffset: rotate(pan, -rotation) / (base * zoom),
     );
     _fitTileStep = overviewStep(
-      _fitScale(0) * View.of(context).devicePixelRatio,
+      _fitScale(widget.doc.galleryRotationQuarterTurns) * View.of(context).devicePixelRatio,
       Sketch.tileSize,
     );
     fitAnimation.forward(from: 0);
@@ -4397,6 +4401,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
         quickFit.finish(e.timeStamp);
     if (didFit) {
       chord.moved = true;
+      saveOrientation();
       fit();
     }
     final shortcut = fingerDragShortcut;

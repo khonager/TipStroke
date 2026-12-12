@@ -9,6 +9,7 @@ import 'package:flutter/material.dart';
 import 'package:image/image.dart' as img;
 
 import 'sketch.dart';
+import 'page_orientation.dart';
 import 'native_package.dart';
 import 'video_renderer.dart';
 import 'gallery_thumbnail.dart';
@@ -105,8 +106,12 @@ Uint8List encodeArtwork(
   final doc = Sketch()..restoreFromDisk(request.document);
   final step = request.divisor;
   if (![1, 2, 4].contains(step)) throw ArgumentError.value(step, 'divisor');
-  final width = (doc.width + step - 1) ~/ step,
-      height = (doc.height + step - 1) ~/ step;
+  final page = PageOrientation(
+    (doc.width + step - 1) ~/ step,
+    (doc.height + step - 1) ~/ step,
+    doc.galleryRotationQuarterTurns,
+  );
+  final width = page.displayWidth, height = page.displayHeight;
   final paper = request.format == ArtworkFormat.jpeg;
   final png = request.format == ArtworkFormat.png ? _PngChunks() : null;
   final channels = paper ? 3 : 4;
@@ -126,53 +131,53 @@ Uint8List encodeArtwork(
   }
   const size = Sketch.tileSize;
   final backdrop = request.whitePaper ? doc.effectiveBackground : 0;
-  for (int ty = 0; ty < doc.rows; ty++) {
-    final tiles = media == null
-        ? List.generate(
-            doc.columns,
-            (tx) => doc.compositeTile(
-              ty * doc.columns + tx,
-              includeBackground: request.whitePaper,
-            ),
-          )
-        : null;
-    for (int row = 0; row < size && ty * size + row < doc.height; row += step) {
-      final scanline = png == null ? null : Uint8List(1 + width * channels);
-      final y = (ty * size + row) ~/ step;
-      for (int x = 0; x < width; x++) {
-        final sx = x * step;
-        final offset = (y * width + x) * 4;
-        final p = alreadyComposed && media != null
-            ? rgbaPixel(media, offset)
-            : media == null
-            ? (tiles![sx ~/ size]?[row * size + sx % size] ?? backdrop)
-            : compositeMediaPixel(
-                doc,
-                sx,
-                ty * size + row,
-                media,
-                offset,
-                backdrop,
-              );
-        final alpha = p >>> 24;
-        int channel(int shift) {
-          final c = (p >>> shift) & 255;
-          return paper ? (c * alpha + 255 * (255 - alpha) + 127) ~/ 255 : c;
-        }
-
-        final r = channel(16), g = channel(8), b = channel(0);
-        if (scanline == null) {
-          bitmap!.setPixelRgba(x, y, r, g, b, paper ? 255 : alpha);
-        } else {
-          final i = 1 + x * channels;
-          scanline[i] = r;
-          scanline[i + 1] = g;
-          scanline[i + 2] = b;
-          if (!paper) scanline[i + 3] = alpha;
-        }
-      }
-      if (scanline != null) compressor!.add(scanline);
+  // Scan one source tile row (or column for portrait turns) at a time.
+  final vertical = page.turns.isOdd;
+  var band = -1;
+  var tiles = <Uint32List?>[];
+  for (var y = 0; y < height; y++) {
+    final (firstX, firstY) = page.source(0, y);
+    final next = (vertical ? firstX : firstY) * step ~/ size;
+    if (media == null && next != band) {
+      band = next;
+      tiles = List.generate(
+        vertical ? doc.rows : doc.columns,
+        (i) => doc.compositeTile(
+          vertical ? i * doc.columns + band : band * doc.columns + i,
+          includeBackground: request.whitePaper,
+        ),
+      );
     }
+    final scanline = png == null ? null : Uint8List(1 + width * channels);
+    for (int x = 0; x < width; x++) {
+      final (u, v) = page.source(x, y);
+      final sx = u * step, sy = v * step;
+      final offset = (v * page.width + u) * 4;
+      final p = alreadyComposed && media != null
+          ? rgbaPixel(media, offset)
+          : media == null
+          ? (tiles[(vertical ? sy : sx) ~/ size]?[(sy % size) * size +
+                    sx % size] ??
+                backdrop)
+          : compositeMediaPixel(doc, sx, sy, media, offset, backdrop);
+      final alpha = p >>> 24;
+      int channel(int shift) {
+        final c = (p >>> shift) & 255;
+        return paper ? (c * alpha + 255 * (255 - alpha) + 127) ~/ 255 : c;
+      }
+
+      final r = channel(16), g = channel(8), b = channel(0);
+      if (scanline == null) {
+        bitmap!.setPixelRgba(x, y, r, g, b, paper ? 255 : alpha);
+      } else {
+        final i = 1 + x * channels;
+        scanline[i] = r;
+        scanline[i + 1] = g;
+        scanline[i + 2] = b;
+        if (!paper) scanline[i + 3] = alpha;
+      }
+    }
+    if (scanline != null) compressor!.add(scanline);
   }
   if (png != null) {
     compressor!.close();
@@ -294,7 +299,7 @@ class _ExportDialogState extends State<_ExportDialog> {
                 DropdownMenuItem(
                   value: d,
                   child: Text(
-                    '${100 ~/ d}% · ${(widget.doc.width + d - 1) ~/ d} × ${(widget.doc.height + d - 1) ~/ d}',
+                    '${100 ~/ d}% · ${(widget.doc.pageWidth + d - 1) ~/ d} × ${(widget.doc.pageHeight + d - 1) ~/ d}',
                   ),
                 ),
             ],

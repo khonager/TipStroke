@@ -10,6 +10,7 @@ import 'package:image/image.dart' as img;
 
 import 'mp4_export.dart';
 import 'sketch.dart';
+import 'page_orientation.dart';
 import 'progress_recording.dart';
 import 'video_renderer.dart';
 
@@ -125,6 +126,51 @@ Future<T> withExportPhotoFrames<T>(
   }
 }
 
+// Apply the final page orientation once, after compositing all media and
+// fitting historical sheets. Individual recording frames may have older turns.
+ClipSource _oriented(ClipSource raw, int turns) {
+  if (turns == 0) return raw;
+  return (
+    playbackMode: raw.playbackMode,
+    count: raw.count,
+    fps: raw.fps,
+    width: turns.isOdd ? raw.height : raw.width,
+    height: turns.isOdd ? raw.width : raw.height,
+    frame: raw.frame,
+    ticks: raw.ticks,
+    sameRenderedFrame: raw.sameRenderedFrame,
+    renderVideo: (index, width, height) async {
+      final page = PageOrientation(
+        turns.isOdd ? height : width,
+        turns.isOdd ? width : height,
+        turns,
+      );
+      if (raw.renderVideo == null) {
+        // Ordinary animation writes directly into the oriented output buffer.
+        return renderClipFrame(
+          await raw.frame(index), page.width, page.height, turns: turns,
+        );
+      }
+      final rgba = await raw.renderVideo!(index, page.width, page.height);
+      return compute(_turnFrame, (page, rgba));
+    },
+  );
+}
+
+Uint8List _turnFrame((PageOrientation, Uint8List) input) {
+  final (page, rgba) = input;
+  final source = Uint32List.sublistView(rgba);
+  final result = Uint32List(source.length);
+  var i = 0;
+  for (var y = 0; y < page.displayHeight; y++) {
+    for (var x = 0; x < page.displayWidth; x++) {
+      final (sx, sy) = page.source(x, y);
+      result[i++] = source[sy * page.width + sx];
+    }
+  }
+  return result.buffer.asUint8List();
+}
+
 ClipSource timelineSource(
   Sketch document, {
   Directory? project,
@@ -197,7 +243,7 @@ ClipSource timelineSource(
       return copy;
     }
 
-    return (
+    return _oriented((
       playbackMode: copy.playbackMode,
       count: count,
       fps: fps,
@@ -243,7 +289,7 @@ ClipSource timelineSource(
           backgroundOnly: copy.drawingFrameAtUs(time(i)) < 0,
         );
       },
-    );
+    ), copy.galleryRotationQuarterTurns);
   }
   final order = [
     for (var i = 0; i < copy.frameCount; i++)
@@ -264,7 +310,7 @@ ClipSource timelineSource(
       }
     }
   }
-  return (
+  return _oriented((
     playbackMode: copy.playbackMode,
     count: order.length,
     renderVideo: null,
@@ -278,7 +324,7 @@ ClipSource timelineSource(
       return copy;
     },
     ticks: (i) => order[i].ticks,
-  );
+  ), copy.galleryRotationQuarterTurns);
 }
 
 ClipSource progressSource(
@@ -286,7 +332,8 @@ ClipSource progressSource(
   int width,
   int height, {
   ProgressExportSpeed speed = ProgressExportSpeed.normal,
-}) => (
+  int turns = 0,
+}) => _oriented((
   playbackMode: PlaybackMode.loop,
   count: progress.count,
   renderVideo: (index, w, h) => renderProgressFrame(progress, index, w, h),
@@ -296,7 +343,7 @@ ClipSource progressSource(
   height: height,
   frame: progress.frame,
   ticks: (_) => 1,
-);
+), turns);
 
 /// Keep the entire historical sheet visible inside the final replay frame.
 Future<Uint8List> renderProgressFrame(
@@ -332,11 +379,13 @@ typedef _FrameInput = ({
   int h,
   Uint8List? video,
   bool includePaper,
+  int turns,
 });
 Uint8List _render(_FrameInput input) {
   final doc = Sketch()..restoreFromDisk(input.snapshot);
   final paper = input.includePaper ? doc.effectiveBackground : 0;
   final bytes = Uint8List(input.w * input.h * 4);
+  final page = PageOrientation(input.w, input.h, input.turns);
   const tile = Sketch.tileSize;
   var lastRow = -1;
   var tiles = <Uint32List?>[];
@@ -354,13 +403,13 @@ Uint8List _render(_FrameInput input) {
     }
     for (int x = 0; x < input.w; x++) {
       final sx = ((x + .5) * doc.width / input.w).floor();
-      final i = (y * input.w + x) * 4;
+      final i = page.destination(x, y) * 4;
       final v = input.video;
       final int p;
       if (v == null) {
         p = tiles[sx ~/ tile]?[(sy % tile) * tile + sx % tile] ?? paper;
       } else {
-        p = compositeMediaPixel(doc, sx, sy, v, i, paper);
+        p = compositeMediaPixel(doc, sx, sy, v, (y * input.w + x) * 4, paper);
       }
       bytes[i] = p >> 16 & 255;
       bytes[i + 1] = p >> 8 & 255;
@@ -377,12 +426,13 @@ Future<Uint8List> renderClipFrame(
   int h, {
   Uint8List? video,
   bool backgroundOnly = false,
+  int turns = 0,
 }) {
   final visible = frame.snapshotForDisk(
     currentFrameOnly: true,
     backgroundOnly: backgroundOnly,
   );
-  return renderClipSnapshot(visible, w, h, video: video);
+  return renderClipSnapshot(visible, w, h, video: video, turns: turns);
 }
 
 Future<Uint8List> renderClipSnapshot(
@@ -391,7 +441,9 @@ Future<Uint8List> renderClipSnapshot(
   int h, {
   Uint8List? video,
   bool includePaper = true,
+  int turns = 0,
 }) => compute(_render, (
+  turns: turns,
   snapshot: snapshot,
   w: w,
   h: h,

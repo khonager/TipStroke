@@ -4,6 +4,7 @@ import 'dart:math';
 import 'dart:typed_data';
 import 'package:flutter/foundation.dart' show compute;
 import 'sketch.dart';
+import 'page_orientation.dart';
 import 'native_replay_files.dart';
 import 'cel_tiles.dart';
 
@@ -123,6 +124,27 @@ class SketchStore {
         map['revision'] is! String)
       throw const FormatException('Invalid sketch manifest');
     return map;
+  }
+
+  /// The progress archive remains usable without a readable working drawing.
+  /// Only read the manifest footer, even for a long animation.
+  Future<int> readOrientation() async {
+    for (final source in [file, _previous]) {
+      try {
+        final input = await source.open();
+        try {
+          await input.setPosition(max(0, await input.length() - 256));
+          final footer = String.fromCharCodes(await input.read(256));
+          final turns = PageOrientation.fromFooter(footer);
+          if (turns != null) return turns;
+        } finally {
+          await input.close();
+        }
+      } on FileSystemException {
+        // Original recordings can precede the first Flutter save.
+      }
+    }
+    return 0;
   }
 
   Future<String?> _identity() async {
