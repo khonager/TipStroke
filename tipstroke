@@ -28,6 +28,7 @@ case "${1:-help}" in
       xcodebuild -workspace ios/TipStrokeFlutter.xcworkspace -scheme TipStroke -configuration Debug -destination 'generic/platform=iOS Simulator' -derivedDataPath build/ios/DerivedData CODE_SIGNING_ALLOWED=NO build
     fi
     ;;
+  linux) shift; cd flutter_lab; exec flutter run -d linux "$@" ;;
   emulator-setup|laptop-setup) sh tools/laptop-emulator.sh setup ;;
   laptop|desktop|emulator|android-emulator) sh tools/laptop-emulator.sh run ;;
   test) test_app ;;
@@ -52,6 +53,7 @@ case "${1:-help}" in
       '  ./tipstroke install  Install it on a connected Android phone or emulator' \
       '  ./tipstroke ios      Build the shared iOS simulator app (macOS/Xcode)' \
       '  ./tipstroke ios-test [iPhone|iPad|both]  Test the shared iOS app and native regressions' \
+      '  ./tipstroke linux    Run the native Flutter desktop app' \
       '  ./tipstroke laptop   Build and run the Android app in the Linux emulator' \
       '  ./tipstroke emulator-setup  Create the Android tablet emulator (one time)' \
       '  ./tipstroke emulator Build and run the Android app in that emulator' \

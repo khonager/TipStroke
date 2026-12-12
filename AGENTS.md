@@ -26,6 +26,7 @@ TipStroke is a local-first drawing app for Android and iOS. Optimize for “open
 ./tipstroke install
 ./tipstroke test
 ./tipstroke check
+./tipstroke linux    # native Flutter Linux desktop
 ./tipstroke laptop   # Linux, using the Android build
 ./tipstroke ios      # macOS, using the Flutter workspace
 ./tipstroke ios-test

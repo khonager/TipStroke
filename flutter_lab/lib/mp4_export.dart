@@ -1,4 +1,7 @@
 import 'dart:io';
+import 'dart:convert';
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform;
 import 'dart:typed_data';
 
 import 'package:flutter_quick_video_encoder/flutter_quick_video_encoder.dart';
@@ -42,6 +45,59 @@ Future<void> writeMp4(
   bool opened = false;
   try {
     final w = (width + 1) & ~1, h = (height + 1) & ~1;
+    if (defaultTargetPlatform == TargetPlatform.linux) {
+      final encoder = await Process.start('ffmpeg', [
+        '-nostdin',
+        '-v',
+        'error',
+        '-y',
+        '-f',
+        'rawvideo',
+        '-pixel_format',
+        'rgba',
+        '-video_size',
+        '${width}x$height',
+        '-framerate',
+        '$fps',
+        '-i',
+        'pipe:0',
+        '-vf',
+        'pad=$w:$h:0:0',
+        '-an',
+        '-c:v',
+        'libx264',
+        '-pix_fmt',
+        'yuv420p',
+        '-movflags',
+        '+faststart',
+        '-f',
+        'mp4',
+        file.absolute.path,
+      ]);
+      final errors = encoder.stderr.transform(utf8.decoder).join();
+      final output = encoder.stdout.drain<void>();
+      try {
+        int count = 0;
+        await encoder.stdin.addStream(
+          frames.map((frame) {
+            if (frame.length != width * height * 4)
+              throw const FormatException('Incomplete video frame');
+            count++;
+            return frame;
+          }),
+        );
+        await encoder.stdin.close();
+        if (await encoder.exitCode != 0)
+          throw StateError('Video encoding failed. ${await errors}');
+        if (count == 0) throw StateError('The animation contains no frames.');
+      } finally {
+        encoder.kill();
+        await encoder.exitCode;
+        await output;
+        await errors;
+      }
+      return;
+    }
     await FlutterQuickVideoEncoder.setLogLevel(LogLevel.error);
     await FlutterQuickVideoEncoder.setup(
       width: w,

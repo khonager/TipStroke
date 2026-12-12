@@ -1,8 +1,26 @@
 import 'dart:async';
+import 'dart:io';
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
+import 'package:path_provider/path_provider.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 const _channel = MethodChannel('dev.tipstroke/media');
+
+Future<File> _linuxLog() async =>
+    File('${(await getApplicationSupportDirectory()).path}/editor.log');
+Future<void> _pendingLog = Future.value();
+
+Future<String> _readLinuxLog(bool clear) async {
+  await _pendingLog;
+  final file = await _linuxLog();
+  if (!await file.exists()) return 'No events recorded.';
+  if (clear) {
+    await file.delete();
+    return 'No events recorded.';
+  }
+  return file.readAsString();
+}
 
 Future<void> recordEditorError(
   String action,
@@ -10,6 +28,26 @@ Future<void> recordEditorError(
   StackTrace stack,
 ) async {
   final event = '$action: $error\n$stack';
+  if (defaultTargetPlatform == TargetPlatform.linux) {
+    _pendingLog = _pendingLog
+        .then((_) async {
+          final file = await _linuxLog();
+          final append =
+              await file.exists() && await file.length() < 128 * 1024;
+          final message = event.length > 8192
+              ? event.substring(0, 8192)
+              : event;
+          await file.writeAsString(
+            '${DateTime.now().toIso8601String()} $message\n',
+            mode: append ? FileMode.append : FileMode.write,
+          );
+        })
+        .catchError((Object _) {
+          /* The original error remains visible. */
+        });
+    await _pendingLog;
+    return;
+  }
   try {
     await _channel.invokeMethod<void>('recordEditorError', {
       'event': event.length <= 8192 ? event : event.substring(0, 8192),
@@ -41,13 +79,15 @@ class _EditorLogDialogState extends State<EditorLogDialog> {
   Future<void> _refresh({bool clear = false}) async {
     setState(() => busy = true);
     try {
-      if (clear)
+      if (clear && defaultTargetPlatform != TargetPlatform.linux)
         await _channel
             .invokeMethod<void>('clearEditorLog')
             .timeout(const Duration(seconds: 12));
-      final text = await _channel
-          .invokeMethod<String>('readEditorLog')
-          .timeout(const Duration(seconds: 12));
+      final text = defaultTargetPlatform == TargetPlatform.linux
+          ? await _readLinuxLog(clear)
+          : await _channel
+                .invokeMethod<String>('readEditorLog')
+                .timeout(const Duration(seconds: 12));
       if (mounted)
         setState(() {
           report = text ?? 'No events recorded.';

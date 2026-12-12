@@ -1,5 +1,5 @@
 {
-  description = "TipStroke Flutter and Android emulator development shell";
+  description = "TipStroke Flutter desktop and Android development shell";
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
   outputs = { self, nixpkgs }:
     let system = "x86_64-linux"; pkgs = import nixpkgs { inherit system; };
@@ -7,7 +7,7 @@
       devShells.${system}.default = pkgs.mkShell {
         # Android Studio and Gradle are intentionally omitted: the former is
         # unfree in nixpkgs and the repository already carries a Gradle wrapper.
-        packages = with pkgs; [ flutterPackages.v3_50 jdk17 python3 scrcpy ];
+        packages = with pkgs; [ flutterPackages.v3_50 jdk17 python3 scrcpy clang cmake ninja pkg-config gtk3 libportal ffmpeg ];
         shellHook = ''
           export JAVA_HOME="${pkgs.jdk17}"
           export TIPSTROKE_NIX_SHELL=1
@@ -21,7 +21,7 @@
           # Use the host's installed ICDs (including proprietary NVIDIA), not an
           # AMD/Intel-specific driver or the emulator's software Vulkan driver.
           export XDG_DATA_DIRS="/run/opengl-driver/share:''${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
-          echo "TipStroke shell ready. Run ./tipstroke laptop (Android emulator) or ./tipstroke build."
+          echo "TipStroke shell ready. Run ./tipstroke linux (native), ./tipstroke laptop (emulator) or ./tipstroke build."
         '';
       };
     };

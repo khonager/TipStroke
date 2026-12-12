@@ -1,4 +1,5 @@
 import 'dart:ui';
+import 'package:flutter/foundation.dart' show TargetPlatform, defaultTargetPlatform;
 
 enum FingerDrag {
   draw('Draw'),
@@ -26,7 +27,7 @@ enum PenShortcut {
 
 class GestureOptions {
   static const snapAngles = [5, 15, 30, 45, 90];
-  bool focusedDrawing = true;
+  bool focusedDrawing = defaultTargetPlatform != TargetPlatform.linux;
   bool imageSnapping = false;
   int imageSnapAngle = 15;
   double imageSnapStrength = .5;
@@ -36,6 +37,7 @@ class GestureOptions {
       three = PenShortcut.redo,
       primary = PenShortcut.eraser,
       secondary = PenShortcut.undo;
+  final tabletButtons = <String, PenShortcut>{};
   int holdMs = 420, fillAnimationMs = 500;
   double smudge = .45;
   bool rejectPalm = true, hover = true, rotationLocked = false;
@@ -48,6 +50,8 @@ class GestureOptions {
     'hold': hold.name,
     'two': two.name,
     'three': three.name,
+    if (tabletButtons.isNotEmpty)
+      'tabletButtons': tabletButtons.map((key, action) => MapEntry(key, action.name)),
     'primary': primary.name,
     'secondary': secondary.name,
     'holdMs': holdMs,
@@ -70,6 +74,14 @@ class GestureOptions {
     hold = readEnum(PenShortcut.values, 'hold', hold);
     two = readEnum(PenShortcut.values, 'two', two);
     three = readEnum(PenShortcut.values, 'three', three);
+    tabletButtons.clear();
+    if (json['tabletButtons'] case final Map bindings) {
+      for (final entry in bindings.entries) {
+        final key = entry.key;
+        final action = PenShortcut.values.where((item) => item.name == entry.value).firstOrNull;
+        if (key is String && action != null && action != PenShortcut.none) tabletButtons[key] = action;
+      }
+    }
     primary = readEnum(PenShortcut.values, 'primary', primary);
     secondary = readEnum(PenShortcut.values, 'secondary', secondary);
     if (json['holdMs'] case final int v) holdMs = v.clamp(150, 1500);

@@ -1,5 +1,7 @@
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/material.dart';
 import 'gesture_options.dart';
+import 'tablet_buttons.dart';
 import 'tip_adjustments.dart';
 import 'editor_log.dart';
 import 'export_destination.dart';
@@ -63,24 +65,29 @@ Future<void> showGestureSettings(
                 title: const Text('Brush size unit'),
                 subtitle: Text(_sizeUnitLabel(context, tips.useScreenSize)),
                 onTap: () async {
-                  final screen = await chooseBrushSizeUnit(context, tips.useScreenSize);
+                  final screen = await chooseBrushSizeUnit(
+                    context,
+                    tips.useScreenSize,
+                  );
                   if (screen != null && context.mounted) {
                     setState(() => tips.useScreenSize = screen);
                   }
                 },
               ),
-              ListTile(
-                leading: const Icon(Icons.save_alt),
-                contentPadding: EdgeInsets.zero,
-                title: const Text('Export destination'),
-                onTap: () => showExportSettings(context),
-              ),
-              ListTile(
-                leading: const Icon(Icons.add_photo_alternate_outlined),
-                contentPadding: EdgeInsets.zero,
-                title: const Text('Image import picker'),
-                onTap: () => showImageImportSettings(context),
-              ),
+              if (defaultTargetPlatform != TargetPlatform.linux)
+                ListTile(
+                  leading: const Icon(Icons.save_alt),
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Export destination'),
+                  onTap: () => showExportSettings(context),
+                ),
+              if (defaultTargetPlatform != TargetPlatform.linux)
+                ListTile(
+                  leading: const Icon(Icons.add_photo_alternate_outlined),
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Image import picker'),
+                  onTap: () => showImageImportSettings(context),
+                ),
               ListTile(
                 leading: const Icon(Icons.bug_report_outlined),
                 contentPadding: EdgeInsets.zero,
@@ -113,8 +120,10 @@ Future<void> showGestureSettings(
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
                 title: const Text('Focused drawing mode'),
-                subtitle: const Text(
-                  'Hide the system navigation bar while drawing. Swipe from the edge to reveal it.',
+                subtitle: Text(
+                  defaultTargetPlatform == TargetPlatform.linux
+                      ? 'Use a full-screen window while drawing.'
+                      : 'Hide the system navigation bar while drawing. Swipe from the edge to reveal it.',
                 ),
                 value: g.focusedDrawing,
                 onChanged: (v) => setState(() => g.focusedDrawing = v),
@@ -135,6 +144,28 @@ Future<void> showGestureSettings(
                 g.secondary,
                 (v) => g.secondary = v,
               ),
+              if (defaultTargetPlatform == TargetPlatform.linux) ...[
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Assign tablet button'),
+                  leading: const Icon(Icons.keyboard),
+                  onTap: () async {
+                    await addTabletButton(context, g);
+                    if (context.mounted) setState(() {});
+                  },
+                ),
+                for (final entry in g.tabletButtons.entries)
+                  ListTile(
+                    title: Text(entry.key),
+                    subtitle: Text(entry.value.label),
+                    trailing: IconButton(
+                      tooltip: 'Remove binding',
+                      icon: const Icon(Icons.close),
+                      onPressed: () =>
+                          setState(() => g.tabletButtons.remove(entry.key)),
+                    ),
+                  ),
+              ],
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
                 title: const Text('Ignore touch while pen is down'),

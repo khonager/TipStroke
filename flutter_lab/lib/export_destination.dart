@@ -159,6 +159,11 @@ Future<bool> deliverExportFile(
 }
 
 Future<bool> shareExportFiles(BuildContext context, List<XFile> files) async {
+  if (defaultTargetPlatform == TargetPlatform.linux) {
+    return await const MethodChannel('dev.tipstroke/desktop').invokeMethod<bool>(
+      'shareFiles', [for (final file in files) file.path],
+    ) ?? false;
+  }
   final box = context.findRenderObject() as RenderBox;
   final center = box.localToGlobal(box.size.center(Offset.zero));
   final result = await SharePlus.instance.share(

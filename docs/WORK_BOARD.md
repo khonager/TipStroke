@@ -2,6 +2,9 @@
 
 **Last updated 12 December 2026.** Android and iOS now launch the Flutter gallery directly. The upgrade migrates native drawings automatically. An Android API 35 in-place debug upgrade of a drawing created with the Kotlin editor preserved every painted pixel and the replay bytes. A cold restart showed one copy. The signed Android dev update was published. The iPhone simulator upgrade and cross-platform artwork checks passed. TestFlight processed build 86 for internal testers. The iPad UI check captured its blank reference before the paper appeared. Its screenshot check now waits for rendered paper.
 
+The native Linux runner opens the shared Flutter gallery. Desktop checks cover drawing persistence, tablet shortcut binding and MP4 encoding/decoding. Input from a physical XP-Pen remains to be verified. [Linux setup](LINUX.md)
+
+
 ## Tablet comparison, 10 December
 
 | Priority | Observed difference | Change to check |

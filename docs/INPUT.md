@@ -34,7 +34,9 @@
 
 ## Linux input
 
-The Linux launcher runs the Android APK in an emulator. A resizable scrcpy window forwards pointer events to the Android drawing surface. When the input path supplies a mouse event, drawing uses mouse pressure. Check pressure, tilt and eraser behavior on the intended pad and host configuration. [Linux setup](LINUX.md)
+The native Linux runner uses Flutter pressure, hover, eraser and barrel-button events. It reads GTK tilt axes for the corresponding pen timestamp. In **Gestures and pen**, **Assign tablet button** learns a GTK pad button or a keyboard shortcut emitted by the tablet driver. Bindings are local to the editor.
+
+The Pantheon launcher runs the Android APK in an emulator. A resizable scrcpy window forwards pointer events to the Android drawing surface. When the input path supplies a mouse event, drawing uses mouse pressure. Check pressure, tilt and eraser behavior on the intended pad and host configuration. [Linux setup](LINUX.md)
 
 ## Original Android stylus handling
 

@@ -1,6 +1,6 @@
 # TipStroke
 
-TipStroke is a local-first raster drawing app. Android, iPhone and iPad use one Flutter gallery and editor. Linux runs the Android app through Pantheon. See the [migration build and device checks](docs/FLUTTER_LAB.md).
+TipStroke is a local-first raster drawing app. Android, iPhone, iPad and native Linux use one Flutter gallery and editor. See the [migration build and device checks](docs/FLUTTER_LAB.md).
 
 [Open the current Flutter migration work board](docs/WORK_BOARD.md)
 
@@ -24,7 +24,11 @@ Use **Import → Photo** to start a canvas with a paint layer above the photo. *
 
 To reposition a selection, drag it, lift, and try another position. Tap the canvas, tap **Select** again, or choose another drawing tool to place it. One undo restores the entire move. [Shared editor controls and migration notes](docs/FLUTTER_LAB.md)
 
-## Linux through Pantheon
+## Linux
+
+Run `nix develop` and then `./tipstroke linux` for the native Flutter app. To launch with Flutter directly, run `flutter run -d linux` from `flutter_lab/`. Tablet pen buttons and express keys can be assigned in **Settings → Gestures and pen**.
+
+### Pantheon
 
 Pantheon runs the signed Android APK with an Android emulator and a resizable scrcpy window. Choose the channel you want on x86_64 Linux with KVM access.
 

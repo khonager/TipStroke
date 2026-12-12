@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show TargetPlatform, defaultTargetPlatform;
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -214,7 +215,7 @@ class VaultPasscodeDialogState extends State<VaultPasscodeDialog> {
             ),
           ),
     actions: [
-      if (stage == _Stage.unlock)
+      if (stage == _Stage.unlock && defaultTargetPlatform != TargetPlatform.linux)
         TextButton(
           onPressed: busy ? null : recovery,
           child: const Text('Forgot passcode?'),
@@ -224,7 +225,7 @@ class VaultPasscodeDialogState extends State<VaultPasscodeDialog> {
           onPressed: busy ? null : () => recovery(cancel: true),
           child: const Text('Cancel reset'),
         ),
-      if (widget.configure && stage == _Stage.current)
+      if (widget.configure && stage == _Stage.current && defaultTargetPlatform != TargetPlatform.linux)
         TextButton(
           onPressed: busy ? null : () => submit(remove: true),
           child: const Text('Remove passcode'),

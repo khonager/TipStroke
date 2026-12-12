@@ -5,10 +5,10 @@ import 'dart:io';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
-import 'package:flutter/foundation.dart' show listEquals;
+import 'package:flutter/foundation.dart' show defaultTargetPlatform, listEquals;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart'
-    show Clipboard, ClipboardData, HardwareKeyboard, HapticFeedback, LogicalKeyboardKey;
+    show Clipboard, ClipboardData, HardwareKeyboard, HapticFeedback, KeyUpEvent, KeyRepeatEvent, LogicalKeyboardKey;
 import 'package:flutter/material.dart';
 import 'package:path_provider/path_provider.dart';
 
@@ -36,6 +36,8 @@ import 'brush_library_panel.dart';
 import 'brush_shelf.dart';
 import 'gesture_options.dart';
 import 'stylus_input.dart';
+import 'tablet_buttons.dart';
+import 'linux_pen.dart';
 import 'stylus_hover.dart';
 import 'gesture_panel.dart';
 import 'brush_catalog.dart';
@@ -259,6 +261,20 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     }
   }
 
+  StreamSubscription<String>? _tabletPresses;
+
+  bool _tabletButton(String key, {bool repeat = false}) {
+    final action = brushPrefs?.gestures.tabletButtons[key];
+    final paper = surface.currentState;
+    if (action == null || paper == null || !ready || exiting ||
+        ModalRoute.isCurrentOf(context) != true) return false;
+    if (!repeat) {
+      paper.finishPenContact();
+      _shortcut(action, paper.lastPenPoint ?? const Offset(-1, -1));
+    }
+    return true;
+  }
+
   @override
   void didHaveMemoryPressure() {
     _thumbnailWarmup?.cancel();
@@ -269,6 +285,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _tabletPresses?.cancel();
     clipPlayback.dispose();
     stylusHost.setActive(false);
     stylusHost.setDrawingFocus(null);
@@ -555,6 +572,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
   @override
   void initState() {
     super.initState();
+    if (defaultTargetPlatform == TargetPlatform.linux) _tabletPresses = TabletButtons.presses.listen((key) => _tabletButton(key));
     WidgetsBinding.instance.addObserver(this);
     _load();
     _brushesLoaded = _readBrushPreferences();
@@ -1229,6 +1247,35 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     return true;
   }
 
+  Future<void> _saveBeforeExit() async {
+    await _flushPending();
+    await preferenceWrite;
+    await recording?.drained;
+    final project = widget.sketchFile;
+    if (ready && store != null && project != null) {
+      try {
+        await saveGalleryThumbnail(doc, project);
+      } catch (error) {
+        debugPrint('Saving gallery thumbnail failed: $error');
+      }
+    }
+  }
+
+  @override
+  Future<ui.AppExitResponse> didRequestAppExit() async {
+    if (defaultTargetPlatform != TargetPlatform.linux) return ui.AppExitResponse.exit;
+    if (_blockingFill || committingPhoto) return ui.AppExitResponse.cancel;
+    surface.currentState?.finishPenContact();
+    if (doc.stopLiveRecording()) _changed();
+    try {
+      await _saveBeforeExit();
+      return ui.AppExitResponse.exit;
+    } catch (_) {
+      if (mounted) setState(() => error = 'Could not save before closing. Try again.');
+      return ui.AppExitResponse.cancel;
+    }
+  }
+
   bool exiting = false;
   Future<void> _exitEditor() async {
     if (surface.currentState?.cancelMove() == true) return;
@@ -1237,17 +1284,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     _editableFill?.cancel();
     exiting = true;
     try {
-      await _flushPending();
-      await preferenceWrite;
-      await recording?.drained;
-      final project = widget.sketchFile;
-      if (ready && store != null && project != null) {
-        try {
-          await saveGalleryThumbnail(doc, project);
-        } catch (error) {
-          debugPrint('Saving gallery thumbnail failed: $error');
-        }
-      }
+      await _saveBeforeExit();
       if (mounted) Navigator.of(context).pop();
     } catch (_) {
       if (mounted)
@@ -2111,7 +2148,20 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
               surface.currentState?.fit(),
         },
       },
-      child: Focus(autofocus: true, skipTraversal: true, child: editor),
+      child: Focus(
+        autofocus: true,
+        skipTraversal: true,
+        onKeyEvent: defaultTargetPlatform == TargetPlatform.linux ? (_, event) {
+          if (event is KeyUpEvent ||
+              FocusManager.instance.primaryFocus?.context?.findAncestorWidgetOfExactType<EditableText>() != null) {
+            return KeyEventResult.ignored;
+          }
+          final key = TabletButtons.chord(event);
+          return key != null && _tabletButton(key, repeat: event is KeyRepeatEvent)
+              ? KeyEventResult.handled : KeyEventResult.ignored;
+        } : null,
+        child: editor,
+      ),
     );
   }
 }
@@ -3635,9 +3685,9 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
           1,
         )
       : 1;
-  void recordTilt(PointerEvent e) {
-    if (pen(e) && e.tilt.isFinite) {
-      widget.tiltDegrees.value = (e.tilt.abs() * 180 / math.pi)
+  void recordTilt(PointerEvent e, double tilt) {
+    if (pen(e) && tilt.isFinite) {
+      widget.tiltDegrees.value = (tilt * 180 / math.pi)
           .clamp(0, 90)
           .round();
     }
@@ -3652,7 +3702,13 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
     return widget.doc.nib == InkNib.stabilized ? 48 : 0;
   }
 
-  void down(PointerDownEvent e) {
+  int? _hoverButtonPointer;
+  void down(PointerEvent e) {
+    if (defaultTargetPlatform == TargetPlatform.linux && pen(e) && e.buttons & kStylusContact == 0) {
+      _hoverButtonPointer = e.pointer;
+      if (!widget.navigationOnly) barrelAction(e);
+      return;
+    }
     if (tipStamp != null) {
       _hideTipStamp?.cancel();
       setState(() => tipStamp = null);
@@ -3783,11 +3839,12 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
     active = e.pointer;
     stylus = pen(e);
     anchor = p;
-    recordTilt(e);
+    final angles = penAngles(e);
+    recordTilt(e, angles.tilt);
     filter.start(p, e.timeStamp);
     _lastPressure = pressure(e);
-    _lastTilt = e.tilt.abs();
-    _lastDirection = e.orientation - rotation;
+    _lastTilt = angles.tilt;
+    _lastDirection = angles.direction - rotation;
     widget.doc.strokeSpeed = 0;
     if (temporaryOriginal == null && widget.drawingAction != null) {
       if (widget.drawingAction == DrawingAction.lassoFill) {
@@ -3849,7 +3906,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
       widget.doc.start(
         p,
         pressure(e),
-        e.tilt.abs(),
+        _lastTilt,
         _lastDirection,
         canvasScale: base * zoom,
       );
@@ -3880,6 +3937,20 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
   }
 
   void drag(PointerMoveEvent e) {
+    if (_hoverButtonPointer == e.pointer) {
+      if (e.buttons & kStylusContact != 0) {
+        _hoverButtonPointer = null;
+        down(e);
+      } else if (!widget.navigationOnly) {
+        barrelAction(e);
+      }
+      return;
+    }
+    if (defaultTargetPlatform == TargetPlatform.linux && pen(e) && e.buttons & kStylusContact == 0 && pointers.containsKey(e.pointer)) {
+      end(e);
+      _hoverButtonPointer = e.pointer;
+      return;
+    }
     e = _paperEvent(e);
     if (e.pointer == mousePanPointer) {
       _navigate(mousePanPoint, e.localPosition, 1, 0);
@@ -3928,8 +3999,9 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
     }
     if (active != e.pointer) return;
     _updateStrokeEdge(e.position);
-    widget.diagnostics?.sample(pressure(e), e.tilt.abs());
-    recordTilt(e);
+    final angles = penAngles(e);
+    widget.diagnostics?.sample(pressure(e), angles.tilt);
+    recordTilt(e, angles.tilt);
     final raw = logical(e.localPosition);
     if (fillingLasso case final stroke?) {
       stroke.extend(raw);
@@ -3950,8 +4022,8 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
       return;
     }
     _lastPressure = pressure(e);
-    _lastTilt = e.tilt.abs();
-    _lastDirection = e.orientation - rotation;
+    _lastTilt = angles.tilt;
+    _lastDirection = angles.direction - rotation;
     final p = filter.sample(raw, e.timeStamp, milliseconds: smoothMs);
     widget.doc.strokeSpeed = filter.speed;
     if (widget.doc.tool == DrawingTool.smudge) {
@@ -3974,7 +4046,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
       if (shapeHold.fitted != null) {
         queueShapeAt(raw);
       } else {
-        widget.doc.extend(p, pressure(e), e.tilt.abs(), _lastDirection);
+        widget.doc.extend(p, pressure(e), _lastTilt, _lastDirection);
         if (shapeHold.tracking)
           shapeHold.sampleInput(_shapeSample(raw, e), e.position);
       }
@@ -3983,6 +4055,11 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
   }
 
   void end(PointerEvent e, {bool cancel = false}) {
+    if (_hoverButtonPointer == e.pointer) {
+      _hoverButtonPointer = null;
+      barrel = 0;
+      return;
+    }
     e = _paperEvent(e);
     if (e.pointer == mousePanPointer) {
       mousePanPointer = null;
