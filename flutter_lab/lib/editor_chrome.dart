@@ -102,7 +102,7 @@ class CanvasHeader extends StatelessWidget {
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, constraints) {
       final width = constraints.maxWidth;
-      final side = width < 390 ? 40.0 : 46.0;
+      final side = width < 440 ? 40.0 : 46.0;
       final scaler = MediaQuery.textScalerOf(context);
       final layerHeight = math.max(
         side,
@@ -133,14 +133,14 @@ class CanvasHeader extends StatelessWidget {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     if (exit != null) BackButton(onPressed: exit),
-                    SizedBox(
-                      width: width < 410 ? side : 78,
-                      child: exportMenu(width >= 410),
+                    if (width >= 360) SizedBox(
+                      width: width < 550 ? side : 78,
+                      child: exportMenu(width >= 550),
                     ),
                   ],
                 ),
               ),
-              if (width >= 550) ...[
+              if (width >= 760) ...[
                 const SizedBox(width: 14),
                 Expanded(
                   child: IgnorePointer(
@@ -182,7 +182,7 @@ class CanvasHeader extends StatelessWidget {
                           onTap: open,
                           child: SizedBox(
                             height: layerHeight,
-                            width: width >= 600
+                            width: width >= 760
                                 ? 144
                                 : width >= 425
                                 ? 106
@@ -235,10 +235,10 @@ class CanvasHeader extends StatelessWidget {
               ),
               SizedBox(width: width < 360 ? 4 : 7),
               if (colors != null) ...[
-                ChromeIsland(child: SizedBox(width: 170, child: colors)),
+                ChromeIsland(child: SizedBox(width: width < 700 ? 38 : 142, child: colors)),
                 const SizedBox(width: 4),
               ],
-              if (width >= 360) ...[
+              if (width >= 440) ...[
                 ChromeIsland(child: touchMode),
                 const SizedBox(width: 4),
               ],
@@ -256,7 +256,7 @@ class CanvasHeader extends StatelessWidget {
                       onPressed: redo,
                       icon: const Icon(Icons.redo),
                     ),
-                    if (width >= 600)
+                    if (width >= 760)
                       ValueListenableBuilder<int>(
                         valueListenable: zoomPercent,
                         builder: (context, percent, _) => Padding(
@@ -286,119 +286,28 @@ class CanvasFooter extends StatelessWidget {
   const CanvasFooter({
     super.key,
     required this.tools,
-    required this.colors,
     this.brush,
-    this.tip,
     this.selection,
     this.deselect,
-    this.touchMode,
   });
-  final Widget tools, colors;
-  final Widget? brush, tip, selection, deselect;
-  final Widget? touchMode;
+  final Widget tools;
+  final Widget? brush, selection, deselect;
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, constraints) {
-      final width = constraints.maxWidth;
-      final besideDock =
-          MediaQuery.sizeOf(context).shortestSide >= 600 && width >= 560;
-      final available = width - 16;
-      final optionWidth = besideDock
-          ? math.min(available - 230, 510.0)
-          : math.min(available, 490.0);
-      final options = ConstrainedBox(
-        constraints: BoxConstraints(maxWidth: optionWidth),
-        child: ChromeIsland(
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                if (touchMode != null) touchMode!,
-                ConstrainedBox(
-                  constraints: BoxConstraints(
-                    maxWidth: optionWidth < 350 ? 83 : 108,
-                  ),
-                  child: colors,
-                ),
-                if (tip != null) ...[
-                  const _Divider(),
-                  ConstrainedBox(
-                    constraints: BoxConstraints(
-                      maxWidth: optionWidth < 350 ? 96 : 115,
-                    ),
-                    child: tip!,
-                  ),
-                ],
-                if (deselect != null) deselect!,
-              ],
-            ),
-          ),
-        ),
-      );
-      final dock = SizedBox(
-        width: math.min(available, 206),
-        child: ChromeIsland(
-          child: Padding(
-            padding: const EdgeInsets.all(3),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [if (brush != null) brush!, tools],
-            ),
-          ),
-        ),
-      );
       return Padding(
-        padding: const EdgeInsets.fromLTRB(8, 3, 8, 7),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (selection != null)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 4),
-                child: ChromeIsland(
-                  child:
-                      !besideDock &&
-                          MediaQuery.textScalerOf(context).scale(12) > 16
-                      ? ConstrainedBox(
-                          constraints: BoxConstraints(
-                            maxHeight: MediaQuery.sizeOf(context).height * .18,
-                          ),
-                          child: SingleChildScrollView(child: selection!),
-                        )
-                      : selection!,
-                ),
-              ),
-            if (besideDock)
-              Row(children: [dock, const SizedBox(width: 8), options])
-            else if (available >= 396)
-              Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [dock, const SizedBox(width: 4), Flexible(child: options)],
-              )
-            else ...[
-              options,
-              const SizedBox(height: 4),
-              dock,
-            ],
-          ],
-        ),
+        padding: const EdgeInsets.fromLTRB(6, 2, 6, 6),
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          if (selection != null) ChromeIsland(child: selection!),
+          ChromeIsland(child: Row(children: [
+            if (brush != null) Expanded(child: SizedBox(height: 48, child: brush)),
+            if (deselect != null) deselect!,
+            tools,
+          ])),
+        ]),
       );
     },
-  );
-}
-
-class _Divider extends StatelessWidget {
-  const _Divider();
-  @override
-  Widget build(BuildContext context) => Container(
-    width: 1,
-    height: 24,
-    margin: const EdgeInsets.symmetric(horizontal: 3),
-    color: _edge,
   );
 }
 
@@ -470,8 +379,8 @@ class LandscapeCanvasWorkspace extends StatelessWidget {
                               child: Column(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
-                                  if (brush != null) brush!,
-                                  Flexible(child: tools),
+                                  if (brush != null) Expanded(child: brush!),
+                                  Flexible(flex: 3, child: tools),
                                 ],
                               ),
                             ),

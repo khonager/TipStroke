@@ -46,7 +46,7 @@ void main() {
         for (var i = 0; i < 100 && surface.evaluate().isEmpty; i++) {
           await cycle();
         }
-        final library = find.byTooltip('Pinned brush: Ink');
+        final library = find.byKey(const ValueKey('tip-button-ink-v1'));
         bool loaded() => library.evaluate().isNotEmpty;
         for (var i = 0; i < 80 && !loaded(); i++) {
           await cycle();

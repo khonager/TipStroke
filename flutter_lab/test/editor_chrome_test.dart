@@ -32,9 +32,9 @@ void main() {
     final points = <Offset>[];
     for (final y in [
       tester.getCenter(find.byTooltip('Undo')).dy,
-      tester.getCenter(find.byKey(const ValueKey('dock-pen'))).dy,
+      tester.getTopLeft(find.byKey(const ValueKey('dock-pen'))).dy - 5,
     ]) {
-      final point = [for (var x = 12; x < 618; x += 2) Offset(x.toDouble(), y)]
+      final point = [for (var x = 2; x < 628; x += 2) Offset(x.toDouble(), y)]
           .firstWhere(
             (p) =>
                 before(p.dx.round(), p.dy.round()) == 0x517b67ff &&
@@ -268,13 +268,14 @@ void main() {
       expect(surface, findsOneWidget);
       expect(tester.takeException(), isNull);
       final exit = tester.getCenter(find.byTooltip('Back'));
-      final export = tester.getCenter(
-        find.bySemanticsIdentifier('editor-export'),
-      );
+
       final undo = tester.getCenter(find.byTooltip('Undo'));
       final redo = tester.getCenter(find.byTooltip('Redo'));
-      expect((exit - export).distance, lessThan((export - undo).distance));
-      expect((undo - redo).distance, lessThan((export - undo).distance));
+      if (size.width >= 360) {
+        final export = tester.getCenter(find.bySemanticsIdentifier('editor-export'));
+        expect((exit - export).distance, lessThan((export - undo).distance));
+        expect((undo - redo).distance, lessThan((export - undo).distance));
+      }
       final layers = find.bySemanticsIdentifier('editor-layers');
       expect(layers.hitTestable(), findsOneWidget);
       expect(find.text('Layers').hitTestable(), findsOneWidget);
@@ -322,14 +323,14 @@ void main() {
           lessThan(paperRect.center.dx),
         );
         expect(
-          tester.getRect(find.byTooltip('Colors')).left,
-          greaterThan(paperRect.center.dx),
+          tester.getCenter(find.byTooltip('Colors')).dy,
+          closeTo(undo.dy, 4),
         );
-        expect(find.text('Brushes').hitTestable(), findsOneWidget);
+        expect(dockPen.hitTestable(), findsOneWidget);
         for (final label in ['Size', 'Opacity']) {
           expect(
-            find.byKey(ValueKey('tip-$label')).hitTestable(),
-            findsOneWidget,
+            find.byKey(ValueKey('tip-$label')),
+            findsNothing,
           );
         }
         await tester.tap(find.byTooltip('Canvas actions'));
@@ -432,7 +433,7 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('dock-eraser')));
       await tester.pumpAndSettle();
       expect(tester.getCenter(dockPen), penPosition);
-      await tester.tap(find.byTooltip('Export'));
+      await tester.tap(find.byTooltip(size.width < 360 ? 'Canvas actions' : 'Export'));
       await tester.pumpAndSettle();
       expect(find.text('Export artwork'), findsOneWidget);
       expect(find.text('Export editable project'), findsOneWidget);

@@ -10,7 +10,7 @@ import 'package:ink_lab/main.dart';
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
 import 'package:ink_lab/sketch.dart';
 import 'package:ink_lab/sketch_store.dart';
-import 'package:ink_lab/tip_controls.dart';
+import 'support/editor_document.dart';
 
 class _Paths extends PathProviderPlatform {
   _Paths(this.path);
@@ -97,7 +97,7 @@ void main() {
       final surface = find.byKey(const ValueKey('drawing-surface'));
       await waitFor(t, () => surface.evaluate().isNotEmpty);
       await t.pumpAndSettle();
-      final doc = t.widget<TipControls>(find.byType(TipControls)).doc;
+      final doc = editorDocument(t);
       final paint = doc.layerId(doc.activeLayer);
       final undoCount = doc.undoCount;
       await t.tap(find.byTooltip('Layers'));

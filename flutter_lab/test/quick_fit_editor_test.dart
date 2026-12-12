@@ -9,7 +9,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ink_lab/canvas_diagnostics.dart';
 import 'package:ink_lab/main.dart';
 import 'package:ink_lab/sketch.dart';
-import 'package:ink_lab/tip_controls.dart';
+import 'support/editor_document.dart';
 
 import 'support/canvas_snapshot.dart';
 
@@ -243,7 +243,7 @@ void main() {
       ),
     );
     final surface = find.byKey(const ValueKey('drawing-surface'));
-    final library = find.byTooltip('Pinned brush: Ink');
+    final library = find.byKey(const ValueKey('tip-button-ink-v1'));
     for (var i = 0; i < 100; i++) {
       if (surface.evaluate().isNotEmpty &&
           library.evaluate().isNotEmpty) {
@@ -255,7 +255,7 @@ void main() {
       await tester.pump();
     }
     final center = tester.getCenter(surface), area = tester.getSize(surface);
-    final doc = tester.widget<TipControls>(find.byType(TipControls)).doc;
+    final doc = editorDocument(tester);
     final fit = math.min(
       (area.width - 16) / doc.width,
       (area.height - 16) / doc.height,

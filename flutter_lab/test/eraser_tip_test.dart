@@ -8,7 +8,7 @@ import 'package:ink_lab/brush_preferences.dart';
 import 'package:ink_lab/photo_layer.dart';
 import 'package:ink_lab/sketch.dart';
 import 'package:ink_lab/sketch_store.dart';
-import 'package:ink_lab/tip_controls.dart';
+import 'support/editor_document.dart';
 import 'package:ink_lab/main.dart';
 
 List<LibraryBrush> presets() => LibraryBrush.parse(
@@ -289,7 +289,7 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('ink-v1')));
       await tester.pumpAndSettle();
       expect(find.byTooltip('Eraser · Ink'), findsOneWidget);
-      final doc = tester.widget<TipControls>(find.byType(TipControls)).doc;
+      final doc = editorDocument(tester);
       final center = tester.getCenter(surface);
       final contact = await tester.startGesture(center);
       await tester.pump();

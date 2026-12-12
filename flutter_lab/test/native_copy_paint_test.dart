@@ -14,7 +14,7 @@ import 'package:ink_lab/main.dart';
 import 'package:ink_lab/native_import.dart';
 import 'package:ink_lab/sketch.dart';
 import 'package:ink_lab/sketch_store.dart';
-import 'package:ink_lab/tip_controls.dart';
+import 'support/editor_document.dart';
 
 const imageLayer = {
   'id': 'photo',
@@ -232,7 +232,7 @@ void main() {
           final surface = find.byKey(const ValueKey('drawing-surface'));
           await waitFor(tester, () => surface.evaluate().isNotEmpty);
           await tester.pumpAndSettle();
-          final doc = tester.widget<TipControls>(find.byType(TipControls)).doc;
+          final doc = editorDocument(tester);
           final target = doc.activeLayer, photoIndex = existingPaint ? 1 : 0;
           expect(doc.layerCount, 2);
           expect(target, existingPaint ? 0 : 1);
@@ -321,7 +321,7 @@ void main() {
       );
       final surface = find.byKey(const ValueKey('drawing-surface'));
       await waitFor(tester, () => surface.evaluate().isNotEmpty);
-      final doc = tester.widget<TipControls>(find.byType(TipControls)).doc;
+      final doc = editorDocument(tester);
       expect(doc.activeLayer, 0);
       final gesture = await tester.startGesture(tester.getCenter(surface));
       await gesture.up();

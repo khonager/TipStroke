@@ -3,7 +3,7 @@ import 'dart:io';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:ink_lab/main.dart';
-import 'package:ink_lab/tip_controls.dart';
+import 'support/editor_document.dart';
 import 'package:ink_lab/sketch_store.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ink_lab/sketch.dart';
@@ -166,7 +166,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Place mirror center'));
       await tester.pumpAndSettle();
-      final doc = tester.widget<TipControls>(find.byType(TipControls)).doc;
+      final doc = editorDocument(tester);
       final bounds = tester.getRect(surface);
       final scale = (math.min(bounds.width, bounds.height) - 16) / 128;
       Offset screen(double x, double y) =>

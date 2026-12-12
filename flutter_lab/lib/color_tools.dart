@@ -670,9 +670,10 @@ class QuickColorShelf extends StatelessWidget {
     required this.onSourceChanged,
     this.onDropEnded,
     this.vertical = false,
+    this.compact = false,
     required this.onSelected,
   });
-  final bool vertical;
+  final bool vertical, compact;
   final ArtistColors colors;
   final List<int> drawn;
   final int selected;
@@ -737,6 +738,7 @@ class QuickColorShelf extends StatelessWidget {
         child: _swatch('Colors', selected, 32, openPicker, true),
       ),
     );
+    if (compact) return picker;
     final sourceSwitch = Tooltip(
       message: source,
       child: Semantics(
