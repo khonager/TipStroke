@@ -72,6 +72,36 @@ Future<void> waitFor(WidgetTester tester, bool Function() ready) async {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  test(
+    'native copies fit mismatched assets and pad partial edge masks',
+    () async {
+      final root = await Directory.systemTemp.createTemp('native-dimensions');
+      addTearDown(() => root.delete(recursive: true));
+      final dir = await nativeProject(root, [
+        {...imageLayer, 'originalWidthPx': 20, 'originalHeightPx': 12},
+      ], 'photo');
+      final asset = File('${dir.path}/assets/photo.source');
+      final original = await asset.readAsBytes();
+      final mask = await File(
+        '${dir.path}/layers/photo/mask/0_0.png',
+      ).create(recursive: true);
+      await mask.writeAsBytes(original);
+      final drawing = await importNativeDrawing(dir);
+      final copy = SketchStore(File('${root.path}/copy.bin'));
+      await copy.save(drawing.sketch);
+      final reopened = Sketch();
+      expect(await copy.open(reopened), isTrue);
+      final photo = reopened.layerPhoto(0)!;
+      final decoded = img.decodePng(photo.original)!;
+      expect((decoded.width, decoded.height), (20, 12));
+      expect(decoded.getPixel(19, 11).b, 255);
+      final padded = img.decodePng(photo.maskBytes)!;
+      expect(padded.getPixel(15, 11).a, 255);
+      expect(padded.getPixel(16, 11).a, 0);
+      expect(await asset.readAsBytes(), original);
+      expect(await mask.readAsBytes(), original);
+    },
+  );
   testWidgets(
     'an upgrade recovers the last revision, respects the vault and retries damaged drawings',
     (t) async {

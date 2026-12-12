@@ -469,6 +469,65 @@ Future<void> addNativePngTile(
   }
 }
 
+// Native painters fit the asset to the manifest's coordinate system. Keep
+// that geometry for masks, crops and animated poses in the editable copy.
+Future<Uint8List> _nativeImageBytes(
+  Uint8List bytes,
+  int width,
+  int height, {
+  bool mask = false,
+}) async {
+  final buffer = await ui.ImmutableBuffer.fromUint8List(bytes);
+  try {
+    final descriptor = await ui.ImageDescriptor.encoded(buffer);
+    try {
+      final w = descriptor.width, h = descriptor.height;
+      if (w == width && h == height) return bytes;
+      if (w * h > 64 * 1024 * 1024 || (mask && (w > width || h > height))) {
+        throw const FormatException('Invalid native image dimensions.');
+      }
+      final codec = await descriptor.instantiateCodec(
+        targetWidth: mask ? w : width,
+        targetHeight: mask ? h : height,
+      );
+      try {
+        final image = (await codec.getNextFrame()).image;
+        try {
+          if (!mask) return await _encodeNativePng(image);
+          // A partial edge mask occupies the top left of a transparent tile.
+          final recorder = ui.PictureRecorder();
+          ui.Canvas(recorder).drawImage(image, ui.Offset.zero, ui.Paint());
+          final picture = recorder.endRecording();
+          try {
+            final tile = await picture.toImage(width, height);
+            try {
+              return await _encodeNativePng(tile);
+            } finally {
+              tile.dispose();
+            }
+          } finally {
+            picture.dispose();
+          }
+        } finally {
+          image.dispose();
+        }
+      } finally {
+        codec.dispose();
+      }
+    } finally {
+      descriptor.dispose();
+    }
+  } finally {
+    buffer.dispose();
+  }
+}
+
+Future<Uint8List> _encodeNativePng(ui.Image image) async {
+  final data = await image.toByteData(format: ui.ImageByteFormat.png);
+  if (data == null) throw const FormatException('Cannot convert native image.');
+  return Uint8List.sublistView(data);
+}
+
 Future<PhotoLayer> _readPhoto(
   Directory directory,
   String id,
@@ -495,8 +554,18 @@ Future<PhotoLayer> _readPhoto(
     if (layer['warp'] != null) 'warp': layer['warp'],
     'coverageOnly': layer['coverageOnly'] ?? false,
   }, bytes);
+  final normalized = await _nativeImageBytes(
+    bytes,
+    source.width,
+    source.height,
+  );
   return _withMaskFolder(
-    source,
+    identical(bytes, normalized)
+        ? source
+        : PhotoLayer.fromMetadata({
+            ...source.metadata,
+            'imageBytes': normalized.length,
+          }, normalized),
     Directory('${directory.path}/layers/$id/mask'),
   );
 }
@@ -514,7 +583,12 @@ Future<PhotoLayer> _withMaskFolder(
       final m = _tileName.firstMatch(file.uri.pathSegments.last);
       if (m == null || file is! File || await file.length() > 2 * 1024 * 1024)
         throw const FormatException('Invalid source image mask.');
-      final data = await file.readAsBytes();
+      final data = await _nativeImageBytes(
+        await file.readAsBytes(),
+        256,
+        256,
+        mask: true,
+      );
       masks.add([int.parse(m[1]!), int.parse(m[2]!), data.length]);
       original.add(data);
     }
