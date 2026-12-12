@@ -2,6 +2,7 @@ import 'dart:io';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'page_book.dart';
+import 'editor_chrome.dart';
 import 'gallery_thumbnail.dart';
 import 'sketch.dart';
 import 'sketch_store.dart';
@@ -260,8 +261,7 @@ class PageControls extends StatelessWidget {
             : Icons.chevron_right,
       ),
     );
-    return Material(
-      borderRadius: BorderRadius.circular(24),
+    return ChromeIsland(
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [

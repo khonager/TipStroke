@@ -5,6 +5,10 @@
 The native Linux runner opens the shared Flutter gallery. Desktop checks cover drawing persistence, tablet shortcut binding and MP4 encoding/decoding. Input from a physical XP-Pen remains to be verified. [Linux setup](LINUX.md)
 
 
+## Multi-page editor
+
+Multi-page projects support horizontal and vertical page turns, a thumbnail gallery, linked project colors, and editable exchange. The page navigator shares the editor toolbar surface. The shared tests cover a 10,000-page index jump, editing across page turns, and project exchange. Physical iPad page-turn performance remains open.
+
 ## Tablet comparison, 10 December
 
 | Priority | Observed difference | Change to check |

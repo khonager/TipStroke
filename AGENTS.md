@@ -11,6 +11,12 @@ TipStroke is a local-first drawing app for Android and iOS. Optimize for “open
 - Layer/document IDs and schema versions are stable extension points for future vector layers, masks, and animation. Do not implement those features speculatively.
 - No accounts, network dependency, telemetry, ads, or cloud requirement.
 
+## Preserve the app design
+
+Use the current Flutter editor and gallery as the visual reference unless the user asks for a design change. Before adding a control, find the closest existing equivalent and reuse its component or theme. For on-canvas controls, start with `flutter_lab/lib/editor_chrome.dart` and use `ChromeIsland` for grouped overlays such as the page navigator. Match the shared surface opacity, border, corner radius, text and icon styles, and spacing. Use `tipStrokeTheme` for dialogs and menus.
+
+Review new controls next to the existing ones on the rendered screen. Check contrast and opacity over both light and dark artwork, and check placement and accessibility on narrow and wide layouts and with large text. Keep the canvas dominant.
+
 ## Modules
 
 - `flutter_lab/`: shared Dart gallery, drawing surface, project storage, native interchange and device plugin adapters.
