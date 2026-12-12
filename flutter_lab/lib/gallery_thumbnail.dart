@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:flutter/foundation.dart' show compute;
 import 'package:image/image.dart' as img;
 import 'sketch.dart';
+import 'page_book.dart';
 import 'gallery_resample.dart';
 import 'sketch_store.dart';
 import 'motion_export.dart' show renderClipSnapshot;
@@ -24,9 +25,10 @@ Uint8List _encode(_Preview p) {
   );
 }
 
-Future<Uint8List> galleryArtworkFile(File file, int maxEdge) async {
+Future<Uint8List> galleryArtworkFile(File file, int maxEdge,{PageBook? book}) async {
   final doc = Sketch();
   await SketchStore(file).readArtwork(doc);
+  book?.resolveColors(doc);
   return renderGalleryCover(doc, file.parent, maxEdge);
 }
 

@@ -193,7 +193,7 @@ extension _GalleryGrid on _GalleryPageState {
               key: ValueKey('thumbnail-$id'),
               project: project,
               open: open,
-              inspect: inspect,
+              cache: inspectionCache,
               enabled: !busy,
             );
           } else if (project != null) {

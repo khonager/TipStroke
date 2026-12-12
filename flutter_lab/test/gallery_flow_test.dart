@@ -520,7 +520,7 @@ void main() {
       await advance();
       await tapReady(find.text('Create'));
       await advance();
-      expect(created, (name: 'Untitled', width: 333, height: 444));
+      expect(created, (name: 'Untitled', width: 333, height: 444, layout: null));
       await tester.tap(find.text('Open'));
       await advance();
       expect(
@@ -543,7 +543,7 @@ void main() {
       await tester.pump();
       await tester.tap(find.text('Create'));
       await advance();
-      expect(created, (name: 'Untitled drawing', width: 333, height: 444));
+      expect(created, (name: 'Untitled drawing', width: 333, height: 444, layout: null));
       await tester.tap(find.text('Open'));
       await advance();
       await tapReady(find.byTooltip('Delete preset'));

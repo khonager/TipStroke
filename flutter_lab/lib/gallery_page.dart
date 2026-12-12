@@ -9,6 +9,7 @@ import 'package:path_provider/path_provider.dart';
 
 import 'package:flutter/services.dart' show PlatformException, SystemNavigator;
 import 'gallery_store.dart';
+import 'page_book.dart';
 import 'gallery_masonry.dart';
 import 'gallery_thumbnail.dart';
 import 'gallery_export.dart';
@@ -183,10 +184,13 @@ class _GalleryPageState extends State<GalleryPage> {
     if (choice == null) return;
     final project = await store.create(
       choice.name,
-      initializeDrawing: (file) => _saveNewSketch(
-        file,
-        Sketch(width: choice.width, height: choice.height),
-      ),
+      initializeDrawing: (file) async {
+        if (choice.layout case final direction?) {
+          await PageBook.create(file.parent, choice.width, choice.height, direction);
+        } else {
+          await _saveNewSketch(file, Sketch(width: choice.width, height: choice.height));
+        }
+      },
     );
     await _openNew(project);
   });
@@ -326,6 +330,12 @@ class _GalleryPageState extends State<GalleryPage> {
           stackId: item.stackId,
           stackName: stackName,
         ));
+      }, visitBook: (source, name) async {
+        final project = await store.create(name, initializeDrawing: (file) async {
+          final book = await PageBook.open(source);
+          await book.copyPublishedTo(file.parent,validate:true);
+        });
+        copied.add((project:project,stackId:null,stackName:null));
       });
     } catch (_) {
       // A partial import is recoverable from Trash.

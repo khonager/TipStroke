@@ -56,6 +56,10 @@ import 'filter_dialogs.dart';
 import 'selection_geometry.dart';
 import 'selection_panel.dart';
 import 'gallery_page.dart';
+import 'page_book.dart';
+import 'page_history.dart';
+import 'page_browser.dart';
+import 'page_exchange.dart';
 import 'gallery_vault.dart';
 import 'gallery_thumbnail.dart';
 import 'progress_recording.dart';
@@ -72,7 +76,9 @@ class InkLab extends StatelessWidget {
   Widget build(BuildContext context) {
     final gallery = GalleryPage(
       initialRoute: WidgetsBinding.instance.platformDispatcher.defaultRouteName,
-      editor: (project) => DrawingPage(
+      editor: (project) => project.book != null
+          ? BookEditor(book: project.book!, title: project.name)
+          : DrawingPage(
         sketchFile: project.sketchFile,
         title: project.name,
         brushDirectory: project.directory.parent.parent,
@@ -114,14 +120,49 @@ const _nibs = {
   InkNib.tiltShading: 'Tilt shader',
 };
 
+typedef _PageCamera = ({double zoom, double rotation, Offset pan, int fittedTurns});
+
+class BookEditor extends StatefulWidget {
+  const BookEditor({super.key, required this.book, required this.title});
+  final PageBook book;
+  final String title;
+  @override
+  State<BookEditor> createState() => _BookEditorState();
+}
+
+class _BookEditorState extends State<BookEditor> {
+  int revision = 0;
+  final history = PageHistory();
+  final cameras = <String,_PageCamera>{};
+  @override
+  Widget build(BuildContext context) => DrawingPage(
+    key: ValueKey(revision),
+    title: widget.title,
+    sketchFile: widget.book.artwork(widget.book.currentId),
+    book: widget.book,
+    pageCameras: cameras,
+    pageHistory: history,
+    brushDirectory: widget.book.directory.parent.parent,
+    onPageChange: () => setState(() => revision++),
+  );
+}
+
 class DrawingPage extends StatefulWidget {
   const DrawingPage({
     super.key,
     this.sketchFile,
+    this.book,
+    this.pageCameras,
+    this.pageHistory,
+    this.onPageChange,
     this.brushDirectory,
     this.title = 'Flutter drawing lab',
   });
   final File? sketchFile;
+  final PageBook? book;
+  final Map<String,_PageCamera>? pageCameras;
+  final PageHistory? pageHistory;
+  final VoidCallback? onPageChange;
   final Directory? brushDirectory;
   final String title;
   @override
@@ -129,10 +170,12 @@ class DrawingPage extends StatefulWidget {
 }
 
 class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
-  final doc = Sketch()
+  late final parked = widget.book == null ? null : widget.pageHistory?.take(widget.book!.currentId);
+  Object? _lastStep;
+  late final doc = parked?.doc ?? (Sketch()
     ..tool = DrawingTool.pen
     ..nib = InkNib.direct
-    ..color = 0xff25232b;
+    ..color = 0xff25232b);
   final tiltDegrees = ValueNotifier<int?>(null);
   int brushPreviewRevision = 0;
   final zoomPercent = ValueNotifier(100);
@@ -277,6 +320,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
 
   @override
   void didHaveMemoryPressure() {
+    widget.pageHistory?.releasePages();
     _thumbnailWarmup?.cancel();
     layerThumbnails.releaseUnused();
     frameThumbnails.releaseUnused();
@@ -332,13 +376,17 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       case PenShortcut.undo:
         if (surface.currentState?.cancelMove() == true) return;
         if (surface.currentState?.cancelShadowPull() == true) return;
+        if (widget.pageHistory != null) { _applyPageHistory(false); return; }
         if (doc.canUndo) {
           doc.undo();
+          widget.book?.resolveColors(doc);
           _changed();
         }
       case PenShortcut.redo:
+        if (widget.pageHistory != null) { _applyPageHistory(true); return; }
         if (doc.canRedo) {
           doc.redo();
+          widget.book?.resolveColors(doc);
           _changed();
         }
       case PenShortcut.pick:
@@ -594,10 +642,13 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
             '${(await getApplicationSupportDirectory()).path}/flutter-ink-lab/sketch.bin',
           );
       doc.videoDirectory = file.parent;
-      final opened = SketchStore(file);
-      await opened.open(doc);
+      final opened = parked?.store ?? SketchStore(file);
+      final found = parked != null || await opened.open(doc);
+      _lastStep = doc.undoToken;
+      if (widget.book != null && !found) throw const FormatException('Missing page artwork.');
+      widget.book?.resolveColors(doc);
       doc.layerMemoryAllowance = await CanvasPresets.layerMemoryAllowance();
-      if (doc.width <= 128 && doc.height <= 128)
+      if (parked == null && doc.width <= 128 && doc.height <= 128)
         doc.choosePixelTip(PixelTip.pencil);
       store = opened;
       final preference = File('${file.path}.timeline-visible');
@@ -625,12 +676,19 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     }
     if (mounted) {
       setState(() => ready = true);
+      final history = widget.pageHistory;
+      if (history?.pendingRedo case final redo?) {
+        history!.pendingRedo = null;
+        if (store != null) _applyPageHistory(redo);
+      }
       _queueDrawingPalette();
       _warmLayerThumbnails();
     }
   }
 
+  bool _pagePreviewDirty = false;
   void _save() {
+    _pagePreviewDirty = true;
     pendingSave = true;
     _flushPending()
         .ignore(); // The editor displays the error and retains unsaved work for retry.
@@ -655,6 +713,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     try {
       while (pendingSave) {
         pendingSave = false;
+        if (widget.book case final book? when book.paletteDirty) await book.save();
         await opened.save(doc);
       }
       if (mounted && error != null) setState(() => error = null);
@@ -706,6 +765,14 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Unlock this layer to change its linked color.')),
       );
+    } else if (widget.book case final book? when doc.pageColorId(doc.activeLayer) != null) {
+      final id = doc.pageColorId(doc.activeLayer)!;
+      final ink = book.colors[id]!;
+      final next = color | 0xff000000;
+      if (ink.rgb != next) {
+        doc.changePageColor(id, ink.rgb, next, (rgb) => book.setColor(id, (name:ink.name,rgb:rgb)));
+        _changed();
+      }
     } else if (doc.changeLinkedColor(doc.activeLayer, color)) {
       _changed();
     }
@@ -714,6 +781,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
   Future<void> _openColors() async {
     _paletteRequest++;
     _paletteTimer?.cancel();
+    final book = widget.book;
     final picked = await chooseArtistColor(
       context,
       doc.color,
@@ -721,8 +789,23 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       drawn: _sampleDrawingPalette(colors.drawingCount),
       sampleDrawing: _sampleDrawingPalette,
       linkedLayerName: doc.layerLinkedColor(doc.activeLayer) == null ? null : doc.layerName(doc.activeLayer),
+      bookColors: widget.book != null,
+      existingColors: book != null && book.colors.isNotEmpty && doc.layerCount < Sketch.maxLayers
+        ? Builder(builder: (dialog) => PopupMenuButton<String>(
+          tooltip: 'Use project color', child: const ListTile(leading: Icon(Icons.palette_outlined), title: Text('Use project color')),
+          itemBuilder: (_) => [for (final entry in book.colors.entries) PopupMenuItem(
+            value: entry.key, child: Row(children:[Icon(Icons.circle, color:Color(entry.value.rgb)), const SizedBox(width:8), Flexible(child:Text(entry.value.name))]))],
+          onSelected: (id) {
+            Navigator.pop(dialog,-1);
+            final ink = book.colors[id]!;
+            if (doc.addLinkedColorLayer(ink.rgb,name:ink.name,pageColorId:id)) _changed();
+          })) : null,
       addLinkedLayer: doc.layerCount < Sketch.maxLayers ? (color, name) {
-        if (doc.addLinkedColorLayer(color, name: name)) _changed();
+        final id = book == null ? null : PageBook.newId();
+        if (doc.addLinkedColorLayer(color, name: name, pageColorId: id)) {
+          if (id != null) book!.setColor(id,(name:doc.layerName(doc.activeLayer),rgb:color | 0xff000000));
+          _changed();
+        }
       } : null,
     );
     if (mounted && picked != null) _selectInk(picked);
@@ -1014,6 +1097,10 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
   }
 
   void _changed() {
+    if (widget.pageHistory case final history? when !identical(_lastStep,doc.undoToken)) {
+      _lastStep=doc.undoToken;
+      history.remember(widget.book!.currentId,_lastStep);
+    }
     doc.setOnionPreview(timelineVisible && !animationPlaying);
     _queueDrawingPalette();
     _warmLayerThumbnails();
@@ -1252,9 +1339,19 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     await preferenceWrite;
     await recording?.drained;
     final project = widget.sketchFile;
+    final book = widget.book;
+    if (book != null && project != null && !_pagePreviewDirty) {
+      final marker = File('${project.parent.path}/preview.palette');
+      if (await marker.exists() && await marker.readAsString() == book.paletteRevision) return;
+    }
     if (ready && store != null && project != null) {
       try {
         await saveGalleryThumbnail(doc, project);
+        if (widget.book case final book?) {
+          await File('${project.parent.path}/preview.palette').writeAsString(book.paletteRevision);
+          await FileImage(File('${project.parent.path}/thumbnail.png')).evict();
+          _pagePreviewDirty = false;
+        }
       } catch (error) {
         debugPrint('Saving gallery thumbnail failed: $error');
       }
@@ -1276,15 +1373,99 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     }
   }
 
+  bool _hasPageHistory(bool redo) => widget.pageHistory?.target(widget.book!.currentId,doc,redo:redo)!=null;
+  void _applyPageHistory(bool redo) {
+    final book=widget.book!,history=widget.pageHistory!;
+    final id=history.target(book.currentId,doc,redo:redo);
+    if(id!=null && id!=book.currentId){
+      _changePage(() async {
+        await book.select(await book.indexOf(id));
+        history.pendingRedo=redo;
+      });
+      return;
+    }
+    if(redo ? doc.canRedo : doc.canUndo){
+      history.apply(book.currentId,doc,redo:redo);
+      _lastStep=doc.undoToken;
+      book.resolveColors(doc);
+      _changed();
+    }
+  }
+
+  final _pages = GlobalKey<PageDeskState>();
+  bool turningPage = false;
+  Future<void> _turnPage(int index) => _changePage(() => widget.book!.select(index));
+
+  Future<void> _managePages() async {
+    final book = widget.book!;
+    if (!ready || turningPage || filling || _canvasContacts.isNotEmpty) return;
+    setState(()=>turningPage=true);
+    try {
+      await _saveBeforeExit();
+    } catch (failure) {
+      if(mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('Could not save this page. $failure')));
+      return;
+    } finally { if(mounted)setState(()=>turningPage=false); }
+    if(!mounted)return;
+    final choice = await showPageBrowser(context, book);
+    if (!mounted || choice == null) return;
+    if (choice.action == 'select') {
+      await _turnPage(choice.index!);
+    } else if (choice.action == 'layout') {
+      await _changePage(() async {
+        final previous = book.layout;
+        book.layout = PageLayout.values[choice.index!];
+        try { await book.save(); } catch (_) { book.layout = previous; rethrow; }
+      });
+    } else {
+      await _changePage(() async {
+        await book.edit(choice.action, destination: choice.index);
+        if(book.lastRemoved case final id?) widget.pageHistory?.forget(id);
+      });
+    }
+  }
+
+  Future<void> _changePage(Future<void> Function() change) async {
+    if (turningPage || !ready || exiting || filling || committingPhoto || _transformingPhoto ||
+        _canvasContacts.isNotEmpty || doc.hasFloatingMove) {
+      _pages.currentState?.reset();
+      return;
+    }
+    setState(() => turningPage = true);
+    try {
+      surface.currentState?.finishPenContact();
+      if (doc.stopLiveRecording()) _changed();
+      await _saveBeforeExit();
+      final paper = surface.currentState, cameras = widget.pageCameras;
+      if (paper != null && cameras != null) {
+        final id = widget.book!.currentId;
+        cameras.remove(id);
+        cameras[id] = (zoom:paper.zoom,pan:paper.pan,rotation:paper.rotation,fittedTurns:paper.fittedTurns);
+        if (cameras.length > 16) cameras.remove(cameras.keys.first);
+      }
+      final source = widget.book!.currentId;
+      await change();
+      if (store != null && widget.book!.lastRemoved != source) widget.pageHistory?.park(source,doc,store!,destination:widget.book!.currentId);
+      if (mounted) widget.onPageChange!();
+    } catch (e) {
+      _pages.currentState?.reset();
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Page change failed. $e')));
+    } finally {
+      if (mounted) setState(() => turningPage = false);
+    }
+  }
+
   bool exiting = false;
   Future<void> _exitEditor() async {
     if (surface.currentState?.cancelMove() == true) return;
+    surface.currentState?.finishPenContact();
     if (doc.stopLiveRecording()) _changed();
     if (exiting || _blockingFill || committingPhoto) return;
     _editableFill?.cancel();
     exiting = true;
     try {
       await _saveBeforeExit();
+      await widget.book?.finishSession();
       if (mounted) Navigator.of(context).pop();
     } catch (_) {
       if (mounted)
@@ -1340,7 +1521,16 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       surface.currentState?.abort();
       await recording?.drained;
       if (!mounted) return;
-      await exportEditableProject(context, doc, widget.title);
+      if (widget.book case final book?) {
+        await _saveBeforeExit();
+        try {
+          if (mounted) await sharePageBook(context, book, widget.title);
+        } catch (failure) {
+          if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Could not export project. $failure')));
+        }
+      } else {
+        await exportEditableProject(context, doc, widget.title);
+      }
     } else if (v == 'export') {
       surface.currentState?.abort();
       await exportArtwork(context, doc, widget.title);
@@ -1648,9 +1838,10 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       ],
     );
     clipPlayback.sync(doc, playing: animationPlaying || clipPanelPlaying);
-    final drawingSurface = ready
+    final drawingSurface = ready && (widget.book == null || store != null)
         ? _Paper(
             key: surface,
+            pageCamera:widget.pageCameras?[widget.book?.currentId],
             canOnlyNavigate: () => (animationPlaying && !doc.liveRecording) ||
                 (_timelineKey.currentState?.loadingDrawing ?? false),
             edgeAxis: tablet || _controlsHidden ? null : landscapeRails ? Axis.horizontal : Axis.vertical,
@@ -1766,12 +1957,17 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     Widget workspace(Widget controls) => Stack(
       key: _deskKey,
       fit: StackFit.expand,
-      children: [paper, SafeArea(child: controls)],
+      children: [
+        if (widget.book case final book?)
+          PageDesk(key: _pages, book: book, paper: paper, onTurn: _turnPage)
+        else paper,
+        SafeArea(child: controls),
+      ],
     );
     final editor = PopScope<void>(
       canPop: false,
       onPopInvokedWithResult: (didPop, _) {
-        if (didPop || committingPhoto) return;
+        if (didPop || committingPhoto || turningPage) return;
         if (surface.currentState?.finishClipPlacement(null) == true) return;
         if (_controlsHidden) {
           setState(() => _controlsHidden = false);
@@ -1810,12 +2006,12 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
                     openLayers: (anchor) =>
                         _canvasAction('layers', anchor: anchor),
                     undo:
-                        doc.canUndo ||
+                        doc.canUndo || _hasPageHistory(false) ||
                             doc.hasFloatingMove ||
                             surface.currentState?.shadow != null
                         ? () => _shortcut(PenShortcut.undo, Offset.zero)
                         : null,
-                    redo: doc.canRedo
+                    redo: doc.canRedo || _hasPageHistory(true)
                         ? () => _shortcut(PenShortcut.redo, Offset.zero)
                         : null,
                     exportMenu: (withLabel) => Semantics(
@@ -2011,6 +2207,8 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
                       ),
                     ),
                   ),
+                if (widget.book case final book? when !_controlsHidden && _strokeViewport == null)
+                  PageControls(book: book, desk: _pages, turn: _turnPage, manage: _managePages, add: ()=>_changePage(()=>book.edit('add'))),
                 if (error != null && _strokeViewport == null) Text(error!),
                 if (timelineVisible)
                   Offstage(
@@ -2160,7 +2358,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
           return key != null && _tabletButton(key, repeat: event is KeyRepeatEvent)
               ? KeyEventResult.handled : KeyEventResult.ignored;
         } : null,
-        child: editor,
+        child: AbsorbPointer(absorbing: turningPage, child: editor),
       ),
     );
   }
@@ -2203,6 +2401,7 @@ class _FillGuard extends StatelessWidget {
 class _Paper extends StatefulWidget {
   const _Paper({
     super.key,
+    this.pageCamera,
     required this.doc,
     required this.onChanged,
     required this.onOrientationChanged,
@@ -2232,6 +2431,7 @@ class _Paper extends StatefulWidget {
   final Axis? edgeAxis;
   final Rect? fitViewport;
   final ValueChanged<Rect?> onStrokeEdge;
+  final _PageCamera? pageCamera;
   final Sketch doc;
   final ClipPlayback clipPlayback;
   final ValueNotifier<int> zoomPercent;
@@ -3130,6 +3330,9 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
     initialPaintLayer = widget.doc.layerId(widget.doc.activeLayer);
     generation = widget.doc.generation;
     restoreOrientation();
+    if (widget.pageCamera case final camera?) {
+      zoom=camera.zoom; pan=camera.pan; rotation=camera.rotation; fittedTurns=camera.fittedTurns;
+    }
     requestMedia();
   }
 

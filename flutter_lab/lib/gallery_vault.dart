@@ -373,8 +373,7 @@ class _PrivateDrawingsState extends State<PrivateDrawings> {
                           key: ValueKey(project.id),
                           project: project,
                           open: () => open(project),
-                          inspect: () =>
-                              inspectDrawing(context, project, inspection),
+                          cache: inspection,
                           enabled: !busy,
                         ),
                       ),

@@ -64,6 +64,10 @@ Future<List<String>> _unpack(({String file, String dest}) request) async {
     if (!await header.exists() || await header.length() > 8 * 1024 * 1024)
       throw const FormatException('Invalid TipStroke package.');
     final meta = jsonDecode(await header.readAsString());
+    if (meta is Map && meta['format'] == 'TipStroke' && meta['version'] == 2 &&
+        meta['books'] is List && (meta['books'] as List).isNotEmpty &&
+        (meta['books'] as List).every((name) => name is String && name.trim().isNotEmpty && name.length <= 120) &&
+        meta['includesDrawings'] is bool) return [];
     if (meta is! Map ||
         meta['format'] != 'TipStroke' ||
         meta['version'] != 1 ||
@@ -101,6 +105,7 @@ Future<List<({String name, Sketch sketch})>> openNativePackage(
   File file, {
   Future<void> Function(List<({String name, Sketch sketch})>)? persist,
 }) => _withPackage(file, (directory, ids) async {
+  if (ids.isEmpty) throw const FormatException('Open multi-page projects with the gallery importer.');
   final drawings = [
     for (final id in ids)
       await importNativeDrawing(Directory('${directory.path}/drawings/$id')),
@@ -128,8 +133,19 @@ typedef NativeDrawingVisitor =
     );
 
 /// Read and persist each drawing in turn so a whole album needn't fit in RAM.
-Future<void> visitNativePackage(File file, NativeDrawingVisitor visit) =>
+Future<void> visitNativePackage(File file, NativeDrawingVisitor visit, {Future<void> Function(Directory, String)? visitBook}) =>
     _withPackage(file, (directory, ids) async {
+      if (ids.isEmpty) {
+        if (visitBook == null) throw const FormatException('Multi-page import requires a book destination.');
+        final header = jsonDecode(await File('${directory.path}/tipstroke.json').readAsString());
+        if (header['includesDrawings'] == true) {
+          await visitNativePackage(File('${directory.path}/drawings.tipstroke'), visit);
+        }
+        for (final (index,name) in (header['books'] as List).cast<String>().indexed) {
+          await visitBook(Directory('${directory.path}/books/$index'),name);
+        }
+        return;
+      }
       final layout = readGalleryOrder({
         for (final id in ids) id: id,
       }, await readGalleryOrderFile(File('${directory.path}/gallery.json')));
@@ -146,7 +162,7 @@ Future<void> visitNativePackage(File file, NativeDrawingVisitor visit) =>
       }
     });
 
-Future<void> chooseNativePackage(NativeDrawingVisitor visit) async {
+Future<void> chooseNativePackage(NativeDrawingVisitor visit, {Future<void> Function(Directory, String)? visitBook}) async {
   final picked = await FilePicker.pickFile(
     dialogTitle: 'Import TipStroke project',
   );
@@ -155,7 +171,7 @@ Future<void> chooseNativePackage(NativeDrawingVisitor visit) async {
   try {
     final file = File('${temp.path}/drawing.tipstroke');
     await picked.readAsByteStream().cast<List<int>>().pipe(file.openWrite());
-    await visitNativePackage(file, visit);
+    await visitNativePackage(file, visit, visitBook: visitBook);
   } finally {
     await temp.delete(recursive: true);
   }

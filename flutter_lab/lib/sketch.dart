@@ -53,6 +53,7 @@ class _Layer {
   String id = '';
   String? clipSourceId, groupId, filterSourceId;
   int? linkedColor;
+  String? pageColorId;
 
   int paintPixel(int pixel) => linkedPaintPixel(pixel, linkedColor);
   Uint32List? paintTile(Uint32List? tile) => linkedPaintTile(tile, linkedColor);
@@ -93,6 +94,7 @@ class _Layer {
       if (sets.isNotEmpty) 'photoMaskSets': sets,
       'name': name,
       if (linkedColor != null) 'linkedColor': linkedColor,
+      if (pageColorId != null) 'pageColorId': pageColorId,
       if (backgroundTiles != null) 'timelineBackground': true,
       if (colorize != null) 'colorizeMask': colorize!.metadata,
       if (filter != null) 'filter': filter!.metadata,
@@ -159,6 +161,7 @@ class _Layer {
         (group != null && group is! String))
       throw const FormatException('Invalid layer links');
     linkedColor = _readLinkedColor(values['linkedColor']);
+    pageColorId = values['pageColorId'] as String?;
     id = priorId as String? ?? '';
     clipSourceId = clip as String?;
     groupId = group as String?;
@@ -208,6 +211,7 @@ class _Layer {
 // Swapping moves tile ownership between history and the document, on both undo and redo.
 class _Edit {
   _Edit(this.weight, this.swap, {this.selectedBefore, this.selectedAfter, this.videoEdit = false});
+  final Object token = Object();
   final bool videoEdit;
   final PixelSelection? selectedBefore, selectedAfter;
   final int weight;
@@ -1087,7 +1091,7 @@ class Sketch {
 
   int? layerLinkedColor(int index) => _layers[index].linkedColor;
 
-  bool addLinkedColorLayer(int value, {String name = ''}) {
+  bool addLinkedColorLayer(int value, {String name = '', String? pageColorId}) {
     if (layerCount >= maxLayers) return false;
     name = name.trim();
     if (name.isEmpty) {
@@ -1097,7 +1101,31 @@ class Sketch {
       }
     }
     return _insertLayer(_Layer(name: name)
+      ..pageColorId = pageColorId
       ..linkedColor = 0xff000000 | (value & 0xffffff));
+  }
+
+  String? pageColorId(int index) => _layers[index].pageColorId;
+
+  void resolvePageColors(Map<String, int> colors) {
+    for (final layer in _layers) {
+      final rgb = colors[layer.pageColorId];
+      if (rgb != null && rgb != layer.linkedColor) {
+        layer.linkedColor = rgb;
+        _touchLayerAppearance(layer);
+      }
+    }
+  }
+
+  void changePageColor(String id, int old, int next, void Function(int) publish) {
+    void swap() {
+      publish(next);
+      resolvePageColors({id: next});
+      (old, next) = (next, old);
+    }
+    cancel();
+    swap();
+    _remember(1, swap);
   }
 
   bool changeLinkedColor(int index, int value) {
@@ -1186,6 +1214,16 @@ class Sketch {
       region = rect == null ? null : PixelSelection.rectangle(rect);
   bool get canUndo => _undo.isNotEmpty;
   bool get canRedo => _redo.isNotEmpty;
+  Object? get undoToken => _undo.lastOrNull?.token;
+  Object? get redoToken => _redo.lastOrNull?.token;
+  int get parkedPageBytes {
+    // Leave photo and timeline projects disk-backed between visits. Their
+    // decoders and source buffers have separate lifetimes from raster undo.
+    if (frameCount > 1 || videoEdit != null || _layers.any((l)=>l.photo!=null)) return 1 << 30;
+    final history = undoTileWeight + _redo.fold<int>(0,(n,e)=>n+e.weight);
+    final tiles = _layers.fold<int>(0,(n,l)=>n+l.existingTiles.length);
+    return 256*1024 + (tiles+history)*tilePixels*4;
+  }
   int get undoCount => _undo.length;
   int get undoTileWeight => _undo.fold(0, (total, edit) => total + edit.weight);
   int get redoCount => _redo.length;
