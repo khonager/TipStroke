@@ -175,7 +175,7 @@ class _LayerControlsState extends State<_LayerControls>
       _thumbnailKeys = <String, GlobalKey>{};
   ScrollableState? _dragScroll;
   EdgeDraggingAutoScroller? _mediaScroll;
-  late final Ticker _dragTicker = createTicker(_scrollDrag);
+  late final Ticker _dragTicker;
   Duration _lastDragTick = Duration.zero;
   OverlayEntry? _dragOverlay;
   String? _dragging;
@@ -195,6 +195,7 @@ class _LayerControlsState extends State<_LayerControls>
   @override
   void initState() {
     super.initState();
+    _dragTicker = createTicker(_scrollDrag);
     WidgetsBinding.instance.addObserver(this);
   }
 

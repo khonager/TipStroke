@@ -21,6 +21,8 @@ The 17 implemented modes use Android's native compositor (API 29+). The remainin
 
 ## Color selection and filling
 
+The shared Colors and Canvas background pickers show Wheel, Classic, Values and Harmony as adjacent icons. Tap an icon to switch modes. The accent fill marks the selected mode. Long press an icon to see its name.
+
 Procreate's selection/fill features include Disc, Classic, Harmony, Value and Palettes interfaces; primary and secondary colors; previous-color switching; ten-color history; a detachable Color Companion; eyedropper sampling; ColorDrop and SwatchDrop; fill threshold, Continue Filling/Recolor, and selection color filling. [Color interface](https://help.procreate.com/procreate/handbook/colors/colors-interface).
 
 TipStroke already supplies wheel/classic/value pickers, HSV/RGB/hex input, ten-color history, an eyedropper, a saved color shelf, drawing-derived palettes, and ColorDrop. These are existing capabilities, not full behavioral parity with every Procreate feature above.

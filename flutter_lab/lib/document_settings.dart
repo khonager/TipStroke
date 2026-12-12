@@ -572,19 +572,12 @@ class _PaperSettingsState extends State<_PaperSettings> {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Wrap(
-            spacing: 4,
-            children: [
-              for (final name in ArtistColors.modes)
-                ChoiceChip(
-                  label: Text(name),
-                  selected: mode == name,
-                  onSelected: (_) => setState(() {
-                    mode = name;
-                    anchor = hsv;
-                  }),
-                ),
-            ],
+          ColorModeButtons(
+            mode: mode,
+            onChanged: (name) => setState(() {
+              mode = name;
+              anchor = hsv;
+            }),
           ),
           const SizedBox(height: 8),
           if (mode == 'Values')

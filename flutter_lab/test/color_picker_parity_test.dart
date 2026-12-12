@@ -310,13 +310,18 @@ void main() {
             .widget<TextField>(find.byType(TextField))
             .controller!;
         expect(hex.text, '8000FF');
-        final modes = find.byType(DropdownButton<String>).first;
-        await tester.ensureVisible(modes);
+        await tester.ensureVisible(find.byType(ColorModeButtons));
         await tester.pumpAndSettle();
-        await tester.tap(modes);
+        final centers = ArtistColors.modes
+            .map((name) => tester.getCenter(find.byTooltip(name)))
+            .toList();
+        expect(centers.map((p) => p.dy).toSet().length, 1);
+        for (var i = 1; i < centers.length; i++) {
+          expect(centers[i].dx - centers[i - 1].dx, greaterThanOrEqualTo(48));
+        }
+        await tester.tap(find.byTooltip('Classic'));
         await tester.pumpAndSettle();
-        await tester.tap(find.text('Classic').last);
-        await tester.pumpAndSettle();
+        expect(shelf.mode, 'Classic');
         await tester.ensureVisible(surface);
         await tester.pumpAndSettle();
         final square = tester.getRect(surface);

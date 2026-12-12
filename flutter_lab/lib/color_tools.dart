@@ -9,6 +9,43 @@ import 'package:path_provider/path_provider.dart';
 import 'editor_chrome.dart';
 import 'hsv_surface.dart';
 
+class ColorModeButtons extends StatelessWidget {
+  const ColorModeButtons({
+    super.key,
+    required this.mode,
+    required this.onChanged,
+  });
+
+  final String mode;
+  final ValueChanged<String> onChanged;
+
+  @override
+  Widget build(BuildContext context) => SegmentedButton<String>(
+    expandedInsets: EdgeInsets.zero,
+    showSelectedIcon: false,
+    style: SegmentedButton.styleFrom(
+      selectedBackgroundColor: Theme.of(context).colorScheme.primary,
+      selectedForegroundColor: Theme.of(context).colorScheme.onPrimary,
+    ),
+    segments: [
+      for (final name in ArtistColors.modes)
+        ButtonSegment(
+          value: name,
+          tooltip: name,
+          icon: Icon(switch (name) {
+            'Wheel' => Icons.donut_large,
+            'Classic' => Icons.gradient,
+            'Values' => Icons.tune,
+            'Harmony' => Icons.filter_vintage_outlined,
+            _ => Icons.palette_outlined,
+          }, size: 22),
+        ),
+    ],
+    selected: {mode},
+    onSelectionChanged: (selection) => onChanged(selection.single),
+  );
+}
+
 class ArtistColors {
   int? previousPickerColor;
   final recent = <int>[];
@@ -420,16 +457,11 @@ class _ColorPanelState extends State<_ColorPanel> {
             ],
           ),
           const SizedBox(height: 6),
-          DropdownButton<String>(
-            isExpanded: true,
-            value: shelf.mode,
-            items: [
-              for (final name in ArtistColors.modes)
-                DropdownMenuItem(value: name, child: Text(name)),
-            ],
-            onChanged: (v) => setState(() {
+          ColorModeButtons(
+            mode: shelf.mode,
+            onChanged: (mode) => setState(() {
               harmonyAnchor = hsv;
-              shelf.changeMode(v!);
+              shelf.changeMode(mode);
             }),
           ),
           if (shelf.mode == 'Wheel' || shelf.mode == 'Classic')

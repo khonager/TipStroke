@@ -31,7 +31,7 @@ void main() {
     await tester.tap(find.text('Canvas background'));
     await tester.pumpAndSettle();
     expect(find.bySemanticsLabel('Hue and saturation wheel'), findsOneWidget);
-    await tester.tap(find.text('Classic'));
+    await tester.tap(find.byTooltip('Classic'));
     await tester.pumpAndSettle();
     expect(
       find.bySemanticsLabel('Saturation and brightness square'),
