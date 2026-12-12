@@ -32,7 +32,7 @@ void main() {
     final points = <Offset>[];
     for (final y in [
       tester.getCenter(find.byTooltip('Undo')).dy,
-      tester.getTopLeft(find.byKey(const ValueKey('dock-pen'))).dy - 5,
+      tester.getTopLeft(find.bySemanticsIdentifier('editor-current-tip')).dy - 5,
     ]) {
       final point = [for (var x = 2; x < 628; x += 2) Offset(x.toDouble(), y)]
           .firstWhere(
@@ -281,11 +281,11 @@ void main() {
       expect(find.text('Layers').hitTestable(), findsOneWidget);
       expect(find.byTooltip('Colors').hitTestable(), findsOneWidget);
       expect(find.text('Tools').hitTestable(), findsOneWidget);
-      if (size.shortestSide >= 600) {
-        expect(tester.getCenter(find.byKey(const ValueKey('dock-pen'))).dx, lessThan(80));
-      }
-      final dockPen = find.byKey(const ValueKey('dock-pen'));
+      final dockPen = find.bySemanticsIdentifier('editor-current-tip');
       final penPosition = tester.getCenter(dockPen);
+      if (size.shortestSide >= 600) {
+        expect(penPosition.dx, lessThan(80));
+      }
       if (size.shortestSide >= 600 && size.width >= 900 && size.width > size.height) {
         final eraser = tester.getCenter(find.byKey(const ValueKey('dock-eraser')));
         expect(eraser.dx, penPosition.dx);
@@ -340,12 +340,8 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.byTooltip('Play animation'), findsOneWidget);
         expect(fittedSquare(), greaterThan(size.height * .55));
-        for (final name in [
-          'Pen',
-          'Eraser',
-          'Select',
-          'Tools',
-        ]) {
+        expect(dockPen.hitTestable(), findsOneWidget);
+        for (final name in ['Eraser', 'Select', 'Tools']) {
           expect(find.byKey(ValueKey('dock-${name.toLowerCase()}')).hitTestable(), findsOneWidget);
         }
         await tester.tap(find.byTooltip('Timeline options'));

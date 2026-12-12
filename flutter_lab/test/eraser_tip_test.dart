@@ -302,9 +302,9 @@ void main() {
       await tester.pumpAndSettle();
       expect(doc.layerPhoto(0)!.masks, isEmpty);
       expect(doc.read(48, 48), 0xffffffff);
-      await tester.tap(find.byKey(const ValueKey('dock-pen')));
+      await tester.tap(find.bySemanticsIdentifier('editor-current-tip'));
       await tester.pump();
-      await tester.tap(find.byKey(const ValueKey('dock-pen')));
+      await tester.tap(find.bySemanticsIdentifier('editor-current-tip'));
       await tester.pumpAndSettle();
       await tester.enterText(find.byType(TextField), 'Pixel pencil');
       await tester.pump();

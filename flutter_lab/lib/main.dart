@@ -177,7 +177,8 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     ..nib = InkNib.direct
     ..color = 0xff25232b);
   final tiltDegrees = ValueNotifier<int?>(null);
-  int brushPreviewRevision = 0;
+  int _brushPreviewRevision = 0, _libraryPreviewRevision = 0;
+  final _tunedTipRevisions = <String, int>{};
   final zoomPercent = ValueNotifier(100);
   final layerThumbnails = LayerThumbnailCache();
   final frameThumbnails = FrameThumbnailCache();
@@ -591,7 +592,8 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
             builder: buildShelf,
           );
     if (!mounted) return;
-    brushPreviewRevision++;
+    _libraryPreviewRevision = ++_brushPreviewRevision;
+    _tunedTipRevisions.clear();
     finger = prefs.finger;
     if (doc.activeBrush?.size != previousTipSize) doc.size = doc.preferredSize;
     final pen = doc.libraryBrush, eraser = doc.eraserBrush;
@@ -677,7 +679,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       () {
         setState(() {
           doc.size = brush.size;
-          brushPreviewRevision++;
+          _tunedTipRevisions[brush.id] = ++_brushPreviewRevision;
         });
       },
       color: doc.color,
@@ -1786,6 +1788,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
         child: Semantics(
           button: true,
           selected: selected,
+          identifier: current ? 'editor-current-tip' : null,
           label: label,
           hint: selected
               ? 'Tap for tip library. Hold for size and opacity.'
@@ -1822,11 +1825,10 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
             onLongPressEnd: (_) => _tipDrag.finish(),
             onLongPressCancel: _tipDrag.finish,
             child: Container(
-              key: current ? const ValueKey('dock-pen') : null,
               width: 46,
               height: 44,
               padding: const EdgeInsets.all(5),
-              decoration: BoxDecoration(
+              foregroundDecoration: BoxDecoration(
                 borderRadius: BorderRadius.circular(12),
                 border: selected
                     ? Border.all(color: canvasAccent, width: 2)
@@ -1836,30 +1838,39 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
               child: ExcludeSemantics(
                 child: ValueListenableBuilder<String?>(
                   valueListenable: _tipValue,
-                  builder: (_, value, sample) => !selected || value == null
-                      ? sample!
-                      : FittedBox(
-                          fit: BoxFit.scaleDown,
-                          child: Text(
-                            value,
-                            maxLines: 1,
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 13,
-                              fontWeight: FontWeight.w700,
-                              fontFeatures: [ui.FontFeature.tabularFigures()],
+                  builder: (_, value, sample) {
+                    final readout = selected ? value : null;
+                    return IndexedStack(
+                      index: readout == null ? 0 : 1,
+                      sizing: StackFit.expand,
+                      children: [
+                        Center(child: sample),
+                        if (readout != null)
+                          FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Text(
+                              readout,
+                              maxLines: 1,
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 13,
+                                fontWeight: FontWeight.w700,
+                                fontFeatures: [ui.FontFeature.tabularFigures()],
+                              ),
                             ),
                           ),
-                        ),
+                      ],
+                    );
+                  },
                   child: pixel != null
                       ? PixelTipPreview(pixel)
                       : brush == null
                       ? PenNibSample(doc.nib)
                       : BrushSpecimen(
                           brush: brush,
-                          revision: identical(brush, doc.activeBrush)
-                              ? brushPreviewRevision
-                              : 0,
+                          revision:
+                              _tunedTipRevisions[brush.id] ??
+                              _libraryPreviewRevision,
                           height: 24,
                         ),
                 ),

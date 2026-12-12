@@ -41,12 +41,12 @@ void main() {
         center.dx.floor(),
         center.dy.floor(),
       );
-      await t.longPress(find.byKey(const ValueKey('dock-pen')));
+      await t.longPress(find.bySemanticsIdentifier('editor-current-tip'));
       await t.pump();
       await t.tap(find.byKey(const ValueKey('tip-Size')).first);
       await t.pump();
       expect(find.byType(TipAdjustmentStamp), findsOneWidget);
-      final tip = find.byKey(const ValueKey('dock-pen'));
+      final tip = find.bySemanticsIdentifier('editor-current-tip');
       Finder dockReadout(String value) =>
           find.descendant(of: tip, matching: find.text(value));
       final sizeReadout = '${doc.size.round()} px';

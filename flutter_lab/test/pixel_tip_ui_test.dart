@@ -37,7 +37,7 @@ void main() {
         await tester.pump();
       }
       await tester.pumpAndSettle();
-      final library = find.byKey(const ValueKey('dock-pen'));
+      final library = find.bySemanticsIdentifier('editor-current-tip');
       expect(find.byTooltip('Brushes · Pixel pencil'), findsOneWidget);
       expect(find.text('1 px'), findsNothing);
       expect(find.byKey(const ValueKey('tip-Size')), findsNothing);

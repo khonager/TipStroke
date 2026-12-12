@@ -387,7 +387,7 @@ void main() {
       final doc = await open(t),
           surface = find.byKey(const ValueKey('drawing-surface'));
       final center = t.getCenter(surface);
-      await t.tap(find.byKey(const ValueKey('dock-pen')));
+      await t.tap(find.bySemanticsIdentifier('editor-current-tip'));
       await t.pumpAndSettle();
       await t.tap(find.byKey(const ValueKey<Object>(DrawingTool.pencil)));
       await t.pumpAndSettle();
@@ -409,10 +409,10 @@ void main() {
       expect(doc.tool, DrawingTool.pencil);
       await send(t, 'previousTool');
       expect(doc.tool, DrawingTool.eraser);
-      await t.tap(find.byKey(const ValueKey('dock-pen')));
+      await t.tap(find.bySemanticsIdentifier('editor-current-tip'));
       await t.pump();
       expect(doc.tool, DrawingTool.pencil);
-      await t.tap(find.byKey(const ValueKey('dock-pen')));
+      await t.tap(find.bySemanticsIdentifier('editor-current-tip'));
       await t.pumpAndSettle();
       await t.tap(find.byKey(const ValueKey<Object>(InkNib.chisel)));
       await t.pumpAndSettle();

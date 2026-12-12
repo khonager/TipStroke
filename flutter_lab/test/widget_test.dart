@@ -26,10 +26,10 @@ void main() {
       await tester.pump();
     }
     expect(find.byKey(const ValueKey('drawing-surface')), findsOneWidget);
-    for (final name in ['Pen', 'Eraser', 'Select', 'Tools']) {
+    for (final name in ['Eraser', 'Select', 'Tools']) {
       expect(find.byKey(ValueKey('dock-${name.toLowerCase()}')), findsOneWidget);
     }
-    expect(find.byKey(const ValueKey('dock-pen')), findsOneWidget);
+    expect(find.bySemanticsIdentifier('editor-current-tip'), findsOneWidget);
     await tester.pumpAndSettle();
     final center = tester.getCenter(
       find.byKey(const ValueKey('drawing-surface')),

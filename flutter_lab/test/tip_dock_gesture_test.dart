@@ -23,11 +23,37 @@ void main() {
       await view.cycle();
     }
 
+    await t.tap(ink);
+    await t.pump();
+    expect(doc.activeBrush?.id, 'ink-v1');
+    final samples = [
+      for (final swatch in [ink, pencil])
+        find.descendant(of: swatch, matching: find.byType(RawImage)),
+    ];
+    for (var i = 0; i < 80; i++) {
+      if (samples.every((sample) => t.widget<RawImage>(sample).image != null)) {
+        break;
+      }
+      await view.cycle();
+    }
+    final images = [
+      for (final sample in samples) t.widget<RawImage>(sample).image,
+    ];
+    final bounds = [for (final sample in samples) t.getRect(sample)];
+    expect(images, everyElement(isNotNull));
+
     await t.tap(pencil);
     await t.pump();
     expect(doc.activeBrush?.id, 'pencil-v1');
     expect(find.byType(BrushShelf), findsNothing);
     expect(t.getSemantics(pencil), containsSemantics(isSelected: true));
+    for (final (index, sample) in samples.indexed) {
+      expect(
+        identical(t.widget<RawImage>(sample).image, images[index]),
+        isTrue,
+      );
+      expect(t.getRect(sample), bounds[index]);
+    }
 
     await t.tap(pencil);
     await t.pumpAndSettle();
@@ -60,7 +86,7 @@ void main() {
       await view.cycle();
     }
     expect(ink.hitTestable(), findsOneWidget);
-    final tip = find.byKey(const ValueKey('dock-pen'));
+    final tip = find.bySemanticsIdentifier('editor-current-tip');
     final button = t.getSemantics(tip);
     expect(button.label, startsWith('Brushes · '));
     expect(
@@ -122,6 +148,16 @@ void main() {
     await t.tapAt(desk);
     await t.pump();
     expect(size, findsNothing);
+    final inkSample = find.descendant(of: ink, matching: find.byType(RawImage));
+    for (
+      var i = 0;
+      i < 80 && t.widget<RawImage>(inkSample).image == null;
+      i++
+    ) {
+      await view.cycle();
+    }
+    final inkImage = t.widget<RawImage>(inkSample).image;
+    expect(inkImage, isNotNull);
     final inactive = await t.startGesture(t.getCenter(ink));
     await t.pump(kLongPressTimeout + const Duration(milliseconds: 20));
     await t.pump();
@@ -134,6 +170,8 @@ void main() {
     await inactive.up();
     await t.pump();
     expect(doc.tipOpacity, inInclusiveRange(.6, .9));
+    await t.pump(const Duration(milliseconds: 301));
+    expect(identical(t.widget<RawImage>(inkSample).image, inkImage), isTrue);
     await t.longPress(tip);
     await t.pump();
     expect(size, findsNothing);
