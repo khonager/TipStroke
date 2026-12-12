@@ -1746,14 +1746,17 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
           (lastDrawingTip == DrawingTool.pencil
               ? 'Sketch pencil'
               : _nibs[doc.nib]!);
+      final label = current ? 'Brushes · $name' : 'Pinned brush: $name';
       return Builder(
         key: ValueKey('slot-$id'),
         builder: (buttonContext) => Tooltip(
-          message: current ? 'Brushes · $name' : 'Pinned brush: $name',
+          message: label,
+          excludeFromSemantics: true,
           triggerMode: TooltipTriggerMode.manual,
           child: Semantics(
+            button: true,
             selected: selected,
-            label: name,
+            label: label,
             hint: 'Tap for tip library. Hold for size and opacity.',
             child: GestureDetector(
               key: ValueKey('tip-button-$id'),
@@ -1796,17 +1799,20 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
                       : null,
                 ),
                 alignment: Alignment.center,
-                child: pixel != null
-                    ? PixelTipPreview(pixel)
-                    : brush == null
-                    ? PenNibSample(doc.nib)
-                    : BrushSpecimen(
-                        brush: brush,
-                        revision: identical(brush, doc.activeBrush)
-                            ? brushPreviewRevision
-                            : 0,
-                        height: 24,
-                      ),
+                child: ExcludeSemantics(
+                  // The sample is decorative. Expose one actionable brush button.
+                  child: pixel != null
+                      ? PixelTipPreview(pixel)
+                      : brush == null
+                      ? PenNibSample(doc.nib)
+                      : BrushSpecimen(
+                          brush: brush,
+                          revision: identical(brush, doc.activeBrush)
+                              ? brushPreviewRevision
+                              : 0,
+                          height: 24,
+                        ),
+                ),
               ),
             ),
           ),

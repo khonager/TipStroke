@@ -5,6 +5,10 @@
 The native Linux runner opens the shared Flutter gallery. Desktop checks cover drawing persistence, tablet shortcut binding and MP4 encoding/decoding. Input from a physical XP-Pen remains to be verified. [Linux setup](LINUX.md)
 
 
+## 0.1.2 release verification
+
+The compact tip dock exposed its brush samples as images on iPhone and iPad. The active tip now exposes the Brushes button and its name. A shared widget test verifies the button role and tap action. The release checks include drawing and reopening on both simulators, TestFlight processing, the signed Android APK and both Pantheon channels.
+
 ## Multi-page editor
 
 Multi-page projects support horizontal and vertical page turns, a thumbnail gallery, linked project colors, and editable exchange. The page navigator shares the editor toolbar surface. The shared tests cover a 10,000-page index jump, editing across page turns, and project exchange. Physical iPad page-turn performance remains open.

@@ -22,6 +22,12 @@ void main() {
           ),
         )
         .first;
+    final button = t.getSemantics(tip);
+    expect(button.label, startsWith('Brushes · '));
+    expect(
+      button,
+      containsSemantics(isButton: true, isImage: false, hasTapAction: true),
+    );
     final size = find.byKey(const ValueKey('tip-Size'));
     final opacity = find.byKey(const ValueKey('tip-Opacity'));
     expect(size, findsNothing);

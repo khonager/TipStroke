@@ -661,7 +661,7 @@ Within one drawing, reopening the quick tip chooser restores the search, section
 and grid position for the drawing pen or eraser. Switching sections clears the
 search and returns the grid to the top. The two tools keep separate positions.
 
-In the shared editor, tap a pinned swatch to equip it or a visible brush group to open its brushes. Tap Brushes from any tool to open the chooser. Tap Eraser to erase, then tap it again to choose an eraser tip. Open Library inside the chooser to manage brushes. Tools opens the drawing tools tray, including Smudge and Adjust tip. A configured stylus shortcut opens the same tray.
+In the shared editor, tap a pinned swatch to equip it or a visible brush group to open its brushes. Tap Brushes from any tool to open the chooser. Screen readers announce the current tip as a Brushes button with the tip name and each pinned tip as a separate button. Tap Eraser to erase, then tap it again to choose an eraser tip. Open Library inside the chooser to manage brushes. Tools opens the drawing tools tray, including Smudge and Adjust tip. A configured stylus shortcut opens the same tray.
 
 Size sits above opacity in a vertical rail up to 56 logical pixels wide. During adjustment or hover, the canvas tip preview shows the active size or percentage at a fixed position just below the preview center. The rounded digits use the inverse RGB of the selected ink at full opacity, with a contrasting shadow. Both tracks stay visible when the rail has room. In tighter layouts, **Adjust tip** opens the same stacked tracks against the edge.
 
