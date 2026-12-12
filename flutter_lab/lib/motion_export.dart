@@ -567,6 +567,18 @@ img.Image _frameImage(RasterFrame frame) => img.Image.fromBytes(
   numChannels: 4,
 );
 
+/// Bound a one-shot gallery replay to 12 MiB of decoded pixels. Seek to
+/// evenly spaced steps, including the first and last, even for long recordings.
+Stream<RasterFrame> progressPreviewFrames(ClipSource source) async* {
+  final count = math.min(48, source.count);
+  if (count < 2) return;
+  final (w, h) = _clipSize(source, 256, null);
+  for (var i = 0; i < count; i++) {
+    final step = i * (source.count - 1) ~/ (count - 1);
+    yield (w: w, h: h, rgba: await _renderSourceFrame(source, step, w, h));
+  }
+}
+
 // Keep at most 16 MiB of raw preview pixels, without writing temporary
 // frames. For long clips combine intervals while preserving total duration.
 Future<Uint8List> encodePreviewGif(

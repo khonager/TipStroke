@@ -628,6 +628,8 @@ the editor overlay. Committed drawing changes refresh the visible thumbnail.
 
 Landscape phone size and opacity controls share a pair of vertical tracks along the tip rail. Portrait keeps paired horizontal tracks above the tips.
 
+In an open gallery preview, press and hold the artwork to replay the recorded drawing process once. TipStroke samples up to 48 steps, including the first and last, at a maximum of 256 pixels per side. The replay lasts up to six seconds and returns to the still or animation. Closing the preview releases the replay frames. No replay GIF is saved.
+
 The gallery remembers Compact, Medium or Large preview size. Pinch outward on a drawing to inspect it. Release below half the fitted preview size to return to the grid. At or above that threshold the artwork takes over the screen in place and accepts further zoom. Pinching below half size again or closing the preview returns to the same gallery position.
 
 A quick two-finger pinch inward fits the canvas on release. Close the span by roughly a third within 280 milliseconds and lift while still moving inward. A slower pinch, a pause, or reversing direction keeps manual zoom. The Fit command uses the same 220 ms eased return to center, scale and the saved page orientation. New input interrupts the transition.

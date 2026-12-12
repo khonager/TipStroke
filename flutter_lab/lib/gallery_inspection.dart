@@ -4,7 +4,9 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart' show SynchronousFuture;
 import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart' show CustomSemanticsAction;
+import 'gallery_resample.dart' show decodePreviewPixels;
 import 'gallery_store.dart';
+import 'progress_recording.dart';
 import 'motion_export.dart';
 import 'sketch.dart';
 import 'sketch_store.dart';
@@ -167,11 +169,105 @@ class _Inspection extends StatefulWidget {
   State<_Inspection> createState() => _InspectionState();
 }
 
-class _InspectionState extends State<_Inspection> {
+class _InspectionState extends State<_Inspection>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _playback;
+
+  @override
+  void initState() {
+    super.initState();
+    _playback = AnimationController(vsync: this);
+  }
+
+  bool _preparing = false;
+  List<ui.Image>? _replay;
+
+  Future<void> _playProgress() async {
+    if (_preparing || _replay != null) return;
+    setState(() => _preparing = true);
+    final file = widget.project.sketchFile;
+    final recording = ProgressRecording(Directory('${file.path}.progress'));
+    final frames = <ui.Image>[];
+    try {
+      try {
+        await recording.openForReplay();
+        if (!mounted) return;
+        if (recording.count < 2) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('No drawing progress to play.')),
+          );
+          return;
+        }
+        final clip = progressSource(
+          recording,
+          recording.width,
+          recording.height,
+          turns: await SketchStore(file).readOrientation(),
+        );
+        await for (final frame in progressPreviewFrames(clip)) {
+          if (!mounted) return;
+          frames.add(await decodePreviewPixels(frame.rgba, frame.w, frame.h));
+          if (!mounted) return;
+        }
+      } finally {
+        await recording.closePlayback();
+      }
+      if (!mounted) return;
+      setState(() {
+        _preparing = false;
+        _replay = frames;
+      });
+      _playback.duration = Duration(
+        milliseconds: math.max(1200, frames.length * 125),
+      );
+      await _playback.forward(from: 0).orCancel;
+    } on TickerCanceled {
+      // The preview closed during playback.
+    } catch (_) {
+      if (mounted)
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Could not play drawing progress.')),
+        );
+    } finally {
+      if (mounted)
+        setState(() {
+          _preparing = false;
+          _replay = null;
+        });
+      for (final image in frames) {
+        image.dispose();
+      }
+    }
+  }
+
+  Widget _artwork() {
+    final frames = _replay;
+    if (frames == null) {
+      return FutureBuilder<ImageProvider>(
+        future: source,
+        builder: (_, s) =>
+            artworkImage(s.data ?? galleryThumbnail(widget.project)),
+      );
+    }
+    return AnimatedBuilder(
+      animation: _playback,
+      builder: (_, _) => RawImage(
+        key: const ValueKey('gallery-progress-replay'),
+        image:
+            frames[math.min(
+              frames.length - 1,
+              (_playback.value * frames.length).floor(),
+            )],
+        fit: BoxFit.contain,
+      ),
+    );
+  }
+
   late final source = widget.cache.load(widget.project, closed: () => !mounted);
 
   @override
   void dispose() {
+    _playback.dispose();
     widget.cache.cancelPending();
     super.dispose();
   }
@@ -190,6 +286,7 @@ class _InspectionState extends State<_Inspection> {
             return GestureDetector(
               behavior: HitTestBehavior.opaque,
               onTap: () => Navigator.pop(context),
+              onLongPress: _playProgress,
               onScaleStart: (e) {
                 initial = zoom;
                 anchor = (e.localFocalPoint - center - pan) / zoom;
@@ -214,17 +311,20 @@ class _InspectionState extends State<_Inspection> {
                 offset: pan,
                 child: Transform.scale(
                   scale: zoom,
-                  child: FutureBuilder<ImageProvider>(
-                    future: source,
-                    builder: (_, s) => artworkImage(
-                      s.data ?? galleryThumbnail(widget.project),
-                    ),
-                  ),
+                  child: _artwork(),
                 ),
               ),
             );
           },
         ),
+        if (_preparing)
+          const IgnorePointer(
+            child: Center(
+              child: CircularProgressIndicator(
+                semanticsLabel: 'Loading drawing progress',
+              ),
+            ),
+          ),
         SafeArea(
           child: Align(
             alignment: Alignment.topRight,
