@@ -36,7 +36,7 @@ void main() {
     await t.tap(find.text('Lasso fill'));
     await t.pumpAndSettle();
     final c = t.getCenter(surface), area = t.getSize(surface);
-    final scale = math.min((area.width - 16) / 768, (area.height - 16) / 1024);
+    final scale = math.min(area.width / 768, area.height / 1024);
     Offset screen(int x, int y) =>
         c + Offset((x - 384) * scale, (y - 512) * scale);
     Future<void> trace(bool cancelled) async {

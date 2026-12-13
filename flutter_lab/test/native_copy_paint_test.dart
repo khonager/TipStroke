@@ -294,8 +294,8 @@ void main() {
           // order determines whether that mark appears in front of the photo.
           final size = tester.getSize(surface);
           final scale = math.min(
-            (size.width - 16) / doc.width,
-            (size.height - 16) / doc.height,
+            size.width / doc.width,
+            size.height / doc.height,
           );
           await tester.tapAt(center + const Offset(-115.5, -67.5) * scale);
           await tester.pump();

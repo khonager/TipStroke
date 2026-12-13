@@ -3205,12 +3205,12 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
 
   double _fitScale(int turns) => math
       .min(
-        (_fitViewport.width - 16) /
+        _fitViewport.width /
             (turns.isOdd ? widget.doc.height : widget.doc.width),
-        (_fitViewport.height - 16) /
+        _fitViewport.height /
             (turns.isOdd ? widget.doc.width : widget.doc.height),
       )
-      .clamp(.01, 10);
+      .clamp(.01, 256 / View.of(context).devicePixelRatio);
 
   double get _fitAngle => widget.doc.galleryRotationQuarterTurns * math.pi / 2;
 

@@ -168,7 +168,7 @@ void main() {
       await tester.pumpAndSettle();
       final doc = editorDocument(tester);
       final bounds = tester.getRect(surface);
-      final scale = (math.min(bounds.width, bounds.height) - 16) / 128;
+      final scale = math.min(bounds.width, bounds.height) / 128;
       Offset screen(double x, double y) =>
           bounds.center + Offset(x - 64, y - 64) * scale;
       await tester.tapAt(screen(54, 64));

@@ -14,6 +14,17 @@ import 'support/editor_document.dart';
 import 'support/canvas_snapshot.dart';
 
 void main() {
+  testWidgets('Fit fills a screen-sized canvas up to the viewport edges', (t) async {
+    final view = CanvasSnapshot(t);
+    await view.open(Sketch(width: 630, height: 1130));
+    final bounds = t.getRect(view.canvas);
+    view.paper.zoom = 2.0;
+    view.paper.fit();
+    await t.pumpAndSettle();
+    expect(view.screen(0, 0), bounds.topLeft);
+    expect(view.screen(630, 1130), bounds.bottomRight);
+  });
+
   testWidgets('wheel modifiers preserve the original navigation and zoom anchor', (t) async {
     final view = CanvasSnapshot(t);
     await view.open(Sketch(width: 512, height: 512));
@@ -257,8 +268,8 @@ void main() {
     final center = tester.getCenter(surface), area = tester.getSize(surface);
     final doc = editorDocument(tester);
     final fit = math.min(
-      (area.width - 16) / doc.width,
-      (area.height - 16) / doc.height,
+      area.width / doc.width,
+      area.height / doc.height,
     );
 
     Future<void> pinch(double from, double to, int releaseMs) async {

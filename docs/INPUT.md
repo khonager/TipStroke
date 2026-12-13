@@ -632,7 +632,7 @@ In an open gallery preview, press and hold the artwork to replay the recorded dr
 
 The gallery remembers Compact, Medium or Large preview size. Pinch outward on a drawing to inspect it. Release below half the fitted preview size to return to the grid. At or above that threshold the artwork takes over the screen in place and accepts further zoom. Pinching below half size again or closing the preview returns to the same gallery position.
 
-A quick two-finger pinch inward fits the canvas on release. Close the span by roughly a third within 280 milliseconds and lift while still moving inward. A slower pinch, a pause, or reversing direction keeps manual zoom. The Fit command uses the same 220 ms eased return to center, scale and the saved page orientation. New input interrupts the transition.
+A quick two-finger pinch inward fits the canvas on release. Fit uses the full viewport beneath the floating controls, preserving the drawing’s aspect ratio without an extra border. Close the span by roughly a third within 280 milliseconds and lift while still moving inward. A slower pinch, a pause, or reversing direction keeps manual zoom. The Fit command uses the same 220 ms eased return to center, scale and the saved page orientation. New input interrupts the transition.
 
 The previous-tool pen shortcut and brush shelf wait for a floating image move to finish before changing the drawing tool. If the source image cannot be rendered, the selection stays active for retry or cancellation.
 

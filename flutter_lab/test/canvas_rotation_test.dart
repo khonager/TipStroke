@@ -55,8 +55,8 @@ void main() {
         final center = tester.getCenter(surface),
             area = tester.getSize(surface);
         final factor = math.min(
-          (area.width - 16) / 768,
-          (area.height - 16) / 1024,
+          area.width / 768,
+          area.height / 1024,
         );
         final a = await tester.startGesture(
           center - const Offset(24, 0),
