@@ -18,6 +18,8 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
 }
 
 private final class EditorDisplayRotation: NSObject, FlutterStreamHandler {
+    weak var controller: SharedEditorController?
+    private var baseTurns = 0
     private var send: FlutterEventSink?
     private var last: Int?
 
@@ -31,14 +33,26 @@ private final class EditorDisplayRotation: NSObject, FlutterStreamHandler {
         case .landscapeRight: turns = 3
         default: return
         }
-        guard turns != last else { return }
-        last = turns
-        send(turns)
+        let relative = (turns - baseTurns + 4) % 4
+        guard relative != last else { return }
+        last = relative
+        send(relative)
     }
 
     func onListen(withArguments arguments: Any?, eventSink events: @escaping FlutterEventSink) -> FlutterError? {
         send = events
         last = nil
+        // Device and interface landscape names refer to opposite edges.
+        let orientation = controller?.viewIfLoaded?.window?.windowScene?.interfaceOrientation ?? .unknown
+        switch orientation {
+        case .landscapeRight: baseTurns = 1
+        case .portraitUpsideDown: baseTurns = 2
+        case .landscapeLeft: baseTurns = 3
+        default: baseTurns = 0
+        }
+        if orientation != .unknown {
+            controller?.drawingOrientation = UIInterfaceOrientationMask(rawValue: 1 << orientation.rawValue)
+        }
         NotificationCenter.default.addObserver(
             self, selector: #selector(update(_:)), name: UIDevice.orientationDidChangeNotification, object: nil
         )
@@ -52,6 +66,7 @@ private final class EditorDisplayRotation: NSObject, FlutterStreamHandler {
         NotificationCenter.default.removeObserver(self, name: UIDevice.orientationDidChangeNotification, object: nil)
         UIDevice.current.endGeneratingDeviceOrientationNotifications()
         send = nil
+        controller?.drawingOrientation = nil
         return nil
     }
 }
@@ -153,6 +168,14 @@ private final class SharedEditorController: FlutterViewController, UIPencilInter
     override var prefersHomeIndicatorAutoHidden: Bool {
         drawingFocus == true || super.prefersHomeIndicatorAutoHidden
     }
+    var drawingOrientation: UIInterfaceOrientationMask? {
+        didSet { setNeedsUpdateOfSupportedInterfaceOrientations() }
+    }
+
+    override var supportedInterfaceOrientations: UIInterfaceOrientationMask {
+        drawingOrientation ?? super.supportedInterfaceOrientations
+    }
+
     private let displayRotation = EditorDisplayRotation()
     private lazy var rotationChannel = FlutterEventChannel(
         name: "dev.tipstroke/display-rotation", binaryMessenger: binaryMessenger
@@ -168,6 +191,7 @@ private final class SharedEditorController: FlutterViewController, UIPencilInter
     override func viewDidLoad() {
         super.viewDidLoad()
         enableTransfers()
+        displayRotation.controller = self
         rotationChannel.setStreamHandler(displayRotation)
         pencil.isEnabled = false
         pencil.delegate = self

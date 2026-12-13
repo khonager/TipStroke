@@ -29,7 +29,17 @@ final class FlutterGalleryTests: XCTestCase {
             return try XCTUnwrap(matched)
         }
         try openSharedGallery()
-        let galleryFrame = item("Gallery options").frame
+        func checkGalleryRotation(_ orientation: UIDeviceOrientation) {
+            XCUIDevice.shared.orientation = orientation
+            let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                let frame = app.frame
+                return (frame.width > frame.height) == orientation.isLandscape
+                    && item("Gallery options").isHittable && item("New drawing").isHittable
+            }, object: nil)
+            XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 10), .completed, app.debugDescription)
+        }
+        checkGalleryRotation(.landscapeLeft)
+        checkGalleryRotation(.portrait)
         item("New drawing").tap()
         let create = item("Create")
         XCTAssertTrue(create.waitForExistence(timeout: 8))
@@ -96,8 +106,8 @@ final class FlutterGalleryTests: XCTestCase {
             }
             back.tap()
             XCTAssertTrue(item("Gallery options").waitForExistence(timeout: 10), app.debugDescription)
-            XCTAssertEqual(item("Gallery options").frame, galleryFrame)
-            XCUIDevice.shared.orientation = .portrait
+            checkGalleryRotation(.landscapeLeft)
+            checkGalleryRotation(.portrait)
             project.tap()
             XCTAssertTrue(pen.waitForExistence(timeout: 10), app.debugDescription)
             _ = try canvasScreenshot { abs($0 - centerInk) < 20 }

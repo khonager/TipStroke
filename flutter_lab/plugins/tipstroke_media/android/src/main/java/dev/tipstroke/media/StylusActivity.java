@@ -1,6 +1,7 @@
 package dev.tipstroke.media;
 
 import android.content.Intent;
+import android.content.pm.ActivityInfo;
 import android.content.SharedPreferences;
 import android.os.Build;
 import android.os.PowerManager;
@@ -49,6 +50,9 @@ public final class StylusActivity extends FlutterActivity {
         rotationChannel.setStreamHandler(new EventChannel.StreamHandler() {
             @Override public void onListen(Object arguments, EventChannel.EventSink sink) {
                 stopOrientationListener();
+                // Freeze the current window only for the stationary canvas.
+                // Gallery routes use Android's normal rotation policy.
+                setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_LOCKED);
                 orientationListener = new OrientationEventListener(StylusActivity.this) {
                     private int lastTurns = -1;
 
@@ -105,6 +109,7 @@ public final class StylusActivity extends FlutterActivity {
         if (orientationListener == null) return;
         orientationListener.disable();
         orientationListener = null;
+        setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
     }
 
     @Override public void cleanUpFlutterEngine(@NonNull FlutterEngine engine) {
