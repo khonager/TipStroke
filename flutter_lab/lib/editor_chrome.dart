@@ -182,6 +182,7 @@ class CanvasHeader extends StatelessWidget {
                       UprightControl(child: BackButton(onPressed: exit)),
                     if (width >= 360)
                       AnimatedContainer(
+                        key: ValueKey(width),
                         duration: const Duration(milliseconds: 180),
                         curve: Curves.easeOut,
                         width: width < 550 || compact || turns.isOdd ? side : 78,
@@ -227,6 +228,7 @@ class CanvasHeader extends StatelessWidget {
                         child: InkWell(
                           onTap: open,
                           child: AnimatedContainer(
+                        key: ValueKey(width),
                             duration: const Duration(milliseconds: 180),
                             curve: Curves.easeOut,
                             height: layerHeight,
