@@ -1,5 +1,5 @@
 import 'dart:math' as math;
-import 'dart:ui' show DisplayFeatureType;
+import 'dart:ui' show DisplayFeatureType, FontFeature;
 
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
@@ -342,15 +342,23 @@ class CanvasHeader extends StatelessWidget {
                       icon: const UprightControl(child: Icon(Icons.redo)),
                     ),
                     if (width >= 760 && !compact)
-                      ValueListenableBuilder<int>(
-                        valueListenable: zoomPercent,
-                        builder: (context, percent, _) => Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 6),
+                      SizedBox(
+                        width: 48,
+                        child: Center(
                           child: UprightControl(
-                            child: Text(
-                              '$percent%',
-                              semanticsLabel: 'Canvas zoom $percent percent',
-                              style: const TextStyle(fontSize: 11),
+                            child: ValueListenableBuilder<int>(
+                              valueListenable: zoomPercent,
+                              builder: (context, percent, _) => FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: Text(
+                                  '$percent%',
+                                  semanticsLabel: 'Canvas zoom $percent percent',
+                                  style: const TextStyle(
+                                    fontSize: 11,
+                                    fontFeatures: [FontFeature.tabularFigures()],
+                                  ),
+                                ),
+                              ),
                             ),
                           ),
                         ),
