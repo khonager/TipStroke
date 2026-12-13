@@ -125,7 +125,7 @@ class TipControls extends StatelessWidget {
   }) => showEditorPanel<void>(
     context,
     anchor: anchor,
-    size: const Size(88, 380),
+    size: const Size(56, 380),
     builder: (_) => StatefulBuilder(
       builder: (_, refresh) => _PrecisionControls(
         doc: doc,

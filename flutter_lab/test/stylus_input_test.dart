@@ -432,7 +432,7 @@ void main() {
       expect(activations.last, true);
       await send(t, 'colors');
       await t.pumpAndSettle();
-      expect(find.text('Colors'), findsWidgets);
+      expect(find.byKey(const ValueKey('color-palette')), findsOneWidget);
       await t.binding.handlePopRoute();
       await t.pumpAndSettle();
       await send(t, 'adjustTip');

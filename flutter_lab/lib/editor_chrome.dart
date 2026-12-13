@@ -183,9 +183,7 @@ class CanvasHeader extends StatelessWidget {
                     if (width >= 360)
                       SizedBox(
                         width: width < 550 || compact ? side : 78,
-                        child: exportMenu(
-                          width >= 550 && !compact && !sideways,
-                        ),
+                        child: exportMenu(width >= 550 && !compact),
                       ),
                   ],
                 ),
@@ -239,7 +237,7 @@ class CanvasHeader extends StatelessWidget {
                                 : width >= 390
                                 ? 92
                                 : 78,
-                            child: compact || sideways
+                            child: compact
                                 ? const Center(
                                     child: UprightControl(
                                       child: Icon(
@@ -248,48 +246,55 @@ class CanvasHeader extends StatelessWidget {
                                       ),
                                     ),
                                   )
-                                : UprightControl(
-                                    child: Row(
-                                      children: [
-                                        SizedBox(width: width < 360 ? 5 : 10),
-                                        const Icon(
+                                : Row(
+                                    children: [
+                                      SizedBox(width: width < 360 ? 5 : 10),
+                                      const UprightControl(
+                                        child: Icon(
                                           Icons.layers_outlined,
                                           size: 19,
                                         ),
-                                        const SizedBox(width: 5),
-                                        Expanded(
-                                          child: Column(
-                                            mainAxisAlignment:
-                                                MainAxisAlignment.center,
-                                            crossAxisAlignment:
-                                                CrossAxisAlignment.start,
-                                            children: [
-                                              const Text(
-                                                'Layers',
-                                                maxLines: 1,
-                                                overflow: TextOverflow.ellipsis,
-                                                style: TextStyle(
-                                                  fontWeight: FontWeight.w600,
-                                                  fontSize: 12,
-                                                  height: 1.15,
+                                      ),
+                                      const SizedBox(width: 5),
+                                      Expanded(
+                                        child: sideways
+                                            ? const SizedBox.shrink()
+                                            : UprightControl(
+                                                child: Column(
+                                                  mainAxisAlignment:
+                                                      MainAxisAlignment.center,
+                                                  crossAxisAlignment:
+                                                      CrossAxisAlignment.start,
+                                                  children: [
+                                                    const Text(
+                                                      'Layers',
+                                                      maxLines: 1,
+                                                      overflow:
+                                                          TextOverflow.ellipsis,
+                                                      style: TextStyle(
+                                                        fontWeight:
+                                                            FontWeight.w600,
+                                                        fontSize: 12,
+                                                        height: 1.15,
+                                                      ),
+                                                    ),
+                                                    Text(
+                                                      layerName,
+                                                      maxLines: 1,
+                                                      overflow:
+                                                          TextOverflow.ellipsis,
+                                                      style: const TextStyle(
+                                                        fontSize: 10,
+                                                        height: 1.15,
+                                                        color: _secondary,
+                                                      ),
+                                                    ),
+                                                  ],
                                                 ),
                                               ),
-                                              Text(
-                                                layerName,
-                                                maxLines: 1,
-                                                overflow: TextOverflow.ellipsis,
-                                                style: const TextStyle(
-                                                  fontSize: 10,
-                                                  height: 1.15,
-                                                  color: _secondary,
-                                                ),
-                                              ),
-                                            ],
-                                          ),
-                                        ),
-                                        const SizedBox(width: 5),
-                                      ],
-                                    ),
+                                      ),
+                                      const SizedBox(width: 5),
+                                    ],
                                   ),
                           ),
                         ),

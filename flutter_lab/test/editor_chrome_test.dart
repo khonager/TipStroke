@@ -143,6 +143,7 @@ void main() {
     final controlSlots = [
       find.byType(BackButton),
       find.bySemanticsIdentifier('editor-layers'),
+      find.descendant(of: header, matching: find.byIcon(Icons.layers_outlined)),
       find.bySemanticsIdentifier('editor-current-tip'),
       find.byKey(const ValueKey('dock-eraser')),
       find.byKey(const ValueKey('dock-tools')),

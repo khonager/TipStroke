@@ -281,7 +281,9 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
   bool _previewOpen = false, _controlsHidden = false, _transformingPhoto = false;
   final _deskKey = GlobalKey();
   final _colorsButton = GlobalKey();
-  final _currentTipButton = GlobalKey();
+  final _tipButtons = <String, GlobalKey>{};
+  BuildContext? get _currentTipAnchor =>
+      _tipButtons[_drawingTipId ?? 'current-tip']?.currentContext;
   final _eraserButton = GlobalKey();
   final _toolsButton = GlobalKey();
   final _canvasActionsButton = GlobalKey();
@@ -641,7 +643,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       );
     final chosen = await showEditorPanel<Object>(
       context,
-      anchor: anchor ?? (erasing ? _eraserButton : _currentTipButton).currentContext,
+      anchor: anchor ?? (erasing ? _eraserButton.currentContext : _currentTipAnchor),
       size: const Size(540, 620),
       builder: buildShelf,
     );
@@ -1296,7 +1298,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       await _tuneBrush();
     } else if (doc.tool != DrawingTool.select) {
       await TipControls.showSheet(context, doc: doc,
-          anchor: (doc.tool == DrawingTool.eraser ? _eraserButton : _currentTipButton).currentContext,
+          anchor: doc.tool == DrawingTool.eraser ? _eraserButton.currentContext : _currentTipAnchor,
           colorPush: drawingAction == DrawingAction.colorPush,
           onPreview: _previewTipValue,
           onChanged: _tipAdjusted, onFinished: _finishTipAdjustment);
@@ -1846,7 +1848,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
         excludeFromSemantics: true,
         triggerMode: TooltipTriggerMode.manual,
         child: Semantics(
-          key: current ? _currentTipButton : null,
+          key: _tipButtons.putIfAbsent(id, GlobalKey.new),
           button: true,
           selected: selected,
           identifier: current ? 'editor-current-tip' : null,
@@ -2269,14 +2271,19 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
                                 const UprightControl(child: Icon(Icons.ios_share, size: 18)),
                                 if (withLabel) ...[
                                   const SizedBox(width: 6),
-                                  const Flexible(
-                                    child: FittedBox(
-                                      fit: BoxFit.scaleDown,
-                                      child: Text(
-                                        'Export',
-                                        style: TextStyle(
-                                          fontSize: 13,
-                                          fontWeight: FontWeight.w600,
+                                  Flexible(
+                                    child: Opacity(
+                                      opacity: turns.isOdd ? 0 : 1,
+                                      child: const UprightControl(
+                                        child: FittedBox(
+                                          fit: BoxFit.scaleDown,
+                                          child: Text(
+                                            'Export',
+                                            style: TextStyle(
+                                              fontSize: 13,
+                                              fontWeight: FontWeight.w600,
+                                            ),
+                                          ),
                                         ),
                                       ),
                                     ),
