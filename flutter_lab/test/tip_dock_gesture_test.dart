@@ -12,6 +12,25 @@ import 'support/canvas_snapshot.dart';
 void main() {
   setUp(() => rootBundle.evict('assets/brushes/android_presets.json'));
 
+  testWidgets('eraser hover shows a temporary stamp only after pausing', (t) async {
+    final view = CanvasSnapshot(t);
+    await view.open(Sketch(width: 128, height: 128));
+    await t.tap(find.byKey(const ValueKey('dock-eraser')));
+    await t.pumpAndSettle();
+    final center = t.getCenter(view.canvas);
+    final pen = await t.createGesture(kind: PointerDeviceKind.stylus);
+    await pen.addPointer(location: center);
+    await pen.moveTo(center + const Offset(12, 0));
+    await t.pump();
+    expect(find.byType(TipAdjustmentStamp), findsNothing);
+    await t.pump(const Duration(milliseconds: 130));
+    expect(find.byType(TipAdjustmentStamp), findsOneWidget);
+    await pen.removePointer();
+    await t.pump();
+    expect(find.byType(TipAdjustmentStamp), findsNothing);
+    await view.close();
+  });
+
   testWidgets('Eraser shares the dock sliders and keeps its own settings', (
     t,
   ) async {
@@ -59,7 +78,7 @@ void main() {
     expect(find.byType(TipAdjustmentStamp), findsOneWidget);
     final center = t.getCenter(view.canvas);
     final image = await view.pixels();
-    expect(image(center.dx.floor(), center.dy.floor()), 0x25232bff);
+    expect(image(center.dx.floor(), center.dy.floor()), 0xffffffff);
     expect(doc.read(64, 64), 0);
     await held.up();
     await t.pump();

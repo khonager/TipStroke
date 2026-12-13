@@ -711,7 +711,11 @@ independently of the fixed Eraser, Select and Tools buttons.
 
 Hold **Eraser** to select it and show the same sliders for its tip. The
 Eraser button shows the current value while you adjust it. Tap the active
-Eraser to choose a different eraser tip.
+Eraser to choose a different eraser tip. Eraser picker samples use white on dark.
+Adjusting eraser size or opacity previews a temporary cut through the selected
+editable layers, including the paper or paint underneath. A stylus shows its
+outline as it moves and the same cut after 120 ms at rest. The preview never
+changes saved pixels or undo history.
 
 ### Arranging items
 

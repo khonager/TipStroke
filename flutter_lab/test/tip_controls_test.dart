@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/services.dart' show rootBundle;
@@ -81,6 +82,44 @@ void main() {
       await view.cycle();
     },
   );
+  testWidgets('eraser stamp reveals lower paint without modifying the layer', (t) async {
+    final doc = Sketch(width: 128, height: 128);
+    void fill(int layer, int color) => doc.addImportedTiles(layer, {
+      0: Uint32List(Sketch.tilePixels)..fillRange(0, Sketch.tilePixels, color),
+    });
+    fill(0, 0xff1166cc);
+    doc.addLayer();
+    fill(1, 0xffcc3388);
+    doc
+      ..tool = DrawingTool.eraser
+      ..color = 0xff00ff00
+      ..size = 32
+      ..tipOpacity = 1;
+    final history = doc.undoCount;
+    final view = CanvasSnapshot(t);
+    await t.pumpWidget(MaterialApp(home: Center(child: RepaintBoundary(
+      key: view.boundaryKey,
+      child: SizedBox.square(dimension: 128, child: ColoredBox(
+        color: const Color(0xffcc3388),
+        child: TipAdjustmentStamp(doc: doc, canvasScale: 1,
+            viewport: const Size.square(128), angle: 0),
+      )),
+    ))));
+    for (var attempt = 0; attempt < 6; attempt++) {
+      await t.pump(const Duration(milliseconds: 16));
+      final pixels = await view.pixels();
+      expect(pixels(12, 12), 0xcc3388ff);
+      if (pixels(64, 64) == 0x1166ccff) break;
+      if (attempt == 5) fail('Expected lower blue layer through the eraser');
+    }
+    expect(doc.compositePixel(64, 64), 0xffcc3388);
+    expect(doc.undoCount, history);
+    expect(doc.compositePixel(64, 64, previewErase: .5),
+        Sketch.blend(0xff1166cc, 0xffcc3388, .5));
+    doc.setLayerLocked(1, true);
+    expect(doc.compositePixel(64, 64, previewErase: 1), 0xffcc3388);
+  });
+
   testWidgets('resizing a Manga stamp preserves the actual screentone pixels', (
     t,
   ) async {

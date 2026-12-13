@@ -1358,12 +1358,20 @@ class Sketch {
         : compositeLayerPixel(dest, src, opacity, mode);
   }
 
+  bool _canPreviewErase(int i) {
+    final layer = _layers[i];
+    return isLayerSelected(i) && layer.visible && layer.opacity > 0 &&
+        !layer.locked && !layer.alphaLocked && !layer.reference &&
+        (layer.photo == null || !hasReferenceLayer);
+  }
+
   int compositePixel(
     int x,
     int y, {
     bool includeBackground = true,
     bool originalImageColors = false,
     int? baseColor,
+    double previewErase = 0,
     int firstLayer = 0,
     int? endLayer,
   }) {
@@ -1375,6 +1383,14 @@ class Sketch {
         (includeBackground
             ? (previewBase?.call(x, y) ?? effectiveBackground)
             : 0);
+    if (previewErase > 0) {
+      if (_region != null && !_region!.contains(x, y)) previewErase = 0;
+      final reference = _layers.where((layer) => layer.reference).firstOrNull;
+      if (reference != null) {
+        final alpha = (reference.existingTiles[key]?[offset] ?? 0) >>> 24;
+        previewErase *= alpha / 255;
+      }
+    }
     final end = endLayer ?? _layers.length;
     final mediaAbove = includeBackground && baseColor == null ? previewMediaAbove : null;
     for (var i = firstLayer; i <= end; i++) {
@@ -1385,7 +1401,7 @@ class Sketch {
       if (i == end) break;
       final layer = _layers[i];
       final photo = layer.activePhoto;
-      final opacity = originalImageColors && photo != null
+      var opacity = originalImageColors && photo != null
           ? 1.0
           : layer.opacity;
       if ((!mediaDrawingActive && layer.backgroundTiles == null) ||
@@ -1393,10 +1409,24 @@ class Sketch {
           opacity <= 0 ||
           photo?.coverageOnly == true)
         continue;
+      if (previewErase > 0 && _canPreviewErase(i)) {
+        opacity *= 1 - previewErase;
+        if (opacity == 0) continue;
+      }
       final src = layer.paintPixel(layer.existingTiles[key]?[offset] ?? 0);
       if (src == 0) continue;
       final masks = layer.clipSourceId == null ? null : _maskTiles(layer, key);
       if (layer.clipSourceId != null && masks == null) continue;
+      // A clipped layer also loses coverage when its source is erased.
+      if (previewErase > 0 && masks != null) {
+        var source = layer.clipSourceId;
+        while (source != null) {
+          final index = _layers.indexWhere((candidate) => candidate.id == source);
+          if (index < 0) break;
+          if (_canPreviewErase(index)) opacity *= 1 - previewErase;
+          source = _layers[index].clipSourceId;
+        }
+      }
       result = _composite(
         layer,
         result,

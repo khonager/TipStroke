@@ -14,11 +14,17 @@ import 'sketch.dart';
 class TipAdjustmentStamp extends StatefulWidget {
   TipAdjustmentStamp({
     super.key,
-    required Sketch doc,
+    required this.doc,
+    Offset? center,
+    this.showRim = true,
     required this.canvasScale,
     required Size viewport,
     required this.angle,
-  }) : _request = _requestFor(doc, canvasScale, viewport, angle);
+  }) : center = center ?? doc.documentSize.center(Offset.zero),
+       _request = _requestFor(doc, canvasScale, viewport, angle);
+  final Sketch doc;
+  final Offset center;
+  final bool showRim;
   final double canvasScale, angle;
   final _StampRequest _request;
 
@@ -47,7 +53,7 @@ _StampRequest _requestFor(
 ) {
   final diameter = doc.diameterAtScale(canvasScale);
   final brush = doc.activeBrush;
-  final paper = Color.alphaBlend(Color(doc.effectiveBackground), canvasDesk);
+  final erasing = doc.tool == DrawingTool.eraser;
   final scatter = brush?.dynamics?.value('scatter') ?? 0;
   final square =
       brush?.shape == 'SQUARE' ||
@@ -65,7 +71,7 @@ _StampRequest _requestFor(
     (viewport.height * cos + viewport.width * sin) / (2 * canvasScale) + 1,
   );
   // Clip before painting and limit the work even when zoomed far out.
-  const maxSide = 1536;
+  final maxSide = erasing ? 384 : 1536;
   final step = math.max(
     1,
     (2 * math.max(halfWidth, halfHeight) / maxSide).ceil(),
@@ -81,11 +87,7 @@ _StampRequest _requestFor(
     nib: doc.nib,
     pixel: doc.activePixelTip,
     opacity: doc.tipOpacity,
-    color: doc.tool == DrawingTool.eraser
-        ? paper.computeLuminance() > .179
-              ? 0xff25232b
-              : 0xffffffff
-        : doc.color,
+    color: erasing ? 0xffffffff : doc.color,
   );
 }
 
@@ -152,6 +154,43 @@ Uint8List _rasterize(_StampRequest request) {
   return bytes;
 }
 
+// The worker produced eraser coverage. Recompose only this small patch,
+// reading the current layers without touching the document or its history.
+Future<void> _revealUnderInk(
+  Sketch doc,
+  Offset center,
+  _StampRequest request,
+  Uint8List rgba,
+  bool Function() cancelled,
+) async {
+  final watch = Stopwatch()..start();
+  final width = request.width, height = request.height;
+  for (var y = 0; y < height; y++) {
+    final sy = (center.dy + (y + .5 - height / 2) * request.step).floor();
+    for (var x = 0; x < width; x++) {
+      final i = (y * width + x) * 4;
+      final mask = rgba[i + 3];
+      if (mask == 0) continue;
+      final sx = (center.dx + (x + .5 - width / 2) * request.step).floor();
+      if (sx < 0 || sy < 0 || sx >= doc.width || sy >= doc.height) {
+        rgba[i + 3] = 0;
+        continue;
+      }
+      final pixel = doc.compositePixel(sx, sy, previewErase: mask / 255);
+      final result = Sketch.blend(canvasDesk.toARGB32(), pixel, 1);
+      rgba[i] = result >>> 16;
+      rgba[i + 1] = result >>> 8;
+      rgba[i + 2] = result;
+      rgba[i + 3] = 255;
+    }
+    if (watch.elapsedMicroseconds >= 1500) {
+      await Future<void>.delayed(Duration.zero);
+      if (cancelled()) return;
+      watch.reset();
+    }
+  }
+}
+
 class _TipAdjustmentStampState extends State<TipAdjustmentStamp> {
   ({ui.Image image, int step, bool pixel})? stamp;
   var pending = false, drawing = false;
@@ -165,7 +204,12 @@ class _TipAdjustmentStampState extends State<TipAdjustmentStamp> {
   @override
   void didUpdateWidget(TipAdjustmentStamp old) {
     super.didUpdateWidget(old);
-    if (widget._request != old._request) schedule();
+    if (widget._request != old._request ||
+        widget.doc != old.doc ||
+        (widget._request.tool == DrawingTool.eraser &&
+            widget.center != old.center)) {
+      schedule();
+    }
   }
 
   void schedule() {
@@ -176,9 +220,14 @@ class _TipAdjustmentStampState extends State<TipAdjustmentStamp> {
       if (!mounted) return;
       pending = false;
       final request = widget._request;
+      final doc = widget.doc, center = widget.center;
       try {
         final bytes = await compute(_rasterize, request);
         if (!mounted) return;
+        if (request.tool == DrawingTool.eraser) {
+          await _revealUnderInk(doc, center, request, bytes, () => !mounted);
+          if (!mounted) return;
+        }
         final next = await decodePreviewPixels(
           bytes,
           request.width,
@@ -224,6 +273,9 @@ class _TipAdjustmentStampState extends State<TipAdjustmentStamp> {
                   current.image,
                   scale,
                   widget.angle,
+                  widget.showRim && widget._request.tool == DrawingTool.eraser
+                      ? widget._request.diameter * widget.canvasScale / 2
+                      : null,
                   current.pixel ||
                           scale * View.of(context).devicePixelRatio >= 1
                       ? FilterQuality.none
@@ -237,10 +289,17 @@ class _TipAdjustmentStampState extends State<TipAdjustmentStamp> {
 }
 
 class _StampPainter extends CustomPainter {
-  const _StampPainter(this.image, this.scale, this.angle, this.filter);
+  const _StampPainter(
+    this.image,
+    this.scale,
+    this.angle,
+    this.eraserRadius,
+    this.filter,
+  );
   final ui.Image image;
   final double scale, angle;
   final FilterQuality filter;
+  final double? eraserRadius;
   @override
   void paint(Canvas canvas, Size size) {
     canvas.save();
@@ -257,6 +316,23 @@ class _StampPainter extends CustomPainter {
       ),
       Paint()..filterQuality = filter,
     );
+    if (eraserRadius case final radius?) {
+      final rim = Paint()..style = PaintingStyle.stroke;
+      canvas.drawCircle(
+        Offset.zero,
+        radius,
+        rim
+          ..strokeWidth = 2.5
+          ..color = const Color(0x99151515),
+      );
+      canvas.drawCircle(
+        Offset.zero,
+        radius,
+        rim
+          ..strokeWidth = 1
+          ..color = const Color(0xfffafafa),
+      );
+    }
     canvas.restore();
   }
 
@@ -265,5 +341,6 @@ class _StampPainter extends CustomPainter {
       image != old.image ||
       scale != old.scale ||
       angle != old.angle ||
+      eraserRadius != old.eraserRadius ||
       filter != old.filter;
 }

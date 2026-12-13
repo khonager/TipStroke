@@ -629,7 +629,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       if (active == null) builtIn = doc.nib;
     }
     Widget buildShelf(BuildContext _) => BrushShelf(
-        color: doc.color,
+        color: erasing ? 0xffffffff : doc.color,
         library: prefs,
         position: position,
         builtIns: erasing
@@ -738,7 +738,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
           _tunedTipRevisions[brush.id] = ++_brushPreviewRevision;
         });
       },
-      color: doc.color,
+      color: doc.tool == DrawingTool.eraser ? 0xffffffff : doc.color,
       canReplaceDefault: doc.tool != DrawingTool.eraser && brushPrefs!.ownsDefault(brush),
     );
     await _saveBrushPreferences();
@@ -2931,6 +2931,25 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
   bool get _showBrushHover => widget.gestures.hover && !widget.navigationOnly &&
       widget.doc.tool != DrawingTool.select && widget.drawingAction != DrawingAction.lassoFill;
   int? _hoverPointer;
+  final _eraserRest = ValueNotifier<Offset?>(null);
+  Timer? _eraserDelay;
+  Offset? _eraserAnchor;
+
+  void _restEraser(Offset? point) {
+    // While moving, the existing outline tracks every sample. Recompose only
+    // when the pen pauses, tolerating slight hover jitter.
+    if (point != null && _eraserAnchor != null &&
+        (point - _eraserAnchor!).distance * base * zoom < 2) return;
+    _eraserDelay?.cancel();
+    _eraserRest.value = null;
+    _eraserAnchor = point;
+    if (point == null) return;
+    _eraserDelay = Timer(const Duration(milliseconds: 120), () {
+      if (mounted && active == null && widget.doc.tool == DrawingTool.eraser) {
+        _eraserRest.value = point;
+      }
+    });
+  }
 
   void _clearStylusHover() {
     final pointer = _hoverPointer;
@@ -2939,6 +2958,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
       _hoverPointer = null;
     }
     hoverPoint.value = null;
+    _restEraser(null);
   }
 
   void _trackStylusExit(PointerEvent event) {
@@ -2966,6 +2986,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
     }
     final point = logical(event.localPosition);
     hoverPoint.value = canvasBounds.contains(point) ? point : null;
+    if (widget.doc.tool == DrawingTool.eraser) _restEraser(hoverPoint.value);
   }
   DrawingTool? temporaryOriginal;
   double? temporarySize;
@@ -3699,6 +3720,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
   void didUpdateWidget(_Paper old) {
     super.didUpdateWidget(old);
     if (!_showBrushHover) _clearStylusHover();
+    if (widget.doc.tool != DrawingTool.eraser && _eraserAnchor != null) _restEraser(null);
     if (old.fitViewport != widget.fitViewport) _edgeInputTransform = null;
     requestMedia();
     if (generation != widget.doc.generation) {
@@ -4090,6 +4112,8 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
     clearPushFrame();
     clearSmudgeFrame();
     cancelOpacityWarmup();
+    _eraserDelay?.cancel();
+    _eraserRest.dispose();
     hoverPoint.dispose();
     fingerSample.dispose();
     fillFeedback.dispose();
@@ -4954,6 +4978,25 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
                 ),
               ),
             ),
+            if (_showBrushHover && doc.tool == DrawingTool.eraser)
+              ValueListenableBuilder<Offset?>(
+                valueListenable: _eraserRest,
+                builder: (_, point, _) {
+                  if (point == null) return const SizedBox.shrink();
+                  final at = origin + rotate(point * (base * zoom), rotation);
+                  return Transform.translate(
+                    offset: at - area.center(Offset.zero),
+                    child: TipAdjustmentStamp(
+                      doc: doc,
+                      center: point,
+                      canvasScale: base * zoom,
+                      viewport: area * 2,
+                      angle: rotation,
+                      showRim: false,
+                    ),
+                  );
+                },
+              ),
             if (_showBrushHover)
               IgnorePointer(
                 child: RepaintBoundary(
@@ -4980,6 +5023,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
                   ? const SizedBox.shrink()
                   : TipAdjustmentStamp(
                       doc: doc,
+                      center: logical(area.center(Offset.zero)),
                       canvasScale: base * zoom,
                       viewport: area,
                       angle: rotation,
