@@ -10,10 +10,11 @@ jobs:
     runs-on: windows-2022
     defaults:
       run:
-        working-directory: flutter_lab
+        working-directory: build/tipstroke
     steps:
       - uses: actions/checkout@v4
       - name: Install Flutter
+        working-directory: .
         run: |
           $zip = "$env:RUNNER_TEMP/sdk.zip"
           curl.exe -fL --retry 3 https://storage.googleapis.com/flutter_infra_release/releases/stable/windows/flutter_windows_3.50.1-stable.zip -o $zip
@@ -21,20 +22,18 @@ jobs:
           7z x $zip -oD:\sdk -bso0
           'D:\sdk\flutter\bin' >> $env:GITHUB_PATH
       - name: Prepare Windows runner
-        run: |
-          flutter create --platforms=windows --project-name=tipstroke --org=dev.tipstroke --no-pub ../desktop
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          Copy-Item ../desktop/windows windows -Recurse
-          (Get-Content pubspec.yaml -Raw) -replace '(?ms)^  module:.*$', '' | Set-Content pubspec.yaml
-          flutter pub get
+        working-directory: .
+        run: ./tools/windows/prepare.ps1
       - name: Test editor
-        run: flutter test --reporter expanded test/app_launch_test.dart test/drawing_tools_test.dart test/gallery_store_test.dart test/artwork_export_test.dart
+        run: flutter test --reporter expanded test/app_launch_test.dart test/drawing_tools_test.dart test/gallery_store_test.dart test/artwork_export_test.dart test/windows_desktop_test.dart test/gesture_options_test.dart test/sketch_store_test.dart
       - name: Build Windows x64
         run: flutter build windows --release
       - name: Test packaged application
         run: |
           $bin = 'build/windows/x64/runner/Release'
-          $app = Start-Process "$bin/tipstroke.exe" -PassThru
+          Compress-Archive "$bin/*" TipStroke-Windows-x64.zip
+          Expand-Archive TipStroke-Windows-x64.zip "$env:RUNNER_TEMP/TipStroke"
+          $app = Start-Process "$env:RUNNER_TEMP/TipStroke/tipstroke.exe" -PassThru
           try {
             Start-Sleep 12
             $app.Refresh()
@@ -42,9 +41,8 @@ jobs:
           } finally {
             if (!$app.HasExited) { $app.Kill() }
           }
-          Compress-Archive "$bin/*" TipStroke-Windows-x64.zip
       - uses: actions/upload-artifact@v4
         with:
           name: windows-x64
-          path: flutter_lab/TipStroke-Windows-x64.zip
+          path: build/tipstroke/TipStroke-Windows-x64.zip
           if-no-files-found: error

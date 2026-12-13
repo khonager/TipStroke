@@ -3,14 +3,18 @@ import 'linux_media.dart';
 import 'package:flutter/services.dart';
 
 class MediaDecoder {
+  static bool get _useFFmpeg =>
+      defaultTargetPlatform == TargetPlatform.linux ||
+      defaultTargetPlatform == TargetPlatform.windows;
+
   static const _channel = MethodChannel('dev.tipstroke/media');
   static Future<int> durationMs(String path) async =>
-      defaultTargetPlatform == TargetPlatform.linux
+      _useFFmpeg
       ? (await videoInfo(path)).durationMs
       : (await _channel.invokeMethod<int>('duration', {'path': path}))!;
   static Future<({int durationMs, int width, int height, double? frameRate})>
   videoInfo(String path) async {
-    final info = defaultTargetPlatform == TargetPlatform.linux
+    final info = _useFFmpeg
         ? await LinuxMedia.info(path)
         : await _channel.invokeMapMethod<String, num>('videoInfo', {
             'path': path,
@@ -38,7 +42,7 @@ class MediaDecoder {
   }
 
   static Future<Uint8List> frame(String path, int ms, int maxEdge) async =>
-      defaultTargetPlatform == TargetPlatform.linux
+      _useFFmpeg
       ? await LinuxMedia.frame(path, ms, maxEdge)
       : (await _channel.invokeMethod<Uint8List>('frame', {
           'path': path,

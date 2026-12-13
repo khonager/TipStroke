@@ -1,5 +1,5 @@
 import 'dart:ui';
-import 'package:flutter/foundation.dart' show TargetPlatform, defaultTargetPlatform;
+import 'desktop_platform.dart';
 
 enum FingerDrag {
   draw('Draw'),
@@ -27,7 +27,7 @@ enum PenShortcut {
 
 class GestureOptions {
   static const snapAngles = [5, 15, 30, 45, 90];
-  bool focusedDrawing = defaultTargetPlatform != TargetPlatform.linux;
+  bool focusedDrawing = !isDesktopHost;
   bool imageSnapping = false;
   int imageSnapAngle = 15;
   double imageSnapStrength = .5;

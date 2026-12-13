@@ -1,3 +1,4 @@
+import 'desktop_platform.dart';
 import 'dart:typed_data';
 import 'export_destination.dart';
 import 'dart:async';
@@ -1409,7 +1410,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
 
   @override
   Future<ui.AppExitResponse> didRequestAppExit() async {
-    if (defaultTargetPlatform != TargetPlatform.linux) return ui.AppExitResponse.exit;
+    if (!isDesktopHost) return ui.AppExitResponse.exit;
     if (_blockingFill || committingPhoto) return ui.AppExitResponse.cancel;
     surface.currentState?.finishPenContact();
     if (doc.stopLiveRecording()) _changed();
@@ -2472,7 +2473,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       child: Focus(
         autofocus: true,
         skipTraversal: true,
-        onKeyEvent: defaultTargetPlatform == TargetPlatform.linux ? (_, event) {
+        onKeyEvent: isDesktopHost ? (_, event) {
           if (event is KeyUpEvent ||
               FocusManager.instance.primaryFocus?.context?.findAncestorWidgetOfExactType<EditableText>() != null) {
             return KeyEventResult.ignored;

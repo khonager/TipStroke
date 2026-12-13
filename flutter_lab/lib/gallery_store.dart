@@ -146,7 +146,7 @@ class GalleryStore {
     }
 
     await for (final entry in directory.list(followLinks: false)) {
-      if (entry is! Directory || entry.path.split('/').last.startsWith('.'))
+      if (entry is! Directory || entry.uri.pathSegments.lastWhere((part) => part.isNotEmpty).startsWith('.'))
         continue;
       batch.add(entry);
       if (batch.length == 16) await collect();
