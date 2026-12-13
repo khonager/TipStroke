@@ -570,6 +570,8 @@ void main() {
               abovePaintLayer: art.layerId(0),
             ),
           ],
+          gapsUs: {'clip': 100000},
+          drawingEndUs: 1500000,
           overlayStarts: {'actor': 200000},
         ),
       );
@@ -597,6 +599,10 @@ void main() {
           doc.selectFrame(0);
           expect(doc.read(12, 12), isNot(0));
           expect(doc.videoEdit!.assets['still']!.nativeMetadata!['width'], 3);
+          expect(doc.videoEdit!.startUs(0),100000);
+          expect(doc.videoEdit!.durationUs,1500000);
+          expect(doc.videoEdit!.samples(0),isEmpty);
+          expect(doc.videoEdit!.samples(1400000),isEmpty);
           expect(doc.videoEdit!.overlayStarts, {'actor': 200000});
           expect(doc.videoEdit!.clips.last.abovePaintLayer, doc.layerId(0));
           expect(doc.videoEdit!.samples(220000).last.clip.poseAt(20000).x, .2);

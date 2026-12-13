@@ -375,6 +375,8 @@ void _addNativeDrawing(
         'frameRate': timeline['fps'],
         'canvasScale': 1.0,
         'durationUs': edit.durationUs,
+        if (edit.gapsUs.isNotEmpty) 'gapsUs': edit.gapsUs,
+        if (edit.drawingEndUs > 0) 'drawingEndUs': edit.drawingEndUs,
         'assets': assets,
         'edit': [
           for (final c in edit.clips.take(math.max(1, edit.sequenceLength)))

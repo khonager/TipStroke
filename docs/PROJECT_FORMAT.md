@@ -287,3 +287,7 @@ A shared raster layer may carry an opaque ARGB integer in `linkedColor`. Each ce
 ## Local gallery history
 
 Future legacy upgrades and individual project package imports preserve a valid native modifiedAtMillis as the initial sketch modification time. Kotlin had no separate creation timestamp, so that edit is the earliest known date for these imports. A local created marker keeps that initial time across later edits. Existing drawings without this marker fall back to the earlier of the name file and artwork timestamps. The opened marker tracks entry into the editor separately. Duplication starts a fresh history. Sort direction, field and category grouping are optional organization.json fields and leave the manual order intact.
+
+## Media and drawing timing
+
+A video edit may contain gapsUs, a map from sequence clip ID to the empty time before that clip in microseconds. Missing entries mean contiguous playback. An incoming crossfade and a positive gap are mutually exclusive. Overlay starts stay absolute. The optional drawingEndUs keeps the timeline and exports long enough for drawing frames after the final clip. Both fields travel in editable projects and the working sketch. Earlier versions that ignore these fields may close gaps or truncate playback.

@@ -61,6 +61,35 @@ Future<Uint8List> solid(int color) async {
 }
 
 void main() {
+  test('a drawing lead-in, movable clip and drawn ending survive undo and reopening', () async {
+    final doc = Sketch(width: 32, height: 32)..setFps(10)..addFrame();
+    final film = VideoAsset('film','Movie','video','sample.mp4',1000000);
+    final track = VideoEdit({'film':film},[VideoClip('part','film','Movie',0,1000000)]);
+    doc.setVideoEdit(track.placeAt(0, 200000));
+    expect(doc.videoEdit!.samples(199999),isEmpty);
+    expect(doc.videoEdit!.samples(200000).single.localUs,0);
+    expect(doc.appendMediaDrawing(),isTrue);
+    expect(doc.videoPositionUs,1200000);
+    expect(doc.mediaDrawingActive,isTrue);
+    expect(doc.videoEdit!.samples(1200000),isEmpty);
+    expect(doc.videoEdit!.durationUs,1300000);
+    doc.undo();
+    expect(doc.videoEdit!.durationUs,1200000);
+    doc.redo();
+    doc.setVideoEdit(doc.videoEdit!.placeAt(0, 100000));
+    expect(doc.videoEdit!.durationUs,1300000);
+    expect(doc.videoEdit!.samples(1150000),isEmpty);
+    final dir=Directory.systemTemp.createTempSync('clip-gap');
+    addTearDown(()=>dir.deleteSync(recursive:true));
+    final store=SketchStore(File('${dir.path}/sketch.bin'));
+    await store.save(doc);
+    final restored=Sketch();
+    await store.open(restored);
+    expect(restored.videoEdit!.startUs(0),100000);
+    expect(restored.videoEdit!.durationUs,1300000);
+    expect(restored.drawingFrameAtUs(1200000),2);
+    expect(timelineSource(restored, project: dir, timing: VideoExportTiming.drawing).count,13);
+  });
   test(
     'held stills and empty gaps reuse the preview while changed media redraws',
     () {

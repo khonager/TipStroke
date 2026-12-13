@@ -537,10 +537,7 @@ class _VideoPanelState extends State<_VideoPanel> with SingleTickerProviderState
       final path = picked.path;
       if (path == null) throw const FormatException('Could not read the file.');
       final incoming = await ImportedClip.read(File(path), picked.name);
-      final edit = incoming.appendTo(
-        doc.videoEdit,
-        overlayAt: overlay ? doc.videoPositionUs : null,
-      );
+      final edit = incoming.insertInto(doc, overlay: overlay);
       if (!mounted) return;
       staged = await incoming.copyInto(widget.project);
       if (!mounted) return;

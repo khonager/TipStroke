@@ -708,6 +708,8 @@ Future<void> _readMedia(
         if (raw['overlayOnly'] != true) ...clips,
         for (final overlay in overlays) overlay['clip'],
       ],
+      'gapsUs': raw['gapsUs'],
+      'drawingEndUs': raw['drawingEndUs'],
       'overlayStarts': {
         for (final overlay in overlays)
           overlay['clip']['id']: overlay['startUs'],

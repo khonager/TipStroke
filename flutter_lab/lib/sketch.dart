@@ -679,6 +679,7 @@ class Sketch {
           _timeSequenceByExposure();
         }
       }
+      if (attachSequence && _videoEdit != null) _updateDrawingEnd();
       _syncVideoCel();
       edit = old;
       pos = oldPos;

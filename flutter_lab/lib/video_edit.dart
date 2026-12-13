@@ -280,7 +280,10 @@ class VideoEdit {
     Map<String, VideoAsset> assets,
     List<VideoClip> clips, {
     Map<String, int> overlayStarts = const {},
-  }) : overlayStarts = Map.unmodifiable(overlayStarts),
+    Map<String, int> gapsUs = const {},
+    this.drawingEndUs = 0,
+  }) : gapsUs = Map.unmodifiable(gapsUs),
+       overlayStarts = Map.unmodifiable(overlayStarts),
        assets = Map.unmodifiable(assets),
        clips = List.unmodifiable(clips) {
     _check(
@@ -310,6 +313,12 @@ class VideoEdit {
           overlayStarts.values.every((t) => t >= 0 && t <= maxVideoUs),
       'Invalid overlay timing',
     );
+    final sequenceIds = clips.take(sequenceLength).map((c) => c.id).toSet();
+    _check(drawingEndUs >= 0 && drawingEndUs <= maxVideoUs &&
+        gapsUs.entries.every((e) => sequenceIds.contains(e.key) &&
+            e.value >= 0 && e.value <= maxVideoUs) &&
+        clips.every((c) => c.transitionUs == 0 || (gapsUs[c.id] ?? 0) == 0),
+        'Invalid drawing gap');
     _check(
       clips.first.transitionUs == 0 &&
           durationUs <= maxVideoUs &&
@@ -332,6 +341,26 @@ class VideoEdit {
   final Map<String, VideoAsset> assets;
   final List<VideoClip> clips;
   final Map<String, int> overlayStarts;
+  // Empty time on the main track belongs to the clip that follows it.
+  final Map<String, int> gapsUs;
+  final int drawingEndUs;
+  VideoEdit withDrawingEnd(int end) => end == drawingEndUs ? this :
+      VideoEdit(assets, clips, overlayStarts: overlayStarts, gapsUs: gapsUs,
+          drawingEndUs: end);
+
+  VideoEdit placeAt(int index, int timeUs) {
+    final clip = clips[index];
+    if (timeUs == startUs(index)) return this;
+    if (isOverlay(index)) return moveOverlayTo(index, timeUs);
+    final earliest = index == 0 ? 0 : startUs(index - 1) + clips[index - 1].durationUs;
+    final gap = math.max(0, timeUs - earliest);
+    if (gap == (gapsUs[clip.id] ?? 0) && clip.transitionUs == 0) return this;
+    final gaps = Map.of(gapsUs)..remove(clip.id);
+    if (gap > 0) gaps[clip.id] = gap;
+    return VideoEdit(assets, List.of(clips)..[index] = clip.transition(0),
+        gapsUs: gaps, overlayStarts: overlayStarts, drawingEndUs: drawingEndUs);
+  }
+
   late final bool hasPaintLayerPlacement = clips.any(
     (c) => c.abovePaintLayer != null,
   );
@@ -344,17 +373,17 @@ class VideoEdit {
         (() {
           final overlay = overlayStarts[c.id];
           if (overlay != null) return overlay;
-          final start = end - c.transitionUs;
+          final start = end + (gapsUs[c.id] ?? 0) - c.transitionUs;
           end = start + c.durationUs;
           return start;
         })(),
     ];
   }();
   int startUs(int i) => _starts[i];
-  late final int durationUs = List.generate(
+  late final int durationUs = math.max(drawingEndUs, List.generate(
     clips.length,
     (i) => startUs(i) + clips[i].durationUs,
-  ).reduce(math.max);
+  ).reduce(math.max));
   int indexAt(int us) {
     int lo = 0, hi = sequenceLength;
     while (lo < hi) {
@@ -407,6 +436,8 @@ class VideoEdit {
     'assets': [for (final a in assets.values) a.json],
     'clips': [for (final c in clips) c.json],
     if (overlayStarts.isNotEmpty) 'overlayStarts': overlayStarts,
+    if (gapsUs.isNotEmpty) 'gapsUs': gapsUs,
+    if (drawingEndUs > 0) 'drawingEndUs': drawingEndUs,
   };
   factory VideoEdit.fromJson(Map<String, dynamic> data) {
     try {
@@ -420,6 +451,8 @@ class VideoEdit {
         assets,
         [for (final c in data['clips'] as List) VideoClip.fromJson(c)],
         overlayStarts: Map<String, int>.from(data['overlayStarts'] ?? const {}),
+        gapsUs: Map<String, int>.from(data['gapsUs'] ?? const {}),
+        drawingEndUs: data['drawingEndUs'] ?? 0,
       );
     } catch (e) {
       throw FormatException('Invalid video edit: $e');
@@ -442,6 +475,12 @@ class VideoEdit {
                 ),
         ),
     ],
+    drawingEndUs: drawingEndUs,
+    gapsUs: {
+      for (final clip in next)
+        if (clip.transitionUs == 0 && gapsUs.containsKey(clip.id))
+          clip.id: gapsUs[clip.id]!,
+    },
     overlayStarts: {
       for (final clip in next)
         if ((starts ?? overlayStarts)[clip.id] case final int t) clip.id: t,
@@ -494,6 +533,7 @@ class VideoEdit {
     return VideoEdit(
       assets,
       clips,
+      gapsUs: gapsUs, drawingEndUs: drawingEndUs,
       overlayStarts: {...overlayStarts, clips[index].id: timeUs},
     );
   }
@@ -523,7 +563,7 @@ class VideoEdit {
     final local = time - startUs(index);
     final c = clips[index];
     return [
-      if (sequenceLength > 0 && local < c.durationUs) ...[
+      if (sequenceLength > 0 && local >= 0 && local < c.durationUs) ...[
         if (index > 0 && local < c.transitionUs)
           (
             clip: clips[index - 1],

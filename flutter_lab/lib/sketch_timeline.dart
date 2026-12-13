@@ -382,6 +382,7 @@ extension SketchTimeline on Sketch {
         }
         selectFrame(index);
       }
+      _updateDrawingEnd();
       if (videoEdit case final edit?) {
         final targetUs = present ? (_frames[_selectedFrame].sourceTimeUs ?? 0) : originalTimeUs;
         _videoPositionUs = targetUs.clamp(0, edit.durationUs - 1);
@@ -1030,6 +1031,28 @@ class DrawingCoverage {
 }
 
 extension MediaDrawings on Sketch {
+  // Timeline paint keeps its own time when media is moved or shortened.
+  void _updateDrawingEnd() {
+    final edit = _videoEdit;
+    if (edit == null) return;
+    final last = _frames.last;
+    final end = (last.sourceTimeUs ?? 0) +
+        (last.durationUs ?? last.exposure * 1000000 ~/ fps);
+    final floor = frameCount == 1 && (last.sourceTimeUs ?? 0) == 0 &&
+        frameHoldTicks(0) == 1 ? 0 : end.clamp(0, maxVideoUs);
+    _videoEdit = edit.withDrawingEnd(floor);
+    _videoPositionUs = math.min(_videoPositionUs, _videoEdit!.durationUs - 1);
+    _mediaCoverage = null;
+  }
+
+  bool appendMediaDrawing({bool duplicate = false}) {
+    final end = _videoEdit?.durationUs;
+    if (end == null) return false;
+    final duration = _drawingHoldUs(end, 1, fps);
+    if (end + duration > maxVideoUs) return false;
+    return _addMediaDrawingAt(end, end, duplicate: duplicate, durationUs: duration);
+  }
+
   bool get mediaDrawingActive => _videoEdit == null || _covered;
   bool get _hasActiveCel =>
       mediaDrawingActive || _layers[_active].backgroundTiles != null;
@@ -1189,6 +1212,7 @@ extension MediaDrawings on Sketch {
         _videoPositionUs = cursor;
       }
       inserted = !inserted;
+      _updateDrawingEnd();
       _syncVideoCel();
     }
 
@@ -1207,6 +1231,7 @@ extension MediaDrawings on Sketch {
       final old = frame.durationUs;
       frame.durationUs = next;
       next = old;
+      _updateDrawingEnd();
       _syncVideoCel();
     }
 

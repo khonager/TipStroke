@@ -134,6 +134,15 @@ class ImportedClip {
     }
   }
 
+  VideoEdit insertInto(Sketch doc, {bool overlay = false}) {
+    final edit = appendTo(doc.videoEdit,
+        overlayAt: overlay ? doc.videoPositionUs : null);
+    if (doc.videoEdit != null || overlay || doc.selectedFrame == 0) return edit;
+    final at = doc.frameSourceTimeUs(doc.selectedFrame) ??
+        doc.tickAtFrame(doc.selectedFrame) * 1000000 ~/ doc.fps;
+    return edit.placeAt(0, at);
+  }
+
   VideoEdit appendTo(VideoEdit? current, {int? overlayAt}) => VideoEdit(
     {...?current?.assets, asset.id: asset},
     [
@@ -142,6 +151,8 @@ class ImportedClip {
       ...?current?.clips.skip(current.sequenceLength),
       if (overlayAt != null) clip,
     ],
+    gapsUs: current?.gapsUs ?? const {},
+    drawingEndUs: current?.drawingEndUs ?? 0,
     overlayStarts: {
       ...?current?.overlayStarts,
       if (overlayAt != null) clip.id: overlayAt,

@@ -800,9 +800,9 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
             if (!_canDrop || doc.generation != revision) {
               throw const FormatException('The drawing changed. Drop the clip again.');
             }
-            final edit = incoming.appendTo(doc.videoEdit);
+            final edit = incoming.insertInto(doc);
             doc.videoDirectory = dir;
-            installed = doc.setVideoEdit(edit, positionUs: doc.videoEdit?.durationUs ?? 0);
+            installed = doc.setVideoEdit(edit, positionUs: edit.startUs(edit.sequenceLength - 1));
             if (installed) _changed();
           } finally {
             if (!installed && await staged.exists()) await staged.delete();
