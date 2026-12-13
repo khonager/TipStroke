@@ -154,6 +154,12 @@ class GalleryMasonryDelegate extends SliverGridDelegate {
     return (index: index, fraction: (y - tile.scrollOffset) / tile.mainAxisExtent, y: focus.dy);
   }
 
+  Rect tileBounds(int index, double scroll) {
+    final tile = _cached!.getGeometryForChildIndex(index);
+    return Rect.fromLTWH(tile.crossAxisOffset, gap + tile.scrollOffset - scroll,
+        tile.crossAxisExtent, tile.mainAxisExtent);
+  }
+
   double? offsetFor(({int index, double fraction, double y}) anchor) {
     if (anchor.index >= ratios.length) return null;
     final tile = _cached?.getGeometryForChildIndex(anchor.index);

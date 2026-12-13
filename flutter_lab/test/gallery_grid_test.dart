@@ -361,6 +361,11 @@ void main() {
       expect(sheet(0).overlaps(sheet(1)), isTrue);
       expect(sheet(0).center, isNot(sheet(1).center));
       await t.tap(find.text('Stack'));
+      await t.pump();
+      final moving = find.byKey(ValueKey('thumbnail-${projects[0].id}'));
+      final startCenter = t.getCenter(moving);
+      await t.pump(const Duration(milliseconds: 150));
+      expect(t.getCenter(moving), isNot(startCenter));
       await t.pumpAndSettle();
       expect(
         t.getTopLeft(find.text('Page 1')).dx,

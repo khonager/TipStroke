@@ -1,4 +1,6 @@
 import 'arrange.dart';
+import 'dart:ui' as ui;
+import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
 import 'dart:io';
 import 'dart:math' as math;
 import 'display_rotation.dart';
@@ -46,7 +48,7 @@ class GalleryPage extends StatefulWidget {
   State<GalleryPage> createState() => _GalleryPageState();
 }
 
-class _GalleryPageState extends State<GalleryPage> {
+class _GalleryPageState extends State<GalleryPage> with SingleTickerProviderStateMixin {
   late Directory support;
   late GalleryStore store;
   late GalleryLayout layout;
@@ -101,6 +103,8 @@ class _GalleryPageState extends State<GalleryPage> {
   void dispose() {
     widget.incomingProjects?.setMethodCallHandler(null);
     _stopDragScroll();
+    _entrance.dispose();
+    _previous?.dispose();
     _gridScroll.dispose();
     _dropHighlight.dispose();
     super.dispose();
@@ -259,7 +263,28 @@ class _GalleryPageState extends State<GalleryPage> {
       selected.addAll(group);
     }
   });
-  void _openStack(String id) => setState(() => stack = id);
+  final _gridKey = GlobalKey();
+  late final _entrance = AnimationController(
+    vsync: this, duration: const Duration(milliseconds: 350),
+  );
+  ui.Image? _previous;
+  Rect _cover = Rect.zero;
+
+  void _openStack(String id, Rect box, double caption) {
+    final grid = _gridKey.currentContext?.findRenderObject() as RenderRepaintBoundary?;
+    if (grid != null && grid.layer != null &&
+        !MediaQuery.disableAnimationsOf(context)) {
+      final at = box.topLeft;
+      _cover = at & Size(box.size.width, box.size.height - caption);
+      _previous = grid.toImageSync(pixelRatio: math.min(1.5, MediaQuery.devicePixelRatioOf(context)));
+      _entrance.forward(from: 0).then((_) {
+        _previous?.dispose();
+        _previous = null;
+        if (mounted) setState(() {});
+      });
+    }
+    setState(() => stack = id);
+  }
 
   Future<void> _saveNewSketch(File file, Sketch sketch) async {
     await SketchStore(file).save(sketch);

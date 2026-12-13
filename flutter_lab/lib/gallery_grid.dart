@@ -144,7 +144,7 @@ extension _GalleryGrid on _GalleryPageState {
               return;
             }
             if (project == null) {
-              _openStack(id);
+              _openStack(id, masonry.tileBounds(index, Scrollable.of(context).position.pixels), masonry.caption);
             } else {
               _perform(() async {
                 await _open(project);
@@ -201,7 +201,7 @@ extension _GalleryGrid on _GalleryPageState {
               ),
             ]);
           }
-          final card = Material(
+          Widget card = Material(
             key: ValueKey(id),
             color: Colors.transparent,
             clipBehavior: Clip.antiAlias,
@@ -300,6 +300,32 @@ extension _GalleryGrid on _GalleryPageState {
               ],
             ),
           );
+          if (_previous != null && stack != null) {
+            final target = masonry.tileBounds(index, Scrollable.of(context).position.pixels);
+            final sheet = index.clamp(0, 2);
+            final start = _cover.center + Offset(
+              const [0.0, -.065, .065][sheet] * _cover.width,
+              sheet == 0 ? 0 : -.034 * _cover.height,
+            );
+            card = AnimatedBuilder(
+              animation: _entrance, child: card,
+              builder: (_, child) {
+                final t = Curves.easeOutCubic.transform(_entrance.value);
+                final k = 1 - t;
+                return Transform.translate(
+                  key: ValueKey('separate-$id'),
+                  offset: (start - target.center) * k,
+                  child: Transform.rotate(
+                    angle: const [0.0, -.13, .13][sheet] * k,
+                    child: Transform.scale(
+                      scale: t + k * .76 * _cover.width / target.width,
+                      child: Opacity(opacity: index < 3 ? t : t * t, child: child),
+                    ),
+                  ),
+                );
+              },
+            );
+          }
           if (busy || trash || selecting) {
             return KeyedSubtree(key: ValueKey('drop-$id'), child: card);
           }
@@ -401,13 +427,36 @@ extension _GalleryGrid on _GalleryPageState {
         },
         builder: (_, _, _) => grid,
       );
-      return GalleryPinch(
+      final pinch = GalleryPinch(
         enabled: !busy && !trash && !selecting && !reordering,
         cache: inspectionCache,
         onStart: (focus) => _startZoom(masonry, focus),
         onScale: _scaleGrid,
         onEnd: _endZoom,
         child: dropTarget,
+      );
+      return RepaintBoundary(
+        key: _gridKey,
+        child: IgnorePointer(
+          ignoring: _previous != null,
+          child: Stack(fit: StackFit.expand, children: [
+            if (_previous != null)
+              AnimatedBuilder(
+                animation: _entrance,
+                child: RawImage(image: _previous, fit: BoxFit.fill),
+                builder: (_, child) {
+                  final t = Curves.easeOut.transform(_entrance.value);
+                  return Transform.scale(
+                    scale: 1 + .35 * t,
+                    alignment: Alignment.topLeft,
+                    origin: _cover.center,
+                    child: Opacity(opacity: 1 - t, child: child),
+                  );
+                },
+              ),
+            pinch,
+          ]),
+        ),
       );
     },
   );
