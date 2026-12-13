@@ -211,7 +211,10 @@ drawings directly in the header. Compact windows and large text use the existing
 Preview size opens a slider above the grid. Drag to resize the cards live, tap
 the grid icon to fit all previews in the current gallery or stack, or tap the
 wide rectangle to show one preview across the entire gallery width. The gallery
-saves the slider position. Tight overviews hide card captions to give the artwork
+saves the slider position. Between whole column counts the trailing column
+absorbs spare width, then splits into two. Drawings flow into the shortest
+column at their own aspect ratio without changing the saved order.
+Tight overviews hide card captions to give the artwork
 more room. Selection, reordering and Trash keep their card controls visible.
 
 Replacing a pinned tip or choosing an eraser tip opens

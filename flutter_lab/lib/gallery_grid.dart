@@ -158,9 +158,8 @@ extension _GalleryGrid on _GalleryPageState {
         requireCaption: selecting || trash || reordering,
         extraCaption: reordering ? 40 : 0,
       );
-      final width = masonry.cardWidth;
       final showCaption = masonry.caption > 0;
-      final pixelWidth = width * View.of(context).devicePixelRatio;
+      final pixelWidth = masonry.widestCard * View.of(context).devicePixelRatio;
       final grid = GridView.builder(
         key: PageStorageKey('drawings-${trash ? 'trash' : stack ?? 'home'}'),
         padding: EdgeInsets.symmetric(vertical: masonry.gap),
@@ -264,10 +263,9 @@ extension _GalleryGrid on _GalleryPageState {
               borderRadius: BorderRadius.circular(3),
             ),
             child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                SizedBox(
-                  height: width / masonry.ratios[index],
-                  width: double.infinity,
+                Expanded(
                   child: ColoredBox(
                     color: const Color(0xff292b30),
                     child:
@@ -286,7 +284,8 @@ extension _GalleryGrid on _GalleryPageState {
                               ),
                   ),
                 ),
-                if (showCaption) Expanded(
+                if (showCaption) SizedBox(
+                  height: masonry.caption - (reordering ? 40 : 0),
                   child: Row(
                     children: [
                       Expanded(

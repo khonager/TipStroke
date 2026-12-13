@@ -5,13 +5,12 @@ import 'package:flutter/rendering.dart';
 /// (top to bottom, then across) follows the user's saved gallery order.
 class GalleryMasonryDelegate extends SliverGridDelegate {
   GalleryMasonryDelegate._({
-    required this.columns,
-    required this.cardWidth,
+    required List<double> widths,
     required this.gap,
     required this.caption,
     required this.ratios,
     required this.previewSize,
-  });
+  }) : _widths = widths;
 
   factory GalleryMasonryDelegate.forViewport(
     BoxConstraints bounds, {
@@ -38,28 +37,38 @@ class GalleryMasonryDelegate extends SliverGridDelegate {
       0.0,
       (width - (legacyColumns + 1) * usualGap) / legacyColumns,
     );
+    // Solve n * width + (n + 1) * gapFor(width) == viewport width.
+    double equalWidth(int n) =>
+        math.max((width - (n + 1) * usualGap) / n, width / (n + .09 * (n + 1)));
+
     var smallest = 0.0;
     if (requireCaption) {
       smallest = math.min(width, 128);
-    } else if (ratios.isNotEmpty) {
+    } else if (ratios.isNotEmpty && bounds.maxHeight > 0) {
       final tallestRatio = ratios.reduce(math.min);
-      var upper = math.min(legacyWidth, width / 2);
-      // The shortest-column placement can never exceed this many rows of
-      // tallest cards. Use that bound to fit even a mixed-aspect gallery.
-      for (var i = 0; i < 20; i++) {
-        final candidate = (smallest + upper) / 2;
-        final gap = gapFor(candidate);
-        final columns = columnsFor(candidate, gap);
-        final rows = (ratios.length + columns - 1) ~/ columns;
-        final height =
-            rows * (candidate / tallestRatio + captionFor(candidate) + gap) +
-            gap;
-        if (height <= bounds.maxHeight) {
-          smallest = candidate;
+      bool fits(int n) {
+        final w = equalWidth(n);
+        final gap = gapFor(w);
+        final rows = (ratios.length + n - 1) ~/ n;
+        return rows * (w / tallestRatio + captionFor(w) + gap) + gap <=
+            bounds.maxHeight;
+      }
+
+      // Start the slider at a complete set of equal-width columns, so
+      // filling the last strip never pushes the overview below the fold.
+      // A collapsed window should never allocate more than one column
+      // per logical pixel.
+      var low = math.min(ratios.length, math.max(2, legacyColumns));
+      var high = math.max(low, width.ceil());
+      while (low < high) {
+        final mid = (low + high) ~/ 2;
+        if (fits(mid)) {
+          high = mid;
         } else {
-          upper = candidate;
+          low = mid + 1;
         }
       }
+      smallest = equalWidth(low);
     }
 
     final range = width - smallest;
@@ -74,18 +83,54 @@ class GalleryMasonryDelegate extends SliverGridDelegate {
         ? width
         : smallest + range * size * size;
     final gap = previewSize == null ? usualGap : gapFor(cardWidth);
+    final inset = math.min(gap, (width - cardWidth) / 2);
+    final available = math.max(0.0, width - 2 * inset);
+    final pitch = cardWidth + gap;
+    final count = pitch > 0 ? (available + gap) / pitch : 1.0;
+    final requested = previewSize == null
+        ? legacyColumns
+        : requireCaption
+        ? columnsFor(cardWidth, gap)
+        : math.max(1, count.round());
+    // A short stack has no drawings to occupy extra columns. Only Fit all
+    // may need narrower cards to fit a tall drawing in a short viewport.
+    final columns = ratios.isEmpty || previewSize == 0
+        ? requested
+        : math.min(requested, ratios.length);
+    final content = math.max(0.0, available - (columns - 1) * gap);
+    final widths = List<double>.filled(columns, content / columns);
+    if (previewSize != null &&
+        !requireCaption &&
+        columns > 1 &&
+        columns == requested &&
+        (count - columns).abs() > 1e-8) {
+      // Keep the leading cards at the requested size. The trailing column
+      // grows into the spare space, then splits into two at the midpoint.
+      // Newly split columns share the remainder to avoid a thin sliver.
+      final trailing = count < columns && columns > 2 ? 2 : 1;
+      final fixed = columns - trailing;
+      widths.fillRange(0, fixed, cardWidth);
+      widths.fillRange(
+        fixed,
+        columns,
+        (content - fixed * cardWidth) / trailing,
+      );
+    }
     return GalleryMasonryDelegate._(
-      columns: previewSize == null ? legacyColumns : columnsFor(cardWidth, gap),
-      cardWidth: cardWidth,
+      widths: widths,
       gap: gap,
-      caption: previewSize == null ? fullCaption : captionFor(cardWidth),
+      caption: previewSize == null
+          ? fullCaption
+          : captionFor(widths.reduce(math.min)),
       ratios: ratios,
       previewSize: size,
     );
   }
 
-  final int columns;
-  final double cardWidth, gap, caption, previewSize;
+  final List<double> _widths;
+  int get columns => _widths.length;
+  double get widestCard => _widths.reduce(math.max);
+  final double gap, caption, previewSize;
   final List<double> ratios;
 
   (double, AxisDirection)? _lastConstraints;
@@ -95,11 +140,17 @@ class GalleryMasonryDelegate extends SliverGridDelegate {
   SliverGridLayout getLayout(SliverConstraints constraints) {
     final key = (constraints.crossAxisExtent, constraints.crossAxisDirection);
     if (_lastConstraints == key) return _cached!;
-    final width = cardWidth;
-    final leading = math.max(
-      0.0,
-      (constraints.crossAxisExtent - columns * width - (columns - 1) * gap) / 2,
-    );
+    final leading =
+        (constraints.crossAxisExtent -
+            _widths.reduce((a, b) => a + b) -
+            (columns - 1) * gap) /
+        2;
+    final offsets = <double>[];
+    var x = leading;
+    for (final width in _widths) {
+      offsets.add(x);
+      x += width + gap;
+    }
     final next = List<double>.filled(columns, 0);
     final tiles = <SliverGridGeometry>[], ends = <double>[];
     final reverse = axisDirectionIsReversed(constraints.crossAxisDirection);
@@ -108,14 +159,15 @@ class GalleryMasonryDelegate extends SliverGridDelegate {
       for (var c = 1; c < columns; c++) {
         if (next[c] < next[column]) column = c;
       }
+      final width = _widths[column];
       final height = width / ratio + caption;
       final top = next[column];
       tiles.add(
         SliverGridGeometry(
           scrollOffset: top,
-          crossAxisOffset:
-              leading +
-              (reverse ? columns - 1 - column : column) * (width + gap),
+          crossAxisOffset: reverse
+              ? constraints.crossAxisExtent - offsets[column] - width
+              : offsets[column],
           mainAxisExtent: height,
           crossAxisExtent: width,
         ),

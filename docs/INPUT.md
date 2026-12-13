@@ -630,7 +630,7 @@ Landscape phone size and opacity controls share a pair of vertical tracks along 
 
 In an open gallery preview, press and hold the artwork to replay the recorded drawing process once. TipStroke samples up to 48 steps, including the first and last, at a maximum of 256 pixels per side. The replay lasts up to six seconds and returns to the still or animation. Closing the preview releases the replay frames. No replay GIF is saved.
 
-The gallery remembers Compact, Medium or Large preview size. Pinch outward on a drawing to inspect it. Release below half the fitted preview size to return to the grid. At or above that threshold the artwork takes over the screen in place and accepts further zoom. Pinching below half size again or closing the preview returns to the same gallery position.
+The gallery remembers the Preview size slider setting. As you drag, drawings resize and move between columns to fill the width while keeping their saved order. Pinch outward on a drawing to inspect it. Release below half the fitted preview size to return to the grid. At or above that threshold the artwork takes over the screen in place and accepts further zoom. Pinching below half size again or closing the preview returns to the same gallery position.
 
 On portrait phones with enough space beside a reported camera cutout, the header places Layers to the left of the camera and color and history controls to its right. Wider notches retain the safe inset.
 
