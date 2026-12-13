@@ -239,6 +239,11 @@ class GalleryStore {
       await File(
         '${temporary.path}/name.txt',
       ).writeAsString(title, flush: true);
+      // Kotlin recorded only modification time. Use that earliest known
+      // timestamp until a drawing has independent creation history.
+      final created = await File('${temporary.path}/created').writeAsString('');
+      final drawing = File('${temporary.path}/sketch.bin');
+      if (await drawing.exists()) await created.setLastModified(await drawing.lastModified());
       final ready = await temporary.rename('${_projects.path}/$id');
       return await _read(ready);
     } finally {
@@ -250,7 +255,7 @@ class GalleryStore {
     await to.create(recursive: true);
     await for (final entry in from.list(followLinks: false)) {
       final name = entry.uri.pathSegments.where((p) => p.isNotEmpty).last;
-      if (name == 'android-replay-cache-v1' || name.startsWith('.replay-') ||
+      if (name == 'opened' || name == 'created' || name == 'android-replay-cache-v1' || name.startsWith('.replay-') ||
           name == 'sketch.bin.timeline-visible' ||
           name == 'sketch.bin.timeline-visible.tmp')
         continue;

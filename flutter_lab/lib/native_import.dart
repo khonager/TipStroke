@@ -74,9 +74,14 @@ Future<Map<String, String>> nativeDrawingNames(Directory support) async {
 
 /// Read editable artwork and retain any native replay alongside its source.
 Future<({String name, Sketch sketch})> importNativeDrawing(
-  Directory directory,
-) async {
+  Directory directory, {
+  void Function(DateTime?)? onModified,
+}) async {
   final manifest = await _readJson(File('${directory.path}/manifest.json'));
+  final millis = manifest['modifiedAtMillis'];
+  onModified?.call(millis is int && millis > 0 &&
+          millis <= DateTime.now().add(const Duration(days: 1)).millisecondsSinceEpoch
+      ? DateTime.fromMillisecondsSinceEpoch(millis) : null);
   final version = manifest['schemaVersion'],
       width = manifest['widthPx'],
       height = manifest['heightPx'];

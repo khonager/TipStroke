@@ -133,13 +133,13 @@ typedef NativeDrawingVisitor =
     );
 
 /// Read and persist each drawing in turn so a whole album needn't fit in RAM.
-Future<void> visitNativePackage(File file, NativeDrawingVisitor visit, {Future<void> Function(Directory, String)? visitBook}) =>
+Future<void> visitNativePackage(File file, NativeDrawingVisitor visit, {void Function(DateTime?)? onModified, Future<void> Function(Directory, String)? visitBook}) =>
     _withPackage(file, (directory, ids) async {
       if (ids.isEmpty) {
         if (visitBook == null) throw const FormatException('Multi-page import requires a book destination.');
         final header = jsonDecode(await File('${directory.path}/tipstroke.json').readAsString());
         if (header['includesDrawings'] == true) {
-          await visitNativePackage(File('${directory.path}/drawings.tipstroke'), visit);
+          await visitNativePackage(File('${directory.path}/drawings.tipstroke'), visit, onModified: onModified);
         }
         for (final (index,name) in (header['books'] as List).cast<String>().indexed) {
           await visitBook(Directory('${directory.path}/books/$index'),name);
@@ -151,7 +151,7 @@ Future<void> visitNativePackage(File file, NativeDrawingVisitor visit, {Future<v
       }, await readGalleryOrderFile(File('${directory.path}/gallery.json')));
       for (final item in layout.drawings) {
         final drawing = await importNativeDrawing(
-          Directory('${directory.path}/drawings/${item.id}'),
+          Directory('${directory.path}/drawings/${item.id}'), onModified: onModified,
         );
         await visit(
           item,
@@ -166,11 +166,12 @@ Future<void> chooseNativePackage(
   NativeDrawingVisitor visit, {
   File? incoming,
   bool temporary = true,
+  void Function(DateTime?)? onModified,
   Future<void> Function(Directory, String)? visitBook,
 }) async {
   if (incoming != null) {
     try {
-      await visitNativePackage(incoming, visit, visitBook: visitBook);
+      await visitNativePackage(incoming, visit, visitBook: visitBook, onModified: onModified);
     } finally {
       if (temporary) await incoming.delete();
     }
@@ -184,7 +185,7 @@ Future<void> chooseNativePackage(
   try {
     final file = File('${temp.path}/drawing.tipstroke');
     await picked.readAsByteStream().cast<List<int>>().pipe(file.openWrite());
-    await visitNativePackage(file, visit, visitBook: visitBook);
+    await visitNativePackage(file, visit, visitBook: visitBook, onModified: onModified);
   } finally {
     await temp.delete(recursive: true);
   }

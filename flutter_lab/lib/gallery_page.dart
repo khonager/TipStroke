@@ -248,6 +248,11 @@ class _GalleryPageState extends State<GalleryPage> with SingleTickerProviderStat
   }
 
   Future<void> _open(GalleryProject p) async {
+    try {
+      await File('${p.directory.path}/opened').writeAsString('');
+    } on FileSystemException {
+      // History is optional on a read-only or full volume.
+    }
     if (!mounted) return;
     await Navigator.of(
       context,
@@ -421,7 +426,8 @@ class _GalleryPageState extends State<GalleryPage> with SingleTickerProviderStat
           return existing;
         }
       }
-      final source = await importEditableNativeCopy(dir);
+      DateTime? modified;
+      final source = await importEditableNativeCopy(dir, onModified: (date) => modified = date);
       final title = _importTitle(source.name, 'Untitled drawing');
       Future<void> save(File file) async {
         await persistImportedMedia(source.sketch, file.parent);
@@ -430,6 +436,7 @@ class _GalleryPageState extends State<GalleryPage> with SingleTickerProviderStat
         }
         if (migrating) await File('${file.parent.path}/migration-layout.pending').create();
         await _saveNewSketch(file, source.sketch);
+        if (modified != null) await file.setLastModified(modified!);
       }
 
       return sourceId == null
@@ -468,6 +475,7 @@ class _GalleryPageState extends State<GalleryPage> with SingleTickerProviderStat
     final copied =
         <({GalleryProject project, String? stackId, String? stackName})>[];
     try {
+      DateTime? modified;
       await chooseNativePackage((item, name, sketch, stackName) async {
         final project = await store.create(
           _importTitle(name, 'Untitled drawing'),
@@ -477,6 +485,7 @@ class _GalleryPageState extends State<GalleryPage> with SingleTickerProviderStat
               sketch.videoDirectory = file.parent;
             }
             await _saveNewSketch(file, sketch);
+            if (modified != null) await file.setLastModified(modified!);
           },
         );
         copied.add((
@@ -484,7 +493,7 @@ class _GalleryPageState extends State<GalleryPage> with SingleTickerProviderStat
           stackId: item.stackId,
           stackName: stackName,
         ));
-      }, incoming: incoming, temporary: !dropped, visitBook: (source, name) async {
+      }, incoming: incoming, temporary: !dropped, onModified: (date) => modified = date, visitBook: (source, name) async {
         final project = await store.create(name, initializeDrawing: (file) async {
           final book = await PageBook.open(source);
           await book.copyPublishedTo(file.parent,validate:true);

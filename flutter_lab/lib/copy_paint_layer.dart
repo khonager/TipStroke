@@ -4,9 +4,10 @@ import 'sketch.dart';
 
 /// Native gallery handoff shared by the Android and iOS hosts.
 Future<({String name, Sketch sketch, String? notice})> importEditableNativeCopy(
-  Directory directory,
-) async {
-  final drawing = await importNativeDrawing(directory);
+  Directory directory, {
+  void Function(DateTime?)? onModified,
+}) async {
+  final drawing = await importNativeDrawing(directory, onModified: onModified);
   return (
     name: drawing.name,
     sketch: drawing.sketch,
