@@ -5,6 +5,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
+import 'editor_panel.dart';
 import 'media_import.dart';
 import 'gallery_resample.dart' show decodePreviewPixels;
 import 'motion_export.dart'
@@ -26,24 +27,21 @@ Future<void> showVideoPanel(
   VoidCallback changed,
   ValueChanged<bool> preview,
   ClipPlayback playback, {
+  BuildContext? anchor,
   bool importOnOpen = false,
   String? clipId,
-}) => showModalBottomSheet<void>(
-  context: context,
-  isScrollControlled: true,
-  useSafeArea: true,
-  showDragHandle: true,
-  builder: (_) => FractionallySizedBox(
-    heightFactor: .88,
-    child: _VideoPanel(
-      doc,
-      project,
-      changed,
-      preview,
-      playback,
-      importOnOpen,
-      clipId,
-    ),
+}) => showEditorPanel<void>(
+  context,
+  anchor: anchor,
+  size: const Size(680, 720),
+  builder: (_) => _VideoPanel(
+    doc,
+    project,
+    changed,
+    preview,
+    playback,
+    importOnOpen,
+    clipId,
   ),
 );
 
@@ -397,13 +395,15 @@ class _VideoPanelState extends State<_VideoPanel> with SingleTickerProviderState
   }
 
   void _advance(Duration elapsed) {
-    final last = doc.videoEdit!.durationUs - 1;
-    final position = _playFromUs + elapsed.inMicroseconds;
+    final duration = doc.videoEdit!.durationUs;
+    final time = _playFromUs + elapsed.inMicroseconds;
+    final mode = doc.playbackMode;
+    final finished = mode == PlaybackMode.once && time >= duration - 1;
     final tick = elapsed.inMicroseconds * math.max(30, doc.fps) ~/ 1000000;
-    if (tick == _lastTick && position < last) return;
+    if (tick == _lastTick && !finished) return;
     _lastTick = tick;
-    _seek(position, trackSelection: true);
-    if (position >= last) {
+    _seek(mode.position(time, duration), trackSelection: true);
+    if (finished) {
       _stop();
       setState(() {});
     }
@@ -607,6 +607,11 @@ class _VideoPanelState extends State<_VideoPanel> with SingleTickerProviderState
               onPressed: busy ? null : _add,
               icon: const Icon(Icons.add),
               label: const Text('Add media'),
+            ),
+            IconButton(
+              tooltip: 'Close video clips',
+              onPressed: () => Navigator.pop(context),
+              icon: const Icon(Icons.close),
             ),
           ],
         ),

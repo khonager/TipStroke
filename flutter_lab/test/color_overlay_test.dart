@@ -20,12 +20,13 @@ void main() {
 
       await t.pumpWidget(
         MaterialApp(
-          home: Builder(
-            builder: (context) => Scaffold(
-              body: Center(
-                child: TextButton(
+          home: Scaffold(
+            body: Align(
+              alignment: Alignment.topRight,
+              child: Builder(
+                builder: (context) => TextButton(
                   onPressed: () async => results.add(
-                    await chooseArtistColor(context, 0xff225588, shelf),
+                    await chooseArtistColor(context, 0xff225588, shelf, anchor: context),
                   ),
                   child: const Text('Choose'),
                 ),
@@ -45,8 +46,9 @@ void main() {
       t.view.physicalSize = const Size(390, 844);
       await t.pumpAndSettle();
       await open();
-      expect(t.getRect(panel).top, greaterThan(420));
-      await t.tap(find.byTooltip('Cancel color change'));
+      expect(t.getRect(panel).top - t.getRect(find.text('Choose')).bottom, inInclusiveRange(0, 40));
+      expect(find.text('Use color'), findsNothing);
+      await t.tap(find.byTooltip('Close colors'));
       await t.pumpAndSettle();
       expect(results, [null, null]);
       await open();
@@ -64,8 +66,7 @@ void main() {
       expect(t.getRect(panel).bottom, lessThanOrEqualTo(130));
       await t.enterText(find.byType(TextField), 'invalid');
       await t.pump();
-      final apply = find.widgetWithText(TextButton, 'Use color');
-      expect(t.widget<TextButton>(apply).onPressed, isNull);
+      expect(find.text('Enter six hex digits'), findsOneWidget);
       await t.enterText(find.byType(TextField), 'A74572');
       await t.pump();
       await t.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);

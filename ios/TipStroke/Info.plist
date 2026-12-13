@@ -47,12 +47,9 @@
     </dict>
     <key>UIDesignRequiresCompatibility</key><true/>
     <key>UILaunchScreen</key><dict><key>UIColorName</key><string>LaunchBackground</string></dict>
+    <key>UIRequiresFullScreen</key><true/>
     <key>UISupportedInterfaceOrientations</key><array>
-        <string>UIInterfaceOrientationPortrait</string><string>UIInterfaceOrientationLandscapeLeft</string><string>UIInterfaceOrientationLandscapeRight</string>
-    </array>
-    <key>UISupportedInterfaceOrientations~ipad</key><array>
-        <string>UIInterfaceOrientationPortrait</string><string>UIInterfaceOrientationPortraitUpsideDown</string>
-        <string>UIInterfaceOrientationLandscapeLeft</string><string>UIInterfaceOrientationLandscapeRight</string>
+        <string>UIInterfaceOrientationPortrait</string>
     </array>
     <key>CADisableMinimumFrameDurationOnPhone</key><true/>
     <key>ITSAppUsesNonExemptEncryption</key><false/>

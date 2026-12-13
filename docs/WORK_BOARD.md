@@ -21,6 +21,12 @@ Multi-page projects support horizontal and vertical page turns, a thumbnail gall
 
 The shared editor keeps each page’s nearest quarter-turn through Fit, reopening, drawing progress and animation export. Regression tests cover rotated edges, unchanged tile files and pixel placement in portrait exports. On Android and iOS, verify a 16:9 sheet turned to 9:16 beside an unchanged landscape page, then check replay and an exported movie on the device.
 
+Device turns leave the gallery, paper and toolbar slots fixed while turning the controls in place. The shared regression checks button positions, zoom, pan, angle and stylus input across device turns. Verify on a phone and tablet by turning through both landscapes with a zoomed drawing, opening Colors and Layers, then returning to the gallery while still sideways.
+
+## Imported media timing
+
+The drawing timeline and clip preview use Loop, Once and Ping-pong for imported media. Animation timing offers source FPS matching. Verify a short GIF and video on both hosts, including the loop boundary and reverse playback of the video.
+
 ## Tablet comparison, 10 December
 
 | Priority | Observed difference | Change to check |

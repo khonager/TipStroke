@@ -1,6 +1,19 @@
 part of 'sketch.dart';
 
-enum PlaybackMode { loop, once, pingPong }
+enum PlaybackMode {
+  loop,
+  once,
+  pingPong;
+
+  int position(int elapsed, int length) {
+    final end = length - 1;
+    return switch (this) {
+      loop => elapsed % length,
+      once => elapsed.clamp(0, end),
+      pingPong => end == 0 ? 0 : end - (elapsed % (2 * end) - end).abs(),
+    };
+  }
+}
 
 class _Frame {
   _Frame(this.id, [this.exposure = 1]);
@@ -217,19 +230,7 @@ extension SketchTimeline on Sketch {
     return index == 0 ? 0 : _exposureEnds[math.min(index, frameCount) - 1];
   }
 
-  int playbackPosition(int tick) {
-    final count = totalTicks;
-    switch (_playbackMode) {
-      case PlaybackMode.loop:
-        return tick % count;
-      case PlaybackMode.once:
-        return tick.clamp(0, count - 1);
-      case PlaybackMode.pingPong:
-        final end = count - 1;
-        final phase = end == 0 ? 0 : tick % (2 * end);
-        return phase <= end ? phase : 2 * end - phase;
-    }
-  }
+  int playbackPosition(int tick) => playbackMode.position(tick, totalTicks);
 
   int frameAtPlaybackTick(int tick) {
     final position = playbackPosition(tick);

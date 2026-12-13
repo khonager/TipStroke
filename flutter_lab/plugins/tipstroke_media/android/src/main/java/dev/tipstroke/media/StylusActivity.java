@@ -4,9 +4,8 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.os.Build;
 import android.os.PowerManager;
-import android.hardware.display.DisplayManager;
 import android.view.Display;
-import android.view.Surface;
+import android.view.OrientationEventListener;
 import android.view.WindowManager;
 import android.view.View;
 import android.view.WindowInsets;
@@ -35,14 +34,7 @@ public final class StylusActivity extends FlutterActivity {
     }
 
     private EventChannel rotationChannel;
-    private DisplayManager.DisplayListener rotationListener;
-
-    private void stopDisplayListener() {
-        if (rotationListener != null) {
-            ((DisplayManager) getSystemService(DISPLAY_SERVICE)).unregisterDisplayListener(rotationListener);
-            rotationListener = null;
-        }
-    }
+    private OrientationEventListener orientationListener;
     private boolean editorActive;
     private int penDevice = -1;
     private long penTime = -1;
@@ -55,19 +47,26 @@ public final class StylusActivity extends FlutterActivity {
         rotationChannel = new EventChannel(engine.getDartExecutor().getBinaryMessenger(), "dev.tipstroke/display-rotation");
         rotationChannel.setStreamHandler(new EventChannel.StreamHandler() {
             @Override public void onListen(Object arguments, EventChannel.EventSink sink) {
-                stopDisplayListener();
-                Display display = getWindowManager().getDefaultDisplay();
-                rotationListener = new DisplayManager.DisplayListener() {
-                    @Override public void onDisplayChanged(int id) {
-                        if (id == display.getDisplayId()) sink.success(display.getRotation() == Surface.ROTATION_270);
+                stopOrientationListener();
+                orientationListener = new OrientationEventListener(StylusActivity.this) {
+                    private int lastTurns = -1;
+
+                    @Override public void onOrientationChanged(int degrees) {
+                        if (degrees == ORIENTATION_UNKNOWN) return;
+                        int nearest = (degrees + 45) / 90;
+                        // Keep the last reading face up or between two stable sides.
+                        if (Math.abs(degrees - nearest * 90) > 30) return;
+                        int displayTurns = getWindowManager().getDefaultDisplay().getRotation();
+                        int turns = Math.floorMod(-nearest - displayTurns, 4);
+                        if (turns != lastTurns) {
+                            lastTurns = turns;
+                            sink.success(turns);
+                        }
                     }
-                    @Override public void onDisplayAdded(int id) {}
-                    @Override public void onDisplayRemoved(int id) {}
                 };
-                ((DisplayManager) getSystemService(DISPLAY_SERVICE)).registerDisplayListener(rotationListener, null);
-                sink.success(display.getRotation() == Surface.ROTATION_270);
+                orientationListener.enable();
             }
-            @Override public void onCancel(Object arguments) { stopDisplayListener(); }
+            @Override public void onCancel(Object arguments) { stopOrientationListener(); }
         });
         stylus = new MethodChannel(engine.getDartExecutor().getBinaryMessenger(), "dev.tipstroke/stylus");
         stylus.setMethodCallHandler((call, result) -> {
@@ -101,9 +100,15 @@ public final class StylusActivity extends FlutterActivity {
         });
     }
 
+    private void stopOrientationListener() {
+        if (orientationListener == null) return;
+        orientationListener.disable();
+        orientationListener = null;
+    }
+
     @Override public void cleanUpFlutterEngine(@NonNull FlutterEngine engine) {
         projects.close();
-        stopDisplayListener();
+        stopOrientationListener();
         if (rotationChannel != null) rotationChannel.setStreamHandler(null);
         rotationChannel = null;
         if (stylus != null) stylus.setMethodCallHandler(null);

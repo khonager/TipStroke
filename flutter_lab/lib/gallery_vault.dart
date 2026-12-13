@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart' show TargetPlatform, defaultTargetPlatf
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'display_rotation.dart';
 import 'gallery_store.dart';
 import 'vault_passcode.dart';
 import 'vault_passcode_prompt.dart';
@@ -294,7 +295,7 @@ class _PrivateDrawingsState extends State<PrivateDrawings> {
   Future<void> open(GalleryProject project) async {
     await Navigator.push<void>(
       context,
-      MaterialPageRoute(builder: (_) => widget.editor(project)),
+      DrawingRoute(builder: (_) => widget.editor(project)),
     );
     await galleryThumbnail(project).evict();
     if (mounted) refresh();

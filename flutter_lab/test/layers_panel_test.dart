@@ -43,12 +43,11 @@ Future<void> openLayers(
               tooltip: 'Layers',
               icon: const Icon(Icons.layers_outlined),
               onPressed: () {
-                final box = context.findRenderObject()! as RenderBox;
                 showLayersPanel(
                   context,
                   doc,
                   change ?? () {},
-                  anchor: box.localToGlobal(Offset.zero) & box.size,
+                  anchor: context,
                   thumbnails: thumbnails,
                   onPreview: preview,
                   onMediaTrack: onMediaTrack,

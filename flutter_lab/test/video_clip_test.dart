@@ -1374,6 +1374,13 @@ void main() {
       expect((await video.frame(60)).videoPositionUs, 1000000);
       expect((await drawing.frame(12)).videoPositionUs, 1000000);
       expect(doc.videoPositionUs, 500000);
+
+      doc.setPlaybackMode(PlaybackMode.pingPong);
+      final reverse = timelineSource(doc, project: project, timing: VideoExportTiming.drawing);
+      expect(reverse.count, 46);
+      expect((await reverse.frame(23)).videoPositionUs, 1916667);
+      expect((await reverse.frame(24)).videoPositionUs, 1833333);
+      expect((await reverse.frame(45)).videoPositionUs, 83333);
     },
   );
 

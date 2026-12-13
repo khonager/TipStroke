@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'editor_chrome.dart';
+import 'editor_panel.dart';
 import 'package:flutter/scheduler.dart' show Ticker;
 import 'package:flutter/services.dart' show LengthLimitingTextInputFormatter;
 
@@ -23,21 +24,18 @@ Future<void> showDocumentSettings(
   BuildContext context,
   Sketch doc,
   VoidCallback onChanged, {
+  BuildContext? anchor,
   LayerThumbnailCache? thumbnails,
   VoidCallback? onPreview,
-}) => showModalBottomSheet<void>(
-  context: context,
-  isScrollControlled: true,
-  showDragHandle: true,
-  useSafeArea: true,
-  builder: (context) => FractionallySizedBox(
-    heightFactor: .82,
-    child: _DocumentSettings(
-      doc: doc,
-      onChanged: onChanged,
-      thumbnails: thumbnails,
-      onPreview: onPreview,
-    ),
+}) => showEditorPanel<void>(
+  context,
+  anchor: anchor,
+  size: const Size(560, 660),
+  builder: (context) => _DocumentSettings(
+    doc: doc,
+    onChanged: onChanged,
+    thumbnails: thumbnails,
+    onPreview: onPreview,
   ),
 );
 
@@ -164,7 +162,16 @@ class _DocumentSettingsState extends State<_DocumentSettings> {
     final theme = Theme.of(context).textTheme;
     final notifyChanged = widget.onChanged;
     final canvasOptions = <Widget>[
-      Text('Canvas and layers', style: theme.titleLarge),
+      Row(
+        children: [
+          Expanded(child: Text('Canvas and layers', style: theme.titleLarge)),
+          IconButton(
+            tooltip: 'Close canvas settings',
+            onPressed: () => Navigator.pop(context),
+            icon: const Icon(Icons.close),
+          ),
+        ],
+      ),
       const SizedBox(height: 12),
       Text('${doc.pageWidth} × ${doc.pageHeight} px', style: theme.titleMedium),
       Align(

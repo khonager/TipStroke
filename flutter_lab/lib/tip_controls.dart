@@ -5,7 +5,9 @@ import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
 
 import 'package:flutter/material.dart';
+import 'display_rotation.dart';
 import 'editor_chrome.dart';
+import 'editor_panel.dart';
 import 'sketch.dart';
 
 const _accent = Color(0xffed6a5a);
@@ -115,39 +117,25 @@ class TipControls extends StatelessWidget {
   static Future<void> showSheet(
     BuildContext context, {
     required Sketch doc,
+    BuildContext? anchor,
     bool colorPush = false,
     required ValueChanged<String?> onPreview,
     required VoidCallback onChanged,
     required VoidCallback onFinished,
-  }) => showGeneralDialog<void>(
-    context: context,
-    barrierDismissible: true,
-    barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
-    barrierColor: Colors.transparent,
-    pageBuilder: (context, _, _) => SafeArea(
-      child: Align(
-        alignment: Alignment.centerRight,
-        child: Padding(
-          padding: const EdgeInsets.only(right: 4),
-          child: ChromeIsland(
-            child: SizedBox(
-              width: 56,
-              height: math.min(380, MediaQuery.sizeOf(context).height * .9),
-              child: StatefulBuilder(
-                builder: (_, refresh) => _PrecisionControls(
-                  doc: doc,
-                  colorPush: colorPush,
-                  onPreview: onPreview,
-                  onChanged: () {
-                    onChanged();
-                    refresh(() {});
-                  },
-                  onFinished: onFinished,
-                ),
-              ),
-            ),
-          ),
-        ),
+  }) => showEditorPanel<void>(
+    context,
+    anchor: anchor,
+    size: const Size(88, 380),
+    builder: (_) => StatefulBuilder(
+      builder: (_, refresh) => _PrecisionControls(
+        doc: doc,
+        colorPush: colorPush,
+        onPreview: onPreview,
+        onChanged: () {
+          onChanged();
+          refresh(() {});
+        },
+        onFinished: onFinished,
       ),
     ),
   ).whenComplete(() => onPreview(null));
@@ -164,6 +152,7 @@ class TipControls extends StatelessWidget {
           onPressed: () => showSheet(
             context,
             doc: doc,
+            anchor: context,
             colorPush: colorPush,
             onPreview: onPreview,
             onChanged: onChanged,
@@ -177,7 +166,7 @@ class TipControls extends StatelessWidget {
               borderRadius: BorderRadius.circular(9),
             ),
           ),
-          child: const Icon(Icons.tune, size: 18),
+          child: const UprightControl(child: Icon(Icons.tune, size: 18)),
         ),
       ),
     );

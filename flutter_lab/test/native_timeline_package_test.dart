@@ -360,6 +360,20 @@ void main() {
     );
     expect(imported, isFalse);
   });
+  test('GIF imports report the average rate of their actual frame delays', () async {
+    final dir = await Directory.systemTemp.createTemp('gif-rate');
+    addTearDown(() => dir.delete(recursive: true));
+    final image = img.Image(width: 4, height: 4);
+    final gif = img.GifEncoder()
+      ..addFrame(image, duration: 4)
+      ..addFrame(image, duration: 6);
+    final file = await File('${dir.path}/timed.gif').writeAsBytes(gif.finish()!);
+    final imported = await ImportedClip.read(file, 'timed.gif');
+    expect(imported.asset.durationUs, 100000);
+    expect(imported.asset.frameRate, 20);
+    expect(VideoAsset.fromJson(imported.asset.json).frameRate, 20);
+  });
+
   test(
     'long source videos use the device metadata reader and enforce the portable limit only on packaging',
     () async {
@@ -384,6 +398,7 @@ void main() {
       });
       addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
       final source = await ImportedClip.read(movie, 'episode.mp4');
+      expect(source.asset.frameRate, 24);
       final doc = Sketch()..setVideoEdit(source.appendTo(null));
       doc.pendingVideoSources[source.asset.fileName] = movie;
       expect(doc.videoEdit!.durationUs, 1200000000);

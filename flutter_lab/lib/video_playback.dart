@@ -13,7 +13,7 @@ class ClipPlayback extends ChangeNotifier {
   ({String path, String clip})? _source;
   ClipPose _pose = const ClipPose();
   int _requestedUs = 0;
-  bool _ready = false, _seeking = false, _disposed = false;
+  bool _ready = false, _seeking = false, _needsSeek = false, _disposed = false;
   final _clock = Stopwatch()..start();
   int _lastSyncMs = 0;
   VideoPlayerController? get active => _ready ? _player : null;
@@ -30,6 +30,7 @@ class ClipPlayback extends ChangeNotifier {
         edit.hasPaintLayerPlacement ||
         project == null ||
         doc.liveRecording ||
+        doc.playbackMode == PlaybackMode.pingPong ||
         doc.displayNeedsBackgroundInTiles ||
         !(Platform.isAndroid || Platform.isIOS)) {
       _replace(null);
@@ -47,6 +48,7 @@ class ClipPlayback extends ChangeNotifier {
       _replace(null);
       return;
     }
+    final previousUs = _requestedUs;
     _requestedUs = (clip.sourceInUs + sample.localUs).clamp(
       0,
       asset.durationUs - 1,
@@ -67,13 +69,15 @@ class ClipPlayback extends ChangeNotifier {
       return;
     }
     final player = active;
+    _needsSeek = _needsSeek || _requestedUs < previousUs;
     if (player == null ||
         _seeking ||
-        _clock.elapsedMilliseconds - _lastSyncMs < 350)
+        (!_needsSeek && _clock.elapsedMilliseconds - _lastSyncMs < 350))
       return;
     // The timer is the document clock. A discontinuity, stall, or resumed app
     // can require one seek; normal display ticks never enqueue decoder seeks.
-    if ((_requestedUs - player.value.position.inMicroseconds).abs() > 350000) {
+    if (_needsSeek || (_requestedUs - player.value.position.inMicroseconds).abs() > 350000) {
+      _needsSeek = false;
       _seeking = true;
       _lastSyncMs = _clock.elapsedMilliseconds;
       unawaited(_resync(player));
@@ -129,6 +133,7 @@ class ClipPlayback extends ChangeNotifier {
     _player = null;
     _ready = false;
     _seeking = false;
+    _needsSeek = false;
     if (previous != null) {
       previous.removeListener(_checkPlayer);
       unawaited(previous.dispose().catchError((Object _) {}));

@@ -263,7 +263,9 @@ void main() {
   });
 
   testWidgets('play resumes near the end and replays after the final position', (t) async {
-    final doc = videoSketch()..seekVideo(999000);
+    final doc = videoSketch()
+      ..setPlaybackMode(PlaybackMode.once)
+      ..seekVideo(999000);
     await t.pumpWidget(MaterialApp(home: Scaffold(body: StatefulBuilder(
       builder: (_, refresh) => TimelinePanel(
         doc: doc, change: () => refresh(() {}), preview: () => refresh(() {}),

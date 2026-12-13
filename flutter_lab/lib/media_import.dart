@@ -84,6 +84,7 @@ class ImportedClip {
                 frame.image.dispose();
               }
               duration = elapsed;
+              if (elapsed > 0) frameRate = codec.frameCount * 1000000 / elapsed;
             } finally {
               codec.dispose();
             }

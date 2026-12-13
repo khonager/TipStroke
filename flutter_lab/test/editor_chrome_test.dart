@@ -2,9 +2,11 @@ import 'dart:io';
 import 'dart:async';
 import 'dart:ui' show FrameTiming, PointerDeviceKind;
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show MatrixUtils;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ink_lab/canvas_diagnostics.dart';
+import 'package:ink_lab/display_rotation.dart';
 import 'package:ink_lab/editor_chrome.dart';
 import 'package:ink_lab/main.dart';
 import 'package:ink_lab/sketch.dart';
@@ -60,39 +62,182 @@ void main() {
     await tester.pumpAndSettle();
   });
 
-  testWidgets(
-    'a half turn swaps landscape rails without moving or rebuilding the canvas state',
-    (tester) async {
-      final rotations = StreamController<bool>.broadcast();
-      addTearDown(rotations.close);
-      final canvasKey = GlobalKey();
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: LandscapeCanvasWorkspace(
-              rotation: rotations.stream,
-              canvas: SizedBox(key: canvasKey),
-              tools: const Text('Tools'),
-              colors: const Text('Palette'),
+  testWidgets('only the editor UI follows the device through all four sides', (
+    tester,
+  ) async {
+    addTearDown(() => rootBundle.evict('assets/brushes/android_presets.json'));
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(393, 852);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    final rotations = StreamController<int>.broadcast();
+    final routes = DrawingRouteObserver();
+    final directory = Directory.systemTemp.createTempSync(
+      'tipstroke-device-turn',
+    );
+    addTearDown(rotations.close);
+    addTearDown(routes.active.dispose);
+    addTearDown(() => directory.deleteSync(recursive: true));
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: tipStrokeTheme(),
+        navigatorObservers: [routes],
+        builder: (_, child) => EditorDisplay(
+          active: routes.active,
+          rotation: rotations.stream,
+          child: child!,
+        ),
+        home: StationaryViewport(
+          child: Scaffold(
+            body: Builder(
+              builder: (context) => Align(
+                alignment: Alignment.topLeft,
+                child: TextButton(
+                  onPressed: () => Navigator.of(context).push(
+                    DrawingRoute(
+                      builder: (_) => DrawingPage(
+                        brushDirectory: directory,
+                        sketchFile: File('${directory.path}/sketch'),
+                      ),
+                    ),
+                  ),
+                  child: const Text('Open drawing'),
+                ),
+              ),
             ),
           ),
         ),
-      );
-      final paper = tester.getRect(find.byKey(canvasKey));
-      final element = canvasKey.currentContext;
-      for (final reversed in [false, true, false]) {
-        rotations.add(reversed);
-        await tester.pump();
-        await tester.pump();
-        final tools = tester.getCenter(find.text('Tools')).dx;
-        final colors = tester.getCenter(find.text('Palette')).dx;
-        expect(tools < paper.left, !reversed);
-        expect(colors < paper.left, reversed);
-        expect(tester.getRect(find.byKey(canvasKey)), paper);
-        expect(canvasKey.currentContext, same(element));
+      ),
+    );
+    final gallery = find.text('Open drawing');
+    final galleryPosition = tester.getCenter(gallery);
+    rotations.add(1);
+    await tester.pumpAndSettle();
+    expect(rotations.hasListener, isFalse);
+    expect(tester.getCenter(gallery), galleryPosition);
+    await tester.tap(gallery);
+
+    final view = CanvasSnapshot(tester);
+    for (var i = 0; i < 120 && view.canvas.evaluate().isEmpty; i++) {
+      await view.cycle();
+    }
+    await tester.pumpAndSettle();
+    final dynamic paper = view.paper;
+    final canvas = tester.getCenter(view.canvas);
+    final left = await tester.startGesture(canvas - const Offset(45, 0));
+    final right = await tester.startGesture(canvas + const Offset(45, 0));
+    await left.moveTo(canvas + const Offset(-45, -50));
+    await right.moveTo(canvas + const Offset(100, 54));
+    await left.up();
+    await right.up();
+    await tester.pumpAndSettle();
+    expect(paper.zoom, greaterThan(1.0));
+    expect((paper.rotation as double).abs(), greaterThan(0.1));
+    expect((paper.pan as Offset).distance, greaterThan(0.1));
+
+    final surface = tester.renderObject(view.canvas);
+    final rect = tester.getRect(view.canvas);
+    const points = [Offset(300, 450), Offset(400, 460), Offset(450, 600)];
+    final screenPoints = points.map((p) => view.screen(p.dx, p.dy)).toList();
+    final header = find.byType(CanvasHeader);
+    final controlSlots = [
+      find.byType(BackButton),
+      find.bySemanticsIdentifier('editor-layers'),
+      find.bySemanticsIdentifier('editor-current-tip'),
+      find.byKey(const ValueKey('dock-eraser')),
+      find.byKey(const ValueKey('dock-tools')),
+    ];
+    final controlCenters = controlSlots.map(tester.getCenter).toList();
+    await tester.tap(find.byTooltip('Canvas actions'));
+    await tester.pumpAndSettle();
+    final menu = find.text('Canvas and layers');
+    expect(menu, findsOneWidget);
+    for (final turns in [1, 3, 2, 0, 3]) {
+      rotations.add(turns);
+      await tester.pumpAndSettle();
+      expect(tester.getSize(header).width, 393);
+      expect(menu.hitTestable(), findsOneWidget);
+      for (final (index, control) in controlSlots.indexed) {
+        expect((tester.getCenter(control) - controlCenters[index]).distance, lessThan(0.001));
       }
-    },
-  );
+      final undo = tester.renderObject<RenderBox>(find.byIcon(Icons.undo));
+      final direction = undo.localToGlobal(const Offset(1, 0)) - undo.localToGlobal(Offset.zero);
+      const quarterTurns = [Offset(1, 0), Offset(0, 1), Offset(-1, 0), Offset(0, -1)];
+      expect((direction - quarterTurns[turns]).distance, lessThan(0.001));
+      expect(tester.renderObject(view.canvas), same(surface));
+      expect(view.paper, same(paper));
+      final newRect = tester.getRect(view.canvas);
+      expect((newRect.topLeft - rect.topLeft).distance, lessThan(0.001));
+      expect(
+        (newRect.bottomRight - rect.bottomRight).distance,
+        lessThan(0.001),
+      );
+      for (final (index, p) in points.indexed) {
+        expect(
+          (view.screen(p.dx, p.dy) - screenPoints[index]).distance,
+          lessThan(0.001),
+        );
+      }
+    }
+
+    final hide = find.text('Hide controls');
+    await tester.ensureVisible(hide);
+    await tester.pumpAndSettle();
+    await tester.tap(hide);
+    await tester.pumpAndSettle();
+    final stroke = await tester.startGesture(
+      screenPoints.first,
+      kind: PointerDeviceKind.stylus,
+    );
+    rotations.add(1);
+    await tester.pumpAndSettle();
+    await stroke.moveTo(screenPoints[1]);
+    await stroke.up();
+    await stroke.removePointer();
+    await tester.pumpAndSettle();
+    final Sketch doc = paper.widget.doc;
+    expect(doc.read(300, 450), isNot(0));
+    expect(doc.read(400, 460), isNot(0));
+
+    await tester.tap(find.byTooltip('Show drawing controls'));
+    await tester.pumpAndSettle();
+    for (final tip in ['ink-v1', 'pencil-v1', 'airbrush-v1', 'hard-airbrush-v1']) {
+      expect(find.byKey(ValueKey('tip-button-$tip')).hitTestable(), findsOneWidget);
+    }
+
+    Rect bounds(Finder finder) {
+      final box = tester.renderObject<RenderBox>(finder);
+      return MatrixUtils.transformRect(box.getTransformTo(null), Offset.zero & box.size);
+    }
+
+    final color = find.byTooltip('Colors');
+    final colorBounds = bounds(color);
+    await tester.tap(color);
+    await tester.pumpAndSettle();
+    final colorPanel = find.byKey(const ValueKey('color-palette'));
+    expect(bounds(colorPanel).inflate(8).overlaps(colorBounds), isTrue);
+    await tester.tap(find.byTooltip('Close colors'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.bySemanticsIdentifier('editor-layers'));
+    await tester.pumpAndSettle();
+    rotations.add(3);
+    await tester.pumpAndSettle();
+    final layersBounds = bounds(find.bySemanticsIdentifier('editor-layers'));
+    final layersPanel = find.byKey(const ValueKey('layers-palette'));
+    expect(bounds(layersPanel).inflate(8).overlaps(layersBounds), isTrue);
+    expect(find.byTooltip('Close layers').hitTestable(), findsOneWidget);
+    await tester.tap(find.byTooltip('Close layers'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(BackButton));
+    for (var i = 0; i < 500 && routes.active.value; i++) {
+      await view.cycle();
+      await tester.pump(const Duration(milliseconds: 20));
+    }
+    await tester.pumpAndSettle();
+    expect(rotations.hasListener, isFalse);
+    expect(tester.getCenter(gallery), galleryPosition);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
 
   testWidgets('diagnostics reports recent frame stages at the display rate', (
     tester,
@@ -278,9 +423,8 @@ void main() {
       }
       final layers = find.bySemanticsIdentifier('editor-layers');
       expect(layers.hitTestable(), findsOneWidget);
-      expect(find.text('Layers').hitTestable(), findsOneWidget);
       expect(find.byTooltip('Colors').hitTestable(), findsOneWidget);
-      expect(find.text('Tools').hitTestable(), findsOneWidget);
+      expect(find.byKey(const ValueKey('dock-tools')).hitTestable(), findsOneWidget);
       final dockPen = find.bySemanticsIdentifier('editor-current-tip');
       final penPosition = tester.getCenter(dockPen);
       if (size.shortestSide >= 600) {

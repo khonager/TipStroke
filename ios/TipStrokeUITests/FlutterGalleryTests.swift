@@ -6,6 +6,8 @@ import UIKit
 final class FlutterGalleryTests: XCTestCase {
     func testDrawSaveAndReopenThroughFlutterGallery() throws {
         continueAfterFailure = false
+        XCUIDevice.shared.orientation = .portrait
+        defer { XCUIDevice.shared.orientation = .portrait }
         let app = XCUIApplication()
         func item(_ label: String) -> XCUIElement {
             app.descendants(matching: .any).matching(NSPredicate(format: "label == %@ OR identifier == %@", label, label)).firstMatch
@@ -27,6 +29,7 @@ final class FlutterGalleryTests: XCTestCase {
             return try XCTUnwrap(matched)
         }
         try openSharedGallery()
+        let galleryFrame = item("Gallery options").frame
         item("New drawing").tap()
         let create = item("Create")
         XCTAssertTrue(create.waitForExistence(timeout: 8))
@@ -77,6 +80,28 @@ final class FlutterGalleryTests: XCTestCase {
         // Same pen and viewport; the center lies inside blank white paper until the stroke is drawn.
         XCTAssertLessThanOrEqual(abs(try countDarkCenterPixels(reopened) - ink), max(20, (ink - clean) / 20))
         keep(reopened, "Reopened Flutter drawing")
+
+        if app.frame.width < 600 {
+            let editorFrame = app.frame
+            let centerInk = try countDarkCenterPixels(reopened)
+            let more = item("Canvas actions")
+            let backFrame = back.frame, moreFrame = more.frame, penFrame = pen.frame
+            for orientation in [UIDeviceOrientation.landscapeLeft, .landscapeRight] {
+                XCUIDevice.shared.orientation = orientation
+                _ = try canvasScreenshot { abs($0 - centerInk) < 20 }
+                XCTAssertEqual(app.frame.size, editorFrame.size)
+                XCTAssertEqual(back.frame, backFrame)
+                XCTAssertEqual(more.frame, moreFrame)
+                XCTAssertEqual(pen.frame, penFrame)
+            }
+            back.tap()
+            XCTAssertTrue(item("Gallery options").waitForExistence(timeout: 10), app.debugDescription)
+            XCTAssertEqual(item("Gallery options").frame, galleryFrame)
+            XCUIDevice.shared.orientation = .portrait
+            project.tap()
+            XCTAssertTrue(pen.waitForExistence(timeout: 10), app.debugDescription)
+            _ = try canvasScreenshot { abs($0 - centerInk) < 20 }
+        }
 
         export.tap()
         item("Export editable project").tap()
@@ -168,22 +193,6 @@ final class FlutterGalleryTests: XCTestCase {
         item("Undo").tap()
         item("Canvas actions").tap()
         item("Animation timeline").tap()
-
-        if app.frame.width < 600 {
-            // A half turn keeps the same logical width and height. The rails
-            // must still exchange edges without re-opening the editor.
-            defer { XCUIDevice.shared.orientation = .portrait }
-            for orientation in [UIDeviceOrientation.landscapeLeft, .landscapeRight] {
-                XCUIDevice.shared.orientation = orientation
-                let aligned = NSPredicate { _, _ in
-                    guard app.frame.width > app.frame.height, pen.isHittable else { return false }
-                    let right = pen.frame.midX > app.frame.midX
-                    return right == (orientation == .landscapeRight)
-                }
-                let check = XCTNSPredicateExpectation(predicate: aligned, object: nil)
-                XCTAssertEqual(XCTWaiter.wait(for: [check], timeout: 10), .completed, app.debugDescription)
-            }
-        }
 
         item("Back").tap()
         let migrated = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Upgrade fixture")).firstMatch

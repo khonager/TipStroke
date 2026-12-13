@@ -56,6 +56,8 @@ import 'filter_dialogs.dart';
 import 'selection_geometry.dart';
 import 'selection_panel.dart';
 import 'gallery_page.dart';
+import 'display_rotation.dart';
+import 'editor_panel.dart';
 import 'page_book.dart';
 import 'page_history.dart';
 import 'page_browser.dart';
@@ -70,8 +72,22 @@ import 'layer_thumbnail.dart';
 
 void main() => runApp(const InkLab());
 
-class InkLab extends StatelessWidget {
+class InkLab extends StatefulWidget {
   const InkLab({super.key});
+
+  @override
+  State<InkLab> createState() => _InkLabState();
+}
+
+class _InkLabState extends State<InkLab> {
+  final _drawingRoutes = DrawingRouteObserver();
+
+  @override
+  void dispose() {
+    _drawingRoutes.active.dispose();
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) {
     final gallery = GalleryPage(
@@ -90,17 +106,20 @@ class InkLab extends StatelessWidget {
     return MaterialApp(
       debugShowCheckedModeBanner: false,
       title: 'TipStroke',
-      builder: (_, child) => VaultShield(child: child!),
+      navigatorObservers: [_drawingRoutes],
+      builder: (_, child) => VaultShield(
+        child: EditorDisplay(active: _drawingRoutes.active, child: child!),
+      ),
       theme: tipStrokeTheme(),
       // Both mobile hosts can launch the editor with a native-copy route.
       // Give that request to the one gallery instead of expanding URL segments.
       onGenerateInitialRoutes: (_) => [
         MaterialPageRoute<void>(
           settings: const RouteSettings(name: '/'),
-          builder: (_) => gallery,
+          builder: (_) => StationaryViewport(child: gallery),
         ),
       ],
-      routes: {'/': (_) => gallery},
+      routes: {'/': (_) => StationaryViewport(child: gallery)},
     );
   }
 }
@@ -261,6 +280,11 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
   final _previewRevision = ValueNotifier(0);
   bool _previewOpen = false, _controlsHidden = false, _transformingPhoto = false;
   final _deskKey = GlobalKey();
+  final _colorsButton = GlobalKey();
+  final _currentTipButton = GlobalKey();
+  final _eraserButton = GlobalKey();
+  final _toolsButton = GlobalKey();
+  final _canvasActionsButton = GlobalKey();
   Rect? _strokeViewport;
   CanvasMeasurements? _measurements;
 
@@ -564,7 +588,12 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     }
   }
 
-  Future<void> _pickLibraryBrush({int? pin, String? category, bool erasing = false}) async {
+  Future<void> _pickLibraryBrush({
+    int? pin,
+    String? category,
+    bool erasing = false,
+    BuildContext? anchor,
+  }) async {
     if (brushPrefs == null) await _brushesLoaded;
     if (!mounted || ModalRoute.isCurrentOf(context) != true) return;
     final prefs = brushPrefs;
@@ -573,7 +602,6 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     final previousTipSize = doc.activeBrush?.size;
     Future<void> equip(LibraryBrush brush) =>
         _equipBrush(brush, erasing: erasing, pin: pin);
-    final tabletChooser = MediaQuery.sizeOf(context).shortestSide >= 600;
     final position = erasing ? _eraserChooser : pin == null ? _drawingChooser :
         (_pinChooser ??= TipChooserPosition(prefs.favorites.isEmpty ? '/pins' : '/stars'));
     if (category != null) {
@@ -601,7 +629,6 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     Widget buildShelf(BuildContext _) => BrushShelf(
         color: doc.color,
         library: prefs,
-        centered: tabletChooser,
         position: position,
         builtIns: erasing
             ? {DrawingTool.eraser: 'Round eraser', if (pixel != null) pixel: '${pixel.label} eraser'}
@@ -612,15 +639,12 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
         forPin: pin != null,
         onTipSaved: equip,
       );
-    final chosen = tabletChooser
-        ? await showDialog<Object>(context: context, builder: buildShelf)
-        : await showModalBottomSheet<Object>(
-            context: context,
-            constraints: const BoxConstraints(maxWidth: 1200),
-            showDragHandle: true,
-            isScrollControlled: true,
-            builder: buildShelf,
-          );
+    final chosen = await showEditorPanel<Object>(
+      context,
+      anchor: anchor ?? (erasing ? _eraserButton : _currentTipButton).currentContext,
+      size: const Size(540, 620),
+      builder: buildShelf,
+    );
     if (!mounted) return;
     _libraryPreviewRevision = ++_brushPreviewRevision;
     _tunedTipRevisions.clear();
@@ -884,6 +908,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       context,
       doc.color,
       colors,
+      anchor: _colorsButton.currentContext,
       drawn: _sampleDrawingPalette(colors.drawingCount),
       sampleDrawing: _sampleDrawingPalette,
       linkedLayerName: doc.layerLinkedColor(doc.activeLayer) == null ? null : doc.layerName(doc.activeLayer),
@@ -1128,12 +1153,16 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     await preferenceWrite;
   }
 
-  Future<void> _openVideoPanel({bool importOnOpen = false, String? clipId}) async {
+  Future<void> _openVideoPanel({
+    bool importOnOpen = false,
+    String? clipId,
+    BuildContext? anchor,
+  }) async {
     final dir = doc.videoDirectory;
     if (dir != null)
       await showVideoPanel(context, doc, dir, _changed, (playing) {
         if (mounted) setState(() => clipPanelPlaying = playing);
-      }, clipPlayback, importOnOpen: importOnOpen, clipId: clipId);
+      }, clipPlayback, anchor: anchor, importOnOpen: importOnOpen, clipId: clipId);
   }
 
   Future<void> _transformMediaClip(String id) async {
@@ -1255,6 +1284,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     surface.currentState?.abort();
     final choice = await showDrawingToolsTray(
       context,
+      anchor: _toolsButton.currentContext,
       action: drawingAction,
       smudging: drawingAction == null && doc.tool == DrawingTool.smudge,
     );
@@ -1266,6 +1296,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       await _tuneBrush();
     } else if (doc.tool != DrawingTool.select) {
       await TipControls.showSheet(context, doc: doc,
+          anchor: (doc.tool == DrawingTool.eraser ? _eraserButton : _currentTipButton).currentContext,
           colorPush: drawingAction == DrawingAction.colorPush,
           onPreview: _previewTipValue,
           onChanged: _tipAdjusted, onFinished: _finishTipAdjustment);
@@ -1600,7 +1631,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     if (confirmed == true && mounted && doc.clear()) _changed();
   }
 
-  Future<void> _canvasAction(String v, {Rect? anchor}) async {
+  Future<void> _canvasAction(String v, {BuildContext? anchor}) async {
     if (_blockingFill) return;
     if (v != 'fit' &&
         doc.hasFloatingMove &&
@@ -1608,7 +1639,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       return;
     if (!mounted) return;
     if (v == 'video') {
-      await _openVideoPanel();
+      await _openVideoPanel(anchor: _canvasActionsButton.currentContext);
     } else if (v == 'timeline') {
       await _toggleTimeline();
     } else if (v == 'colors') {
@@ -1725,9 +1756,9 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
           onCanvasTransform: _transformPhotoLayer,
           onCanvasFilter: _editCanvasFilter,
           onMediaTransform: _transformMediaClip,
-          onMediaClip: (id) => _openVideoPanel(clipId: id),
+          onMediaClip: (id) => _openVideoPanel(clipId: id, anchor: anchor),
           onMediaTrack: doc.videoEdit != null || timelineVisible
-              ? () => _openVideoPanel(importOnOpen: doc.videoEdit == null)
+              ? () => _openVideoPanel(importOnOpen: doc.videoEdit == null, anchor: anchor)
               : null,
         );
       } finally {
@@ -1741,6 +1772,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
         context,
         doc,
         _changed,
+        anchor: _canvasActionsButton.currentContext,
         thumbnails: layerThumbnails,
         onPreview: _redrawAppearance,
       );
@@ -1766,6 +1798,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
   }
 
   Widget _buildEditor(BuildContext context, Size screen) {
+    final turns = EditorDisplay.turnsOf(context);
     final tablet = screen.shortestSide >= 600;
     final tabletRails = tablet && screen.width > screen.height && screen.width >= 900;
     final landscapeRails = !tablet && screen.width > screen.height;
@@ -1776,11 +1809,13 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
         FingerDrag.navigate => 'Touch navigates; switch to drawing',
         _ => 'Touch mode: ${gestures.drag.label}; switch to drawing',
       },
-      icon: Icon(
-        gestures.drag == FingerDrag.draw
-            ? Icons.draw_outlined
-            : Icons.pan_tool_outlined,
-        size: 19,
+      icon: UprightControl(
+        child: Icon(
+          gestures.drag == FingerDrag.draw
+              ? Icons.draw_outlined
+              : Icons.pan_tool_outlined,
+          size: 19,
+        ),
       ),
       onPressed: !ready || brushPrefs == null ? null : _toggleTouchDrawing,
     );
@@ -1811,6 +1846,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
         excludeFromSemantics: true,
         triggerMode: TooltipTriggerMode.manual,
         child: Semantics(
+          key: current ? _currentTipButton : null,
           button: true,
           selected: selected,
           identifier: current ? 'editor-current-tip' : null,
@@ -1851,20 +1887,22 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
               ),
               alignment: Alignment.center,
               child: ExcludeSemantics(
-                child: TipDockReadout(
-                  value: _tipValue,
-                  selected: selected,
-                  child: pixel != null
-                      ? PixelTipPreview(pixel)
-                      : brush == null
-                      ? PenNibSample(doc.nib)
-                      : BrushSpecimen(
-                          brush: brush,
-                          revision:
-                              _tunedTipRevisions[brush.id] ??
-                              _libraryPreviewRevision,
-                          height: 24,
-                        ),
+                child: UprightControl(
+                  child: TipDockReadout(
+                    value: _tipValue,
+                    selected: selected,
+                    child: pixel != null
+                        ? PixelTipPreview(pixel)
+                        : brush == null
+                        ? PenNibSample(doc.nib)
+                        : BrushSpecimen(
+                            brush: brush,
+                            revision:
+                                _tunedTipRevisions[brush.id] ??
+                                _libraryPreviewRevision,
+                            height: 24,
+                          ),
+                  ),
                 ),
               ),
             ),
@@ -1883,9 +1921,11 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
         pinnedButton(null, currentBrush),
       for (final (index, brush) in pins.indexed) pinnedButton(index, brush),
       for (final category in brushPrefs?.dockCategories ?? const <String>[])
-        TextButton(
-          onPressed: () => _pickLibraryBrush(category: category),
-          child: Text(category),
+        Builder(
+          builder: (context) => TextButton(
+            onPressed: () => _pickLibraryBrush(category: category, anchor: context),
+            child: UprightControl(child: Text(category)),
+          ),
         ),
     ];
     final brushShortcuts = ListView(
@@ -1894,10 +1934,14 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       scrollDirection: landscapeRails || tabletRails
           ? Axis.vertical
           : Axis.horizontal,
-      itemExtent: 46,
+      itemExtent: tablet ? 46 : 40,
       children: shortcuts,
     );
     final tools = ToolDock(
+      eraserAnchor: _eraserButton,
+      toolsAnchor: _toolsButton,
+      compact: !tablet && (landscapeRails || turns.isOdd),
+      slotExtent: tablet ? 48 : 44,
       showBrushButton: false,
       currentTool: doc.tool,
       vertical: landscapeRails || tabletRails,
@@ -1930,6 +1974,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     final inkControls = ValueListenableBuilder<List<int>>(
       valueListenable: _drawingColors,
       builder: (_, drawn, _) => QuickColorShelf(
+        pickerKey: _colorsButton,
         compact: screen.width < 700,
         colors: colors,
         drawn: drawn,
@@ -2069,7 +2114,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       key: _timelineKey,
       doc: doc,
       thumbnails: frameThumbnails,
-      editClips: _openVideoPanel,
+      editClips: (anchor) => _openVideoPanel(anchor: anchor),
       recordMotion: (end, timing) async {
         return _withPhotoControls(() => surface.currentState?.recordMotion(end, timing));
       },
@@ -2103,7 +2148,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
             right: 8,
             child: IconButton.filledTonal(
               tooltip: 'Show drawing controls',
-              icon: const Icon(Icons.more_horiz),
+              icon: const UprightControl(child: Icon(Icons.more_horiz)),
               onPressed: () => setState(() => _controlsHidden = false),
             ),
           ),
@@ -2221,7 +2266,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
                               mainAxisSize: MainAxisSize.min,
                               mainAxisAlignment: MainAxisAlignment.center,
                               children: [
-                                const Icon(Icons.ios_share, size: 18),
+                                const UprightControl(child: Icon(Icons.ios_share, size: 18)),
                                 if (withLabel) ...[
                                   const SizedBox(width: 6),
                                   const Flexible(
@@ -2244,8 +2289,9 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
                       ),
                     ),
                     more: PopupMenuButton<String>(
+                      key: _canvasActionsButton,
                       tooltip: 'Canvas actions',
-                      icon: const Icon(Icons.more_horiz),
+                      icon: const UprightControl(child: Icon(Icons.more_horiz)),
                       onSelected: (value) {
                         if (value == 'touch-mode') {
                           _toggleTouchDrawing();

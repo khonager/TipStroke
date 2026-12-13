@@ -1,11 +1,189 @@
 import 'dart:io';
+import 'dart:math' as math;
+import 'dart:ui' show DisplayFeature;
+
+import 'package:flutter/foundation.dart' show ValueListenable;
+import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-/// The viewport dimensions alone cannot distinguish the two landscape sides.
-final Stream<bool> reverseLandscape = !Platform.isAndroid && !Platform.isIOS
-    ? const Stream<bool>.empty()
+/// Clockwise quarter-turns needed to align controls with the physical device.
+final deviceTurns = !Platform.isAndroid && !Platform.isIOS
+    ? const Stream<int>.empty()
     : const EventChannel('dev.tipstroke/display-rotation')
           .receiveBroadcastStream()
-          .where((value) => value is bool)
-          .cast<bool>()
+          .where((value) => value is int)
+          .cast<int>()
           .distinct();
+
+class DrawingRoute extends MaterialPageRoute<void> {
+  DrawingRoute({required WidgetBuilder builder})
+    : super(builder: (context) => StationaryViewport(child: builder(context)));
+}
+
+/// Keeps the root overlay aligned with the editor, including menus and dialogs
+/// pushed above it. The sensor is observed only while a drawing route is open.
+class DrawingRouteObserver extends NavigatorObserver {
+  final active = ValueNotifier(false);
+  final _drawings = <Route<dynamic>>{};
+
+  void _update({Route<dynamic>? opening, Route<dynamic>? closing}) {
+    _drawings.remove(closing);
+    if (opening is DrawingRoute) _drawings.add(opening);
+    active.value = _drawings.isNotEmpty;
+  }
+
+  @override
+  void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) =>
+      _update(opening: route);
+
+  @override
+  void didPop(Route<dynamic> route, Route<dynamic>? previousRoute) =>
+      _update(closing: route);
+
+  @override
+  void didRemove(Route<dynamic> route, Route<dynamic>? previousRoute) =>
+      _update(closing: route);
+
+  @override
+  void didReplace({Route<dynamic>? newRoute, Route<dynamic>? oldRoute}) =>
+      _update(opening: newRoute, closing: oldRoute);
+}
+
+class EditorDisplay extends StatelessWidget {
+  const EditorDisplay({
+    super.key,
+    required this.active,
+    required this.child,
+    this.rotation,
+  });
+
+  final ValueListenable<bool> active;
+  final Stream<int>? rotation;
+  final Widget child;
+
+  static int turnsOf(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<_DisplayRotation>()?.turns ??
+      0;
+
+  @override
+  Widget build(BuildContext context) {
+    final media = MediaQuery.of(context);
+    return ValueListenableBuilder<bool>(
+      valueListenable: active,
+      builder: (context, editing, _) => StreamBuilder<int>(
+        stream: editing ? rotation ?? deviceTurns : null,
+        builder: (context, snapshot) {
+          final turns = editing ? (snapshot.data ?? 0) % 4 : 0;
+          return _DisplayRotation(
+            turns: turns,
+            fixedMedia: media,
+            child: RotatedBox(
+              quarterTurns: turns,
+              child: MediaQuery(
+                data: turns == 0 ? media : _turnMedia(media, turns),
+                child: child,
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _DisplayRotation extends InheritedWidget {
+  const _DisplayRotation({
+    required this.turns,
+    required this.fixedMedia,
+    required super.child,
+  });
+
+  final int turns;
+  final MediaQueryData fixedMedia;
+
+  @override
+  bool updateShouldNotify(_DisplayRotation oldWidget) =>
+      turns != oldWidget.turns || fixedMedia != oldWidget.fixedMedia;
+}
+
+/// Returns this part of the editor to the host window's axes and dimensions.
+class StationaryViewport extends StatelessWidget {
+  const StationaryViewport({super.key, required this.child});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final rotation = context
+        .dependOnInheritedWidgetOfExactType<_DisplayRotation>();
+    return RotatedBox(
+      quarterTurns: -(rotation?.turns ?? 0),
+      child: MediaQuery(
+        data: rotation?.fixedMedia ?? MediaQuery.of(context),
+        child: child,
+      ),
+    );
+  }
+}
+
+/// Aligns the face of a button while its slot stays on the same part of the glass.
+class UprightControl extends StatelessWidget {
+  const UprightControl({super.key, required this.child});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Transform.rotate(
+    angle: EditorDisplay.turnsOf(context) * math.pi / 2,
+    child: child,
+  );
+}
+
+MediaQueryData _turnMedia(MediaQueryData media, int turns) {
+  final Size(:width, :height) = media.size;
+  EdgeInsets insets(EdgeInsets value) {
+    final edges = [value.left, value.top, value.right, value.bottom];
+    return EdgeInsets.fromLTRB(
+      edges[turns],
+      edges[(turns + 1) % 4],
+      edges[(turns + 2) % 4],
+      edges[(turns + 3) % 4],
+    );
+  }
+
+  Rect bounds(Rect rect) => switch (turns) {
+    1 => Rect.fromLTRB(
+      rect.top,
+      width - rect.right,
+      rect.bottom,
+      width - rect.left,
+    ),
+    2 => Rect.fromLTRB(
+      width - rect.right,
+      height - rect.bottom,
+      width - rect.left,
+      height - rect.top,
+    ),
+    3 => Rect.fromLTRB(
+      height - rect.bottom,
+      rect.left,
+      height - rect.top,
+      rect.right,
+    ),
+    _ => rect,
+  };
+
+  return media.copyWith(
+    size: turns.isOdd ? media.size.flipped : media.size,
+    padding: insets(media.padding),
+    viewPadding: insets(media.viewPadding),
+    viewInsets: insets(media.viewInsets),
+    systemGestureInsets: insets(media.systemGestureInsets),
+    displayFeatures: [
+      for (final feature in media.displayFeatures)
+        DisplayFeature(
+          bounds: bounds(feature.bounds),
+          type: feature.type,
+          state: feature.state,
+        ),
+    ],
+  );
+}

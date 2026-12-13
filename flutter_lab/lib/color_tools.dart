@@ -1,12 +1,13 @@
 import 'dart:convert';
 import 'dart:io';
-import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 
+import 'display_rotation.dart';
 import 'editor_chrome.dart';
+import 'editor_panel.dart';
 import 'hsv_surface.dart';
 
 class ColorModeButtons extends StatelessWidget {
@@ -223,6 +224,7 @@ Future<int?> chooseArtistColor(
   BuildContext context,
   int start,
   ArtistColors colors, {
+  BuildContext? anchor,
   List<int> drawn = const [],
   List<int> Function(int)? sampleDrawing,
   void Function(int, String)? addLinkedLayer,
@@ -231,9 +233,10 @@ Future<int?> chooseArtistColor(
   Widget? existingColors,
 }) async {
   int? draft;
-  final picked = await showDialog<int>(
-    context: context,
-    barrierColor: Colors.transparent,
+  final picked = await showEditorPanel<int>(
+    context,
+    anchor: anchor,
+    size: const Size(328, 480),
     builder: (_) => Theme(
       data: tipStrokeTheme(),
       child: _ColorPanel(
@@ -400,7 +403,6 @@ class _ColorPanelState extends State<_ColorPanel> {
     final viewport = MediaQuery.sizeOf(context);
     final sidePanel = viewport.width >= 650 || viewport.width > viewport.height;
     final short = sidePanel && viewport.height < 450;
-    final width = sidePanel ? 328.0 : 302.0;
     Widget surface(bool wheel, HSVColor color, ValueChanged<HSVColor> update) =>
         Center(
           child: SizedBox(
@@ -418,12 +420,6 @@ class _ColorPanelState extends State<_ColorPanel> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          if (widget.linkedLayerName case final name?)
-            Row(children: [
-              Icon(Icons.circle, size: 16, color: Color(widget.start)),
-              const SizedBox(width: 8),
-              Expanded(child: Text(name, style: Theme.of(context).textTheme.titleSmall)),
-            ]),
           Row(
             children: [
               IconButton(
@@ -454,8 +450,15 @@ class _ColorPanelState extends State<_ColorPanel> {
                   onSubmitted: (_) => useColor(),
                 ),
               ),
+              const SizedBox(width: 32),
             ],
           ),
+          if (widget.linkedLayerName case final name?)
+            Row(children: [
+              Icon(Icons.circle, size: 16, color: Color(widget.start)),
+              const SizedBox(width: 8),
+              Expanded(child: Text(name, style: Theme.of(context).textTheme.titleSmall)),
+            ]),
           const SizedBox(height: 6),
           ColorModeButtons(
             mode: shelf.mode,
@@ -611,80 +614,32 @@ class _ColorPanelState extends State<_ColorPanel> {
         ],
       ),
     );
-    final header = Padding(
-      padding: const EdgeInsets.fromLTRB(16, 4, 4, 4),
-      child: Row(
-        children: [
-          Expanded(
-            child: Text(
-              'Colors',
-              style: Theme.of(context).textTheme.titleMedium,
-            ),
-          ),
-          Flexible(
-            flex: 3,
-            child: TextButton(
-              onPressed: error == null ? useColor : null,
-              child: Text(widget.linkedLayerName != null ? (widget.bookColors ? 'Recolor across pages' : 'Recolor all frames') : 'Use color'),
-            ),
-          ),
-          IconButton(
-            tooltip: 'Cancel color change',
-            onPressed: () => Navigator.pop(context, -1),
-            icon: const Icon(Icons.close, size: 20),
-          ),
-        ],
-      ),
-    );
     return CallbackShortcuts(
       bindings: {
-        const SingleActivator(LogicalKeyboardKey.enter, control: true):
-            useColor,
+        const SingleActivator(LogicalKeyboardKey.enter, control: true): useColor,
         const SingleActivator(LogicalKeyboardKey.enter, meta: true): useColor,
-        const SingleActivator(LogicalKeyboardKey.escape): () =>
-            Navigator.pop(context, -1),
+        const SingleActivator(LogicalKeyboardKey.escape): () => Navigator.pop(context, -1),
       },
-      child: Dialog(
-        alignment: sidePanel ? Alignment.topRight : Alignment.bottomRight,
-        insetPadding: EdgeInsets.fromLTRB(
-          10,
-          sidePanel && viewport.height >= 540 ? 58 : 10,
-          10,
-          10,
-        ),
-        constraints: BoxConstraints(maxWidth: width),
-        backgroundColor: canvasControlSurface,
-        surfaceTintColor: Colors.transparent,
-        shadowColor: Colors.transparent,
-        elevation: 5,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(15),
-          side: const BorderSide(color: Color(0xff45464c)),
-        ),
-        clipBehavior: Clip.antiAlias,
-        child: SizedBox(
+      child: Focus(
+        autofocus: true,
+        child: KeyedSubtree(
           key: const ValueKey('color-palette'),
-          width: width,
-          height: sidePanel
-              ? math.min(540, viewport.height - 20)
-              : math.min(405, viewport.height * .62),
-          child: LayoutBuilder(
-            builder: (_, bounds) {
-              // With a landscape keyboard, keep actions and fields reachable in
-              // the same scroll view even when only a sliver of the canvas fits.
-              if (bounds.maxHeight < 150) {
-                return SingleChildScrollView(
-                  child: Column(children: [header, controls]),
-                );
-              }
-              return Column(
-                children: [
-                  header,
-                  const Divider(height: 1),
-                  Expanded(child: controls),
-                ],
-              );
-            },
+          child: Stack(
+            children: [
+              controls,
+              Positioned(
+                top: 4,
+                right: 4,
+                child: IconButton(
+                  tooltip: 'Close colors',
+                  style: IconButton.styleFrom(
+                    backgroundColor: Theme.of(context).colorScheme.surface,
+                  ),
+                  onPressed: () => Navigator.pop(context),
+                  icon: const Icon(Icons.close, size: 20),
+                ),
+              ),
+            ],
           ),
         ),
       ),
@@ -701,6 +656,7 @@ class QuickColorShelf extends StatelessWidget {
     required this.openPicker,
     required this.onSourceChanged,
     this.onDropEnded,
+    this.pickerKey,
     this.vertical = false,
     this.compact = false,
     required this.onSelected,
@@ -711,6 +667,7 @@ class QuickColorShelf extends StatelessWidget {
   final int selected;
   final VoidCallback openPicker, onSourceChanged;
   final VoidCallback? onDropEnded;
+  final Key? pickerKey;
   final ValueChanged<int> onSelected;
 
   Widget _swatch(
@@ -750,6 +707,7 @@ class QuickColorShelf extends StatelessWidget {
     final quick = colors.quickColors(drawn);
     final source = colors.useRecent ? 'Recent colors' : 'Drawing colors';
     final picker = Draggable<int>(
+      key: pickerKey,
       data: selected,
       dragAnchorStrategy: pointerDragAnchorStrategy,
       maxSimultaneousDrags: 1,
@@ -784,10 +742,10 @@ class QuickColorShelf extends StatelessWidget {
           child: SizedBox(
             width: 26,
             height: 44,
-            child: Icon(
+            child: UprightControl(child: Icon(
               colors.useRecent ? Icons.history : Icons.palette_outlined,
               size: 19,
-            ),
+            )),
           ),
         ),
       ),

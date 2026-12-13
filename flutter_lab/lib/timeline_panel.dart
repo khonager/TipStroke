@@ -1,10 +1,14 @@
+import 'dart:io';
 import 'dart:math' as math;
 import 'package:flutter/gestures.dart' show HitTestResult;
 import 'package:flutter/rendering.dart' show BoxHitTestEntry, RenderMetaData;
 import 'package:flutter/material.dart';
+import 'display_rotation.dart';
 import 'editor_chrome.dart';
+import 'editor_panel.dart';
 import 'package:flutter/scheduler.dart';
 import 'frame_thumbnail.dart';
+import 'media_import.dart';
 import 'sketch.dart';
 
 class _FrameChipId extends ValueKey<String> {
@@ -26,7 +30,8 @@ class TimelinePanel extends StatefulWidget {
   final Sketch doc;
   final FrameThumbnailCache? thumbnails;
   final VoidCallback change, preview;
-  final VoidCallback? editClips, close;
+  final ValueChanged<BuildContext>? editClips;
+  final VoidCallback? close;
   final Future<bool> Function(int, RecordingTiming)? recordMotion;
   final ValueChanged<bool> playing;
   @override
@@ -112,13 +117,12 @@ class TimelinePanelState extends State<TimelinePanel>
     if (mounted && draggedFrame != null) setState(() => draggedFrame = null);
   }
 
-  Future<void> _onionSettings() async {
+  Future<void> _onionSettings(BuildContext anchor) async {
     final original = (doc.onionBefore, doc.onionAfter, doc.onionOpacity);
-    await showModalBottomSheet<void>(
-      context: context,
-      useSafeArea: true,
-      showDragHandle: true,
-      barrierColor: Colors.transparent,
+    await showEditorPanel<void>(
+      context,
+      anchor: anchor,
+      size: const Size(350, 370),
       builder: (context) => StatefulBuilder(
         builder: (context, update) {
           void preview(int before, int after, double opacity) {
@@ -324,10 +328,11 @@ class TimelinePanelState extends State<TimelinePanel>
       if (doc.selectedFrame >= 9999) stop();
       return;
     }
-    if (doc.videoEdit != null) {
-      final pos = videoStart + elapsed.inMicroseconds;
-      if (doc.seekVideo(pos)) widget.preview();
-      if (pos >= doc.videoEdit!.durationUs - 1) stop();
+    if (doc.videoEdit case final media?) {
+      final time = videoStart + elapsed.inMicroseconds;
+      final mode = doc.playbackMode;
+      if (doc.seekVideo(mode.position(time, media.durationUs))) widget.preview();
+      if (mode == PlaybackMode.once && time >= media.durationUs - 1) stop();
       return;
     }
     final tick = startTick + elapsed.inMicroseconds * doc.fps ~/ 1000000;
@@ -370,7 +375,7 @@ class TimelinePanelState extends State<TimelinePanel>
     Widget action(String label, IconData icon, bool Function() callback) =>
         IconButton(
           tooltip: label,
-          icon: Icon(icon),
+          icon: UprightControl(child: Icon(icon)),
           onPressed: running
               ? null
               : () {
@@ -380,7 +385,7 @@ class TimelinePanelState extends State<TimelinePanel>
     final holdTicks = doc.frameHoldTicks(doc.selectedFrame);
     Widget holdStep(int delta) => IconButton(
       tooltip: delta < 0 ? 'Shorten drawing hold' : 'Extend drawing hold',
-      icon: Icon(delta < 0 ? Icons.remove : Icons.add),
+      icon: UprightControl(child: Icon(delta < 0 ? Icons.remove : Icons.add)),
       onPressed: running || !doc.mediaDrawingActive ||
               (delta < 0 ? holdTicks <= 1 : holdTicks >= 600)
           ? null
@@ -564,18 +569,19 @@ class TimelinePanelState extends State<TimelinePanel>
     final playButton = IconButton(
       tooltip: running ? 'Pause animation' : 'Play animation',
       onPressed: play,
-      icon: Icon(running ? Icons.pause : Icons.play_arrow),
+      icon: UprightControl(child: Icon(running ? Icons.pause : Icons.play_arrow)),
     );
     final expandButton = IconButton(
       tooltip: expanded ? 'Collapse timeline' : 'Expand timeline',
-      icon: Icon(expanded ? Icons.expand_more : Icons.expand_less),
+      icon: UprightControl(child: Icon(expanded ? Icons.expand_more : Icons.expand_less)),
       onPressed: () => setState(() => expanded = !expanded),
     );
-    final menu = PopupMenuButton<String>(
+    final menu = Builder(builder: (anchor) => PopupMenuButton<String>(
       tooltip: 'Timeline options',
+      icon: const UprightControl(child: Icon(Icons.more_vert)),
       onSelected: (choice) {
         if (choice == 'scrub') setState(() => scrubber = !scrubber);
-        if (choice == 'edit') widget.editClips?.call();
+        if (choice == 'edit') widget.editClips?.call(anchor);
         if (choice == 'expand') setState(() => expanded = true);
         if (choice == 'close') widget.close?.call();
       },
@@ -593,7 +599,7 @@ class TimelinePanelState extends State<TimelinePanel>
         if (widget.close != null)
           const PopupMenuItem(value: 'close', child: Text('Close timeline')),
       ],
-    );
+    ));
     return Material(
       color: canvasControlSurface,
       borderRadius: BorderRadius.circular(15),
@@ -647,19 +653,21 @@ class TimelinePanelState extends State<TimelinePanel>
                             : () {
                                 _showVideoSeek(doc.stepVideoDrawing(forward: forward), widget.change);
                               },
-                        icon: Icon(forward ? Icons.navigate_next : Icons.navigate_before),
+                        icon: UprightControl(child: Icon(forward ? Icons.navigate_next : Icons.navigate_before)),
                       ),
                   if (widget.editClips != null)
-                    IconButton(
-                      tooltip: 'Edit clips and keyframes',
-                      onPressed: running ? null : widget.editClips,
-                      icon: const Icon(Icons.video_settings),
+                    Builder(
+                      builder: (anchor) => IconButton(
+                        tooltip: 'Edit clips and keyframes',
+                        onPressed: running ? null : () => widget.editClips?.call(anchor),
+                        icon: const UprightControl(child: Icon(Icons.video_settings)),
+                      ),
                     ),
                   if (widget.close != null)
                     IconButton(
                       tooltip: 'Close timeline',
                       onPressed: widget.close,
-                      icon: const Icon(Icons.close),
+                      icon: const UprightControl(child: Icon(Icons.close)),
                     ),
                   action(
                     'Add blank frame',
@@ -685,7 +693,7 @@ class TimelinePanelState extends State<TimelinePanel>
                         : () {
                             if (doc.deleteFrame()) widget.change();
                           },
-                    icon: const Icon(Icons.delete_outline),
+                    icon: const UprightControl(child: Icon(Icons.delete_outline)),
                   ),
                   IconButton(
                     tooltip: doc.liveRecording
@@ -699,14 +707,15 @@ class TimelinePanelState extends State<TimelinePanel>
                             ticker.start();
                             widget.change();
                           },
-                    icon: Icon(
+                    icon: UprightControl(child: Icon(
                       doc.liveRecording
                           ? Icons.stop_circle_outlined
                           : Icons.fiber_manual_record_outlined,
-                    ),
+                    )),
                   ),
                   PopupMenuButton<String>(
                     tooltip: 'Frame actions',
+                    icon: const UprightControl(child: Icon(Icons.more_vert)),
                     enabled: !running,
                     onSelected: (action) async {
                       if (action == 'copyCel' || action == 'moveCel') {
@@ -834,13 +843,15 @@ class TimelinePanelState extends State<TimelinePanel>
                     ],
                   ),
                   holdStep(-1),
-                  TextButton(
+                  Builder(builder: (anchor) => TextButton(
                     onPressed: running
                         ? null
                         : () async {
                             final result =
-                                await showDialog<(int, int?, PlaybackMode)>(
-                                  context: context,
+                                await showEditorPanel<(int, int?, PlaybackMode)>(
+                                  context,
+                                  anchor: anchor,
+                                  size: const Size(380, 420),
                                   builder: (context) => _Timing(doc),
                                 );
                             if (result != null && mounted) {
@@ -857,17 +868,29 @@ class TimelinePanelState extends State<TimelinePanel>
                               widget.change();
                             }
                           },
-                    child: Text(
-                      doc.mediaDrawingActive
-                          ? '${doc.fps} fps · Hold $holdTicks'
-                          : '${doc.fps} fps · No drawing here',
+                    child: Stack(
+                      alignment: Alignment.center,
+                      children: [
+                        Opacity(
+                          opacity: EditorDisplay.turnsOf(context).isOdd ? 0 : 1,
+                          child: UprightControl(child: Text(
+                            doc.mediaDrawingActive
+                                ? '${doc.fps} fps · Hold $holdTicks'
+                                : '${doc.fps} fps · No drawing here',
+                          )),
+                        ),
+                        if (EditorDisplay.turnsOf(context).isOdd)
+                          const UprightControl(child: Icon(Icons.speed, semanticLabel: 'Animation timing')),
+                      ],
                     ),
-                  ),
+                  )),
                   holdStep(1),
-                  IconButton(
-                    tooltip: 'Onion skins',
-                    icon: const Icon(Icons.filter_none),
-                    onPressed: running ? null : _onionSettings,
+                  Builder(
+                    builder: (anchor) => IconButton(
+                      tooltip: 'Onion skins',
+                      icon: const UprightControl(child: Icon(Icons.filter_none)),
+                      onPressed: running ? null : () => _onionSettings(anchor),
+                    ),
                   ),
                 ],
               ),
@@ -1055,9 +1078,53 @@ class _TimingState extends State<_Timing> {
   late final fps = TextEditingController(text: widget.doc.fps.toString());
   late final originalHold = widget.doc.frameHoldTicks(widget.doc.selectedFrame);
   late final hold = TextEditingController(text: originalHold.toString());
+  late final sources = [
+    if (widget.doc.videoEdit case final edit?)
+      for (final id in edit.clips.map((clip) => clip.assetId).toSet())
+        if (edit.assets[id] case final asset? when asset.kind != 'image') asset,
+  ];
 
   late var mode = widget.doc.playbackMode;
   final key = GlobalKey<FormState>();
+  bool matchingRate = false;
+  String? sourceFeedback;
+
+  String _sourceLabel(VideoAsset asset, [double? measured]) {
+    final rate = measured ?? asset.frameRate;
+    if (rate == null) return asset.name;
+    final display = rate == rate.roundToDouble() ? rate.toStringAsFixed(0) : rate.toStringAsFixed(2);
+    return '${asset.name} · $display fps';
+  }
+
+  Future<void> _matchSource(VideoAsset asset) async {
+    setState(() {
+      matchingRate = true;
+      sourceFeedback = null;
+    });
+    double? rate = asset.frameRate;
+    try {
+      if (widget.doc.videoDirectory case final project? when rate == null) {
+        final file = widget.doc.pendingVideoSources[asset.fileName] ??
+            File('${project.path}/media/${asset.fileName}');
+        rate = (await ImportedClip.read(file, asset.fileName)).asset.frameRate;
+      }
+    } catch (error) {
+      debugPrint('Reading source frame rate failed: $error');
+    }
+    if (!mounted) return;
+    setState(() {
+      matchingRate = false;
+      if (rate == null) {
+        sourceFeedback = 'Frame rate unavailable for ${asset.name}';
+      } else {
+        final supported = rate.clamp(1, 60).round();
+        fps.text = '$supported';
+        sourceFeedback = supported == rate
+            ? asset.name
+            : '${_sourceLabel(asset, rate)} · using $supported fps';
+      }
+    });
+  }
   @override
   void dispose() {
     fps.dispose();
@@ -1083,6 +1150,8 @@ class _TimingState extends State<_Timing> {
       },
     );
     return AlertDialog(
+      insetPadding: EdgeInsets.zero,
+      scrollable: true,
       title: const Text('Animation timing'),
       content: SingleChildScrollView(
         child: Form(
@@ -1091,6 +1160,25 @@ class _TimingState extends State<_Timing> {
             mainAxisSize: MainAxisSize.min,
             children: [
               field('Frames per second', fps, 60),
+              if (sources.length == 1)
+                TextButton(
+                  onPressed: matchingRate ? null : () => _matchSource(sources.single),
+                  child: const Text('Match source frame rate'),
+                )
+              else if (sources.length > 1)
+                PopupMenuButton<VideoAsset>(
+                  enabled: !matchingRate,
+                  onSelected: _matchSource,
+                  itemBuilder: (_) => [
+                    for (final asset in sources)
+                      PopupMenuItem(value: asset, child: Text(_sourceLabel(asset))),
+                  ],
+                  child: const Padding(
+                    padding: EdgeInsets.all(12),
+                    child: Text('Match source frame rate'),
+                  ),
+                ),
+              if (sourceFeedback case final feedback?) Text(feedback),
               if (widget.doc.mediaDrawingActive)
                 field('Hold this frame (ticks)', hold, 600),
               DropdownButton<PlaybackMode>(

@@ -2,7 +2,8 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
-import 'editor_chrome.dart';
+import 'display_rotation.dart';
+import 'editor_panel.dart';
 import 'sketch.dart';
 import 'tip_controls.dart';
 
@@ -24,7 +25,6 @@ const _toolLabels = {
 };
 const _coral = Color(0xffed6a5a);
 const _ink = Color(0xffebe9e6);
-const _panel = canvasControlSurface;
 
 typedef TipDockAdjustment = ({
   VoidCallback onHold,
@@ -45,6 +45,10 @@ class ToolDock extends StatelessWidget {
     this.brushName,
     this.eraserName,
     this.eraserAdjustment,
+    this.eraserAnchor,
+    this.toolsAnchor,
+    this.compact = false,
+    this.slotExtent = 48,
     this.vertical = false,
     this.showBrushButton = true,
   });
@@ -55,7 +59,9 @@ class ToolDock extends StatelessWidget {
   final VoidCallback onTools;
   final String? brushName, eraserName;
   final TipDockAdjustment? eraserAdjustment;
-  final bool vertical, showBrushButton;
+  final Key? eraserAnchor, toolsAnchor;
+  final bool compact, vertical, showBrushButton;
+  final double slotExtent;
   @override
   Widget build(BuildContext context) {
     Widget toolButton(DrawingTool tool) {
@@ -68,6 +74,7 @@ class ToolDock extends StatelessWidget {
                 tool == DrawingTool.pen && currentTool == DrawingTool.pencil),
         onPressed: () => onSelect(tool),
         adjustment: tool == DrawingTool.eraser ? eraserAdjustment : null,
+        compact: compact,
         glyph: _ToolGlyph(tool),
         hint: tool == DrawingTool.pen && brushName != null
             ? 'Brushes · $brushName'
@@ -83,28 +90,34 @@ class ToolDock extends StatelessWidget {
         DrawingTool.eraser,
         DrawingTool.select,
       ])
-        toolButton(tool),
-      _ToolButton(
-        key: const ValueKey('dock-tools'),
-        label: 'Tools',
-        hint: action == null
-            ? (currentTool == DrawingTool.smudge
-                  ? 'Drawing tools · Smudge'
-                  : 'Drawing tools')
-            : 'Drawing tools · ${action!.label}',
-        selected: action != null || currentTool == DrawingTool.smudge,
-        onPressed: onTools,
-        glyph: Icon(
-          action?.icon ?? Icons.dashboard_customize_outlined,
-          size: 20,
+        KeyedSubtree(
+          key: tool == DrawingTool.eraser ? eraserAnchor : null,
+          child: toolButton(tool),
+        ),
+      KeyedSubtree(
+        key: toolsAnchor,
+        child: _ToolButton(
+          key: const ValueKey('dock-tools'),
+          label: 'Tools',
+          compact: compact,
+          hint: action == null
+              ? (currentTool == DrawingTool.smudge
+                    ? 'Drawing tools · Smudge'
+                    : 'Drawing tools')
+              : 'Drawing tools · ${action!.label}',
+          selected: action != null || currentTool == DrawingTool.smudge,
+          onPressed: onTools,
+          glyph: Icon(
+            action?.icon ?? Icons.dashboard_customize_outlined,
+            size: 20,
+          ),
         ),
       ),
     ];
     return LayoutBuilder(
       builder: (context, bounds) {
-        const extent = 48.0;
         final scale = MediaQuery.textScalerOf(context).scale(11) / 11;
-        final slot = extent * scale.clamp(1.0, 1.4);
+        final slot = slotExtent * scale.clamp(1.0, 1.4);
         final length = vertical ? bounds.maxHeight : bounds.maxWidth;
         final available = length.isFinite ? length : slot * entries.length;
         final size = math.min(slot, available / entries.length);
@@ -118,7 +131,7 @@ class ToolDock extends StatelessWidget {
         // A horizontal row only needs the height of its icon and label.
         // Keep the wider cells for large type without making them square.
         final rowHeight = math.max(
-          extent,
+          slotExtent,
           20 + 3 + MediaQuery.textScalerOf(context).scale(10.5) * 1.12 + 8,
         );
         final crossCell = math.min(
@@ -153,6 +166,7 @@ class _ToolButton extends StatelessWidget {
     required this.label,
     this.hint,
     this.adjustment,
+    required this.compact,
     required this.selected,
     required this.onPressed,
   });
@@ -160,13 +174,17 @@ class _ToolButton extends StatelessWidget {
   final String label;
   final String? hint;
   final TipDockAdjustment? adjustment;
-  final bool selected;
+  final bool selected, compact;
   final VoidCallback onPressed;
 
   @override
   Widget build(BuildContext context) {
     final adjustment = this.adjustment;
-    final face = _ToolFace(glyph: glyph, label: label, selected: selected);
+    final face = _ToolFace(
+      glyph: glyph,
+      label: compact ? null : label,
+      selected: selected,
+    );
     final button = Material(
       color: selected ? const Color(0xff4b3535) : Colors.transparent,
       borderRadius: BorderRadius.circular(9),
@@ -174,13 +192,15 @@ class _ToolButton extends StatelessWidget {
         onTap: onPressed,
         borderRadius: BorderRadius.circular(9),
         child: ExcludeSemantics(
-          child: adjustment == null
-              ? face
-              : TipDockReadout(
-                  value: adjustment.value,
-                  selected: selected,
-                  child: face,
-                ),
+          child: UprightControl(
+            child: adjustment == null
+                ? face
+                : TipDockReadout(
+                    value: adjustment.value,
+                    selected: selected,
+                    child: face,
+                  ),
+          ),
         ),
       ),
     );
@@ -217,7 +237,7 @@ class _ToolFace extends StatelessWidget {
     required this.selected,
   });
   final Widget glyph;
-  final String label;
+  final String? label;
   final bool selected;
   @override
   Widget build(BuildContext context) => Padding(
@@ -231,10 +251,10 @@ class _ToolFace extends StatelessWidget {
             data: IconThemeData(size: 20, color: selected ? _coral : _ink),
             child: glyph,
           ),
-          ...[
+          if (label case final text?) ...[
             const SizedBox(height: 3),
             Text(
-              label,
+              text,
               maxLines: 1,
               style: TextStyle(
                 color: selected ? const Color(0xffffb3a5) : _ink,
@@ -313,15 +333,13 @@ class _NibGlyph extends CustomPainter {
 
 Future<String?> showDrawingToolsTray(
   BuildContext context, {
+  BuildContext? anchor,
   DrawingAction? action,
   bool smudging = false,
-}) => showModalBottomSheet<String>(
-  context: context,
-  showDragHandle: true,
-  useSafeArea: true,
-  isScrollControlled: true,
-  backgroundColor: _panel,
-  constraints: const BoxConstraints(maxWidth: 440),
+}) => showEditorPanel<String>(
+  context,
+  anchor: anchor,
+  size: const Size(400, 440),
   builder: (context) {
     Widget choice(
       String label,

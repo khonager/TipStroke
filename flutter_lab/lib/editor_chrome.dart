@@ -1,9 +1,9 @@
 import 'dart:math' as math;
 import 'dart:ui' show DisplayFeatureType;
-import 'display_rotation.dart';
 
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
+import 'display_rotation.dart';
 
 // Colors from the native TipStroke canvas chrome.
 const canvasAccent = Color(0xffed6a5a);
@@ -44,9 +44,18 @@ ThemeData tipStrokeTheme() {
   return ThemeData(
     colorScheme: scheme,
     scaffoldBackgroundColor: canvasDesk,
-    popupMenuTheme: const PopupMenuThemeData(color: canvasControlSurface, shadowColor: Colors.transparent),
-    dialogTheme: const DialogThemeData(backgroundColor: canvasControlSurface, shadowColor: Colors.transparent),
-    bottomSheetTheme: const BottomSheetThemeData(backgroundColor: canvasControlSurface, modalBackgroundColor: canvasControlSurface),
+    popupMenuTheme: const PopupMenuThemeData(
+      color: canvasControlSurface,
+      shadowColor: Colors.transparent,
+    ),
+    dialogTheme: const DialogThemeData(
+      backgroundColor: canvasControlSurface,
+      shadowColor: Colors.transparent,
+    ),
+    bottomSheetTheme: const BottomSheetThemeData(
+      backgroundColor: canvasControlSurface,
+      modalBackgroundColor: canvasControlSurface,
+    ),
     useMaterial3: true,
   );
 }
@@ -97,8 +106,11 @@ class CanvasHeader extends StatelessWidget {
   // and the right group needs 38 + 4 + 120 (plus touch mode on wider phones).
   static bool canSpanCamera(MediaQueryData media) {
     final width = media.size.width;
-    if (width < 360 || width >= 550 || media.padding.horizontal != 0 ||
-        media.size.height <= width) return false;
+    if (width < 360 ||
+        width >= 550 ||
+        media.padding.horizontal != 0 ||
+        media.size.height <= width)
+      return false;
     final cameras = media.displayFeatures.where(
       (f) => f.type == DisplayFeatureType.cutout && f.bounds.top <= 0,
     );
@@ -106,8 +118,10 @@ class CanvasHeader extends StatelessWidget {
     final hole = cameras.single.bounds;
     const clearance = 162 + 4 + 3;
     final right = clearance + (width >= 440 ? 44 : 0);
-    return hole.left >= clearance && width - hole.right >= right &&
-        hole.bottom <= 46 && media.padding.top <= hole.bottom + 1;
+    return hole.left >= clearance &&
+        width - hole.right >= right &&
+        hole.bottom <= 46 &&
+        media.padding.top <= hole.bottom + 1;
   }
 
   final String title, layerName;
@@ -117,12 +131,15 @@ class CanvasHeader extends StatelessWidget {
   final Widget touchMode;
   final Widget? colors;
   final ValueListenable<int> zoomPercent;
-  final ValueChanged<Rect> openLayers;
+  final ValueChanged<BuildContext> openLayers;
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, constraints) {
       final width = constraints.maxWidth;
+      final viewport = MediaQuery.sizeOf(context);
+      final compact = viewport.width > viewport.height && viewport.height < 500;
+      final sideways = EditorDisplay.turnsOf(context).isOdd;
       final side = besideCamera || width < 440 ? 40.0 : 46.0;
       final scaler = MediaQuery.textScalerOf(context);
       final layerHeight = math.max(
@@ -140,9 +157,17 @@ class CanvasHeader extends StatelessWidget {
       );
       return Padding(
         padding: EdgeInsets.fromLTRB(
-          besideCamera ? 4 : width < 360 ? 5 : 10,
+          besideCamera
+              ? 4
+              : width < 360
+              ? 5
+              : 10,
           besideCamera ? 4 : 7,
-          besideCamera ? 4 : width < 360 ? 5 : 10,
+          besideCamera
+              ? 4
+              : width < 360
+              ? 5
+              : 10,
           3,
         ),
         child: IconButtonTheme(
@@ -153,11 +178,15 @@ class CanvasHeader extends StatelessWidget {
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    if (exit != null) BackButton(onPressed: exit),
-                    if (width >= 360) SizedBox(
-                      width: width < 550 ? side : 78,
-                      child: exportMenu(width >= 550),
-                    ),
+                    if (exit != null)
+                      UprightControl(child: BackButton(onPressed: exit)),
+                    if (width >= 360)
+                      SizedBox(
+                        width: width < 550 || compact ? side : 78,
+                        child: exportMenu(
+                          width >= 550 && !compact && !sideways,
+                        ),
+                      ),
                   ],
                 ),
               ),
@@ -184,11 +213,7 @@ class CanvasHeader extends StatelessWidget {
               ChromeIsland(
                 child: Builder(
                   builder: (buttonContext) {
-                    void open() {
-                      final box =
-                          buttonContext.findRenderObject()! as RenderBox;
-                      openLayers(box.localToGlobal(Offset.zero) & box.size);
-                    }
+                    void open() => openLayers(buttonContext);
 
                     return Tooltip(
                       message: 'Layers',
@@ -203,50 +228,69 @@ class CanvasHeader extends StatelessWidget {
                           onTap: open,
                           child: SizedBox(
                             height: layerHeight,
-                            width: besideCamera ? 78 : width >= 760
+                            width: compact
+                                ? side
+                                : besideCamera
+                                ? 78
+                                : width >= 760
                                 ? 144
                                 : width >= 425
                                 ? 106
                                 : width >= 390
                                 ? 92
                                 : 78,
-                            child: Row(
-                              children: [
-                                SizedBox(width: width < 360 ? 5 : 10),
-                                const Icon(Icons.layers_outlined, size: 19),
-                                const SizedBox(width: 5),
-                                Expanded(
-                                  child: Column(
-                                    mainAxisAlignment: MainAxisAlignment.center,
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      const Text(
-                                        'Layers',
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: TextStyle(
-                                          fontWeight: FontWeight.w600,
-                                          fontSize: 12,
-                                          height: 1.15,
-                                        ),
+                            child: compact || sideways
+                                ? const Center(
+                                    child: UprightControl(
+                                      child: Icon(
+                                        Icons.layers_outlined,
+                                        size: 19,
                                       ),
-                                      Text(
-                                        layerName,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: const TextStyle(
-                                          fontSize: 10,
-                                          height: 1.15,
-                                          color: _secondary,
+                                    ),
+                                  )
+                                : UprightControl(
+                                    child: Row(
+                                      children: [
+                                        SizedBox(width: width < 360 ? 5 : 10),
+                                        const Icon(
+                                          Icons.layers_outlined,
+                                          size: 19,
                                         ),
-                                      ),
-                                    ],
+                                        const SizedBox(width: 5),
+                                        Expanded(
+                                          child: Column(
+                                            mainAxisAlignment:
+                                                MainAxisAlignment.center,
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
+                                            children: [
+                                              const Text(
+                                                'Layers',
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: TextStyle(
+                                                  fontWeight: FontWeight.w600,
+                                                  fontSize: 12,
+                                                  height: 1.15,
+                                                ),
+                                              ),
+                                              Text(
+                                                layerName,
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: const TextStyle(
+                                                  fontSize: 10,
+                                                  height: 1.15,
+                                                  color: _secondary,
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                        const SizedBox(width: 5),
+                                      ],
+                                    ),
                                   ),
-                                ),
-                                const SizedBox(width: 5),
-                              ],
-                            ),
                           ),
                         ),
                       ),
@@ -254,9 +298,14 @@ class CanvasHeader extends StatelessWidget {
                   },
                 ),
               ),
-              if (besideCamera) const Spacer() else SizedBox(width: width < 360 ? 4 : 7),
+              if (besideCamera)
+                const Spacer()
+              else
+                SizedBox(width: width < 360 ? 4 : 7),
               if (colors != null) ...[
-                ChromeIsland(child: SizedBox(width: width < 700 ? 38 : 142, child: colors)),
+                ChromeIsland(
+                  child: SizedBox(width: width < 700 ? 38 : 142, child: colors),
+                ),
                 const SizedBox(width: 4),
               ],
               if (width >= 440) ...[
@@ -270,22 +319,24 @@ class CanvasHeader extends StatelessWidget {
                     IconButton(
                       tooltip: 'Undo',
                       onPressed: undo,
-                      icon: const Icon(Icons.undo),
+                      icon: const UprightControl(child: Icon(Icons.undo)),
                     ),
                     IconButton(
                       tooltip: 'Redo',
                       onPressed: redo,
-                      icon: const Icon(Icons.redo),
+                      icon: const UprightControl(child: Icon(Icons.redo)),
                     ),
-                    if (width >= 760)
+                    if (width >= 760 && !compact)
                       ValueListenableBuilder<int>(
                         valueListenable: zoomPercent,
                         builder: (context, percent, _) => Padding(
                           padding: const EdgeInsets.symmetric(horizontal: 6),
-                          child: Text(
-                            '$percent%',
-                            semanticsLabel: 'Canvas zoom $percent percent',
-                            style: const TextStyle(fontSize: 11),
+                          child: UprightControl(
+                            child: Text(
+                              '$percent%',
+                              semanticsLabel: 'Canvas zoom $percent percent',
+                              style: const TextStyle(fontSize: 11),
+                            ),
                           ),
                         ),
                       ),
@@ -309,13 +360,12 @@ class CanvasDock extends StatelessWidget {
     this.adjustments,
     this.status,
     this.vertical = false,
-    this.reverse = false,
   });
 
   static const adjustmentWidth = 88.0;
   final Widget child;
   final Widget? adjustments, status;
-  final bool vertical, reverse;
+  final bool vertical;
 
   @override
   Widget build(BuildContext context) => ChromeIsland(
@@ -332,10 +382,7 @@ class CanvasDock extends StatelessWidget {
               children: [
                 Padding(
                   padding: EdgeInsets.only(
-                    left: reverse && adjustments != null ? adjustmentWidth : 0,
-                    right: !reverse && adjustments != null
-                        ? adjustmentWidth
-                        : 0,
+                    right: adjustments != null ? adjustmentWidth : 0,
                   ),
                   child: child,
                 ),
@@ -343,8 +390,7 @@ class CanvasDock extends StatelessWidget {
                   Positioned(
                     top: 0,
                     bottom: 0,
-                    left: reverse ? 0 : null,
-                    right: reverse ? null : 0,
+                    right: 0,
                     width: adjustmentWidth,
                     child: adjustments!,
                   ),
@@ -412,11 +458,9 @@ class LandscapeCanvasWorkspace extends StatelessWidget {
     this.adjustmentStatus,
     this.selection,
     this.deselect,
-    this.rotation,
     this.hideRails = false,
     this.showTools = true,
   });
-  final Stream<bool>? rotation;
   final bool hideRails, showTools;
   final Widget canvas, tools, colors;
   final Widget? brush, tip, adjustments, adjustmentStatus, selection, deselect;
@@ -431,56 +475,42 @@ class LandscapeCanvasWorkspace extends StatelessWidget {
           : 56.0;
       final adjustedWidth =
           dockWidth + (adjustments == null ? 0 : CanvasDock.adjustmentWidth);
-      return StreamBuilder<bool>(
-        stream: rotation ?? reverseLandscape,
-        initialData: false,
-        builder: (context, snapshot) {
-          final reverse = snapshot.data == true;
-          return Row(
-            textDirection: reverse ? TextDirection.rtl : TextDirection.ltr,
-            children: [
-              Visibility(
-                visible: showTools,
-                maintainState: true,
-                maintainAnimation: true,
-                maintainSize: true,
-                child: Offstage(
-                  offstage: hideRails,
-                  child: SizedBox(
-                    width: math.max(gutter, adjustedWidth + 6),
-                    child: Padding(
-                      padding: EdgeInsets.fromLTRB(
-                        reverse ? 0 : 6,
-                        3,
-                        reverse ? 6 : 0,
-                        5,
+      return Row(
+        textDirection: TextDirection.ltr,
+        children: [
+          Visibility(
+            visible: showTools,
+            maintainState: true,
+            maintainAnimation: true,
+            maintainSize: true,
+            child: Offstage(
+              offstage: hideRails,
+              child: SizedBox(
+                width: math.max(gutter, adjustedWidth + 6),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(6, 3, 0, 5),
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(
+                        maxWidth: adjustedWidth,
+                        maxHeight: 350,
                       ),
-                      child: Align(
-                        alignment: reverse
-                            ? Alignment.centerRight
-                            : Alignment.centerLeft,
+                      child: CanvasDock(
+                        vertical: true,
+                        adjustments: adjustments,
+                        status: adjustmentStatus,
                         child: ConstrainedBox(
-                          constraints: BoxConstraints(
-                            maxWidth: adjustedWidth,
-                            maxHeight: 350,
-                          ),
-                          child: CanvasDock(
-                            vertical: true,
-                            reverse: reverse,
-                            adjustments: adjustments,
-                            status: adjustmentStatus,
-                            child: ConstrainedBox(
-                              constraints: BoxConstraints(maxWidth: dockWidth),
-                              child: Padding(
-                                padding: const EdgeInsets.all(2),
-                                child: Column(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    if (brush != null) Expanded(child: brush!),
-                                    Flexible(flex: 3, child: tools),
-                                  ],
-                                ),
-                              ),
+                          constraints: BoxConstraints(maxWidth: dockWidth),
+                          child: Padding(
+                            padding: const EdgeInsets.all(2),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                if (brush != null)
+                                  Expanded(flex: 2, child: brush!),
+                                Flexible(flex: 3, child: tools),
+                              ],
                             ),
                           ),
                         ),
@@ -489,56 +519,49 @@ class LandscapeCanvasWorkspace extends StatelessWidget {
                   ),
                 ),
               ),
-              Expanded(child: canvas),
-              Visibility(
-                visible: showTools,
-                maintainState: true,
-                maintainAnimation: true,
-                maintainSize: true,
-                child: Offstage(
-                  offstage: hideRails,
-                  child: SizedBox(
-                    width: gutter,
-                    child: Padding(
-                      padding: EdgeInsets.fromLTRB(
-                        reverse ? 6 : 2,
-                        4,
-                        reverse ? 2 : 6,
-                        5,
-                      ),
-                      child: Align(
-                        alignment: reverse
-                            ? Alignment.centerLeft
-                            : Alignment.centerRight,
-                        child: Row(
-                          textDirection: reverse ? TextDirection.rtl : TextDirection.ltr,
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Flexible(
-                              child: SingleChildScrollView(
-                                child: ChromeIsland(
-                                  child: Column(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      colors,
-                                      if (deselect != null) deselect!,
-                                      if (selection != null) selection!,
-                                    ],
-                                  ),
-                                ),
+            ),
+          ),
+          Expanded(child: canvas),
+          Visibility(
+            visible: showTools,
+            maintainState: true,
+            maintainAnimation: true,
+            maintainSize: true,
+            child: Offstage(
+              offstage: hideRails,
+              child: SizedBox(
+                width: gutter,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(2, 4, 6, 5),
+                  child: Align(
+                    alignment: Alignment.centerRight,
+                    child: Row(
+                      textDirection: TextDirection.ltr,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Flexible(
+                          child: SingleChildScrollView(
+                            child: ChromeIsland(
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  colors,
+                                  if (deselect != null) deselect!,
+                                  if (selection != null) selection!,
+                                ],
                               ),
                             ),
-                            if (tip != null) SizedBox(width: 56, child: tip),
-                          ],
+                          ),
                         ),
-                      ),
+                        if (tip != null) SizedBox(width: 56, child: tip),
+                      ],
                     ),
                   ),
                 ),
               ),
-            ],
-          );
-        },
+            ),
+          ),
+        ],
       );
     },
   );

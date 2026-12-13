@@ -20,6 +20,10 @@ Choose **+ New drawing** to browse the original stack of paper sizes. Scroll the
 
 In the editor, **Export** sits beside **Back**, and **Undo** and **Redo** share a separate group across the screen. **Layers** shows the active layer and opens a floating panel for switching layers or importing a photo. Imported photos keep their source pixels and a writable paint layer above them. **Tools** holds the additional drawing tools, and **Eraser** stays in its own spot.
 
+On mobile, turning the device keeps the gallery, paper and toolbar positions fixed. The controls turn in place and tool panels open beside the button that launched them. Close the color chooser with its X to keep the selected color. Use drawing gestures to move, zoom or rotate the paper.
+
+**Animation timing** applies Loop, Once and Ping-pong to imported GIFs and videos as well as drawn frames. **Match source frame rate** fills in the drawing FPS from the selected clip. For GIFs with uneven delays, it uses the average rate. The drawing timeline uses whole FPS values from 1 to 60 and preserves the source timing.
+
 A quick inward two-finger pinch fits the canvas. Slow pinches adjust zoom normally. In **Layers**, hold and drag through the names to reorder, or drop on a thumbnail to group. The insertion line or highlighted thumbnail shows what dropping will do. Layer thumbnails are reused when reopening the panel during the same drawing session. Dragging layer opacity previews on the canvas and records one undo step when released. The [parity checklist](FLUTTER_PARITY.md) tracks ongoing comparisons with the original editors.
 
 When an original drawing contains a photo, the migration keeps a usable selected paint layer. If the photo was selected, the copy opens on a writable layer above it, creating one if needed. This lets you draw across the photo or on the paper around it. Previously saved Flutter copies with a photo selected choose the paint layer on the first pen or pencil contact. Select the photo in **Layers** to transform it or erase its mask. At the 64-layer limit the editor uses an available paint layer or explains how to free one.

@@ -19,17 +19,16 @@ void main() {
     await view.open(Sketch(width: 48, height: 48));
     final Sketch doc = view.paper.widget.doc;
     final hex = find.byWidgetPredicate((w) => w is TextField && w.decoration?.labelText == 'Hex');
-    Future<void> pick(String value, String action) async {
+    Future<void> pick(String value, Finder button) async {
       await t.tap(find.byTooltip('Colors'));
       await t.pumpAndSettle();
       await t.enterText(hex, value);
       t.testTextInput.hide();
-      final button = find.text(action);
       await t.ensureVisible(button);
       await t.tap(button);
       await t.pumpAndSettle();
     }
-    await pick('C04020', 'New linked color layer');
+    await pick('C04020', find.text('New linked color layer'));
     await t.enterText(find.widgetWithText(TextField, 'Color name'), 'Jacket');
     await t.tap(find.text('Create layer'));
     await t.pumpAndSettle();
@@ -41,7 +40,7 @@ void main() {
     doc.start(const Offset(24, 24), 1, 0, 0);
     doc.finish();
     final center = view.screen(24, 24);
-    await pick('1040A0', 'Recolor all frames');
+    await pick('1040A0', find.byTooltip('Close colors'));
     expect(doc.layerLinkedColor(doc.activeLayer), 0xff1040a0);
     expect((await view.pixels())(center.dx.floor(), center.dy.floor()), 0x1040a0ff);
     await t.pumpWidget(const SizedBox.shrink());
@@ -255,7 +254,7 @@ void main() {
       await tester.tap(remove);
       await tester.pumpAndSettle();
       expect(shelf.palette, isEmpty);
-      await tester.tap(find.text('Use color'));
+      await tester.tap(find.byTooltip('Close colors'));
       await tester.pumpAndSettle();
       expect(selected, 0xff00ff00);
     },
@@ -329,7 +328,7 @@ void main() {
         await tester.pump();
         expect(hex.text, isNot('8000FF'));
         final expected = int.parse('ff${hex.text}', radix: 16);
-        await tester.tap(find.text('Use color'));
+        await tester.tap(find.byTooltip('Close colors'));
         await tester.pumpAndSettle();
         expect(result, expected);
         expect(tester.takeException(), isNull);

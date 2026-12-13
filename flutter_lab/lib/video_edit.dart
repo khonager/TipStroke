@@ -28,6 +28,10 @@ class VideoAsset {
   final String id, name, kind, fileName;
   final Map<String, dynamic>? nativeMetadata;
   final int durationUs;
+  double? get frameRate {
+    final value = nativeMetadata?['frameRate'];
+    return value is num && value.isFinite && value > 0 ? value.toDouble() : null;
+  }
   Map<String, dynamic> get json => {
     'id': id,
     'name': name,

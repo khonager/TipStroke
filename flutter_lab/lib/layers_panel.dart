@@ -1,12 +1,12 @@
 part of 'document_settings.dart';
 
-/// Dock at the screen edge and use the toolbar anchor for vertical clearance.
+/// Place the panel next to its toolbar button.
 /// The transparent barrier lets artists compare their layers against the paper.
 Future<void> showLayersPanel(
   BuildContext context,
   Sketch doc,
   VoidCallback onChanged, {
-  Rect? anchor,
+  BuildContext? anchor,
   WidgetBuilder? navigationSurface,
   Rect Function()? visibleDocumentRect,
   LayerThumbnailCache? thumbnails,
@@ -17,100 +17,45 @@ Future<void> showLayersPanel(
   ValueChanged<String>? onMediaClip,
   ValueChanged<String>? onMediaTransform,
 }) {
-  final overlay = Navigator.of(
-    context,
-    rootNavigator: true,
-  ).overlay?.context.findRenderObject();
-  final point = anchor == null || overlay is! RenderBox
-      ? anchor
-      : Rect.fromPoints(
-          overlay.globalToLocal(anchor.topLeft),
-          overlay.globalToLocal(anchor.bottomRight),
-        );
   return showGeneralDialog<void>(
     context: context,
     barrierDismissible: true,
     barrierColor: Colors.transparent,
     barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
     transitionDuration: const Duration(milliseconds: 130),
-    pageBuilder: (context, _, _) => LayoutBuilder(
-      builder: (context, box) {
-        final media = MediaQuery.of(context);
-        const gap = 8.0;
-        final safe = Rect.fromLTRB(
-          media.padding.left + gap,
-          media.padding.top + gap,
-          box.maxWidth - media.padding.right - gap,
-          box.maxHeight -
-              math.max(media.padding.bottom, media.viewInsets.bottom) -
-              gap,
-        );
-        if (safe.isEmpty) return const SizedBox.shrink();
-        final width = math.min(
-          safe.width,
-          (safe.width * .67).clamp(260.0, 312.0),
-        );
-        final hasAnchor =
-            point != null &&
-            point.overlaps(Rect.fromLTWH(0, 0, box.maxWidth, box.maxHeight));
-        final below = hasAnchor
-            ? (point.bottom + gap).clamp(safe.top, safe.bottom)
-            : safe.top;
-        final above = hasAnchor
-            ? (point.top - gap).clamp(safe.top, safe.bottom)
-            : safe.top;
-        final opensUp =
-            hasAnchor &&
-            safe.bottom - below < math.min(safe.height * .58, 280) &&
-            above - safe.top > safe.bottom - below;
-        final available = opensUp ? above - safe.top : safe.bottom - below;
-        final maxHeight = math.min(
-          available,
-          math.min(560.0, safe.height * (safe.height > safe.width ? .55 : .84)),
-        );
-        final left = safe.right - width;
-        return Stack(
-          children: [
-            if (navigationSurface != null)
-              Positioned.fill(child: navigationSurface(context)),
-            Positioned(
-              left: left,
-              width: width,
-              top: opensUp ? null : below,
-              bottom: opensUp ? box.maxHeight - above : null,
-              child: Material(
-                key: const ValueKey('layers-palette'),
-                elevation: 12,
-                clipBehavior: Clip.antiAlias,
-                color: canvasControlSurface,
-                shadowColor: Colors.transparent,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(15),
-                  side: const BorderSide(color: Color(0xff45464c)),
-                ),
-                child: ConstrainedBox(
-                  constraints: BoxConstraints(maxHeight: maxHeight),
-                  child: _LayerControls(
-                    doc: doc,
-                    thumbnails: thumbnails,
-                    onPreview: onPreview,
-                    onCanvasTransform: onCanvasTransform,
-                    onCanvasFilter: onCanvasFilter,
-                    onMediaTrack: onMediaTrack,
-                    onMediaClip: onMediaClip,
-                    onMediaTransform: onMediaTransform,
-                    onChanged: onChanged,
-                    visibleDocumentRect: visibleDocumentRect,
-                    floating: true,
-                    height: maxHeight,
-                  ),
-                ),
-              ),
+    pageBuilder: (context, _, _) {
+      final window = MediaQuery.sizeOf(context);
+      return Stack(
+        fit: StackFit.expand,
+        children: [
+          if (navigationSurface != null) navigationSurface(context),
+          EditorPanel(
+            anchor: anchor,
+            size: Size(
+              (window.width * .67).clamp(260.0, 312.0),
+              math.min(560, window.height * (window.height > window.width ? .55 : .84)),
             ),
-          ],
-        );
-      },
-    ),
+            child: ChromeIsland(
+              key: const ValueKey('layers-palette'),
+              child: LayoutBuilder(builder: (_, bounds) => _LayerControls(
+                doc: doc,
+                thumbnails: thumbnails,
+                onPreview: onPreview,
+                onCanvasTransform: onCanvasTransform,
+                onCanvasFilter: onCanvasFilter,
+                onMediaTrack: onMediaTrack,
+                onMediaClip: onMediaClip,
+                onMediaTransform: onMediaTransform,
+                onChanged: onChanged,
+                visibleDocumentRect: visibleDocumentRect,
+                floating: true,
+                height: bounds.maxHeight,
+              )),
+            ),
+          ),
+        ],
+      );
+    },
   );
 }
 

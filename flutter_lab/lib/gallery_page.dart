@@ -1,5 +1,6 @@
 import 'dart:io';
 import 'dart:math' as math;
+import 'display_rotation.dart';
 import 'gallery_inspection.dart';
 import 'gallery_vault.dart';
 import 'package:flutter/material.dart';
@@ -208,7 +209,7 @@ class _GalleryPageState extends State<GalleryPage> {
     if (!mounted) return;
     await Navigator.of(
       context,
-    ).push<void>(MaterialPageRoute(builder: (_) => widget.editor(p)));
+    ).push<void>(DrawingRoute(builder: (_) => widget.editor(p)));
   }
 
   Future<String?> _name(String title, String action, String value) =>
@@ -528,11 +529,13 @@ class _GalleryPageState extends State<GalleryPage> {
     final shield = VaultShield.of(context);
     if (shield == null || !await authenticateVault(context, store) || !mounted) return;
     final route = MaterialPageRoute<void>(
-      builder: (_) => PrivateDrawings(
-        store: store,
-        editor: widget.editor,
-        cardWidth: layout.cardWidth,
-        previewSize: layout.previewSize,
+      builder: (_) => StationaryViewport(
+        child: PrivateDrawings(
+          store: store,
+          editor: widget.editor,
+          cardWidth: layout.cardWidth,
+          previewSize: layout.previewSize,
+        ),
       ),
     );
     await shield.begin(store);

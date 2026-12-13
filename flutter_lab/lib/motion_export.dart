@@ -194,14 +194,11 @@ ClipSource timelineSource(
       final activeAssets = media.clips.map((clip) => clip.assetId).toSet();
       for (final id in activeAssets) {
         final asset = media.assets[id]!;
-        final recorded = asset.nativeMetadata?['frameRate'];
-        final fps = recorded is num && recorded.isFinite && recorded > 0
-            ? recorded.toDouble()
-            : asset.kind == 'gif'
+        final fps = asset.frameRate ?? (asset.kind == 'gif'
             ? 50.0
             : asset.kind == 'video'
             ? 30.0
-            : rate;
+            : rate);
         rate = math.max(rate, fps);
       }
     }
@@ -214,8 +211,14 @@ ClipSource timelineSource(
           : 120,
     );
 
-    final count = math.max(1, (media.durationUs * fps / 1000000).ceil());
-    int time(int index) => (index * 1000000 / fps).round();
+    final forward = math.max(1, (media.durationUs * fps / 1000000).ceil());
+    final count = copy.playbackMode == PlaybackMode.pingPong
+        ? math.max(1, 2 * (forward - 1))
+        : forward;
+    int time(int index) {
+      final frame = copy.playbackMode.position(index, forward);
+      return math.min(media.durationUs - 1, (frame * 1000000 / fps).round());
+    }
     int? lastCel;
     Future<Sketch>? lastPainting;
     Future<Sketch> frame(int index) async {

@@ -6,10 +6,11 @@
         <receiver android:name=".FlutterDiagnosticsReceiver" android:exported="false" />
         <meta-data android:name="flutterEmbedding" android:value="2" />
         <activity tools:ignore="MissingClass" android:name="dev.tipstroke.media.StylusActivity" android:exported="false"
-            android:launchMode="singleTask" android:hardwareAccelerated="true" android:screenOrientation="fullSensor"
+            android:launchMode="singleTask" android:hardwareAccelerated="true" android:screenOrientation="nosensor"
             android:resizeableActivity="true" android:windowSoftInputMode="adjustResize"
             android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|locale|layoutDirection|fontScale|screenLayout|density|uiMode">
             <meta-data android:name="flutter_deeplinking_enabled" android:value="false" />
+            <property android:name="android.window.PROPERTY_COMPAT_ALLOW_RESTRICTED_RESIZABILITY" android:value="true" />
         </activity>
         <activity-alias android:name=".MainActivity" android:targetActivity="dev.tipstroke.media.StylusActivity" android:exported="true">
             <intent-filter>

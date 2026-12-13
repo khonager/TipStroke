@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'display_rotation.dart';
 import 'page_book.dart';
 import 'editor_chrome.dart';
 import 'gallery_thumbnail.dart';
@@ -241,20 +242,20 @@ class PageControls extends StatelessWidget {
     final previous = IconButton(
       tooltip: 'Previous page',
       onPressed: book.selected == 0 ? null : () => turn(book.selected - 1),
-      icon: Icon(
+      icon: UprightControl(child: Icon(
         vertical
             ? Icons.keyboard_arrow_up
             : rtl
             ? Icons.chevron_right
             : Icons.chevron_left,
-      ),
+      )),
     );
     final next = IconButton(
       tooltip: book.selected + 1 == book.count ? 'Add page' : 'Next page',
       onPressed: book.selected + 1 == book.count
           ? add
           : () => turn(book.selected + 1),
-      icon: Icon(
+      icon: UprightControl(child: Icon(
         book.selected + 1 == book.count
             ? Icons.add
             : vertical
@@ -262,7 +263,7 @@ class PageControls extends StatelessWidget {
             : rtl
             ? Icons.chevron_left
             : Icons.chevron_right,
-      ),
+      )),
     );
     return ChromeIsland(
       child: Row(
@@ -296,10 +297,10 @@ class PageControls extends StatelessWidget {
                 : null,
             child: TextButton(
               onPressed: manage,
-              child: Text(
+              child: UprightControl(child: Text(
                 '${book.selected + 1} / ${book.count}',
                 semanticsLabel: 'Pages, ${book.selected + 1} of ${book.count}',
-              ),
+              )),
             ),
           ),
           rtl ? previous : next,

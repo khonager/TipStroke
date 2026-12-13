@@ -22,6 +22,60 @@ class _TrackedTile extends EncodedCelTile {
 }
 
 void main() {
+  testWidgets('timeline playback loops, stops and reverses imported media', (t) async {
+    for (final (kind, mode, expected) in [
+      ('gif', PlaybackMode.loop, 250000),
+      ('video', PlaybackMode.once, 999999),
+      ('video', PlaybackMode.pingPong, 749998),
+    ]) {
+      final asset = VideoAsset('source', 'Source', kind, 'source.${kind == 'gif' ? 'gif' : 'mp4'}', 1000000);
+      final doc = Sketch(width: 32, height: 32)
+        ..setVideoEdit(VideoEdit({'source': asset}, [VideoClip('clip', 'source', 'Clip', 0, 1000000)]))
+        ..setPlaybackMode(mode);
+      await t.pumpWidget(MaterialApp(
+        home: Scaffold(body: TimelinePanel(
+          key: ValueKey(mode),
+          doc: doc,
+          change: () {},
+          preview: () {},
+          playing: (_) {},
+        )),
+      ));
+      await t.tap(find.byTooltip('Play animation'));
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 750));
+      expect(doc.videoPositionUs, 750000);
+      await t.pump(const Duration(milliseconds: 500));
+      expect(doc.videoPositionUs, expected);
+      expect(t.state<TimelinePanelState>(find.byType(TimelinePanel)).running, mode != PlaybackMode.once);
+    }
+    await t.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('animation timing can match an imported clip frame rate', (t) async {
+    final asset = VideoAsset('source', 'Clip', 'video', 'source.mp4', 1000000,
+        nativeMetadata: {'frameRate': 29.97});
+    final doc = Sketch(width: 32, height: 32)
+      ..setVideoEdit(VideoEdit({'source': asset}, [VideoClip('clip', 'source', 'Clip', 0, 1000000)]));
+    await t.pumpWidget(MaterialApp(
+      home: Scaffold(body: TimelinePanel(doc: doc, change: () {}, preview: () {}, playing: (_) {})),
+    ));
+    await t.tap(find.byTooltip('Expand timeline'));
+    await t.pumpAndSettle();
+    final timing = find.text('12 fps · Hold 1');
+    await t.ensureVisible(timing);
+    await t.tap(timing);
+    await t.pumpAndSettle();
+    await t.tap(find.text('Match source frame rate'));
+    await t.pumpAndSettle();
+    expect(find.text('30'), findsOneWidget);
+    expect(find.textContaining('29.97 fps'), findsOneWidget);
+    await t.tap(find.text('Apply'));
+    await t.pumpAndSettle();
+    expect(doc.fps, 30);
+    expect(doc.videoEdit!.durationUs, 1000000);
+  });
+
   testWidgets('fast scrubbing starts only the first and final cold frame decodes', (t) async {
     final doc = Sketch(width: 128, height: 128);
     for (var i = 1; i < 50; i++) doc.addFrame();
