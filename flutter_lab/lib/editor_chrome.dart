@@ -139,7 +139,7 @@ class CanvasHeader extends StatelessWidget {
       final width = constraints.maxWidth;
       final viewport = MediaQuery.sizeOf(context);
       final compact = viewport.width > viewport.height && viewport.height < 500;
-      final sideways = EditorDisplay.turnsOf(context).isOdd;
+      final turns = EditorDisplay.turnsOf(context);
       final side = besideCamera || width < 440 ? 40.0 : 46.0;
       final scaler = MediaQuery.textScalerOf(context);
       final layerHeight = math.max(
@@ -257,8 +257,24 @@ class CanvasHeader extends StatelessWidget {
                                       ),
                                       const SizedBox(width: 5),
                                       Expanded(
-                                        child: sideways
-                                            ? const SizedBox.shrink()
+                                        child: turns.isOdd
+                                            ? RotatedBox(
+                                                quarterTurns: turns,
+                                                child: Padding(
+                                                  padding: const EdgeInsets.symmetric(horizontal: 3),
+                                                  child: Center(
+                                                    child: Text(
+                                                      layerName,
+                                                      maxLines: 1,
+                                                      overflow: TextOverflow.ellipsis,
+                                                      style: const TextStyle(
+                                                        fontSize: 10,
+                                                        height: 1.15,
+                                                      ),
+                                                    ),
+                                                  ),
+                                                ),
+                                              )
                                             : UprightControl(
                                                 child: Column(
                                                   mainAxisAlignment:

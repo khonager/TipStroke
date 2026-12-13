@@ -938,6 +938,33 @@ class _LayerControlsState extends State<_LayerControls>
     );
   }
 
+  Future<void> _convertToPaint(int index) async {
+    final id = doc.layerId(index);
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Convert to paint?'),
+        content: const Text(
+          'Keep the pixels inside the canvas on every frame. '
+          'The original photo, transforms and masks will only be available through Undo.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Convert'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || confirmed != true || index >= doc.layerCount ||
+        doc.layerId(index) != id) return;
+    update(doc.convertPhotoToPaint(index));
+  }
+
   void _mergeDown(int index) {
     try {
       if (!doc.mergeLayerDown(index)) return;
@@ -1018,6 +1045,8 @@ class _LayerControlsState extends State<_LayerControls>
           if (await editColorize(context, doc, i) && mounted) update(true);
         case 'photo':
           await _transformPhoto(i);
+        case 'convert-paint':
+          await _convertToPaint(i);
         case 'photo-details':
           if (await editPhotoTransform(context, doc, i) && mounted)
             update(true);
@@ -1054,6 +1083,11 @@ class _LayerControlsState extends State<_LayerControls>
           value: 'photo',
           enabled: !doc.isLayerLocked(i),
           child: const Text('Transform image'),
+        ),
+        PopupMenuItem(
+          value: 'convert-paint',
+          enabled: doc.canConvertPhotoToPaint(i),
+          child: const Text('Convert to paint'),
         ),
         if (widget.onCanvasTransform != null)
           PopupMenuItem(

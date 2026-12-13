@@ -6,6 +6,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ink_lab/document_settings.dart';
 import 'package:ink_lab/layer_thumbnail.dart';
 import 'package:ink_lab/sketch.dart';
+import 'package:ink_lab/photo_import.dart';
+import 'package:image/image.dart' as img;
 
 import 'support/canvas_snapshot.dart';
 
@@ -66,6 +68,28 @@ Future<void> openLayers(
 }
 
 void main() {
+  testWidgets('photo options confirm conversion to a paint layer', (t) async {
+    final doc = (await t.runAsync(() => photoDrawingBytes(
+      img.encodePng(img.Image(width: 32, height: 32)), 'Ocean',
+    )))!;
+    doc.selectLayer(0);
+    await openLayers(t, doc, const Size(800, 700));
+    Future<void> tap(Finder target) async {
+      await t.tap(target);
+      await t.pumpAndSettle();
+    }
+    await tap(find.byTooltip('Expand settings for Ocean'));
+    await tap(find.byTooltip('Options for Ocean'));
+    await tap(find.text('Convert to paint'));
+    await tap(find.text('Cancel'));
+    expect(doc.layerPhoto(0), isNotNull);
+    await tap(find.byTooltip('Options for Ocean'));
+    await tap(find.text('Convert to paint'));
+    await tap(find.text('Convert'));
+    expect(doc.layerPhoto(0), isNull);
+    expect(find.text('Active · Paint'), findsOneWidget);
+  });
+
   test('layer drop preview changes displayed pixels while the document and history keep their order', () {
     final doc = Sketch(width: 128, height: 128);
     doc.addImportedTiles(0, {0: Uint32List(Sketch.tilePixels)..[0] = 0xffbb0000});

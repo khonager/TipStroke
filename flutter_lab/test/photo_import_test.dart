@@ -31,6 +31,49 @@ Uint8List photoBytes(int width, int height) => img.encodePng(
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  test('convert photo to paint keeps every frame and releases source on reopen', () async {
+    final dir = Directory.systemTemp.createTempSync('convert-photo-');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final file = File('${dir.path}/sketch');
+    final doc = await photoDrawingBytes(photoBytes(64, 64), 'Photo');
+    final id = doc.layerId(0);
+    doc.selectLayer(0);
+    doc.setLayerLocked(0, true);
+    expect(doc.convertPhotoToPaint(0), isFalse);
+    doc.setLayerLocked(0, false);
+    doc.setLayerOpacity(0, .6);
+    final original = doc.layerPhoto(0)!;
+    expect(doc.addFrame(duplicate: true), isTrue);
+    final moved = original.positioned(48, 32, 1, 0);
+    expect(await doc.placePhoto(0, moved), isTrue);
+    final before = doc.compositePixel(32, 32);
+    expect(doc.convertPhotoToPaint(0), isTrue);
+    expect(doc.layerPhoto(0), isNull);
+    expect(doc.compositePixel(32, 32), before);
+    expect(doc.layerPixel(0, 4, 32), 0);
+    doc.undo();
+    expect(doc.photoAtFrame(0, 1), same(moved));
+    expect(doc.photoAtFrame(0, 0)!.x, original.x);
+    doc.redo();
+    await SketchStore(file).save(doc);
+    final opened = Sketch();
+    await SketchStore(file).open(opened);
+    expect(opened.layerId(0), id);
+    expect(opened.layerOpacity(0), .6);
+    expect(opened.layerPhoto(0), isNull);
+    expect(opened.layerPixel(0, 4, 32), 0);
+    opened.selectFrame(0);
+    expect(opened.layerPhoto(0), isNull);
+    expect(opened.layerPixel(0, 4, 32), 0xff1e4678);
+    opened
+      ..selectLayer(0)
+      ..tool = DrawingTool.pen
+      ..nib = InkNib.direct
+      ..color = 0xffaa2420
+      ..start(const Offset(32, 32), 1, 0, 0)
+      ..finish();
+    expect(opened.layerPixel(0, 32, 32), 0xffaa2420);
+  });
   test(
     'duplicate photo layers share a single original after reopening',
     () async {

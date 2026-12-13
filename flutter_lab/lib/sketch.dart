@@ -3747,6 +3747,49 @@ class Sketch {
     return l.activePhoto;
   }
 
+  bool canConvertPhotoToPaint(int index) {
+    if (!_validLayer(index)) return false;
+    final layer = _layers[index];
+    // Coverage-only images are hidden masks, not drawable artwork.
+    return !layer.locked &&
+        layer.photo?.coverageOnly == false &&
+        !layer.photoPoses.values.any((pose) => pose.coverageOnly);
+  }
+
+  bool convertPhotoToPaint(int index) {
+    if (!canConvertPhotoToPaint(index)) return false;
+    cancel();
+    final layer = _layers[index];
+    final source = layer.photo!;
+    final poses = Map.of(layer.photoPoses);
+    // Each cel already holds the transformed, masked pixels at canvas size.
+    // Only the source and pose metadata need to move into undo history.
+    void toggle() {
+      if (layer.photo == null) {
+        layer.photo = source;
+        layer.photoPoses.addAll(poses);
+      } else {
+        layer.photo = null;
+        layer.photoPoses.clear();
+      }
+      _touchLayerAppearance(layer);
+    }
+
+    final originals = Set<Uint8List>.identity()..add(source.original);
+    for (final pose in poses.values) {
+      originals.add(pose.original);
+    }
+    final bytes = originals.fold<int>(0, (sum, data) => sum + data.length);
+    toggle();
+    _remember(
+      (bytes / (tilePixels * 4)).ceil(),
+      toggle,
+      selectedBefore: region,
+      selectedAfter: region,
+    );
+    return true;
+  }
+
   void clearImportedPhotoCel(int i) {
     _mediaCoverage = null;
     final l = _layers[i];
@@ -3798,7 +3841,8 @@ class Sketch {
     final layer = _Layer(name: name)
       ..frameId = frame
       ..groupId = anchor.groupId
-      ..photo = photo;
+      ..photo = photo
+      ..photoPoses[frame] = photo;
     for (final entry in rendered.entries) {
       final index = entry.key;
       layer.tiles[(index ~/ columns) * _stride + index % columns] = entry.value;

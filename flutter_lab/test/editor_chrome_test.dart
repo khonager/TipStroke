@@ -149,6 +149,9 @@ void main() {
       find.byKey(const ValueKey('dock-tools')),
     ];
     final controlCenters = controlSlots.map(tester.getCenter).toList();
+    const longName = 'Foreground clouds and mist';
+    final Sketch drawing = paper.widget.doc;
+    drawing.renameLayer(drawing.activeLayer, longName);
     await tester.tap(find.byTooltip('Canvas actions'));
     await tester.pumpAndSettle();
     final menu = find.text('Canvas and layers');
@@ -165,6 +168,13 @@ void main() {
       final direction = undo.localToGlobal(const Offset(1, 0)) - undo.localToGlobal(Offset.zero);
       const quarterTurns = [Offset(1, 0), Offset(0, 1), Offset(-1, 0), Offset(0, -1)];
       expect((direction - quarterTurns[turns]).distance, lessThan(0.001));
+      if (turns.isOdd) {
+        final label = find.descendant(of: header, matching: find.text(longName));
+        expect(tester.widget<Text>(label).overflow, TextOverflow.ellipsis);
+        final box = tester.renderObject<RenderBox>(label);
+        final axis = box.localToGlobal(const Offset(1, 0)) - box.localToGlobal(Offset.zero);
+        expect((axis - quarterTurns[turns]).distance, lessThan(0.001));
+      }
       expect(tester.renderObject(view.canvas), same(surface));
       expect(view.paper, same(paper));
       final newRect = tester.getRect(view.canvas);
