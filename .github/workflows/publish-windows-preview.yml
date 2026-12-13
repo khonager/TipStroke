@@ -1,0 +1,30 @@
+name: Publish tested Windows preview
+on:
+  push:
+    branches: [publish-windows-v0.1.2-preview.1]
+permissions:
+  actions: read
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: windows-v0.1.2-preview.1
+      REV: 2e78ef3a0392fd987c649dbaa665b00e97b3e3eb
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify tested source and download exact artifact
+        run: |
+          set -eu
+          test "$(gh api repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG --jq .object.sha)" = "$REV"
+          test "$(gh api repos/$GITHUB_REPOSITORY/actions/runs/49165732978 --jq '.head_sha + ":" + .conclusion')" = "$REV:success"
+          gh api repos/$GITHUB_REPOSITORY/actions/artifacts/16698350989/zip > artifact.zip
+          echo 'f0195f301a8e156f61d68f6d70342a9d407b05ee7a4fbd076d551b0f7db48b56  artifact.zip' | sha256sum -c
+          unzip artifact.zip TipStroke-Windows-x64.zip
+          python3 tools/windows/check_preview.py
+      - name: Publish ZIP and checksum
+        run: |
+          gh release create "$TAG" --verify-tag --prerelease --latest=false --title 'TipStroke 0.1.2 for Windows x64 – Preview 1' --notes-file tools/windows/notes.md TipStroke-Windows-x64.zip TipStroke-Windows-x64.zip.sha256
