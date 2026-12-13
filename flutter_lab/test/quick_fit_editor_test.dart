@@ -14,6 +14,30 @@ import 'support/editor_document.dart';
 import 'support/canvas_snapshot.dart';
 
 void main() {
+  testWidgets('pan and pinch outside Layers without marking or closing', (t) async {
+    final view = CanvasSnapshot(t);
+    await view.open(Sketch(width: 512, height: 512));
+    await t.tap(find.byTooltip('Layers'));
+    await t.pumpAndSettle();
+    final panel = find.byKey(const ValueKey('layers-palette'));
+    const a = Offset(100, 730), b = Offset(240, 730);
+    await t.dragFrom(a, const Offset(45, 50));
+    await t.pump();
+    expect(view.paper.pan, const Offset(45, 50));
+    final left = await t.startGesture(a);
+    final right = await t.startGesture(b);
+    await right.moveBy(const Offset(140, 0));
+    await right.up();
+    await left.up();
+    await t.pumpAndSettle();
+    expect(view.paper.zoom, closeTo(2, .001));
+    expect(view.paper.widget.doc.undoCount, 0);
+    expect(panel, findsOneWidget);
+    await t.tapAt(a);
+    await t.pumpAndSettle();
+    expect(panel, findsNothing);
+  });
+
   testWidgets('Fit fills a screen-sized canvas up to the viewport edges', (t) async {
     final view = CanvasSnapshot(t);
     await view.open(Sketch(width: 630, height: 1130));

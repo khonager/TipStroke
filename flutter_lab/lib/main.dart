@@ -1492,6 +1492,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
 
   final _pages = GlobalKey<PageDeskState>();
   bool turningPage = false;
+  bool _layersOpen = false;
   Future<void> _turnPage(int index) => _changePage(() => widget.book!.select(index));
 
   Future<void> _managePages() async {
@@ -1704,6 +1705,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       final canvas = surface.currentState;
       canvas?.abort();
       canvas?.queueOpacityWarmup();
+      _layersOpen = true;
       try {
         await showLayersPanel(
           context,
@@ -1713,6 +1715,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
             canvas?.queueOpacityWarmup();
           },
           anchor: anchor,
+          navigationSurface: canvas?.layersNavigation,
           visibleDocumentRect: canvas?._visibleDocumentRect,
           thumbnails: layerThumbnails,
           onPreview: () {
@@ -1728,6 +1731,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
               : null,
         );
       } finally {
+        _layersOpen = false;
         canvas?.cancelOpacityWarmup();
         canvas?._clearOpacityTextures();
       }
@@ -2008,7 +2012,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
         ? _Paper(
             key: surface,
             pageCamera:widget.pageCameras?[widget.book?.currentId],
-            canOnlyNavigate: () => (animationPlaying && !doc.liveRecording) ||
+            canOnlyNavigate: () => _layersOpen || (animationPlaying && !doc.liveRecording) ||
                 (_timelineKey.currentState?.loadingDrawing ?? false),
             edgeAxis: tablet || _controlsHidden ? null : landscapeRails ? Axis.horizontal : Axis.vertical,
             fitViewport: _strokeViewport,
@@ -4070,6 +4074,34 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
     if (widget.doc.tool != DrawingTool.pen || widget.doc.activePixelTip != null)
       return 0;
     return widget.doc.nib == InkNib.stabilized ? 48 : 0;
+  }
+
+  // The dialog lives in the root overlay. Transform its contacts into the
+  // paper's coordinates before reusing the normal navigation-only path.
+  Widget layersNavigation(BuildContext dialog) {
+    final box = context.findRenderObject() as RenderBox;
+    final transform = box.getTransformTo(null)..invert();
+    var multiTouch = false;
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () {
+        if (!multiTouch) Navigator.pop(dialog);
+      },
+      child: Listener(
+        behavior: HitTestBehavior.opaque,
+        onPointerDown: (e) {
+          multiTouch = pointers.isNotEmpty;
+          down(e.transformed(transform));
+        },
+        onPointerMove: (e) => drag(e.transformed(transform)),
+        onPointerUp: (e) => end(e.transformed(transform)),
+        onPointerCancel: (e) => end(e.transformed(transform), cancel: true),
+        onPointerSignal: (e) => _scrollCamera(e.transformed(transform) as PointerSignalEvent),
+        onPointerPanZoomStart: (e) => _trackpadStart(e.transformed(transform)),
+        onPointerPanZoomUpdate: (e) => _trackpadUpdate(e.transformed(transform)),
+        onPointerPanZoomEnd: _trackpadEnd,
+      ),
+    );
   }
 
   int? _hoverButtonPointer;

@@ -7,6 +7,7 @@ Future<void> showLayersPanel(
   Sketch doc,
   VoidCallback onChanged, {
   Rect? anchor,
+  WidgetBuilder? navigationSurface,
   Rect Function()? visibleDocumentRect,
   LayerThumbnailCache? thumbnails,
   VoidCallback? onPreview,
@@ -70,6 +71,8 @@ Future<void> showLayersPanel(
         final left = safe.right - width;
         return Stack(
           children: [
+            if (navigationSurface != null)
+              Positioned.fill(child: navigationSurface(context)),
             Positioned(
               left: left,
               width: width,
