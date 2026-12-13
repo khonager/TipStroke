@@ -1,3 +1,4 @@
+import UniformTypeIdentifiers
 import UIKit
 import Flutter
 import FlutterPluginRegistrant
@@ -55,7 +56,96 @@ private final class EditorDisplayRotation: NSObject, FlutterStreamHandler {
     }
 }
 
-private final class SharedEditorController: FlutterViewController, UIPencilInteractionDelegate {
+private final class SharedEditorController: FlutterViewController, UIPencilInteractionDelegate, UIDragInteractionDelegate, UIDropInteractionDelegate {
+    private lazy var files = FlutterMethodChannel(name: "dev.tipstroke/files", binaryMessenger: binaryMessenger)
+    private var dragSource: [String:String]?
+    private func enableTransfers() {
+        view.addInteraction(UIDropInteraction(delegate: self))
+        let drag = UIDragInteraction(delegate: self)
+        drag.isEnabled = true
+        view.addInteraction(drag)
+        files.setMethodCallHandler { [weak self] call, result in
+            guard call.method == "arm" else { result(FlutterMethodNotImplemented); return }
+            self?.dragSource = call.arguments as? [String:String]
+            result(nil)
+        }
+    }
+
+    func dragInteraction(_ interaction: UIDragInteraction, itemsForBeginning session: UIDragSession) -> [UIDragItem] {
+        guard let source = dragSource, let token = source["token"],
+              let name = source["name"], let type = source["type"] else { return [] }
+        dragSource = nil
+        let item = NSItemProvider()
+        item.suggestedName = name
+        let group = DispatchGroup()
+        group.enter()
+        var file: URL?
+        files.invokeMethod("prepare", arguments: token) { result in
+            if let path = result as? String { file = URL(fileURLWithPath: path) }
+            group.leave()
+        }
+        item.registerFileRepresentation(forTypeIdentifier: type, fileOptions: [], visibility: .all) { complete in
+            group.notify(queue: .main) {
+                complete(file, false, file == nil ? CocoaError(.fileReadUnknown) : nil)
+            }
+            return nil
+        }
+        let drag = UIDragItem(itemProvider: item)
+        let point = session.location(in: view)
+        drag.previewProvider = { [weak self] in
+            guard let view = self?.view,
+                  let snapshot = view.resizableSnapshotView(from: CGRect(x: point.x-44, y: point.y-44, width: 88, height: 88).intersection(view.bounds), afterScreenUpdates: false, withCapInsets: .zero) else { return nil }
+            return UIDragPreview(view: snapshot)
+        }
+        return [drag]
+    }
+
+    func dropInteraction(_ interaction: UIDropInteraction, canHandle session: UIDropSession) -> Bool {
+        session.localDragSession == nil && session.items.count <= 64 &&
+            session.hasItemsConforming(toTypeIdentifiers: ["public.data", "public.image", "public.movie"])
+    }
+
+    func dropInteraction(_ interaction: UIDropInteraction, sessionDidUpdate session: UIDropSession) -> UIDropProposal {
+        UIDropProposal(operation: .copy)
+    }
+
+    func dropInteraction(_ interaction: UIDropInteraction, performDrop session: UIDropSession) {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let providers = session.items.map { $0.itemProvider }
+        // Providers only guarantee access until the representation callback returns.
+        func copyNext(_ paths: [String]) {
+            if paths.count == providers.count {
+                self.files.invokeMethod("drop", arguments: paths) { _ in
+                    DispatchQueue.global().async { try? FileManager.default.removeItem(at: root) }
+                }
+                return
+            }
+            let provider = providers[paths.count]
+            let types = provider.registeredTypeIdentifiers
+            let type = types.first { ["dev.tipstroke.project", "dev.tipstroke.brush", "dev.tipstroke.brush-pack", "com.compuserve.gif"].contains($0) }
+                ?? types.first { UTType($0)?.conforms(to: .movie) == true || UTType($0)?.conforms(to: .image) == true }
+                ?? types.first { $0 != "public.file-url" } ?? "public.data"
+            provider.loadFileRepresentation(forTypeIdentifier: type) { url, _ in
+                do {
+                    guard let url else { throw CocoaError(.fileReadUnknown) }
+                    let dir = root.appendingPathComponent(String(paths.count))
+                    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+                    let ext = url.pathExtension.isEmpty ? UTType(type)?.preferredFilenameExtension ?? "" : url.pathExtension
+                    var name = ((provider.suggestedName ?? url.lastPathComponent) as NSString).lastPathComponent
+                    if name.isEmpty || name == "." || name == ".." || name.contains("/") { name = "Imported" }
+                    if (name as NSString).pathExtension.isEmpty && !ext.isEmpty { name += "." + ext }
+                    let dest = dir.appendingPathComponent(name)
+                    try FileManager.default.copyItem(at: url, to: dest)
+                    DispatchQueue.main.async { copyNext(paths + [dest.path]) }
+                } catch {
+                    try? FileManager.default.removeItem(at: root)
+                    DispatchQueue.main.async { self.files.invokeMethod("failed", arguments: nil) }
+                }
+            }
+        }
+        copyNext([])
+    }
+
     private var drawingFocus: Bool?
     override var prefersStatusBarHidden: Bool {
         drawingFocus != nil || super.prefersStatusBarHidden
@@ -77,6 +167,7 @@ private final class SharedEditorController: FlutterViewController, UIPencilInter
 
     override func viewDidLoad() {
         super.viewDidLoad()
+        enableTransfers()
         rotationChannel.setStreamHandler(displayRotation)
         pencil.isEnabled = false
         pencil.delegate = self

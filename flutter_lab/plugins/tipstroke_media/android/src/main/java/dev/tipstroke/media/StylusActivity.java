@@ -42,6 +42,7 @@ public final class StylusActivity extends FlutterActivity {
 
     @Override public void configureFlutterEngine(@NonNull FlutterEngine engine) {
         super.configureFlutterEngine(engine);
+        new FileTransfer(this, engine.getDartExecutor().getBinaryMessenger());
         projects = new IncomingProjects(getApplicationContext(), engine.getDartExecutor().getBinaryMessenger());
         projects.receive(getIntent());
         rotationChannel = new EventChannel(engine.getDartExecutor().getBinaryMessenger(), "dev.tipstroke/display-rotation");

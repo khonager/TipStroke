@@ -79,6 +79,47 @@ static void desktop_call(FlMethodChannel*, FlMethodCall* call, gpointer) {
                            share_finished, g_object_ref(call));
 }
 
+static void drop_files(GtkWidget*, GdkDragContext* drag, gint, gint,
+                       GtkSelectionData* data, guint, guint time, gpointer channel) {
+  g_auto(GStrv) uris = gtk_selection_data_get_uris(data);
+  g_autoptr(FlValue) paths = fl_value_new_list();
+  for (int i = 0; uris && uris[i] && i < 64; ++i) {
+    g_autofree gchar* path = g_filename_from_uri(uris[i], nullptr, nullptr);
+    if (path) fl_value_append_take(paths, fl_value_new_string(path));
+  }
+  bool ok = fl_value_get_length(paths) > 0;
+  fl_method_channel_invoke_method(FL_METHOD_CHANNEL(channel), ok ? "drop" : "failed",
+                                  paths, nullptr, nullptr, nullptr);
+  gtk_drag_finish(drag, ok, FALSE, time);
+}
+
+static void send_file(GtkWidget*, GdkDragContext* drag, GtkSelectionData* data,
+                      guint, guint, gpointer) {
+  auto uri = static_cast<gchar*>(g_object_get_data(G_OBJECT(drag), "export-uri"));
+  gchar* uris[] = {uri, nullptr};
+  if (uri) gtk_selection_data_set_uris(data, uris);
+}
+
+static void start_drag(FlMethodChannel*, FlMethodCall* call, gpointer data) {
+  if (!g_str_equal(fl_method_call_get_name(call), "drag")) {
+    fl_method_call_respond_not_implemented(call, nullptr);
+    return;
+  }
+  auto view = GTK_WIDGET(data);
+  auto path = fl_value_lookup_string(fl_method_call_get_args(call), "path");
+  GtkTargetList* formats = gtk_target_list_new(nullptr, 0);
+  gtk_target_list_add_uri_targets(formats, 0);
+  auto drag = gtk_drag_begin_with_coordinates(view, formats, GDK_ACTION_COPY, 1, nullptr, -1, -1);
+  gtk_target_list_unref(formats);
+  if (drag) {
+    g_object_set_data_full(G_OBJECT(drag), "export-uri",
+        g_filename_to_uri(fl_value_get_string(path), nullptr, nullptr), g_free);
+    gtk_drag_set_icon_default(drag);
+  }
+  g_autoptr(FlValue) started = fl_value_new_bool(drag != nullptr);
+  fl_method_call_respond_success(call, started, nullptr);
+}
+
 // Implements GApplication::activate.
 static void my_application_activate(GApplication* application) {
   MyApplication* self = MY_APPLICATION(application);
@@ -124,6 +165,16 @@ static void my_application_activate(GApplication* application) {
   g_signal_connect(window, "event", G_CALLBACK(pad_event), pad);
 
   g_autoptr(FlStandardMethodCodec) methods = fl_standard_method_codec_new();
+  g_autoptr(FlMethodChannel) files = fl_method_channel_new(
+      fl_engine_get_binary_messenger(fl_view_get_engine(view)),
+      "dev.tipstroke/files", FL_METHOD_CODEC(methods));
+  fl_method_channel_set_method_call_handler(files, start_drag, view, nullptr);
+  g_object_set_data_full(G_OBJECT(view), "file-channel", g_object_ref(files), g_object_unref);
+  gtk_drag_dest_set(GTK_WIDGET(view), GTK_DEST_DEFAULT_ALL, nullptr, 0, GDK_ACTION_COPY);
+  gtk_drag_dest_add_uri_targets(GTK_WIDGET(view));
+  g_signal_connect(view, "drag-data-received", G_CALLBACK(drop_files), files);
+  g_signal_connect(view, "drag-data-get", G_CALLBACK(send_file), nullptr);
+
   g_autoptr(FlMethodChannel) desktop = fl_method_channel_new(
       fl_engine_get_binary_messenger(fl_view_get_engine(view)),
       "dev.tipstroke/desktop", FL_METHOD_CODEC(methods));
