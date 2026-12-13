@@ -154,7 +154,7 @@ Future<bool> tuneLibraryBrush(
                       Align(
                         alignment: Alignment.centerLeft,
                         child: TextButton.icon(
-                          icon: const Icon(Icons.speed),
+                          icon: const Icon(Icons.speed, size: 16),
                           label: const Text('Test brush performance'),
                           onPressed: () => showBrushPerformance(context, [
                             BrushProbe.library(

@@ -51,6 +51,25 @@ class CanvasSnapshot {
     expect(canvas, findsOneWidget);
   }
 
+  // Unmount first so no further edits can be scheduled. A fake-time pump
+  // alone cannot finish disk I/O or the background brush writer.
+  Future<void> close() async {
+    final dynamic editor = tester.state(find.byType(DrawingPage));
+    await tester.pumpWidget(const SizedBox.shrink());
+    var finished = false;
+    final writes = Future.wait<void>([
+      if (editor.writing case final Future<void> save) save,
+      editor.preferenceWrite as Future<void>,
+      if (editor.recording != null) editor.recording.drained as Future<void>,
+      if (editor.brushPrefs != null) editor.brushPrefs.drained as Future<void>,
+    ]).whenComplete(() => finished = true);
+    for (var i = 0; i < 400 && !finished; i++) {
+      await cycle();
+    }
+    expect(finished, isTrue, reason: 'Editor writes did not finish before cleanup');
+    await writes;
+  }
+
   dynamic get paper => tester.state(
     find.byWidgetPredicate((w) => w.runtimeType.toString() == '_Paper'),
   );

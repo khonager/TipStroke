@@ -94,6 +94,7 @@ class _BrushPerformanceDialogState extends State<BrushPerformanceDialog> {
     final theme = Theme.of(context);
     final done = results.length == widget.probes.length;
     return Dialog(
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
       backgroundColor: theme.colorScheme.surfaceContainerHigh,
       insetPadding: const EdgeInsets.all(16),
       constraints: const BoxConstraints(maxWidth: 480, maxHeight: 600),
@@ -113,7 +114,7 @@ class _BrushPerformanceDialogState extends State<BrushPerformanceDialog> {
                 IconButton(
                   tooltip: 'Close',
                   onPressed: () => Navigator.pop(context),
-                  icon: const Icon(Icons.close),
+                  icon: const Icon(Icons.close, size: 18),
                 ),
               ],
             ),
@@ -143,10 +144,10 @@ class _BrushPerformanceDialogState extends State<BrushPerformanceDialog> {
                       children: [
                         if (results[probe] case final ms?) ...[
                           CustomPaint(
-                            size: const Size(64, 40),
+                            size: const Size(40, 25),
                             painter: _Gauge(ms, theme.colorScheme.onSurface),
                           ),
-                          const SizedBox(width: 14),
+                          const SizedBox(width: 10),
                         ],
                         Expanded(
                           child: Column(
@@ -184,8 +185,13 @@ class _BrushPerformanceDialogState extends State<BrushPerformanceDialog> {
               Align(
                 alignment: Alignment.centerRight,
                 child: FilledButton.tonalIcon(
+                  style: FilledButton.styleFrom(
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(6),
+                    ),
+                  ),
                   onPressed: copy,
-                  icon: const Icon(Icons.copy_outlined),
+                  icon: const Icon(Icons.copy_outlined, size: 16),
                   label: Text(copyLabel),
                 ),
               ),
@@ -203,6 +209,8 @@ class _Gauge extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
+    canvas.save();
+    canvas.scale(size.width / 64);
     const center = Offset(32, 34);
     const colors = [Color(0xff29b47a), Color(0xfff19839), Color(0xffec5252)];
     final paint = Paint()
@@ -227,6 +235,7 @@ class _Gauge extends CustomPainter {
         ..strokeCap = StrokeCap.round,
     );
     canvas.drawCircle(center, 4, paint..style = PaintingStyle.fill);
+    canvas.restore();
   }
 
   @override

@@ -749,6 +749,8 @@ class BrushPreferences {
     tmp.renameSync(path);
   });
 
+  Future<void> get drained => _pendingWrites[file.absolute.path] ?? Future.value();
+
   Future<void> save() {
     final snapshot = <String, dynamic>{
       'finger': finger,

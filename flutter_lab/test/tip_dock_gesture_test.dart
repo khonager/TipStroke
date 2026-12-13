@@ -100,8 +100,7 @@ void main() {
     await t.pumpAndSettle();
     expect(t.widget<BrushShelf>(find.byType(BrushShelf)).erasing, isTrue);
     expect(size, findsNothing);
-    await t.pumpWidget(const SizedBox.shrink());
-    await view.cycle();
+    await view.close();
   });
 
   testWidgets('a tap equips an inactive pin and the next tap replaces it', (
@@ -163,8 +162,7 @@ void main() {
     expect(pencil, findsNothing);
     expect(tip('pixel-dither-v1'), findsOneWidget);
 
-    await t.pumpWidget(const SizedBox.shrink());
-    await view.cycle();
+    await view.close();
   });
 
   testWidgets('tip adjustments stay through ink and close on a desk tap', (
@@ -271,7 +269,6 @@ void main() {
     await t.tap(tip);
     await t.pumpAndSettle();
     expect(find.byType(BrushShelf), findsOneWidget);
-    await t.pumpWidget(const SizedBox.shrink());
-    await view.cycle();
+    await view.close();
   });
 }

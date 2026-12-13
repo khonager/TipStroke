@@ -253,8 +253,7 @@ void main() {
       expect(result.original, same(original.original));
       live.undo();
       expect(live.layerPhoto(1)!.scale, original.scale);
-      await t.pumpWidget(const SizedBox.shrink());
-      await view.cycle();
+      await view.close();
     },
   );
 
@@ -669,8 +668,7 @@ void main() {
           live.undo();
           expect(live.photoAtFrame(1, 2), isNull);
         }
-        await t.pumpWidget(const SizedBox());
-        await view.cycle();
+        await view.close();
       },
     );
   }

@@ -17,6 +17,10 @@ and iOS release builds, copy the default report and compare warnings with
 stylus feedback at the tested sizes. Check the same imported tip before and
 after reducing its size.
 
+The motion and dock tests now wait for pending sketch, recording and
+preference writes before removing their temporary drawings. The native
+import check uses the same pinned Maven mirror as the release build.
+
 ## Opening shared projects
 
 Android View and Share and iOS document opening now feed the gallery importer. Verify tapping a real WhatsApp attachment on Android and opening from Files on iOS, both from a cold start and during editing. Android built successfully, but the connected phone rejected the debug update for insufficient storage.
