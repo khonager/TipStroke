@@ -110,7 +110,15 @@ void main() {
         } else if (confirmation == 'Cancel move') {
           await tester.tap(find.byTooltip('Cancel move'));
         } else {
-          await tester.tap(find.byKey(ValueKey('dock-${confirmation.toLowerCase()}')));
+          final select = find.byKey(const ValueKey('dock-select'));
+          await tester.tap(select);
+          await tester.pumpAndSettle();
+          expect(find.byTooltip('Place selection'), findsNothing);
+          expect(doc.tool, DrawingTool.select);
+          expect(doc.hasFloatingMove, isTrue);
+          await tester.tap(select);
+          await tester.pumpAndSettle();
+          await tester.tap(find.byTooltip('Place selection'));
         }
         await tester.pump();
         expect(doc.hasFloatingMove, isFalse);

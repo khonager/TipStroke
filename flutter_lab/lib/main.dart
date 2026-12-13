@@ -450,6 +450,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
   TipChooserPosition? _pinChooser;
   final _eraserChooser = TipChooserPosition(null);
   bool finger = true;
+  bool _selectionPanelOpen = true;
   SelectionShape selectionShape = SelectionShape.rectangle;
   SelectionOperation selectionOperation = SelectionOperation.replace;
   final initialGestures = GestureOptions();
@@ -1454,6 +1455,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       if (action != null || value == DrawingTool.pencil)
         doc.pixelTip = null;
       doc.tool = value;
+      _selectionPanelOpen = true;
       if (value == DrawingTool.pen || value == DrawingTool.pencil)
         lastDrawingTip = value;
       doc.size = doc.preferredSize;
@@ -1974,6 +1976,8 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
         } else if (tool == DrawingTool.eraser && _eraserSelected) {
           _closeTipControls();
           _pickLibraryBrush(erasing: true);
+        } else if (tool == DrawingTool.select && doc.tool == tool) {
+          setState(() => _selectionPanelOpen = !_selectionPanelOpen);
         } else {
           _select(tool);
         }
@@ -2175,12 +2179,13 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     );
     // Rotate the whole panel so its rows, text and hit targets share the
     // device's axes. Keep it attached to the stationary dock.
-    final selection = doc.tool == DrawingTool.select
+    final selection = doc.tool == DrawingTool.select && _selectionPanelOpen
         ? RotatedBox(
             quarterTurns: turns,
             child: ConstrainedBox(
               constraints: BoxConstraints(
-                maxWidth: turns.isOdd ? 340 : double.infinity,
+                maxWidth: turns.isOdd ? 192 : double.infinity,
+                maxHeight: turns.isOdd ? 320 : screen.height * .4,
               ),
               child: SingleChildScrollView(
                 primary: false,
@@ -2190,7 +2195,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
           )
         : null;
 
-    final deselect = doc.region != null && selection == null
+    final deselect = doc.region != null && doc.tool != DrawingTool.select
         ? IconButton(
             tooltip: 'Deselect',
             icon: const UprightControl(child: Icon(Icons.deselect)),

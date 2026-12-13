@@ -439,7 +439,13 @@ class CanvasFooter extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            if (selection != null) ChromeIsland(child: selection!),
+            if (selection != null) ...[
+              Align(
+                alignment: Alignment.centerRight,
+                child: ChromeIsland(child: selection!),
+              ),
+              const SizedBox(height: 8),
+            ],
             CanvasDock(
               adjustments: adjustments,
               status: adjustmentStatus,
