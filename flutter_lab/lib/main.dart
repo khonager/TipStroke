@@ -1925,9 +1925,11 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
             onLongPressEnd: (_) => _tipDrag.finish(),
             onLongPressCancel: _tipDrag.finish,
             child: Container(
-              width: 46,
-              height: 44,
-              padding: const EdgeInsets.all(5),
+              // Keep the outline inside the clipped dock, including the first slot.
+              width: 42,
+              height: 40,
+              margin: const EdgeInsets.all(2),
+              padding: const EdgeInsets.all(3),
               foregroundDecoration: BoxDecoration(
                 borderRadius: BorderRadius.circular(12),
                 border: selected
@@ -1989,6 +1991,9 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       key: _folderAnchor,
       child: ListView(
         key: const ValueKey('brush-shortcuts'),
+        padding: landscapeRails || tabletRails
+            ? const EdgeInsets.symmetric(vertical: 3)
+            : const EdgeInsets.symmetric(horizontal: 3),
         primary: false,
         shrinkWrap: tabletRails,
         scrollDirection: landscapeRails || tabletRails
