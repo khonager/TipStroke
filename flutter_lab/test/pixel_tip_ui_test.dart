@@ -71,8 +71,12 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byTooltip('Brushes · Dither'), findsOneWidget);
       final c = tester.getCenter(surface);
-      // At the fitted 10x scale this covers document x=13..18 on row 16.
-      await tester.dragFrom(c + const Offset(-25, 5), const Offset(50, 0));
+      // Trace document x=13..18 on row 16 at the fitted scale.
+      final scale = tester.getSize(surface).shortestSide / 32;
+      await tester.dragFrom(
+        c + const Offset(-2.5, .5) * scale,
+        Offset(5 * scale, 0),
+      );
       await tester.pumpAndSettle();
       expect(
         tester
