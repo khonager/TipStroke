@@ -1,3 +1,4 @@
+import 'arrange.dart';
 import 'dart:typed_data';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart' show compute;
@@ -308,6 +309,44 @@ class _BrushShelfState extends State<BrushShelf> {
     if (open) group = BrushPreferences.categorySection(title);
   }
 
+  Future<void> arrangePins() async {
+    final pins = shelf.pinnedTips;
+    final ordered = await arrangeItems<LibraryBrush>(
+      context,
+      title: 'Arrange pinned tips',
+      items: pins,
+      label: (tip) => Text(tip.name),
+      leading: (tip) => SizedBox(
+        width: 52,
+        child: shelf.pixelTool(tip) != null
+            ? PixelTipPreview(shelf.pixelTool(tip)!)
+            : BrushSpecimen(brush: tip, revision: _sampleRevisions[tip] ?? 0,
+                color: widget.color, height: 28, sample: _shelfSample),
+      ),
+    );
+    if (!mounted || ordered == null) return;
+    await action(() async {
+      for (final (index, tip) in ordered.indexed) {
+        final current = shelf.pinnedTips[index];
+        if (current != tip) shelf.moveInShelf('/pins', tip.id, current.id);
+      }
+    });
+  }
+
+  Future<void> arrangeCategories() async {
+    final ordered = await arrangeItems<String>(
+      context,
+      title: 'Arrange categories',
+      items: shelf.categories.keys.toList(),
+      label: (name) => Text(name),
+      leading: (_) => const Icon(Icons.folder_outlined),
+    );
+    if (!mounted || ordered == null) return;
+    for (final (index, name) in ordered.indexed) {
+      shelf.moveCategory(name, index - shelf.categories.keys.toList().indexOf(name));
+    }
+  }
+
   Future<void> manageCategories() => showDialog<void>(
     context: context,
     builder: (ctx) => StatefulBuilder(
@@ -331,6 +370,12 @@ class _BrushShelfState extends State<BrushShelf> {
                   trailing: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
+                      if (names.length > 1)
+                        IconButton(
+                          tooltip: 'Arrange categories',
+                          icon: const Icon(Icons.reorder),
+                          onPressed: busy ? null : () => change(arrangeCategories),
+                        ),
                       IconButton(
                         tooltip: 'Create category',
                         icon: const Icon(Icons.create_new_folder_outlined),
@@ -354,16 +399,9 @@ class _BrushShelfState extends State<BrushShelf> {
                   ),
                 if (names.isNotEmpty)
                   Flexible(
-                    child: ReorderableListView.builder(
+                    child: ListView.builder(
                       shrinkWrap: true,
                       itemCount: names.length,
-                      onReorderItem: (from, to) {
-                        if (!busy && from != to)
-                          change(
-                            () async =>
-                                shelf.moveCategory(names[from], to - from),
-                          );
-                      },
                       itemBuilder: (_, index) {
                         final category = names[index];
                         final visible = !shelf.hiddenDockCategories.contains(
@@ -396,18 +434,6 @@ class _BrushShelfState extends State<BrushShelf> {
                                       ? Icons.visibility_outlined
                                       : Icons.visibility_off_outlined,
                                   true,
-                                ),
-                                (
-                                  'earlier',
-                                  'Move $category earlier',
-                                  Icons.arrow_upward,
-                                  index > 0,
-                                ),
-                                (
-                                  'later',
-                                  'Move $category later',
-                                  Icons.arrow_downward,
-                                  index + 1 < names.length,
                                 ),
                                 (
                                   'remove',
@@ -452,9 +478,8 @@ class _BrushShelfState extends State<BrushShelf> {
           if (selectedCategory == category)
             group = BrushPreferences.categorySection(next.trim());
         }
-      case 'earlier':
-      case 'later':
-        shelf.moveCategory(category, command == 'earlier' ? -1 : 1);
+      case 'arrange':
+        await arrangeCategories();
       case 'remove':
         final remove = await showDialog<bool>(
           context: context,
@@ -648,6 +673,10 @@ class _BrushShelfState extends State<BrushShelf> {
       enabled: !busy,
       icon: const Icon(Icons.more_horiz),
       onSelected: (choice) {
+        if (choice == 'arrange') {
+          arrangePins();
+          return;
+        }
         if (choice == 'performance') {
           testBrush(brush);
           return;
@@ -660,10 +689,6 @@ class _BrushShelfState extends State<BrushShelf> {
           switch (choice) {
             case 'favorite':
               if (!shelf.favorites.remove(brush.id)) shelf.favorites.add(brush.id);
-            case 'earlier':
-              shelf.movePin(brush.id, -1);
-            case 'later':
-              shelf.movePin(brush.id, 1);
             case 'rename':
               final next = await name('Rename tip', brush.name, 60);
               if (next != null) brush.source['name'] = next;
@@ -677,10 +702,8 @@ class _BrushShelfState extends State<BrushShelf> {
           enabled: !favoritesFull(brush),
           child: Text(favorite ? 'Remove from favorites' : 'Add to favorites'),
         ),
-        if (index >= 0) ...[
-          PopupMenuItem(value: 'earlier', enabled: index > 0, child: const Text('Move pin earlier')),
-          PopupMenuItem(value: 'later', enabled: index + 1 < pins.length, child: const Text('Move pin later')),
-        ],
+        if (index >= 0 && pins.length > 1)
+          const PopupMenuItem(value: 'arrange', child: Text('Arrange pinned tips')),
         const PopupMenuItem(value: 'groups', child: Text('Edit groups')),
         if (shelf.custom.contains(brush.id))
           const PopupMenuItem(value: 'rename', child: Text('Rename tip')),
@@ -718,6 +741,12 @@ class _BrushShelfState extends State<BrushShelf> {
                       style: Theme.of(context).textTheme.titleMedium,
                     ),
                   ),
+                  if (group == '/pins' && shelf.pinnedTips.length > 1)
+                    IconButton(
+                      tooltip: 'Arrange pinned tips',
+                      icon: const Icon(Icons.reorder),
+                      onPressed: busy ? null : arrangePins,
+                    ),
                   TextButton(
                     onPressed: () => setState(() {
                       if (group == BrushPreferences.eraserSection) group = null;
@@ -1035,18 +1064,11 @@ class _BrushShelfState extends State<BrushShelf> {
                                   value: 'rename',
                                   child: Text('Rename category'),
                                 ),
-                                PopupMenuItem(
-                                  value: 'earlier',
-                                  enabled:
-                                      shelf.categories.keys.first != category,
-                                  child: const Text('Move earlier'),
-                                ),
-                                PopupMenuItem(
-                                  value: 'later',
-                                  enabled:
-                                      shelf.categories.keys.last != category,
-                                  child: const Text('Move later'),
-                                ),
+                                if (shelf.categories.length > 1)
+                                  const PopupMenuItem(
+                                    value: 'arrange',
+                                    child: Text('Arrange categories'),
+                                  ),
                                 const PopupMenuItem(
                                   value: 'remove',
                                   child: Text('Remove category'),
@@ -1171,7 +1193,9 @@ class _BrushShelfState extends State<BrushShelf> {
                         PopupMenuButton<String>(
                           tooltip: 'Options for ${b.name}',
                           enabled: !busy,
-                          onSelected: (value) => value == 'performance'
+                          onSelected: (value) => value == '/arrange'
+                              ? arrangePins()
+                              : value == 'performance'
                               ? testBrush(b)
                               : action(() async {
                                 if (value == '/new' || value == '/edit') {
@@ -1181,9 +1205,6 @@ class _BrushShelfState extends State<BrushShelf> {
                                 } else if (value == '/export' ||
                                     value == '/share') {
                                   await export([b], share: value == '/share');
-                                } else if (value == '/earlier' ||
-                                    value == '/later') {
-                                  shelf.movePin(b.id, value == '/earlier' ? -1 : 1);
                                 }
                               }),
                           itemBuilder: (_) => [
@@ -1213,17 +1234,10 @@ class _BrushShelfState extends State<BrushShelf> {
                                 value: '/delete',
                                 child: Text('Delete tip'),
                               ),
-                            if (shelf.pinnedTips.indexOf(b) > 0)
+                            if (shelf.pinnedTips.contains(b) && shelf.pinnedTips.length > 1)
                               const PopupMenuItem(
-                                value: '/earlier',
-                                child: Text('Move pin earlier'),
-                              ),
-                            if (shelf.pinnedTips.indexOf(b) >= 0 &&
-                                shelf.pinnedTips.indexOf(b) + 1 <
-                                    shelf.pinnedTips.length)
-                              const PopupMenuItem(
-                                value: '/later',
-                                child: Text('Move pin later'),
+                                value: '/arrange',
+                                child: Text('Arrange pinned tips'),
                               ),
                           ],
                         ),

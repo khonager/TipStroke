@@ -18,6 +18,20 @@ class _ChooserPreferences extends BrushPreferences {
   Future<void> save() async {}
 }
 
+Future<void> dragRow(WidgetTester t, int from, int to) async {
+  Offset handle(int index) => t.getCenter(find.byKey(ValueKey('drag-$index')));
+  final start = handle(from), target = handle(to);
+  final gesture = await t.startGesture(start);
+  for (int step = 1; step <= 12; step++) {
+    await gesture.moveTo(Offset.lerp(start, target, step / 12)!);
+    await t.pump(const Duration(milliseconds: 24));
+  }
+  await gesture.up();
+  await t.pump();
+  await t.pump(const Duration(milliseconds: 400));
+  await t.pump();
+}
+
 void main() {
   late List<LibraryBrush> stock;
   setUp(
@@ -67,7 +81,13 @@ void main() {
     }
     await choose('Add to favorites');
     expect(prefs.favorites, contains(first.id));
-    await choose('Move pin later');
+    await t.tap(find.byTooltip('Arrange pinned tips'));
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 350));
+    await dragRow(t, 0, 1);
+    expect(prefs.pinnedTips.first.id, first.id);
+    await t.tap(find.byTooltip('Save order'));
+    await t.pumpAndSettle();
     expect(prefs.pinnedTips[1].id, first.id);
     await t.tap(find.text('Favorites'));
     await t.pump();
@@ -527,7 +547,11 @@ void main() {
       await tester.tap(find.text('Save'));
       await waitForSave();
       expect(prefs.categories['Fine tips'], isEmpty);
-      await tester.tap(find.byTooltip('Move Fine tips earlier'));
+      await tester.tap(find.byTooltip('Arrange categories'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+      await dragRow(tester, 1, 0);
+      await tester.tap(find.byTooltip('Save order'));
       await waitForSave();
       await tester.tap(find.byTooltip('Hide Paint from dock'));
       await waitForSave();
