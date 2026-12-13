@@ -262,6 +262,7 @@ Future<GalleryView?> chooseGalleryView(BuildContext context, GalleryView view) {
     context: context,
     builder: (ctx) => StatefulBuilder(
       builder: (_, update) => AlertDialog(
+        insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
         title: const Text('Sort drawings'),
         scrollable: true,
         content: SizedBox(
@@ -284,6 +285,11 @@ Future<GalleryView?> chooseGalleryView(BuildContext context, GalleryView view) {
               const SizedBox(height: 16),
               if (sort != GallerySort.manual)
                 SegmentedButton<bool>(
+                  direction:
+                      MediaQuery.sizeOf(ctx).width < 380 ||
+                          MediaQuery.textScalerOf(ctx).scale(14) > 18
+                      ? Axis.vertical
+                      : Axis.horizontal,
                   segments: [
                     for (final high in [false, true])
                       ButtonSegment(
