@@ -137,6 +137,7 @@ typedef _ToolChoice = ({
   LibraryBrush? brush,
   LibraryBrush? eraser,
   DrawingAction? action,
+  String? colorAction,
 });
 
 typedef _PageCamera = ({double zoom, double rotation, Offset pan, int fittedTurns});
@@ -312,6 +313,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     brush: doc.libraryBrush,
     eraser: doc.eraserBrush,
     action: drawingAction,
+    colorAction: colorAction,
   );
   void _changeTool(VoidCallback change) {
     final before = _toolChoice;
@@ -321,7 +323,8 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       _adjustingTip = null;
       change();
     });
-    if (_eraserSelected && (before.tool != DrawingTool.eraser || before.action != null)) {
+    if (_eraserSelected && (before.tool != DrawingTool.eraser ||
+        before.action != null || before.colorAction != null)) {
       _beforeEraser = before;
     }
     if (_toolChoice != before) previousTool = before;
@@ -346,6 +349,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       doc.libraryBrush = previous.brush;
       if (returning == null) doc.eraserBrush = previous.eraser;
       drawingAction = previous.action;
+      colorAction = previous.colorAction;
       if (doc.tool == DrawingTool.pen || doc.tool == DrawingTool.pencil)
         lastDrawingTip = doc.tool;
       doc.size = doc.preferredSize;
@@ -353,7 +357,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       brushPrefs?.penId = doc.libraryBrush?.id;
       brushPrefs?.eraserId = doc.eraserBrush?.id;
     });
-    _saveBrushPreferences();
+    if (returning == null) _saveBrushPreferences();
   }
 
   @override

@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ink_lab/brush_shelf.dart';
 import 'package:ink_lab/editor_chrome.dart';
 import 'package:ink_lab/sketch.dart';
+import 'package:ink_lab/main.dart';
 import 'package:ink_lab/tip_adjustment_stamp.dart';
 
 import 'support/canvas_snapshot.dart';
@@ -33,6 +34,18 @@ void main() {
     await t.tapAt(blank, kind: PointerDeviceKind.stylus);
     await t.pump();
     expect((doc.tool, doc.libraryBrush, doc.nib), original);
+    final dynamic editor = t.state(find.byType(DrawingPage));
+    for (final mode in ['fill', 'pick']) {
+      editor.colorAction = mode;
+      await t.tap(eraser);
+      await t.pumpAndSettle();
+      await t.tapAt(blank, kind: PointerDeviceKind.stylus);
+      await t.pump();
+      expect(editor.colorAction, mode);
+    }
+    final totals = editor.brushPrefs.activity.totals() as Map<String, int>;
+    expect(totals['tool:Eraser'], 1);
+    expect(totals['tool:Brush'], 1);
     await t.tap(eraser);
     await t.pumpAndSettle();
     view.paper.widget.gestures.returnOnEmptyErase = false;
