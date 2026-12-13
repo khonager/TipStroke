@@ -142,8 +142,7 @@ void main() {
     final header = find.byType(CanvasHeader);
     final controlSlots = [
       find.byType(BackButton),
-      find.bySemanticsIdentifier('editor-layers'),
-      find.descendant(of: header, matching: find.byIcon(Icons.layers_outlined)),
+
       find.bySemanticsIdentifier('editor-current-tip'),
       find.byKey(const ValueKey('dock-eraser')),
       find.byKey(const ValueKey('dock-tools')),
@@ -168,13 +167,10 @@ void main() {
       final direction = undo.localToGlobal(const Offset(1, 0)) - undo.localToGlobal(Offset.zero);
       const quarterTurns = [Offset(1, 0), Offset(0, 1), Offset(-1, 0), Offset(0, -1)];
       expect((direction - quarterTurns[turns]).distance, lessThan(0.001));
-      if (turns.isOdd) {
-        final label = find.descendant(of: header, matching: find.text(longName));
-        expect(tester.widget<Text>(label).overflow, TextOverflow.ellipsis);
-        final box = tester.renderObject<RenderBox>(label);
-        final axis = box.localToGlobal(const Offset(1, 0)) - box.localToGlobal(Offset.zero);
-        expect((axis - quarterTurns[turns]).distance, lessThan(0.001));
-      }
+      final label = find.descendant(of: header, matching: find.text(longName));
+      expect(label, turns.isOdd ? findsNothing : findsOneWidget);
+      expect(tester.getSize(find.bySemanticsIdentifier('editor-layers')).width,
+          turns.isOdd ? 40 : 92);
       expect(tester.renderObject(view.canvas), same(surface));
       expect(view.paper, same(paper));
       final newRect = tester.getRect(view.canvas);

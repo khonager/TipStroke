@@ -181,9 +181,11 @@ class CanvasHeader extends StatelessWidget {
                     if (exit != null)
                       UprightControl(child: BackButton(onPressed: exit)),
                     if (width >= 360)
-                      SizedBox(
-                        width: width < 550 || compact ? side : 78,
-                        child: exportMenu(width >= 550 && !compact),
+                      AnimatedContainer(
+                        duration: const Duration(milliseconds: 180),
+                        curve: Curves.easeOut,
+                        width: width < 550 || compact || turns.isOdd ? side : 78,
+                        child: exportMenu(width >= 550 && !compact && turns.isEven),
                       ),
                   ],
                 ),
@@ -224,9 +226,11 @@ class CanvasHeader extends StatelessWidget {
                         excludeSemantics: true,
                         child: InkWell(
                           onTap: open,
-                          child: SizedBox(
+                          child: AnimatedContainer(
+                            duration: const Duration(milliseconds: 180),
+                            curve: Curves.easeOut,
                             height: layerHeight,
-                            width: compact
+                            width: compact || turns.isOdd
                                 ? side
                                 : besideCamera
                                 ? 78
@@ -237,7 +241,7 @@ class CanvasHeader extends StatelessWidget {
                                 : width >= 390
                                 ? 92
                                 : 78,
-                            child: compact
+                            child: compact || turns.isOdd
                                 ? const Center(
                                     child: UprightControl(
                                       child: Icon(
@@ -257,25 +261,7 @@ class CanvasHeader extends StatelessWidget {
                                       ),
                                       const SizedBox(width: 5),
                                       Expanded(
-                                        child: turns.isOdd
-                                            ? RotatedBox(
-                                                quarterTurns: turns,
-                                                child: Padding(
-                                                  padding: const EdgeInsets.symmetric(horizontal: 3),
-                                                  child: Center(
-                                                    child: Text(
-                                                      layerName,
-                                                      maxLines: 1,
-                                                      overflow: TextOverflow.ellipsis,
-                                                      style: const TextStyle(
-                                                        fontSize: 10,
-                                                        height: 1.15,
-                                                      ),
-                                                    ),
-                                                  ),
-                                                ),
-                                              )
-                                            : UprightControl(
+                                        child: UprightControl(
                                                 child: Column(
                                                   mainAxisAlignment:
                                                       MainAxisAlignment.center,

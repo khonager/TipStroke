@@ -2291,9 +2291,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
                                 if (withLabel) ...[
                                   const SizedBox(width: 6),
                                   Flexible(
-                                    child: Opacity(
-                                      opacity: turns.isOdd ? 0 : 1,
-                                      child: const UprightControl(
+                                    child: const UprightControl(
                                         child: FittedBox(
                                           fit: BoxFit.scaleDown,
                                           child: Text(
@@ -2304,7 +2302,6 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
                                             ),
                                           ),
                                         ),
-                                      ),
                                     ),
                                   ),
                                 ],
