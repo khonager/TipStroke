@@ -3529,6 +3529,22 @@ class Sketch {
     return (order, groups);
   }
 
+  /// Reorder whole groups while keeping their members contiguous.
+  bool arrangeLayers(List<int> indices) {
+    if (indices.length != layerCount || indices.toSet().length != layerCount ||
+        !indices.every(_validLayer)) return false;
+    final order = indices.map((i) => _layers[i]).toList();
+    if (listEquals(order, _layers)) return false;
+    final seen = <String>{};
+    String? previous;
+    for (final layer in order) {
+      final id = layer.groupId;
+      if (id != null && id != previous && !seen.add(id)) return false;
+      previous = id;
+    }
+    return _reorder(order, {for (final l in _layers) l: l.groupId});
+  }
+
   bool moveGroup(int index, int direction) {
     if (!_validLayer(index) || (direction != 1 && direction != -1))
       return false;

@@ -715,3 +715,5 @@ In Drawings, choose **Reorder** to drag several cards into order. A checkmark sa
 In Page options, **Arrange pages** shows the original numbered thumbnails. Confirming keeps the current sheet open and records one undoable page operation.
 
 Use **Arrange clips** or **Arrange overlays** to drag items within their track. Saving keeps the selected clip active and preserves overlay start times. Hold a frame chip and drag it to the insertion line to reorder frames directly.
+
+**Arrange layers** moves groups intact and applies the whole order in one undo step. Drag a single layer directly in Layers to reorder it within a group or change its membership.

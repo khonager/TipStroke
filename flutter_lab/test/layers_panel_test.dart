@@ -1,3 +1,4 @@
+import 'support/arrange.dart';
 import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
 import 'dart:typed_data';
 
@@ -376,6 +377,28 @@ void main() {
     expect(view.paper.opacityTextures.keys, [1]);
     expect(view.paper.opacityTextures[1].full, isNotNull);
     expect(view.paper.opacityTextures[1].below, isNotNull);
+  });
+
+  testWidgets('arrange layers stages whole groups and cancels or undoes together', (t) async {
+    final doc = Sketch()..addLayer()..addLayer();
+    doc.groupWithBelow(1);
+    final group = doc.layerGroup(0);
+    final top = doc.layerId(2);
+    await openLayers(t, doc, const Size(1050, 740));
+    for (final save in [false, true]) {
+      await t.tap(find.byTooltip('Arrange layers'));
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 350));
+      await dragRow(t, 0, 1);
+      expect(doc.layerId(2), top);
+      await t.tap(find.byTooltip(save ? 'Save order' : 'Cancel arranging'));
+      await t.pumpAndSettle();
+      expect(doc.layerId(save ? 0 : 2), top);
+    }
+    expect(doc.layerGroup(2), group);
+    expect(doc.layerGroup(1), group);
+    doc.undo();
+    expect(doc.layerId(2), top);
   });
 
   testWidgets('layer drag and drop reorders and groups at the shown target', (

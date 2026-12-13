@@ -13,7 +13,7 @@ sharing, export, duplicate/delete, description, and favorite reordering inline.
 The preview itself selects the tip. All card content remains scrollable at large
 font sizes and in split windows.
 
-The folder icon beside the filters opens all brush categories. Create an empty group, choose its brushes, rename it, change dock visibility or reorder it by dragging or using the arrows. Removing a category keeps its brushes.
+The folder icon beside the filters opens all brush categories. Create an empty group, choose its brushes, rename it, change dock visibility or reorder it by dragging in Arrange categories. Removing a category keeps its brushes.
 
 The import icon beside the library filters opens a tip or pack. Importing a named pack opens its category and clears the previous search so its brushes are visible. Large pack decoding runs off the drawing UI thread.
 
@@ -111,7 +111,7 @@ In Flutter Brush Studio, stamp tips have separate shape and grain controls. Impo
 
 In the shared brush library, open a tip’s options and choose **Share tip** to send its editable `.tipbrush` file through the system share sheet. **Export tip** saves the same file to Files. **Delete tip** removes a custom brush after confirmation. If it occupied a pin, the shortcut restores an available previous tip. Painted artwork stays in its drawing.
 
-The shared Flutter editor starts with five pen shortcuts. An existing native dock retains its assigned tips, order and replacement history. Brush categories can be shown or hidden in the dock from the category menu. Tap a dock tip to equip it. Tap the selected tip to open its library. Choosing a replacement equips it and updates the slot. Hold a tip to equip it and show side-by-side Size and Opacity sliders along the dock. The current value briefly replaces the selected stroke sample during adjustment. Hold the same tip again or tap the workspace outside the paper to hide its sliders. Drawing leaves them pinned. The library menu can move a pin earlier or later. Each slot remembers its previous tips independently from Favorites.
+The shared Flutter editor starts with five pen shortcuts. An existing native dock retains its assigned tips, order and replacement history. Brush categories can be shown or hidden in the dock from the category menu. Tap a dock tip to equip it. Tap the selected tip to open its library. Choosing a replacement equips it and updates the slot. Hold a tip to equip it and show side-by-side Size and Opacity sliders along the dock. The current value briefly replaces the selected stroke sample during adjustment. Hold the same tip again or tap the workspace outside the paper to hide its sliders. Drawing leaves them pinned. The library menu opens Arrange pinned tips. Each slot remembers its previous tips independently from Favorites.
 
 A smaller window shows the leading swatches. The rest return in order when space permits.
 If you move a tip to another slot, its former slot restores its most recent available tip,
@@ -224,7 +224,7 @@ The picker and pinned shortcuts show white pressure strokes on charcoal, rendere
 
 ### Custom categories and packs
 
-The library's **Categories** control creates, renames, removes, and orders named categories. A tip's **More → Categories** control adds it to any number of groups, including built-in tips. Select a category and use each tip's Earlier/Later actions to arrange the pack. Removing a category leaves its tips intact; deleting a custom tip removes its memberships.
+The library's **Categories** control creates, renames, removes, and orders named categories. A tip's **More → Categories** control adds it to any number of groups, including built-in tips. Select a category and drag its tips to arrange the pack. Removing a category leaves its tips intact; deleting a custom tip removes its memberships.
 
 **Export [category] pack** writes an ordered `.tipbrushpack` JSON file (`tipstroke-brush-pack`, version 1), including each tip's settings, attribution, and embedded shape/grain textures. Import accepts both packs and existing `.tipbrush` files. Packs are fully validated before saving; imported tips receive new IDs and a new category, preserving existing tips. Limits: 64 categories, 200 tips per category/pack and in the custom library, 32 MiB per pack, and the existing individual-tip bounds. Category order and membership are local preferences, separate from drawing data. Pack reads/writes and library persistence run off the input thread.
 

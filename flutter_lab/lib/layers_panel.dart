@@ -468,6 +468,28 @@ class _LayerControlsState extends State<_LayerControls>
     if (mounted) setState(() {});
   }
 
+  Future<void> _arrangeLayers() async {
+    final units = <List<int>>[];
+    for (var i = doc.layerCount - 1; i >= 0; i--) {
+      if (doc.layerGroup(i) == null || _startsGroup(i)) units.add([]);
+      units.last.add(i);
+    }
+    final order = await arrangeItems<List<int>>(
+      context,
+      title: 'Arrange layers',
+      items: units,
+      label: (unit) => Text(unit.map(doc.layerName).join(' · '),
+          maxLines: 2, overflow: TextOverflow.ellipsis),
+      leading: (unit) => Icon(unit.length > 1
+          ? Icons.folder_outlined : Icons.layers_outlined),
+    );
+    if (!mounted || order == null) return;
+    if (doc.arrangeLayers(order.expand((unit) => unit).toList().reversed.toList())) {
+      update(true);
+      revealActive();
+    }
+  }
+
   void revealActive() {
     if (!widget.floating) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -1056,14 +1078,6 @@ class _LayerControlsState extends State<_LayerControls>
           update(doc.groupWithBelow(i));
         case 'ungroup':
           update(doc.ungroup(i));
-        case 'group-up':
-          update(doc.moveGroup(i, 1));
-        case 'group-down':
-          update(doc.moveGroup(i, -1));
-        case 'up':
-          update(doc.moveLayer(i, i + 1));
-        case 'down':
-          update(doc.moveLayer(i, i - 1));
         case 'copy':
           update(doc.duplicateLayer(i));
         case 'merge':
@@ -1105,28 +1119,8 @@ class _LayerControlsState extends State<_LayerControls>
         ),
       if (doc.layerGroup(i) != null) ...[
         const PopupMenuItem(value: 'ungroup', child: Text('Ungroup')),
-        PopupMenuItem(
-          value: 'group-up',
-          enabled: doc.layerGroup(i) != doc.layerGroup(doc.layerCount - 1),
-          child: const Text('Move group up'),
-        ),
-        PopupMenuItem(
-          value: 'group-down',
-          enabled: doc.layerGroup(i) != doc.layerGroup(0),
-          child: const Text('Move group down'),
-        ),
       ],
       const PopupMenuItem(value: 'settings', child: Text('Layer settings')),
-      PopupMenuItem(
-        value: 'up',
-        enabled: i + 1 < doc.layerCount,
-        child: const Text('Move up'),
-      ),
-      PopupMenuItem(
-        value: 'down',
-        enabled: i > 0,
-        child: const Text('Move down'),
-      ),
       PopupMenuItem(
         value: 'copy',
         enabled:
@@ -1353,24 +1347,9 @@ class _LayerControlsState extends State<_LayerControls>
           child: Row(
             children: [
               actionIcon(
-                'Move active layer up',
-                Icons.arrow_upward,
-                active + 1 < doc.layerCount
-                    ? () {
-                        update(doc.moveLayer(active, active + 1));
-                        revealActive();
-                      }
-                    : null,
-              ),
-              actionIcon(
-                'Move active layer down',
-                Icons.arrow_downward,
-                active > 0
-                    ? () {
-                        update(doc.moveLayer(active, active - 1));
-                        revealActive();
-                      }
-                    : null,
+                'Arrange layers',
+                Icons.reorder,
+                doc.layerCount > 1 ? _arrangeLayers : null,
               ),
               const Spacer(),
               actionIcon(
