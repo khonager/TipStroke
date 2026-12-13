@@ -276,6 +276,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
   final _tipButtons = <String, GlobalKey>{};
   BuildContext? get _currentTipAnchor =>
       _tipButtons[_drawingTipId ?? 'current-tip']?.currentContext;
+  final _folderAnchor = GlobalKey();
   final _eraserButton = GlobalKey();
   final _toolsButton = GlobalKey();
   final _canvasActionsButton = GlobalKey();
@@ -1915,21 +1916,32 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
         pinnedButton(null, currentBrush),
       for (final (index, brush) in pins.indexed) pinnedButton(index, brush),
       for (final category in brushPrefs?.dockCategories ?? const <String>[])
-        Builder(
-          builder: (context) => TextButton(
-            onPressed: () => _pickLibraryBrush(category: category, anchor: context),
-            child: UprightControl(child: Text(category)),
+        TextButton(
+          onPressed: () => _pickLibraryBrush(
+            category: category,
+            anchor: _folderAnchor.currentContext,
+          ),
+          style: TextButton.styleFrom(padding: const EdgeInsets.all(8)),
+          child: RotatedBox(
+            quarterTurns: landscapeRails || tabletRails
+                ? (turns == 1 ? 1 : 3)
+                : (turns == 2 ? 2 : 0),
+            child: Text(category, maxLines: 1, softWrap: false),
           ),
         ),
     ];
-    final brushShortcuts = ListView(
-      key: const ValueKey('brush-shortcuts'),
-      primary: false,
-      scrollDirection: landscapeRails || tabletRails
-          ? Axis.vertical
-          : Axis.horizontal,
-      itemExtent: tablet ? 46 : 40,
-      children: shortcuts,
+    // Anchor every folder to the same strip, even after scrolling to the end.
+    final brushShortcuts = KeyedSubtree(
+      key: _folderAnchor,
+      child: ListView(
+        key: const ValueKey('brush-shortcuts'),
+        primary: false,
+        shrinkWrap: tabletRails,
+        scrollDirection: landscapeRails || tabletRails
+            ? Axis.vertical
+            : Axis.horizontal,
+        children: shortcuts,
+      ),
     );
     final tools = ToolDock(
       eraserAnchor: _eraserButton,
@@ -2516,13 +2528,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
                                     child: Column(mainAxisSize: MainAxisSize.min, children: [
                                       if (shortcuts.isNotEmpty)
                                         Flexible(
-                                          child: ListView(
-                                            key: const ValueKey('brush-shortcuts'),
-                                            primary: false,
-                                            shrinkWrap: true,
-                                            itemExtent: 42,
-                                            children: shortcuts,
-                                          ),
+                                          child: brushShortcuts,
                                         ),
                                       Flexible(
                                         child: ConstrainedBox(
