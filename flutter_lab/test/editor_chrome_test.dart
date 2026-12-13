@@ -9,6 +9,7 @@ import 'package:ink_lab/canvas_diagnostics.dart';
 import 'package:ink_lab/display_rotation.dart';
 import 'package:ink_lab/editor_chrome.dart';
 import 'package:ink_lab/main.dart';
+import 'package:ink_lab/selection_geometry.dart';
 import 'package:ink_lab/timeline_panel.dart';
 import 'package:ink_lab/sketch.dart';
 import 'package:ink_lab/sketch_store.dart';
@@ -240,15 +241,16 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('dock-select')));
     await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('Polygon selection'));
+    await tester.tap(find.byTooltip('Selection shape'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(CheckedPopupMenuItem<SelectionShape>, 'Polygon'));
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Select all'));
     await tester.pumpAndSettle();
     final selectedRegion = doc.region;
     expect(selectedRegion, isNotNull);
-    final polygon = find.byTooltip('Polygon selection');
-    final lasso = find.byTooltip('Lasso selection');
-    final hint = find.text('Tap corners, then tap the first dot to close.');
+    final modify = find.byTooltip('Modify selection');
+    final labelText = find.text('Modify');
     for (final (turns, axis) in [
       (0, const Offset(1, 0)),
       (1, const Offset(0, 1)),
@@ -258,22 +260,24 @@ void main() {
     ]) {
       rotations.add(turns);
       await tester.pumpAndSettle();
-      expect(polygon.hitTestable(), findsOneWidget);
-      expect(find.byTooltip('Reference strokes').hitTestable(), findsOneWidget);
-      final row = tester.getCenter(lasso) - tester.getCenter(polygon);
-      expect((row / row.distance - axis).distance, lessThan(0.001));
-      final text = tester.renderObject<RenderBox>(hint);
+      expect(modify.hitTestable(), findsOneWidget);
+      expect(find.byTooltip('More selection actions').hitTestable(), findsOneWidget);
+      final text = tester.renderObject<RenderBox>(labelText);
       final baseline =
           text.localToGlobal(const Offset(1, 0)) -
           text.localToGlobal(Offset.zero);
       expect((baseline - axis).distance, lessThan(0.001));
       if (turns == 1) {
-        final add = find.byWidgetPredicate(
-          (widget) => widget is IconButton && widget.tooltip == 'Add to selection',
-        );
-        await tester.tap(add);
+        await tester.tap(modify);
         await tester.pumpAndSettle();
-        expect(tester.widget<IconButton>(add).isSelected, isTrue);
+        expect(find.text('Tap corners, then tap the first dot to close.'), findsOneWidget);
+        await tester.tap(find.byTooltip('Selection operation'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.widgetWithText(CheckedPopupMenuItem<SelectionOperation>, 'Add'));
+        await tester.pumpAndSettle();
+        expect(find.text('Add'), findsOneWidget);
+        await tester.tap(find.byTooltip('Finish modifying selection'));
+        await tester.pumpAndSettle();
       }
       expect(doc.region, same(selectedRegion));
       expect(tester.renderObject(view.canvas), same(surface));
@@ -697,9 +701,10 @@ void main() {
       await tester.pumpAndSettle();
       expect(tester.getSize(surface).height, greaterThan(size.height / 3));
       for (final label in [
-        'Lasso selection',
+        'Selection shape',
+        'Selection operation',
         'Select all',
-        'Reference strokes',
+        'More selection actions',
       ]) {
         final action = find.byTooltip(label);
         await tester.ensureVisible(action);

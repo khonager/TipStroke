@@ -1,8 +1,20 @@
 import 'package:flutter/material.dart';
+
 import 'selection_geometry.dart';
+import 'selection_transform_editor.dart';
 import 'sketch.dart';
 
-import 'selection_transform_editor.dart';
+enum _Extra {
+  selectAll,
+  restore,
+  invert,
+  cut,
+  erase,
+  shadow,
+  photo,
+  crop,
+  reference,
+}
 
 class SelectionControls extends StatelessWidget {
   const SelectionControls({
@@ -10,10 +22,11 @@ class SelectionControls extends StatelessWidget {
     required this.doc,
     required this.selectionShape,
     required this.selectionOperation,
+    required this.modifying,
+    required this.onModify,
     required this.closeDraft,
     required this.onShadow,
     required this.onTransformPhoto,
-    required this.onMove,
     required this.onShape,
     required this.onOperation,
     required this.redraw,
@@ -23,232 +36,327 @@ class SelectionControls extends StatelessWidget {
   final Sketch doc;
   final SelectionShape selectionShape;
   final SelectionOperation selectionOperation;
-  final VoidCallback closeDraft, onShadow, onMove, redraw, edited;
+  final bool modifying;
+  final VoidCallback closeDraft, onShadow, redraw, edited, onModify;
   final ValueChanged<SelectionShape> onShape;
   final ValueChanged<SelectionOperation> onOperation;
+
+  Future<void> _reference(BuildContext anchor) async {
+    final layers = List.generate(doc.layerCount, (i) => i);
+    final reference = layers.where(doc.isReferenceLayer).firstOrNull;
+    final overlay =
+        Navigator.of(anchor).overlay!.context.findRenderObject()! as RenderBox;
+    final box = anchor.findRenderObject()! as RenderBox;
+    final rect = MatrixUtils.transformRect(
+      box.getTransformTo(overlay),
+      Offset.zero & box.size,
+    );
+    final value = await showMenu<int>(
+      context: anchor,
+      semanticLabel: 'Reference strokes',
+      position: RelativeRect.fromRect(rect, Offset.zero & overlay.size),
+      initialValue: reference ?? -1,
+      items: [
+        CheckedPopupMenuItem(
+          value: -1,
+          checked: reference == null,
+          child: const Text('Off'),
+        ),
+        for (final i in layers)
+          if (doc.layerPhoto(i) == null)
+            CheckedPopupMenuItem(
+              value: i,
+              checked: reference == i,
+              child: Text(doc.layerName(i)),
+            ),
+      ],
+    );
+    if (!anchor.mounted || value == null) return;
+    final index = value < 0 ? reference : value;
+    if (index != null && doc.setReferenceLayer(index, value >= 0)) edited();
+  }
+
   @override
   Widget build(BuildContext context) {
+    final selected = doc.region != null;
+    final photo = doc.layerPhoto(doc.activeLayer) != null;
+    final canTransform = doc.canTransformSelection();
+    final unlocked = !doc.isLayerLocked(doc.activeLayer);
     void change(VoidCallback action) {
+      closeDraft();
       action();
       redraw();
     }
 
-    void restore() => change(doc.restoreSelection);
-    final layers = List.generate(doc.layerCount, (i) => i);
-    final reference = layers.where(doc.isReferenceLayer).firstOrNull;
-    final canTransform = doc.canTransformSelection();
+    Future<void> transform() async {
+      closeDraft();
+      if (photo) return onTransformPhoto();
+      final applied = await editSelectionTransform(context, doc, () {
+        if (context.mounted) redraw();
+      });
+      if (applied && context.mounted) edited();
+    }
 
-    Widget button(
-      String label,
-      IconData icon,
-      VoidCallback? action, {
-      bool? selected,
-      VoidCallback? onHold,
-    }) => IconButton(
-      tooltip: label,
-      icon: Icon(icon),
-      isSelected: selected,
-      style: selected == true
-          ? IconButton.styleFrom(
-              backgroundColor: Theme.of(context).colorScheme.secondaryContainer,
-              foregroundColor: Theme.of(
-                context,
-              ).colorScheme.onSecondaryContainer,
-            )
-          : null,
-      onPressed: action == null
-          ? null
-          : () {
-              closeDraft();
-              action();
-            },
-      onLongPress: onHold,
+    final more = Builder(
+      builder: (anchor) => PopupMenuButton<_Extra>(
+        tooltip: 'More selection actions',
+        icon: const Icon(Icons.more_horiz),
+        onSelected: (choice) async {
+          closeDraft();
+          switch (choice) {
+            case _Extra.selectAll:
+              doc.selectAllPixels();
+              redraw();
+            case _Extra.restore:
+              doc.restoreSelection();
+              redraw();
+            case _Extra.invert:
+              doc.invertSelection();
+              redraw();
+            case _Extra.cut:
+              if (doc.copySelectionToLayer(cut: true)) edited();
+            case _Extra.erase:
+              if (doc.eraseSelectedPixels()) edited();
+            case _Extra.shadow:
+              onShadow();
+            case _Extra.photo:
+              await onTransformPhoto();
+            case _Extra.crop:
+              if (await doc.cropPhotoToSelection() && context.mounted) {
+                edited();
+                await onTransformPhoto();
+              }
+            case _Extra.reference:
+              await _reference(anchor);
+          }
+        },
+        itemBuilder: (_) => [
+          if (selected)
+            const PopupMenuItem(
+              value: _Extra.selectAll,
+              child: Text('Select all'),
+            ),
+          if (!selected && doc.canRestoreSelection)
+            const PopupMenuItem(
+              value: _Extra.restore,
+              child: Text('Reselect previous area'),
+            ),
+          if (selected)
+            const PopupMenuItem(
+              value: _Extra.invert,
+              child: Text('Invert selection'),
+            ),
+          if (photo && !selected)
+            PopupMenuItem(
+              value: _Extra.photo,
+              enabled: unlocked,
+              child: const Text('Transform image'),
+            ),
+          if (photo && selected)
+            PopupMenuItem(
+              value: _Extra.crop,
+              enabled: unlocked,
+              child: const Text('Crop image'),
+            ),
+          if (canTransform) ...[
+            PopupMenuItem(
+              value: _Extra.cut,
+              enabled: doc.canCopySelection,
+              child: const Text('Cut to layer'),
+            ),
+            const PopupMenuItem(
+              value: _Extra.shadow,
+              child: Text('Shadow pull'),
+            ),
+          ],
+          PopupMenuItem(
+            value: _Extra.reference,
+            child: Row(
+              children: [
+                const Flexible(child: Text('Reference strokes')),
+                if (doc.hasReferenceLayer) const Icon(Icons.check, size: 16),
+                const Icon(Icons.chevron_right, size: 18),
+              ],
+            ),
+          ),
+          if (canTransform) ...[
+            const PopupMenuDivider(),
+            const PopupMenuItem(
+              value: _Extra.erase,
+              child: Text('Erase selected pixels'),
+            ),
+          ],
+        ],
+      ),
     );
 
+    Widget action(
+      String label,
+      String tooltip,
+      VoidCallback? tap, {
+      bool chevron = false,
+    }) => TextButton(
+      onPressed: tap,
+      style: TextButton.styleFrom(
+        foregroundColor: Theme.of(context).colorScheme.onSurface,
+        minimumSize: const Size(44, 44),
+        padding: const EdgeInsets.symmetric(horizontal: 6),
+        textStyle: Theme.of(context).textTheme.labelLarge?.copyWith(
+          fontSize: 13,
+          fontWeight: FontWeight.w600,
+        ),
+      ),
+      child: Tooltip(
+        message: tooltip,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Flexible(child: Text(label, textAlign: TextAlign.center)),
+            if (chevron) const Icon(Icons.expand_more, size: 16),
+          ],
+        ),
+      ),
+    );
+
+    final picking = !selected || modifying;
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
         Wrap(
           alignment: WrapAlignment.center,
+          crossAxisAlignment: WrapCrossAlignment.center,
           children: [
-            for (final (shape, icon, name) in const [
-              (
-                SelectionShape.polygon,
-                Icons.polyline_outlined,
-                'Polygon selection',
+            if (picking) ...[
+              _Picker<SelectionShape>(
+                tooltip: 'Selection shape',
+                values: SelectionShape.values,
+                selected: selectionShape,
+                label: (shape) =>
+                    shape == SelectionShape.freehand ? 'Lasso' : shape.label,
+                choose: (shape) {
+                  closeDraft();
+                  onShape(shape);
+                },
               ),
-              (SelectionShape.freehand, Icons.gesture, 'Lasso selection'),
-              (
-                SelectionShape.rectangle,
-                Icons.crop_square,
-                'Rectangle selection',
+              _Picker<SelectionOperation>(
+                tooltip: 'Selection operation',
+                values: SelectionOperation.values,
+                selected: selectionOperation,
+                label: (op) =>
+                    op == SelectionOperation.replace ? 'New' : op.label,
+                choose: (op) {
+                  closeDraft();
+                  onOperation(op);
+                },
               ),
-              (
-                SelectionShape.ellipse,
-                Icons.panorama_fish_eye,
-                'Ellipse selection',
-              ),
-            ])
-              button(
-                name,
-                icon,
-                () => onShape(shape),
-                selected: selectionShape == shape,
-                onHold:
-                    shape != SelectionShape.polygon && doc.canRestoreSelection
-                    ? restore
-                    : null,
-              ),
-            for (final (operation, icon, name) in const [
-              (SelectionOperation.replace, Icons.select_all, 'New selection'),
-              (SelectionOperation.add, Icons.add, 'Add to selection'),
-              (
-                SelectionOperation.subtract,
-                Icons.remove,
-                'Subtract from selection',
-              ),
-              (
-                SelectionOperation.intersect,
-                Icons.join_inner,
-                'Intersect selection',
-              ),
-            ])
-              button(
-                name,
-                icon,
-                () => onOperation(operation),
-                selected: selectionOperation == operation,
-              ),
-          ],
-        ),
-        if (selectionShape == SelectionShape.polygon)
-          const Text('Tap corners, then tap the first dot to close.'),
-        Wrap(
-          alignment: WrapAlignment.center,
-          children: [
-            if (doc.layerPhoto(doc.activeLayer) != null) ...[
-              button(
-                'Crop image',
-                Icons.crop,
-                doc.region == null || doc.isLayerLocked(doc.activeLayer)
-                    ? null
-                    : () async {
-                        if (await doc.cropPhotoToSelection() &&
-                            context.mounted) {
-                          edited();
-                          await onTransformPhoto();
-                        }
-                      },
-              ),
-              button(
-                'Transform image',
-                Icons.photo_size_select_large,
-                doc.isLayerLocked(doc.activeLayer) ? null : onTransformPhoto,
-              ),
-            ],
-            button(
-              'Select all',
-              Icons.select_all,
-              () => change(doc.selectAllPixels),
-              onHold: doc.canRestoreSelection ? restore : null,
-            ),
-            button(
-              'Reselect previous area',
-              Icons.history,
-              doc.canRestoreSelection ? restore : null,
-            ),
-            button(
-              'Invert selection',
-              Icons.flip_to_back,
-              () => change(doc.invertSelection),
-            ),
-            button(
-              'Deselect',
-              Icons.deselect,
-              doc.region == null
-                  ? null
-                  : () => change(() => doc.selection = null),
-            ),
-            button(
-              'Move selection',
-              Icons.open_with,
-              doc.canMoveSelection ? onMove : null,
-            ),
-            button(
-              'Transform selection',
-              Icons.transform,
-              canTransform
-                  ? () async {
-                      if (await editSelectionTransform(context, doc, () {
-                            if (context.mounted) redraw();
-                          }) &&
-                          context.mounted)
-                        edited();
-                    }
-                  : null,
-            ),
-            button(
-              'Shadow pull',
-              Icons.blur_linear,
-              canTransform ? onShadow : null,
-            ),
-            button(
-              'Erase selected pixels',
-              Icons.delete_outline,
-              canTransform
-                  ? () {
-                      if (doc.eraseSelectedPixels()) edited();
-                    }
-                  : null,
-            ),
-            button(
-              'Copy to layer',
-              Icons.content_copy,
-              doc.canCopySelection
-                  ? () {
-                      if (doc.copySelectionToLayer()) edited();
-                    }
-                  : null,
-            ),
-            button(
-              'Cut to layer',
-              Icons.content_cut,
-              doc.canCopySelection && canTransform
-                  ? () {
-                      if (doc.copySelectionToLayer(cut: true)) edited();
-                    }
-                  : null,
-            ),
-            PopupMenuButton<int>(
-              tooltip: 'Reference strokes',
-              icon: Icon(
-                reference == null ? Icons.layers_outlined : Icons.layers,
-              ),
-              initialValue: reference ?? -1,
-              onSelected: (value) {
-                closeDraft();
-                final index = value < 0 ? reference : value;
-                if (index != null && doc.setReferenceLayer(index, value >= 0))
-                  edited();
-              },
-              itemBuilder: (_) => [
-                CheckedPopupMenuItem(
-                  value: -1,
-                  checked: reference == null,
-                  child: const Text('Off'),
+              if (selected)
+                action('Done', 'Finish modifying selection', () {
+                  closeDraft();
+                  onModify();
+                })
+              else
+                action(
+                  'Select all',
+                  'Select all',
+                  () => change(doc.selectAllPixels),
                 ),
-                for (final i in layers)
-                  if (doc.layerPhoto(i) == null)
-                    CheckedPopupMenuItem(
-                      value: i,
-                      checked: reference == i,
-                      child: Text(doc.layerName(i)),
-                    ),
-              ],
-            ),
+            ] else ...[
+              action('Modify', 'Modify selection', () {
+                closeDraft();
+                onModify();
+              }, chevron: true),
+              action(
+                'Transform',
+                photo ? 'Transform image' : 'Transform selection',
+                (photo ? unlocked : canTransform) ? transform : null,
+              ),
+              if (!photo)
+                action(
+                  'Copy',
+                  'Copy to layer',
+                  doc.canCopySelection
+                      ? () {
+                          closeDraft();
+                          if (doc.copySelectionToLayer()) edited();
+                        }
+                      : null,
+                ),
+            ],
+            if (picking)
+              more
+            else
+              Wrap(
+                alignment: WrapAlignment.center,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  action(
+                    'Deselect',
+                    'Deselect',
+                    () => change(() => doc.selection = null),
+                  ),
+                  more,
+                ],
+              ),
           ],
         ),
+        if (picking && selectionShape == SelectionShape.polygon)
+          const Padding(
+            padding: EdgeInsets.fromLTRB(8, 0, 8, 6),
+            child: Text(
+              'Tap corners, then tap the first dot to close.',
+              textAlign: TextAlign.center,
+            ),
+          ),
       ],
     );
   }
+}
+
+class _Picker<T> extends StatelessWidget {
+  const _Picker({
+    required this.tooltip,
+    required this.values,
+    required this.selected,
+    required this.label,
+    required this.choose,
+  });
+  final String tooltip;
+  final List<T> values;
+  final T selected;
+  final String Function(T) label;
+  final ValueChanged<T> choose;
+
+  @override
+  Widget build(BuildContext context) => PopupMenuButton<T>(
+    tooltip: tooltip,
+    initialValue: selected,
+    onSelected: choose,
+    itemBuilder: (_) => [
+      for (final value in values)
+        CheckedPopupMenuItem(
+          value: value,
+          checked: selected == value,
+          child: Text(label(value)),
+        ),
+    ],
+    child: ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 48, minWidth: 48),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 6),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Flexible(
+              child: Text(
+                label(selected),
+                style: const TextStyle(fontWeight: FontWeight.w600),
+              ),
+            ),
+            const Icon(Icons.expand_more, size: 16),
+          ],
+        ),
+      ),
+    ),
+  );
 }

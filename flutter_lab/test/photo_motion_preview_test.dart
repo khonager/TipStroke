@@ -268,7 +268,9 @@ void main() {
       await t.tap(find.byKey(const ValueKey('dock-select')));
       await t.pumpAndSettle();
       Future<void> open() async {
-        await t.tap(find.byTooltip('Transform image'));
+        await t.tap(find.byTooltip('More selection actions'));
+        await t.pumpAndSettle();
+        await t.tap(find.text('Transform image'));
         await t.pumpAndSettle();
       }
 
@@ -412,7 +414,9 @@ void main() {
     }
     await tester.tap(find.byKey(const ValueKey('dock-select')));
     await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('Transform image'));
+    await tester.tap(find.byTooltip('More selection actions'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Transform image'));
     await tester.pumpAndSettle();
     for (final action in [
       'Flip image vertically',

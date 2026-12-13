@@ -457,6 +457,14 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
   final _eraserChooser = TipChooserPosition(BrushPreferences.eraserSection);
   bool finger = true;
   bool _selectionPanelOpen = true;
+  PixelSelection? _modifyingRegion;
+  bool get _modifyingSelection =>
+      _modifyingRegion != null && identical(_modifyingRegion, doc.region);
+
+  void _finishModification() {
+    _modifyingRegion = null;
+    selectionOperation = SelectionOperation.replace;
+  }
   SelectionShape selectionShape = SelectionShape.rectangle;
   SelectionOperation selectionOperation = SelectionOperation.replace;
   final initialGestures = GestureOptions();
@@ -1507,6 +1515,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
         doc.pixelTip = null;
       doc.tool = value;
       _selectionPanelOpen = true;
+      _finishModification();
       if (value == DrawingTool.pen || value == DrawingTool.pencil)
         lastDrawingTip = value;
       doc.size = doc.preferredSize;
@@ -2032,7 +2041,11 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
           _closeTipControls();
           _pickLibraryBrush(erasing: true);
         } else if (tool == DrawingTool.select && doc.tool == tool) {
-          setState(() => _selectionPanelOpen = !_selectionPanelOpen);
+          if (_modifyingSelection) surface.currentState?.abort();
+          setState(() {
+            _selectionPanelOpen = !_selectionPanelOpen;
+            _finishModification();
+          });
         } else {
           _select(tool);
         }
@@ -2093,11 +2106,21 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
             closeDraft: () => surface.currentState?.abort(),
             onShadow: () => surface.currentState?.armShadowPull(),
             onTransformPhoto: () => _transformPhotoLayer(doc.layerId(doc.activeLayer)),
-            onMove: () => surface.currentState?.armSelectionMove(),
+            modifying: _modifyingSelection,
+            onModify: () => setState(() {
+              if (_modifyingSelection) {
+                _finishModification();
+              } else {
+                _modifyingRegion = doc.region;
+              }
+            }),
             onShape: (value) => setState(() => selectionShape = value),
             onOperation: (value) => setState(() => selectionOperation = value),
-            redraw: () => setState(() {}),
-            edited: _changed,
+            redraw: () => setState(_finishModification),
+            edited: () {
+              _finishModification();
+              _changed();
+            },
           ),
         ),
         if (doc.hasFloatingMove)
@@ -2162,7 +2185,13 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
             selectionShape: selectionShape,
             selectionOperation: selectionOperation,
             drawingAction: drawingAction,
-            onSelection: () => setState(() {}),
+            modifyingSelection: _modifyingSelection,
+            onSelection: () => setState(() {
+              if (!_modifyingSelection &&
+                  (_modifyingRegion != null || doc.region != null)) {
+                _finishModification();
+              }
+            }),
           )
         : const Center(child: CircularProgressIndicator());
     final paper = DragTarget<int>(
@@ -2257,7 +2286,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
             quarterTurns: turns,
             child: ConstrainedBox(
               constraints: BoxConstraints(
-                maxWidth: turns.isOdd ? 192 : double.infinity,
+                maxWidth: turns.isOdd ? 192 : 384,
                 maxHeight: turns.isOdd ? 320 : screen.height * .4,
               ),
               child: SingleChildScrollView(
@@ -2749,6 +2778,7 @@ class _Paper extends StatefulWidget {
     required this.selectionShape,
     required this.selectionOperation,
     required this.drawingAction,
+    required this.modifyingSelection,
     required this.onSelection,
     this.onColorPoint,
   });
@@ -2766,6 +2796,7 @@ class _Paper extends StatefulWidget {
   final ValueNotifier<int?> tiltDegrees;
   final SelectionShape selectionShape;
   final SelectionOperation selectionOperation;
+  final bool modifyingSelection;
   final DrawingAction? drawingAction;
   final double shadowOpacity;
   final ValueNotifier<String?> tipValue;
@@ -3240,7 +3271,6 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
     final changed = widget.doc.commitFloatingMove();
     widget.doc.selection = null;
     moving = false;
-    selectionMoveArmed = false;
     if (changed)
       widget.onChanged();
     else
@@ -3254,7 +3284,6 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
     discardMoveFrame();
     widget.doc.cancelFloatingMove();
     moving = false;
-    selectionMoveArmed = false;
     widget.onSelection();
     _schedule();
     return true;
@@ -4139,16 +4168,6 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
   ShadowPull? shadow;
   Offset? pendingShadow;
   bool shadowFrameScheduled = false;
-  bool selectionMoveArmed = false;
-  void armSelectionMove() {
-    abort();
-    if (!widget.doc.canMoveSelection) return;
-    selectionMoveArmed = true;
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Drag to move the selected pixels.')),
-    );
-  }
-
   void armShadowPull() {
     abort();
     shadow = widget.doc.captureShadow(widget.shadowOpacity);
@@ -4264,7 +4283,6 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
     fingerDragShortcut = null;
     fingerSample.value = null;
     _finishStrokeEdge();
-    selectionMoveArmed = false;
     placingPointer = null;
     clearShape();
     clearPushFrame();
@@ -4519,14 +4537,10 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
       pickedUpPreviously = widget.doc.hasFloatingMove;
       pickupPose = moveBase = widget.doc.floatingPose;
       moveDragged = false;
-      moving =
-          pickedUpPreviously ||
-          (selectionMoveArmed && widget.doc.region != null) ||
-          widget.selectionShape != SelectionShape.polygon &&
-              widget.selectionOperation == SelectionOperation.replace &&
-              (widget.doc.region?.contains(p.dx.floor(), p.dy.floor()) ??
-                  false);
-      selectionMoveArmed = false;
+      moving = pickedUpPreviously ||
+          (!widget.modifyingSelection && widget.selectionShape != SelectionShape.polygon &&
+              widget.doc.canMoveSelection &&
+              widget.doc.selectionContains(p.dx.floor(), p.dy.floor()));
       if (moving) holdTimer?.cancel();
       if (!moving) {
         draft = null;

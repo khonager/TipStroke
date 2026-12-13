@@ -40,6 +40,17 @@ void main() {
         await tester.pumpAndSettle();
       }
 
+      Future<void> pick(String menu, String item) async {
+        await choose(menu);
+        await tester.tap(
+          find.ancestor(
+            of: find.text(item).last,
+            matching: find.byWidgetPredicate((w) => w is PopupMenuItem),
+          ),
+        );
+        await tester.pumpAndSettle();
+      }
+
       Future<void> drag(Offset a, Offset b, {bool cancel = false}) async {
         final gesture = await tester.startGesture(
           a,
@@ -54,42 +65,63 @@ void main() {
         await tester.pump();
       }
 
-      expect(find.byTooltip('Copy to layer'), findsOneWidget);
-      expect(find.byTooltip('Cut to layer'), findsOneWidget);
-      await choose('Reference strokes');
+      expect(find.byTooltip('Copy to layer'), findsNothing);
+      expect(find.byTooltip('Modify selection'), findsNothing);
+      expect(find.text('Rectangle'), findsOneWidget);
+      expect(find.text('New'), findsOneWidget);
+      await pick('Selection shape', 'Lasso');
+      expect(find.text('Lasso'), findsOneWidget);
+      await pick('Selection shape', 'Rectangle');
+      await pick('More selection actions', 'Reference strokes');
       await tester.tap(
         find.widgetWithText(CheckedPopupMenuItem<int>, doc.layerName(0)),
       );
       await tester.pumpAndSettle();
       expect(doc.isReferenceLayer(0), isTrue);
-      await choose('Reference strokes');
+      await pick('More selection actions', 'Reference strokes');
       await tester.tap(find.widgetWithText(CheckedPopupMenuItem<int>, 'Off'));
       await tester.pumpAndSettle();
       expect(doc.hasReferenceLayer, isFalse);
 
       await drag(center - const Offset(50, 40), center - const Offset(15, 10));
       final left = doc.selection!.center;
-      await choose('Add to selection');
+      expect(find.byTooltip('Selection shape'), findsNothing);
+      expect(find.byTooltip('Copy to layer'), findsOneWidget);
+      await choose('More selection actions');
+      for (final item in [
+        'Cut to layer',
+        'Erase selected pixels',
+        'Shadow pull',
+        'Invert selection',
+      ]) {
+        expect(find.text(item), findsOneWidget);
+      }
+      await tester.tapAt(const Offset(5, 5));
+      await tester.pumpAndSettle();
+      await choose('Modify selection');
+      await pick('Selection operation', 'Add');
       await drag(center + const Offset(10, 10), center + const Offset(60, 50));
       final right = doc.selection!.bottomRight - const Offset(4, 4);
       expect(doc.region!.contains(left.dx.floor(), left.dy.floor()), true);
       expect(doc.region!.contains(right.dx.floor(), right.dy.floor()), true);
       final before = doc.region;
-      await choose('Subtract from selection');
+      await choose('Modify selection');
+      await pick('Selection operation', 'Subtract');
       await drag(
         center - const Offset(48, 38),
         center - const Offset(20, 12),
         cancel: true,
       );
       expect(doc.region, same(before));
+      await choose('Finish modifying selection');
       await tester.tap(find.byTooltip('Deselect'));
       await tester.pump();
-      await choose('Reselect previous area');
+      await pick('More selection actions', 'Reselect previous area');
       expect(doc.region, same(before));
       await tester.tap(find.byTooltip('Deselect'));
       await tester.pump();
-      await choose('New selection');
-      await choose('Ellipse selection');
+      expect(find.text('New'), findsOneWidget);
+      await pick('Selection shape', 'Ellipse');
       final stylus = await tester.startGesture(
         center,
         kind: PointerDeviceKind.stylus,
@@ -108,7 +140,8 @@ void main() {
         doc.region!.contains(square.left.floor() + 1, square.top.floor() + 1),
         false,
       );
-      await choose('Polygon selection');
+      await choose('Modify selection');
+      await pick('Selection shape', 'Polygon');
       for (final delta in [
         const Offset(-45, -20),
         const Offset(30, -20),

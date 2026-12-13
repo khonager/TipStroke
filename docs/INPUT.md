@@ -16,7 +16,7 @@
 - Resize canvas mode places native drag handles at all four corners and edge midpoints. Dragging a handle changes the corresponding document edges in whole pixels, with each side clamped to 16–8192 px. The preview shows added paper and shades cropped pixels; Cancel leaves the document untouched, and Apply commits the previewed bounds.
 - Two or more fingers continue to pan, zoom, and rotate the camera simultaneously; rotation can be locked. Scaling and rotation are anchored at the gesture centroid, so the document point between the fingers remains beneath that point while pinching. After a moved multi-finger gesture loses a pointer, navigation rebases to the remaining finger so a configured one-finger drag can continue without a jump.
 - In the shared editor, quickly pinch inward with two fingers and release to fit the canvas to its saved orientation. When rotation ends, the nearest 90° turn becomes that page’s default. A slight tilt stays in the current view until Fit or reopen. Rotate back to change the default again. The ordinary pinch still zooms continuously while both fingers are down. A slow pinch, a substantial rebound, a third finger, or a canceled gesture leaves the manual camera position in place.
-- Select mode temporarily routes a one-pointer finger or stylus drag to a freehand lasso, rectangle or ellipse in document space. The selection constrains subsequent paint-layer drawing and erasing. Move on selected paint layers opens the full transform toolbar, initially in Uniform mode: drag to move, then Apply or Cancel. Mixed/image-layer moves retain the translation-only route, which commits on release. Duplicate copies the selected pixels from each selected paint layer into a new sparse layer while preserving the originals. On an image layer the selection constrains edits to the image's original-resolution erase mask; whole-image movement remains the image transform mode. Select All, Deselect and Erase selected pixels are direct icon actions; choosing a tip returns to drawing while retaining the selection.
+- Use **Select** to outline an area. Drag inside it to move pixels, or tap **Modify** to change the boundary. Choosing a tip keeps the selection active for painting and erasing. On an image layer the selection constrains erasing, while moving the image moves it as a whole.
 - Selecting a layer keeps the layer list compact. Its chevron expands settings below the row, with icon actions and inline opacity/image-scale sliders. Tap the chevron again or select another layer to collapse. Back/Front buttons are removed; long-press drag reorders layers.
 - In the Layers panel, hold a layer row to drag it. Rows stay in place until release. Over the name/control side, a blue line marks the nearest legal gap and a label says which layer or group it is above/below. The thumbnail column is reserved for grouping: a preview highlights and the label says Group with/Add to group; gaps in that column do nothing. The panel scrolls when a dragged layer nears its top or bottom edge, gradually speeding up toward the edge. A right swipe still adds a layer to the multi-layer selection.
 - In the shared editor, erasing with multiple layers selected previews the erase on all eligible layers. Lifting commits the paint and editable photo masks in one undo step. Cancel restores the original tiles. Hidden, locked and transparency-locked layers are skipped. Image masks retain their original source pixels.
@@ -157,14 +157,15 @@ palette, and history controls.
 
 ### Selection and Reference strokes
 
-Select offers lasso, rectangle and ellipse, with Replace, Add, Subtract and
-Intersect modes. Invert selects the rest of the canvas. Clear removes the shape;
-Choosing a drawing tool returns to painting while keeping its boundary active. Cancelled selection
-gestures restore the previous boundary. Duplicate copies selected paint to new
-layers; Cut to layer moves it; Delete pixels removes it with undo support.
-Move and the existing selected-layer editing actions also respect combined shapes.
+Tap **Select** to open the compact panel. The first picker offers Rectangle, Lasso, Ellipse and Polygon. The second offers New, Add, Subtract and Intersect. **Select all** covers the whole canvas. For a polygon, tap three or more corners and tap the first dot to close it. During a stylus rectangle or ellipse drag, hold a finger on the canvas to constrain it to a square or circle.
 
-Choose a paint layer under Select → Reference strokes, or choose Use as Reference
+With a selection active, **Modify** brings back the two pickers. Use New to replace the selection, Add to join areas, Subtract to remove part of it, or Intersect to keep the overlap. You can start inside the current boundary. Completing the shape returns to the action row. **Done** leaves Modify without drawing another shape.
+
+**Transform** opens the transform editor. **Copy** copies selected paint to new layers. **Deselect** clears only the boundary. **More** (•••) includes Invert selection, Cut to layer, Shadow pull, Erase selected pixels and Reference strokes when available. Use **More → Reselect previous area** after deselecting. For an image layer, open **More → Transform image** before selecting or **More → Crop image** after selecting.
+
+Tap **Select** again to hide or reopen the panel. You can still select and move artwork while it is hidden. The panel and move controls rotate with the phone.
+
+Choose a paint layer under Select → More → Reference strokes, or choose Use as Reference
 strokes in its layer settings. Its painted coverage constrains tip and eraser
 strokes on the active paint layer. Keep that layer active to shade in place with
 its transparency preserved, or select/add another paint layer to shade separately.
@@ -179,31 +180,18 @@ layer relationship. Sources and destinations are paint layers; image erasing,
 Color Drop and finger smudging require Reference strokes to be off. Color Drop
 shows an explanation instead of filling outside the reference. Feathering and selection expansion are not included in this selection toolset.
 
-In the shared Flutter editor, open **Select** to choose Rectangle, Freehand, Ellipse or Polygon, then choose Replace, Add, Subtract or Intersect. Add can join separate areas into one editing selection. For a polygon, tap three or more corners and tap its first dot to close it. During a stylus rectangle or ellipse drag, hold a finger on the canvas to constrain it to a square or circle. The development build shows shape and operation icons directly in Select. Move, Select all, Invert, Reselect, Copy to layer, Cut to layer, Erase and Reference strokes are on the same panel. Hold Lasso, Rectangle, Ellipse or Select all to recall the previous area. Tap Select again to hide or reopen the panel while continuing to select or move pixels. The open panel turns with the phone, including its labels and floating-move controls.
-
 Start dragging an existing selection with one finger. Once it moves, add a second finger to pinch, turn or translate the selection. Lift either finger to keep dragging with the other. Two fingers down before movement navigate the canvas, including while a previous move is waiting for placement. Selected image layers transform as whole images.
 
 In Flutter, moving a raster selection keeps the original layer pixels available across drags, including when part of the selection leaves the canvas. Transparent areas show the paint beneath them. **Place selection** commits one undoable edit. **Cancel move** or Undo restores the original artwork, and an autosave taken during the preview retains the last committed placement.
 
 ### Select tool controls and layer clipping
 
-Select is a dedicated button in the canvas dock. Selecting it
-replaces size/opacity controls with an icon palette in the same area. Lasso,
-rectangle and ellipse sit above New/Add/Subtract/Intersect; active choices are
-highlighted. Each icon has an accessibility label and a hover/hold explanation. Choosing a drawing tool restores tip controls without
-clearing an existing selection or Reference strokes. There is no permanent
-selection banner over the canvas. Select all, Invert, Deselect, Move,
-Erase selected pixels, Copy to layer and Cut to layer are direct actions.
-Deselect removes only the boundary; Erase selected pixels removes artwork and
-supports Undo. Selecting Select clears the eraser state, keeping the active icon
-and native drawing mode consistent.
-
 On Android, tap the eraser icon in the dock to toggle Eraser. Hold it to open the
 icon grid, slide onto a tool, and lift to choose it. The name appears immediately at the top center of the grid. The dock
 shows the active tool icon and returns to the eraser icon when a tip is selected. Lift outside the grid to cancel. In Settings, turn off **Hold for
 drawing tools** to open the grid with a tap instead.
 
-While painting with a selection, tap **Deselect** or press Android Back to clear its boundary. In the selection panel, tap **Reselect previous area** to restore it.
+While painting with a selection, tap **Deselect** or press Android Back to clear its boundary. In Select, tap **More → Reselect previous area** to restore it.
 
 Hold a selection shape icon to recall the last area, including after deselecting and switching to
 a new layer. One document-space region is retained; changing documents or
@@ -528,8 +516,8 @@ bounded displacement to avoid severe distortion.
 
 ### Shadow pull (Android selection action)
 
-Select painted pixels on the active paint layer, then choose **Shadow pull** in
-selection controls. Drag anywhere on the canvas to offset a tinted silhouette
+Select painted pixels on the active paint layer, then choose **More → Shadow pull** in
+Select. Drag anywhere on the canvas to offset a tinted silhouette
 behind the original pixels. The current color and opacity define the shadow;
 release commits one raster edit, Undo while armed cancels, and pointer cancellation
 leaves the layer untouched. The selection is the source mask, not a destination
@@ -602,7 +590,7 @@ bends it with fixed endpoints; native stamp brushes retain their tip/grain.
 iOS Mirror wheel repeats native brush geometry inside one tile transaction, while
 selection/reference clips remain in document coordinates. Drawing tools → Brush aids →
 Mirror wheel offers Off/2/4/6/8/12 copies and next-touch center placement.
-iOS Selection actions → Shadow pull captures selected sparse pixels once. Drag
+iOS Select → More → Shadow pull captures selected sparse pixels once. Drag
 previews a current-color shadow behind pixels on the same layer. Lift commits;
 Cancel/Undo restores the transaction. Opaque paint on that layer hides shadows.
 iOS Color push runs once per display frame with a maximum 96 px radius. It uses
