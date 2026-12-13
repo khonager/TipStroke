@@ -1,3 +1,4 @@
+import 'gallery_sort.dart';
 import 'file_drag.dart';
 import 'file_drops.dart';
 import 'arrange.dart';
@@ -54,6 +55,23 @@ class _GalleryPageState extends State<GalleryPage> with SingleTickerProviderStat
   late Directory support;
   late GalleryStore store;
   late GalleryLayout layout;
+  final _index = GalleryIndex();
+
+  List<String> _sorted(String? parent, Map<String, GalleryProject> byId) =>
+      _index.arrange(layout.visibleIds(projects, parent), layout.view, byId,
+          layout.stacks, layout.membership);
+
+  Future<void> _sort() async {
+    final view = await chooseGalleryView(context, layout.view);
+    if (!mounted || view == null || view == layout.view) return;
+    await _perform(() async {
+      await _index.prepare(projects, view);
+      layout.view = view;
+      await layout.save();
+      if (mounted && _gridScroll.hasClients) _gridScroll.jumpTo(0);
+    }, reloadGallery: false);
+  }
+
   String? stack;
   bool selecting = false;
   List<String>? _draftOrder;
@@ -157,6 +175,7 @@ class _GalleryPageState extends State<GalleryPage> with SingleTickerProviderStat
         error = _message(e);
       }
       projects = await store.list();
+      await _index.prepare(projects, layout.view);
       final id = nativeDrawingIdFromRoute(widget.initialRoute);
       if (id != null && mounted) {
         if (Platform.isIOS) {
@@ -239,6 +258,7 @@ class _GalleryPageState extends State<GalleryPage> with SingleTickerProviderStat
         try {
           projects = await store.list(trash: trash);
           await layout.load();
+          if (!trash) await _index.prepare(projects, layout.view);
         } catch (e) {
           error ??= _message(e);
         }
@@ -247,16 +267,19 @@ class _GalleryPageState extends State<GalleryPage> with SingleTickerProviderStat
     }
   }
 
-  Future<void> _open(GalleryProject p) async {
+  Future<void> _recordOpen(GalleryProject p) async {
     try {
       await File('${p.directory.path}/opened').writeAsString('');
     } on FileSystemException {
       // History is optional on a read-only or full volume.
     }
+  }
+
+  Future<void> _open(GalleryProject p) async {
     if (!mounted) return;
-    await Navigator.of(
-      context,
-    ).push<void>(DrawingRoute(builder: (_) => widget.editor(p)));
+    final recorded = _recordOpen(p);
+    await Navigator.of(context).push<void>(DrawingRoute(builder: (_) => widget.editor(p)));
+    await recorded;
   }
 
   Future<String?> _name(String title, String action, String value) =>
@@ -467,6 +490,7 @@ class _GalleryPageState extends State<GalleryPage> with SingleTickerProviderStat
     }
     await _open(copy);
     projects = await store.list();
+    await _index.prepare(projects, layout.view);
   }
 
   Future<void> _importPackage() => _perform(() => _importPackageFile(null));
@@ -764,7 +788,7 @@ class _GalleryPageState extends State<GalleryPage> with SingleTickerProviderStat
   });
 
   void _toggleReorder() => setState(() {
-    _draftOrder = layout.visibleIds(projects, stack);
+    _draftOrder = _sorted(stack, {for (final p in projects) p.id: p});
   });
 
   void _moveDraft(int from, int to, bool after) => setState(() {
@@ -777,6 +801,7 @@ class _GalleryPageState extends State<GalleryPage> with SingleTickerProviderStat
   Future<void> _saveOrder() => _perform(() async {
     final order = _draftOrder!;
     final moved = order.toSet();
+    layout.view = (sort: GallerySort.manual, descending: false, grouped: layout.view.grouped);
     layout.order
       ..removeWhere(moved.contains)
       ..addAll(order);
@@ -819,7 +844,7 @@ class _GalleryPageState extends State<GalleryPage> with SingleTickerProviderStat
         ? <String>[]
         : trash
         ? byId.keys.toList()
-        : _draftOrder ?? layout.visibleIds(projects, stack);
+        : _draftOrder ?? _sorted(stack, byId);
     final visibleDrawings = stack == null ? byId.keys : ids;
     final allSelected =
         visibleDrawings.isNotEmpty && visibleDrawings.every(selected.contains);
@@ -980,6 +1005,8 @@ class _GalleryPageState extends State<GalleryPage> with SingleTickerProviderStat
                     _stackAction(stack!, s);
                   } else if (s == 'select') {
                     _selectDrawings();
+                  } else if (s == 'sort') {
+                    _sort();
                   } else if (s == 'reorder') {
                     _toggleReorder();
                   } else if (s == 'settings') {
@@ -993,6 +1020,7 @@ class _GalleryPageState extends State<GalleryPage> with SingleTickerProviderStat
                     const PopupMenuItem(value: 'rename', child: Text('Rename stack')),
                     const PopupMenuItem(value: 'unstack', child: Text('Unstack')),
                   ],
+                  const PopupMenuItem(value: 'sort', child: Text('Sort and group')),
                   PopupMenuItem(
                     value: 'reorder',
                     child: const Text('Reorder'),

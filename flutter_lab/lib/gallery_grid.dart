@@ -34,10 +34,10 @@ extension _GalleryGrid on _GalleryPageState {
             : [target];
         final dest = targetIsStack ? target : layout.addStack('Stack');
         if (!targetIsStack) {
-          layout.move(target, dest);
           layout.order.remove(dest);
-          final top = ids.indexOf(target);
-          final ordered = List.of(ids)..[top] = dest;
+          final ordered = layout.visibleIds(projects, null)..remove(dest);
+          ordered[ordered.indexOf(target)] = dest;
+          layout.move(target, dest);
           layout.order.removeWhere(ids.contains);
           layout.order.addAll(ordered.where((id) => id != source));
         }
@@ -69,9 +69,12 @@ extension _GalleryGrid on _GalleryPageState {
             size.width * .78,
             size.height * .82,
           );
+          final grouping = !reordering && stack == null && !layout.stacks.containsKey(source) && group.contains(p);
+          if (!grouping && ((!reordering && layout.view.sort != GallerySort.manual) ||
+              (layout.view.grouped && _index.category(source) != _index.category(key.value)))) return null;
           return (
             id: key.value,
-            group: !reordering && stack == null && !layout.stacks.containsKey(source) && group.contains(p),
+            group: grouping,
             after: reordering && group.contains(p)
                 ? _draftOrder!.indexOf(source) < _draftOrder!.indexOf(key.value)
                 : p.dy > size.height / 2 || p.dx > size.width / 2,
@@ -102,11 +105,23 @@ extension _GalleryGrid on _GalleryPageState {
     Map<String, GalleryProject> byId,
   ) => LayoutBuilder(
     builder: (context, c) {
+      final headers = <int, GalleryCategory>{};
+      final cells = <String>[];
+      GalleryCategory? last;
+      for (final id in ids) {
+        if (!trash && layout.view.grouped && last != _index.category(id)) {
+          last = _index.category(id);
+          headers[cells.length] = last;
+          cells.add('');
+        }
+        cells.add(id);
+      }
       final masonry = GalleryMasonryDelegate.forViewport(
         c,
         preferredWidth: layout.cardWidth,
         scaledCaption: MediaQuery.textScalerOf(context).scale(36),
-        artworkRatios: ids.map((id) => byId[id]?.aspectRatio ?? 1.4),
+        headers: headers.keys.toSet(),
+        artworkRatios: cells.map((id) => byId[id]?.aspectRatio ?? 1.4),
         previewSize: _previewSizeDraft ?? layout.previewSize,
         requireCaption: trash,
       );
@@ -121,14 +136,20 @@ extension _GalleryGrid on _GalleryPageState {
         key: PageStorageKey('drawings-${trash ? 'trash' : stack ?? 'home'}'),
         padding: EdgeInsets.symmetric(vertical: masonry.gap),
         gridDelegate: masonry,
-        itemCount: ids.length,
+        itemCount: cells.length,
         itemBuilder: (context, index) {
-          final id = ids[index],
+          if (headers[index] case final group?) {
+            return Padding(
+              padding: EdgeInsets.symmetric(horizontal: masonry.gap),
+              child: Align(alignment: AlignmentDirectional.centerStart,
+                child: Text(group.label, style: Theme.of(context).textTheme.titleMedium)),
+            );
+          }
+          final id = cells[index],
               project = byId[id],
               name = project?.name ?? layout.stacks[id]!;
           final members = project == null
-              ? layout
-                    .visibleIds(projects, id)
+              ? _sorted(id, byId)
                     .map((child) => byId[child]!)
                     .toList()
               : <GalleryProject>[];

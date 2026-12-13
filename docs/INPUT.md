@@ -717,3 +717,13 @@ In Page options, **Arrange pages** shows the original numbered thumbnails. Confi
 Use **Arrange clips** or **Arrange overlays** to drag items within their track. Saving keeps the selected clip active and preserves overlay start times. Hold a frame chip and drag it to the insertion line to reorder frames directly.
 
 **Arrange layers** moves groups intact and applies the whole order in one undo step. Drag a single layer directly in Layers to reorder it within a group or change its membership.
+
+## Organizing and exchanging drawings
+
+In Gallery options, use **Sort and group** to choose a field, direction and optional category headings. Grouping keeps stacks intact in a separate section. Inside a stack, the same choices apply to its drawings. Use Manual order to restore the saved layout. Reorder starts at the displayed order, including when sorted. Cancel discards the draft. Confirming a reorder saves it as manual order. Drag within a category while grouping is active. Opening a stack spreads its cards from the cover, unless reduced motion is enabled.
+
+Resolution means pixel area. Aspect ratio uses the displayed page orientation. File size counts local project files including media and history. Duration uses the clip sequence or animation timing. Layer and color comparisons use the current page. Color starts at red and follows the hue wheel using a chroma-weighted thumbnail histogram. Neutral drawings come last in that direction.
+
+Drop local files from another app into Drawings to import independent copies. An image becomes a drawing, while GIFs and videos create media projects. On the canvas, dropping an image adds a photo layer and dropping a GIF or video appends a clip. Drop .tipbrush and .tipbrushpack files in either place to add tips. Drop .tipstroke projects in Drawings.
+
+For an outgoing copy, choose **Select drawings**, hold a drawing and drag it to an app that accepts files. Each drag exports the held drawing. **Settings → Drag out as** defaults to PNG. JPEG, editable TipStroke, animated GIF and MP4 are available. Motion formats require animation or media. Receiving apps and operating systems control which drops they accept.

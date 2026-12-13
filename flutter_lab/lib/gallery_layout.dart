@@ -1,3 +1,4 @@
+import 'gallery_sort.dart';
 import 'dart:convert';
 import 'dart:io';
 
@@ -13,6 +14,7 @@ class GalleryLayout {
   final order = <String>[];
   int cardWidth = 156;
   double? previewSize;
+  GalleryView view = manualView;
 
   Future<void> load() async {
     final file = File('${root.path}/organization.json');
@@ -37,6 +39,11 @@ class GalleryLayout {
         ? size.toDouble()
         : null;
     if (data == null) return;
+    view = (
+      sort: GallerySort.values.asNameMap()[data['sort']] ?? GallerySort.manual,
+      descending: data['descending'] == true,
+      grouped: data['grouped'] == true,
+    );
     stacks
       ..clear()
       ..addAll(Map<String, String>.from(data['stacks'] as Map));
@@ -48,9 +55,9 @@ class GalleryLayout {
       ..addAll(List<String>.from(data['order'] as List));
   }
 
-  Future<void> _writing = Future.value();
+  Future<void>? _writing;
   Future<void> save() {
-    final next = _writing.then((_) => _save());
+    final next = _writing?.then((_) => _save()) ?? _save();
     _writing = next.catchError((Object _) {});
     return next;
   }
@@ -59,6 +66,9 @@ class GalleryLayout {
     final staging = File('${root.path}/organization.json.tmp');
     await staging.writeAsString(
       jsonEncode({
+        'sort': view.sort.name,
+        'descending': view.descending,
+        'grouped': view.grouped,
         'stacks': stacks,
         'membership': membership,
         'order': order,

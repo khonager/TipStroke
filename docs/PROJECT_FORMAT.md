@@ -283,3 +283,7 @@ Native drawing-process recordings and undo history stay with the original projec
 ### Linked animation colors
 
 A shared raster layer may carry an opaque ARGB integer in `linkedColor`. Each cel stores its own sparse paint coverage, including brush opacity and antialiasing. The compositor uses the layer's RGB for every covered pixel. Editing this value is one undoable layer edit and does not materialize inactive cels. Layers without the field keep their stored pixel colors. Editable package export also writes the resolved RGB into the native PNG tiles so readers can display the drawing without interpreting the optional field.
+
+## Local gallery history
+
+Future legacy upgrades and individual project package imports preserve a valid native modifiedAtMillis as the initial sketch modification time. Kotlin had no separate creation timestamp, so that edit is the earliest known date for these imports. A local created marker keeps that initial time across later edits. Existing drawings without this marker fall back to the earlier of the name file and artwork timestamps. The opened marker tracks entry into the editor separately. Duplication starts a fresh history. Sort direction, field and category grouping are optional organization.json fields and leave the manual order intact.

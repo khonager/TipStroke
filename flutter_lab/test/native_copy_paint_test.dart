@@ -45,6 +45,7 @@ Future<Directory> nativeProject(
   await File('${dir.path}/manifest.json').writeAsString(
     jsonEncode({
       'schemaVersion': 14,
+      'modifiedAtMillis': 1600123456000,
       'widthPx': 256,
       'heightPx': 160,
       'name': 'Side reference',
@@ -262,6 +263,7 @@ void main() {
           final surface = find.byKey(const ValueKey('drawing-surface'));
           await waitFor(tester, () => surface.evaluate().isNotEmpty);
           await tester.pumpAndSettle();
+          expect(project!.modified.millisecondsSinceEpoch, 1600123456000);
           final doc = editorDocument(tester);
           final target = doc.activeLayer, photoIndex = existingPaint ? 1 : 0;
           expect(doc.layerCount, 2);

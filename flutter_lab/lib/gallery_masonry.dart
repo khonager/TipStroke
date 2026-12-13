@@ -7,6 +7,8 @@ class GalleryMasonryDelegate extends SliverGridDelegate {
   GalleryMasonryDelegate._({
     required List<double> widths,
     required this.gap,
+    required this.headers,
+    required this.headerHeight,
     required this.caption,
     required this.ratios,
     required this.previewSize,
@@ -17,6 +19,7 @@ class GalleryMasonryDelegate extends SliverGridDelegate {
     required int preferredWidth,
     required double scaledCaption,
     required Iterable<double> artworkRatios,
+    Set<int> headers = const {},
     double? previewSize,
     bool requireCaption = false,
     double extraCaption = 0,
@@ -118,6 +121,8 @@ class GalleryMasonryDelegate extends SliverGridDelegate {
     }
     return GalleryMasonryDelegate._(
       widths: widths,
+      headers: headers,
+      headerHeight: math.max(36, scaledCaption),
       gap: gap,
       caption: previewSize == null
           ? fullCaption
@@ -127,6 +132,8 @@ class GalleryMasonryDelegate extends SliverGridDelegate {
     );
   }
 
+  final Set<int> headers;
+  final double headerHeight;
   final List<double> _widths;
   int get columns => _widths.length;
   double get widestCard => _widths.reduce(math.max);
@@ -186,6 +193,14 @@ class GalleryMasonryDelegate extends SliverGridDelegate {
     final tiles = <SliverGridGeometry>[], ends = <double>[];
     final reverse = axisDirectionIsReversed(constraints.crossAxisDirection);
     for (final ratio in ratios) {
+      if (headers.contains(tiles.length)) {
+        final top = next.reduce(math.max);
+        tiles.add(SliverGridGeometry(scrollOffset: top, crossAxisOffset: 0,
+            mainAxisExtent: headerHeight, crossAxisExtent: constraints.crossAxisExtent));
+        ends.add(top + headerHeight);
+        next.fillRange(0, columns, top + headerHeight + gap);
+        continue;
+      }
       var column = 0;
       for (var c = 1; c < columns; c++) {
         if (next[c] < next[column]) column = c;
