@@ -8,6 +8,7 @@ import 'package:tipstroke_media/tipstroke_media.dart';
 import 'sketch.dart';
 
 const _videos = ['mp4', 'mov', 'm4v', 'webm', 'mkv', '3gp'];
+bool isMotionFile(String extension) => extension == 'gif' || _videos.contains(extension);
 const _images = ['png', 'jpg', 'jpeg', 'webp'];
 
 Future<PlatformFile?> chooseClip({bool includePhotos = true}) =>

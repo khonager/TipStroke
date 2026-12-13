@@ -1,3 +1,4 @@
+import 'file_drops.dart';
 import 'arrange.dart';
 import 'dart:ui' as ui;
 import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
@@ -103,6 +104,7 @@ class _GalleryPageState extends State<GalleryPage> with SingleTickerProviderStat
   void dispose() {
     widget.incomingProjects?.setMethodCallHandler(null);
     _stopDragScroll();
+    FileDrops.remove(context);
     _entrance.dispose();
     _previous?.dispose();
     _gridScroll.dispose();
@@ -119,6 +121,7 @@ class _GalleryPageState extends State<GalleryPage> with SingleTickerProviderStat
   @override
   void initState() {
     super.initState();
+    FileDrops.register(context, _receiveFiles);
     widget.incomingProjects?.setMethodCallHandler((call) async {
       if (call.method != 'available') return;
       _incoming = true;
@@ -272,7 +275,7 @@ class _GalleryPageState extends State<GalleryPage> with SingleTickerProviderStat
 
   void _openStack(String id, Rect box, double caption) {
     final grid = _gridKey.currentContext?.findRenderObject() as RenderRepaintBoundary?;
-    if (grid != null && grid.layer != null &&
+    if (grid != null && grid.attached &&
         !MediaQuery.disableAnimationsOf(context)) {
       final at = box.topLeft;
       _cover = at & Size(box.size.width, box.size.height - caption);
@@ -312,12 +315,12 @@ class _GalleryPageState extends State<GalleryPage> with SingleTickerProviderStat
     await _openNew(project);
   });
 
-  Future<void> _openNew(GalleryProject project) async {
+  Future<void> _openNew(GalleryProject project, {bool open = true}) async {
     if (stack != null) {
       layout.move(project.id, stack);
       await layout.save();
     }
-    await _open(project);
+    if (open) await _open(project);
   }
 
   String _importTitle(String name, String fallback) {
@@ -326,15 +329,43 @@ class _GalleryPageState extends State<GalleryPage> with SingleTickerProviderStat
     return title.length <= 120 ? title : title.substring(0, 120);
   }
 
+  Future<void> _receiveFiles(List<DroppedFile> files) async {
+    if (!initialized || busy || trash || selecting || reordering) {
+      throw const FormatException('Return to Drawings to import files.');
+    }
+    await _perform(() async {
+      int tips = 0;
+      for (final item in files) {
+        if (!mounted) return;
+        switch (item.kind) {
+          case DropKind.project:
+            await _importPackageFile(item.file, dropped: true);
+          case DropKind.brushes:
+            tips += await item.install(await BrushPreferences.load(store.root));
+          case DropKind.photo:
+            await _savePhoto(await photoDrawingBytes(await item.photo(), item.name), item.name, open: false);
+          case DropKind.clip:
+            await _saveClip(await ImportedClip.read(item.file, item.name), item.name, open: false);
+        }
+      }
+      if (mounted && tips > 0) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Imported $tips tips.')));
+      }
+    });
+  }
+
   Future<void> _createFromPhoto() async {
     final picked = await choosePhoto();
     if (picked == null) return;
-    final sketch = await photoDrawing(picked);
+    await _savePhoto(await photoDrawing(picked), picked.name);
+  }
+
+  Future<void> _savePhoto(Sketch sketch, String name, {bool open = true}) async {
     final project = await store.create(
-      _importTitle(picked.name, 'Photo drawing'),
+      _importTitle(name, 'Photo drawing'),
       initializeDrawing: (file) => _saveNewSketch(file, sketch),
     );
-    await _openNew(project);
+    await _openNew(project, open: open);
   }
 
   Future<void> _fromClip() => _perform(() async {
@@ -342,7 +373,10 @@ class _GalleryPageState extends State<GalleryPage> with SingleTickerProviderStat
     if (picked == null) return;
     final path = picked.path;
     if (path == null) throw const FormatException('Could not read the file.');
-    final incoming = await ImportedClip.read(File(path), picked.name);
+    await _saveClip(await ImportedClip.read(File(path), picked.name), picked.name);
+  });
+
+  Future<void> _saveClip(ImportedClip incoming, String name, {bool open = true}) async {
     final ratio = math.min(
       1.0,
       Sketch.maxDimension / math.max(incoming.width, incoming.height),
@@ -354,15 +388,15 @@ class _GalleryPageState extends State<GalleryPage> with SingleTickerProviderStat
     sketch.addMediaDrawing();
     sketch.resetHistory();
     final project = await store.create(
-      _importTitle(picked.name, 'Media drawing'),
+      _importTitle(name, 'Media drawing'),
       initializeDrawing: (file) async {
         await incoming.copyInto(file.parent);
         sketch.videoDirectory = file.parent;
         await _saveNewSketch(file, sketch);
       },
     );
-    await _openNew(project);
-  });
+    await _openNew(project, open: open);
+  }
 
   Future<void> _openSettings() => _perform(() async {
     final prefs = await BrushPreferences.load(store.root);
@@ -429,7 +463,7 @@ class _GalleryPageState extends State<GalleryPage> with SingleTickerProviderStat
 
   Future<void> _importPackage() => _perform(() => _importPackageFile(null));
 
-  Future<void> _importPackageFile(File? incoming) async {
+  Future<void> _importPackageFile(File? incoming, {bool dropped = false}) async {
     final copied =
         <({GalleryProject project, String? stackId, String? stackName})>[];
     try {
@@ -449,7 +483,7 @@ class _GalleryPageState extends State<GalleryPage> with SingleTickerProviderStat
           stackId: item.stackId,
           stackName: stackName,
         ));
-      }, incoming: incoming, visitBook: (source, name) async {
+      }, incoming: incoming, temporary: !dropped, visitBook: (source, name) async {
         final project = await store.create(name, initializeDrawing: (file) async {
           final book = await PageBook.open(source);
           await book.copyPublishedTo(file.parent,validate:true);
@@ -476,10 +510,11 @@ class _GalleryPageState extends State<GalleryPage> with SingleTickerProviderStat
         });
         layout.move(item.project.id, destination);
       }
+      if (dropped && sourceId == null) layout.move(item.project.id, stack);
       layout.order.add(item.project.id);
     }
     await layout.save();
-    if (copied.length == 1) await _open(copied.single.project);
+    if (!dropped && copied.length == 1) await _open(copied.single.project);
     if (copied.length > 1 && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('Imported ${copied.length} drawings.')),

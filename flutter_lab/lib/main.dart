@@ -1,3 +1,6 @@
+import 'file_drops.dart';
+import 'media_import.dart';
+import 'photo_import.dart';
 import 'dart:typed_data';
 import 'package:flutter/semantics.dart' show CustomSemanticsAction;
 import 'export_destination.dart';
@@ -416,6 +419,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    FileDrops.remove(context);
     WidgetsBinding.instance.removeObserver(this);
     _tabletPresses?.cancel();
     clipPlayback.dispose();
@@ -749,6 +753,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     if (defaultTargetPlatform == TargetPlatform.linux) _tabletPresses = TabletButtons.presses.listen((key) => _tabletButton(key));
+    FileDrops.register(context, _receiveFiles);
     WidgetsBinding.instance.addObserver(this);
     _load();
     _brushesLoaded = _readBrushPreferences();
@@ -760,6 +765,50 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
           if (ready) _queueDrawingPalette();
         })
         .catchError((Object e) => debugPrint('Opening palette failed: $e'));
+  }
+
+  bool get _canDrop => mounted && ready && !exiting && !turningPage &&
+      !filling && !committingPhoto && !_transformingPhoto && !animationPlaying &&
+      _canvasContacts.isEmpty && ModalRoute.of(context)?.isCurrent == true;
+
+  Future<void> _receiveFiles(List<DroppedFile> files) async {
+    for (final item in files) {
+      if (!_canDrop) throw const FormatException('Finish editing before dropping files.');
+      final revision = doc.generation;
+      switch (item.kind) {
+        case DropKind.project:
+          throw const FormatException('Drop editable projects in Drawings.');
+        case DropKind.brushes:
+          await _brushesLoaded;
+          if (!_canDrop || brushPrefs == null) return;
+          final n = await item.install(brushPrefs!);
+          if (mounted) {
+            setState(() {});
+            ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Imported $n tips.')));
+          }
+        case DropKind.photo:
+          final bytes = await item.photo();
+          if (!_canDrop || doc.generation != revision) return;
+          if (await importLayerPhotoBytes(doc, bytes, name: item.name) && mounted) _changed();
+        case DropKind.clip:
+          final dir = widget.sketchFile?.parent;
+          if (dir == null) throw const FormatException('Save the drawing first.');
+          final incoming = await ImportedClip.read(item.file, item.name);
+          final staged = await incoming.copyInto(dir);
+          var installed = false;
+          try {
+            if (!_canDrop || doc.generation != revision) {
+              throw const FormatException('The drawing changed. Drop the clip again.');
+            }
+            final edit = incoming.appendTo(doc.videoEdit);
+            doc.videoDirectory = dir;
+            installed = doc.setVideoEdit(edit, positionUs: doc.videoEdit?.durationUs ?? 0);
+            if (installed) _changed();
+          } finally {
+            if (!installed && await staged.exists()) await staged.delete();
+          }
+      }
+    }
   }
 
   Future<void> _load() async {
