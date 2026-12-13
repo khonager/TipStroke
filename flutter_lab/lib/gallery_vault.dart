@@ -360,7 +360,10 @@ class _PrivateDrawingsState extends State<PrivateDrawings> {
               previewSize: widget.previewSize,
               requireCaption: true,
             );
-            return GridView.builder(
+            return GalleryPinch(
+              cache: inspection,
+              enabled: !busy,
+              child: GridView.builder(
               padding: EdgeInsets.symmetric(vertical: masonry.gap),
               gridDelegate: masonry,
               itemCount: projects.length,
@@ -413,6 +416,7 @@ class _PrivateDrawingsState extends State<PrivateDrawings> {
                   ),
                 );
               },
+              ),
             );
           },
         );

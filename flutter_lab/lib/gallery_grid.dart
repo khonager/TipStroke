@@ -5,57 +5,6 @@ class _GalleryCardId extends ValueKey<String> {
 }
 
 extension _GalleryGrid on _GalleryPageState {
-  void _togglePreviewSize() => setState(() {
-    _previewSizeOpen = !_previewSizeOpen;
-    _previewSizeDraft = null;
-  });
-
-  Future<void> _savePreviewSize(double size) async {
-    setState(() => _previewSizeDraft = null);
-    if (layout.previewSize == size) return;
-    await _perform(() async {
-      layout.previewSize = size;
-      await layout.save();
-    }, reloadGallery: false);
-  }
-
-  Widget _previewSizeSlider(double size) => Row(
-    children: [
-      IconButton(
-        tooltip: 'Fit all previews',
-        icon: const Icon(Icons.apps),
-        onPressed: busy ? null : () => _savePreviewSize(0),
-      ),
-      Expanded(
-        child: Semantics(
-          label: 'Preview size',
-          child: Slider(
-            value: size,
-            semanticFormatterCallback: (value) => switch (value) {
-              0 => 'Fit all previews',
-              1 => 'Full width',
-              _ => '${(value * 100).round()}%',
-            },
-            onChanged: busy
-                ? null
-                : (value) => setState(() => _previewSizeDraft = value),
-            onChangeEnd: _savePreviewSize,
-          ),
-        ),
-      ),
-      IconButton(
-        tooltip: 'Full width',
-        icon: const Icon(Icons.crop_landscape_outlined),
-        onPressed: busy ? null : () => _savePreviewSize(1),
-      ),
-      IconButton(
-        tooltip: 'Close preview size',
-        icon: const Icon(Icons.close),
-        onPressed: _togglePreviewSize,
-      ),
-    ],
-  );
-
   Future<void> _moveCard(List<String> ids, int from, int to) async {
     if (from == to || from < 0 || to < 0 || to >= ids.length) return;
     await _perform(() async {
@@ -153,10 +102,8 @@ extension _GalleryGrid on _GalleryPageState {
     Map<String, GalleryProject> byId,
   ) => LayoutBuilder(
     builder: (context, c) {
-      final showSlider = _previewSizeOpen && !trash && !selecting && !reordering;
-      final sliderHeight = showSlider ? math.min(48.0, c.maxHeight) : 0.0;
       final masonry = GalleryMasonryDelegate.forViewport(
-        c.deflate(EdgeInsets.only(top: sliderHeight)),
+        c,
         preferredWidth: layout.cardWidth,
         scaledCaption: MediaQuery.textScalerOf(context).scale(36),
         artworkRatios: ids.map((id) => byId[id]?.aspectRatio ?? 1.4),
@@ -165,7 +112,12 @@ extension _GalleryGrid on _GalleryPageState {
       );
       final showCaption = masonry.caption > 0;
       final pixelWidth = masonry.widestCard * View.of(context).devicePixelRatio;
+      if (_previewSizeDraft != null && _zoomAnchor != null) {
+        final anchor = _zoomAnchor!;
+        _gridScroll.resolveOffset = () => masonry.offsetFor(anchor);
+      }
       final grid = GridView.builder(
+        controller: _gridScroll,
         key: PageStorageKey('drawings-${trash ? 'trash' : stack ?? 'home'}'),
         padding: EdgeInsets.symmetric(vertical: masonry.gap),
         gridDelegate: masonry,
@@ -185,11 +137,6 @@ extension _GalleryGrid on _GalleryPageState {
               : members.map((p) => p.id).toList();
           final checked = group.isNotEmpty && group.every(selected.contains);
           void toggle() => _toggleGroup(group, checked);
-          void inspect() {
-            if (project != null)
-              inspectDrawing(this.context, project, inspectionCache);
-          }
-
           void open() {
             if (busy || trash || reordering) return;
             if (selecting) {
@@ -209,7 +156,6 @@ extension _GalleryGrid on _GalleryPageState {
           final opts = project == null
               ? [('rename', 'Rename stack'), ('unstack', 'Unstack')]
               : [
-                  ('inspect', 'Inspect drawing'),
                   ('export', 'Export'),
                   ('rename', 'Rename'),
                   ('duplicate', 'Duplicate'),
@@ -240,28 +186,6 @@ extension _GalleryGrid on _GalleryPageState {
             );
           } else {
             face = _StackCover(members, thumbnailEdge);
-          }
-          if (project != null &&
-              showCaption &&
-              !trash &&
-              !selecting &&
-              !reordering &&
-              (project.aspectRatio < .5 || project.aspectRatio > 3.2)) {
-            face = Stack(
-              fit: StackFit.expand,
-              children: [
-                face,
-                Positioned(
-                  right: 0,
-                  bottom: 0,
-                  child: IconButton.filledTonal(
-                    tooltip: 'View full drawing',
-                    onPressed: busy ? null : inspect,
-                    icon: const Icon(Icons.open_in_full, size: 18),
-                  ),
-                ),
-              ],
-            );
           }
           if (selecting && !showCaption && checked) {
             face = Stack(fit: StackFit.expand, children: [
@@ -359,9 +283,7 @@ extension _GalleryGrid on _GalleryPageState {
                           tooltip: 'Options for $name',
                           enabled: !busy,
                           onSelected: (v) {
-                            if (v == 'inspect') {
-                              inspect();
-                            } else if (project == null) {
+                            if (project == null) {
                               _stackAction(id, v);
                             } else {
                               _action(project, v);
@@ -479,15 +401,13 @@ extension _GalleryGrid on _GalleryPageState {
         },
         builder: (_, _, _) => grid,
       );
-      return Column(
-        children: [
-          if (showSlider)
-            SizedBox(
-              height: sliderHeight,
-              child: _previewSizeSlider(masonry.previewSize),
-            ),
-          Expanded(child: dropTarget),
-        ],
+      return GalleryPinch(
+        enabled: !busy && !trash && !selecting && !reordering,
+        cache: inspectionCache,
+        onStart: (focus) => _startZoom(masonry, focus),
+        onScale: _scaleGrid,
+        onEnd: _endZoom,
+        child: dropTarget,
       );
     },
   );
@@ -545,4 +465,33 @@ class _StackCover extends StatelessWidget {
         ),
     ],
   );
+}
+
+/// Resolve the focal card against the new grid before painting a zoom frame.
+class _GalleryScroll extends ScrollController {
+  double? Function()? resolveOffset;
+
+  @override
+  ScrollPosition createScrollPosition(ScrollPhysics physics, ScrollContext context,
+      ScrollPosition? oldPosition) => _GalleryPosition(
+        this, physics: physics, context: context, oldPosition: oldPosition,
+      );
+}
+
+class _GalleryPosition extends ScrollPositionWithSingleContext {
+  _GalleryPosition(this.owner, {required super.physics, required super.context,
+      super.oldPosition});
+  final _GalleryScroll owner;
+
+  @override
+  bool applyContentDimensions(double minScrollExtent, double maxScrollExtent) {
+    final resolve = owner.resolveOffset;
+    owner.resolveOffset = null;
+    final offset = resolve?.call()?.clamp(minScrollExtent, maxScrollExtent);
+    if (offset != null && (offset - pixels).abs() > .1) {
+      correctPixels(offset);
+      return false;
+    }
+    return super.applyContentDimensions(minScrollExtent, maxScrollExtent);
+  }
 }

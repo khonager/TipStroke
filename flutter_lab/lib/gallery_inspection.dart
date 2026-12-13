@@ -3,6 +3,8 @@ import 'dart:ui' as ui;
 import 'dart:math' as math;
 import 'package:flutter/foundation.dart' show SynchronousFuture;
 import 'package:flutter/material.dart';
+import 'package:flutter/gestures.dart';
+import 'package:flutter/rendering.dart' show BoxHitTestEntry, RenderMetaData;
 import 'package:flutter/semantics.dart' show CustomSemanticsAction;
 import 'gallery_resample.dart' show decodePreviewPixels;
 import 'gallery_store.dart';
@@ -340,72 +342,152 @@ class _InspectionState extends State<_Inspection>
   );
 }
 
-/// Track touches without enrolling single-finger drags in a scale recognizer.
-/// The grid keeps its usual scroll gesture until an outward pinch begins.
-class PinchArtwork extends StatefulWidget {
-  const PinchArtwork({
-    super.key,
-    required this.project,
-    required this.cache,
-    required this.open,
-    required this.enabled,
-    this.thumbnailEdge,
-  });
-  final GalleryProject project;
-  final InspectionCache cache;
-  final VoidCallback open;
-  final bool enabled;
-  final int? thumbnailEdge;
+/// A single contact stays available to taps, scrolling and hold-to-drag.
+/// Claim the pair before either contact can open or move a drawing.
+class _Pair extends OneSequenceGestureRecognizer {
+  final points = <int, Offset>{};
+  late void Function(Offset, Offset) begin;
+  late void Function(double) change;
+  late void Function(bool) finish;
+  bool active = false;
+  bool blocked = false;
+
   @override
-  State<PinchArtwork> createState() => _PinchArtworkState();
+  String get debugDescription => 'gallery pinch';
+
+  @override
+  void addAllowedPointer(PointerDownEvent event) {
+    super.addAllowedPointer(event);
+    points[event.pointer] = event.position;
+    if (points.length < 2) return;
+    resolve(GestureDisposition.accepted);
+    if (blocked || points.length > 2) {
+      if (active) finish(true);
+      active = false;
+      blocked = true;
+      return;
+    }
+    active = true;
+    begin(points.values.first, points.values.last);
+  }
+
+  @override
+  void rejectGesture(int pointer) {
+    if (points.remove(pointer) != null) stopTrackingPointer(pointer);
+  }
+
+  @override
+  void handleEvent(PointerEvent event) {
+    if (event is PointerMoveEvent && active && points.length == 2) {
+      points[event.pointer] = event.position;
+      change((points.values.first - points.values.last).distance);
+    }
+    if (event is PointerUpEvent || event is PointerCancelEvent) {
+      points.remove(event.pointer);
+      if (active && (points.isEmpty || event is PointerCancelEvent)) {
+        active = false;
+        finish(event is PointerCancelEvent);
+      }
+      blocked = true;
+      stopTrackingPointer(event.pointer);
+    }
+  }
+
+  @override
+  void didStopTrackingLastPointer(int pointer) {
+    if (active) finish(true);
+    active = blocked = false;
+    points.clear();
+    resolve(GestureDisposition.rejected);
+  }
 }
 
-class _PinchArtworkState extends State<PinchArtwork> {
-  final points = <int, Offset>{};
+class GalleryPinch extends StatefulWidget {
+  const GalleryPinch({
+    super.key,
+    required this.child,
+    required this.cache,
+    required this.enabled,
+    this.onStart,
+    this.onScale,
+    this.onEnd,
+  });
+  final Widget child;
+  final InspectionCache cache;
+  final bool enabled;
+  final ValueChanged<Offset>? onStart;
+  final ValueChanged<double>? onScale;
+  final ValueChanged<bool>? onEnd;
+
+  @override
+  State<GalleryPinch> createState() => _GalleryPinchState();
+}
+
+class _GalleryPinchState extends State<GalleryPinch> {
   OverlayEntry? overlay;
-  ScrollHoldController? hold;
+  GalleryProject? project;
+  bool? preview;
   double startSpan = 0, initial = .2, zoom = .2;
-  bool pinched = false;
   Rect origin = Rect.zero;
-
-  void inspect({bool fromPinch = false}) {
-    inspectDrawing(context, widget.project, widget.cache, fromPinch: fromPinch);
-  }
-
-  void clear() {
-    overlay?.remove();
-    overlay = null;
-    hold?.cancel();
-    hold = null;
-  }
+  Size viewport = Size.zero;
+  Offset focal = Offset.zero;
 
   @override
   void dispose() {
-    clear();
+    overlay?.remove();
     super.dispose();
   }
 
-  void down(PointerDownEvent e) {
-    if (!widget.enabled) return;
-    if (points.isEmpty) pinched = false;
-    points[e.pointer] = e.position;
-    if (pinched) {
-      // A third contact or a replacement finger ends this preview. Wait for
-      // every finger to lift before starting another one on the same card.
-      clear();
-      return;
+  void begin(Offset a, Offset b) {
+    project = null;
+    preview = null;
+    startSpan = math.max(1, (a-b).distance);
+    viewport = MediaQuery.sizeOf(context);
+    focal = (context.findRenderObject()! as RenderBox).globalToLocal((a+b)/2);
+    final hit = HitTestResult();
+    WidgetsBinding.instance.hitTestInView(hit, a, View.of(context).viewId);
+    for (final entry in hit.path.whereType<BoxHitTestEntry>()) {
+      if (entry.target case final RenderMetaData box) {
+        if (box.metaData case final GalleryProject drawing) {
+          origin = box.localToGlobal(Offset.zero) & box.size;
+          if (origin.contains(b)) project = drawing;
+          break;
+        }
+      }
     }
-    if (points.length != 2) return;
-    final viewport = MediaQuery.sizeOf(context);
-    final box = context.findRenderObject()! as RenderBox;
-    origin = box.localToGlobal(Offset.zero) & box.size;
-    initial = math
-        .min(origin.width / viewport.width, origin.height / viewport.height)
+  }
+
+  void change(double span) {
+    if (preview == null) {
+      if ((span - startSpan).abs() < 6) return;
+      preview = span > startSpan && project != null;
+      if (preview!) {
+        showPreview();
+      } else {
+        widget.onStart?.call(focal);
+      }
+    }
+    if (preview!) {
+      zoom = (initial * span / startSpan).clamp(.05, 8);
+      overlay?.markNeedsBuild();
+    } else {
+      widget.onScale?.call(span / startSpan);
+    }
+  }
+
+  void finish(bool cancelled) {
+    overlay?.remove();
+    overlay = null;
+    if (preview == false) widget.onEnd?.call(cancelled);
+    if (!cancelled && preview == true && zoom >= .5 && zoom > initial) {
+      inspectDrawing(context, project!, widget.cache, fromPinch: true);
+    }
+    preview = null;
+  }
+
+  void showPreview() {
+    initial = math.min(origin.width / viewport.width, origin.height / viewport.height)
         .clamp(.05, .95);
-    zoom = initial;
-    startSpan = (points.values.first - points.values.last).distance;
-    pinched = true;
-    hold = Scrollable.maybeOf(context)?.position.hold(() {});
     overlay = OverlayEntry(
       builder: (_) {
         final fraction = ((zoom - initial) / (1 - initial))
@@ -422,7 +504,7 @@ class _PinchArtworkState extends State<PinchArtwork> {
               ),
               Positioned.fromRect(
                 rect: bounds,
-                child: artworkImage(galleryThumbnail(widget.project)),
+                child: artworkImage(galleryThumbnail(project!)),
               ),
             ],
           ),
@@ -432,53 +514,52 @@ class _PinchArtworkState extends State<PinchArtwork> {
     Overlay.of(context, rootOverlay: true).insert(overlay!);
   }
 
-  void move(PointerMoveEvent e) {
-    if (!points.containsKey(e.pointer)) return;
-    points[e.pointer] = e.position;
-    if (overlay != null && points.length == 2 && startSpan > 0) {
-      zoom =
-          (initial *
-                  (points.values.first - points.values.last).distance /
-                  startSpan)
-              .clamp(.05, 8);
-      overlay!.markNeedsBuild();
-    }
-  }
-
-  void end(PointerEvent e, bool cancel) {
-    if (points.remove(e.pointer) == null) return;
-    if (cancel) {
-      clear();
-      return;
-    }
-    if (points.isNotEmpty || overlay == null) return;
-    clear();
-    if (zoom >= .5 && zoom > initial) inspect(fromPinch: true);
-  }
-
   @override
-  Widget build(BuildContext context) => Listener(
-    onPointerDown: down,
-    onPointerMove: move,
-    onPointerUp: (e) => end(e, false),
-    onPointerCancel: (e) => end(e, true),
+  Widget build(BuildContext context) => RawGestureDetector(
+    behavior: HitTestBehavior.opaque,
+    gestures: {
+      if (widget.enabled)
+        _Pair: GestureRecognizerFactoryWithHandlers<_Pair>(
+          _Pair.new, (pair) => pair
+            ..begin = begin
+            ..change = change
+            ..finish = finish,
+        ),
+    },
+    child: widget.child,
+  );
+}
+
+class PinchArtwork extends StatelessWidget {
+  const PinchArtwork({
+    super.key,
+    required this.project,
+    required this.cache,
+    required this.open,
+    required this.enabled,
+    this.thumbnailEdge,
+  });
+  final GalleryProject project;
+  final InspectionCache cache;
+  final VoidCallback open;
+  final bool enabled;
+  final int? thumbnailEdge;
+  @override
+  Widget build(BuildContext context) => MetaData(
+    metaData: project,
     child: Semantics(
       button: true,
-      enabled: widget.enabled,
-      label: 'Open ${widget.project.name}',
-      onTap: widget.enabled ? widget.open : null,
-      customSemanticsActions: widget.enabled
-          ? {const CustomSemanticsAction(label: 'Inspect drawing'): inspect}
+      enabled: enabled,
+      label: 'Open ${project.name}',
+      onTap: enabled ? open : null,
+      customSemanticsActions: enabled
+          ? {const CustomSemanticsAction(label: 'Inspect drawing'): () => inspectDrawing(context, project, cache)}
           : null,
       excludeSemantics: true,
       child: InkWell(
-        onTap: widget.enabled
-            ? () {
-                if (!pinched) widget.open();
-              }
-            : null,
+        onTap: enabled ? open : null,
         child: artworkImage(
-          galleryThumbnail(widget.project, maxEdge: widget.thumbnailEdge),
+          galleryThumbnail(project, maxEdge: thumbnailEdge),
           fit: BoxFit.cover,
         ),
       ),

@@ -54,8 +54,38 @@ class _GalleryPageState extends State<GalleryPage> {
   bool selecting = false;
   List<String>? _draftOrder;
   bool get reordering => _draftOrder != null;
-  bool _previewSizeOpen = false;
+  final _gridScroll = _GalleryScroll();
   double? _previewSizeDraft;
+  double _startSize = 0;
+  ({int index, double fraction, double y})? _zoomAnchor;
+
+  void _startZoom(GalleryMasonryDelegate grid, Offset focus) {
+    _startSize = grid.previewSize;
+    final scroll = _gridScroll.position;
+    _zoomAnchor = scroll.pixels <= 0
+        ? null : grid.anchorAt(focus, scroll.pixels);
+  }
+
+  void _scaleGrid(double ratio) {
+    final size = (_startSize + math.log(math.max(.01, ratio)) * .55)
+        .clamp(0.0, 1.0);
+    if (_previewSizeDraft != size) setState(() => _previewSizeDraft = size);
+  }
+
+  Future<void> _endZoom(bool cancelled) async {
+    final next = _previewSizeDraft;
+    setState(() {
+      if (!cancelled && next != null) layout.previewSize = next;
+      _previewSizeDraft = null;
+    });
+    if (cancelled || next == null) return;
+    try {
+      await layout.save();
+    } catch (e) {
+      if (mounted) setState(() => error = _message(e));
+    }
+  }
+
   final inspectionCache = InspectionCache();
   EdgeDraggingAutoScroller? dragScroller;
   Offset? _dragPoint;
@@ -71,6 +101,7 @@ class _GalleryPageState extends State<GalleryPage> {
   void dispose() {
     widget.incomingProjects?.setMethodCallHandler(null);
     _stopDragScroll();
+    _gridScroll.dispose();
     _dropHighlight.dispose();
     super.dispose();
   }
@@ -658,13 +689,11 @@ class _GalleryPageState extends State<GalleryPage> {
   Future<void> _toggleTrash() => _perform(() async => trash = !trash);
 
   void _selectDrawings() => setState(() {
-    _previewSizeOpen = false;
     selecting = true;
     _draftOrder = null;
   });
 
   void _toggleReorder() => setState(() {
-    _previewSizeOpen = false;
     _draftOrder = layout.visibleIds(projects, stack);
   });
 
@@ -686,10 +715,6 @@ class _GalleryPageState extends State<GalleryPage> {
   }, reloadGallery: false);
 
   void _back() {
-    if (_previewSizeOpen) {
-      _togglePreviewSize();
-      return;
-    }
     if (reordering) {
       setState(() => _draftOrder = null);
       _takeProject();
@@ -719,7 +744,6 @@ class _GalleryPageState extends State<GalleryPage> {
   Widget _gallery(BuildContext context, double width) {
     final compactHeader =
         width < 410 || MediaQuery.textScalerOf(context).scale(14) > 20;
-    final wideActions = width >= 720 && !compactHeader;
     final byId = {for (final p in projects) p.id: p};
     final ids = !initialized
         ? <String>[]
@@ -731,7 +755,7 @@ class _GalleryPageState extends State<GalleryPage> {
         visibleDrawings.isNotEmpty && visibleDrawings.every(selected.contains);
     return PopScope<void>(
       canPop:
-          !_previewSizeOpen && !selecting && !reordering && !trash && stack == null,
+          !selecting && !reordering && !trash && stack == null,
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop && !busy) _back();
       },
@@ -835,29 +859,6 @@ class _GalleryPageState extends State<GalleryPage> {
                 icon: const Icon(Icons.settings_outlined),
                 onPressed: busy ? null : _openSettings,
               ),
-            if (wideActions && initialized && !trash && !selecting && !reordering) ...[
-              IconButton(
-                tooltip: 'Reorder',
-                icon: const Icon(Icons.swap_vert),
-                onPressed: busy ? null : _toggleReorder,
-              ),
-              IconButton(
-                tooltip: 'Import project',
-                icon: const Icon(Icons.file_open_outlined),
-                onPressed: busy ? null : _importPackage,
-              ),
-              IconButton(
-                tooltip: 'Preview size',
-                icon: const Icon(Icons.grid_view_outlined),
-                isSelected: _previewSizeOpen,
-                onPressed: busy || ids.isEmpty ? null : _togglePreviewSize,
-              ),
-              IconButton(
-                tooltip: 'Select drawings',
-                icon: const Icon(Icons.checklist),
-                onPressed: busy ? null : _selectDrawings,
-              ),
-            ],
             if (selecting) ...[
               IconButton(
                 tooltip: allSelected
@@ -909,16 +910,12 @@ class _GalleryPageState extends State<GalleryPage> {
                     _stackAction(stack!, s);
                   } else if (s == 'select') {
                     _selectDrawings();
-                  } else if (s == 'size') {
-                    _togglePreviewSize();
                   } else if (s == 'reorder') {
                     _toggleReorder();
-                  } else if (s == 'trash') {
-                    _draftOrder = null;
-                    _previewSizeOpen = false;
-                    _toggleTrash();
                   } else if (s == 'settings') {
                     _openSettings();
+                  } else if (s == 'trash') {
+                    _toggleTrash();
                   }
                 },
                 itemBuilder: (_) => [
@@ -926,11 +923,6 @@ class _GalleryPageState extends State<GalleryPage> {
                     const PopupMenuItem(value: 'rename', child: Text('Rename stack')),
                     const PopupMenuItem(value: 'unstack', child: Text('Unstack')),
                   ],
-                  PopupMenuItem(
-                    value: 'size',
-                    enabled: !reordering && ids.isNotEmpty,
-                    child: const Text('Preview size'),
-                  ),
                   PopupMenuItem(
                     value: 'reorder',
                     child: const Text('Reorder'),
@@ -940,10 +932,8 @@ class _GalleryPageState extends State<GalleryPage> {
                     child: Text('Select drawings'),
                   ),
                   const PopupMenuItem(value: 'trash', child: Text('Trash')),
-                  const PopupMenuItem(
-                    value: 'settings',
-                    child: Text('Settings'),
-                  ),
+                  if (stack != null)
+                    const PopupMenuItem(value: 'settings', child: Text('Settings')),
                 ],
               ),
           ],

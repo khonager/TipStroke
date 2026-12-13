@@ -7,6 +7,8 @@ The native Linux runner opens the shared Flutter gallery. Desktop checks cover d
 
 ## Editor controls and touch selection
 
+Verify gallery pinch across cards versus spreading on one drawing, and stable scroll position entering Select and Reorder.
+
 Verify 100 px eraser strokes on paint and image layers, including pressure changes, undo and reopen. Check cancellation and confirmation in the gallery, pinned tips, categories, pages, layers and media tracks, including reduced motion.
 
 Check the Recent and Average slot counts independently on a tablet and turn the device with Select open. On both mobile hosts, compare a two-finger camera gesture with adding a second finger during a selection drag. Verify continued movement with either finger, then placement and undo.

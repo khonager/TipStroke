@@ -81,7 +81,13 @@ void main() {
       expect(find.byTooltip('Close preview'), findsOneWidget);
       await t.tap(find.byTooltip('Close preview'));
       await t.pumpAndSettle();
-      await t.tap(find.byTooltip('View full drawing'));
+      final center = t.getCenter(keys.last);
+      final a = await t.startGesture(center - const Offset(10, 0));
+      final b = await t.startGesture(center + const Offset(10, 0));
+      await a.moveBy(const Offset(-100, 0));
+      await b.moveBy(const Offset(100, 0));
+      await a.up();
+      await b.up();
       await t.pumpAndSettle();
       expect(find.byTooltip('Close preview'), findsOneWidget);
       expect(t.takeException(), isNull);
@@ -179,25 +185,22 @@ void main() {
       expect(find.text('Editing Page 1'), findsOneWidget);
       await t.pageBack();
       await ready();
-      await menu('Preview size');
-      final slider = find.byType(Slider);
-      final sliderBounds = t.getRect(slider);
       final firstCard = find.byKey(ValueKey('thumbnail-${projects.first.id}'));
       final originalWidth = t.getSize(firstCard).width;
-      final resize = await t.startGesture(sliderBounds.center);
-      await resize.moveTo(
-        Offset(sliderBounds.right - 42, sliderBounds.center.dy),
-      );
+      final center = Offset(190, t.getCenter(firstCard).dy);
+      final left = await t.startGesture(center - const Offset(28, 0));
+      final right = await t.startGesture(center + const Offset(28, 0));
+      await left.moveBy(const Offset(-20, 0));
       await t.pump();
       expect(t.getSize(firstCard).width, greaterThan(originalWidth));
-      expect(t.getSize(firstCard).width, lessThan(380));
-      await resize.moveTo(sliderBounds.centerRight);
-      await resize.up();
-      await ready();
+      await right.moveBy(const Offset(150, 0));
+      await left.moveBy(const Offset(-120, 0));
+      await left.up();
+      await right.up();
+      await cycle();
       expect(t.getRect(firstCard).left, 0);
       expect(t.getRect(firstCard).right, 380);
-      await t.tap(find.byTooltip('Close preview size'));
-      await t.pumpAndSettle();
+      expect(find.byTooltip('Close preview'), findsNothing);
       expect(
         t.getTopLeft(find.text('Page 0')).dy,
         lessThan(t.getTopLeft(find.text('Page 1')).dy),
@@ -255,14 +258,24 @@ void main() {
       });
       await t.pumpWidget(const SizedBox.shrink());
       await launch();
-      await menu('Preview size');
-      await t.tap(find.byTooltip('Fit all previews'));
-      await ready();
-      expect(t.widget<Slider>(slider).value, 0);
+      final mid = t.getCenter(firstCard);
+      final pinchA = await t.startGesture(mid - const Offset(125, 0));
+      final pinchB = await t.startGesture(mid + const Offset(125, 0));
+      await pinchA.moveTo(mid - const Offset(8, 0));
+      await pinchB.moveTo(mid + const Offset(8, 0));
+      await pinchA.up();
+      await pinchB.up();
+      await cycle();
+      expect(find.byTooltip('Close preview'), findsNothing);
       expect(galleryScroll().position.maxScrollExtent, 0);
-      await t.tap(find.byTooltip('Close preview size'));
+      final card = find.byKey(ValueKey('drop-${projects[0].id}'));
+      final prior = t.getRect(card);
+      await menu('Select drawings');
+      expect(t.getRect(card), prior);
+      await t.tap(find.byTooltip('Cancel selection'));
       await t.pumpAndSettle();
       await menu('Reorder');
+      expect(t.getRect(card), prior);
       Future<void> moveFirst() async {
         final move = await t.startGesture(t.getCenter(find.text('Page 0')));
         await t.pump(const Duration(milliseconds: 200));
@@ -409,9 +422,9 @@ void main() {
         matching: find.byIcon(Icons.move_to_inbox_outlined),
       ), findsOneWidget);
       for (final action in ['Reorder', 'Import project', 'Preview size', 'Select drawings']) {
-        expect(find.byTooltip(action), findsOneWidget);
+        expect(find.byTooltip(action), findsNothing);
       }
-      await t.tap(find.byTooltip('Select drawings'));
+      await menu('Select drawings');
       await t.pumpAndSettle();
       expect(find.byTooltip('Cancel selection'), findsOneWidget);
       await t.tap(find.byTooltip('Cancel selection'));
@@ -419,8 +432,7 @@ void main() {
       expect(find.text('New drawing'), findsOneWidget);
       t.view.physicalSize = const Size(320, 330);
       await t.pumpAndSettle();
-      await menu('Preview size');
-      expect(t.widget<Slider>(slider).value, 0);
+      expect(find.byType(Slider), findsNothing);
       final overview = t.widget<GridView>(find.byType(GridView));
       expect((overview.gridDelegate as GalleryMasonryDelegate).caption, 0);
       final gallery = t.getRect(find.byType(GridView));
@@ -549,9 +561,12 @@ void main() {
       await t.pumpAndSettle();
       expect(t.getTopLeft(target), before);
       expect(find.text('Editor'), findsNothing);
-      await t.tap(find.byTooltip('Options for ${candidate.name}'));
-      await t.pumpAndSettle();
-      await t.tap(find.text('Inspect drawing'));
+      final againA = await t.startGesture(center - const Offset(8, 0));
+      final againB = await t.startGesture(center + const Offset(8, 0));
+      await againA.moveBy(const Offset(-70, 0));
+      await againB.moveBy(const Offset(70, 0));
+      await againA.up();
+      await againB.up();
       await t.pumpAndSettle();
       final middle = t.getCenter(find.byType(Scaffold).last);
       final left = await t.startGesture(

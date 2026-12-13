@@ -54,7 +54,7 @@ class GalleryMasonryDelegate extends SliverGridDelegate {
             bounds.maxHeight;
       }
 
-      // Start the slider at a complete set of equal-width columns, so
+      // Start the zoom range at a complete set of equal-width columns, so
       // filling the last strip never pushes the overview below the fold.
       // A collapsed window should never allocate more than one column
       // per logical pixel.
@@ -135,6 +135,31 @@ class GalleryMasonryDelegate extends SliverGridDelegate {
 
   (double, AxisDirection)? _lastConstraints;
   SliverGridLayout? _cached;
+
+  ({int index, double fraction, double y})? anchorAt(Offset focus, double scroll) {
+    final layout = _cached;
+    if (layout == null || ratios.isEmpty) return null;
+    final y = scroll + focus.dy - gap;
+    final start = layout.getMinChildIndexForScrollOffset(y);
+    var index = start;
+    for (var i = start; i < ratios.length; i++) {
+      final tile = layout.getGeometryForChildIndex(i);
+      if (tile.scrollOffset > y + gap) break;
+      if (focus.dx >= tile.crossAxisOffset - gap / 2 &&
+          focus.dx <= tile.crossAxisOffset + tile.crossAxisExtent + gap / 2) {
+        index = i;
+      }
+    }
+    final tile = layout.getGeometryForChildIndex(index);
+    return (index: index, fraction: (y - tile.scrollOffset) / tile.mainAxisExtent, y: focus.dy);
+  }
+
+  double? offsetFor(({int index, double fraction, double y}) anchor) {
+    if (anchor.index >= ratios.length) return null;
+    final tile = _cached?.getGeometryForChildIndex(anchor.index);
+    if (tile == null) return null;
+    return gap + tile.scrollOffset + anchor.fraction * tile.mainAxisExtent - anchor.y;
+  }
 
   @override
   SliverGridLayout getLayout(SliverConstraints constraints) {

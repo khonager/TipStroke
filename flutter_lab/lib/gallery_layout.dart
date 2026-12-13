@@ -48,7 +48,14 @@ class GalleryLayout {
       ..addAll(List<String>.from(data['order'] as List));
   }
 
-  Future<void> save() async {
+  Future<void> _writing = Future.value();
+  Future<void> save() {
+    final next = _writing.then((_) => _save());
+    _writing = next.catchError((Object _) {});
+    return next;
+  }
+
+  Future<void> _save() async {
     final staging = File('${root.path}/organization.json.tmp');
     await staging.writeAsString(
       jsonEncode({
