@@ -30,6 +30,18 @@ class PhotoMaskCoverage {
         0;
   }
 
+  /// Fully covered interior of a hard eraser dab, clipped to this mask.
+  void coverSpan(int y, int start, int end) {
+    if (y < 0 || y >= height) return;
+    end = math.min(end, width);
+    for (var x = math.max(0, start); x < end;) {
+      final tile = _tiles.putIfAbsent((x: x ~/ 256, y: y ~/ 256), _CoverageTile.new);
+      final count = math.min(end - x, 256 - x % 256);
+      tile.cover(x % 256, y % 256, count);
+      x += count;
+    }
+  }
+
   void deposit(int x, int y, double amount, {required bool accumulate}) {
     if (x < 0 || y < 0 || x >= width || y >= height) return;
     amount = amount.clamp(0, 1);
@@ -63,6 +75,17 @@ class _CoverageTile {
   final alpha = Uint8List(256 * 256);
   int x0 = 256, y0 = 256, x1 = -1, y1 = -1;
   Picture? cached;
+  void cover(int x, int y, int count) {
+    final start = y * 256 + x;
+    alpha.fillRange(start, start + count, 255);
+    cached?.dispose();
+    cached = null;
+    x0 = math.min(x, x0);
+    y0 = math.min(y, y0);
+    x1 = math.max(x1, x + count - 1);
+    y1 = math.max(y, y1);
+  }
+
   void add(int x, int y, double amount, bool accumulate) {
     final index = y * 256 + x, old = alpha[index];
     final next = accumulate

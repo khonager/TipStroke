@@ -2181,7 +2181,7 @@ class Sketch {
         !chisel &&
         (opacity == 1 ? color >>> 24 == 255 : _strokeBase != null);
     final flatEraser =
-        tool == DrawingTool.eraser && opacity == 1 && _photoMask == null;
+        tool == DrawingTool.eraser && opacity == 1;
     if (radius >= 8 &&
         brush == null &&
         region == null &&
@@ -2269,13 +2269,20 @@ class Sketch {
     final graphiteValley = libraryPencil
         ? const [230, 190, 145, 100][(3 * shade * brush!.pencilGrain).round()]
         : 0;
-    final pigment = strokeColor ?? color;
+    final erase = tool == DrawingTool.eraser;
+    final directErase = erase && unrestricted && layer.linkedColor == null;
+    final mask = _photoMask;
+    final pigment = erase ? 0 : strokeColor ?? color;
     final skipPainted = brush != null && tool == DrawingTool.pen &&
         unrestricted && pigment >>> 24 == 255;
     // A round, untextured Ink dab has constant coverage inside its rim.
     final legacyInk = brush != null && brush.source['engine'] == 'INK' &&
         brush.dynamics == null && !brush.usesInkMesh;
-    final roundInk = skipPainted && radius >= 24 && selection == null &&
+    // A previous cleared disk can only be reused on the same erase target.
+    final solidErase = directErase && baseOpacity == 1 && stampOpacity == 1 &&
+        _eraseTargets == null;
+    final roundInk = brush != null && (skipPainted || solidErase) &&
+        radius >= 24 && selection == null &&
         (brush.usesInkMesh || legacyInk) && !graphite && !softInk &&
         !square && !oval && !customShape && grain == null && hardness == 1 &&
         minor == radius && wide == radius;
@@ -2350,6 +2357,13 @@ class Sketch {
             span = solidEnd;
             continue;
           }
+          if (mask != null) {
+            mask.coverSpan(y, span, solidEnd);
+            if (_imageErase == null) {
+              span = solidEnd;
+              continue;
+            }
+          }
           var skipFrom = solidEnd, skipTo = solidEnd;
           if (previousSolid != null) {
             final dy = y + .5 - previousSolid.center.dy;
@@ -2370,11 +2384,19 @@ class Sketch {
         final stop = math.min(span < solidStart ? solidStart : rowRight, span + tileSize - span % tileSize);
         final row = (y % tileSize) * tileSize - (span ~/ tileSize) * tileSize;
         var tile = tiles[key];
+        if (directErase && mask == null && tile == null) {
+          span = stop;
+          continue;
+        }
+        // Read the pre-stroke tile once for a whole run of soft eraser pixels.
+        final original = directErase && _strokeBase != null
+            ? _strokeBase![key] ?? tile : null;
         var changed = false;
         for (int x = span; x < stop; x++) {
           if (selection != null && !selection.contains(x, y)) continue;
           final offset = row + x;
           if (skipPainted && tile?[offset] == pigment) continue;
+          if (directErase && mask == null && tile![offset] == 0) continue;
           // A dab can skip geometry where it picks up the same pigment already
           // under the tip. Use the independent pickup for overlapping pixels.
           final picked = pickup?[pickupRow + x];
@@ -2401,10 +2423,7 @@ class Sketch {
               smudged ?? (unrestricted ? (tile?[offset] ?? 0) : read(x, y));
           final documentX = sampleX + x * sampleStep;
           int value;
-          if (tool == DrawingTool.eraser && brush == null) {
-            _eraseAt(x, y, edge * opacity, accumulate: opacity == 1);
-            continue;
-          } else if (graphiteAlphas != null && edge == 1 &&
+          if (graphiteAlphas != null && edge == 1 &&
               ((old >>> 24) == 0 || ((old ^ pigment) & 0xffffff) == 0)) {
             final grain = ((documentX * 73856093) ^ grainRow) & 255;
             final index = (grain << 8) | (old >>> 24);
@@ -2451,9 +2470,22 @@ class Sketch {
               final grain = ((documentX * 73856093) ^ grainRow) & 255;
               amount *= _pencilGrainCoverage(grain, pressure);
             }
-            if (tool == DrawingTool.eraser) {
-              _eraseAt(x, y, amount, accumulate: accumulateErase);
-              continue;
+            if (erase) {
+              final accumulate = brush == null ? opacity == 1 : accumulateErase;
+              if (brush == null) amount = edge * opacity;
+              if (!directErase) {
+                _eraseAt(x, y, amount, accumulate: accumulate);
+                continue;
+              }
+              if (mask != null) {
+                mask.deposit(x, y, amount, accumulate: accumulate);
+                if (_imageErase == null) continue;
+              }
+              if (old == 0) continue;
+              final src = accumulate ? old : original?[offset] ?? old;
+              final alpha = math.min(old >>> 24,
+                  ((src >>> 24) * (1 - amount.clamp(0, 1))).round());
+              value = alpha == 0 ? 0 : (old & 0xffffff) | (alpha << 24);
             } else if (skipPainted && amount >= 1) {
               value = pigment;
             } else if (_inkCoverage case final mask?) {
@@ -2613,6 +2645,8 @@ class Sketch {
     double opacity,
   ) {
     final erase = tool == DrawingTool.eraser;
+    final mask = erase ? _photoMask : null;
+    final maskOnly = mask != null && _imageErase == null;
     final value = erase ? 0 : blend(0, color, opacity);
     final base = opacity < 1 ? _strokeBase : null;
     final tiles = _paintingLayer.tiles;
@@ -2632,7 +2666,10 @@ class Sketch {
       final solidTo = innerSquared > 0
           ? ((center.dx - .5 + innerHalf).floor() + 1).clamp(solidFrom, to)
           : solidFrom;
-      _fillStrokeSpan(tiles, y, solidFrom, solidTo, value, base, opacity);
+      mask?.coverSpan(y, solidFrom, solidTo);
+      if (!maskOnly) {
+        _fillStrokeSpan(tiles, y, solidFrom, solidTo, value, base, opacity);
+      }
 
       void paintRim(int start, int end) {
         for (int x = start; x < end;) {
@@ -2647,7 +2684,7 @@ class Sketch {
           for (; x < stop; x++) {
             final offset = row + x;
             final old = tile?[offset] ?? 0;
-            if (base == null && old == value) continue;
+            if (mask == null && base == null && old == value) continue;
             final dx = x + .5 - center.dx;
             final u = (dx * cs + dy * sn) / radius,
                 v = (dy * cs - dx * sn) / radius;
@@ -2658,6 +2695,8 @@ class Sketch {
             if (edge <= 0) continue;
             final int next;
             if (erase) {
+              mask?.deposit(x, y, edge, accumulate: true);
+              if (maskOnly) continue;
               final alpha = ((old >>> 24) * (1 - edge)).round();
               next = alpha == 0 ? 0 : (old & 0xffffff) | (alpha << 24);
             } else if (base == null) {

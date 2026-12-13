@@ -1289,3 +1289,7 @@ On the same Pad 6, the 1032 px stock Ink release candidate showed 56 advances at
 The Pad 6 also imported a 1024 × 1024 editable package from Downloads with 48 painted cels at 24 fps. Each cel moves an opaque vertical mark to a known horizontal position. During 14 seconds of steady playback, screen recording captured 336 distinct updates (23.96/s). The median interval was 42.0 ms, p95 was 53.0 ms and the longest was 62.4 ms. This case exercises raster playback with the timeline visible.
 
 Linked-color paint uploads derive premultiplied texture samples directly from tile coverage and the layer RGB. Overlapping layers apply the linked RGB in the compositing pass. The display paths avoid a separate full-tile recolor before each upload or blend.
+
+### Eraser spans
+
+On unrestricted paint, erasers skip empty runs and update a touched tile once per changed scanline span. Solid round erasers clear the interior in runs and evaluate the antialiased edge separately. Photo masks record those runs even over transparent pixels. Reference layers, linked paint and constrained coverage retain their per-pixel rules.

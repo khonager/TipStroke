@@ -42,6 +42,37 @@ void stroke(Sketch s) {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  for (final id in ['round', 'ink-v1', 'airbrush-v1']) {
+    test('100 px $id eraser matches mask across tile seams and undoes', () async {
+      final brush = presets().where((tip) => tip.id == id).firstOrNull;
+      final doc = Sketch(width: 384, height: 128)..color = 0xff123456;
+      await doc.fillAt(0, 0);
+      doc
+        ..tool = DrawingTool.eraser
+        ..eraserBrush = brush
+        ..size = 100;
+      final mask = PhotoMaskCoverage(384, 128);
+      final source = Sketch.forPhotoMask(mask, brush,
+          diameter: 100, opacity: doc.tipOpacity);
+      for (final sketch in [doc, source]) {
+        sketch.start(const Offset(110, 63), 1, 0, 0);
+        sketch.extend(const Offset(275, 65), 1, 0, 0);
+        sketch.extend(const Offset(170, 64), .5, 0, 0);
+        sketch.finish();
+      }
+      expect(mask.alphaAt(256, 65), greaterThan(0));
+      for (var y = 0; y < 128; y++) {
+        for (var x = 0; x < 384; x++) {
+          if (mask.alphaAt(x, y) != 255 - (doc.read(x, y) >>> 24)) {
+            fail('Photo mask and eraser disagree at ($x, $y)');
+          }
+        }
+      }
+      doc.undo();
+      expect(doc.read(256, 65), 0xff123456);
+      mask.dispose();
+    });
+  }
   test(
     'pen and eraser retain separate IDs and settings even on the same tip',
     () async {
