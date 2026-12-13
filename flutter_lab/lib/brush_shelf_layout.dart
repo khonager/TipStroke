@@ -9,6 +9,7 @@ class BrushShelfLayout extends StatefulWidget {
     super.key,
     required this.scrollController,
     required this.header,
+    this.rankedItems,
     required this.footer,
     required this.itemCount,
     required this.itemBuilder,
@@ -18,6 +19,7 @@ class BrushShelfLayout extends StatefulWidget {
 
   final ScrollController scrollController;
   final Widget header;
+  final List<Widget>? rankedItems;
   final Widget? footer;
   final int itemCount;
   final Widget Function(BuildContext, int, bool wide) itemBuilder;
@@ -133,6 +135,12 @@ class _BrushShelfLayoutState extends State<BrushShelfLayout> {
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, constraints) {
+      if (widget.rankedItems case final items?) {
+        return ListView(
+          controller: widget.scrollController,
+          children: [widget.header, ...items],
+        );
+      }
       final columns = ((constraints.maxWidth - 16) / 336).floor();
       if (columns < 2) {
         return ReorderableListView.builder(

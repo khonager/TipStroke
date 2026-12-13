@@ -1,3 +1,4 @@
+import 'studio_activity.dart';
 import 'stylus_input.dart';
 import 'dart:convert';
 import 'dart:io';
@@ -13,6 +14,7 @@ import 'sketch.dart' show PixelTip;
 
 class BrushPreferences {
   BrushPreferences(this.file, this.brushes);
+  late StudioActivity activity = StudioActivity(File('${file.parent.path}/studio-activity.json'));
   final File file;
   final List<LibraryBrush> brushes;
   final favorites = <String>{}, custom = <String>{};
@@ -648,6 +650,7 @@ class BrushPreferences {
     final (result, prefs, savedGestures) = await Isolate.run(
       () => _readSaved(file, source),
     );
+    result.activity = await StudioActivity.open(directory);
     final readTuning = prefs['checkedNativeTuning'] != true;
     result._checkedNativeTuning = !readTuning;
     result._importedNativeLibrary = prefs['importedNativeLibrary'] == true;
@@ -774,7 +777,9 @@ class BrushPreferences {
     tmp.renameSync(path);
   });
 
-  Future<void> get drained => _pendingWrites[file.absolute.path] ?? Future.value();
+  Future<void> get drained async {
+    await Future.wait([activity.drained, if (_pendingWrites[file.absolute.path] case final write?) write]);
+  }
 
   Future<void> save() {
     final snapshot = <String, dynamic>{

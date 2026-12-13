@@ -3,6 +3,7 @@ import 'media_import.dart';
 import 'photo_import.dart';
 import 'dart:typed_data';
 import 'package:flutter/semantics.dart' show CustomSemanticsAction;
+import 'studio_activity.dart';
 import 'export_destination.dart';
 import 'dart:async';
 import 'dart:io';
@@ -1005,7 +1006,29 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
   bool filling = false, _blockingFill = false, committingPhoto = false;
   EditableFill? _editableFill;
 
+  List<String> _usageKeys() {
+    if (drawingAction case final action?) return ['tool:${action.label}'];
+    final erasing = doc.tool == DrawingTool.eraser;
+    final Object? tip = switch (doc.tool) {
+      DrawingTool.pen => doc.activePixelTip ?? doc.libraryBrush ?? doc.nib,
+      DrawingTool.eraser => doc.activePixelTip ?? doc.eraserBrush ?? DrawingTool.eraser,
+      DrawingTool.pencil => DrawingTool.pencil,
+      _ => null,
+    };
+    return [
+      'tool:${switch (doc.tool) {
+        DrawingTool.pen => "Brush",
+        DrawingTool.pencil => "Pencil",
+        DrawingTool.eraser => "Eraser",
+        DrawingTool.smudge => "Smudge",
+        DrawingTool.select => "Select",
+      }}',
+      if (tip != null) tipKey(tip, erasing),
+    ];
+  }
+
   Future<void> _finishPhotoErase(bool permanent) async {
+    final usage = _usageKeys();
     final choice = _toolChoice;
     if (committingPhoto) return;
     setState(() => committingPhoto = true);
@@ -1013,6 +1036,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       final changed = await doc.finishPhotoEraser();
       if (!mounted) return;
       if (changed) {
+        brushPrefs?.activity.record(usage);
         _changed();
       } else if (permanent && choice == _toolChoice) {
         _emptyErase();
@@ -1167,6 +1191,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
                 onPreparing: (plan) => _pendingFill = plan,
               );
         if (changed && mounted) {
+          brushPrefs?.activity.record(['tool:Fill']);
           colors.record(ink);
           _changed();
         }
@@ -2189,6 +2214,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
             shadowOpacity: _lastBrushOpacity,
             tipValue: _tipValue,
             onChanged: () {
+              brushPrefs?.activity.record(_usageKeys());
               if (doc.tool == DrawingTool.pen || doc.tool == DrawingTool.pencil)
                 colors.record(doc.color);
               _changed();

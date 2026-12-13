@@ -1,3 +1,4 @@
+import 'studio_activity.dart';
 import 'arrange.dart';
 import 'dart:typed_data';
 import 'package:file_picker/file_picker.dart';
@@ -711,6 +712,54 @@ class _BrushShelfState extends State<BrushShelf> {
     );
   }
 
+  bool get _ranked => group == '/most';
+
+  List<Widget> _rankedItems() {
+    final counts = shelf.activity.totals();
+    final tips = <String, (Object, String)>{
+      for (final entry in widget.builtIns.entries)
+        tipKey(entry.key, widget.erasing): (entry.key, entry.value),
+      for (final b in [...shelf.brushes, if (widget.erasing) ...shelf.erasers])
+        if (!widget.erasing || shelf.pixelTool(b) == null)
+          tipKey(b, widget.erasing): (b, b.name),
+    };
+    final keys = counts.keys.toList().reversed.where(tips.containsKey).toList();
+    final order = keys.asMap().map((i, k) => MapEntry(k, i));
+    keys.sort((a, b) {
+      final difference = counts[b]!.compareTo(counts[a]!);
+      return difference != 0 ? difference : order[a]!.compareTo(order[b]!);
+    });
+    final rows = <Widget>[];
+    for (final key in keys) {
+      final (tip, name) = tips[key]!;
+      if (!name.toLowerCase().contains(query)) continue;
+      final n = counts[key]!;
+      rows.add(ListTile(
+        key: ValueKey(key),
+        leading: SizedBox(width: 44, child: switch (tip) {
+          LibraryBrush b => shelf.pixelTool(b) != null
+              ? Center(child: PixelTipPreview(shelf.pixelTool(b)!))
+              : BrushSpecimen(brush: b, revision: _sampleRevisions[b] ?? 0, color: widget.color, height: 28, sample: _shelfSample),
+          InkNib nib => PenNibSample(nib),
+          PixelTip p => Center(child: PixelTipPreview(p)),
+          DrawingTool.pencil => const Icon(Icons.edit_outlined),
+          _ => const Icon(Icons.circle_outlined),
+        }),
+        title: Text(name),
+        subtitle: Text(n == 1 ? '1 stroke' : '$n strokes'),
+        selected: tip is LibraryBrush ? tip.id == widget.active?.id : tip == widget.selectedBuiltIn,
+        onTap: busy ? null : () => Navigator.pop(context, tip),
+      ));
+    }
+    if (rows.isEmpty) {
+      rows.add(Padding(
+        padding: const EdgeInsets.all(24),
+        child: Text(query.isEmpty ? 'Complete a stroke to see your tips here.' : 'No matching brushes.'),
+      ));
+    }
+    return rows;
+  }
+
   Widget _tipChooser(List<LibraryBrush> visible) {
     final sections = <String?, String>{
       if (widget.erasing) BrushPreferences.eraserSection: 'Erasers',
@@ -718,6 +767,7 @@ class _BrushShelfState extends State<BrushShelf> {
       '/stars': 'Favorites',
       '/pins': 'Pinned',
       '/custom': 'Custom',
+      '/most': 'Most used',
       for (final name in shelf.categories.keys)
         BrushPreferences.categorySection(name): name,
     };
@@ -788,7 +838,8 @@ class _BrushShelfState extends State<BrushShelf> {
               ),
               if (error != null) Text(error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
               Expanded(
-                child: visible.isEmpty && builtIns.isEmpty
+                child: _ranked ? ListView(controller: _quickScroll, children: _rankedItems())
+                    : visible.isEmpty && builtIns.isEmpty
                     ? const Center(child: Text('No matching brushes.'))
                     : LayoutBuilder(
                         builder: (context, bounds) {
@@ -875,7 +926,7 @@ class _BrushShelfState extends State<BrushShelf> {
   @override
   Widget build(BuildContext context) {
     final erasers = widget.erasing && quick && group == BrushPreferences.eraserSection;
-    final all = erasers || widget.erasing && quick && group == null
+    final all = _ranked ? <LibraryBrush>[] : erasers || widget.erasing && quick && group == null
         ? [...shelf.erasers, if (!erasers || query.isNotEmpty) ...shelf.brushesIn(null)]
         : shelf.brushesIn(group);
     final members = widget.erasing
@@ -1010,6 +1061,7 @@ class _BrushShelfState extends State<BrushShelf> {
             ),
             Expanded(
               child: BrushShelfLayout(
+                rankedItems: _ranked ? _rankedItems() : null,
                 nameAt: (i) => visible[i].name,
                 scrollController: _scroll,
                 header: Column(
@@ -1080,6 +1132,7 @@ class _BrushShelfState extends State<BrushShelf> {
                             ('/stars', 'Favorites'),
                             ('/pins', 'Pinned'),
                             ('/custom', 'Custom'),
+                            ('/most', 'Most used'),
                             ...shelf.categories.keys.map(
                               (k) => (BrushPreferences.categorySection(k), k),
                             ),
