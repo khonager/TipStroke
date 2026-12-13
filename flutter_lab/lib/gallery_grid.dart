@@ -161,7 +161,7 @@ extension _GalleryGrid on _GalleryPageState {
         scaledCaption: MediaQuery.textScalerOf(context).scale(36),
         artworkRatios: ids.map((id) => byId[id]?.aspectRatio ?? 1.4),
         previewSize: _previewSizeDraft ?? layout.previewSize,
-        requireCaption: selecting || trash || reordering,
+        requireCaption: trash,
       );
       final showCaption = masonry.caption > 0;
       final pixelWidth = masonry.widestCard * View.of(context).devicePixelRatio;
@@ -234,7 +234,10 @@ extension _GalleryGrid on _GalleryPageState {
               thumbnailEdge: thumbnailEdge,
             );
           } else if (project != null) {
-            face = artworkImage(galleryThumbnail(project), fit: BoxFit.cover);
+            face = artworkImage(
+              galleryThumbnail(project, maxEdge: thumbnailEdge),
+              fit: BoxFit.cover,
+            );
           } else {
             face = _StackCover(members, thumbnailEdge);
           }
@@ -259,6 +262,20 @@ extension _GalleryGrid on _GalleryPageState {
                 ),
               ],
             );
+          }
+          if (selecting && !showCaption && checked) {
+            face = Stack(fit: StackFit.expand, children: [
+              face,
+              ColoredBox(
+                color: Colors.black45,
+                child: Center(
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Icon(Icons.check_circle, color: Colors.white, size: 28),
+                  ),
+                ),
+              ),
+            ]);
           }
           final card = Material(
             key: ValueKey(id),
@@ -361,7 +378,9 @@ extension _GalleryGrid on _GalleryPageState {
               ],
             ),
           );
-          if (busy || trash || selecting) return card;
+          if (busy || trash || selecting) {
+            return KeyedSubtree(key: ValueKey('drop-$id'), child: card);
+          }
           late Size dragSize;
           late Offset grabPoint;
           return MetaData(
