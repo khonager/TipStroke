@@ -564,7 +564,7 @@ The current selection limits which pixels change. On images, Apply creates a pai
 layer above the original and hides the original image or its current cel.
 Cancel discards the preview. Both platforms keep the edit undoable.
 
-Tap a quick color to select it. Swipe across the quick colors to scroll, or drag
+Tap a quick color in the fixed toolbar grid to select it. Drag
 the current brush-color button onto a region to fill it. In Layers, tap a name
 once to select the layer and again to rename it.
 

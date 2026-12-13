@@ -1,4 +1,6 @@
 import 'dart:io';
+import 'package:ink_lab/main.dart' show DrawingPage;
+import 'support/editor_document.dart';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -180,4 +182,60 @@ void main() {
       await t.pumpWidget(const SizedBox());
     },
   );
+  testWidgets('file drops onto a drawing', (t) async {
+    final root = Directory.systemTemp.createTempSync('canvas-drop');
+    addTearDown(() => root.deleteSync(recursive: true));
+    final file = File('${root.path}/sketch.bin');
+    final image = img.Image(width: 20, height: 30)
+      ..clear(img.ColorRgb8(20, 90, 180));
+    final photo = File('${root.path}/photo.png')
+      ..writeAsBytesSync(img.encodePng(image));
+    final clip = File('${root.path}/film.gif')
+      ..writeAsBytesSync(img.encodeGif(image));
+    await t.runAsync(() async {
+      await SketchStore(file).save(Sketch(width: 320, height: 320));
+    });
+    await t.pumpWidget(
+      MaterialApp(
+        home: DrawingPage(sketchFile: file, brushDirectory: root),
+      ),
+    );
+    for (
+      int i = 0;
+      i < 200 &&
+          find.byKey(const ValueKey('drawing-surface')).evaluate().isEmpty;
+      i++
+    ) {
+      await t.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+      );
+      await t.pump(const Duration(milliseconds: 30));
+    }
+    await t.pumpAndSettle();
+    final doc = editorDocument(t);
+    final before = doc.layerCount;
+    await t.runAsync(() async {
+      await t.binding.defaultBinaryMessenger.handlePlatformMessage(
+        FileDrops.channel.name,
+        const StandardMethodCodec().encodeMethodCall(
+          MethodCall('drop', [photo.path, clip.path]),
+        ),
+        null,
+      );
+    });
+    await t.pump();
+    expect(doc.layerCount, greaterThan(before));
+    expect(doc.videoEdit!.assets.values.first.kind, 'gif');
+    final media = doc.videoEdit!.assets.values.first;
+    expect(File('${root.path}/media/${media.fileName}').existsSync(), isTrue);
+    for (int i = 0; i < 100; i++) {
+      await t.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+      );
+      await t.pump(const Duration(milliseconds: 30));
+      if (file.readAsStringSync().contains(media.fileName)) break;
+    }
+    expect(file.readAsStringSync(), contains(media.fileName));
+    await t.pumpWidget(const SizedBox());
+  });
 }
