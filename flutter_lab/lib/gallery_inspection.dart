@@ -468,7 +468,11 @@ class _GalleryPinchState extends State<GalleryPinch> {
       }
     }
     if (preview!) {
-      zoom = (initial * span / startSpan).clamp(.05, 8);
+      // Even a very small thumbnail should reach preview with a natural
+      // spread. A reversal before release still returns to the grid.
+      final spread = span / startSpan;
+      zoom = math.max(initial * spread,
+          initial + (spread - 1) * (1 - initial)).clamp(.05, 8);
       overlay?.markNeedsBuild();
     } else {
       widget.onScale?.call(span / startSpan);

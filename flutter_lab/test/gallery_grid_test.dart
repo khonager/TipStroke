@@ -84,8 +84,8 @@ void main() {
       final center = t.getCenter(keys.last);
       final a = await t.startGesture(center - const Offset(10, 0));
       final b = await t.startGesture(center + const Offset(10, 0));
-      await a.moveBy(const Offset(-100, 0));
-      await b.moveBy(const Offset(100, 0));
+      await a.moveBy(const Offset(-10, 0));
+      await b.moveBy(const Offset(10, 0));
       await a.up();
       await b.up();
       await t.pumpAndSettle();

@@ -127,9 +127,10 @@ extension _GalleryGrid on _GalleryPageState {
       );
       final showCaption = masonry.caption > 0;
       final pixelWidth = masonry.widestCard * View.of(context).devicePixelRatio;
-      if (_previewSizeDraft != null && _zoomAnchor != null) {
+      if (_zoomAnchor != null) {
         final anchor = _zoomAnchor!;
         _gridScroll.resolveOffset = () => masonry.offsetFor(anchor);
+        if (_previewSizeDraft == null) _zoomAnchor = null;
       }
       final grid = GridView.builder(
         controller: _gridScroll,
