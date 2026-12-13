@@ -257,3 +257,26 @@ canvas-anchored grain keeps separate strokes registered.
 Open Adjust tip to tune the selected brush. Reset loads its saved default into the editor. Cancel discards the session, including a reset. Done keeps the settings. Built-in tips use their factory settings. Imported tips retain their imported definition. Tips created or duplicated in the library have a “Use these settings as my default” option when adjusting them. A duplicate starts with its own independent default.
 
 Libraries from earlier versions have no ownership or original-import record. Their last saved library definition becomes their reset point. Duplicate one of these tips to choose a new default. Exported tips and packs contain the current library definition and omit local ownership and reset history.
+
+## Brush performance in the shared editor
+
+Choose **Test brush performance** from a brush’s menu or its adjustment sheet
+to try the current settings, including unsaved edits. In **Library actions**,
+**Test visible brushes** checks the current search or category. **Test default
+brushes** reloads the factory presets, pixel tools, sketch pencil and pen nibs
+independently of saved changes. Results list the slowest brushes first. Use
+**Copy report** to share timings, brush IDs, sizes, platform and build mode.
+Nothing is uploaded. Compare release builds on the same device.
+
+Each brush runs in a worker isolate on a private 1024 × 768 sketch at 1× zoom.
+One warm-up and three measured strokes vary pressure and tilt. Each measured
+stroke has 16 pairs of input samples, including pen-down. The meter shows the
+95th percentile of CPU paint time per pair, modeling 120 Hz input at 60 Hz
+display refresh. Green leaves at least half the frame for other work. Orange
+starts at half a frame (8.3 ms) and red at a full frame (16.7 ms). A test that
+exceeds three seconds stops after the current sample and shows a red warning.
+Closing the dialog stops the queue after the current brush.
+
+The estimate excludes compositing, presentation, undo finalization and other
+project work. Zoom, layer complexity, device load and heat can change drawing
+performance. Try reducing size or increasing stamp spacing and running again.

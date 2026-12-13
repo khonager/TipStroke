@@ -9,6 +9,14 @@ The native Linux runner opens the shared Flutter gallery. Desktop checks cover d
 
 The compact tip dock exposed its brush samples as images on iPhone and iPad. The active tip now exposes the Brushes button and its name. Tap selects a tip and tapping the selected tip opens its replacement picker. Holding a tip or Eraser shows side-by-side dock sliders with the value in the selected control. Shared widget tests cover button semantics, tap and hold behavior, and placement across phone and tablet layouts. The release checks include drawing and reopening on both simulators, TestFlight processing, the signed Android APK and both Pantheon channels.
 
+## Brush performance
+
+The [on-device brush test](BRUSH_LIBRARY.md#brush-performance-in-the-shared-editor)
+covers individual tips, filtered collections and factory defaults. On Android
+and iOS release builds, copy the default report and compare warnings with
+stylus feedback at the tested sizes. Check the same imported tip before and
+after reducing its size.
+
 ## Opening shared projects
 
 Android View and Share and iOS document opening now feed the gallery importer. Verify tapping a real WhatsApp attachment on Android and opening from Files on iOS, both from a cold start and during editing. Android built successfully, but the connected phone rejected the debug update for insufficient storage.

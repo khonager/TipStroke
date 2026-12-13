@@ -518,6 +518,13 @@ class BrushPreferences {
       ? null
       : PixelTip.values.where((tip) => tip.id == brush.id).firstOrNull;
 
+  Future<BrushPreferences> factoryShelf() async {
+    final catalog = await rootBundle.loadString(
+      'assets/brushes/android_presets.json',
+    );
+    return BrushPreferences(file, LibraryBrush.parse(catalog)).._addPixelTools();
+  }
+
   void _addPixelTools() {
     final ink = brushes.firstWhere((brush) => brush.id == 'ink-v1');
     for (final tip in PixelTip.values) {

@@ -4,6 +4,8 @@ import 'package:flutter/foundation.dart' show compute;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show rootBundle;
 import 'brush_catalog.dart';
+import 'brush_performance.dart';
+import 'brush_performance_dialog.dart';
 import 'brush_shelf_layout.dart';
 import 'brush_exchange.dart';
 import 'brush_preferences.dart';
@@ -12,6 +14,14 @@ import 'pixel_tip_preview.dart';
 import 'sketch.dart' show DrawingTool, InkNib, PixelTip;
 import 'brush_library_panel.dart';
 import 'export_destination.dart';
+
+const penNibLabels = {
+  InkNib.direct: 'Direct round',
+  InkNib.stabilized: 'Stabilized round',
+  InkNib.pressure: 'Pressure pen',
+  InkNib.chisel: 'Chisel',
+  InkNib.tiltShading: 'Tilt shader',
+};
 
 /// Owned by one drawing session. The drawing and eraser choosers have separate positions.
 class TipChooserPosition {
@@ -608,6 +618,27 @@ class _BrushShelfState extends State<BrushShelf> {
 
   late bool quick = widget.position != null || widget.forPin || widget.erasing;
 
+  Future<void> testDefaults() async {
+    final defaults = await shelf.factoryShelf();
+    if (!mounted) return;
+    await showBrushPerformance(context, [
+      BrushProbe.builtIn('Sketch pencil', null),
+      for (final entry in penNibLabels.entries)
+        BrushProbe.builtIn(entry.value, entry.key),
+      for (final b in defaults.brushes)
+        BrushProbe.library(b, pixel: defaults.pixelTool(b)),
+    ], scope: 'Factory defaults');
+  }
+
+  Future<void> testBrush(LibraryBrush brush) => showBrushPerformance(
+    context, [BrushProbe.library(brush, pixel: shelf.pixelTool(brush))],
+  );
+
+  static const performanceItem = PopupMenuItem<String>(
+    value: 'performance',
+    child: Text('Test brush performance'),
+  );
+
   Widget _quickTipActions(LibraryBrush brush) {
     final favorite = shelf.favorites.contains(brush.id);
     final pins = shelf.pinnedTips;
@@ -617,6 +648,10 @@ class _BrushShelfState extends State<BrushShelf> {
       enabled: !busy,
       icon: const Icon(Icons.more_horiz),
       onSelected: (choice) {
+        if (choice == 'performance') {
+          testBrush(brush);
+          return;
+        }
         if (choice == 'groups') {
           editMembership(brush);
           return;
@@ -636,6 +671,7 @@ class _BrushShelfState extends State<BrushShelf> {
         });
       },
       itemBuilder: (_) => [
+        performanceItem,
         PopupMenuItem(
           value: 'favorite',
           enabled: !favoritesFull(brush),
@@ -877,21 +913,37 @@ class _BrushShelfState extends State<BrushShelf> {
                 PopupMenuButton<String>(
                   enabled: !busy,
                   tooltip: 'Library actions',
-                  onSelected: (key) => action(() async {
-                    if (key == 'import') {
-                      await load();
-                    } else if (key == 'new') {
-                      await editTip(current, duplicate: true);
-                    } else if (key == 'category') {
-                      await createCategory(open: true);
-                    } else if (key == 'export') {
-                      await export(
-                        visible,
-                        label: selectedCategory ?? 'Brush collection',
-                      );
-                    }
-                  }),
+                  onSelected: (key) => key == 'defaults'
+                      ? testDefaults()
+                      : key == 'visible'
+                      ? showBrushPerformance(context, [
+                          for (final b in visible)
+                            BrushProbe.library(b, pixel: shelf.pixelTool(b)),
+                        ], scope: 'Visible brushes')
+                      : action(() async {
+                        if (key == 'import') {
+                          await load();
+                        } else if (key == 'new') {
+                          await editTip(current, duplicate: true);
+                        } else if (key == 'category') {
+                          await createCategory(open: true);
+                        } else if (key == 'export') {
+                          await export(
+                            visible,
+                            label: selectedCategory ?? 'Brush collection',
+                          );
+                        }
+                      }),
                   itemBuilder: (_) => [
+                    const PopupMenuItem(
+                      value: 'defaults',
+                      child: Text('Test default brushes'),
+                    ),
+                    PopupMenuItem(
+                      enabled: visible.isNotEmpty,
+                      value: 'visible',
+                      child: const Text('Test visible brushes'),
+                    ),
                     PopupMenuItem(
                       enabled: shelf.pixelTool(current) == null,
                       value: 'new',
@@ -1111,20 +1163,23 @@ class _BrushShelfState extends State<BrushShelf> {
                         PopupMenuButton<String>(
                           tooltip: 'Options for ${b.name}',
                           enabled: !busy,
-                          onSelected: (value) => action(() async {
-                            if (value == '/new' || value == '/edit') {
-                              await editTip(b, duplicate: value == '/new');
-                            } else if (value == '/delete') {
-                              await delete(b);
-                            } else if (value == '/export' ||
-                                value == '/share') {
-                              await export([b], share: value == '/share');
-                            } else if (value == '/earlier' ||
-                                value == '/later') {
-                              shelf.movePin(b.id, value == '/earlier' ? -1 : 1);
-                            }
-                          }),
+                          onSelected: (value) => value == 'performance'
+                              ? testBrush(b)
+                              : action(() async {
+                                if (value == '/new' || value == '/edit') {
+                                  await editTip(b, duplicate: value == '/new');
+                                } else if (value == '/delete') {
+                                  await delete(b);
+                                } else if (value == '/export' ||
+                                    value == '/share') {
+                                  await export([b], share: value == '/share');
+                                } else if (value == '/earlier' ||
+                                    value == '/later') {
+                                  shelf.movePin(b.id, value == '/earlier' ? -1 : 1);
+                                }
+                              }),
                           itemBuilder: (_) => [
+                            performanceItem,
                             if (shelf.custom.contains(b.id))
                               const PopupMenuItem(
                                 value: '/edit',

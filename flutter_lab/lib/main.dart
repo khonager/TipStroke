@@ -134,14 +134,6 @@ typedef _ToolChoice = ({
   DrawingAction? action,
 });
 
-const _nibs = {
-  InkNib.direct: 'Direct round',
-  InkNib.stabilized: 'Stabilized round',
-  InkNib.pressure: 'Pressure pen',
-  InkNib.chisel: 'Chisel',
-  InkNib.tiltShading: 'Tilt shader',
-};
-
 typedef _PageCamera = ({double zoom, double rotation, Offset pan, int fittedTurns});
 
 class BookEditor extends StatefulWidget {
@@ -634,7 +626,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
         position: position,
         builtIns: erasing
             ? {DrawingTool.eraser: 'Round eraser', if (pixel != null) pixel: '${pixel.label} eraser'}
-            : {DrawingTool.pencil: 'Sketch pencil', ..._nibs},
+            : {DrawingTool.pencil: 'Sketch pencil', ...penNibLabels},
         selectedBuiltIn: builtIn,
         active: active,
         erasing: erasing,
@@ -1831,7 +1823,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
           brush?.name ??
           (lastDrawingTip == DrawingTool.pencil
               ? 'Sketch pencil'
-              : _nibs[doc.nib]!);
+              : penNibLabels[doc.nib]!);
       final label = current ? 'Brushes · $name' : 'Pinned brush: $name';
 
       Future<void> select() async {
@@ -1960,7 +1952,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
         value: _tipValue,
       ),
       brushName: doc.pixelTip?.label ?? (lastDrawingTip == DrawingTool.pencil
-          ? 'Sketch pencil' : doc.libraryBrush?.name ?? _nibs[doc.nib]!),
+          ? 'Sketch pencil' : doc.libraryBrush?.name ?? penNibLabels[doc.nib]!),
       onSelect: (tool) {
         if (tool == DrawingTool.pen) {
           _pickLibraryBrush();

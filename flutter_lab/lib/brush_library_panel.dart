@@ -2,6 +2,8 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'brush_catalog.dart';
+import 'brush_performance.dart';
+import 'brush_performance_dialog.dart';
 import 'brush_specimen.dart';
 import 'brush_source.dart';
 import 'brush_source_controls.dart';
@@ -149,6 +151,19 @@ Future<bool> tuneLibraryBrush(
                   child: ListView(
                     padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
                     children: [
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: TextButton.icon(
+                          icon: const Icon(Icons.speed),
+                          label: const Text('Test brush performance'),
+                          onPressed: () => showBrushPerformance(context, [
+                            BrushProbe.library(
+                              brush,
+                              title: title.trim().isEmpty ? null : title.trim(),
+                            ),
+                          ]),
+                        ),
+                      ),
                       if (editMetadata) ...[
                         TextFormField(
                           initialValue: title,

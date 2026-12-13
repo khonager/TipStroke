@@ -1,5 +1,10 @@
 # Performance
 
+Use the [brush library meter](BRUSH_LIBRARY.md#brush-performance-in-the-shared-editor)
+to compare CPU paint time across brushes on one device. The meter uses a
+fixed 60 Hz reference even on high-refresh displays. Use the frame pacing
+checks below to measure visible updates.
+
 ## Shared editor frame pacing
 
 The embedded Android editor requests the fastest advertised refresh rate at
