@@ -229,6 +229,51 @@ void main() {
     expect(find.byTooltip('Close layers').hitTestable(), findsOneWidget);
     await tester.tap(find.byTooltip('Close layers'));
     await tester.pumpAndSettle();
+    rotations.add(0);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('dock-select')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Polygon selection'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Select all'));
+    await tester.pumpAndSettle();
+    final selectedRegion = doc.region;
+    expect(selectedRegion, isNotNull);
+    final polygon = find.byTooltip('Polygon selection');
+    final lasso = find.byTooltip('Lasso selection');
+    final hint = find.text('Tap corners, then tap the first dot to close.');
+    for (final (turns, axis) in [
+      (0, const Offset(1, 0)),
+      (1, const Offset(0, 1)),
+      (3, const Offset(0, -1)),
+      (2, const Offset(-1, 0)),
+      (0, const Offset(1, 0)),
+    ]) {
+      rotations.add(turns);
+      await tester.pumpAndSettle();
+      expect(polygon.hitTestable(), findsOneWidget);
+      expect(find.byTooltip('Reference strokes').hitTestable(), findsOneWidget);
+      final row = tester.getCenter(lasso) - tester.getCenter(polygon);
+      expect((row / row.distance - axis).distance, lessThan(0.001));
+      final text = tester.renderObject<RenderBox>(hint);
+      final baseline =
+          text.localToGlobal(const Offset(1, 0)) -
+          text.localToGlobal(Offset.zero);
+      expect((baseline - axis).distance, lessThan(0.001));
+      if (turns == 1) {
+        final add = find.byWidgetPredicate(
+          (widget) => widget is IconButton && widget.tooltip == 'Add to selection',
+        );
+        await tester.tap(add);
+        await tester.pumpAndSettle();
+        expect(tester.widget<IconButton>(add).isSelected, isTrue);
+      }
+      expect(doc.region, same(selectedRegion));
+      expect(tester.renderObject(view.canvas), same(surface));
+    }
+    await tester.tap(find.byTooltip('Deselect'));
+    await tester.pumpAndSettle();
+    expect(doc.region, isNull);
     await tester.tap(find.byType(BackButton));
     for (var i = 0; i < 500 && routes.active.value; i++) {
       await view.cycle();

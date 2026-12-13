@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'display_rotation.dart';
 import 'selection_geometry.dart';
 import 'sketch.dart';
 
@@ -47,7 +46,7 @@ class SelectionControls extends StatelessWidget {
       VoidCallback? onHold,
     }) => IconButton(
       tooltip: label,
-      icon: UprightControl(child: Icon(icon)),
+      icon: Icon(icon),
       isSelected: selected,
       style: selected == true
           ? IconButton.styleFrom(

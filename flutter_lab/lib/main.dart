@@ -2158,12 +2158,27 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
           ),
       ],
     );
-    final selection = doc.tool == DrawingTool.select ? selectionControls : null;
+    // Rotate the whole panel so its rows, text and hit targets share the
+    // device's axes. Keep it attached to the stationary dock.
+    final selection = doc.tool == DrawingTool.select
+        ? RotatedBox(
+            quarterTurns: turns,
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                maxWidth: turns.isOdd ? 340 : double.infinity,
+              ),
+              child: SingleChildScrollView(
+                primary: false,
+                child: selectionControls,
+              ),
+            ),
+          )
+        : null;
 
     final deselect = doc.region != null && selection == null
         ? IconButton(
             tooltip: 'Deselect',
-            icon: const Icon(Icons.deselect),
+            icon: const UprightControl(child: Icon(Icons.deselect)),
             onPressed: () => setState(() => doc.region = null),
           )
         : null;
