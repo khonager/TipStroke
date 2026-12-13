@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'dart:ui' show DisplayFeatureType;
 import 'display_rotation.dart';
 
 import 'package:flutter/foundation.dart' show ValueListenable;
@@ -85,10 +86,30 @@ class CanvasHeader extends StatelessWidget {
     required this.more,
     required this.layerName,
     required this.openLayers,
+    this.besideCamera = false,
     this.colors,
     required this.touchMode,
     required this.zoomPercent,
   });
+  final bool besideCamera;
+
+  // With compact controls the left group needs 80 + 4 + 78 logical pixels,
+  // and the right group needs 38 + 4 + 120 (plus touch mode on wider phones).
+  static bool canSpanCamera(MediaQueryData media) {
+    final width = media.size.width;
+    if (width < 360 || width >= 550 || media.padding.horizontal != 0 ||
+        media.size.height <= width) return false;
+    final cameras = media.displayFeatures.where(
+      (f) => f.type == DisplayFeatureType.cutout && f.bounds.top <= 0,
+    );
+    if (cameras.length != 1) return false;
+    final hole = cameras.single.bounds;
+    const clearance = 162 + 4 + 3;
+    final right = clearance + (width >= 440 ? 44 : 0);
+    return hole.left >= clearance && width - hole.right >= right &&
+        hole.bottom <= 46 && media.padding.top <= hole.bottom + 1;
+  }
+
   final String title, layerName;
   final VoidCallback? exit, undo, redo;
   final Widget Function(bool withLabel) exportMenu;
@@ -102,7 +123,7 @@ class CanvasHeader extends StatelessWidget {
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, constraints) {
       final width = constraints.maxWidth;
-      final side = width < 440 ? 40.0 : 46.0;
+      final side = besideCamera || width < 440 ? 40.0 : 46.0;
       final scaler = MediaQuery.textScalerOf(context);
       final layerHeight = math.max(
         side,
@@ -119,9 +140,9 @@ class CanvasHeader extends StatelessWidget {
       );
       return Padding(
         padding: EdgeInsets.fromLTRB(
-          width < 360 ? 5 : 10,
-          7,
-          width < 360 ? 5 : 10,
+          besideCamera ? 4 : width < 360 ? 5 : 10,
+          besideCamera ? 4 : 7,
+          besideCamera ? 4 : width < 360 ? 5 : 10,
           3,
         ),
         child: IconButtonTheme(
@@ -157,7 +178,7 @@ class CanvasHeader extends StatelessWidget {
                     ),
                   ),
                 ),
-              ] else
+              ] else if (!besideCamera)
                 const Spacer(),
               const SizedBox(width: 4),
               ChromeIsland(
@@ -182,7 +203,7 @@ class CanvasHeader extends StatelessWidget {
                           onTap: open,
                           child: SizedBox(
                             height: layerHeight,
-                            width: width >= 760
+                            width: besideCamera ? 78 : width >= 760
                                 ? 144
                                 : width >= 425
                                 ? 106
@@ -233,7 +254,7 @@ class CanvasHeader extends StatelessWidget {
                   },
                 ),
               ),
-              SizedBox(width: width < 360 ? 4 : 7),
+              if (besideCamera) const Spacer() else SizedBox(width: width < 360 ? 4 : 7),
               if (colors != null) ...[
                 ChromeIsland(child: SizedBox(width: width < 700 ? 38 : 142, child: colors)),
                 const SizedBox(width: 4),

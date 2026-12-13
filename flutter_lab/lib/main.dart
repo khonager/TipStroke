@@ -2128,6 +2128,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
             onPressed: () => setState(() => doc.region = null),
           )
         : null;
+    final besideCamera = CanvasHeader.canSpanCamera(MediaQuery.of(context));
     Widget workspace(Widget controls) => Stack(
       key: _deskKey,
       fit: StackFit.expand,
@@ -2135,7 +2136,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
         if (widget.book case final book?)
           PageDesk(key: _pages, book: book, paper: paper, onTurn: _turnPage)
         else paper,
-        SafeArea(child: controls),
+        SafeArea(top: !besideCamera, child: controls),
       ],
     );
     final editor = PopScope<void>(
@@ -2171,6 +2172,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
               children: [
                 if (!_controlsHidden && _strokeViewport == null)
                   _drawingChrome(CanvasHeader(
+                    besideCamera: besideCamera,
                     title: widget.title,
                     colors: inkControls,
                     exit: Navigator.canPop(context) ? _exitEditor : null,
