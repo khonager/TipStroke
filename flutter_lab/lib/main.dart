@@ -1934,7 +1934,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     final tools = ToolDock(
       eraserAnchor: _eraserButton,
       toolsAnchor: _toolsButton,
-      compact: !tablet && (landscapeRails || turns.isOdd),
+      compact: true,
       slotExtent: tablet ? 48 : 44,
       showBrushButton: false,
       currentTool: doc.tool,

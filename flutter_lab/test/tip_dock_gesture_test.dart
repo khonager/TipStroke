@@ -70,7 +70,7 @@ void main() {
     expect(readout('${(doc.tipOpacity * 100).round()}%'), findsOneWidget);
     final eraserSettings = (doc.size, doc.tipOpacity);
     await t.pump(const Duration(milliseconds: 301));
-    expect(find.text('Eraser'), findsOneWidget);
+    expect(find.text('Eraser'), findsNothing);
     expect(find.byType(TipAdjustmentStamp), findsNothing);
     await t.longPress(eraser);
     await t.pump();

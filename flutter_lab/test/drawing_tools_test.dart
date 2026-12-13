@@ -31,7 +31,7 @@ void main() {
     for (int i = 0; i < 100 && surface.evaluate().isEmpty; i++) {
       await cycle();
     }
-    await t.tap(find.text('Tools'));
+    await t.tap(find.byKey(const ValueKey('dock-tools')));
     await t.pumpAndSettle();
     await t.tap(find.text('Lasso fill'));
     await t.pumpAndSettle();
@@ -79,7 +79,7 @@ void main() {
     final before = await read();
     expect(before.read(384, 512) >>> 24, 255);
     expect(find.byKey(const ValueKey('dock-eraser')), findsOneWidget);
-    await t.tap(find.text('Tools'));
+    await t.tap(find.byKey(const ValueKey('dock-tools')));
     await t.pumpAndSettle();
     await t.tap(find.text('Color push'));
     await t.pumpAndSettle();
