@@ -1,10 +1,11 @@
+import 'arrange.dart';
 import 'dart:io';
 import 'dart:math' as math;
 import 'display_rotation.dart';
 import 'gallery_inspection.dart';
 import 'gallery_vault.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/gestures.dart' show HitTestResult;
+import 'package:flutter/gestures.dart' show HitTestResult, kLongPressTimeout;
 import 'package:flutter/rendering.dart' show BoxHitTestEntry, RenderMetaData;
 import 'package:path_provider/path_provider.dart';
 
@@ -50,7 +51,9 @@ class _GalleryPageState extends State<GalleryPage> {
   late GalleryStore store;
   late GalleryLayout layout;
   String? stack;
-  bool selecting = false, reordering = false;
+  bool selecting = false;
+  List<String>? _draftOrder;
+  bool get reordering => _draftOrder != null;
   bool _previewSizeOpen = false;
   double? _previewSizeDraft;
   final inspectionCache = InspectionCache();
@@ -145,7 +148,7 @@ class _GalleryPageState extends State<GalleryPage> {
 
   Future<void> _takeProject() async {
     final channel = widget.incomingProjects;
-    if (channel == null || !initialized || busy || !_incoming) return;
+    if (channel == null || !initialized || busy || reordering || !_incoming) return;
     _incoming = false;
     setState(() => busy = true);
     final String? path;
@@ -164,7 +167,7 @@ class _GalleryPageState extends State<GalleryPage> {
     final file = File(path);
     busy = false;
     await _perform(() async {
-      trash = selecting = reordering = false;
+      trash = selecting = false;
       selected.clear();
       stack = null;
       await _importPackageFile(file);
@@ -657,13 +660,30 @@ class _GalleryPageState extends State<GalleryPage> {
   void _selectDrawings() => setState(() {
     _previewSizeOpen = false;
     selecting = true;
-    reordering = false;
+    _draftOrder = null;
   });
 
   void _toggleReorder() => setState(() {
     _previewSizeOpen = false;
-    reordering = !reordering;
+    _draftOrder = layout.visibleIds(projects, stack);
   });
+
+  void _moveDraft(int from, int to, bool after) => setState(() {
+    final ids = _draftOrder!;
+    final destination = (to + (after ? 1 : 0) - (from < to ? 1 : 0))
+        .clamp(0, ids.length - 1);
+    ids.insert(destination, ids.removeAt(from));
+  });
+
+  Future<void> _saveOrder() => _perform(() async {
+    final order = _draftOrder!;
+    final moved = order.toSet();
+    layout.order
+      ..removeWhere(moved.contains)
+      ..addAll(order);
+    await layout.save();
+    _draftOrder = null;
+  }, reloadGallery: false);
 
   void _back() {
     if (_previewSizeOpen) {
@@ -671,7 +691,8 @@ class _GalleryPageState extends State<GalleryPage> {
       return;
     }
     if (reordering) {
-      setState(() => reordering = false);
+      setState(() => _draftOrder = null);
+      _takeProject();
       return;
     }
     if (selecting) {
@@ -704,7 +725,7 @@ class _GalleryPageState extends State<GalleryPage> {
         ? <String>[]
         : trash
         ? byId.keys.toList()
-        : layout.visibleIds(projects, stack);
+        : _draftOrder ?? layout.visibleIds(projects, stack);
     final visibleDrawings = stack == null ? byId.keys : ids;
     final allSelected =
         visibleDrawings.isNotEmpty && visibleDrawings.every(selected.contains);
@@ -721,6 +742,8 @@ class _GalleryPageState extends State<GalleryPage> {
           title: Text(
             selecting
                 ? '${selected.length} selected'
+                : reordering
+                ? 'Drag to reorder'
                 : trash
                 ? 'Trash'
                 : stack != null
@@ -735,13 +758,19 @@ class _GalleryPageState extends State<GalleryPage> {
                   tooltip: selecting
                       ? 'Cancel selection'
                       : reordering
-                      ? 'Done reordering'
+                      ? 'Cancel arranging'
                       : 'Back to drawings',
                   onPressed: busy ? null : _back,
-                  icon: const Icon(Icons.arrow_back),
+                  icon: Icon(reordering ? Icons.close : Icons.arrow_back),
                 )
               : null,
           actions: [
+            if (reordering)
+              IconButton(
+                tooltip: 'Save order',
+                onPressed: busy ? null : _saveOrder,
+                icon: const Icon(Icons.check),
+              ),
             if (initialized && !trash && !selecting && !reordering)
               compactHeader
                   ? IconButton.filled(
@@ -871,7 +900,7 @@ class _GalleryPageState extends State<GalleryPage> {
                 ],
               ),
             ],
-            if (initialized && !trash && !selecting)
+            if (initialized && !trash && !selecting && !reordering)
               PopupMenuButton<String>(
                 tooltip: 'Gallery options',
                 enabled: !busy,
@@ -885,7 +914,7 @@ class _GalleryPageState extends State<GalleryPage> {
                   } else if (s == 'reorder') {
                     _toggleReorder();
                   } else if (s == 'trash') {
-                    reordering = false;
+                    _draftOrder = null;
                     _previewSizeOpen = false;
                     _toggleTrash();
                   } else if (s == 'settings') {
@@ -904,7 +933,7 @@ class _GalleryPageState extends State<GalleryPage> {
                   ),
                   PopupMenuItem(
                     value: 'reorder',
-                    child: Text(reordering ? 'Done reordering' : 'Reorder'),
+                    child: const Text('Reorder'),
                   ),
                   const PopupMenuItem(
                     value: 'select',

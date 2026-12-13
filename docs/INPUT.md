@@ -707,3 +707,7 @@ independently of the fixed Eraser, Select and Tools buttons.
 Hold **Eraser** to select it and show the same sliders for its tip. The
 Eraser button shows the current value while you adjust it. Tap the active
 Eraser to choose a different eraser tip.
+
+### Arranging items
+
+In Drawings, choose **Reorder** to drag several cards into order. A checkmark saves the draft and X or Back cancels it. While arranging, a center drop reorders cards. Outside this mode, hold a drawing and drop it on another to create a stack. Movable items gently rock unless the device requests reduced motion.

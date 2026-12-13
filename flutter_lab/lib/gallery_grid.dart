@@ -72,6 +72,10 @@ extension _GalleryGrid on _GalleryPageState {
     bool after,
   ) async {
     if (from == to || from < 0 || to < 0) return;
+    if (reordering) {
+      _moveDraft(from, to, after);
+      return;
+    }
     final source = ids[from], target = ids[to];
     if (group && stack == null && !layout.stacks.containsKey(source)) {
       await _perform(() async {
@@ -118,8 +122,10 @@ extension _GalleryGrid on _GalleryPageState {
           );
           return (
             id: key.value,
-            group: stack == null && !layout.stacks.containsKey(source) && group.contains(p),
-            after: p.dy > size.height / 2 || p.dx > size.width / 2,
+            group: !reordering && stack == null && !layout.stacks.containsKey(source) && group.contains(p),
+            after: reordering && group.contains(p)
+                ? _draftOrder!.indexOf(source) < _draftOrder!.indexOf(key.value)
+                : p.dy > size.height / 2 || p.dx > size.width / 2,
           );
         }
       }
@@ -156,7 +162,6 @@ extension _GalleryGrid on _GalleryPageState {
         artworkRatios: ids.map((id) => byId[id]?.aspectRatio ?? 1.4),
         previewSize: _previewSizeDraft ?? layout.previewSize,
         requireCaption: selecting || trash || reordering,
-        extraCaption: reordering ? 40 : 0,
       );
       final showCaption = masonry.caption > 0;
       final pixelWidth = masonry.widestCard * View.of(context).devicePixelRatio;
@@ -285,7 +290,7 @@ extension _GalleryGrid on _GalleryPageState {
                   ),
                 ),
                 if (showCaption) SizedBox(
-                  height: masonry.caption - (reordering ? 40 : 0),
+                  height: masonry.caption,
                   child: Row(
                     children: [
                       Expanded(
@@ -353,29 +358,6 @@ extension _GalleryGrid on _GalleryPageState {
                     ],
                   ),
                 ),
-                if (reordering)
-                  SizedBox(
-                    height: 40,
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceAround,
-                      children: [
-                        for (final (offset, title, icon) in [
-                          (-1, 'Earlier', Icons.arrow_back),
-                          (1, 'Later', Icons.arrow_forward),
-                        ])
-                          IconButton(
-                            tooltip: '$title $name',
-                            icon: Icon(icon),
-                            onPressed:
-                                busy ||
-                                    index + offset < 0 ||
-                                    index + offset >= ids.length
-                                ? null
-                                : () => _moveCard(ids, index, index + offset),
-                          ),
-                      ],
-                    ),
-                  ),
               ],
             ),
           );
@@ -387,6 +369,8 @@ extension _GalleryGrid on _GalleryPageState {
             metaData: _GalleryCardId(id),
             behavior: HitTestBehavior.opaque,
             child: LongPressDraggable<String>(
+              key: ValueKey(reordering),
+              delay: reordering ? const Duration(milliseconds: 120) : kLongPressTimeout,
               data: id,
               maxSimultaneousDrags: 1,
               onDragStarted: () {
@@ -424,7 +408,7 @@ extension _GalleryGrid on _GalleryPageState {
               childWhenDragging: Opacity(opacity: .4, child: card),
               child: ValueListenableBuilder(
                 valueListenable: _dropHighlight,
-                child: card,
+                child: reordering ? ArrangeWiggle(index: index, child: card) : card,
                 builder: (_, target, child) {
                   Border? border;
                   if (target != null && target.id == id) {

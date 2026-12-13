@@ -89,7 +89,7 @@ void main() {
     },
   );
   testWidgets(
-    'gallery persists size, opens projects and reorders by arrows and dragging',
+    'gallery persists size, opens projects and stages drag reordering and supports cancellation',
     (t) async {
       t.view
         ..devicePixelRatio = 1
@@ -155,7 +155,12 @@ void main() {
         await t.tap(find.byTooltip('Gallery options'));
         await t.pumpAndSettle();
         await t.tap(find.text(name));
-        await t.pumpAndSettle();
+        if (name == 'Reorder') {
+          await t.pump();
+          await t.pump(const Duration(milliseconds: 400));
+        } else {
+          await t.pumpAndSettle();
+        }
       }
 
       await launch();
@@ -258,7 +263,21 @@ void main() {
       await t.tap(find.byTooltip('Close preview size'));
       await t.pumpAndSettle();
       await menu('Reorder');
-      await t.tap(find.byTooltip('Later Page 0'));
+      Future<void> moveFirst() async {
+        final move = await t.startGesture(t.getCenter(find.text('Page 0')));
+        await t.pump(const Duration(milliseconds: 200));
+        await move.moveTo(t.getCenter(find.byKey(ValueKey('drop-${projects[1].id}'))));
+        await t.pump();
+        await move.up();
+        await ready();
+      }
+      await moveFirst();
+      await t.tap(find.byTooltip('Cancel arranging'));
+      await t.pumpAndSettle();
+      expect(t.getTopLeft(find.text('Page 0')).dx,
+          lessThan(t.getTopLeft(find.text('Page 1')).dx));
+      await menu('Reorder');
+      await moveFirst();
       await ready();
       expect(
         t.getTopLeft(find.text('Page 1')).dx,
@@ -306,6 +325,8 @@ void main() {
         t.getTopLeft(find.text('Page 0')).dx,
         lessThan(t.getTopLeft(find.text('Page 1')).dx),
       );
+      await t.tap(find.byTooltip('Save order'));
+      await ready();
       final groupDrag = await t.startGesture(t.getCenter(find.text('Page 0')));
       await t.pump(const Duration(milliseconds: 600));
       await groupDrag.moveTo(
@@ -317,7 +338,7 @@ void main() {
       await groupDrag.up();
       await ready();
       expect(find.text('2 drawings'), findsOneWidget);
-      await menu('Done reordering');
+
       Rect sheet(int i) => t.getRect(
         find.descendant(
           of: find.byKey(ValueKey('stack-sheet-$i')),
