@@ -1,4 +1,5 @@
 import 'dart:typed_data';
+import 'package:flutter/semantics.dart' show CustomSemanticsAction;
 import 'export_destination.dart';
 import 'dart:async';
 import 'dart:io';
@@ -1633,8 +1634,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
 
   Future<void> _canvasAction(String v, {BuildContext? anchor}) async {
     if (_blockingFill) return;
-    if (v != 'fit' &&
-        doc.hasFloatingMove &&
+    if (doc.hasFloatingMove &&
         await surface.currentState?.placeMove() != true)
       return;
     if (!mounted) return;
@@ -1698,8 +1698,8 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
           exportCurrentFrame: () => exportArtwork(context, doc, widget.title),
         ),
       );
-    } else if (v == 'fit' || v == 'actual-pixels') {
-      surface.currentState?.fit(actualPixels: v == 'actual-pixels');
+    } else if (v == 'actual-pixels') {
+      surface.currentState?.fit(actualPixels: true);
     } else if (v == 'canvas-preview') {
       setState(() => _previewOpen = !_previewOpen);
     } else if (v == 'hide-controls') {
@@ -2319,7 +2319,11 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
                         ),
                       ),
                     ),
-                    more: PopupMenuButton<String>(
+                    more: Semantics(
+                      customSemanticsActions: {
+                        const CustomSemanticsAction(label: 'Fit canvas'): () => surface.currentState?.fit(),
+                      },
+                      child: PopupMenuButton<String>(
                       key: _canvasActionsButton,
                       tooltip: 'Canvas actions',
                       icon: const UprightControl(child: Icon(Icons.more_horiz)),
@@ -2346,10 +2350,6 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
                         const PopupMenuItem(
                           value: 'document',
                           child: Text('Canvas and layers'),
-                        ),
-                        const PopupMenuItem(
-                          value: 'fit',
-                          child: Text('Fit canvas'),
                         ),
                         const PopupMenuItem(
                           value: 'actual-pixels',
@@ -2407,6 +2407,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
                         if (_measurements != null)
                           const PopupMenuItem(value: 'copy-diagnostics', child: Text('Copy diagnostics')),
                       ],
+                      ),
                     ),
                   )),
                 if (committingPhoto) const LinearProgressIndicator(),
