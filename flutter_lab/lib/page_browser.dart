@@ -363,7 +363,7 @@ class _BrowserState extends State<_Browser> {
       return InkWell(onTap: () => finish('select', index), child: card());
     }
     return DragTarget<int>(
-      onWillAcceptWithDetails: (d) => d.data != index,
+      onWillAcceptWithDetails: (d) => edge != null && d.data != index,
       onAcceptWithDetails: (d) {
         if (draft != order) return;
         setState(() => order.insert(slot, order.removeAt(order.indexOf(d.data))));
@@ -382,7 +382,9 @@ class _BrowserState extends State<_Browser> {
           onDragUpdate: (d) => edge?.startAutoScrollIfNecessary(
             Rect.fromCenter(center: d.globalPosition, width: 1, height: 96),
           ),
-          onDragEnd: (_) => stopDrag(),
+          // The source tile can leave the grid before a long drag ends.
+          onDragCompleted: stopDrag,
+          onDraggableCanceled: (_, _) => stopDrag(),
           feedback: Transform.translate(
             offset: const Offset(-44, -80),
             child: Material(
@@ -450,55 +452,55 @@ class _BrowserState extends State<_Browser> {
                       onPressed: () => endArrange(save: true),
                     ),
                   ] else ...[
-                  IconButton(
-                    tooltip: 'Add page',
-                    icon: const Icon(Icons.note_add_outlined),
-                    onPressed: () => finish('add'),
-                  ),
-                  PopupMenuButton<String>(
-                    tooltip: 'Page options',
-                    onSelected: (action) async {
-                      if (action == 'arrange') {
-                        FocusScope.of(context).unfocus();
-                        setState(() => draft = List.generate(b.count, (i) => i));
-                        return;
-                      }
-                      if (action.startsWith('layout-')) {
-                        finish('layout', int.parse(action.substring(7)));
-                        return;
-                      }
-                      finish(action);
-                    },
-                    itemBuilder: (_) => [
-                      const PopupMenuItem(
-                        value: 'duplicate',
-                        child: Text('Duplicate current page'),
-                      ),
-                      PopupMenuItem(
-                        value: 'arrange',
-                        enabled: b.count > 1,
-                        child: const Text('Arrange pages'),
-                      ),
-                      PopupMenuItem(
-                        value: 'delete',
-                        enabled: b.count > 1,
-                        child: const Text('Remove current page'),
-                      ),
-                      PopupMenuItem(
-                        value: 'undo',
-                        enabled: b.canUndoOrder,
-                        child: const Text('Undo page operation'),
-                      ),
-                      const PopupMenuDivider(),
-                      for (final direction in PageLayout.values)
-                        CheckedPopupMenuItem(
-                          value: 'layout-${direction.index}',
-                          checked: b.layout == direction,
-                          child: Text(direction.label),
+                    IconButton(
+                      tooltip: 'Add page',
+                      icon: const Icon(Icons.note_add_outlined),
+                      onPressed: () => finish('add'),
+                    ),
+                    PopupMenuButton<String>(
+                      tooltip: 'Page options',
+                      onSelected: (action) {
+                        if (action == 'arrange') {
+                          FocusScope.of(context).unfocus();
+                          setState(() => draft = List.generate(b.count, (i) => i));
+                          return;
+                        }
+                        if (action.startsWith('layout-')) {
+                          finish('layout', int.parse(action.substring(7)));
+                          return;
+                        }
+                        finish(action);
+                      },
+                      itemBuilder: (_) => [
+                        const PopupMenuItem(
+                          value: 'duplicate',
+                          child: Text('Duplicate current page'),
                         ),
-                    ],
-                  ),
-                  CloseButton(onPressed: () => Navigator.pop(context)),
+                        PopupMenuItem(
+                          value: 'arrange',
+                          enabled: b.count > 1,
+                          child: const Text('Arrange pages'),
+                        ),
+                        PopupMenuItem(
+                          value: 'delete',
+                          enabled: b.count > 1,
+                          child: const Text('Remove current page'),
+                        ),
+                        PopupMenuItem(
+                          value: 'undo',
+                          enabled: b.canUndoOrder,
+                          child: const Text('Undo page operation'),
+                        ),
+                        const PopupMenuDivider(),
+                        for (final direction in PageLayout.values)
+                          CheckedPopupMenuItem(
+                            value: 'layout-${direction.index}',
+                            checked: b.layout == direction,
+                            child: Text(direction.label),
+                          ),
+                      ],
+                    ),
+                    CloseButton(onPressed: () => Navigator.pop(context)),
                   ],
                 ],
               ),
