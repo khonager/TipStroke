@@ -14,6 +14,29 @@ import 'support/editor_document.dart';
 import 'support/canvas_snapshot.dart';
 
 void main() {
+  for (final density in [1.0, 2.625, 3.0]) {
+    testWidgets('Actual pixels aligns rotated art at ${density}x density', (t) async {
+      t.view.devicePixelRatio = density;
+      addTearDown(t.view.resetDevicePixelRatio);
+      final view = CanvasSnapshot(t);
+      await view.open(Sketch(width: 127, height: 65)..galleryRotationQuarterTurns = 1);
+      await t.tap(find.byTooltip('Canvas actions'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Actual pixels (100%)'));
+      await t.pumpAndSettle();
+      final origin = view.screen(0, 0) * density;
+      expect(origin.dx, closeTo(origin.dx.round(), .0001));
+      expect(origin.dy, closeTo(origin.dy.round(), .0001));
+      expect((view.screen(1, 0) * density - origin).distance, closeTo(1, .0001));
+      expect((view.screen(0, 1) * density - origin).distance, closeTo(1, .0001));
+      expect(view.paper.widget.zoomPercent.value, 100);
+      expect(view.paper.widget.doc.undoCount, 0);
+      view.paper.fit();
+      await t.pumpAndSettle();
+      expect(view.paper.zoom, 1);
+    });
+  }
+
   testWidgets('pan and pinch outside Layers without marking or closing', (t) async {
     final view = CanvasSnapshot(t);
     await view.open(Sketch(width: 512, height: 512));

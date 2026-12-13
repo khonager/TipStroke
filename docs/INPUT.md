@@ -636,6 +636,8 @@ On portrait phones with enough space beside a reported camera cutout, the header
 
 With Layers open, drag or pinch outside the panel to pan, zoom and rotate without painting. Tap outside to dismiss Layers.
 
+Choose **Canvas actions → Actual pixels (100%)** to center the drawing at one physical screen pixel per drawing pixel. This snaps the page to its saved quarter-turn and aligns the artwork with the physical pixel grid. The document size stays unchanged.
+
 A quick two-finger pinch inward fits the canvas on release. Fit uses the full viewport beneath the floating controls, preserving the drawing’s aspect ratio without an extra border. Close the span by roughly a third within 280 milliseconds and lift while still moving inward. A slower pinch, a pause, or reversing direction keeps manual zoom. The Fit command uses the same 220 ms eased return to center, scale and the saved page orientation. New input interrupts the transition.
 
 The previous-tool pen shortcut and brush shelf wait for a floating image move to finish before changing the drawing tool. If the source image cannot be rendered, the selection stays active for retry or cancellation.

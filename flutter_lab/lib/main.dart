@@ -1667,8 +1667,8 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
           exportCurrentFrame: () => exportArtwork(context, doc, widget.title),
         ),
       );
-    } else if (v == 'fit') {
-      surface.currentState?.fit();
+    } else if (v == 'fit' || v == 'actual-pixels') {
+      surface.currentState?.fit(actualPixels: v == 'actual-pixels');
     } else if (v == 'canvas-preview') {
       setState(() => _previewOpen = !_previewOpen);
     } else if (v == 'hide-controls') {
@@ -2273,6 +2273,10 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
                         const PopupMenuItem(
                           value: 'fit',
                           child: Text('Fit canvas'),
+                        ),
+                        const PopupMenuItem(
+                          value: 'actual-pixels',
+                          child: Text('Actual pixels (100%)'),
                         ),
                         PopupMenuItem(
                           value: 'canvas-preview',
@@ -3075,7 +3079,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
     vsync: this,
     duration: const Duration(milliseconds: 220),
   )..addListener(_animateFit);
-  ({double scale, double angle, Offset centerOffset})? fitStart;
+  ({double scale, double angle, Offset centerOffset, bool actualPixels})? fitStart;
   int? _fitTileStep, _fitTileFrame;
   int _fitTileRefinements = 0;
   bool _fitTilesDeferred = false;
@@ -3226,13 +3230,13 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
     final remaining = math.pow(1 - fitAnimation.value, 3.2).toDouble();
     final progress = 1 - remaining;
     if (progress >= 1) {
-      _finishFit();
+      _finishFit(start.actualPixels);
       return;
     }
     setState(() {
       // Both original editors interpolate magnification by a ratio and move
       // the document point beneath the viewport center toward the paper center.
-      final target = _fitScale(widget.doc.galleryRotationQuarterTurns);
+      final target = _targetScale(start.actualPixels);
       final scale = start.scale * math.exp(math.log(target / start.scale) * progress);
       zoom = scale / _fitScale(fittedTurns);
       rotation = _fitAngle + start.angle * remaining;
@@ -3240,27 +3244,43 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
     });
   }
 
-  void _finishFit() {
+  double _targetScale(bool actualPixels) => actualPixels
+      ? 1 / View.of(context).devicePixelRatio
+      : _fitScale(widget.doc.galleryRotationQuarterTurns);
+
+  void _finishFit(bool actualPixels) {
     fitStart = null;
     setState(() {
-      zoom = 1;
       restoreOrientation();
+      zoom = 1;
       pan = Offset.zero;
+      if (!actualPixels) return;
+      final density = View.of(context).devicePixelRatio;
+      zoom = 1 / (density * _fitScale(fittedTurns));
+      // Center to the nearest physical pixel boundary, including odd-sized
+      // artwork and the fractional logical offsets of the page viewport.
+      final half = Offset(widget.doc.width / 2, widget.doc.height / 2);
+      final box = context.findRenderObject() as RenderBox;
+      final corner = box.localToGlobal(_fitViewport.center) * density -
+          rotate(half, rotation);
+      pan = (Offset(corner.dx.roundToDouble(), corner.dy.roundToDouble()) -
+          corner) / density;
     });
   }
 
-  void fit() {
+  void fit({bool actualPixels = false}) {
     if (area.isEmpty || MediaQuery.disableAnimationsOf(context)) {
-      _finishFit();
+      _finishFit(actualPixels);
       return;
     }
     fitStart = (
+      actualPixels: actualPixels,
       scale: base * zoom,
       angle: math.atan2(math.sin(rotation - _fitAngle), math.cos(rotation - _fitAngle)),
       centerOffset: rotate(pan, -rotation) / (base * zoom),
     );
     _fitTileStep = overviewStep(
-      _fitScale(widget.doc.galleryRotationQuarterTurns) * View.of(context).devicePixelRatio,
+      _targetScale(actualPixels) * View.of(context).devicePixelRatio,
       Sketch.tileSize,
     );
     fitAnimation.forward(from: 0);
