@@ -630,7 +630,10 @@ to resize it while preserving its proportions. Push it past either side and
 release to tuck it into a small drop. Pull the drop inward to restore the preview.
 During a move, a trash target appears at the bottom. Release there to dismiss the
 preview, or choose **Hide canvas preview** in the menu. Both actions affect only
-the editor overlay. Committed drawing changes refresh the visible thumbnail.
+the editor overlay. While drawing, the visible preview reuses the main canvas's
+cached stroke tiles at up to 20 updates per second. It skips work when tucked.
+The full thumbnail refreshes after each edit. The temporary view can include
+onion skins and may miss uncached tiles until the final refresh.
 
 Landscape phone size and opacity controls share a pair of vertical tracks along the tip rail. Portrait keeps paired horizontal tracks above the tips.
 

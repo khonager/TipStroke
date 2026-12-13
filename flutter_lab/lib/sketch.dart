@@ -343,6 +343,18 @@ class Sketch {
     backgroundOnly: backgroundOnly,
   );
 
+  // Share only row-major tile addresses with the live preview. In-progress
+  // buffers stay private to the editor and never enter a save snapshot.
+  Iterable<int> get strokeTileIndices sync* {
+    final targets = _eraseTargets;
+    final keys = targets == null
+        ? _before?.keys ?? const <int>[]
+        : targets.expand((target) => target.before.keys).toSet();
+    for (final key in keys) {
+      yield key ~/ _stride * columns + key % _stride;
+    }
+  }
+
   SketchDiskImage snapshotForCanvasPreview() =>
       _snapshot(currentFrameOnly: true, showAppearancePreview: true);
 

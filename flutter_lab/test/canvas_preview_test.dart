@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ink_lab/canvas_preview.dart';
 import 'package:ink_lab/main.dart';
 import 'package:ink_lab/sketch.dart';
+import 'support/canvas_snapshot.dart';
 
 class _CountingSketch extends Sketch {
   _CountingSketch() : super(width: 16, height: 16);
@@ -20,6 +21,44 @@ class _CountingSketch extends Sketch {
 }
 
 void main() {
+  testWidgets('canvas preview shows wet ink before lift and removes cancelled ink', (t) async {
+    final view = CanvasSnapshot(t);
+    await view.open(Sketch(width: 512, height: 512)..setBackground(0xffffffff, 1));
+    await t.tap(find.byTooltip('Canvas actions'));
+    await t.pumpAndSettle();
+    final item = find.text('Canvas preview');
+    await t.ensureVisible(item);
+    await t.tap(item);
+    await t.pumpAndSettle();
+    final doc = view.paper.widget.doc as Sketch;
+    doc
+      ..tool = DrawingTool.pen
+      ..nib = InkNib.direct
+      ..color = 0xffc93722
+      ..size = 50;
+    final center = t.getCenter(find.byKey(const ValueKey('canvas-preview-artwork')));
+    Future<int> sample() async {
+      await t.pump(const Duration(milliseconds: 60));
+      final pixels = await view.pixels();
+      return pixels(center.dx.floor(), center.dy.floor());
+    }
+    expect(await sample(), 0xffffffff);
+    final stroke = await t.startGesture(view.screen(180, 256), kind: ui.PointerDeviceKind.stylus);
+    await stroke.moveTo(view.screen(320, 256));
+    await t.pump();
+    for (var i = 0; i < 6; i++) {
+      await view.cycle();
+      await t.pump(const Duration(milliseconds: 55));
+    }
+    expect(doc.wetStroke, isTrue);
+    expect(await sample(), 0xc93722ff);
+    expect(doc.snapshotForDisk().layers.first.tiles, isEmpty);
+    await stroke.cancel();
+    await t.pump();
+    expect(await sample(), 0xffffffff);
+    await view.close();
+  });
+
   test(
     'clip placement captures paint at the key time without changing the open cel',
     () {

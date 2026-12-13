@@ -25,10 +25,10 @@ class CanvasPreview extends StatefulWidget {
   final VoidCallback onRemove;
 
   @override
-  State<CanvasPreview> createState() => _CanvasPreviewState();
+  State<CanvasPreview> createState() => CanvasPreviewState();
 }
 
-class _CanvasPreviewState extends State<CanvasPreview>
+class CanvasPreviewState extends State<CanvasPreview>
     with WidgetsBindingObserver {
   var _sourceFrames = ClipPlacementFrames(onlyStills: true, maxEntries: 2);
   ui.Image? _image;
@@ -43,6 +43,53 @@ class _CanvasPreviewState extends State<CanvasPreview>
   bool _moving = false;
   bool _overTrash = false;
   bool? _dropEdge;
+
+  final _stroke = ValueNotifier<ui.Picture?>(null);
+  Timer? _throttle;
+  bool _queued = false, _dirty = false;
+  int? _strokeRevision;
+
+  // Paint callbacks arrive after the canvas has used its texture cache.
+  // Coalesce them outside paint so only this small boundary needs repainting.
+  void paperPainted(void Function(Canvas) draw) {
+    if (_rightEdge != null || _queued ||
+        (!widget.doc.wetStroke && _stroke.value == null)) return;
+    if (_throttle != null) {
+      _dirty = true;
+      return;
+    }
+    _queued = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _queued = false;
+      void update() {
+        if (!mounted || _rightEdge != null) return;
+        _dirty = false;
+        final doc = widget.doc;
+        if (!doc.wetStroke) {
+          if (_strokeRevision == doc.artworkRevision) _clearStroke();
+          return;
+        }
+        final recorder = ui.PictureRecorder();
+        draw(Canvas(recorder));
+        _strokeRevision = doc.artworkRevision;
+        _stroke.value?.dispose();
+        _stroke.value = recorder.endRecording();
+        _throttle = Timer(const Duration(milliseconds: 50), () {
+          _throttle = null;
+          if (_dirty) update();
+        });
+      }
+      update();
+    });
+  }
+
+  void _clearStroke() {
+    _throttle?.cancel();
+    _throttle = null;
+    _stroke.value?.dispose();
+    _stroke.value = null;
+  }
 
   @override
   void initState() {
@@ -60,6 +107,7 @@ class _CanvasPreviewState extends State<CanvasPreview>
       widget.changes.addListener(_schedule);
     }
     if (widget.doc != oldWidget.doc) {
+      _clearStroke();
       _releaseSources();
       _work?.cancel();
       _image?.dispose();
@@ -89,6 +137,7 @@ class _CanvasPreviewState extends State<CanvasPreview>
     // Capture only the displayed cel. Committed sparse tile buffers can be
     // shared with the compositor while it yields between batches of rows.
     try {
+      final revision = doc.artworkRevision;
       final still = doc.snapshotForCanvasPreview();
       final scale = math.min(1.0, 384 / math.max(still.width, still.height));
       final w = math.max(1, (still.width * scale).round());
@@ -125,6 +174,7 @@ class _CanvasPreviewState extends State<CanvasPreview>
         image.dispose();
         return;
       }
+      if (!doc.wetStroke && doc.artworkRevision == revision) _clearStroke();
       final previous = _image;
       setState(() => _image = image);
       previous?.dispose();
@@ -143,10 +193,15 @@ class _CanvasPreviewState extends State<CanvasPreview>
   }
 
   @override
-  void didHaveMemoryPressure() => _releaseSources();
+  void didHaveMemoryPressure() {
+    _clearStroke();
+    _releaseSources();
+  }
 
   @override
   void dispose() {
+    _clearStroke();
+    _stroke.dispose();
     WidgetsBinding.instance.removeObserver(this);
     _sourceFrames.dispose();
     widget.changes.removeListener(_schedule);
@@ -170,6 +225,7 @@ class _CanvasPreviewState extends State<CanvasPreview>
       if (edge != null) _rightEdge = edge;
     });
     if (edge != null) {
+      _clearStroke();
       _work?.cancel();
       _releaseSources();
     }
@@ -348,22 +404,22 @@ class _CanvasPreviewState extends State<CanvasPreview>
                           elevation: 3,
                           borderRadius: BorderRadius.circular(7),
                           clipBehavior: Clip.antiAlias,
-                          child: _image == null
-                              ? Center(
-                                  child: AspectRatio(
-                                    aspectRatio:
-                                        widget.doc.pageWidth / widget.doc.pageHeight,
-                                    child: ColoredBox(
-                                      color: Color(
-                                        widget.doc.effectiveBackground,
-                                      ),
-                                    ),
+                          child: RotatedBox(
+                            quarterTurns: widget.doc.galleryRotationQuarterTurns,
+                            child: Center(
+                              child: AspectRatio(
+                                aspectRatio: widget.doc.width / widget.doc.height,
+                                child: RepaintBoundary(
+                                  child: CustomPaint(
+                                    foregroundPainter: _LiveInk(_stroke, widget.doc),
+                                    child: _image == null
+                                        ? ColoredBox(color: Color(widget.doc.effectiveBackground))
+                                        : RawImage(image: _image, fit: BoxFit.fill),
                                   ),
-                                )
-                              : RotatedBox(
-                                  quarterTurns: widget.doc.galleryRotationQuarterTurns,
-                                  child: RawImage(image: _image, fit: BoxFit.contain),
                                 ),
+                              ),
+                            ),
+                          ),
                         ),
                 ),
               ),
@@ -392,4 +448,25 @@ class _PreviewDrag {
   final int horizontal, vertical;
 
   bool get resizing => edge == null && horizontal != 0 && vertical != 0;
+}
+
+
+class _LiveInk extends CustomPainter {
+  _LiveInk(this.stroke, this.doc) : super(repaint: stroke);
+  final ValueNotifier<ui.Picture?> stroke;
+  final Sketch doc;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final picture = stroke.value;
+    if (picture == null) return;
+    canvas.save();
+    canvas.clipRect(Offset.zero & size);
+    canvas.scale(size.width / doc.width, size.height / doc.height);
+    canvas.drawPicture(picture);
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(_LiveInk old) => stroke != old.stroke || doc != old.doc;
 }

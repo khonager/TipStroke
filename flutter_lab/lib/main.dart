@@ -273,6 +273,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       _warmLayerThumbnails();
     }
   }
+  final _canvasPreview = GlobalKey<CanvasPreviewState>();
   final _previewRevision = ValueNotifier(0);
   bool _previewOpen = false, _controlsHidden = false, _transformingPhoto = false;
   final _deskKey = GlobalKey();
@@ -2123,6 +2124,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     final drawingSurface = ready && (widget.book == null || store != null)
         ? _Paper(
             key: surface,
+            preview: _previewOpen ? _canvasPreview : null,
             pageCamera:widget.pageCameras?[widget.book?.currentId],
             canOnlyNavigate: () => _layersOpen || (animationPlaying && !doc.liveRecording) ||
                 (_timelineKey.currentState?.loadingDrawing ?? false),
@@ -2220,6 +2222,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       children: [
         if (_previewOpen && !_transformingPhoto)
           CanvasPreview(
+            key: _canvasPreview,
             doc: doc,
             changes: _previewRevision,
             onRemove: () => setState(() => _previewOpen = false),
@@ -2723,6 +2726,7 @@ class _Paper extends StatefulWidget {
   const _Paper({
     super.key,
     this.pageCamera,
+    this.preview,
     required this.doc,
     required this.onChanged,
     required this.onOrientationChanged,
@@ -2753,6 +2757,7 @@ class _Paper extends StatefulWidget {
   final Axis? edgeAxis;
   final Rect? fitViewport;
   final ValueChanged<Rect?> onStrokeEdge;
+  final GlobalKey<CanvasPreviewState>? preview;
   final _PageCamera? pageCamera;
   final Sketch doc;
   final ClipPlayback clipPlayback;
@@ -4020,7 +4025,46 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
     _fitTilesDeferred = false;
   }
 
+  // Only borrow already uploaded textures. Never call imageFor here: it can
+  // composite a new tile or change the resolution used by the main canvas.
+  void _paintPreviewStroke(Canvas canvas) {
+    if (!mounted) return;
+    final doc = widget.doc;
+    final paper = Rect.fromLTWH(0, 0, doc.width.toDouble(), doc.height.toDouble());
+    final video = mediaImage;
+    if (doc.videoEdit != null && video == null) return;
+    final back = Paint()
+      ..isAntiAlias = false
+      ..color = Color.alphaBlend(Color(doc.displayBackground), const Color(0xff45464a));
+    final ink = Paint()..isAntiAlias = false..filterQuality = FilterQuality.low;
+    final baked = doc.displayNeedsBackgroundInTiles;
+    const side = Sketch.tileSize;
+    for (final index in doc.strokeTileIndices) {
+      if (!versions.containsKey(index)) continue;
+      final image = images[index];
+      final rect = Rect.fromLTWH((index % doc.columns * side).toDouble(),
+          (index ~/ doc.columns * side).toDouble(), side.toDouble(), side.toDouble());
+      if (!baked || image == null) {
+        canvas.drawRect(rect, back);
+        if (video != null) {
+          canvas.save();
+          canvas.clipRect(rect, doAntiAlias: false);
+          canvas.drawImageRect(video, Rect.fromLTWH(0, 0, video.width.toDouble(),
+              video.height.toDouble()), paper, Paint());
+          canvas.restore();
+        }
+      }
+      if (image == null) continue;
+      final layer = rawVersions[index]?.$1;
+      ink.color = Colors.white.withValues(alpha: layer == null || layer >= doc.layerCount
+          ? 1 : doc.layerOpacity(layer));
+      canvas.drawImageRect(image, Rect.fromLTWH(0, 0, image.width.toDouble(),
+          image.height.toDouble()), rect, ink);
+    }
+  }
+
   void _endTilePaint() {
+    widget.preview?.currentState?.paperPainted(_paintPreviewStroke);
     _uploadPixels = null;
     _uploadedImage = null;
     _waitingForUpload = null;
