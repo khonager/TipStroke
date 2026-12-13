@@ -325,12 +325,85 @@ class _BrowserState extends State<_Browser> {
   final gallery = _GalleryPreviews();
   final number = TextEditingController();
   String? error;
+  List<int>? draft;
+  EdgeDraggingAutoScroller? edge;
+
+  void stopDrag() {
+    edge?.stopAutoScroll();
+    edge = null;
+  }
+
+  void endArrange({required bool save}) {
+    stopDrag();
+    final order = draft!;
+    if (save && order.indexed.any((pair) => pair.$1 != pair.$2)) {
+      Navigator.pop<PageChoice>(context,
+          (action: 'arrange', index: null, order: order));
+    } else {
+      setState(() => draft = null);
+    }
+  }
+
+  Widget page(BuildContext context, int slot) {
+    final book = widget.book;
+    final order = draft;
+    final index = order?[slot] ?? slot;
+    final accent = Theme.of(context).colorScheme.primary;
+    Widget card() => Container(
+      decoration: BoxDecoration(
+        border: index == book.selected ? Border.all(color: accent, width: 2) : null,
+      ),
+      padding: const EdgeInsets.all(4),
+      child: Column(children: [
+        Expanded(child: _Preview(book, index, key: ValueKey(index), gallery: gallery)),
+        FittedBox(child: Text('Page ${index + 1}')),
+      ]),
+    );
+    if (order == null) {
+      return InkWell(onTap: () => finish('select', index), child: card());
+    }
+    return DragTarget<int>(
+      onWillAcceptWithDetails: (d) => d.data != index,
+      onAcceptWithDetails: (d) {
+        if (draft != order) return;
+        setState(() => order.insert(slot, order.removeAt(order.indexOf(d.data))));
+      },
+      builder: (_, hovering, _) => DecoratedBox(
+        decoration: BoxDecoration(
+          color: hovering.isEmpty ? null : accent.withValues(alpha: .24),
+        ),
+        child: LongPressDraggable<int>(
+          delay: const Duration(milliseconds: 150),
+          data: index,
+          dragAnchorStrategy: pointerDragAnchorStrategy,
+          onDragStarted: () => edge = EdgeDraggingAutoScroller(
+            Scrollable.of(context), velocityScalar: 8,
+          ),
+          onDragUpdate: (d) => edge?.startAutoScrollIfNecessary(
+            Rect.fromCenter(center: d.globalPosition, width: 1, height: 96),
+          ),
+          onDragEnd: (_) => stopDrag(),
+          feedback: Transform.translate(
+            offset: const Offset(-44, -80),
+            child: Material(
+              elevation: 5,
+              borderRadius: BorderRadius.circular(8),
+              child: SizedBox(width: 88, height: 112, child: card()),
+            ),
+          ),
+          childWhenDragging: Opacity(opacity: .25, child: card()),
+          child: ArrangeWiggle(index: slot, child: card()),
+        ),
+      ),
+    );
+  }
 
   late final scroll = ScrollController(
     initialScrollOffset: (widget.book.selected ~/ 3) * 124.0,
   );
   @override
   void dispose() {
+    stopDrag();
     number.dispose();
     scroll.dispose();
     super.dispose();
@@ -365,6 +438,18 @@ class _BrowserState extends State<_Browser> {
                       style: Theme.of(context).textTheme.titleLarge,
                     ),
                   ),
+                  if (draft != null) ...[
+                    IconButton(
+                      tooltip: 'Cancel arranging pages',
+                      icon: const Icon(Icons.close),
+                      onPressed: () => endArrange(save: false),
+                    ),
+                    IconButton(
+                      tooltip: 'Apply page order',
+                      icon: const Icon(Icons.check),
+                      onPressed: () => endArrange(save: true),
+                    ),
+                  ] else ...[
                   IconButton(
                     tooltip: 'Add page',
                     icon: const Icon(Icons.note_add_outlined),
@@ -374,22 +459,8 @@ class _BrowserState extends State<_Browser> {
                     tooltip: 'Page options',
                     onSelected: (action) async {
                       if (action == 'arrange') {
-                        final order = await arrangeItems<int>(
-                          context,
-                          title: 'Arrange pages',
-                          items: List.generate(b.count, (i) => i),
-                          initialIndex: b.selected,
-                          label: (i) => Text('Page ${i + 1}'),
-                          leading: (i) => SizedBox.square(
-                            dimension: 48,
-                            child: _Preview(b, i, key: ValueKey(i), gallery: gallery),
-                          ),
-                        );
-                        if (context.mounted && order != null &&
-                            order.indexed.any((pair) => pair.$1 != pair.$2)) {
-                          Navigator.pop<PageChoice>(context,
-                              (action: 'arrange', index: null, order: order));
-                        }
+                        FocusScope.of(context).unfocus();
+                        setState(() => draft = List.generate(b.count, (i) => i));
                         return;
                       }
                       if (action.startsWith('layout-')) {
@@ -428,12 +499,14 @@ class _BrowserState extends State<_Browser> {
                     ],
                   ),
                   CloseButton(onPressed: () => Navigator.pop(context)),
+                  ],
                 ],
               ),
             ),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 12),
               child: TextField(
+                enabled: draft == null,
                 controller: number,
                 decoration: InputDecoration(
                   labelText: 'Go to page',
@@ -458,28 +531,7 @@ class _BrowserState extends State<_Browser> {
                   crossAxisCount: 3,
                   mainAxisExtent: 124,
                 ),
-                itemBuilder: (_, index) => InkWell(
-                  onTap: () => finish('select', index),
-                  child: Container(
-                    decoration: BoxDecoration(
-                      border: index == b.selected
-                          ? Border.all(
-                              color: Theme.of(context).colorScheme.primary,
-                              width: 2,
-                            )
-                          : null,
-                    ),
-                    padding: const EdgeInsets.all(4),
-                    child: Column(
-                      children: [
-                        Expanded(
-                          child: _Preview(b, index, key: ValueKey(index),gallery:gallery),
-                        ),
-                        Text('Page ${index + 1}'),
-                      ],
-                    ),
-                  ),
-                ),
+                itemBuilder: page,
               ),
             ),
           ],

@@ -21,6 +21,42 @@ void main() {
   });
   tearDown(() => root.delete(recursive: true));
 
+  testWidgets('comic pages drag in the original grid and stage until accepted', (t) async {
+    final book = (await t.runAsync(() async {
+      final b = await PageBook.create(root, 32, 32, PageLayout.right);
+      await b.edit('add');
+      await b.edit('add');
+      return b;
+    }))!;
+    await t.pumpWidget(const MaterialApp(home: Scaffold()));
+    final choice = showPageBrowser(t.element(find.byType(Scaffold)), book);
+    await t.pumpAndSettle();
+    final grid = find.byType(GridView);
+    final rect = t.getRect(grid);
+    for (final save in [false, true]) {
+      await t.tap(find.byTooltip('Page options'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Arrange pages'));
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 450));
+      expect(t.getRect(grid), rect);
+      expect(find.byType(Dialog), findsOneWidget);
+      final start = t.getCenter(find.text('Page 1'));
+      final target = t.getCenter(find.text('Page 3'));
+      final drag = await t.startGesture(start);
+      await t.pump(const Duration(milliseconds: 200));
+      await drag.moveTo(target);
+      await t.pump();
+      await drag.up();
+      await t.pump();
+      expect((t.getCenter(find.text('Page 1')) - target).distance, lessThan(4));
+      await t.tap(find.byTooltip(save ? 'Apply page order' : 'Cancel arranging pages'));
+      await t.pumpAndSettle();
+      if (!save) expect((t.getCenter(find.text('Page 1')) - start).distance, lessThan(4));
+    }
+    expect((await choice)!.order, [1, 2, 0]);
+  });
+
   test('arranging multiple pages preserves the open page and undoes together', () async {
     final book = await PageBook.create(root, 32, 32, PageLayout.left);
     await book.edit('add');
