@@ -712,7 +712,7 @@ class _BrushShelfState extends State<BrushShelf> {
     );
   }
 
-  bool get _ranked => group == '/most';
+  bool get _ranked => group == '/most' || group == '/recent';
 
   List<Widget> _rankedItems() {
     final counts = shelf.activity.totals();
@@ -725,12 +725,12 @@ class _BrushShelfState extends State<BrushShelf> {
     };
     final keys = counts.keys.toList().reversed.where(tips.containsKey).toList();
     final order = keys.asMap().map((i, k) => MapEntry(k, i));
-    keys.sort((a, b) {
+    if (group == '/most') keys.sort((a, b) {
       final difference = counts[b]!.compareTo(counts[a]!);
       return difference != 0 ? difference : order[a]!.compareTo(order[b]!);
     });
     final rows = <Widget>[];
-    for (final key in keys) {
+    for (final key in group == '/recent' ? keys.take(12) : keys) {
       final (tip, name) = tips[key]!;
       if (!name.toLowerCase().contains(query)) continue;
       final n = counts[key]!;
@@ -767,6 +767,7 @@ class _BrushShelfState extends State<BrushShelf> {
       '/stars': 'Favorites',
       '/pins': 'Pinned',
       '/custom': 'Custom',
+      '/recent': 'Recent',
       '/most': 'Most used',
       for (final name in shelf.categories.keys)
         BrushPreferences.categorySection(name): name,
@@ -1132,6 +1133,7 @@ class _BrushShelfState extends State<BrushShelf> {
                             ('/stars', 'Favorites'),
                             ('/pins', 'Pinned'),
                             ('/custom', 'Custom'),
+                            ('/recent', 'Recent'),
                             ('/most', 'Most used'),
                             ...shelf.categories.keys.map(
                               (k) => (BrushPreferences.categorySection(k), k),

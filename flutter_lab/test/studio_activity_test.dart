@@ -58,5 +58,16 @@ void main() {
       t.getTopLeft(find.text('Direct round')).dy,
       lessThan(t.getTopLeft(find.text('Chisel')).dy),
     );
+    await t.ensureVisible(find.text('Recent'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Recent'));
+    await t.pumpAndSettle();
+    expect(
+      t.getTopLeft(find.text('Chisel')).dy,
+      lessThan(t.getTopLeft(find.text('Direct round')).dy),
+    );
+    await t.tap(find.text('Library'));
+    await t.pumpAndSettle();
+    expect(find.text('Chisel'), findsOneWidget);
   });
 }
