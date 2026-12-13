@@ -2,6 +2,8 @@
 
 TipStroke runs on iPhone and iPad with iOS/iPadOS 16 or later. This branch opens the same Flutter gallery and drawing editor as Android. Dart owns the brushes, layers, selection, animation, gallery and project storage. The Apple host supplies file and media integration. Original UIKit revisions migrate automatically on launch. [Shared editor and project transfer](FLUTTER_LAB.md)
 
+Opening a `.tipstroke` file from Files imports a copy into the gallery. TipStroke saves edits to its local copy and leaves the source file unchanged. The app declares `LSSupportsOpeningDocumentsInPlace` as false for this reason.
+
 ## Historical UIKit editor
 
 The original editor used UIKit for input and Core Graphics for sparse raster painting. Its Xcode target linked the former shared controls module. Those modules supply the original editors with color and size controls, brush rules, quick-shape geometry, animation timing and brush package validation. The workflows below describe this original editor.

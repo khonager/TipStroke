@@ -184,7 +184,7 @@ jobs:
           fi
           df -h "$RUNNER_TEMP"
 
-      - name: Verify the SDK in the signed app
+      - name: Verify document handling and the SDK in the signed app
         run: |
           python3 - <<'PYTHON'
           import plistlib
@@ -197,6 +197,8 @@ jobs:
                   entry = f"Payload/TipStroke.app/Frameworks/{framework}.framework/{framework}"
                   if ipa.getinfo(entry).file_size == 0:
                       raise SystemExit(f"Empty embedded framework: {entry}")
+          if info.get("CFBundleDocumentTypes") and info.get("LSSupportsOpeningDocumentsInPlace") is not False:
+              raise SystemExit("TipStroke imports copies. Set LSSupportsOpeningDocumentsInPlace to NO in the app plist.")
           sdk = info["DTSDKName"]
           print(f"TipStroke {info['CFBundleShortVersionString']} ({info['CFBundleVersion']}), built with {sdk}")
           version = re.fullmatch(r"iphoneos([0-9]+)(?:[.][0-9]+)*", sdk)
