@@ -67,6 +67,15 @@ class StudioActivity {
     for (final key in keys) {
       counts[key] = (counts.remove(key) ?? 0) + 1;
     }
+    _save();
+  }
+
+  void forgetRecipients(int year) {
+    _years[year]?.removeWhere((k, _) => k.startsWith('person:'));
+    _save();
+  }
+
+  void _save() {
     _dirty = true;
     _writing ??= _flush();
   }

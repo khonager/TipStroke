@@ -5,6 +5,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'share_activity.dart';
 import 'media_preferences.dart';
 import 'package:share_plus/share_plus.dart';
 
@@ -172,6 +173,10 @@ Future<bool> shareExportFiles(BuildContext context, List<XFile> files) async {
       sharePositionOrigin: Rect.fromCenter(center: center, width: 1, height: 1),
     ),
   );
+  if (context.mounted && files.any((f) =>
+      !f.name.endsWith('.tipbrush') && !f.name.endsWith('.tipbrushpack'))) {
+    await noteArtworkShare(context, result);
+  }
   return result.status != ShareResultStatus.dismissed;
 }
 

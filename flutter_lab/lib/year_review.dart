@@ -73,6 +73,9 @@ class _YearReviewState extends State<YearReview> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final counts = widget.activity.totals(year);
+    final shares = counts.entries
+        .where((e) => e.key.startsWith('app:'))
+        .fold<int>(0, (n, e) => n + e.value);
     final art =
         widget.projects.keys
             .where((p) => widget.projects[p]!.year == year)
@@ -156,7 +159,7 @@ class _YearReviewState extends State<YearReview> {
 
     const inset = EdgeInsets.fromLTRB(20, 0, 20, 36);
     return DefaultTabController(
-      length: 2,
+      length: 3,
       child: Scaffold(
         appBar: AppBar(
           title: const Text('Year in review'),
@@ -184,6 +187,7 @@ class _YearReviewState extends State<YearReview> {
             tabs: [
               Tab(text: 'Artwork'),
               Tab(text: 'Tools'),
+              Tab(text: 'Sharing'),
             ],
           ),
         ),
@@ -275,6 +279,51 @@ class _YearReviewState extends State<YearReview> {
                       ranking('Tools', 'tool:'),
                       ranking('Drawing tips', 'draw:'),
                       ranking('Eraser tips', 'erase:'),
+                    ],
+                  ),
+                  ListView(
+                    padding: inset,
+                    children: [
+                      headline(
+                        '$shares',
+                        shares == 1
+                            ? 'share destination chosen'
+                            : 'share destinations chosen',
+                        'Counts reflect choices reported by the share sheet. Delivery is private. Use Add recipient after sharing to label a person or group on this device.',
+                      ),
+                      ranking('Apps and actions', 'app:'),
+                      ranking('People and groups', 'person:'),
+                      if (counts.keys.any((k) => k.startsWith('person:')))
+                        TextButton(
+                          onPressed: () async {
+                            final ok = await showDialog<bool>(
+                              context: context,
+                              builder: (ctx) => AlertDialog(
+                                title: Text(
+                                  'Forget recipient names for $year?',
+                                ),
+                                content: const Text(
+                                  'Your app totals will stay the same.',
+                                ),
+                                actions: [
+                                  TextButton(
+                                    onPressed: () => Navigator.pop(ctx),
+                                    child: const Text('Cancel'),
+                                  ),
+                                  TextButton(
+                                    onPressed: () => Navigator.pop(ctx, true),
+                                    child: const Text('Forget'),
+                                  ),
+                                ],
+                              ),
+                            );
+                            if (ok == true && mounted)
+                              setState(
+                                () => widget.activity.forgetRecipients(year),
+                              );
+                          },
+                          child: const Text('Forget recipient names'),
+                        ),
                     ],
                   ),
                 ],
