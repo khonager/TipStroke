@@ -284,6 +284,12 @@ void main() {
       await t.dragFrom(t.getCenter(card), t.getCenter(last) - t.getCenter(card));
       await t.pumpAndSettle();
       expect(find.text('0 selected'), findsOneWidget);
+      final interrupted = await t.startGesture(t.getCenter(card));
+      await interrupted.moveTo(t.getCenter(last));
+      await t.pump();
+      await interrupted.cancel();
+      await t.pump();
+      expect(find.text('0 selected'), findsOneWidget);
       await t.tap(find.byTooltip('Cancel selection'));
       await t.pumpAndSettle();
       await menu('Reorder');

@@ -863,7 +863,7 @@ class _GalleryPageState extends State<GalleryPage> with SingleTickerProviderStat
   }
 
   Widget _sweepSelection(List<String> ids, Widget child) {
-    if (!selecting || busy) return GestureDetector(child: child);
+    if (!selecting || busy) return Listener(child: GestureDetector(child: child));
     Iterable<String> members(String id) => layout.stacks.containsKey(id)
         ? layout.visibleIds(projects, id) : [id];
 
@@ -889,7 +889,15 @@ class _GalleryPageState extends State<GalleryPage> with SingleTickerProviderStat
       );
     }
 
-    return GestureDetector(
+    void cancelSweep() {
+      final sweep = _sweep;
+      if (sweep != null && mounted && selecting) {
+        setState(() => selected..clear()..addAll(sweep.before));
+      }
+      _stopDragScroll();
+    }
+
+    return Listener(onPointerCancel: (_) => cancelSweep(), child: GestureDetector(
       dragStartBehavior: DragStartBehavior.down,
       onHorizontalDragStart: (details) {
         final id = _selectionAt(details.globalPosition);
@@ -909,15 +917,9 @@ class _GalleryPageState extends State<GalleryPage> with SingleTickerProviderStat
         extend();
       },
       onHorizontalDragEnd: (_) => _stopDragScroll(),
-      onHorizontalDragCancel: () {
-        final sweep = _sweep;
-        if (sweep != null && mounted && selecting) {
-          setState(() => selected..clear()..addAll(sweep.before));
-        }
-        _stopDragScroll();
-      },
+      onHorizontalDragCancel: cancelSweep,
       child: child,
-    );
+    ));
   }
 
   void _selectDrawings() => setState(() {
