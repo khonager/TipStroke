@@ -10,7 +10,7 @@ import 'display_rotation.dart';
 import 'gallery_inspection.dart';
 import 'gallery_vault.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/gestures.dart' show HitTestResult, kLongPressTimeout;
+import 'package:flutter/gestures.dart' show DragStartBehavior, HitTestResult, kLongPressTimeout;
 import 'package:flutter/rendering.dart' show BoxHitTestEntry, RenderMetaData;
 import 'package:path_provider/path_provider.dart';
 
@@ -111,8 +111,10 @@ class _GalleryPageState extends State<GalleryPage> with SingleTickerProviderStat
   final inspectionCache = InspectionCache();
   EdgeDraggingAutoScroller? dragScroller;
   Offset? _dragPoint;
+  ({int start, Set<String> before, bool add})? _sweep;
   final _dropHighlight = ValueNotifier<({String id, bool group, bool after})?>(null);
   void _stopDragScroll() {
+    _sweep = null;
     dragScroller?.stopAutoScroll();
     dragScroller = null;
     _dragPoint = null;
@@ -781,6 +783,75 @@ class _GalleryPageState extends State<GalleryPage> with SingleTickerProviderStat
   }
 
   Future<void> _toggleTrash() => _perform(() async => trash = !trash);
+
+  String? _selectionAt(Offset global) {
+    final hit = HitTestResult();
+    WidgetsBinding.instance.hitTestInView(hit, global, View.of(context).viewId);
+    for (final entry in hit.path.whereType<BoxHitTestEntry>()) {
+      if (entry.target case final RenderMetaData box) {
+        if (box.metaData case final _GalleryCardId key) return key.value;
+      }
+    }
+    return null;
+  }
+
+  Widget _sweepSelection(List<String> ids, Widget child) {
+    if (!selecting || busy) return GestureDetector(child: child);
+    Iterable<String> members(String id) => layout.stacks.containsKey(id)
+        ? layout.visibleIds(projects, id) : [id];
+
+    void extend() {
+      final sweep = _sweep, point = _dragPoint;
+      if (!mounted || !selecting || sweep == null || point == null) return;
+      final end = ids.indexOf(_selectionAt(point) ?? '');
+      if (end >= 0) {
+        final range = ids.getRange(math.min(sweep.start, end),
+            math.max(sweep.start, end) + 1).expand(members);
+        final next = Set.of(sweep.before);
+        if (sweep.add) {
+          next.addAll(range);
+        } else {
+          next.removeAll(range);
+        }
+        if (next.length != selected.length || !next.containsAll(selected)) {
+          setState(() => selected..clear()..addAll(next));
+        }
+      }
+      dragScroller?.startAutoScrollIfNecessary(
+        Rect.fromCenter(center: point, width: 1, height: 96),
+      );
+    }
+
+    return GestureDetector(
+      dragStartBehavior: DragStartBehavior.down,
+      onHorizontalDragStart: (details) {
+        final id = _selectionAt(details.globalPosition);
+        if (id == null) return;
+        _stopDragScroll();
+        _sweep = (start: ids.indexOf(id), before: Set.of(selected),
+            add: !members(id).every(selected.contains));
+        dragScroller = EdgeDraggingAutoScroller(
+          _gridScroll.position.context as ScrollableState,
+          velocityScalar: 9, onScrollViewScrolled: extend,
+        );
+        _dragPoint = details.globalPosition;
+        extend();
+      },
+      onHorizontalDragUpdate: (details) {
+        _dragPoint = details.globalPosition;
+        extend();
+      },
+      onHorizontalDragEnd: (_) => _stopDragScroll(),
+      onHorizontalDragCancel: () {
+        final sweep = _sweep;
+        if (sweep != null && mounted && selecting) {
+          setState(() => selected..clear()..addAll(sweep.before));
+        }
+        _stopDragScroll();
+      },
+      child: child,
+    );
+  }
 
   void _selectDrawings() => setState(() {
     selecting = true;

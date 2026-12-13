@@ -727,3 +727,5 @@ Resolution means pixel area. Aspect ratio uses the displayed page orientation. F
 Drop local files from another app into Drawings to import independent copies. An image becomes a drawing, while GIFs and videos create media projects. On the canvas, dropping an image adds a photo layer and dropping a GIF or video appends a clip. Drop .tipbrush and .tipbrushpack files in either place to add tips. Drop .tipstroke projects in Drawings.
 
 For an outgoing copy, choose **Select drawings**, hold a drawing and drag it to an app that accepts files. Each drag exports the held drawing. **Settings → Drag out as** defaults to PNG. JPEG, editable TipStroke, animated GIF and MP4 are available. Motion formats require animation or media. Receiving apps and operating systems control which drops they accept.
+
+In **Select drawings**, start a horizontal swipe on a card, then sweep across rows. The first card sets whether to select or clear the range. Backtrack to shrink it. Start vertically to scroll, or hold still on a drawing to drag a file out.

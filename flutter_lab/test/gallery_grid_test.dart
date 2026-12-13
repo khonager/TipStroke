@@ -272,6 +272,18 @@ void main() {
       final prior = t.getRect(card);
       await menu('Select drawings');
       expect(t.getRect(card), prior);
+      final last = find.byKey(ValueKey('drop-${projects[2].id}'));
+      final sweep = await t.startGesture(t.getCenter(card));
+      await sweep.moveTo(t.getCenter(last));
+      await t.pump();
+      expect(find.text('3 selected'), findsOneWidget);
+      await sweep.moveTo(t.getCenter(find.text('Page 1')));
+      await t.pump();
+      expect(find.text('2 selected'), findsOneWidget);
+      await sweep.up();
+      await t.dragFrom(t.getCenter(card), t.getCenter(last) - t.getCenter(card));
+      await t.pumpAndSettle();
+      expect(find.text('0 selected'), findsOneWidget);
       await t.tap(find.byTooltip('Cancel selection'));
       await t.pumpAndSettle();
       await menu('Reorder');

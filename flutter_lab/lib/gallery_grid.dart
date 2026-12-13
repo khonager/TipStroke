@@ -352,7 +352,8 @@ extension _GalleryGrid on _GalleryPageState {
             card = FileDrag(project: project, child: card);
           }
           if (busy || trash || selecting) {
-            return KeyedSubtree(key: ValueKey('drop-$id'), child: card);
+            return MetaData(key: ValueKey('drop-$id'), metaData: _GalleryCardId(id),
+              behavior: HitTestBehavior.opaque, child: card);
           }
           late Size dragSize;
           late Offset grabPoint;
@@ -458,7 +459,7 @@ extension _GalleryGrid on _GalleryPageState {
         onStart: (focus) => _startZoom(masonry, focus),
         onScale: _scaleGrid,
         onEnd: _endZoom,
-        child: dropTarget,
+        child: _sweepSelection(ids, dropTarget),
       );
       return RepaintBoundary(
         key: _gridKey,
