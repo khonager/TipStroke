@@ -9,6 +9,7 @@ import 'package:ink_lab/canvas_diagnostics.dart';
 import 'package:ink_lab/display_rotation.dart';
 import 'package:ink_lab/editor_chrome.dart';
 import 'package:ink_lab/main.dart';
+import 'package:ink_lab/timeline_panel.dart';
 import 'package:ink_lab/sketch.dart';
 import 'package:ink_lab/sketch_store.dart';
 
@@ -280,6 +281,37 @@ void main() {
     await tester.tap(find.byTooltip('Deselect'));
     await tester.pumpAndSettle();
     expect(doc.region, isNull);
+    await tester.tap(find.byTooltip('Canvas actions'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Animation timeline'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Add blank frame'));
+    await tester.pumpAndSettle();
+    final timeline = find.byType(TimelinePanel);
+    final state = tester.state(timeline);
+    for (final turn in [1, 3]) {
+      rotations.add(turn);
+      await tester.pumpAndSettle();
+      expect(tester.state(timeline), same(state));
+      expect(tester.getSize(timeline).width, greaterThan(500));
+      expect(tester.getSize(timeline).height, lessThanOrEqualTo(54));
+      await tester.tap(find.byTooltip('Expand timeline'));
+      await tester.pumpAndSettle();
+      expect(tester.getSize(timeline).height, lessThanOrEqualTo(108));
+      final first = find.widgetWithText(ChoiceChip, '1');
+      final second = find.widgetWithText(ChoiceChip, '2');
+      final delta = tester.getCenter(second) - tester.getCenter(first);
+      expect(delta.dx.abs(), lessThan(.1));
+      expect(delta.dy * (turn == 1 ? 1 : -1), greaterThan(40));
+      await tester.tap(first);
+      await tester.pumpAndSettle();
+      expect(doc.selectedFrame, 0);
+      await tester.tap(find.byTooltip('Collapse timeline'));
+      await tester.pumpAndSettle();
+    }
+    rotations.add(0);
+    await tester.pumpAndSettle();
+    expect(tester.state(timeline), same(state));
     await tester.tap(find.byType(BackButton));
     for (var i = 0; i < 500 && routes.active.value; i++) {
       await view.cycle();

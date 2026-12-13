@@ -125,6 +125,26 @@ class StationaryViewport extends StatelessWidget {
   }
 }
 
+/// Rotate the entire panel, including layout, gestures and text, exactly once.
+class UprightPanel extends StatelessWidget {
+  const UprightPanel({super.key, required this.child});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final turns = EditorDisplay.turnsOf(context);
+    final media = _turnMedia(MediaQuery.of(context), turns);
+    return RotatedBox(
+      quarterTurns: turns,
+      child: _DisplayRotation(
+        turns: 0,
+        fixedMedia: media,
+        child: MediaQuery(data: media, child: child),
+      ),
+    );
+  }
+}
+
 /// Aligns the face of a button while its slot stays on the same part of the glass.
 class UprightControl extends StatelessWidget {
   const UprightControl({super.key, required this.child});

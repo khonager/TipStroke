@@ -2177,7 +2177,10 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
         child: drawingSurface,
       ),
     );
+    final displaySize = turns.isOdd ? screen.flipped : screen;
+    final wideTimeline = displaySize.width > displaySize.height;
     final timeline = TimelinePanel(
+      landscape: wideTimeline,
       key: _timelineKey,
       doc: doc,
       thumbnails: frameThumbnails,
@@ -2200,6 +2203,18 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
         });
       },
     );
+    // The host can stay in portrait even when the phone turns sideways.
+    // Place the timeline between the stationary rails on the new bottom edge.
+    final timelineDock = Offstage(
+      offstage: _controlsHidden || _strokeViewport != null,
+      child: _drawingChrome(UprightPanel(
+        child: Align(
+          alignment: Alignment.bottomCenter,
+          heightFactor: 1,
+          child: timeline,
+        ),
+      )),
+    );
     final canvasOverlays = Stack(
       fit: StackFit.expand,
       children: [
@@ -2209,6 +2224,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
             changes: _previewRevision,
             onRemove: () => setState(() => _previewOpen = false),
           ),
+        if (timelineVisible && turns.isOdd) timelineDock,
         if (_controlsHidden)
           Positioned(
             top: 8,
@@ -2535,18 +2551,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
                 if (widget.book case final book? when !_controlsHidden && _strokeViewport == null)
                   PageControls(book: book, desk: _pages, turn: _turnPage, manage: _managePages, add: ()=>_changePage(()=>book.edit('add'))),
                 if (error != null && _strokeViewport == null) Text(error!),
-                if (timelineVisible)
-                  Offstage(
-                    offstage: _controlsHidden || _strokeViewport != null,
-                    child: _drawingChrome(landscapeRails
-                        ? ConstrainedBox(
-                            constraints: BoxConstraints(
-                              maxHeight: screen.height * .36,
-                            ),
-                            child: SingleChildScrollView(child: timeline),
-                          )
-                        : timeline),
-                  ),
+                if (timelineVisible && turns.isEven) timelineDock,
                 if (landscapeRails && !_controlsHidden)
                   Expanded(
                     child: LandscapeCanvasWorkspace(

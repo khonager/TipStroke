@@ -23,11 +23,13 @@ class TimelinePanel extends StatefulWidget {
     required this.change,
     required this.preview,
     required this.playing,
+    this.landscape = false,
     this.thumbnails,
     this.editClips,
     this.recordMotion,
     this.close,
   });
+  final bool landscape;
   final Sketch doc;
   final FrameThumbnailCache? thumbnails;
   final VoidCallback change, preview;
@@ -601,6 +603,427 @@ class TimelinePanelState extends State<TimelinePanel>
           const PopupMenuItem(value: 'close', child: Text('Close timeline')),
       ],
     ));
+    Widget compact() => Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            playButton,
+            action(
+              'Add blank frame',
+              Icons.add_box_outlined,
+              () => doc.addFrame(),
+            ),
+            action(
+              'Duplicate frame',
+              Icons.copy,
+              () => doc.addFrame(duplicate: true),
+            ),
+            Flexible(
+              child: SizedBox(
+                width:
+                    _stripPadding * 2 +
+                    doc.frameCount * (_chipWidth + _chipGap) -
+                    _chipGap,
+                child: frames,
+              ),
+            ),
+            if (MediaQuery.sizeOf(context).width >= 360) expandButton,
+            menu,
+          ],
+        );
+
+    Widget controls() => SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Row(
+            children: [
+              expandButton,
+              playButton,
+              if (coverage != null)
+                for (final forward in [false, true])
+                  IconButton(
+                    tooltip: forward ? 'Next drawing step' : 'Previous drawing step',
+                    onPressed: running || (forward
+                        ? doc.videoPositionUs >= coverage.durationUs - 1
+                        : doc.videoPositionUs == 0)
+                        ? null
+                        : () {
+                            _showVideoSeek(doc.stepVideoDrawing(forward: forward), widget.change);
+                          },
+                    icon: UprightControl(child: Icon(forward ? Icons.navigate_next : Icons.navigate_before)),
+                  ),
+              if (widget.editClips != null)
+                Builder(
+                  builder: (anchor) => IconButton(
+                    tooltip: 'Edit clips and keyframes',
+                    onPressed: running ? null : () => widget.editClips?.call(anchor),
+                    icon: const UprightControl(child: Icon(Icons.video_settings)),
+                  ),
+                ),
+              if (widget.close != null)
+                IconButton(
+                  tooltip: 'Close timeline',
+                  onPressed: widget.close,
+                  icon: const UprightControl(child: Icon(Icons.close)),
+                ),
+              action(
+                'Add blank frame',
+                Icons.add_box_outlined,
+                () => doc.videoEdit == null
+                    ? doc.addFrame()
+                    : doc.addMediaDrawing(),
+              ),
+              action(
+                'Duplicate frame',
+                Icons.copy,
+                () => doc.videoEdit == null
+                    ? doc.addFrame(duplicate: true)
+                    : doc.addMediaDrawing(duplicate: true),
+              ),
+              IconButton(
+                tooltip: 'Delete frame',
+                onPressed:
+                    running ||
+                        doc.frameCount == 1 ||
+                        !doc.mediaDrawingActive
+                    ? null
+                    : () {
+                        if (doc.deleteFrame()) widget.change();
+                      },
+                icon: const UprightControl(child: Icon(Icons.delete_outline)),
+              ),
+              IconButton(
+                tooltip: doc.liveRecording
+                    ? 'Stop live drawing'
+                    : 'Record live drawing',
+                onPressed: running
+                    ? (doc.liveRecording ? stop : null)
+                    : () {
+                        if (!doc.startLiveRecording()) return;
+                        widget.playing(true);
+                        ticker.start();
+                        widget.change();
+                      },
+                icon: UprightControl(child: Icon(
+                  doc.liveRecording
+                      ? Icons.stop_circle_outlined
+                      : Icons.fiber_manual_record_outlined,
+                )),
+              ),
+              PopupMenuButton<String>(
+                tooltip: 'Frame actions',
+                icon: const UprightControl(child: Icon(Icons.more_vert)),
+                enabled: !running,
+                onSelected: (action) async {
+                  if (action == 'copyCel' || action == 'moveCel') {
+                    if (doc.copyCelToLayer(move: action == 'moveCel'))
+                      widget.change();
+                    return;
+                  }
+                  if (action == 'copySelection' ||
+                      action == 'moveSelection') {
+                    if (doc.copySelectionToLayer(
+                      cut: action == 'moveSelection',
+                    )) {
+                      widget.change();
+                    }
+                    return;
+                  }
+                  if (action == 'background') {
+                    doc.setTimelineBackground(
+                      doc.activeLayer,
+                      !doc.isTimelineBackground(doc.activeLayer),
+                    );
+                    widget.change();
+                    return;
+                  }
+                  if (action == 'cancel') {
+                    doc.cancelReveal();
+                    widget.preview();
+                    return;
+                  }
+                  final range = await showDialog<(int, RecordingTiming)>(
+                    context: context,
+                    builder: (_) =>
+                        _RecordRange(doc, motion: action == 'motion'),
+                  );
+                  if (!mounted || range == null) return;
+                  if (action == 'reveal') {
+                    doc.armStrokeReveal(range.$1, range.$2);
+                    widget.preview();
+                  } else if (action == 'motion') {
+                    final changed = await widget.recordMotion?.call(
+                      range.$1,
+                      range.$2,
+                    );
+                    if (mounted && changed == true) widget.change();
+                  }
+                },
+                itemBuilder: (_) => [
+                  if (doc.layerPhoto(doc.activeLayer) == null) ...[
+                    PopupMenuItem(
+                      enabled:
+                          doc.layerCount < Sketch.maxLayers &&
+                          doc.mediaDrawingActive,
+                      value: 'copyCel',
+                      child: Text('Copy cel to new layer'),
+                    ),
+                    PopupMenuItem(
+                      enabled:
+                          doc.layerCount < Sketch.maxLayers &&
+                          doc.mediaDrawingActive &&
+                          !doc.isLayerLocked(doc.activeLayer),
+                      value: 'moveCel',
+                      child: const Text('Move cel to new layer'),
+                    ),
+                    if (doc.region != null) ...[
+                      PopupMenuItem(
+                        value: 'copySelection',
+                        enabled:
+                            !doc.hasFloatingMove && doc.canCopySelection,
+                        child: const Text('Copy selection to new layer'),
+                      ),
+                      PopupMenuItem(
+                        value: 'moveSelection',
+                        enabled:
+                            !doc.hasFloatingMove &&
+                            doc.canCopySelection &&
+                            doc.canTransformSelection(),
+                        child: const Text('Move selection to new layer'),
+                      ),
+                    ],
+                  ],
+                  CheckedPopupMenuItem(
+                    value: 'background',
+                    checked: doc.isTimelineBackground(doc.activeLayer),
+                    child: const Text('Show layer on all frames'),
+                  ),
+                  if (doc.revealArmed)
+                    const PopupMenuItem(
+                      value: 'cancel',
+                      child: Text('Cancel stroke recording'),
+                    )
+                  else if (doc.canRecordStrokeReveal)
+                    const PopupMenuItem(
+                      value: 'reveal',
+                      child: Text('Record stroke reveal'),
+                    ),
+                  if (widget.recordMotion != null &&
+                      doc.mediaDrawingActive &&
+                      doc.activeLayerVisible &&
+                      !doc.isLayerLocked(doc.activeLayer) &&
+                      doc.selectedFrame + 1 < doc.frameCount &&
+                      doc.layerPhoto(doc.activeLayer) != null)
+                    const PopupMenuItem(
+                      value: 'motion',
+                      child: Text('Record image motion'),
+                    ),
+                ],
+              ),
+              holdStep(-1),
+              Builder(builder: (anchor) => TextButton(
+                onPressed: running
+                    ? null
+                    : () async {
+                        final result =
+                            await showEditorPanel<(int, int?, PlaybackMode)>(
+                              context,
+                              anchor: anchor,
+                              size: const Size(380, 420),
+                              builder: (context) => _Timing(doc),
+                            );
+                        if (result != null && mounted) {
+                          doc.setFps(result.$1);
+                          final hold = result.$2;
+                          if (hold != null) {
+                            if (doc.videoEdit == null) {
+                              doc.setExposure(hold);
+                            } else {
+                              doc.setMediaDurationTicks(hold);
+                            }
+                          }
+                          doc.setPlaybackMode(result.$3);
+                          widget.change();
+                        }
+                      },
+                child: Stack(
+                  alignment: Alignment.center,
+                  children: [
+                    Opacity(
+                      opacity: EditorDisplay.turnsOf(context).isOdd ? 0 : 1,
+                      child: UprightControl(child: Text(
+                        doc.mediaDrawingActive
+                            ? '${doc.fps} fps · Hold $holdTicks'
+                            : '${doc.fps} fps · No drawing here',
+                      )),
+                    ),
+                    if (EditorDisplay.turnsOf(context).isOdd)
+                      const UprightControl(child: Icon(Icons.speed, semanticLabel: 'Animation timing')),
+                  ],
+                ),
+              )),
+              holdStep(1),
+              Builder(
+                builder: (anchor) => IconButton(
+                  tooltip: 'Onion skins',
+                  icon: const UprightControl(child: Icon(Icons.filter_none)),
+                  onPressed: running ? null : () => _onionSettings(anchor),
+                ),
+              ),
+            ],
+          ),
+        );
+
+    Widget mediaScrubber(DrawingCoverage coverage) => Row(
+          children: [
+            if (!expanded) playButton,
+            if (!expanded)
+              action(
+                'Add drawing here',
+                Icons.add_box_outlined,
+                () => doc.addMediaDrawing(),
+              ),
+            Expanded(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Semantics(
+                    label: 'Scrub video',
+                    child: Slider(
+                      min: 0,
+                      max: (coverage.durationUs - 1)
+                          .clamp(1, 1 << 52)
+                          .toDouble(),
+                      value: doc.videoPositionUs.toDouble(),
+                      semanticFormatterCallback: (v) =>
+                          "${(v / 1000000).toStringAsFixed(2)} seconds",
+                      onChangeStart: (_) {
+                        if (running) stop();
+                      },
+                      onChanged: (v) {
+                        _showVideoSeek(doc.seekVideo(v.round()), widget.preview);
+                      },
+                      onChangeEnd: (_) => widget.change(),
+                    ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 24),
+                    child: Semantics(
+                      label: 'Drawing coverage. Solid spans are painted. Hatched spans are undrawn.',
+                      child: SizedBox(
+                        height: 10,
+                        width: double.infinity,
+                        child: Stack(
+                          fit: StackFit.expand,
+                          children: [
+                            RepaintBoundary(
+                              child: CustomPaint(
+                                painter: _CoveragePainter(
+                                  coverage,
+                                  Theme.of(context).colorScheme,
+                                ),
+                              ),
+                            ),
+                            Align(
+                              alignment: Alignment(
+                                2 * doc.videoPositionUs / coverage.durationUs - 1,
+                                0,
+                              ),
+                              child: Container(
+                                width: 2,
+                                color: Theme.of(context).colorScheme.onSurface,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            if (!widget.landscape || !expanded) Text(expanded
+                ? '${(doc.videoPositionUs / 1000000).toStringAsFixed(2)} / ${(coverage.durationUs / 1000000).toStringAsFixed(2)} s'
+                : '${(doc.videoPositionUs / 1000000).toStringAsFixed(2)} s'),
+            IconButton(
+              tooltip: nextUndrawn == null ? 'All drawn' : 'Next undrawn',
+              onPressed: running || nextUndrawn == null
+                  ? null
+                  : () {
+                      _showVideoSeek(doc.seekVideo(nextUndrawn), widget.change);
+                    },
+              icon: Icon(
+                nextUndrawn == null ? Icons.done_all : Icons.skip_next,
+              ),
+            ),
+            if (!expanded) expandButton,
+          ],
+        );
+
+    Widget clipTrack() => Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 8),
+          child: Row(children: [
+            Expanded(child: ClipStrip(
+              doc: doc, index: doc.videoEdit!.indexAt(doc.videoPositionUs),
+              enabled: !running, preview: widget.preview,
+              commit: (next, at) {
+                if (doc.setVideoEdit(next, positionUs: at)) {
+                  setState(() {});
+                  widget.change();
+                }
+              },
+            )),
+            action('Append drawing after media', Icons.post_add, () {
+              final added = doc.appendMediaDrawing();
+              if (added) {
+                setState(() {});
+                WidgetsBinding.instance.addPostFrameCallback((_) {
+                  if (mounted) _revealFrame(doc.selectedFrame);
+                });
+              }
+              return added;
+            }),
+          ]),
+        );
+
+    Widget timeSlider() => ValueListenableBuilder<int?>(
+          valueListenable: _playhead,
+          builder: (_, __, ___) => Slider(
+            key: const ValueKey('animation-time-scrubber'),
+            value: _scrubberPosition.clamp(0, doc.totalTicks - 1).toDouble(),
+            max: (doc.totalTicks - 1).toDouble(),
+            divisions: running || scrubTick != null ? null : doc.totalTicks - 1,
+            semanticFormatterCallback: (v) =>
+                'Frame ${doc.frameAtPlaybackTick(v.round()) + 1} of ${doc.frameCount}',
+            onChangeStart: (v) {
+              pausePlayback();
+              setState(() => scrubTick = v);
+            },
+            onChanged: doc.liveRecording ? null : (v) {
+              setState(() => scrubTick = v);
+              final frame = doc.frameAtPlaybackTick(v.round());
+              _revealFrame(frame);
+              showFrame(frame, widget.preview);
+            },
+            onChangeEnd: (v) {
+              _playhead.value = v.round();
+              setState(() => scrubTick = null);
+              if (_loadingFrame == doc.frameId(doc.frameAtPlaybackTick(v.round()))) {
+                _afterFrame = widget.change;
+              } else {
+                widget.change();
+              }
+            },
+          ),
+        );
+
+    final showTime = coverage == null && (expanded || scrubber) && doc.totalTicks > 1;
+    final wide = widget.landscape;
+    Widget split(Widget left, Widget right) => Row(
+      children: [
+        Expanded(flex: 3, child: left),
+        Expanded(flex: 2, child: right),
+      ],
+    );
+
     return Material(
       color: canvasControlSurface,
       borderRadius: BorderRadius.circular(15),
@@ -608,421 +1031,37 @@ class TimelinePanelState extends State<TimelinePanel>
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (!expanded && coverage == null)
-            Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                playButton,
-                action(
-                  'Add blank frame',
-                  Icons.add_box_outlined,
-                  () => doc.addFrame(),
-                ),
-                action(
-                  'Duplicate frame',
-                  Icons.copy,
-                  () => doc.addFrame(duplicate: true),
-                ),
-                Flexible(
-                  child: SizedBox(
-                    width:
-                        _stripPadding * 2 +
-                        doc.frameCount * (_chipWidth + _chipGap) -
-                        _chipGap,
-                    child: frames,
-                  ),
-                ),
-                if (MediaQuery.sizeOf(context).width >= 360) expandButton,
-                menu,
-              ],
-            ),
           if (expanded)
-            SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Row(
-                children: [
-                  expandButton,
-                  playButton,
-                  if (coverage != null)
-                    for (final forward in [false, true])
-                      IconButton(
-                        tooltip: forward ? 'Next drawing step' : 'Previous drawing step',
-                        onPressed: running || (forward
-                            ? doc.videoPositionUs >= coverage.durationUs - 1
-                            : doc.videoPositionUs == 0)
-                            ? null
-                            : () {
-                                _showVideoSeek(doc.stepVideoDrawing(forward: forward), widget.change);
-                              },
-                        icon: UprightControl(child: Icon(forward ? Icons.navigate_next : Icons.navigate_before)),
-                      ),
-                  if (widget.editClips != null)
-                    Builder(
-                      builder: (anchor) => IconButton(
-                        tooltip: 'Edit clips and keyframes',
-                        onPressed: running ? null : () => widget.editClips?.call(anchor),
-                        icon: const UprightControl(child: Icon(Icons.video_settings)),
-                      ),
-                    ),
-                  if (widget.close != null)
-                    IconButton(
-                      tooltip: 'Close timeline',
-                      onPressed: widget.close,
-                      icon: const UprightControl(child: Icon(Icons.close)),
-                    ),
-                  action(
-                    'Add blank frame',
-                    Icons.add_box_outlined,
-                    () => doc.videoEdit == null
-                        ? doc.addFrame()
-                        : doc.addMediaDrawing(),
-                  ),
-                  action(
-                    'Duplicate frame',
-                    Icons.copy,
-                    () => doc.videoEdit == null
-                        ? doc.addFrame(duplicate: true)
-                        : doc.addMediaDrawing(duplicate: true),
-                  ),
-                  IconButton(
-                    tooltip: 'Delete frame',
-                    onPressed:
-                        running ||
-                            doc.frameCount == 1 ||
-                            !doc.mediaDrawingActive
-                        ? null
-                        : () {
-                            if (doc.deleteFrame()) widget.change();
-                          },
-                    icon: const UprightControl(child: Icon(Icons.delete_outline)),
-                  ),
-                  IconButton(
-                    tooltip: doc.liveRecording
-                        ? 'Stop live drawing'
-                        : 'Record live drawing',
-                    onPressed: running
-                        ? (doc.liveRecording ? stop : null)
-                        : () {
-                            if (!doc.startLiveRecording()) return;
-                            widget.playing(true);
-                            ticker.start();
-                            widget.change();
-                          },
-                    icon: UprightControl(child: Icon(
-                      doc.liveRecording
-                          ? Icons.stop_circle_outlined
-                          : Icons.fiber_manual_record_outlined,
-                    )),
-                  ),
-                  PopupMenuButton<String>(
-                    tooltip: 'Frame actions',
-                    icon: const UprightControl(child: Icon(Icons.more_vert)),
-                    enabled: !running,
-                    onSelected: (action) async {
-                      if (action == 'copyCel' || action == 'moveCel') {
-                        if (doc.copyCelToLayer(move: action == 'moveCel'))
-                          widget.change();
-                        return;
-                      }
-                      if (action == 'copySelection' ||
-                          action == 'moveSelection') {
-                        if (doc.copySelectionToLayer(
-                          cut: action == 'moveSelection',
-                        )) {
-                          widget.change();
-                        }
-                        return;
-                      }
-                      if (action == 'background') {
-                        doc.setTimelineBackground(
-                          doc.activeLayer,
-                          !doc.isTimelineBackground(doc.activeLayer),
-                        );
-                        widget.change();
-                        return;
-                      }
-                      if (action == 'cancel') {
-                        doc.cancelReveal();
-                        widget.preview();
-                        return;
-                      }
-                      final range = await showDialog<(int, RecordingTiming)>(
-                        context: context,
-                        builder: (_) =>
-                            _RecordRange(doc, motion: action == 'motion'),
-                      );
-                      if (!mounted || range == null) return;
-                      if (action == 'reveal') {
-                        doc.armStrokeReveal(range.$1, range.$2);
-                        widget.preview();
-                      } else if (action == 'motion') {
-                        final changed = await widget.recordMotion?.call(
-                          range.$1,
-                          range.$2,
-                        );
-                        if (mounted && changed == true) widget.change();
-                      }
-                    },
-                    itemBuilder: (_) => [
-                      if (doc.layerPhoto(doc.activeLayer) == null) ...[
-                        PopupMenuItem(
-                          enabled:
-                              doc.layerCount < Sketch.maxLayers &&
-                              doc.mediaDrawingActive,
-                          value: 'copyCel',
-                          child: Text('Copy cel to new layer'),
-                        ),
-                        PopupMenuItem(
-                          enabled:
-                              doc.layerCount < Sketch.maxLayers &&
-                              doc.mediaDrawingActive &&
-                              !doc.isLayerLocked(doc.activeLayer),
-                          value: 'moveCel',
-                          child: const Text('Move cel to new layer'),
-                        ),
-                        if (doc.region != null) ...[
-                          PopupMenuItem(
-                            value: 'copySelection',
-                            enabled:
-                                !doc.hasFloatingMove && doc.canCopySelection,
-                            child: const Text('Copy selection to new layer'),
-                          ),
-                          PopupMenuItem(
-                            value: 'moveSelection',
-                            enabled:
-                                !doc.hasFloatingMove &&
-                                doc.canCopySelection &&
-                                doc.canTransformSelection(),
-                            child: const Text('Move selection to new layer'),
-                          ),
-                        ],
-                      ],
-                      CheckedPopupMenuItem(
-                        value: 'background',
-                        checked: doc.isTimelineBackground(doc.activeLayer),
-                        child: const Text('Show layer on all frames'),
-                      ),
-                      if (doc.revealArmed)
-                        const PopupMenuItem(
-                          value: 'cancel',
-                          child: Text('Cancel stroke recording'),
-                        )
-                      else if (doc.canRecordStrokeReveal)
-                        const PopupMenuItem(
-                          value: 'reveal',
-                          child: Text('Record stroke reveal'),
-                        ),
-                      if (widget.recordMotion != null &&
-                          doc.mediaDrawingActive &&
-                          doc.activeLayerVisible &&
-                          !doc.isLayerLocked(doc.activeLayer) &&
-                          doc.selectedFrame + 1 < doc.frameCount &&
-                          doc.layerPhoto(doc.activeLayer) != null)
-                        const PopupMenuItem(
-                          value: 'motion',
-                          child: Text('Record image motion'),
-                        ),
-                    ],
-                  ),
-                  holdStep(-1),
-                  Builder(builder: (anchor) => TextButton(
-                    onPressed: running
-                        ? null
-                        : () async {
-                            final result =
-                                await showEditorPanel<(int, int?, PlaybackMode)>(
-                                  context,
-                                  anchor: anchor,
-                                  size: const Size(380, 420),
-                                  builder: (context) => _Timing(doc),
-                                );
-                            if (result != null && mounted) {
-                              doc.setFps(result.$1);
-                              final hold = result.$2;
-                              if (hold != null) {
-                                if (doc.videoEdit == null) {
-                                  doc.setExposure(hold);
-                                } else {
-                                  doc.setMediaDurationTicks(hold);
-                                }
-                              }
-                              doc.setPlaybackMode(result.$3);
-                              widget.change();
-                            }
-                          },
-                    child: Stack(
-                      alignment: Alignment.center,
-                      children: [
-                        Opacity(
-                          opacity: EditorDisplay.turnsOf(context).isOdd ? 0 : 1,
-                          child: UprightControl(child: Text(
-                            doc.mediaDrawingActive
-                                ? '${doc.fps} fps · Hold $holdTicks'
-                                : '${doc.fps} fps · No drawing here',
-                          )),
-                        ),
-                        if (EditorDisplay.turnsOf(context).isOdd)
-                          const UprightControl(child: Icon(Icons.speed, semanticLabel: 'Animation timing')),
-                      ],
-                    ),
-                  )),
-                  holdStep(1),
-                  Builder(
-                    builder: (anchor) => IconButton(
-                      tooltip: 'Onion skins',
-                      icon: const UprightControl(child: Icon(Icons.filter_none)),
-                      onPressed: running ? null : () => _onionSettings(anchor),
-                    ),
-                  ),
-                ],
-              ),
-            ),
+            if (wide && coverage != null)
+              split(controls(), mediaScrubber(coverage))
+            else
+              controls(),
           if (doc.revealArmed)
             const Text('Draw one stroke to record its reveal.'),
-          if (coverage != null)
-            Row(
-              children: [
-                if (!expanded) playButton,
-                if (!expanded)
-                  action(
-                    'Add drawing here',
-                    Icons.add_box_outlined,
-                    () => doc.addMediaDrawing(),
-                  ),
-                Expanded(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Semantics(
-                        label: 'Scrub video',
-                        child: Slider(
-                          min: 0,
-                          max: (coverage.durationUs - 1)
-                              .clamp(1, 1 << 52)
-                              .toDouble(),
-                          value: doc.videoPositionUs.toDouble(),
-                          semanticFormatterCallback: (v) =>
-                              "${(v / 1000000).toStringAsFixed(2)} seconds",
-                          onChangeStart: (_) {
-                            if (running) stop();
-                          },
-                          onChanged: (v) {
-                            _showVideoSeek(doc.seekVideo(v.round()), widget.preview);
-                          },
-                          onChangeEnd: (_) => widget.change(),
-                        ),
-                      ),
-                      Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 24),
-                        child: Semantics(
-                          label: 'Drawing coverage. Solid spans are painted. Hatched spans are undrawn.',
-                          child: SizedBox(
-                            height: 10,
-                            width: double.infinity,
-                            child: Stack(
-                              fit: StackFit.expand,
-                              children: [
-                                RepaintBoundary(
-                                  child: CustomPaint(
-                                    painter: _CoveragePainter(
-                                      coverage,
-                                      Theme.of(context).colorScheme,
-                                    ),
-                                  ),
-                                ),
-                                Align(
-                                  alignment: Alignment(
-                                    2 * doc.videoPositionUs / coverage.durationUs - 1,
-                                    0,
-                                  ),
-                                  child: Container(
-                                    width: 2,
-                                    color: Theme.of(context).colorScheme.onSurface,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                Text(expanded
-                    ? '${(doc.videoPositionUs / 1000000).toStringAsFixed(2)} / ${(coverage.durationUs / 1000000).toStringAsFixed(2)} s'
-                    : '${(doc.videoPositionUs / 1000000).toStringAsFixed(2)} s'),
-                IconButton(
-                  tooltip: nextUndrawn == null ? 'All drawn' : 'Next undrawn',
-                  onPressed: running || nextUndrawn == null
-                      ? null
-                      : () {
-                          _showVideoSeek(doc.seekVideo(nextUndrawn), widget.change);
-                        },
-                  icon: Icon(
-                    nextUndrawn == null ? Icons.done_all : Icons.skip_next,
-                  ),
-                ),
-                if (!expanded) expandButton,
+          if (coverage != null) ...[
+            if (!expanded || !wide) mediaScrubber(coverage),
+            if (expanded)
+              if (wide)
+                split(clipTrack(), frames)
+              else ...[
+                clipTrack(),
+                frames,
               ],
-            ),
-          if (expanded && doc.videoEdit != null)
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 8),
-              child: Row(children: [
-                Expanded(child: ClipStrip(
-                  doc: doc, index: doc.videoEdit!.indexAt(doc.videoPositionUs),
-                  enabled: !running, preview: widget.preview,
-                  commit: (next, at) {
-                    if (doc.setVideoEdit(next, positionUs: at)) {
-                      setState(() {});
-                      widget.change();
-                    }
-                  },
-                )),
-                action('Append drawing after media', Icons.post_add, () {
-                  final added = doc.appendMediaDrawing();
-                  if (added) {
-                    setState(() {});
-                    WidgetsBinding.instance.addPostFrameCallback((_) {
-                      if (mounted) _revealFrame(doc.selectedFrame);
-                    });
-                  }
-                  return added;
-                }),
-              ]),
-            ),
-          if (expanded) frames,
-          if (coverage == null && (expanded || scrubber) && doc.totalTicks > 1)
-            ValueListenableBuilder<int?>(
-              valueListenable: _playhead,
-              builder: (_, __, ___) => Slider(
-                key: const ValueKey('animation-time-scrubber'),
-                value: _scrubberPosition.clamp(0, doc.totalTicks - 1).toDouble(),
-                max: (doc.totalTicks - 1).toDouble(),
-                divisions: running || scrubTick != null ? null : doc.totalTicks - 1,
-                semanticFormatterCallback: (v) =>
-                    'Frame ${doc.frameAtPlaybackTick(v.round()) + 1} of ${doc.frameCount}',
-                onChangeStart: (v) {
-                  pausePlayback();
-                  setState(() => scrubTick = v);
-                },
-                onChanged: doc.liveRecording ? null : (v) {
-                  setState(() => scrubTick = v);
-                  final frame = doc.frameAtPlaybackTick(v.round());
-                  _revealFrame(frame);
-                  showFrame(frame, widget.preview);
-                },
-                onChangeEnd: (v) {
-                  _playhead.value = v.round();
-                  setState(() => scrubTick = null);
-                  if (_loadingFrame == doc.frameId(doc.frameAtPlaybackTick(v.round()))) {
-                    _afterFrame = widget.change;
-                  } else {
-                    widget.change();
-                  }
-                },
-              ),
-            ),
+          ] else if (wide && showTime)
+            LayoutBuilder(builder: (_, bounds) {
+              if (expanded) return split(frames, timeSlider());
+              if (bounds.maxWidth < 430) {
+                return Column(mainAxisSize: MainAxisSize.min, children: [compact(), timeSlider()]);
+              }
+              return Row(children: [
+                Expanded(flex: 3, child: compact()),
+                Expanded(child: timeSlider()),
+              ]);
+            })
+          else ...[
+            if (expanded) frames else compact(),
+            if (showTime) timeSlider(),
+          ],
         ],
       ),
     );
