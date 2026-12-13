@@ -80,7 +80,7 @@ void main() {
   );
 
   testWidgets(
-    'swatch source switches between labeled palette and history buttons',
+    'swatch source switches between labeled Average and history buttons',
     (t) async {
       final shelf = ArtistColors();
       await t.pumpWidget(
@@ -99,15 +99,15 @@ void main() {
           ),
         ),
       );
-      expect(find.byIcon(Icons.palette_outlined), findsOneWidget);
-      expect(find.byTooltip('Drawing colors'), findsOneWidget);
-      await t.tap(find.byTooltip('Drawing colors'));
+      expect(find.byIcon(Icons.blur_on), findsOneWidget);
+      expect(find.byTooltip('Average'), findsOneWidget);
+      await t.tap(find.byTooltip('Average'));
       await t.pump();
       expect(find.byIcon(Icons.history), findsOneWidget);
       expect(find.byTooltip('Recent colors'), findsOneWidget);
       await t.tap(find.byTooltip('Recent colors'));
       await t.pump();
-      expect(find.byIcon(Icons.palette_outlined), findsOneWidget);
+      expect(find.byIcon(Icons.blur_on), findsOneWidget);
     },
   );
 }

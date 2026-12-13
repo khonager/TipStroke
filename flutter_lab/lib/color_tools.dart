@@ -56,8 +56,9 @@ class ArtistColors {
   String mode = 'Wheel';
   static const modes = ['Wheel', 'Classic', 'Values', 'Harmony'];
 
+  int get visibleSlots => useRecent ? slots : drawingCount;
   List<int> quickColors(List<int> drawn) =>
-      {...palette, ...(useRecent ? recent : drawn)}.take(slots).toList();
+      (useRecent ? recent : drawn).take(visibleSlots).toList();
   void setDrawingCount(int n) {
     drawingCount = n.clamp(1, 8);
     _save();
@@ -341,7 +342,7 @@ class _ColorPanelState extends State<_ColorPanel> {
 
   void updateDrawingCount(int n) => setState(() {
     widget.colors.setDrawingCount(n);
-    drawn = widget.sampleDrawing!(widget.colors.drawingCount);
+    drawn = widget.sampleDrawing?.call(widget.colors.drawingCount) ?? widget.drawn;
   });
 
   void parse(String raw) {
@@ -516,66 +517,56 @@ class _ColorPanelState extends State<_ColorPanel> {
               label: Text(widget.bookColors ? 'New project color layer' : 'New linked color layer'),
               onPressed: error == null ? createLinkedLayer : null,
             ),
-          if (widget.sampleDrawing != null)
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              title: const Text('Original image colors'),
-              value: shelf.originalImageColors,
-              onChanged: (v) => setState(() {
-                shelf.setOriginalImageColors(v);
-                drawn = widget.sampleDrawing!(shelf.drawingCount);
-              }),
-            ),
-          if (widget.sampleDrawing != null)
-            Wrap(
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                Text('Drawing palette · ${shelf.drawingCount}'),
-                IconButton(
-                  tooltip: 'Show fewer drawing colors',
-                  icon: const Icon(Icons.remove),
-                  onPressed: shelf.drawingCount == 1
-                      ? null
-                      : () => updateDrawingCount(shelf.drawingCount - 1),
-                ),
-                IconButton(
-                  tooltip: 'Show more drawing colors',
-                  icon: const Icon(Icons.add),
-                  onPressed: shelf.drawingCount == 8
-                      ? null
-                      : () => updateDrawingCount(shelf.drawingCount + 1),
-                ),
-              ],
-            ),
-          if (drawn.isNotEmpty) swatches(drawn),
-          Text('Quick colors · ${shelf.slots} spaces'),
+          const Divider(),
+          const Text('Toolbar colors'),
+          SegmentedButton<bool>(
+            showSelectedIcon: false,
+            segments: const [
+              ButtonSegment(value: true, icon: Icon(Icons.history), label: Text('Recent')),
+              ButtonSegment(value: false, icon: Icon(Icons.blur_on), label: Text('Average')),
+            ],
+            selected: {shelf.useRecent},
+            onSelectionChanged: (choice) {
+              if (choice.single != shelf.useRecent) setState(shelf.switchSource);
+            },
+          ),
           Wrap(
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
+              Text('${shelf.useRecent ? "Recent" : "Average"} slots'),
               IconButton(
-                tooltip: 'Fewer quick colors',
+                tooltip: 'Fewer slots',
                 icon: const Icon(Icons.remove),
-                onPressed: shelf.slots <= 2
-                    ? null
-                    : () =>
-                          setState(() => shelf.configureSlots(shelf.slots - 2)),
+                onPressed: shelf.useRecent
+                    ? shelf.slots <= 2 ? null : () => setState(() => shelf.configureSlots(shelf.slots - 1))
+                    : shelf.drawingCount <= 1 ? null : () => updateDrawingCount(shelf.drawingCount - 1),
               ),
+              Text('${shelf.visibleSlots}'),
               IconButton(
-                tooltip: 'More quick colors',
+                tooltip: 'More slots',
                 icon: const Icon(Icons.add),
-                onPressed: shelf.slots >= 16
-                    ? null
-                    : () =>
-                          setState(() => shelf.configureSlots(shelf.slots + 2)),
-              ),
-              TextButton(
-                onPressed: () => setState(shelf.switchSource),
-                child: Text(
-                  shelf.useRecent ? 'Recent colors' : 'Drawing colors',
-                ),
+                onPressed: shelf.useRecent
+                    ? shelf.slots >= 16 ? null : () => setState(() => shelf.configureSlots(shelf.slots + 1))
+                    : shelf.drawingCount >= 8 ? null : () => updateDrawingCount(shelf.drawingCount + 1),
               ),
             ],
           ),
+          if (shelf.useRecent)
+            const Text('Your most recently used colors, newest first.')
+          else ...[
+            const Text('Similar colors on the canvas are averaged together. Fewer groups leave empty slots.'),
+            if (widget.sampleDrawing != null)
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Original image colors'),
+                value: shelf.originalImageColors,
+                onChanged: (v) => setState(() {
+                  shelf.setOriginalImageColors(v);
+                  drawn = widget.sampleDrawing!(shelf.drawingCount);
+                }),
+              ),
+            if (drawn.isNotEmpty) swatches(drawn),
+          ],
           Text('Saved palette · ${shelf.palette.length}/64'),
           TextButton.icon(
             icon: const Icon(Icons.bookmark_add),
@@ -705,7 +696,7 @@ class QuickColorShelf extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final quick = colors.quickColors(drawn);
-    final source = colors.useRecent ? 'Recent colors' : 'Drawing colors';
+    final source = colors.useRecent ? 'Recent colors' : 'Average';
     final picker = Draggable<int>(
       key: pickerKey,
       data: selected,
@@ -734,7 +725,7 @@ class QuickColorShelf extends StatelessWidget {
       child: Semantics(
         label: source,
         hint: colors.useRecent
-            ? 'Switch to drawing colors'
+            ? 'Switch to Average'
             : 'Switch to recent colors',
         button: true,
         child: InkResponse(
@@ -743,55 +734,46 @@ class QuickColorShelf extends StatelessWidget {
             width: 26,
             height: 44,
             child: UprightControl(child: Icon(
-              colors.useRecent ? Icons.history : Icons.palette_outlined,
+              colors.useRecent ? Icons.history : Icons.blur_on,
               size: 19,
             )),
           ),
         ),
       ),
     );
-    final swatches = SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          for (int i = 0; i < quick.length; i += 2)
-            Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                for (final j in [i, if (i + 1 < quick.length) i + 1])
-                  _swatch(
-                    'Quick color ${j + 1}',
-                    quick[j],
-                    17,
-                    () => onSelected(quick[j]),
-                    quick[j] == selected,
+    final swatches = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        for (int i = 0; i < colors.visibleSlots; i += 2)
+          Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (int j = i; j < i + 2 && j < colors.visibleSlots; j++)
+                if (j < quick.length)
+                  _swatch('Quick color ${j + 1}', quick[j], 17,
+                      () => onSelected(quick[j]), quick[j] == selected)
+                else
+                  const SizedBox.square(
+                    dimension: 21,
+                    child: Icon(Icons.circle_outlined, size: 16, color: Colors.white30),
                   ),
-              ],
-            ),
-        ],
-      ),
+            ],
+          ),
+      ],
     );
+    final grid = FittedBox(fit: BoxFit.scaleDown, child: swatches);
     if (vertical) {
       return Column(
         mainAxisSize: MainAxisSize.min,
         children: [
           Row(mainAxisSize: MainAxisSize.min, children: [picker, sourceSwitch]),
-          if (quick.isNotEmpty)
-            ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 48),
-              child: swatches,
-            ),
+          grid,
         ],
       );
     }
     return Row(
       mainAxisSize: MainAxisSize.min,
-      children: [
-        picker,
-        sourceSwitch,
-        if (quick.isNotEmpty) Flexible(child: swatches),
-      ],
+      children: [picker, sourceSwitch, Flexible(child: grid)],
     );
   }
 }

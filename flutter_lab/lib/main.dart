@@ -926,7 +926,10 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
         }
       } : null,
     );
-    if (mounted && picked != null) _selectInk(picked);
+    if (!mounted) return;
+    // Source and slot preferences persist even when color editing is cancelled.
+    setState(() {});
+    if (picked != null) _selectInk(picked);
   }
 
   String? colorAction;

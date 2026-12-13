@@ -78,7 +78,7 @@ void main() {
             : [0xff00ff00, 0x80ff00ff],
       );
       expect(colors.slots, 16);
-      expect(colors.quickColors([]), [...colors.palette, ...colors.recent]);
+      expect(colors.quickColors([]), colors.recent);
       colors.clearRecent();
       colors.toggle(0xffffff00);
       await colors.flush();
@@ -89,7 +89,7 @@ void main() {
       expect(calls, 1);
     });
   }
-  test('saved shelf colors lead either source and survive reopening', () async {
+  test('saved colors and independent toolbar sources survive reopening', () async {
     final directory = await Directory.systemTemp.createTemp('tipstroke-colors');
     addTearDown(() => directory.delete(recursive: true));
     await File(
@@ -103,9 +103,9 @@ void main() {
     shelf.record(5);
     shelf.record(2);
     shelf.configureSlots(0);
-    expect(shelf.quickColors([2, 4, 3]), [1, 2]);
+    expect(shelf.quickColors([2, 4, 3]), [2, 4, 3]);
     shelf.configureSlots(100);
-    expect(shelf.quickColors([2, 4, 3]), [1, 2, 4, 3]);
+    expect(shelf.quickColors([2, 4, 3]), [2, 4, 3]);
     shelf.switchSource();
     shelf.changeMode('Classic');
     shelf.setDrawingCount(6);
@@ -115,7 +115,7 @@ void main() {
     expect(restored.slots, 16);
     expect(restored.drawingCount, 6);
     expect(restored.mode, 'Classic');
-    expect(restored.quickColors([2, 4, 3]), [1, 2, 5, 9]);
+    expect(restored.quickColors([2, 4, 3]), [2, 5, 9]);
     await restored.load(directory);
     expect(restored.palette, [1, 2]);
     expect(restored.recent, [2, 5, 9]);
@@ -445,10 +445,10 @@ void main() {
     testWidgets(
       'all sixteen shelf slots are reachable with vertical = $vertical',
       (tester) async {
-        final shelf = ArtistColors()..configureSlots(16);
+        final shelf = ArtistColors()..configureSlots(16)..switchSource();
         final swatches = List.generate(16, (i) => 0xff000000 + i);
         for (final value in swatches) {
-          shelf.toggle(value);
+          shelf.recent.add(value);
         }
         int? chosen;
         await tester.pumpWidget(
@@ -482,7 +482,7 @@ void main() {
               : lessThan(picker.bottom),
         );
         expect(fourth.right, lessThanOrEqualTo(vertical ? 84 : 108));
-        await tester.ensureVisible(find.byTooltip('Quick color 16'));
+        expect(find.descendant(of: find.byType(QuickColorShelf), matching: find.byType(Scrollable)), findsNothing);
         await tester.pumpAndSettle();
         await tester.tap(find.byTooltip('Quick color 16'));
         await tester.pump();

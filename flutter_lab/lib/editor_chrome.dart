@@ -311,7 +311,13 @@ class CanvasHeader extends StatelessWidget {
                 SizedBox(width: width < 360 ? 4 : 7),
               if (colors != null) ...[
                 ChromeIsland(
-                  child: SizedBox(width: width < 700 ? 38 : 142, child: colors),
+                  child: width < 700
+                      ? SizedBox(width: 38, child: colors)
+                      : ConstrainedBox(
+                          constraints: BoxConstraints(maxWidth: width >= 760
+                              ? (width - 570).clamp(150.0, 230.0) : 230),
+                          child: colors,
+                        ),
                 ),
                 const SizedBox(width: 4),
               ],
