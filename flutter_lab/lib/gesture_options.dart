@@ -40,6 +40,7 @@ class GestureOptions {
   final tabletButtons = <String, PenShortcut>{};
   int holdMs = 420, fillAnimationMs = 500;
   double smudge = .45;
+  bool returnOnEmptyErase = true;
   bool rejectPalm = true, hover = true, rotationLocked = false;
   Map<String, dynamic> toJson() => {
     'focusedDrawing': focusedDrawing,
@@ -59,6 +60,7 @@ class GestureOptions {
     'smudge': smudge,
     'rotationLocked': rotationLocked,
     'rejectPalm': rejectPalm,
+    'returnOnEmptyErase': returnOnEmptyErase,
     'hover': hover,
   };
   void restore(Map<String, dynamic> json) {
@@ -91,6 +93,7 @@ class GestureOptions {
     if (json['smudge'] case final num v) smudge = v.toDouble().clamp(0, 1);
     if (json['rotationLocked'] case final bool v) rotationLocked = v;
     if (json['rejectPalm'] case final bool v) rejectPalm = v;
+    if (json['returnOnEmptyErase'] case final bool v) returnOnEmptyErase = v;
     if (json['hover'] case final bool v) hover = v;
   }
 }

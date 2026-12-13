@@ -742,3 +742,5 @@ Drag either end of a movie or GIF to trim with a live preview. Pause during a dr
 In Sort and group, tap the arrow beside the sort field to reverse the order. Hover or hold to read the current direction.
 
 On a phone, turn sideways to move the animation timeline to the long edge between the toolbars. The compact landscape view pairs the frames with the scrubber. Expand it for editing. With video, the upper row combines playback controls and seeking, while clip handles and drawing frames share the lower row.
+
+In Settings → Gestures and pen, Return after an empty erase defaults on. An accepted eraser stroke with no committed edit restores the tool from before entering the eraser, even after changing eraser tips. Canceled input and temporary stylus tools do not trigger this switch.

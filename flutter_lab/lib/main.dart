@@ -302,7 +302,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       drawingAction == null &&
       doc.tool == DrawingTool.eraser;
 
-  _ToolChoice? previousTool;
+  _ToolChoice? previousTool, _beforeEraser;
   _ToolChoice get _toolChoice => (
     tool: doc.tool,
     nib: doc.nib,
@@ -320,22 +320,30 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       _adjustingTip = null;
       change();
     });
+    if (_eraserSelected && (before.tool != DrawingTool.eraser || before.action != null)) {
+      _beforeEraser = before;
+    }
     if (_toolChoice != before) previousTool = before;
   }
 
-  Future<void> _usePreviousTool() async {
-    final previous = previousTool;
+  void _emptyErase() {
+    if (!_eraserSelected || !(brushPrefs?.gestures ?? initialGestures).returnOnEmptyErase) return;
+    if (_beforeEraser case final choice?) _usePreviousTool(returning: choice);
+  }
+
+  Future<void> _usePreviousTool({_ToolChoice? returning}) async {
+    final previous = returning ?? previousTool;
     if (previous == null) return;
     if (doc.hasFloatingMove && await surface.currentState?.placeMove() != true) return;
     if (!mounted) return;
-    surface.currentState?.abort();
+    if (returning == null) surface.currentState?.abort();
     _changeTool(() {
       doc.tool = previous.tool;
       doc.nib = previous.nib;
       doc.pixelTip = previous.pixel;
-      doc.usePixelEraser = previous.pixelEraser;
+      if (returning == null) doc.usePixelEraser = previous.pixelEraser;
       doc.libraryBrush = previous.brush;
-      doc.eraserBrush = previous.eraser;
+      if (returning == null) doc.eraserBrush = previous.eraser;
       drawingAction = previous.action;
       if (doc.tool == DrawingTool.pen || doc.tool == DrawingTool.pencil)
         lastDrawingTip = doc.tool;
@@ -997,11 +1005,18 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
   bool filling = false, _blockingFill = false, committingPhoto = false;
   EditableFill? _editableFill;
 
-  Future<void> _finishPhotoErase() async {
+  Future<void> _finishPhotoErase(bool permanent) async {
+    final choice = _toolChoice;
     if (committingPhoto) return;
     setState(() => committingPhoto = true);
     try {
-      if (await doc.finishPhotoEraser() && mounted) _changed();
+      final changed = await doc.finishPhotoEraser();
+      if (!mounted) return;
+      if (changed) {
+        _changed();
+      } else if (permanent && choice == _toolChoice) {
+        _emptyErase();
+      }
     } catch (error) {
       if (mounted)
         ScaffoldMessenger.of(context).showSnackBar(
@@ -2164,6 +2179,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
               setState(() {});
               _save();
             },
+            onEmptyErase: _emptyErase,
             onPhotoErase: _finishPhotoErase,
             saveGestures: _saveBrushPreferences,
             clipPlayback: clipPlayback,
@@ -2759,6 +2775,7 @@ class _Paper extends StatefulWidget {
     required this.doc,
     required this.onChanged,
     required this.onOrientationChanged,
+    required this.onEmptyErase,
     required this.onPhotoErase,
     required this.canOnlyNavigate,
     required this.edgeAxis,
@@ -2806,7 +2823,8 @@ class _Paper extends StatefulWidget {
   final bool originalImageColors;
   final VoidCallback onSelection;
   final ValueChanged<Offset>? onColorPoint;
-  final VoidCallback onChanged, onOrientationChanged, onPhotoErase;
+  final VoidCallback onChanged, onOrientationChanged, onEmptyErase;
+  final ValueChanged<bool> onPhotoErase;
   final ValueChanged<bool> onPlacingPhotos;
   @override
   State<_Paper> createState() => _PaperState();
@@ -4818,7 +4836,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
       if (cancel) {
         abort();
       } else {
-        bool changed = false;
+        bool changed = false, emptyErase = false;
         if (fillingLasso case final stroke?) {
           stroke.extend(logical(e.localPosition));
           changed = stroke.finish();
@@ -4884,9 +4902,12 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
           }
           clearShape();
           if (widget.doc.erasingPhoto) {
-            widget.onPhotoErase();
+            widget.onPhotoErase(temporaryOriginal == null);
           } else {
+            final erasing = temporaryOriginal == null &&
+                widget.doc.tool == DrawingTool.eraser && widget.doc.wetStroke;
             changed = widget.doc.finish();
+            emptyErase = erasing && !changed;
           }
         }
         active = null;
@@ -4895,6 +4916,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
         moving = false;
         anchor = null;
         if (changed) widget.onChanged();
+        if (emptyErase) widget.onEmptyErase();
         _schedule();
       }
       setState(() {});

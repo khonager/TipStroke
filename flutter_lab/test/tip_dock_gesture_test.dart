@@ -12,6 +12,36 @@ import 'support/canvas_snapshot.dart';
 void main() {
   setUp(() => rootBundle.evict('assets/brushes/android_presets.json'));
 
+  testWidgets('only a completed empty erase returns to the previous tip', (t) async {
+    final view = CanvasSnapshot(t);
+    await view.open(Sketch(width: 256, height: 256));
+    final doc = view.paper.widget.doc as Sketch;
+    final original = (doc.tool, doc.libraryBrush, doc.nib);
+    final center = t.getCenter(view.canvas);
+    await t.tapAt(center, kind: PointerDeviceKind.stylus);
+    await t.pump();
+    final eraser = find.byKey(const ValueKey('dock-eraser'));
+    await t.tap(eraser);
+    await t.pumpAndSettle();
+    await t.tapAt(center, kind: PointerDeviceKind.stylus);
+    await t.pump();
+    expect(doc.tool, DrawingTool.eraser);
+    final blank = center + const Offset(165, 165);
+    await (await t.startGesture(blank, kind: PointerDeviceKind.stylus)).cancel();
+    await t.pump();
+    expect(doc.tool, DrawingTool.eraser);
+    await t.tapAt(blank, kind: PointerDeviceKind.stylus);
+    await t.pump();
+    expect((doc.tool, doc.libraryBrush, doc.nib), original);
+    await t.tap(eraser);
+    await t.pumpAndSettle();
+    view.paper.widget.gestures.returnOnEmptyErase = false;
+    await t.tapAt(blank, kind: PointerDeviceKind.stylus);
+    await t.pump();
+    expect(doc.tool, DrawingTool.eraser);
+    await view.close();
+  });
+
   testWidgets('eraser hover shows a temporary stamp only after pausing', (t) async {
     final view = CanvasSnapshot(t);
     await view.open(Sketch(width: 128, height: 128));

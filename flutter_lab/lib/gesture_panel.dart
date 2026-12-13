@@ -182,6 +182,13 @@ Future<void> showGestureSettings(
               ),
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
+                title: const Text('Return after an empty erase'),
+                subtitle: const Text('Switch back to your previous tool or tip when a stroke erases nothing.'),
+                value: g.returnOnEmptyErase,
+                onChanged: (v) => setState(() => g.returnOnEmptyErase = v),
+              ),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
                 title: const Text('Show pen hover'),
                 value: g.hover,
                 onChanged: (v) => setState(() => g.hover = v),
