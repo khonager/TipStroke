@@ -5,6 +5,10 @@
 The native Linux runner opens the shared Flutter gallery. Desktop checks cover drawing persistence, tablet shortcut binding and MP4 encoding/decoding. Input from a physical XP-Pen remains to be verified. [Linux setup](LINUX.md)
 
 
+## Editor controls and touch selection
+
+Check the Recent and Average slot counts independently on a tablet and turn the device with Select open. On both mobile hosts, compare a two-finger camera gesture with adding a second finger during a selection drag. Verify continued movement with either finger, then placement and undo.
+
 ## 0.1.2 release verification
 
 The compact tip dock exposed its brush samples as images on iPhone and iPad. The active tip now exposes the Brushes button and its name. Tap selects a tip and tapping the selected tip opens its replacement picker. Holding a tip or Eraser shows side-by-side dock sliders with the value in the selected control. Shared widget tests cover button semantics, tap and hold behavior, and placement across phone and tablet layouts. The release checks include drawing and reopening on both simulators, TestFlight processing, the signed Android APK and both Pantheon channels.
@@ -157,7 +161,7 @@ After the .44 cutoff, motion exports from the editor and gallery reuse decoded p
 <details>
 <summary>Gesture decisions and hardware checks</summary>
 
-Two fingers can navigate during playback. A blocking fill and committing a photo change still block canvas touches. During a rectangular or elliptical selection, an extra finger modifies the selection. During a pen stroke, touch can modify a held shape or be ignored by palm rejection.
+Two fingers can navigate during playback. A blocking fill and committing a photo change still block canvas touches. During a stylus rectangle or ellipse drag, a finger constrains the selection. During a pen stroke, touch can modify a held shape or be ignored by palm rejection.
 
 A physical pen reported 73° reliably and 80° at peak. Pressure worked, but its effect looked subtle. The device and brush preset were unspecified. The revised Tilt shader passes pixel-width tests at 0°, 45°, 73° and 80° in both pen bearings. Its feel on hardware, palm rejection and perceived latency still need hands-on confirmation. No device check is currently assigned to you.
 

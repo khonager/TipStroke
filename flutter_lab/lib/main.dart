@@ -3060,8 +3060,8 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
   }
 
   Offset pan = Offset.zero;
-  Offset moveBase = Offset.zero;
-  Offset? pendingMove;
+  PixelTransform? pickupPose, moveBase, pendingMove;
+  bool pinchingMove = false;
   int? moveFrame;
   bool moveDragged = false, pickedUpPreviously = false;
   void discardMoveFrame() {
@@ -3075,7 +3075,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
     final target = pendingMove;
     discardMoveFrame();
     if (target == null || !widget.doc.hasFloatingMove) return;
-    widget.doc.previewFloatingMove(target);
+    widget.doc.previewFloatingPose(target);
     _schedule();
   }
 
@@ -3090,7 +3090,36 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
       moveDragged = true;
       widget.onSelection();
     }
-    pendingMove = moveBase + delta;
+    final pose = moveBase ??= widget.doc.floatingPose!;
+    final offset = pose.offset + delta;
+    queueMove(PixelTransform(
+      center: pose.center,
+      offset: pose.translationOnly
+          ? Offset(offset.dx.roundToDouble(), offset.dy.roundToDouble())
+          : offset,
+      scale: pose.scale,
+      degrees: pose.degrees,
+    ));
+  }
+
+  // Compose in document coordinates, keeping the pixels beneath the fingers
+  // attached to the gesture even on a previously rotated canvas.
+  void pinchMove(Offset oldCenter, Offset newCenter, double ratio, double angle) {
+    final pose = pendingMove ?? widget.doc.floatingPose!;
+    final anchor = logical(oldCenter);
+    final center = logical(newCenter) +
+        rotate(pose.center + pose.offset - anchor, angle) * ratio;
+    queueMove(PixelTransform(
+      center: pose.center,
+      offset: center - pose.center,
+      scale: pose.scale * ratio,
+      degrees: pose.degrees + angle * 180 / math.pi,
+    ));
+  }
+
+  void queueMove(PixelTransform pose) {
+    if (!pose.valid) return;
+    pendingMove = pose;
     moveFrame ??= WidgetsBinding.instance.scheduleFrameCallback((_) {
       moveFrame = null;
       if (mounted) flushMove();
@@ -4118,10 +4147,11 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
     pendingShadow = null;
     holdTimer?.cancel();
     discardMoveFrame();
+    pinchingMove = false;
     if (active != null && widget.doc.hasFloatingMove) {
       if (moving) {
         if (pickedUpPreviously) {
-          widget.doc.previewFloatingMove(moveBase);
+          widget.doc.previewFloatingPose(pickupPose!);
         } else {
           widget.doc.cancelFloatingMove();
         }
@@ -4214,7 +4244,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
       }
       return;
     }
-    if (drawingMarquee &&
+    if (stylus && drawingMarquee &&
         e.kind == PointerDeviceKind.touch &&
         e.pointer != active) {
       selectionModifiers.add(e.pointer);
@@ -4263,6 +4293,13 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
     if (pointers.length >= 2) {
       if (!navigating) {
         _navigationOrigin = _contactViewport?.topLeft ?? e.position - e.localPosition;
+      }
+      if (moving && moveDragged && active != null && widget.doc.hasFloatingMove &&
+          pointers.length == 2 && touchPointers.length == 2) {
+        pinchingMove = true;
+        chord.moved = true;
+        quickFit.cancel();
+        return;
       }
       if (!navigating && pointers.length == 2 && touchPointers.length == 2) {
         quickFit.begin(
@@ -4352,9 +4389,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
     }
     if (widget.doc.tool == DrawingTool.select) {
       pickedUpPreviously = widget.doc.hasFloatingMove;
-      moveBase = pickedUpPreviously
-          ? widget.doc.floatingMoveOffset
-          : Offset.zero;
+      pickupPose = moveBase = widget.doc.floatingPose;
       moveDragged = false;
       moving =
           pickedUpPreviously ||
@@ -4455,13 +4490,21 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
       if (chord.moved) holdTimer?.cancel();
     }
     final previousPoint = pointers[e.pointer]!;
-    if (navigating && pointers.length >= 2) {
+    if ((navigating || pinchingMove) && pointers.length >= 2) {
       final previous = pointers.values.take(2).toList();
       pointers[e.pointer] = e.position;
       final now = pointers.values.take(2).toList();
       final oldCenter = (previous[0] + previous[1]) / 2;
       final newCenter = (now[0] + now[1]) / 2;
       final oldVector = previous[1] - previous[0], newVector = now[1] - now[0];
+      if (pinchingMove) {
+        if (oldVector.distance > 1 && newVector.distance > 1) {
+          pinchMove(oldCenter - _navigationOrigin, newCenter - _navigationOrigin,
+              newVector.distance / oldVector.distance,
+              newVector.direction - oldVector.direction);
+        }
+        return;
+      }
       quickFit.update(newVector.distance, e.timeStamp);
       if (oldVector.distance > 1 && newVector.distance > 1) {
         _navigate(
@@ -4587,6 +4630,18 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
         : 0;
     pointers.remove(e.pointer);
     touchPointers.remove(e.pointer);
+    if (pinchingMove && pointers.length == 1) {
+      pinchingMove = false;
+      if (cancel) {
+        abort();
+      } else {
+        active = pointers.keys.single;
+        anchor = logical(pointers.values.single - _navigationOrigin);
+        filter.start(anchor!, e.timeStamp);
+        moveBase = pendingMove ?? widget.doc.floatingPose;
+      }
+      return;
+    }
     if (!didFit &&
         !cancel &&
         navigating &&

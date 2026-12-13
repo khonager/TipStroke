@@ -13,8 +13,16 @@ class _SelectionEdit {
   final pixels = <_Layer, _SelectionPixels>{};
   final photos = <_Layer, PhotoLayer>{};
   final before = <_Layer, _TileState>{};
-  Offset offset = Offset.zero;
-  Offset? renderedOffset, requestedOffset;
+  late PixelTransform pose = PixelTransform(center: source.bounds.center);
+  PixelTransform? renderedPose, requestedPose;
+  bool get unchanged => pose.translationOnly && pose.offset == Offset.zero;
+
+  PhotoLayer positioned(PhotoLayer photo) {
+    final center = pose.forward(Offset(photo.x, photo.y));
+    return photo.positioned(center.dx, center.dy, photo.scale * pose.scale,
+        photo.angle + pose.degrees);
+  }
+
   Future<bool>? rendering;
 }
 
@@ -168,7 +176,8 @@ extension SelectionEdits on Sketch {
 
   bool get hasFloatingMove => _selectionEdit?.floating == true;
   bool get floatingPhotos => _selectionEdit?.photos.isNotEmpty == true;
-  Offset get floatingMoveOffset => _selectionEdit?.offset ?? Offset.zero;
+  PixelTransform? get floatingPose => hasFloatingMove ? _selectionEdit!.pose : null;
+  Offset get floatingMoveOffset => floatingPose?.offset ?? Offset.zero;
 
   _SelectionEdit? _captureSelection({required bool floating}) {
     if (!(floating ? canMoveSelection : canTransformSelection())) return null;
@@ -208,55 +217,57 @@ extension SelectionEdits on Sketch {
       totalOffset.dx.roundToDouble(),
       totalOffset.dy.roundToDouble(),
     );
-    if (offset == edit.offset) return;
-    edit.offset = offset;
-    edit.renderedOffset = null;
-    _previewTransform(
-      edit,
-      PixelTransform(center: edit.source.bounds.center, offset: offset),
-    );
+    previewFloatingPose(PixelTransform(
+      center: edit.pose.center,
+      offset: offset,
+      scale: edit.pose.scale,
+      degrees: edit.pose.degrees,
+    ));
   }
 
-  /// Refine translated photo rasters against their original encoded image and
+  void previewFloatingPose(PixelTransform pose) {
+    final edit = _selectionEdit;
+    if (edit == null || !edit.floating || !pose.valid) return;
+    final old = edit.pose;
+    if (old.offset == pose.offset && old.scale == pose.scale &&
+        old.degrees == pose.degrees) return;
+    edit.pose = pose;
+    edit.renderedPose = null;
+    _previewTransform(edit, pose);
+  }
+
+  /// Refine transformed photo rasters against their original encoded image and
   /// mask. Rendering can finish after another drag or cancellation.
   Future<bool> renderFloatingPhotos() {
     final edit = _selectionEdit;
     if (edit == null) return Future.value(false);
     if (edit.rendering case final pending?) {
-      if (edit.requestedOffset == edit.offset) return pending;
-      final wanted = edit.offset;
+      if (edit.requestedPose == edit.pose) return pending;
+      final wanted = edit.pose;
       // Coalesce rapid pickups and releases to one source-image decode at a time.
       return pending.then((_) {
-        if (_selectionEdit != edit || edit.offset != wanted) return false;
+        if (_selectionEdit != edit || edit.pose != wanted) return false;
         return renderFloatingPhotos();
       });
     }
-    final requested = edit.offset;
-    edit.requestedOffset = requested;
+    final requested = edit.pose;
+    edit.requestedPose = requested;
     return edit.rendering = _renderFloatingPhotos().whenComplete(() {
-      if (edit.requestedOffset == requested) edit.rendering = null;
+      if (edit.requestedPose == requested) edit.rendering = null;
     });
   }
 
   Future<bool> _renderFloatingPhotos() async {
     final edit = _selectionEdit;
     if (edit == null || !edit.floating) return false;
-    final offset = edit.offset;
-    if (edit.photos.isEmpty ||
-        offset == Offset.zero ||
-        offset == edit.renderedOffset)
+    final requested = edit.pose;
+    if (edit.photos.isEmpty || edit.unchanged || requested == edit.renderedPose)
       return true;
     final exact = <_Layer, Map<int, Uint32List>>{};
     for (final entry in edit.photos.entries) {
-      final src = entry.value;
-      final pose = src.positioned(
-        src.x + offset.dx,
-        src.y + offset.dy,
-        src.scale,
-        src.angle,
-      );
+      final pose = edit.positioned(entry.value);
       final tiles = await pose.render(width, height, Sketch.tileSize);
-      if (_selectionEdit != edit || edit.offset != offset) return false;
+      if (_selectionEdit != edit || edit.pose != requested) return false;
       exact[entry.key] = {
         for (final tile in tiles.entries)
           tile.key ~/ columns * Sketch._stride + tile.key % columns: tile.value,
@@ -273,7 +284,7 @@ extension SelectionEdits on Sketch {
         ..clear()
         ..addAll(entry.value);
     }
-    edit.renderedOffset = offset;
+    edit.renderedPose = requested;
     return true;
   }
 
@@ -309,18 +320,20 @@ extension SelectionEdits on Sketch {
     final transformed = edit.source.transformed(transform, _canvasRect);
     for (final entry in edit.pixels.entries) {
       final before = edit.before[entry.key] = {};
-      if (edit.photos.containsKey(entry.key)) {
+      final photo = edit.photos.containsKey(entry.key);
+      if (photo && transform.translationOnly) {
         _translatePhotoPreview(
           entry.key,
           entry.value.picked,
-          edit.offset,
+          transform.offset,
           before,
         );
         continue;
       }
+      final source = photo ? PixelSelection.rectangle(_canvasRect) : edit.source;
       _transformPixels(
-        edit.source,
-        transformed,
+        source,
+        photo ? source.transformed(transform, _canvasRect) : transformed,
         entry.key,
         entry.value,
         transform,
@@ -528,8 +541,8 @@ extension SelectionEdits on Sketch {
     final edit = _selectionEdit;
     if (edit == null) return false;
     if (edit.photos.isNotEmpty &&
-        edit.offset != Offset.zero &&
-        edit.renderedOffset != edit.offset)
+        !edit.unchanged &&
+        edit.renderedPose != edit.pose)
       return false;
     _selectionEdit = null;
     if (edit.before.isEmpty) return false;
@@ -537,13 +550,7 @@ extension SelectionEdits on Sketch {
     final poses = <_Layer, PhotoLayer?>{}, oldCels = <_Layer, PhotoLayer?>{};
     for (final entry in edit.photos.entries) {
       final l = entry.key,
-          p = entry.value,
-          next = p.positioned(
-            p.x + edit.offset.dx,
-            p.y + edit.offset.dy,
-            p.scale,
-            p.angle,
-          );
+          next = edit.positioned(entry.value);
       if (l.backgroundTiles != null) {
         poses[l] = l.photo;
         l.photo = next;

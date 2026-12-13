@@ -9,6 +9,64 @@ import 'package:ink_lab/sketch_store.dart';
 import 'support/canvas_snapshot.dart';
 
 void main() {
+  for (final liftFirst in [true, false]) {
+    testWidgets('pinch transforms only a moving selection, liftFirst=$liftFirst', (t) async {
+      final view = CanvasSnapshot(t);
+      final seed = Sketch(width: 256, height: 256)
+        ..tool = DrawingTool.pen
+        ..size = 12;
+      seed.start(const Offset(90, 100), 1, 0, 0);
+      seed.finish();
+      await view.open(seed);
+      final select = find.byKey(const ValueKey('dock-select'));
+      await t.tap(select);
+      await t.pumpAndSettle();
+      await t.tap(select);
+      await t.pumpAndSettle();
+      final paper = view.paper;
+      final doc = paper.widget.doc as Sketch;
+      final outline = await t.startGesture(view.screen(70, 80));
+      await outline.moveTo(view.screen(110, 120));
+      await outline.up();
+      await t.pump();
+      expect(doc.region, isNotNull);
+      final zoom = paper.zoom;
+      final angle = paper.rotation;
+      final first = await t.startGesture(view.screen(90, 100));
+      await first.moveTo(view.screen(110, 100));
+      final second = await t.startGesture(view.screen(140, 100));
+      await second.moveTo(view.screen(110, 160));
+      await t.pump();
+      expect(doc.floatingPose!.scale, closeTo(2, .001));
+      expect(doc.floatingPose!.degrees, closeTo(90, .001));
+      expect(doc.read(110, 100), isNot(0));
+      expect(paper.zoom, zoom);
+      expect(paper.rotation, angle);
+      await (liftFirst ? first : second).up();
+      final remaining = liftFirst ? second : first;
+      await remaining.moveBy(view.screen(10, 0) - view.screen(0, 0));
+      await remaining.up();
+      await t.pump();
+      expect(doc.read(120, 100), isNot(0));
+      final pose = doc.floatingPose;
+      final left = await t.startGesture(view.screen(120, 100));
+      final right = await t.startGesture(view.screen(145, 100));
+      await right.moveTo(view.screen(180, 110));
+      await left.up();
+      await right.up();
+      await t.pumpAndSettle();
+      expect(paper.zoom, greaterThan(zoom as double));
+      expect(doc.floatingPose, same(pose));
+      await t.tap(select);
+      await t.pumpAndSettle();
+      await t.tap(find.byTooltip('Place selection'));
+      await t.pump();
+      doc.undo();
+      expect(doc.read(90, 100), isNot(0));
+      expect(doc.read(120, 100), 0);
+      await view.close();
+    });
+  }
   for (final confirmation in ['canvas tap', 'Ink', 'Select', 'Cancel move']) {
     testWidgets(
       'a smudge floats between drags and completes on $confirmation',
