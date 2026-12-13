@@ -4,11 +4,56 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ink_lab/main.dart';
+import 'package:ink_lab/selection_geometry.dart';
 import 'package:ink_lab/sketch.dart';
 import 'package:ink_lab/sketch_store.dart';
 import 'support/canvas_snapshot.dart';
 
 void main() {
+  testWidgets('a closed polygon can move directly with the panel hidden', (t) async {
+    final view = CanvasSnapshot(t);
+    final seed = Sketch(width: 256, height: 256)
+      ..tool = DrawingTool.pen
+      ..size = 12;
+    seed.start(const Offset(90, 100), 1, 0, 0);
+    seed.finish();
+    await view.open(seed);
+    final select = find.byKey(const ValueKey('dock-select'));
+    await t.tap(select);
+    await t.pumpAndSettle();
+    await t.tap(find.byTooltip('Selection shape'));
+    await t.pumpAndSettle();
+    await t.tap(find.widgetWithText(CheckedPopupMenuItem<SelectionShape>, 'Polygon'));
+    await t.pumpAndSettle();
+    for (final (x, y) in [(60.0, 70.0), (120.0, 70.0), (90.0, 150.0), (60.0, 70.0)]) {
+      await t.tapAt(view.screen(x, y));
+      await t.pump();
+    }
+    final doc = view.paper.widget.doc as Sketch;
+    expect(doc.region!.contains(90, 100), isTrue);
+    expect(find.text('Modify'), findsOneWidget);
+    await t.tap(select);
+    await t.pumpAndSettle();
+    expect(find.text('Modify'), findsNothing);
+    final drag = await t.startGesture(view.screen(90, 100));
+    await drag.moveTo(view.screen(130, 100));
+    await drag.up();
+    await t.pump();
+    expect(doc.hasFloatingMove, isTrue);
+    expect(doc.read(130, 100), isNot(0));
+    await t.tap(select);
+    await t.pumpAndSettle();
+    await t.tap(find.byTooltip('Cancel move'));
+    await t.pumpAndSettle();
+    expect(doc.read(90, 100), isNot(0));
+    expect(doc.read(130, 100), 0);
+    await t.tap(find.text('Copy'));
+    await t.pumpAndSettle();
+    expect(doc.layerCount, 2);
+    expect(doc.read(90, 100), isNot(0));
+    await view.close();
+  });
+
   for (final liftFirst in [true, false]) {
     testWidgets('pinch transforms only a moving selection, liftFirst=$liftFirst', (t) async {
       final view = CanvasSnapshot(t);

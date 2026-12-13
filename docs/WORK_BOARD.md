@@ -15,7 +15,7 @@ Verify gallery pinch across cards versus spreading on one drawing, and stable sc
 
 Verify 100 px eraser strokes on paint and image layers, including pressure changes, undo and reopen. Check cancellation and confirmation in the gallery, pinned tips, categories, pages, layers and media tracks, including reduced motion.
 
-Check the Recent and Average slot counts independently on a tablet and turn the device with Select open. On both mobile hosts, compare a two-finger camera gesture with adding a second finger during a selection drag. Verify continued movement with either finger, then placement and undo.
+Check the Recent and Average slot counts independently on a tablet and turn the device with Select open. Check both compact rows with large text, Modify inside an existing selection, and dragging a completed polygon while the panel is hidden. On both mobile hosts, compare a two-finger camera gesture with adding a second finger during a selection drag. Verify continued movement with either finger, then placement and undo.
 
 ## 0.1.2 release verification
 

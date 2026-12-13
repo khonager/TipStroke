@@ -4537,8 +4537,10 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
       pickedUpPreviously = widget.doc.hasFloatingMove;
       pickupPose = moveBase = widget.doc.floatingPose;
       moveDragged = false;
+      // Inside an existing boundary, dragging moves any shape. Modify
+      // temporarily reserves that gesture for drawing a new boundary.
       moving = pickedUpPreviously ||
-          (!widget.modifyingSelection && widget.selectionShape != SelectionShape.polygon &&
+          (!widget.modifyingSelection && polygonCorners.isEmpty &&
               widget.doc.canMoveSelection &&
               widget.doc.selectionContains(p.dx.floor(), p.dy.floor()));
       if (moving) holdTimer?.cancel();
