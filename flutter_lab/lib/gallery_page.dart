@@ -1,5 +1,6 @@
 import 'dart:async' show Timer;
 import 'gallery_sort.dart';
+import 'year_review.dart';
 import 'file_drag.dart';
 import 'file_drops.dart';
 import 'arrange.dart';
@@ -1145,6 +1146,8 @@ class _GalleryPageState extends State<GalleryPage> with SingleTickerProviderStat
                     _stackAction(stack!, s);
                   } else if (s == 'select') {
                     _selectDrawings();
+                  } else if (s == 'review') {
+                    _perform(() => showYearReview(context, store, projects), reloadGallery: false);
                   } else if (s == 'sort') {
                     _sort();
                   } else if (s == 'reorder') {
@@ -1169,6 +1172,8 @@ class _GalleryPageState extends State<GalleryPage> with SingleTickerProviderStat
                     value: 'select',
                     child: Text('Select drawings'),
                   ),
+                  if (stack == null)
+                    const PopupMenuItem(value: 'review', child: Text('Year in review')),
                   const PopupMenuItem(value: 'trash', child: Text('Trash')),
                   if (stack != null)
                     const PopupMenuItem(value: 'settings', child: Text('Settings')),

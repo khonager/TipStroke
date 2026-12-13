@@ -747,3 +747,5 @@ In Settings → Gestures and pen, Return after an empty erase defaults on. An ac
 
 Most used ranks available tips by completed strokes across projects. Drawing and erasing have separate rankings. The private studio-activity.json file holds local yearly counts by stable tip ID and tool. Each accepted edit counts once even if later undone. Empty strokes, hovering and browsing do not count.
 Recent lists the last 12 distinct tips in stroke order. Tap any ranked tip to use it.
+
+Gallery options → Year in review builds a chronological mosaic from current gallery previews and the same creation dates as gallery sorting. It excludes trash and vault artwork. Choose a year and swipe to Tools for that year’s local totals.

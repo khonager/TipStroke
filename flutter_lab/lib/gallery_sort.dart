@@ -205,6 +205,12 @@ class GalleryIndex {
     _view = view;
   }
 
+  DateTime createdAt(GalleryProject project) {
+    assert(_view?.sort == GallerySort.created);
+    final micros = _info[project.id]?.value.toInt() ?? 0;
+    return micros > 0 ? DateTime.fromMicrosecondsSinceEpoch(micros) : project.modified;
+  }
+
   GalleryCategory category(String id) =>
       _info[id]?.category ?? GalleryCategory.stack;
 
