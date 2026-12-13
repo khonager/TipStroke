@@ -1,3 +1,4 @@
+import 'dart:async' show Timer;
 import 'gallery_sort.dart';
 import 'file_drag.dart';
 import 'file_drops.dart';
@@ -73,6 +74,71 @@ class _GalleryPageState extends State<GalleryPage> with SingleTickerProviderStat
   }
 
   String? stack;
+  Timer? _backHover;
+  String? _carried;
+
+  Widget _stackExit(Widget button) => DragTarget<String>(
+    onWillAcceptWithDetails: (d) {
+      final parent = stack;
+      if (parent == null || selecting || reordering || busy ||
+          layout.membership[d.data] != parent) return false;
+      _backHover?.cancel();
+      _backHover = Timer(const Duration(milliseconds: 420), () {
+        if (!mounted || stack != parent || busy) return;
+        _stopDragScroll();
+        setState(() {
+          _carried = d.data;
+          stack = null;
+        });
+      });
+      return true;
+    },
+    onLeave: (_) => _backHover?.cancel(),
+    onAcceptWithDetails: (_) => _backHover?.cancel(),
+    builder: (_, candidates, _) => AnimatedContainer(
+      duration: const Duration(milliseconds: 150),
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        color: candidates.isEmpty ? Colors.transparent :
+            Theme.of(context).colorScheme.primaryContainer,
+      ),
+      child: button,
+    ),
+  );
+
+  void _cancelCarry(String source) {
+    _backHover?.cancel();
+    _stopDragScroll();
+    if (_carried == source) {
+      setState(() {
+        stack = layout.membership[source];
+        _carried = null;
+      });
+    }
+  }
+
+  Future<void> _placeCarried(String source, List<String> ids,
+      ({String id, bool group, bool after})? target) async {
+    _carried = null;
+    final parent = layout.membership[source];
+    if (target != null && target.group) {
+      if (target.id == parent) {
+        setState(() => stack = parent);
+        return;
+      }
+      await _dropCard([...ids, source], ids.length, ids.indexOf(target.id), true, false);
+      return;
+    }
+    await _perform(() async {
+      layout.move(source, null);
+      if (layout.view.sort == GallerySort.manual) {
+        final index = target == null ? ids.length :
+            ids.indexOf(target.id) + (target.after ? 1 : 0);
+        layout.reorder([...ids, source], ids.length, index);
+      }
+      await layout.save();
+    });
+  }
   bool selecting = false;
   List<String>? _draftOrder;
   bool get reordering => _draftOrder != null;
@@ -123,6 +189,7 @@ class _GalleryPageState extends State<GalleryPage> with SingleTickerProviderStat
 
   @override
   void dispose() {
+    _backHover?.cancel();
     widget.incomingProjects?.setMethodCallHandler(null);
     _stopDragScroll();
     FileDrops.remove(context);
@@ -944,7 +1011,7 @@ class _GalleryPageState extends State<GalleryPage> with SingleTickerProviderStat
           ),
           automaticallyImplyLeading: false,
           leading: selecting || reordering || trash || stack != null
-              ? IconButton(
+              ? _stackExit(IconButton(
                   tooltip: selecting
                       ? 'Cancel selection'
                       : reordering
@@ -952,7 +1019,7 @@ class _GalleryPageState extends State<GalleryPage> with SingleTickerProviderStat
                       : 'Back to drawings',
                   onPressed: busy ? null : _back,
                   icon: Icon(reordering ? Icons.close : Icons.arrow_back),
-                )
+                ))
               : null,
           actions: [
             if (reordering)

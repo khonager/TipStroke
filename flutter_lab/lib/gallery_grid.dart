@@ -378,7 +378,7 @@ extension _GalleryGrid on _GalleryPageState {
                 if (mounted) _stopDragScroll();
               },
               onDraggableCanceled: (_, _) {
-                if (mounted) _stopDragScroll();
+                if (mounted) _cancelCarry(id);
               },
               dragAnchorStrategy: (_, context, position) {
                 final box = context.findRenderObject()! as RenderBox;
@@ -427,8 +427,14 @@ extension _GalleryGrid on _GalleryPageState {
       );
       final dropTarget = DragTarget<String>(
         onWillAcceptWithDetails: (d) =>
-            !busy && !trash && !selecting && ids.contains(d.data),
+            !busy && !trash && !selecting && (ids.contains(d.data) || d.data == _carried),
         onMove: (d) {
+          if (_carried == d.data && dragScroller == null) {
+            dragScroller = EdgeDraggingAutoScroller(
+              _gridScroll.position.context as ScrollableState,
+              velocityScalar: 9, onScrollViewScrolled: () => _updateDragTarget(d.data),
+            );
+          }
           _dragPoint = d.offset;
           _updateDragTarget(d.data);
         },
@@ -441,7 +447,9 @@ extension _GalleryGrid on _GalleryPageState {
           // The card underneath a stationary finger can change as the grid scrolls.
           final target = _cardAt(d.offset, d.data);
           _stopDragScroll();
-          if (target != null) {
+          if (_carried == d.data) {
+            _placeCarried(d.data, ids, target);
+          } else if (target != null) {
             _dropCard(
               ids,
               ids.indexOf(d.data),

@@ -411,10 +411,27 @@ void main() {
         'Page 1 copy',
       });
 
-      await t.tap(find.byTooltip('Options for Page 0'));
+      Future<TestGesture> carryOut() async {
+        final drag = await t.startGesture(t.getCenter(find.text('Page 0')));
+        await t.pump(const Duration(milliseconds: 600));
+        await drag.moveTo(t.getCenter(find.byTooltip('Back to drawings')));
+        await t.pump(const Duration(milliseconds: 500));
+        await t.pump();
+        expect(find.byTooltip('Back to drawings'), findsNothing);
+        expect(find.text('Page 2'), findsOneWidget);
+        return drag;
+      }
+      await (await carryOut()).cancel();
       await t.pumpAndSettle();
-      await t.tap(find.text('Move out of stack'));
+      expect(find.byTooltip('Back to drawings'), findsOneWidget);
+      final carry = await carryOut();
+      await carry.moveTo(t.getTopLeft(find.byKey(ValueKey('drop-${projects[2].id}'))) + const Offset(4,4));
+      await t.pump();
+      await carry.up();
       await ready();
+      expect(t.getTopLeft(find.text('Page 0')).dx, lessThan(t.getTopLeft(find.text('Page 2')).dx));
+      await t.tap(find.text('Stack'));
+      await t.pumpAndSettle();
       expect(find.text('Page 0'), findsNothing);
       expect(find.text('Page 1'), findsOneWidget);
       await menu('Rename stack');

@@ -731,3 +731,5 @@ For an outgoing copy, choose **Select drawings**, hold a drawing and drag it to 
 In **Select drawings**, start a horizontal swipe on a card, then sweep across rows. The first card sets whether to select or clear the range. Backtrack to shrink it. Start vertically to scroll, or hold still on a drawing to drag a file out.
 
 Swipe down on a fitted drawing preview to shrink it into its gallery card. A short pull springs back. When zoomed in, one finger pans the drawing.
+
+To take a drawing out of a stack, hold its card, hover over the back arrow until the gallery opens, then drop on an edge, an empty area or another stack. Cancelling leaves the drawing in its original stack.
