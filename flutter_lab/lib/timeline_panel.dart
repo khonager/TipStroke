@@ -732,14 +732,6 @@ class TimelinePanelState extends State<TimelinePanel>
                         }
                         return;
                       }
-                      if (action == 'earlier' || action == 'later') {
-                        if (doc.moveFrame(
-                          doc.selectedFrame,
-                          doc.selectedFrame + (action == 'earlier' ? -1 : 1),
-                        ))
-                          widget.change();
-                        return;
-                      }
                       if (action == 'background') {
                         doc.setTimelineBackground(
                           doc.activeLayer,
@@ -804,17 +796,6 @@ class TimelinePanelState extends State<TimelinePanel>
                           ),
                         ],
                       ],
-                      if (doc.videoEdit == null && doc.selectedFrame > 0)
-                        const PopupMenuItem(
-                          value: 'earlier',
-                          child: Text('Move frame earlier'),
-                        ),
-                      if (doc.videoEdit == null &&
-                          doc.selectedFrame + 1 < doc.frameCount)
-                        const PopupMenuItem(
-                          value: 'later',
-                          child: Text('Move frame later'),
-                        ),
                       CheckedPopupMenuItem(
                         value: 'background',
                         checked: doc.isTimelineBackground(doc.activeLayer),

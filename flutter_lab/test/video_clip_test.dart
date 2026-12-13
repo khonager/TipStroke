@@ -1,3 +1,4 @@
+import 'support/arrange.dart';
 import 'package:ink_lab/canvas_preview.dart';
 import 'dart:async';
 import 'support/canvas_snapshot.dart';
@@ -634,10 +635,15 @@ void main() {
     expect(doc.videoPositionUs, 350000);
     t.widget<Slider>(find.byType(Slider).first).onChanged!(400000);
     await t.pump();
-    for (final (label, index) in [('Lower overlay', 1), ('Raise overlay', 2)]) {
-      await t.ensureVisible(find.byTooltip(label));
-      await t.tap(find.byTooltip(label));
+    for (final index in [1, 2]) {
+      final arrange = find.byTooltip('Arrange overlays');
+      await t.ensureVisible(arrange);
+      await t.tap(arrange);
       await t.pump();
+      await t.pump(const Duration(milliseconds: 350));
+      await dragRow(t, 0, 1);
+      await t.tap(find.byTooltip('Save order'));
+      await t.pumpAndSettle();
       expect(doc.videoEdit!.clips[index].id, edit.clips.last.id);
       expect(doc.videoPositionUs, 400000);
       expect(doc.videoEdit!.startUs(index), 350000);

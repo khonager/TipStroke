@@ -1,3 +1,4 @@
+import 'arrange.dart';
 import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
@@ -442,6 +443,32 @@ class _VideoPanelState extends State<_VideoPanel> with SingleTickerProviderState
     _preview();
   }
 
+  Future<void> _arrangeTrack(VideoEdit edit) async {
+    _stop();
+    final overlay = edit.isOverlay(selected);
+    final track = [
+      for (final (i, clip) in edit.clips.indexed)
+        if (edit.isOverlay(i) == overlay) clip,
+    ];
+    final current = edit.clips[selected];
+    final order = await arrangeItems<VideoClip>(
+      context,
+      title: overlay ? 'Arrange overlays' : 'Arrange clips',
+      items: track,
+      label: (clip) => Text('${edit.clips.indexOf(clip) + 1}. ${clip.name}'),
+      leading: (clip) => Icon(overlay ? Icons.layers_outlined : Icons.movie_outlined),
+    );
+    if (!mounted || doc.videoEdit != edit || order == null ||
+        order.indexed.every((pair) => track[pair.$1] == pair.$2)) return;
+    final next = List.of(edit.clips);
+    var index = 0;
+    for (var i = 0; i < next.length; i++) {
+      if (edit.isOverlay(i) == overlay) next[i] = order[index++];
+    }
+    _commit(edit.normalized(next), select: next.indexOf(current),
+        seekToSelection: !overlay);
+  }
+
   void _split(VideoEdit edit, int local) {
     try {
       _commit(edit.split(selected, local, mediaId()), select: selected + 1);
@@ -737,36 +764,13 @@ class _VideoPanelState extends State<_VideoPanel> with SingleTickerProviderState
                     : null,
                 child: const Text('Split here'),
               ),
-              IconButton(
-                tooltip: edit.isOverlay(selected)
-                    ? 'Lower overlay'
-                    : 'Move clip earlier',
-                onPressed:
-                    selected > 0 &&
-                        edit.isOverlay(selected) == edit.isOverlay(selected - 1)
-                    ? () => _commit(
-                        edit.move(selected, selected - 1),
-                        select: selected - 1,
-                        seekToSelection: !edit.isOverlay(selected),
-                      )
-                    : null,
-                icon: const Icon(Icons.arrow_back),
-              ),
-              IconButton(
-                tooltip: edit.isOverlay(selected)
-                    ? 'Raise overlay'
-                    : 'Move clip later',
-                onPressed:
-                    selected + 1 < edit.clips.length &&
-                        edit.isOverlay(selected) == edit.isOverlay(selected + 1)
-                    ? () => _commit(
-                        edit.move(selected, selected + 1),
-                        select: selected + 1,
-                        seekToSelection: !edit.isOverlay(selected),
-                      )
-                    : null,
-                icon: const Icon(Icons.arrow_forward),
-              ),
+              if (edit.clips.indexed.where((pair) =>
+                  edit.isOverlay(pair.$1) == edit.isOverlay(selected)).length > 1)
+                IconButton(
+                  tooltip: edit.isOverlay(selected) ? 'Arrange overlays' : 'Arrange clips',
+                  onPressed: () => _arrangeTrack(edit),
+                  icon: const Icon(Icons.reorder),
+                ),
               if (edit.isOverlay(selected))
                 PopupMenuButton<int>(
                   tooltip: 'Place overlay in layer stack',

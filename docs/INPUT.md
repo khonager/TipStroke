@@ -713,3 +713,5 @@ Eraser to choose a different eraser tip.
 In Drawings, choose **Reorder** to drag several cards into order. A checkmark saves the draft and X or Back cancels it. While arranging, a center drop reorders cards. Outside this mode, hold a drawing and drop it on another to create a stack. Movable items gently rock unless the device requests reduced motion.
 
 In Page options, **Arrange pages** shows the original numbered thumbnails. Confirming keeps the current sheet open and records one undoable page operation.
+
+Use **Arrange clips** or **Arrange overlays** to drag items within their track. Saving keeps the selected clip active and preserves overlay start times. Hold a frame chip and drag it to the insertion line to reorder frames directly.
