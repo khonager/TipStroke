@@ -28,6 +28,34 @@ class VideoAsset {
   final String id, name, kind, fileName;
   final Map<String, dynamic>? nativeMetadata;
   final int durationUs;
+  // Older projects only carry the nominal frame rate.
+  late final List<int>? gifBoundaries = () {
+    final ends = nativeMetadata?['gifEndsUs'];
+    if (kind != 'gif' || ends is! List || ends.length > 10000) return null;
+    final times = [0];
+    for (final end in ends) {
+      if (end is! int || end <= times.last || end > durationUs) return null;
+      times.add(end);
+    }
+    return times.last == durationUs ? List<int>.unmodifiable(times) : null;
+  }();
+
+  int? gifBoundary(int us, int steps) {
+    final times = gifBoundaries;
+    if (times == null) return null;
+    var lo = 0, hi = times.length - 1;
+    while (lo < hi) {
+      final mid = (lo + hi) ~/ 2;
+      if (times[mid] < us) {
+        lo = mid + 1;
+      } else {
+        hi = mid;
+      }
+    }
+    if (lo > 0 && us - times[lo - 1] < times[lo] - us) lo--;
+    return times[(lo + steps).clamp(0, times.length - 1)];
+  }
+
   double? get frameRate {
     final value = nativeMetadata?['frameRate'];
     return value is num && value.isFinite && value > 0 ? value.toDouble() : null;
@@ -352,6 +380,7 @@ class VideoEdit {
     final clip = clips[index];
     if (timeUs == startUs(index)) return this;
     if (isOverlay(index)) return moveOverlayTo(index, timeUs);
+    if (clip.transitionUs > 0 && timeUs < startUs(index)) return this;
     final earliest = index == 0 ? 0 : startUs(index - 1) + clips[index - 1].durationUs;
     final gap = math.max(0, timeUs - earliest);
     if (gap == (gapsUs[clip.id] ?? 0) && clip.transitionUs == 0) return this;

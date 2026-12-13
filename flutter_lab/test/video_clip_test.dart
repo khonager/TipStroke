@@ -61,6 +61,21 @@ Future<Uint8List> solid(int color) async {
 }
 
 void main() {
+  test('variable GIF frame steps survive saving and clamp to the source', () {
+    final gif = VideoAsset('g', 'GIF', 'gif', 'g.gif', 800000,
+        nativeMetadata: {'gifEndsUs': [20000, 700000, 800000]});
+    final loaded = VideoAsset.fromJson(gif.json);
+    expect(loaded.gifBoundary(30000, 0), 20000);
+    expect(loaded.gifBoundary(700000, -1), 20000);
+    expect(loaded.gifBoundary(20000, 1), 700000);
+    expect(loaded.gifBoundary(800000, 1), 800000);
+  });
+
+  test('dragging against the prior clip keeps the existing crossfade', () {
+    final edit = fixture();
+    expect(edit.placeAt(1, 0), same(edit));
+  });
+
   test('a drawing lead-in, movable clip and drawn ending survive undo and reopening', () async {
     final doc = Sketch(width: 32, height: 32)..setFps(10)..addFrame();
     final film = VideoAsset('film','Movie','video','sample.mp4',1000000);

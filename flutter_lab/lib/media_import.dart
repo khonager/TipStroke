@@ -57,6 +57,7 @@ class ImportedClip {
     }
     late final int duration, width, height;
     double? frameRate;
+    List<int>? gifEnds;
     if (kind == 'video') {
       final info = await MediaDecoder.videoInfo(file.path);
       duration = info.durationMs * 1000;
@@ -78,10 +79,12 @@ class ImportedClip {
           if (kind == 'gif') {
             final codec = await descriptor.instantiateCodec(targetWidth: 1);
             try {
+              if (codec.frameCount <= 10000) gifEnds = [];
               var elapsed = 0;
               for (int i = 0; i < codec.frameCount; i++) {
                 final frame = await codec.getNextFrame();
                 elapsed += math.max(1000, frame.duration.inMicroseconds);
+                gifEnds?.add(elapsed);
                 frame.image.dispose();
               }
               duration = elapsed;
@@ -112,6 +115,7 @@ class ImportedClip {
         nativeMetadata: {
           'width': width,
           'height': height,
+          if (gifEnds != null) 'gifEndsUs': gifEnds,
           if (frameRate != null) 'frameRate': frameRate,
         },
       ),

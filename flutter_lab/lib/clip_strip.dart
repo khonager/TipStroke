@@ -112,12 +112,19 @@ class _ClipStripState extends State<ClipStrip> {
     if (source == null || side != grip) return;
     _armFine();
     delta += pixels;
-    final value = precise
-        ? base + (delta / 10).round() * step
-        : ((base + delta * unitsPerPixel) * rate / 1000000).round() *
-              1000000 ~/
-              rate;
-    _draft(value);
+    _draft(
+      precise
+          ? _snap(base, (delta / 10).round())
+          : _snap((base + delta * unitsPerPixel).round(), 0),
+    );
+  }
+
+  int _snap(int us, int steps) {
+    if (grip != _Grip.move) {
+      final boundary = asset.gifBoundary(us, steps);
+      if (boundary != null) return boundary;
+    }
+    return ((us * rate / 1000000).round() + steps) * 1000000 ~/ rate;
   }
 
   void _draft(int value) {
@@ -129,9 +136,24 @@ class _ClipStripState extends State<ClipStrip> {
       if (grip == _Grip.move) {
         next = old.placeAt(i, value.clamp(0, maxVideoUs - clip.durationUs));
       } else {
-        final a = grip == _Grip.start ? value.clamp(0, to - minimum) : from;
+        final a = grip == _Grip.start
+            ? value
+                  .clamp(
+                    0,
+                    math.min(to - 1, asset.gifBoundary(to, -1) ?? to - minimum),
+                  )
+                  .toInt()
+            : from;
         final b = grip == _Grip.end
-            ? value.clamp(from + minimum, asset.durationUs)
+            ? value
+                  .clamp(
+                    math.max(
+                      from + 1,
+                      asset.gifBoundary(from, 1) ?? from + minimum,
+                    ),
+                    asset.durationUs,
+                  )
+                  .toInt()
             : to;
         if (a != from || b != to) {
           next = old.replace(i, clip.trim(a, b));
@@ -173,7 +195,7 @@ class _ClipStripState extends State<ClipStrip> {
     void nudge(int direction) {
       if (source != null || doc.clipDraft != null) return;
       _begin(side, width);
-      _draft(origin + direction * step);
+      _draft(_snap(origin, direction));
       _finish(side, true);
     }
 
