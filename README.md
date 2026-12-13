@@ -1,6 +1,6 @@
 # TipStroke
 
-TipStroke is a local-first raster drawing app. Android, iPhone, iPad and native Linux use one Flutter gallery and editor. See the [migration build and device checks](docs/FLUTTER_LAB.md).
+TipStroke is a local-first raster drawing app. Android, iPhone, iPad, Linux and Windows use one Flutter gallery and editor. See the [migration build and device checks](docs/FLUTTER_LAB.md).
 
 [Open the current Flutter migration work board](docs/WORK_BOARD.md)
 
@@ -23,6 +23,10 @@ An editable `.tipstroke` export from the selection toolbar preserves the selecte
 Use **Import → Photo** to start a canvas with a paint layer above the photo. **GIF or video** starts a canvas with the clip attached. **Gallery options → Gestures and pen** opens the same controls you can use while drawing.
 
 To reposition a selection, drag it, lift, and try another position. Tap the canvas, tap **Select** again, or choose another drawing tool to place it. One undo restores the entire move. [Shared editor controls and migration notes](docs/FLUTTER_LAB.md)
+
+## Windows
+
+[Download the Windows x64 preview](https://github.com/khonager/TipStroke/releases/tag/windows-v0.1.2-preview.1). Extract the entire ZIP and run `tipstroke.exe`. [Controls, requirements and build steps](docs/WINDOWS.md)
 
 ## Linux
 

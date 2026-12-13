@@ -6,6 +6,7 @@ import 'package:ink_lab/main.dart';
 import 'package:ink_lab/sketch.dart';
 import 'package:ink_lab/sketch_store.dart';
 import 'support/canvas_snapshot.dart';
+import 'support/editor_io.dart';
 
 void main() {
   testWidgets(
@@ -27,10 +28,10 @@ void main() {
       expect(view.paper.widget.doc.undoCount, 1);
 
       AppExitResponse? response;
-      observer.didRequestAppExit().then((value) => response = value);
-      for (var i = 0; i < 400 && response == null; i++) {
-        await view.cycle();
-      }
+      await pumpUntilSaved(
+        tester,
+        observer.didRequestAppExit().then<void>((value) => response = value),
+      );
       expect(response, AppExitResponse.exit);
       final reopened = Sketch(width: 512, height: 512);
       await tester.runAsync(() => SketchStore(file).open(reopened));

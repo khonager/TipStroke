@@ -5,6 +5,10 @@
 The native Linux runner opens the shared Flutter gallery. Desktop checks cover drawing persistence, tablet shortcut binding and MP4 encoding/decoding. Input from a physical XP-Pen remains to be verified. [Linux setup](LINUX.md)
 
 
+## Windows x64 preview
+
+The [Windows build](WINDOWS.md) uses the 0.1.2 shared gallery and editor. Release checks cover mouse drawing, saving on exit, reopening, gallery storage, artwork export and launching the extracted ZIP. Physical pen pressure, tilt and tablet express keys still need device testing.
+
 ## 0.1.2 release verification
 
 The compact tip dock exposed its brush samples as images on iPhone and iPad. The active tip now exposes the Brushes button and its name. A shared widget test verifies the button role and tap action. The release checks include drawing and reopening on both simulators, TestFlight processing, the signed Android APK and both Pantheon channels.
