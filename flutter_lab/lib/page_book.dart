@@ -291,7 +291,7 @@ class PageBook {
 
   bool get canUndoOrder => _history.isNotEmpty;
   String? lastRemoved;
-  Future<void> edit(String action, {int? destination}) async {
+  Future<void> edit(String action, {int? destination, List<int>? order}) async {
     lastRemoved=null;
     String? newPage;
     String? removed;
@@ -318,6 +318,28 @@ class PageBook {
         await _splice(selected, null);
         selected = min(selected, count - 1);
         currentId = await idAt(selected);
+      } else if (action == 'arrange' && order != null) {
+        final length = count;
+        if (order.length != length || order.toSet().length != length ||
+            order.any((index) => index < 0 || index >= length)) {
+          throw ArgumentError('Invalid page order');
+        }
+        // Only rewrite changed index blocks. Artwork and page IDs stay put.
+        var start = 0;
+        for (final (i, block) in before.blocks.indexed) {
+          final end = start + block.count;
+          final indexes = order.sublist(start, end);
+          if (indexes.indexed.any((pair) => pair.$2 != start + pair.$1)) {
+            final ids = <String>[];
+            for (final index in indexes) {
+              final pos = _locate(index);
+              ids.add((await _readBlock(before.blocks[pos.block]))[pos.offset]);
+            }
+            _blocks[i] = await _writeBlock(ids);
+          }
+          start = end;
+        }
+        selected = order.indexOf(selected);
       } else if (action == 'move' &&
           destination != null &&
           destination != selected) {

@@ -95,7 +95,12 @@ Future<List<T>?> arrangeItems<T extends Object>(
                 Flexible(
                   child: ReorderableListView.builder(
                     scrollController: scroll,
-                    shrinkWrap: true,
+                    shrinkWrap: draft.length < 8,
+                    itemExtent:
+                        draft.length > 100 &&
+                            MediaQuery.textScalerOf(context).scale(16) <= 16
+                        ? 64
+                        : null,
                     padding: const EdgeInsets.all(8),
                     buildDefaultDragHandles: false,
                     onReorderItem: (from, to) => update(() {

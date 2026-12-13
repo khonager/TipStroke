@@ -1549,7 +1549,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       });
     } else {
       await _changePage(() async {
-        await book.edit(choice.action, destination: choice.index);
+        await book.edit(choice.action, destination: choice.index, order: choice.order);
         if(book.lastRemoved case final id?) widget.pageHistory?.forget(id);
       });
     }

@@ -1,3 +1,4 @@
+import 'arrange.dart';
 import 'dart:io';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
@@ -8,7 +9,7 @@ import 'gallery_thumbnail.dart';
 import 'sketch.dart';
 import 'sketch_store.dart';
 
-typedef PageChoice = ({String action, int? index});
+typedef PageChoice = ({String action, int? index, List<int>? order});
 
 /// A visible gallery card may need a new thumbnail after a project recolor.
 /// Service one card at a time and recheck visibility before decoding artwork.
@@ -324,7 +325,7 @@ class _BrowserState extends State<_Browser> {
   final gallery = _GalleryPreviews();
   final number = TextEditingController();
   String? error;
-  bool moving = false;
+
   late final scroll = ScrollController(
     initialScrollOffset: (widget.book.selected ~/ 3) * 124.0,
   );
@@ -336,14 +337,14 @@ class _BrowserState extends State<_Browser> {
   }
 
   void finish(String action, [int? index]) =>
-      Navigator.pop(context, (action: action, index: index));
+      Navigator.pop<PageChoice>(context, (action: action, index: index, order: null));
   void submit() {
     final n = int.tryParse(number.text);
     if (n == null || n < 1 || n > widget.book.count) {
       setState(() => error = 'Enter 1–${widget.book.count}');
       return;
     }
-    finish(moving ? 'move' : 'select', n - 1);
+    finish('select', n - 1);
   }
 
   @override
@@ -371,9 +372,24 @@ class _BrowserState extends State<_Browser> {
                   ),
                   PopupMenuButton<String>(
                     tooltip: 'Page options',
-                    onSelected: (action) {
-                      if (action == 'move') {
-                        setState(() => moving = true);
+                    onSelected: (action) async {
+                      if (action == 'arrange') {
+                        final order = await arrangeItems<int>(
+                          context,
+                          title: 'Arrange pages',
+                          items: List.generate(b.count, (i) => i),
+                          initialIndex: b.selected,
+                          label: (i) => Text('Page ${i + 1}'),
+                          leading: (i) => SizedBox.square(
+                            dimension: 48,
+                            child: _Preview(b, i, key: ValueKey(i), gallery: gallery),
+                          ),
+                        );
+                        if (context.mounted && order != null &&
+                            order.indexed.any((pair) => pair.$1 != pair.$2)) {
+                          Navigator.pop<PageChoice>(context,
+                              (action: 'arrange', index: null, order: order));
+                        }
                         return;
                       }
                       if (action.startsWith('layout-')) {
@@ -388,9 +404,9 @@ class _BrowserState extends State<_Browser> {
                         child: Text('Duplicate current page'),
                       ),
                       PopupMenuItem(
-                        value: 'move',
+                        value: 'arrange',
                         enabled: b.count > 1,
-                        child: const Text('Move current page…'),
+                        child: const Text('Arrange pages'),
                       ),
                       PopupMenuItem(
                         value: 'delete',
@@ -420,10 +436,10 @@ class _BrowserState extends State<_Browser> {
               child: TextField(
                 controller: number,
                 decoration: InputDecoration(
-                  labelText: moving ? 'Move to page number' : 'Go to page',
+                  labelText: 'Go to page',
                   errorText: error,
                   suffixIcon: IconButton(
-                    tooltip: moving ? 'Move' : 'Go',
+                    tooltip: 'Go',
                     icon: const Icon(Icons.arrow_forward),
                     onPressed: submit,
                   ),
@@ -443,7 +459,7 @@ class _BrowserState extends State<_Browser> {
                   mainAxisExtent: 124,
                 ),
                 itemBuilder: (_, index) => InkWell(
-                  onTap: () => finish(moving ? 'move' : 'select', index),
+                  onTap: () => finish('select', index),
                   child: Container(
                     decoration: BoxDecoration(
                       border: index == b.selected

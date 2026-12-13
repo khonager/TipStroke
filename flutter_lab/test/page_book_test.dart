@@ -21,6 +21,20 @@ void main() {
   });
   tearDown(() => root.delete(recursive: true));
 
+  test('arranging multiple pages preserves the open page and undoes together', () async {
+    final book = await PageBook.create(root, 32, 32, PageLayout.left);
+    await book.edit('add');
+    await book.edit('add');
+    final original = [for (int i = 0; i < 3; i++) await book.idAt(i)];
+    await book.edit('arrange', order: [2, 1, 0]);
+    expect(book.currentId, original.last);
+    expect(book.selected, 0);
+    expect(await book.idAt(2), original.first);
+    await book.edit('undo');
+    expect(book.selected, 2);
+    expect(await book.idAt(0), original.first);
+  });
+
   test(
     'Ordered pages, project colors and independent coverage survive exchange',
     () async {
