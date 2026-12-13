@@ -213,7 +213,7 @@ extension _GalleryGrid on _GalleryPageState {
               children: [
                 Expanded(
                   child: ColoredBox(
-                    color: const Color(0xff292b30),
+                    color: project == null ? Colors.transparent : const Color(0xff292b30),
                     child:
                         project != null && !trash && !reordering && !selecting
                         ? face
@@ -487,7 +487,7 @@ class _StackCover extends StatelessWidget {
             angle: const [0.0, -.13, .13][i],
             child: DecoratedBox(
               decoration: const BoxDecoration(
-                color: Color(0xffd9d5cb),
+                color: Colors.transparent,
                 boxShadow: [
                   BoxShadow(
                     color: Colors.black54,
@@ -500,7 +500,6 @@ class _StackCover extends StatelessWidget {
                 position: DecorationPosition.foreground,
                 decoration: BoxDecoration(
                   color: const [null, Color(0x29000000), Color(0x48000000)][i],
-                  border: Border.all(color: Colors.white54),
                 ),
                 child: i < members.length
                     ? artworkImage(
