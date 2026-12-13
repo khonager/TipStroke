@@ -280,3 +280,5 @@ Closing the dialog stops the queue after the current brush.
 The estimate excludes compositing, presentation, undo finalization and other
 project work. Zoom, layer complexity, device load and heat can change drawing
 performance. Try reducing size or increasing stamp spacing and running again.
+
+The eraser chooser starts in **Erasers**. Round eraser is the initial pressure-sensitive tip. Clean edge keeps a constant diameter, Fine point follows pressure for detail, and Soft fade feathers the edge. The new tips have independent size and opacity settings. Search also finds drawing tips that can be used as erasers. Switching groups preserves the current eraser.

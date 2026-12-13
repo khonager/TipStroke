@@ -305,6 +305,10 @@ void main() {
       expect(find.byTooltip('Eraser · Pixel pencil'), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('dock-eraser')));
       await tester.pumpAndSettle();
+      expect(tester.widget<ChoiceChip>(find.widgetWithText(ChoiceChip, 'Erasers')).selected, isTrue);
+      for (final name in ['Clean edge', 'Fine point', 'Soft fade']) {
+        expect(find.text(name), findsOneWidget);
+      }
       await tester.tap(find.widgetWithText(ListTile, 'Round eraser'));
       await tester.pumpAndSettle();
       expect(find.byTooltip('Eraser · Round eraser'), findsOneWidget);

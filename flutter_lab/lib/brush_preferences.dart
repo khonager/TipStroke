@@ -101,8 +101,33 @@ class BrushPreferences {
   String penNib = 'direct';
   final _eraserTips = <String, LibraryBrush>{};
   LibraryBrush? get penTip => brushes.where((b) => b.id == penId).firstOrNull;
+  // These are eraser-only. They never occupy a drawing pin or brush category.
+  static const eraserSection = '/erasers';
+  late final List<LibraryBrush> erasers = [
+    for (final (id, name, size, minWidth, hardness) in const [
+      ('eraser-clean-v1', 'Clean edge', 100.0, 1.0, 1.0),
+      ('eraser-fine-v1', 'Fine point', 12.0, .08, 1.0),
+      ('eraser-soft-v1', 'Soft fade', 64.0, 1.0, .25),
+    ])
+      if (!brushes.any((tip) => tip.id == id))
+        LibraryBrush.fromPackage({
+          ...brushes.firstWhere((b) => b.id == 'ink-v1').source,
+          'id': id,
+          'name': name,
+          'engine': hardness == 1 ? 'INK' : 'AIRBRUSH',
+          'size': size,
+          'hardness': hardness,
+          'opacity': 1.0,
+          'spacing': .12,
+          'stabilization': 0.0,
+          'pressureSizeStart': minWidth,
+          'pressureOpacityStart': 1.0,
+          'speedTaper': 0.0,
+        }),
+  ];
+
   LibraryBrush? get eraserTip {
-    final base = brushes.where((b) => b.id == eraserId).firstOrNull;
+    final base = brushes.followedBy(erasers).where((b) => b.id == eraserId).firstOrNull;
     return base == null
         ? null
         : _eraserTips.putIfAbsent(
@@ -599,7 +624,7 @@ class BrushPreferences {
       result.penNib = prefs['penNib'] as String? ?? 'direct';
       final erasers = prefs['eraserTips'] as Map<String, dynamic>? ?? {};
       final saved = prefs['presets'] as Map<String, dynamic>? ?? {};
-      for (final brush in result.brushes) {
+      for (final brush in result.brushes.followedBy(result.erasers)) {
         final values = saved[brush.id];
         if (values is Map<String, dynamic>) brush.restore(values);
         if (erasers[brush.id] case final Map<String, dynamic> values) {

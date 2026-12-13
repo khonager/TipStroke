@@ -690,6 +690,7 @@ class _BrushShelfState extends State<BrushShelf> {
 
   Widget _tipChooser(List<LibraryBrush> visible) {
     final sections = <String?, String>{
+      if (widget.erasing) BrushPreferences.eraserSection: 'Erasers',
       null: 'All',
       '/stars': 'Favorites',
       '/pins': 'Pinned',
@@ -697,7 +698,7 @@ class _BrushShelfState extends State<BrushShelf> {
       for (final name in shelf.categories.keys)
         BrushPreferences.categorySection(name): name,
     };
-    final builtIns = group == null
+    final builtIns = group == null || group == BrushPreferences.eraserSection
         ? widget.builtIns.entries.where((e) => e.value.toLowerCase().contains(query)).toList()
         : <MapEntry<Object, String>>[];
     return SafeArea(
@@ -718,7 +719,10 @@ class _BrushShelfState extends State<BrushShelf> {
                     ),
                   ),
                   TextButton(
-                    onPressed: () => setState(() => quick = false),
+                    onPressed: () => setState(() {
+                      if (group == BrushPreferences.eraserSection) group = null;
+                      quick = false;
+                    }),
                     child: const Text('Library'),
                   ),
                   IconButton(
@@ -819,7 +823,8 @@ class _BrushShelfState extends State<BrushShelf> {
                                   maxLines: 2,
                                   overflow: TextOverflow.ellipsis,
                                 ),
-                                trailing: _quickTipActions(brush),
+                                trailing: widget.erasing && shelf.erasers.contains(brush)
+                                    ? null : _quickTipActions(brush),
                                 selected: brush.id == widget.active?.id,
                                 selectedTileColor: Theme.of(
                                   context,
@@ -840,7 +845,10 @@ class _BrushShelfState extends State<BrushShelf> {
 
   @override
   Widget build(BuildContext context) {
-    final all = shelf.brushesIn(group);
+    final erasers = widget.erasing && quick && group == BrushPreferences.eraserSection;
+    final all = erasers || widget.erasing && quick && group == null
+        ? [...shelf.erasers, if (!erasers || query.isNotEmpty) ...shelf.brushesIn(null)]
+        : shelf.brushesIn(group);
     final members = widget.erasing
         ? all.where((brush) => shelf.pixelTool(brush) == null).toList()
         : all;

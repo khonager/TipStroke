@@ -448,7 +448,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
   late final Future<void> _brushesLoaded;
   final _drawingChooser = TipChooserPosition(null);
   TipChooserPosition? _pinChooser;
-  final _eraserChooser = TipChooserPosition(null);
+  final _eraserChooser = TipChooserPosition(BrushPreferences.eraserSection);
   bool finger = true;
   bool _selectionPanelOpen = true;
   SelectionShape selectionShape = SelectionShape.rectangle;
@@ -651,7 +651,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       doc.libraryBrush = prefs.penTip;
       if (doc.tool == DrawingTool.pen) doc.size = doc.preferredSize;
     }
-    if (eraser != null && !prefs.brushes.any((b) => b.id == eraser.id)) {
+    if (eraser != null && !prefs.brushes.followedBy(prefs.erasers).any((b) => b.id == eraser.id)) {
       doc.eraserBrush = prefs.eraserTip;
       if (doc.tool == DrawingTool.eraser) doc.size = doc.preferredSize;
     }
