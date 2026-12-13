@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 
 enum MediaPreference {
+  dragFormat("tipstroke-drag-format"),
   importPicker('tipstroke-import-picker'),
   exportDestination('tipstroke-export-destination');
 

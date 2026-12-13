@@ -1,3 +1,4 @@
+import 'file_drag.dart';
 import 'file_drops.dart';
 import 'arrange.dart';
 import 'dart:ui' as ui;

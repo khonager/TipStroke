@@ -326,6 +326,9 @@ extension _GalleryGrid on _GalleryPageState {
               },
             );
           }
+          if (selecting && !trash && !busy && project != null) {
+            card = FileDrag(project: project, child: card);
+          }
           if (busy || trash || selecting) {
             return KeyedSubtree(key: ValueKey('drop-$id'), child: card);
           }

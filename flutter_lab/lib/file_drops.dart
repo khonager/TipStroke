@@ -1,5 +1,4 @@
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -63,6 +62,7 @@ class FileDrops {
   static const channel = MethodChannel('dev.tipstroke/files');
   static final _targets = <BuildContext, ReceiveFiles>{};
   static bool _receiving = false;
+  static ({String token, Future<String?> Function() prepare})? armed;
 
   static void register(BuildContext context, ReceiveFiles receive) {
     _targets[context] = receive;
@@ -74,13 +74,19 @@ class FileDrops {
     if (_targets.isEmpty) channel.setMethodCallHandler(null);
   }
 
-  static Future<void> _dispatch(MethodCall call) async {
+  static Future<String?> _dispatch(MethodCall call) async {
+    if (call.method == "prepare") {
+      final source = armed;
+      if (source == null || call.arguments != source.token) return null;
+      armed = null;
+      return source.prepare();
+    }
     final target = _targets.keys
         .toList()
         .reversed
         .where((c) => c.mounted && ModalRoute.of(c)?.isCurrent == true)
         .firstOrNull;
-    if (target == null) return;
+    if (target == null) return null;
     final messenger = ScaffoldMessenger.maybeOf(target);
     try {
       if (_receiving)
@@ -107,5 +113,6 @@ class FileDrops {
         );
       }
     }
+    return null;
   }
 }

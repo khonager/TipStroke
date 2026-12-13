@@ -1,3 +1,4 @@
+import 'file_drag.dart';
 import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/material.dart';
 import 'gesture_options.dart';
@@ -88,6 +89,13 @@ Future<void> showGestureSettings(
                   title: const Text('Image import picker'),
                   onTap: () => showImageImportSettings(context),
                 ),
+              ListTile(
+                leading: const Icon(Icons.open_in_new),
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Drag out as'),
+                subtitle: const Text('Hold a drawing in Select mode'),
+                onTap: () => chooseDragFormat(context),
+              ),
               ListTile(
                 leading: const Icon(Icons.bug_report_outlined),
                 contentPadding: EdgeInsets.zero,
