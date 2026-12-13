@@ -1,3 +1,4 @@
+import 'clip_strip.dart';
 import 'arrange.dart';
 import 'dart:async';
 import 'dart:io';
@@ -294,7 +295,7 @@ class _VideoPanelState extends State<_VideoPanel> with SingleTickerProviderState
   Future<void> _decode() async {
     decoding = true;
     while (mounted && widget.playback.active == null) {
-      final edit = doc.videoEdit, timeUs = doc.videoPositionUs;
+      final edit = doc.previewEdit, timeUs = doc.previewTimeUs;
       if (image != null && edit != null && identical(edit, presentedEdit) &&
           !edit.hasPaintLayerPlacement && edit.sameStillFrame(presentedTimeUs, timeUs)) {
         break;
@@ -313,7 +314,7 @@ class _VideoPanelState extends State<_VideoPanel> with SingleTickerProviderState
                   doc.snapshotForMediaPreview(timeUs),
                   w,
                   h,
-                  placementFrames: _sourceFrames,
+                  editOverride: edit, placementFrames: _sourceFrames,
                 ),
                 w,
                 h,
@@ -324,7 +325,7 @@ class _VideoPanelState extends State<_VideoPanel> with SingleTickerProviderState
                 timeUs,
                 w,
                 h,
-                placementFrames: _sourceFrames,
+                editOverride: edit, placementFrames: _sourceFrames,
               );
         if (!mounted || widget.playback.active != null) {
           next?.dispose();
@@ -556,12 +557,12 @@ class _VideoPanelState extends State<_VideoPanel> with SingleTickerProviderState
     }
   }
 
-  Future<void> _trim(VideoEdit edit) async {
+  Future<void> _imageDuration(VideoEdit edit) async {
     _stop();
     final index = selected;
     final result = await showDialog<VideoEdit>(
       context: context,
-      builder: (_) => _TrimDialog(edit, index),
+      builder: (_) => _ImageDurationDialog(edit, index),
     );
     if (result == null || !mounted) return;
     final original = edit.clips[index];
@@ -744,17 +745,22 @@ class _VideoPanelState extends State<_VideoPanel> with SingleTickerProviderState
               ),
             ),
           ),
+          ClipStrip(
+            doc: doc, index: selected, enabled: !busy && !_ticker.isActive,
+            preview: () {
+              widget.preview(false);
+              _preview();
+            },
+            commit: (next, at) => _commit(next, positionUs: at),
+          ),
           Wrap(
             spacing: 8,
             children: [
-              TextButton(
-                onPressed: () => _trim(edit),
-                child: Text(
-                  edit.assets[clip.assetId]!.kind == 'image'
-                      ? 'Image duration'
-                      : 'Trim',
+              if (edit.assets[clip.assetId]!.kind == 'image')
+                TextButton(
+                  onPressed: () => _imageDuration(edit),
+                  child: const Text('Image duration'),
                 ),
-              ),
               TextButton(
                 onPressed: insideClip && local > 0
                     ? () => _split(edit, local)
@@ -977,27 +983,18 @@ class _FadeState extends State<_FadeSlider> {
   );
 }
 
-class _TrimDialog extends StatefulWidget {
-  const _TrimDialog(this.edit, this.index);
+class _ImageDurationDialog extends StatefulWidget {
+  const _ImageDurationDialog(this.edit, this.index);
   final VideoEdit edit;
   final int index;
   VideoClip get clip => edit.clips[index];
   VideoAsset get asset => edit.assets[clip.assetId]!;
   @override
-  State<_TrimDialog> createState() => _TrimState();
+  State<_ImageDurationDialog> createState() => _ImageDurationState();
 }
 
-class _TrimState extends State<_TrimDialog> {
-  bool get still => widget.asset.kind == 'image';
-  late final a = TextEditingController(
-        text: (widget.clip.sourceInUs / 1e6).toString(),
-      ),
-      b = TextEditingController(
-        text:
-            ((widget.clip.durationUs + (still ? 0 : widget.clip.sourceInUs)) /
-                    1e6)
-                .toString(),
-      );
+class _ImageDurationState extends State<_ImageDurationDialog> {
+  late final b = TextEditingController(text: (widget.clip.durationUs / 1e6).toString());
   late final timelineStart = TextEditingController(
     text: (widget.edit.startUs(widget.index) / 1e6).toString(),
   );
@@ -1005,7 +1002,6 @@ class _TrimState extends State<_TrimDialog> {
   @override
   void dispose() {
     timelineStart.dispose();
-    a.dispose();
     b.dispose();
     super.dispose();
   }
@@ -1013,7 +1009,7 @@ class _TrimState extends State<_TrimDialog> {
   @override
   Widget build(BuildContext c) => AlertDialog(
     scrollable: true,
-    title: Text(still ? 'Image duration' : 'Trim source'),
+    title: const Text('Image duration'),
     content: Column(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -1025,17 +1021,11 @@ class _TrimState extends State<_TrimDialog> {
               labelText: 'Visible from (timeline seconds)',
             ),
           ),
-        if (!still)
-          TextField(
-            controller: a,
-            keyboardType: const TextInputType.numberWithOptions(decimal: true),
-            decoration: const InputDecoration(labelText: 'Start (seconds)'),
-          ),
         TextField(
           controller: b,
           keyboardType: const TextInputType.numberWithOptions(decimal: true),
           decoration: InputDecoration(
-            labelText: still ? 'Visible for (seconds)' : 'End (seconds)',
+            labelText: 'Visible for (seconds)',
           ),
         ),
         if (error != null) Text(error!),
@@ -1048,22 +1038,14 @@ class _TrimState extends State<_TrimDialog> {
       ),
       FilledButton(
         onPressed: () {
-          final start = double.tryParse(a.text),
-              value = double.tryParse(b.text);
-          final limit = still ? maxVideoUs : widget.asset.durationUs;
-          if (start == null ||
-              value == null ||
-              !start.isFinite ||
-              !value.isFinite ||
-              start < 0 ||
-              value <= 0 ||
-              start > limit / 1e6 ||
-              value > limit / 1e6) {
+          final value = double.tryParse(b.text);
+          const limit = maxVideoUs;
+          if (value == null || !value.isFinite || value <= 0 || value > limit / 1e6) {
             setState(() => error = 'Enter a time within the allowed range.');
             return;
           }
-          final from = (start * 1e6).round();
-          final end = (value * 1e6).round() + (still ? from : 0);
+          final from = widget.clip.sourceInUs;
+          final end = (value * 1e6).round() + from;
           if (end <= from || end > limit) {
             setState(() => error = 'Enter a valid visible interval.');
             return;
@@ -1101,7 +1083,7 @@ class _TrimState extends State<_TrimDialog> {
             setState(() => error = e.message);
           }
         },
-        child: Text(still ? 'Apply' : 'Trim'),
+        child: const Text('Apply'),
       ),
     ],
   );

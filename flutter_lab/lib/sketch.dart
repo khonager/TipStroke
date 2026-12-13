@@ -651,6 +651,10 @@ class Sketch {
   bool _covered = true;
   DrawingCoverage? _mediaCoverage;
   VideoEdit? get videoEdit => _videoEdit;
+  // Transient only. Autosave and export always read the committed edit.
+  ({VideoEdit edit, int us})? clipDraft;
+  VideoEdit? get previewEdit => clipDraft?.edit ?? _videoEdit;
+  int get previewTimeUs => clipDraft?.us ?? _videoPositionUs;
   int get videoPositionUs => _videoPositionUs;
   final Map<String, File> pendingVideoSources = {};
   Directory? videoDirectory;

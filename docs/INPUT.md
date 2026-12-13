@@ -733,3 +733,11 @@ In **Select drawings**, start a horizontal swipe on a card, then sweep across ro
 Swipe down on a fitted drawing preview to shrink it into its gallery card. A short pull springs back. When zoomed in, one finger pans the drawing.
 
 To take a drawing out of a stack, hold its card, hover over the back arrow until the gallery opens, then drop on an edge, an empty area or another stack. Cancelling leaves the drawing in its original stack.
+
+### Combining hand animation and footage
+
+The first video or GIF added to an animation starts at the selected drawing's start. To keep the entire last drawing visible before the movie, add a blank frame first or slide the movie later. Further sequence clips append in order.
+
+Pause and expand the timeline. Scrub to a clip and drag its center to change when it starts. Moving a sequence clip moves the following sequence with it and leaves the drawings at their original times. Clips stay in order. In Video clips and keyframes, pick a clip directly to adjust a separate overlay.
+
+Drag either end of a movie or GIF to trim with a live preview. Pause during a drag for 450 ms to switch to fine steps (10 logical pixels per step). Release to save as one undoable change. Use Append drawing after media beside the strip to continue animating after the last clip. Repeat for more drawings or adjust Hold to extend a drawing.

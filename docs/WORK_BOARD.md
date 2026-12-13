@@ -7,6 +7,8 @@ The native Linux runner opens the shared Flutter gallery. Desktop checks cover d
 
 ## Editor controls and touch selection
 
+On device, check horizontal range selection and cancellation, pulling a fitted preview back to its card, and carrying drawings over the stack back arrow. Check clip handles and decoder latency on long movies, then export a drawing-only lead-in, footage and a hand-drawn ending.
+
 Verify file drags from Files and Photos into Drawings and an open canvas on both mobile hosts and from a Linux file manager. Check PNG and editable drag-out to other apps, including cancellation, slow providers and unsupported targets. Compare native edit dates after upgrade, category headers, reverse sort and reduced-motion stack entry.
 
 Verify gallery pinch across cards versus spreading on one drawing, and stable scroll position entering Select and Reorder.

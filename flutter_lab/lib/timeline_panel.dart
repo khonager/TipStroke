@@ -1,3 +1,4 @@
+import 'clip_strip.dart';
 import 'dart:io';
 import 'dart:math' as math;
 import 'package:flutter/gestures.dart' show HitTestResult;
@@ -963,6 +964,32 @@ class TimelinePanelState extends State<TimelinePanel>
                 ),
                 if (!expanded) expandButton,
               ],
+            ),
+          if (expanded && doc.videoEdit != null)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              child: Row(children: [
+                Expanded(child: ClipStrip(
+                  doc: doc, index: doc.videoEdit!.indexAt(doc.videoPositionUs),
+                  enabled: !running, preview: widget.preview,
+                  commit: (next, at) {
+                    if (doc.setVideoEdit(next, positionUs: at)) {
+                      setState(() {});
+                      widget.change();
+                    }
+                  },
+                )),
+                action('Append drawing after media', Icons.post_add, () {
+                  final added = doc.appendMediaDrawing();
+                  if (added) {
+                    setState(() {});
+                    WidgetsBinding.instance.addPostFrameCallback((_) {
+                      if (mounted) _revealFrame(doc.selectedFrame);
+                    });
+                  }
+                  return added;
+                }),
+              ]),
             ),
           if (expanded) frames,
           if (coverage == null && (expanded || scrubber) && doc.totalTicks > 1)

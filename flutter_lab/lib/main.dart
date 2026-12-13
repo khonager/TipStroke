@@ -3528,7 +3528,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
   String? mediaError;
 
   void requestMedia() {
-    final doc = widget.doc, edit = doc.videoEdit;
+    final doc = widget.doc, edit = doc.previewEdit;
     final dims = (doc.width, doc.height);
     final useTexture = widget.clipPlayback.active != null;
     if (useTexture) {
@@ -3545,19 +3545,19 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
     final sameOrder = listEquals(order, lastMediaLayerOrder);
     lastMediaLayerOrder = order;
     if (!hadTexture && sameOrder && identical(edit, lastEdit) && lastMediaSize == dims) {
-      if (lastPosition == doc.videoPositionUs) return;
+      if (lastPosition == doc.previewTimeUs) return;
       if (mediaImage != null &&
           !decodingMedia &&
           mediaError == null &&
           edit != null &&
-          edit.sameStillFrame(lastPosition, doc.videoPositionUs)) {
-        lastPosition = doc.videoPositionUs;
+          edit.sameStillFrame(lastPosition, doc.previewTimeUs)) {
+        lastPosition = doc.previewTimeUs;
         return;
       }
     }
     hadTexture = false;
     lastEdit = edit;
-    lastPosition = doc.videoPositionUs;
+    lastPosition = doc.previewTimeUs;
     lastMediaSize = dims;
     mediaRevision++;
     if (edit == null) {
@@ -3574,9 +3574,9 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
   Future<void> decodeMedia() async {
     decodingMedia = true;
     try {
-      while (mounted && !hadTexture && widget.doc.videoEdit != null) {
+      while (mounted && !hadTexture && widget.doc.previewEdit != null) {
         final doc = widget.doc,
-            edit = doc.videoEdit,
+            edit = doc.previewEdit,
             revision = mediaRevision,
             dir = doc.videoDirectory;
         if (dir == null) break;
@@ -3584,11 +3584,11 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
         final w = math.max(1, (ratio * doc.width).round()),
             h = math.max(1, (ratio * doc.height).round());
         bool canPresent() => mounted && !hadTexture && identical(doc, widget.doc) &&
-            identical(edit, doc.videoEdit) && (revision == mediaRevision || widget.clipPlayback.playing);
+            identical(edit, doc.previewEdit) && (revision == mediaRevision || widget.clipPlayback.playing);
         ui.Image? next;
         try {
           if (edit?.hasPaintLayerPlacement == true) {
-            final layered = await layeredMediaPreview(doc, dir, edit!, doc.videoPositionUs, w, h, placementFrames: _mediaSources);
+            final layered = await layeredMediaPreview(doc, dir, edit!, doc.previewTimeUs, w, h, placementFrames: _mediaSources);
             if (!canPresent()) {
               layered.image.dispose();
               continue;
@@ -3604,7 +3604,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
             if (revision == mediaRevision) break;
             continue;
           }
-          next = await videoFrameImage(doc, dir, doc.videoPositionUs, w, h, placementFrames: _mediaSources);
+          next = await videoFrameImage(doc, dir, doc.previewTimeUs, w, h, editOverride: edit, placementFrames: _mediaSources);
           if (!canPresent()) {
             next?.dispose();
             continue;

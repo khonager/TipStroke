@@ -22,6 +22,64 @@ class _TrackedTile extends EncodedCelTile {
 }
 
 void main() {
+  testWidgets('move and trim in place, cancel, step precisely and append a drawing', (t) async {
+    final asset = VideoAsset('film','Scene','video','scene.mp4',2000000,
+        nativeMetadata:{'frameRate':20});
+    final original = VideoEdit({'film':asset},[VideoClip('part','film','Scene',0,2000000)]);
+    final doc=Sketch(width:32,height:32)..setFps(10)..setVideoEdit(original);
+    int commits=0;
+    await t.pumpWidget(MaterialApp(home:Scaffold(body:TimelinePanel(
+      doc:doc,change:()=>commits++,preview:(){},playing:(_) {},
+    ))));
+    await t.tap(find.byTooltip('Expand timeline'));
+    await t.pumpAndSettle();
+    Finder grip(String name)=>find.byKey(ValueKey('clip-$name-part'));
+    final drag=await t.startGesture(t.getCenter(grip('move')));
+    await drag.moveBy(const Offset(165,0));
+    await t.pump();
+    expect(doc.videoEdit,same(original));
+    expect(doc.clipDraft!.edit.startUs(0),greaterThan(0));
+    await drag.cancel();
+    await t.pump();
+    expect(doc.clipDraft,isNull);
+    expect(commits,0);
+    await t.drag(grip('move'),const Offset(165,0));
+    await t.pump();
+    final offset=doc.videoEdit!.startUs(0);
+    expect(offset,greaterThan(0));
+    expect(doc.videoEdit!.samples(offset-1),isEmpty);
+    expect(commits,1);
+    final trim=await t.startGesture(t.getCenter(grip('end')));
+    await trim.moveBy(const Offset(-100,0));
+    await t.pump();
+    final duration=doc.clipDraft!.edit.clips.first.durationUs;
+    expect(duration,lessThan(2000000));
+    await t.pump(const Duration(milliseconds:500));
+    await trim.moveBy(const Offset(-10,0));
+    await t.pump();
+    expect(doc.clipDraft!.edit.clips.first.durationUs,duration-50000);
+    await trim.up();
+    await t.pump();
+    expect(commits,2);
+    expect(doc.videoEdit!.clips.first.durationUs,duration-50000);
+    expect(doc.videoPositionUs,offset+duration-50001);
+    doc.undo();
+    expect(doc.videoEdit!.clips.first.durationUs,2000000);
+    expect(doc.videoEdit!.startUs(0),offset);
+    doc.redo();
+    await t.drag(grip('start'),const Offset(70,0));
+    await t.pump();
+    final cut=doc.videoEdit!.clips.first.sourceInUs;
+    expect(cut,greaterThan(0));
+    expect(doc.videoEdit!.startUs(0),offset+cut);
+    final tail=doc.videoEdit!.durationUs;
+    await t.tap(find.byTooltip('Append drawing after media'));
+    await t.pumpAndSettle();
+    expect(doc.videoPositionUs,tail);
+    expect(doc.videoEdit!.samples(tail),isEmpty);
+    expect(doc.mediaDrawingActive,true);
+    expect(doc.videoEdit!.durationUs,greaterThan(tail));
+  });
   testWidgets('timeline playback loops, stops and reverses imported media', (t) async {
     for (final (kind, mode, expected) in [
       ('gif', PlaybackMode.loop, 250000),
