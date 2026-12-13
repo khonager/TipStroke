@@ -270,50 +270,53 @@ Future<GalleryView?> chooseGalleryView(BuildContext context, GalleryView view) {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              DropdownButtonFormField<GallerySort>(
-                initialValue: sort,
-                isExpanded: true,
-                items: [
-                  for (final option in GallerySort.values)
-                    DropdownMenuItem(value: option, child: Text(option.label)),
-                ],
-                onChanged: (value) => update(() {
-                  sort = value!;
-                  descending = sort.startsHigh;
-                }),
-              ),
-              const SizedBox(height: 16),
-              if (sort != GallerySort.manual)
-                SegmentedButton<bool>(
-                  direction:
-                      MediaQuery.sizeOf(ctx).width < 380 ||
-                          MediaQuery.textScalerOf(ctx).scale(14) > 18
-                      ? Axis.vertical
-                      : Axis.horizontal,
-                  segments: [
-                    for (final high in [false, true])
-                      ButtonSegment(
-                        value: high,
-                        icon: Icon(
-                          high ? Icons.arrow_downward : Icons.arrow_upward,
-                        ),
-                        label: Text(switch (sort) {
-                          GallerySort.name => high ? 'Z to A' : 'A to Z',
-                          GallerySort.edited ||
-                          GallerySort.created ||
-                          GallerySort.opened => high ? 'Newest' : 'Oldest',
-                          GallerySort.color => high ? 'Reverse' : 'Red first',
-                          GallerySort.ratio => high ? 'Widest' : 'Tallest',
-                          GallerySort.duration => high ? 'Longest' : 'Shortest',
-                          GallerySort.layers => high ? 'Most' : 'Fewest',
-                          _ => high ? 'Largest' : 'Smallest',
-                        }),
+              Row(
+                children: [
+                  Expanded(
+                    child: DropdownButtonFormField<GallerySort>(
+                      initialValue: sort,
+                      isExpanded: true,
+                      items: [
+                        for (final option in GallerySort.values)
+                          DropdownMenuItem(
+                            value: option,
+                            child: Text(option.label),
+                          ),
+                      ],
+                      onChanged: (value) => update(() {
+                        sort = value!;
+                        descending = sort.startsHigh;
+                      }),
+                    ),
+                  ),
+                  if (sort != GallerySort.manual)
+                    IconButton(
+                      tooltip: switch (sort) {
+                        GallerySort.name => descending ? 'Z to A' : 'A to Z',
+                        GallerySort.edited ||
+                        GallerySort.created ||
+                        GallerySort.opened =>
+                          descending ? 'Newest first' : 'Oldest first',
+                        GallerySort.color =>
+                          descending ? 'Reverse hue order' : 'Red first',
+                        GallerySort.ratio =>
+                          descending ? 'Widest first' : 'Tallest first',
+                        GallerySort.duration =>
+                          descending ? 'Longest first' : 'Shortest first',
+                        GallerySort.layers =>
+                          descending
+                              ? 'Most layers first'
+                              : 'Fewest layers first',
+                        _ => descending ? 'Largest first' : 'Smallest first',
+                      },
+                      iconSize: 18,
+                      icon: Icon(
+                        descending ? Icons.arrow_downward : Icons.arrow_upward,
                       ),
-                  ],
-                  showSelectedIcon: false,
-                  selected: {descending},
-                  onSelectionChanged: (v) => update(() => descending = v.first),
-                ),
+                      onPressed: () => update(() => descending = !descending),
+                    ),
+                ],
+              ),
               SwitchListTile.adaptive(
                 contentPadding: EdgeInsets.zero,
                 title: const Text('Group by category'),

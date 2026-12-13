@@ -741,3 +741,5 @@ The first video or GIF added to an animation starts at the selected drawing's st
 Pause and expand the timeline. Scrub to a clip and drag its center to change when it starts. Moving a sequence clip moves the following sequence with it and leaves the drawings at their original times. Clips stay in order. In Video clips and keyframes, pick a clip directly to adjust a separate overlay.
 
 Drag either end of a movie or GIF to trim with a live preview. Pause during a drag for 450 ms to switch to fine steps (10 logical pixels per step). Release to save as one undoable change. Use Append drawing after media beside the strip to continue animating after the last clip. Repeat for more drawings or adjust Hold to extend a drawing.
+
+In Sort and group, tap the arrow beside the sort field to reverse the order. Hover or hold to read the current direction.

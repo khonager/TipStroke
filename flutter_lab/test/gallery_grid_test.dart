@@ -4,6 +4,7 @@ import 'package:flutter/semantics.dart' show CustomSemanticsAction;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ink_lab/gallery_page.dart';
+import 'package:ink_lab/gallery_sort.dart';
 import 'package:ink_lab/gallery_masonry.dart';
 import 'package:ink_lab/gallery_layout.dart';
 import 'package:ink_lab/gallery_store.dart';
@@ -12,6 +13,20 @@ import 'package:ink_lab/sketch.dart';
 import 'package:ink_lab/sketch_store.dart';
 
 void main() {
+  testWidgets('sort arrow describes the current order and reverses it', (t) async {
+    await t.pumpWidget(const MaterialApp(home: Scaffold()));
+    final result = chooseGalleryView(t.element(find.byType(Scaffold)),
+        (sort: GallerySort.created, descending: true, grouped: false));
+    await t.pumpAndSettle();
+    await t.tap(find.byTooltip('Newest first'));
+    await t.pumpAndSettle();
+    expect(find.byTooltip('Oldest first'), findsOneWidget);
+    expect(find.byIcon(Icons.arrow_upward), findsOneWidget);
+    await t.tap(find.text('Apply'));
+    await t.pumpAndSettle();
+    expect((await result)!.descending, isFalse);
+  });
+
   testWidgets(
     'portraits and strips pack by height and extreme crops open full artwork',
     (t) async {
