@@ -574,7 +574,16 @@ void main() {
         await cycle();
       }
       expect(detail(), true);
-      await t.tap(close);
+      final previewCenter = t.getCenter(find.byType(Scaffold).last);
+      final pull = await t.startGesture(previewCenter);
+      await pull.moveBy(const Offset(0, 30));
+      await pull.moveBy(const Offset(0, 55));
+      await t.pump();
+      await pull.cancel();
+      await t.pumpAndSettle();
+      expect(close, findsOneWidget);
+      await t.dragFrom(previewCenter, const Offset(0, 210));
+      await t.pump();
       await t.pumpAndSettle();
       expect(t.getTopLeft(target), before);
       expect(find.text('Editor'), findsNothing);

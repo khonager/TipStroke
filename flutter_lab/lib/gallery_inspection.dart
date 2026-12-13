@@ -41,13 +41,19 @@ class _GridImage extends ImageProvider<_GridImage> {
     final folder = project.sketchFile.parent;
     final file = File('${folder.path}/thumbnail.png');
     final marker = File('${folder.path}/preview.palette');
-    final fresh = project.book == null || (await marker.exists() && await marker.readAsString() == project.book!.paletteRevision);
+    final fresh =
+        project.book == null ||
+        (await marker.exists() &&
+            await marker.readAsString() == project.book!.paletteRevision);
     final buffer =
-        fresh && await galleryAreaMarker(folder).exists() &&
-            await file.exists()
+        fresh && await galleryAreaMarker(folder).exists() && await file.exists()
         ? await ui.ImmutableBuffer.fromFilePath(file.path)
         : await ui.ImmutableBuffer.fromUint8List(
-            await galleryArtworkFile(project.sketchFile, 144,book:project.book),
+            await galleryArtworkFile(
+              project.sketchFile,
+              144,
+              book: project.book,
+            ),
           );
     return decode(buffer);
   }
@@ -61,11 +67,13 @@ class _GridImage extends ImageProvider<_GridImage> {
   int get hashCode => Object.hash(project.directory.path, project.modified);
 }
 
-Widget artworkImage(ImageProvider image, {BoxFit fit = BoxFit.contain}) => Image(
-  image: image,
-  fit: fit,
-  errorBuilder: (_, __, ___) => const Center(child: Icon(Icons.draw_outlined)),
-);
+Widget artworkImage(ImageProvider image, {BoxFit fit = BoxFit.contain}) =>
+    Image(
+      image: image,
+      fit: fit,
+      errorBuilder: (_, __, ___) =>
+          const Center(child: Icon(Icons.draw_outlined)),
+    );
 
 /// The editor can hide the timeline without changing the saved artwork.
 class InspectionCache {
@@ -139,32 +147,38 @@ Future<void> inspectDrawing(
   BuildContext context,
   GalleryProject project,
   InspectionCache cache, {
-  bool fromPinch = false,
+  Rect? origin,
 }) {
-  final preview = _Inspection(project: project, cache: cache);
+  final box = context.findRenderObject() as RenderBox?;
+  final preview = _Inspection(
+    project: project,
+    cache: cache,
+    origin: origin ?? (box!.localToGlobal(Offset.zero) & box.size),
+  );
   // The pinch overlay has already animated the artwork into view.
   return Navigator.push<void>(
     context,
-    fromPinch
-        ? PageRouteBuilder<void>(
-            fullscreenDialog: true,
-            transitionDuration: Duration.zero,
-            reverseTransitionDuration: Duration.zero,
-            pageBuilder: (_, _, _) => Semantics(
-              scopesRoute: true,
-              explicitChildNodes: true,
-              child: preview,
-            ),
-          )
-        : MaterialPageRoute<void>(
-            fullscreenDialog: true,
-            builder: (_) => preview,
-          ),
+    PageRouteBuilder<void>(
+      opaque: false,
+      fullscreenDialog: true,
+      transitionDuration: Duration.zero,
+      reverseTransitionDuration: Duration.zero,
+      pageBuilder: (_, _, _) => Semantics(
+        scopesRoute: true,
+        explicitChildNodes: true,
+        child: preview,
+      ),
+    ),
   );
 }
 
 class _Inspection extends StatefulWidget {
-  const _Inspection({required this.project, required this.cache});
+  const _Inspection({
+    required this.project,
+    required this.cache,
+    required this.origin,
+  });
+  final Rect origin;
   final GalleryProject project;
   final InspectionCache cache;
   @override
@@ -172,8 +186,35 @@ class _Inspection extends StatefulWidget {
 }
 
 class _InspectionState extends State<_Inspection>
-    with SingleTickerProviderStateMixin {
+    with TickerProviderStateMixin {
   late final AnimationController _playback;
+  late final _return = AnimationController(vsync: this)
+    ..addListener(() => setState(() {}));
+  bool _pulling = false;
+  bool _cancelled = false;
+  double _distance = 0;
+
+  Future<void> _settle(bool close) async {
+    _pulling = false;
+    if (!MediaQuery.disableAnimationsOf(context)) {
+      try {
+        await _return
+            .animateTo(
+              close ? 1 : 0,
+              duration: const Duration(milliseconds: 210),
+              curve: Curves.easeOutCubic,
+            )
+            .orCancel;
+      } on TickerCanceled {
+        return;
+      }
+    } else {
+      _return.value = close ? 1 : 0;
+    }
+    if (close && mounted && ModalRoute.isCurrentOf(context) == true) {
+      Navigator.pop(context);
+    }
+  }
 
   @override
   void initState() {
@@ -269,6 +310,7 @@ class _InspectionState extends State<_Inspection>
 
   @override
   void dispose() {
+    _return.dispose();
     _playback.dispose();
     widget.cache.cancelPending();
     super.dispose();
@@ -278,66 +320,103 @@ class _InspectionState extends State<_Inspection>
   Offset pan = Offset.zero, anchor = Offset.zero;
   @override
   Widget build(BuildContext context) => Scaffold(
-    backgroundColor: Colors.black,
-    body: Stack(
-      fit: StackFit.expand,
-      children: [
-        LayoutBuilder(
-          builder: (context, c) {
-            final center = c.biggest.center(Offset.zero);
-            return GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: () => Navigator.pop(context),
-              onLongPress: _playProgress,
-              onScaleStart: (e) {
-                initial = zoom;
-                anchor = (e.localFocalPoint - center - pan) / zoom;
+    backgroundColor: Colors.black.withValues(alpha: 1 - _return.value),
+    body: IgnorePointer(
+      ignoring: _return.isAnimating,
+      child: Listener(
+        onPointerCancel: (_) => _cancelled = true,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            LayoutBuilder(
+              builder: (context, c) {
+                final center = c.biggest.center(Offset.zero);
+                return GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () => Navigator.pop(context),
+                  onLongPress: _playProgress,
+                  onScaleStart: (e) {
+                    _cancelled = false;
+                    _distance = 0;
+                    _pulling = zoom == 1 && e.pointerCount == 1;
+                    initial = zoom;
+                    anchor = (e.localFocalPoint - center - pan) / zoom;
+                  },
+                  onScaleUpdate: (e) => setState(() {
+                    if (_pulling && e.pointerCount == 1) {
+                      _distance = math.max(0, _distance + e.focalPointDelta.dy);
+                      _return.value = (_distance / c.maxHeight).clamp(0, .6);
+                      return;
+                    }
+                    _pulling = false;
+                    _return.value = 0;
+                    zoom = (initial * e.scale).clamp(.15, 8);
+                    pan = zoom > 1
+                        ? e.localFocalPoint - center - anchor * zoom
+                        : Offset.zero;
+                  }),
+                  onScaleEnd: (e) {
+                    if (_pulling && _distance > 0) {
+                      _settle(
+                        !_cancelled &&
+                            e.pointerCount == 0 &&
+                            (_distance > math.min(120, c.maxHeight * .16) ||
+                                e.velocity.pixelsPerSecond.dy > 650),
+                      );
+                    } else if (zoom < .5) {
+                      Navigator.pop(context);
+                    } else if (zoom < 1) {
+                      setState(() {
+                        zoom = 1;
+                        pan = Offset.zero;
+                      });
+                    }
+                  },
+                  child: Stack(
+                    children: [
+                      Positioned.fromRect(
+                        rect: Rect.lerp(
+                          Offset.zero & c.biggest,
+                          widget.origin,
+                          _return.value,
+                        )!,
+                        child: Transform.translate(
+                          offset: pan,
+                          child: Transform.scale(
+                            scale: zoom,
+                            child: _artwork(),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                );
               },
-              onScaleUpdate: (e) => setState(() {
-                zoom = (initial * e.scale).clamp(.15, 8);
-                pan = zoom > 1
-                    ? e.localFocalPoint - center - anchor * zoom
-                    : Offset.zero;
-              }),
-              onScaleEnd: (_) {
-                if (zoom < .5) {
-                  Navigator.pop(context);
-                } else if (zoom < 1) {
-                  setState(() {
-                    zoom = 1;
-                    pan = Offset.zero;
-                  });
-                }
-              },
-              child: Transform.translate(
-                offset: pan,
-                child: Transform.scale(
-                  scale: zoom,
-                  child: _artwork(),
+            ),
+            if (_preparing)
+              const IgnorePointer(
+                child: Center(
+                  child: CircularProgressIndicator(
+                    semanticsLabel: 'Loading drawing progress',
+                  ),
                 ),
               ),
-            );
-          },
-        ),
-        if (_preparing)
-          const IgnorePointer(
-            child: Center(
-              child: CircularProgressIndicator(
-                semanticsLabel: 'Loading drawing progress',
+            Opacity(
+              opacity: 1 - _return.value,
+              child: SafeArea(
+                child: Align(
+                  alignment: Alignment.topRight,
+                  child: IconButton.filledTonal(
+                    tooltip: 'Close preview',
+                    icon: const Icon(Icons.close),
+                    onPressed: () => Navigator.pop(context),
+                  ),
+                ),
               ),
             ),
-          ),
-        SafeArea(
-          child: Align(
-            alignment: Alignment.topRight,
-            child: IconButton.filledTonal(
-              tooltip: 'Close preview',
-              icon: const Icon(Icons.close),
-              onPressed: () => Navigator.pop(context),
-            ),
-          ),
+          ],
         ),
-      ],
+      ),
     ),
   );
 }
@@ -441,9 +520,11 @@ class _GalleryPinchState extends State<GalleryPinch> {
   void begin(Offset a, Offset b) {
     project = null;
     preview = null;
-    startSpan = math.max(1, (a-b).distance);
+    startSpan = math.max(1, (a - b).distance);
     viewport = MediaQuery.sizeOf(context);
-    focal = (context.findRenderObject()! as RenderBox).globalToLocal((a+b)/2);
+    focal = (context.findRenderObject()! as RenderBox).globalToLocal(
+      (a + b) / 2,
+    );
     final hit = HitTestResult();
     WidgetsBinding.instance.hitTestInView(hit, a, View.of(context).viewId);
     for (final entry in hit.path.whereType<BoxHitTestEntry>()) {
@@ -471,8 +552,9 @@ class _GalleryPinchState extends State<GalleryPinch> {
       // Even a very small thumbnail should reach preview with a natural
       // spread. A reversal before release still returns to the grid.
       final spread = span / startSpan;
-      zoom = math.max(initial * spread,
-          initial + (spread - 1) * (1 - initial)).clamp(.05, 8);
+      zoom = math
+          .max(initial * spread, initial + (spread - 1) * (1 - initial))
+          .clamp(.05, 8);
       overlay?.markNeedsBuild();
     } else {
       widget.onScale?.call(span / startSpan);
@@ -484,13 +566,14 @@ class _GalleryPinchState extends State<GalleryPinch> {
     overlay = null;
     if (preview == false) widget.onEnd?.call(cancelled);
     if (!cancelled && preview == true && zoom >= .5 && zoom > initial) {
-      inspectDrawing(context, project!, widget.cache, fromPinch: true);
+      inspectDrawing(context, project!, widget.cache, origin: origin);
     }
     preview = null;
   }
 
   void showPreview() {
-    initial = math.min(origin.width / viewport.width, origin.height / viewport.height)
+    initial = math
+        .min(origin.width / viewport.width, origin.height / viewport.height)
         .clamp(.05, .95);
     overlay = OverlayEntry(
       builder: (_) {
@@ -524,7 +607,8 @@ class _GalleryPinchState extends State<GalleryPinch> {
     gestures: {
       if (widget.enabled)
         _Pair: GestureRecognizerFactoryWithHandlers<_Pair>(
-          _Pair.new, (pair) => pair
+          _Pair.new,
+          (pair) => pair
             ..begin = begin
             ..change = change
             ..finish = finish,
@@ -557,7 +641,10 @@ class PinchArtwork extends StatelessWidget {
       label: 'Open ${project.name}',
       onTap: enabled ? open : null,
       customSemanticsActions: enabled
-          ? {const CustomSemanticsAction(label: 'Inspect drawing'): () => inspectDrawing(context, project, cache)}
+          ? {
+              const CustomSemanticsAction(label: 'Inspect drawing'): () =>
+                  inspectDrawing(context, project, cache),
+            }
           : null,
       excludeSemantics: true,
       child: InkWell(

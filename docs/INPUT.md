@@ -729,3 +729,5 @@ Drop local files from another app into Drawings to import independent copies. An
 For an outgoing copy, choose **Select drawings**, hold a drawing and drag it to an app that accepts files. Each drag exports the held drawing. **Settings → Drag out as** defaults to PNG. JPEG, editable TipStroke, animated GIF and MP4 are available. Motion formats require animation or media. Receiving apps and operating systems control which drops they accept.
 
 In **Select drawings**, start a horizontal swipe on a card, then sweep across rows. The first card sets whether to select or clear the range. Backtrack to shrink it. Start vertically to scroll, or hold still on a drawing to drag a file out.
+
+Swipe down on a fitted drawing preview to shrink it into its gallery card. A short pull springs back. When zoomed in, one finger pans the drawing.
