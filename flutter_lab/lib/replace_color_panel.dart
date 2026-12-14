@@ -92,7 +92,8 @@ class _ReplaceColorState extends State<ReplaceColorPanel> {
       ? _Scope.selected
       : _Scope.current;
   int tolerance = 0;
-  bool shades = true, highlight = false, playing = false, applying = false;
+  ShadeTransfer shading = ShadeTransfer.rgbOffsets;
+  bool highlight = false, playing = false, applying = false;
   bool local = false, rendering = false, failed = false;
   bool stop = false, original = false;
   final points = <Offset>[];
@@ -105,7 +106,7 @@ class _ReplaceColorState extends State<ReplaceColorPanel> {
     source: source,
     target: target,
     tolerance: tolerance,
-    preserveShading: shades,
+    shading: shading,
   );
   bool get full => first == 0 && last == doc.frameCount - 1;
   Set<int> get layers => {
@@ -442,12 +443,26 @@ class _ReplaceColorState extends State<ReplaceColorPanel> {
         semanticFormatterCallback: (v) => 'Tolerance ${v.round()}',
         onChanged: (v) => update(() => tolerance = v.round()),
       ),
-      SwitchListTile.adaptive(
-        contentPadding: EdgeInsets.zero,
-        title: const Text('Preserve shading'),
-        value: shades,
-        onChanged: tolerance == 0 ? null : (v) => update(() => shades = v),
-      ),
+      if (tolerance > 0)
+        DropdownButton<ShadeTransfer>(
+          isExpanded: true,
+          value: shading,
+          items: const [
+            DropdownMenuItem(
+              value: ShadeTransfer.rgbOffsets,
+              child: Text('Keep RGB differences'),
+            ),
+            DropdownMenuItem(
+              value: ShadeTransfer.lightness,
+              child: Text('Keep relative lightness'),
+            ),
+            DropdownMenuItem(
+              value: ShadeTransfer.flat,
+              child: Text('Flat color'),
+            ),
+          ],
+          onChanged: (v) => update(() => shading = v!),
+        ),
       SwitchListTile.adaptive(
         contentPadding: EdgeInsets.zero,
         title: const Text('Highlight changes'),

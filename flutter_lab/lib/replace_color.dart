@@ -1,15 +1,17 @@
 part of 'sketch.dart';
 
+enum ShadeTransfer { rgbOffsets, lightness, flat }
+
 /// Compare straight RGB, leaving coverage (including antialiased edges) intact.
 class ColorReplacement {
   const ColorReplacement({
     required this.source,
     required this.target,
     this.tolerance = 0,
-    this.preserveShading = true,
+    this.shading = ShadeTransfer.rgbOffsets,
   });
   final int source, target, tolerance;
-  final bool preserveShading;
+  final ShadeTransfer shading;
 
   int map(int pixel) {
     if (pixel >>> 24 == 0) return pixel;
@@ -25,7 +27,15 @@ class ColorReplacement {
       return pixel;
     }
     final alpha = pixel & 0xff000000;
-    if (!preserveShading) return alpha | (target & 0xffffff);
+    if (shading == ShadeTransfer.flat) return alpha | (target & 0xffffff);
+    // Keep channel differences even when adjacent colors share a lightness.
+    // Clamp independently so a clipped channel cannot spill into its neighbor.
+    if (shading == ShadeTransfer.rgbOffsets) {
+      final red = (((target >> 16) & 255) + r).clamp(0, 255);
+      final green = (((target >> 8) & 255) + g).clamp(0, 255);
+      final blue = ((target & 255) + b).clamp(0, 255);
+      return alpha | (red << 16) | (green << 8) | blue;
+    }
     if ((target ^ source) & 0xffffff == 0) return pixel;
     // Transfer relative lightness toward black or white. A dark red shade
     // must become dark blue even when the blue component started at zero.

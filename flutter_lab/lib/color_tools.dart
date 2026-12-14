@@ -11,14 +11,91 @@ import 'editor_chrome.dart';
 import 'editor_panel.dart';
 import 'hsv_surface.dart';
 
+String _colorCode(HSVColor hsv, String mode) {
+  final rgb = hsv.toColor().toARGB32();
+  return switch (mode) {
+    'Values' => 'rgb(${(rgb >> 16) & 255}, ${(rgb >> 8) & 255}, ${rgb & 255})',
+    'Harmony' =>
+      '#${(rgb & 0xffffff).toRadixString(16).padLeft(6, '0').toUpperCase()}',
+    _ =>
+      'hsv(${hsv.hue.round()}, ${(100 * hsv.saturation).round()}%, ${(100 * hsv.value).round()}%)',
+  };
+}
+
+Future<void> _copyCode(BuildContext context, String code) async {
+  var message = 'Copied $code';
+  try {
+    await Clipboard.setData(ClipboardData(text: code));
+  } on PlatformException {
+    message = 'Could not copy color';
+  }
+  if (!context.mounted) return;
+  // The picker is itself a dialog, above the editor's snack bars.
+  late final OverlayEntry notice;
+  notice = OverlayEntry(
+    builder: (_) => IgnorePointer(
+      child: SafeArea(
+        child: Align(
+          alignment: const Alignment(0, -.85),
+          child: TweenAnimationBuilder<double>(
+            tween: Tween(begin: 1, end: 0),
+            duration: const Duration(milliseconds: 1250),
+            curve: const Interval(.8, 1),
+            onEnd: () {
+              notice.remove();
+              notice.dispose();
+            },
+            builder: (_, opacity, child) =>
+                Opacity(opacity: opacity, child: child),
+            child: Material(
+              color: const Color(0xff303035),
+              borderRadius: BorderRadius.circular(12),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 8,
+                ),
+                child: Semantics(
+                  liveRegion: true,
+                  child: Text(
+                    message,
+                    style: const TextStyle(color: Colors.white),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+  Overlay.of(context).insert(notice);
+}
+
+class CopyHexButton extends StatelessWidget {
+  const CopyHexButton({super.key, required this.digits});
+  final String? digits;
+
+  @override
+  Widget build(BuildContext context) => IconButton(
+    tooltip: 'Copy hex color',
+    icon: const TipIcon(Icons.copy_outlined, size: 20),
+    onPressed: digits == null
+        ? null
+        : () => _copyCode(context, '#${digits!.toUpperCase()}'),
+  );
+}
+
 class ColorModeButtons extends StatelessWidget {
   const ColorModeButtons({
     super.key,
     required this.mode,
+    required this.color,
     required this.onChanged,
   });
 
   final String mode;
+  final HSVColor? color;
   final ValueChanged<String> onChanged;
 
   @override
@@ -44,7 +121,16 @@ class ColorModeButtons extends StatelessWidget {
         ),
     ],
     selected: {mode},
-    onSelectionChanged: (selection) => onChanged(selection.single),
+    // Flutter reports a second tap on the active segment as an empty set.
+    // Keep the controlled selection in place while copying the current color.
+    emptySelectionAllowed: true,
+    onSelectionChanged: (selection) {
+      if (selection.isNotEmpty) {
+        onChanged(selection.single);
+      } else if (color case final current?) {
+        _copyCode(context, _colorCode(current, mode));
+      }
+    },
   );
 }
 
@@ -443,6 +529,7 @@ class _ColorPanelState extends State<_ColorPanel> {
                   controller: hex,
                   decoration: InputDecoration(
                     labelText: 'Hex',
+                    suffixIcon: CopyHexButton(digits: error == null ? code(argb) : null),
                     prefixText: '#',
                     errorText: error,
                   ),
@@ -464,6 +551,7 @@ class _ColorPanelState extends State<_ColorPanel> {
           const SizedBox(height: 6),
           ColorModeButtons(
             mode: shelf.mode,
+            color: error == null ? hsv : null,
             onChanged: (mode) => setState(() {
               harmonyAnchor = hsv;
               shelf.changeMode(mode);
@@ -495,6 +583,7 @@ class _ColorPanelState extends State<_ColorPanel> {
               apply(v);
             }),
             DropdownButton<String>(
+              isExpanded: true,
               value: harmony,
               items: [
                 for (final name in harmonySchemes)

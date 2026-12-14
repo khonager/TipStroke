@@ -246,7 +246,7 @@ const legendIcons = <(String, ReplaceableIcon, String)>[
   ),
   ('Common controls', TipIcon(Icons.refresh), 'Refresh'),
   ('Common controls', TipIcon(Icons.delete_sweep_outlined), 'Clear log'),
-  ('Common controls', TipIcon(Icons.copy_outlined), 'Copy report to clipboard'),
+  ('Common controls', TipIcon(Icons.copy_outlined), 'Copy a color code or report to the clipboard'),
   ('Tips and colors', TipIcon(Icons.palette_outlined), 'Open a color palette'),
   ('Layers and images', StudioIcon(StudioGlyph.blend), 'Layer blending'),
 ];

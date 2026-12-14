@@ -14,17 +14,39 @@ Uint32List paint() =>
       ..setAll(0, [skin, skin, skin, 0x80c08060, 0xffc18161]);
 
 void main() {
+  test(
+    'RGB offsets preserve texture at equal lightness and clamp each channel',
+    () {
+      const shift = ColorReplacement(
+        source: 0xffff0033,
+        target: 0xff883c4f,
+        tolerance: 16,
+      );
+      expect(shift.map(0xffff0033), 0xff883c4f);
+      expect(shift.map(0xffff1033), 0xff884c4f);
+      expect(shift.map(0x7aff1033), 0x7a884c4f);
+      expect(shift.map(0xffff1133), 0xffff1133);
+      const clipped = ColorReplacement(
+        source: 0xff808080,
+        target: 0xff00fe01,
+        tolerance: 16,
+      );
+      expect(clipped.map(0x80709070), 0x8000ff00);
+    },
+  );
+
   test('match straight RGB exactly or transfer nearby shades and coverage', () {
     expect(replace.map(0x80c08060), 0x803080cf);
     expect(replace.map(0xffc18161), 0xffc18161);
     const shift = ColorReplacement(source: skin, target: blue, tolerance: 10);
-    expect(shift.map(0x40b67656), 0x402d77c1);
+    expect(shift.map(0x40b67656), 0x402676c5);
     expect(shift.map(0xffcb8060), 0xffcb8060);
     expect(shift.map(0), 0);
     const redToBlue = ColorReplacement(
       source: 0xffff0000,
       target: 0xff0000ff,
       tolerance: 128,
+      shading: ShadeTransfer.lightness,
     );
     expect(redToBlue.map(0xff800000), 0xff000080);
     expect(redToBlue.map(0xffff8080), 0xff8080ff);
@@ -33,7 +55,7 @@ void main() {
         source: skin,
         target: blue,
         tolerance: 10,
-        preserveShading: false,
+        shading: ShadeTransfer.flat,
       ).map(0x40b67656),
       0x403080cf,
     );

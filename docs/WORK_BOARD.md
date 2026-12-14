@@ -7,7 +7,7 @@ The native Linux runner opens the shared Flutter gallery. Desktop checks cover d
 
 ## Replace color, 14 December
 
-Tools → Replace color edits existing paint across a frame range in one undo step. The [animation notes](FLUTTER_PARITY.md#replace-color) describe matching and selection scope. Check stylus lasso accuracy and playback speed on physical phones with long timelines.
+Tools → Replace color edits existing paint across a frame range in one undo step. Nearby shades preserve RGB differences by default. Tap the active picker mode again to copy the color, or use the copy button beside Hex. The [animation notes](FLUTTER_PARITY.md#replace-color) describe matching and selection scope. Check stylus lasso accuracy and playback speed on physical phones with long timelines.
 
 ## Release checks, 14 December
 

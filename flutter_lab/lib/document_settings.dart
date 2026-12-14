@@ -584,6 +584,7 @@ class _PaperSettingsState extends State<_PaperSettings> {
         children: [
           ColorModeButtons(
             mode: mode,
+            color: argb == null ? null : hsv,
             onChanged: (name) => setState(() {
               mode = name;
               anchor = hsv;
@@ -645,6 +646,9 @@ class _PaperSettingsState extends State<_PaperSettings> {
             controller: hex,
             decoration: InputDecoration(
               labelText: 'Hex color',
+              suffixIcon: CopyHexButton(
+                digits: argb == null ? null : hex.text.trim().replaceFirst('#', ''),
+              ),
               helperText: 'RRGGBB or AARRGGBB',
               prefixIcon: TipIcon(Icons.circle, color: Color(argb ?? 0)),
             ),
