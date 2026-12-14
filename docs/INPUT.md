@@ -631,7 +631,9 @@ In an open gallery preview, press and hold the artwork to replay the recorded dr
 
 Pinch inward anywhere in the gallery or spread across different drawings to resize cards. The gallery remembers the result. Select and Reorder keep the same card positions. As you drag, drawings resize and move between columns to fill the width while keeping their saved order. Pinch outward on a drawing to inspect it. Release below half the fitted preview size to return to the grid. At or above that threshold the artwork takes over the screen in place and accepts further zoom. Pinching below half size again or closing the preview returns to the same gallery position.
 
-On portrait phones with enough space beside a reported camera cutout, the header places Layers to the left of the camera and color and history controls to its right. Wider notches retain the safe inset.
+On portrait phones with enough space beside a reported camera cutout, the header places Layers to the left of the camera and color and history controls to its right. Wider notches and floating cutouts retain the safe inset. The editor keeps the larger of that inset and the bottom of a reported central obstruction. It never infers room beside a camera from a phone model.
+
+On Android 12 and newer, the editor uses Flutter’s per-corner display radii in logical pixels when available. Only the outside ends of the header and dock follow the display curve. The layout targets 3 logical pixels of clearance and moves controls inward only if rounding alone cannot fit. Gallery actions, the end of the grid and floating editor panels also account for the curve. The paper stays edge to edge. On iPhones with a home indicator, the safe insets provide a conservative estimate. The physical radii stay with the paper while rotated overlays remap them with the cutouts.
 
 With Layers open, drag or pinch outside the panel to pan, zoom and rotate without painting. Tap outside to dismiss Layers.
 

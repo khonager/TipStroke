@@ -9,6 +9,10 @@ The native Linux runner opens the shared Flutter gallery. Desktop checks cover d
 
 Android dev 0.1.3-dev.219392980 and TestFlight 124.2 shipped the Tools shortcut and in-place Transform. All eight workflows passed. Direct Select drags now share the Transform preview. Smudge and Color push previews now sample existing ink. Partial eraser opacity is capped per contact. Return after an empty erase also covers margin taps and blank finger taps in navigation mode. Verify large layered selections, repeated pickups, placement, undo and tablet pressure against the full-pressure previews on hardware.
 
+## Rounded screens, 14 December
+
+The editor now fits the outside corners of its controls to reported display curves. Gallery and panel spacing account for the same geometry. Layout tests cover asymmetric radii, all four rotations, punch holes, safe areas and floating cutouts. Verify the physical edge gap on a Galaxy S25 and an iPhone with Dynamic Island. Screenshots alone omit the hardware mask.
+
 ## Gallery and project handoff, 14 December
 
 The gallery now remembers pinch size separately for each stack and Trash. Trash supports confirmed bulk deletion and a 30-day recovery window. Successful shares record only the reported app or action. Android opens project attachments without depending on provider display names. The gallery transfer test exports two layers, imports a renamed copy into an empty gallery and saves another layer. Android CI also sends that export through a content URI on API 35. Check real chat attachment permissions on hardware.

@@ -4,6 +4,7 @@ import 'dart:ui' show DisplayFeatureType, FontFeature;
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 import 'display_rotation.dart';
+import 'display_edges.dart';
 
 // Colors from the native TipStroke canvas chrome.
 const canvasAccent = Color(0xffed6a5a);
@@ -61,7 +62,9 @@ ThemeData tipStrokeTheme() {
 }
 
 class ChromeIsland extends StatelessWidget {
-  const ChromeIsland({super.key, required this.child});
+  static const normal = BorderRadius.all(Radius.circular(15));
+  const ChromeIsland({super.key, required this.child, this.corners = normal});
+  final BorderRadius corners;
   final Widget child;
 
   @override
@@ -70,7 +73,7 @@ class ChromeIsland extends StatelessWidget {
     elevation: 3,
     shadowColor: Colors.transparent,
     shape: RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(15),
+      borderRadius: corners,
       side: const BorderSide(color: _edge),
     ),
     clipBehavior: Clip.antiAlias,
@@ -96,11 +99,27 @@ class CanvasHeader extends StatelessWidget {
     required this.layerName,
     required this.openLayers,
     this.besideCamera = false,
+    this.edges,
     this.colors,
     required this.touchMode,
     required this.zoomPercent,
   });
   final bool besideCamera;
+  final DisplayEdges? edges;
+
+  static double topInset(MediaQueryData media) {
+    if (canSpanCamera(media)) return 0;
+    var top = media.padding.top;
+    for (final feature in media.displayFeatures) {
+      final rect = feature.bounds;
+      if (feature.type == DisplayFeatureType.cutout && rect.top < 48 &&
+          rect.bottom <= media.size.height / 3 &&
+          rect.left > 0 && rect.right < media.size.width) {
+        top = math.max(top, rect.bottom);
+      }
+    }
+    return top;
+  }
 
   // With compact controls the left group needs 80 + 4 + 78 logical pixels,
   // and the right group needs 38 + 4 + 120 (plus touch mode on wider phones).
@@ -112,13 +131,13 @@ class CanvasHeader extends StatelessWidget {
         media.size.height <= width)
       return false;
     final cameras = media.displayFeatures.where(
-      (f) => f.type == DisplayFeatureType.cutout && f.bounds.top <= 0,
+      (f) => f.type == DisplayFeatureType.cutout && f.bounds.top < 48,
     );
     if (cameras.length != 1) return false;
     final hole = cameras.single.bounds;
     const clearance = 162 + 4 + 3;
     final right = clearance + (width >= 440 ? 44 : 0);
-    return hole.left >= clearance &&
+    return hole.top <= 0 && !hole.isEmpty && hole.left >= clearance &&
         width - hole.right >= right &&
         hole.bottom <= 46 &&
         media.padding.top <= hole.bottom + 1;
@@ -155,26 +174,19 @@ class CanvasHeader extends StatelessWidget {
         disabledForegroundColor: const Color(0xff747479),
         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
       );
+      final sideGap = besideCamera ? 4.0 : width < 360 ? 5.0 : 10.0;
+      final topGap = besideCamera ? 4.0 : 7.0;
+      final fit = (edges ?? DisplayEdges.from(MediaQuery.of(context))).fit(
+        top: true, side: sideGap, vertical: topGap,
+      );
       return Padding(
-        padding: EdgeInsets.fromLTRB(
-          besideCamera
-              ? 4
-              : width < 360
-              ? 5
-              : 10,
-          besideCamera ? 4 : 7,
-          besideCamera
-              ? 4
-              : width < 360
-              ? 5
-              : 10,
-          3,
-        ),
+        padding: EdgeInsets.fromLTRB(sideGap, topGap + fit.extra, sideGap, 3),
         child: IconButtonTheme(
           data: IconButtonThemeData(style: buttonStyle),
           child: Row(
             children: [
               ChromeIsland(
+                corners: ChromeIsland.normal.copyWith(topLeft: Radius.circular(fit.left)),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
@@ -328,6 +340,7 @@ class CanvasHeader extends StatelessWidget {
                 const SizedBox(width: 4),
               ],
               ChromeIsland(
+                corners: ChromeIsland.normal.copyWith(topRight: Radius.circular(fit.right)),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
@@ -383,15 +396,18 @@ class CanvasDock extends StatelessWidget {
     this.adjustments,
     this.status,
     this.vertical = false,
+    this.corners = ChromeIsland.normal,
   });
 
   static const adjustmentWidth = 88.0;
   final Widget child;
   final Widget? adjustments, status;
   final bool vertical;
+  final BorderRadius corners;
 
   @override
   Widget build(BuildContext context) => ChromeIsland(
+    corners: corners,
     child: Column(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -427,7 +443,9 @@ class CanvasDock extends StatelessWidget {
 
 /// The main tools keep the same order and bottom anchor at every size.
 class CanvasFooter extends StatelessWidget {
+  final DisplayEdges? edges;
   const CanvasFooter({
+    this.edges,
     super.key,
     required this.tools,
     this.brush,
@@ -442,8 +460,11 @@ class CanvasFooter extends StatelessWidget {
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, constraints) {
+      final fit = (edges ?? DisplayEdges.from(MediaQuery.of(context))).fit(
+        top: false, side: 6, vertical: 6, limit: 30,
+      );
       return Padding(
-        padding: const EdgeInsets.fromLTRB(6, 2, 6, 6),
+        padding: EdgeInsets.fromLTRB(6, 2, 6, 6 + fit.extra),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -455,12 +476,25 @@ class CanvasFooter extends StatelessWidget {
               const SizedBox(height: 8),
             ],
             CanvasDock(
+              corners: ChromeIsland.normal.copyWith(
+                bottomLeft: Radius.circular(fit.left),
+                bottomRight: Radius.circular(fit.right),
+              ),
               adjustments: adjustments,
               status: adjustmentStatus,
               child: Row(
                 children: [
                   if (brush != null)
-                    Expanded(child: SizedBox(height: 48, child: brush)),
+                    Expanded(
+                      // The first brush outline sits 2 dp above the dock edge
+                      // and already has 5 dp of leading space.
+                      child: Padding(
+                        padding: EdgeInsets.only(left: math.max(0,
+                          DisplayEdges.clearance(fit.left, 2, curve: 12, gap: 1) - 5,
+                        )),
+                        child: SizedBox(height: 48, child: brush),
+                      ),
+                    ),
                   if (deselect != null) deselect!,
                   tools,
                 ],
@@ -476,7 +510,9 @@ class CanvasFooter extends StatelessWidget {
 /// The gutters on a short landscape phone hold the tools without covering the
 /// fitted paper. A second column keeps the tool targets usable with a timeline.
 class LandscapeCanvasWorkspace extends StatelessWidget {
+  final DisplayEdges? edges;
   const LandscapeCanvasWorkspace({
+    this.edges,
     super.key,
     required this.canvas,
     required this.tools,
@@ -497,6 +533,12 @@ class LandscapeCanvasWorkspace extends StatelessWidget {
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, box) {
+      // A centered rail stops at 350 dp. Account for the extra space
+      // below it on taller screens before changing its lower corner.
+      final bottom = 5 + math.max(0.0, box.maxHeight - 358) / 2;
+      final rail = (edges ?? DisplayEdges.from(MediaQuery.of(context))).fit(
+        top: false, side: 6, vertical: bottom,
+      );
       final gutter = ((box.maxWidth - box.maxHeight) / 2).clamp(106.0, 170.0);
       final dockWidth =
           box.maxHeight < 280 || MediaQuery.textScalerOf(context).scale(12) > 16
@@ -517,7 +559,7 @@ class LandscapeCanvasWorkspace extends StatelessWidget {
               child: SizedBox(
                 width: math.max(gutter, adjustedWidth + 6),
                 child: Padding(
-                  padding: const EdgeInsets.fromLTRB(6, 3, 0, 5),
+                  padding: EdgeInsets.fromLTRB(6, 3, 0, 5 + rail.extra),
                   child: Align(
                     alignment: Alignment.centerLeft,
                     child: ConstrainedBox(
@@ -527,6 +569,9 @@ class LandscapeCanvasWorkspace extends StatelessWidget {
                       ),
                       child: CanvasDock(
                         vertical: true,
+                        corners: ChromeIsland.normal.copyWith(
+                          bottomLeft: Radius.circular(rail.left),
+                        ),
                         adjustments: adjustments,
                         status: adjustmentStatus,
                         child: ConstrainedBox(
@@ -561,7 +606,7 @@ class LandscapeCanvasWorkspace extends StatelessWidget {
               child: SizedBox(
                 width: gutter,
                 child: Padding(
-                  padding: const EdgeInsets.fromLTRB(2, 4, 6, 5),
+                  padding: EdgeInsets.fromLTRB(2, 4, 6, 5 + rail.extra),
                   child: Align(
                     alignment: Alignment.centerRight,
                     child: Row(
@@ -571,6 +616,9 @@ class LandscapeCanvasWorkspace extends StatelessWidget {
                         Flexible(
                           child: SingleChildScrollView(
                             child: ChromeIsland(
+                              corners: ChromeIsland.normal.copyWith(
+                                bottomRight: Radius.circular(rail.right),
+                              ),
                               child: Column(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [

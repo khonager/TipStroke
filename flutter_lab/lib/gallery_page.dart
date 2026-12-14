@@ -9,6 +9,7 @@ import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
 import 'dart:io';
 import 'dart:math' as math;
 import 'display_rotation.dart';
+import 'display_edges.dart';
 import 'gallery_inspection.dart';
 import 'gallery_vault.dart';
 import 'package:flutter/material.dart';
@@ -1047,6 +1048,10 @@ class _GalleryPageState extends State<GalleryPage> with SingleTickerProviderStat
   );
 
   Widget _gallery(BuildContext context, double width) {
+    final edges = DisplayEdges.from(MediaQuery.of(context));
+    // The title and action icons are vertically centered in the app bar.
+    final left = DisplayEdges.clearance(edges.radii.topLeft.x, edges.safe.top + 10);
+    final right = DisplayEdges.clearance(edges.radii.topRight.x, edges.safe.top + 4, curve: 24);
     final compactHeader =
         width < 410 || MediaQuery.textScalerOf(context).scale(14) > 20;
     final byId = {for (final p in projects) p.id: p};
@@ -1067,7 +1072,9 @@ class _GalleryPageState extends State<GalleryPage> with SingleTickerProviderStat
       child: Scaffold(
         appBar: AppBar(
           centerTitle: false,
-          titleSpacing: 4,
+          titleSpacing: math.max(4, left - edges.safe.left),
+          actionsPadding: right > edges.safe.right
+              ? EdgeInsets.only(right: right - edges.safe.right) : null,
           title: Text(
             selecting
                 ? '${selected.length} selected'
@@ -1295,7 +1302,7 @@ class _GalleryPageState extends State<GalleryPage> with SingleTickerProviderStat
                           : trash ? const Text('Trash is empty')
                           : const Text('No drawings yet'),
                       )
-                    : _grid(ids, byId),
+                    : _grid(ids, byId, edges),
               ),
             ],
           ),

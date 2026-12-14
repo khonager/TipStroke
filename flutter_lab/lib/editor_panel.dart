@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show MatrixUtils;
 
 import 'display_rotation.dart';
+import 'display_edges.dart';
 import 'editor_chrome.dart';
 
 Future<T?> showEditorPanel<T>(
@@ -96,11 +97,12 @@ class _EditorPanelState extends State<EditorPanel> {
         math.max(media.padding.bottom, media.viewInsets.bottom),
       );
       const gap = 8.0;
+      final edges = DisplayEdges.from(media.copyWith(padding: safe));
       final viewport = Rect.fromLTRB(
         safe.left + gap,
-        safe.top + gap,
+        safe.top + math.max(gap, edges.topSpace(gap, curve: 15)),
         bounds.maxWidth - safe.right - gap,
-        bounds.maxHeight - safe.bottom - gap,
+        bounds.maxHeight - safe.bottom - math.max(gap, edges.bottomSpace(gap, curve: 15)),
       );
       if (viewport.isEmpty) return const SizedBox.shrink();
       _checkAnchorAfterLayout();

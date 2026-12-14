@@ -191,19 +191,39 @@ MediaQueryData _turnMedia(MediaQueryData media, int turns) {
     _ => rect,
   };
 
-  return media.copyWith(
-    size: turns.isOdd ? media.size.flipped : media.size,
-    padding: insets(media.padding),
-    viewPadding: insets(media.viewPadding),
-    viewInsets: insets(media.viewInsets),
-    systemGestureInsets: insets(media.systemGestureInsets),
-    displayFeatures: [
-      for (final feature in media.displayFeatures)
-        DisplayFeature(
-          bounds: bounds(feature.bounds),
-          type: feature.type,
-          state: feature.state,
-        ),
-    ],
-  );
+  final corners = media.displayCornerRadii;
+  final radii = corners == null
+      ? null
+      : [
+          corners.topLeft,
+          corners.topRight,
+          corners.bottomRight,
+          corners.bottomLeft,
+        ];
+  return media
+      .applyDisplayCornerRadii(
+        radii == null
+            ? null
+            : BorderRadius.only(
+                topLeft: radii[turns],
+                topRight: radii[(turns + 1) % 4],
+                bottomRight: radii[(turns + 2) % 4],
+                bottomLeft: radii[(turns + 3) % 4],
+              ),
+      )
+      .copyWith(
+        size: turns.isOdd ? media.size.flipped : media.size,
+        padding: insets(media.padding),
+        viewPadding: insets(media.viewPadding),
+        viewInsets: insets(media.viewInsets),
+        systemGestureInsets: insets(media.systemGestureInsets),
+        displayFeatures: [
+          for (final feature in media.displayFeatures)
+            DisplayFeature(
+              bounds: bounds(feature.bounds),
+              type: feature.type,
+              state: feature.state,
+            ),
+        ],
+      );
 }

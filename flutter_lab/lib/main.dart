@@ -63,6 +63,7 @@ import 'selection_panel.dart';
 import 'selection_transform_editor.dart';
 import 'gallery_page.dart';
 import 'display_rotation.dart';
+import 'display_edges.dart';
 import 'editor_panel.dart';
 import 'page_book.dart';
 import 'page_history.dart';
@@ -2465,7 +2466,12 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
             onPressed: () => setState(() => doc.region = null),
           )
         : null;
-    final besideCamera = CanvasHeader.canSpanCamera(MediaQuery.of(context));
+    final media = MediaQuery.of(context);
+    final besideCamera = CanvasHeader.canSpanCamera(media);
+    final topInset = CanvasHeader.topInset(media);
+    final edges = DisplayEdges.from(media.copyWith(
+      padding: media.padding.copyWith(top: topInset),
+    ));
     Widget workspace(Widget controls) => Stack(
       key: _deskKey,
       fit: StackFit.expand,
@@ -2473,7 +2479,11 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
         if (widget.book case final book?)
           PageDesk(key: _pages, book: book, paper: paper, onTurn: _turnPage)
         else paper,
-        SafeArea(top: !besideCamera, child: controls),
+        SafeArea(
+          top: !besideCamera,
+          minimum: EdgeInsets.only(top: topInset),
+          child: controls,
+        ),
       ],
     );
     final editor = PopScope<void>(
@@ -2510,6 +2520,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
               children: [
                 if (!_controlsHidden && _strokeViewport == null)
                   _drawingChrome(CanvasHeader(
+                    edges: edges,
                     besideCamera: besideCamera,
                     title: widget.title,
                     colors: inkControls,
@@ -2749,6 +2760,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
                 if (landscapeRails && !_controlsHidden)
                   Expanded(
                     child: LandscapeCanvasWorkspace(
+                      edges: edges,
                       hideRails: _strokeViewport != null,
                       showTools: !_transformingPhoto,
                       canvas: canvasOverlays,
@@ -2823,6 +2835,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
                   ),
                   if (!tabletRails && !_controlsHidden && _strokeViewport == null)
                     _drawingChrome(CanvasFooter(
+                      edges: edges,
                       tools: tools,
                       brush: brushShortcuts,
                       selection: selection,

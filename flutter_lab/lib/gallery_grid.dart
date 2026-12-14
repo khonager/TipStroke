@@ -103,6 +103,7 @@ extension _GalleryGrid on _GalleryPageState {
   Widget _grid(
     List<String> ids,
     Map<String, GalleryProject> byId,
+    DisplayEdges edges,
   ) => LayoutBuilder(
     builder: (context, c) {
       final headers = <int, GalleryCategory>{};
@@ -137,7 +138,10 @@ extension _GalleryGrid on _GalleryPageState {
       final grid = GridView.builder(
         controller: _gridScroll,
         key: PageStorageKey('drawings-${trash ? 'trash' : stack ?? 'home'}'),
-        padding: EdgeInsets.symmetric(vertical: masonry.gap),
+        padding: EdgeInsets.only(
+          top: masonry.gap,
+          bottom: math.max(masonry.gap, edges.bottomSpace(masonry.gap)),
+        ),
         gridDelegate: masonry,
         itemCount: cells.length,
         itemBuilder: (context, index) {
