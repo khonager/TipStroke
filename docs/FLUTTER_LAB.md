@@ -135,6 +135,8 @@ With **Select**, drag a selected region to move paint on all selected paint laye
 
 Tap the Tools slot to open the tray. Its icon remembers the last tool. Hold it to repeat that tool or to show the inline controls for Smudge, Color push or Lasso fill. Smudge and Color push remember separate sizes and strengths. **Adjust tip** opens the same controls.
 
+The Smudge and Color push size previews sample the paint under the center of the viewport. They simulate one short rightward movement at full pressure using the live tool settings. On blank or uniform paint you may see only the outline. The eraser shows the underlying layers. At partial opacity, repeated dabs during one continuous eraser stroke are limited by the strongest coverage at each pixel. Lift and start a new stroke to erase more. Pixel erasers ignore the current drawing color.
+
 Choose **Transform** from Tools for the selected paint layers or from Select for a region. Drag to move, use the corners to resize, drag the round handle to rotate or use two fingers to scale and turn. The dropdown switches between uniform, freeform, distort, warp and local adjustments. The checkmark or switching tools commits one edit. Cancel discards it.
 
 Direct dragging inside a selection and Transform share the same cached preview and final pixel transform. Select keeps its outline and lets you pick up the floating selection again. A pinch after starting a move changes the selection. Starting with two fingers navigates the canvas. A simple move follows fractional coordinates and snaps to whole pixels on placement. Selected photo layers move in their entirety, including areas outside the selection, and are rendered from their original files at placement.

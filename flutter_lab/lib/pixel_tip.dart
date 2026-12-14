@@ -76,7 +76,7 @@ extension PixelStroke on Sketch {
         for (int x = begin; x < end; x++) {
           if ((dither && (x + y).isOdd) || !selectionContains(x, y)) continue;
           if (erasing) {
-            _eraseAt(x, y, opacity * (color >>> 24) / 255, accumulate: false);
+            _eraseAt(x, y, opacity, accumulate: false);
           } else {
             final original = _beforePixel(x, y, read(x, y));
             _write(x, y, _inkOver(original, color, opacity));

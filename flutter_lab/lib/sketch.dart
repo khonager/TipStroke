@@ -556,10 +556,11 @@ class Sketch {
     required int width,
     required int height,
     required int documentPixelsPerSample,
+    Offset? documentOrigin,
   }) => Sketch(width: width, height: height)
     .._dabPixelSize = documentPixelsPerSample.toDouble()
     // Keep the paper grain anchored when the preview crop grows or shrinks.
-    .._dabDocumentOrigin = Offset(
+    .._dabDocumentOrigin = documentOrigin ?? Offset(
       (maxDimension - width * documentPixelsPerSample) / 2,
       (maxDimension - height * documentPixelsPerSample) / 2,
     );
@@ -1375,6 +1376,7 @@ class Sketch {
     bool originalImageColors = false,
     int? baseColor,
     double previewErase = 0,
+    int? previewActivePixel,
     bool? selectedLayers,
     bool photosOnlySelection = false,
     int firstLayer = 0,
@@ -1420,7 +1422,9 @@ class Sketch {
         opacity *= 1 - previewErase;
         if (opacity == 0) continue;
       }
-      final src = layer.paintPixel(layer.existingTiles[key]?[offset] ?? 0);
+      final src = previewActivePixel != null && i == _active
+          ? previewActivePixel
+          : layer.paintPixel(layer.existingTiles[key]?[offset] ?? 0);
       if (src == 0) continue;
       final masks = layer.clipSourceId == null ? null : _maskTiles(layer, key);
       if (layer.clipSourceId != null && masks == null) continue;
@@ -2319,7 +2323,9 @@ class Sketch {
     final sampleStep = pixelSize.toInt();
     final sampleX = _dabDocumentOrigin.dx.toInt() + sampleStep ~/ 2;
     final sampleY = _dabDocumentOrigin.dy.toInt() + sampleStep ~/ 2;
-    final accumulateErase = brush?.singleCoverageTip != true;
+    // A reduced eraser opacity limits the entire contact. Overlapping stamps
+    // must use the pre-stroke alpha, including photo masks and library tips.
+    final accumulateErase = opacity == 1 && brush?.singleCoverageTip != true;
     final graphiteValley = libraryPencil
         ? const [230, 190, 145, 100][(3 * shade * brush!.pencilGrain).round()]
         : 0;
@@ -2525,18 +2531,18 @@ class Sketch {
               amount *= _pencilGrainCoverage(grain, pressure);
             }
             if (erase) {
-              final accumulate = brush == null ? opacity == 1 : accumulateErase;
-              if (brush == null) amount = edge * opacity;
+              // Pencil grain and dynamics may otherwise exceed the selected cap.
+              amount = brush == null ? edge * opacity : math.min(amount, opacity);
               if (!directErase) {
-                _eraseAt(x, y, amount, accumulate: accumulate);
+                _eraseAt(x, y, amount, accumulate: accumulateErase);
                 continue;
               }
               if (mask != null) {
-                mask.deposit(x, y, amount, accumulate: accumulate);
+                mask.deposit(x, y, amount, accumulate: accumulateErase);
                 if (_imageErase == null) continue;
               }
               if (old == 0) continue;
-              final src = accumulate ? old : original?[offset] ?? old;
+              final src = accumulateErase ? old : original?[offset] ?? old;
               final alpha = math.min(old >>> 24,
                   ((src >>> 24) * (1 - amount.clamp(0, 1))).round());
               value = alpha == 0 ? 0 : (old & 0xffffff) | (alpha << 24);

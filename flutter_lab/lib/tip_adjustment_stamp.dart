@@ -10,7 +10,7 @@ import 'editor_chrome.dart' show canvasDesk;
 import 'gallery_resample.dart';
 import 'sketch.dart';
 
-/// One isolated stamp shows the current tip at its on-screen diameter.
+/// One isolated dab or motion sample at the current on-screen diameter.
 class TipAdjustmentStamp extends StatefulWidget {
   TipAdjustmentStamp({
     super.key,
@@ -42,6 +42,8 @@ typedef _StampRequest = ({
   InkNib nib,
   PixelTip? pixel,
   double opacity,
+  double smudgeStrength,
+  bool push,
   int color,
 });
 
@@ -51,7 +53,10 @@ _StampRequest _requestFor(
   Size viewport,
   double angle,
 ) {
-  final diameter = doc.diameterAtScale(canvasScale);
+  final motion = doc.tool == DrawingTool.smudge;
+  final diameter = motion
+      ? doc.size.clamp(2.0, 192.0)
+      : doc.diameterAtScale(canvasScale);
   final brush = doc.activeBrush;
   final erasing = doc.tool == DrawingTool.eraser;
   final scatter = brush?.dynamics?.value('scatter') ?? 0;
@@ -60,16 +65,25 @@ _StampRequest _requestFor(
       brush?.shape == 'IMAGE' ||
       (brush?.inkRounding ?? 1) < 1;
   // Angled square nibs reach farther than a round tip of the same diameter.
-  final reach = diameter * ((square ? math.sqrt1_2 : .5) + scatter) + 2;
+  // Include the source of a short rightward drag, even when zoomed in.
+  final reach = motion
+      ? diameter * .75 + 3
+      : diameter * ((square ? math.sqrt1_2 : .5) + scatter) + 2;
   final cos = math.cos(angle).abs(), sin = math.sin(angle).abs();
-  final halfWidth = math.min(
-    reach,
-    (viewport.width * cos + viewport.height * sin) / (2 * canvasScale) + 1,
-  );
-  final halfHeight = math.min(
-    reach,
-    (viewport.height * cos + viewport.width * sin) / (2 * canvasScale) + 1,
-  );
+  final halfWidth = motion
+      ? reach
+      : math.min(
+          reach,
+          (viewport.width * cos + viewport.height * sin) / (2 * canvasScale) +
+              1,
+        );
+  final halfHeight = motion
+      ? reach
+      : math.min(
+          reach,
+          (viewport.height * cos + viewport.width * sin) / (2 * canvasScale) +
+              1,
+        );
   // Clip before painting and limit the work even when zoomed far out.
   final maxSide = erasing ? 384 : 1536;
   final step = math.max(
@@ -87,11 +101,21 @@ _StampRequest _requestFor(
     nib: doc.nib,
     pixel: doc.activePixelTip,
     opacity: doc.tipOpacity,
-    color: erasing ? 0xffffffff : doc.color,
+    color: erasing || motion ? 0xffffffff : doc.color,
+    smudgeStrength: doc.smudgeStrength,
+    push: doc.colorPushTip,
   );
 }
 
-Uint8List _rasterize(_StampRequest request) {
+typedef _StampInput = ({
+  _StampRequest request,
+  Offset origin,
+  Map<int, Uint32List>? paint,
+  bool alphaLocked,
+});
+
+Uint8List _rasterize(_StampInput input) {
+  final request = input.request;
   final (
     :width,
     :height,
@@ -102,6 +126,8 @@ Uint8List _rasterize(_StampRequest request) {
     :nib,
     :pixel,
     :opacity,
+    :smudgeStrength,
+    :push,
     :color,
   ) = request;
   final erase = tool == DrawingTool.eraser;
@@ -110,8 +136,11 @@ Uint8List _rasterize(_StampRequest request) {
           width: width,
           height: height,
           documentPixelsPerSample: step,
+          documentOrigin: erase ? input.origin : null,
         )
-        ..tool = tool == DrawingTool.smudge ? DrawingTool.pen : tool
+        ..tool = tool
+        ..colorPushTip = push
+        ..smudgeStrength = smudgeStrength
         ..pixelTip = pixel
         ..libraryBrush = erase ? null : brush
         ..eraserBrush = erase ? brush : null
@@ -126,13 +155,30 @@ Uint8List _rasterize(_StampRequest request) {
       for (var index = 0; index < sample.tileCount; index++) index: paper,
     });
   }
-  sample.start(Offset(width / 2, height / 2), 1, 0, 0);
+  final end = Offset(width / 2, height / 2);
+  if (input.paint case final paint?) {
+    sample.addImportedTiles(0, paint);
+    if (input.alphaLocked) sample.setAlphaLocked(0, true);
+    // One ordinary canvas sample. Both tools need a previous position.
+    if (push) {
+      sample.beginColorPush(end - Offset(diameter * .25, 0));
+      sample.updateColorPush(end, diameter: diameter, strength: opacity);
+    } else {
+      final distance = math.max(1.0, (diameter * .16).floorToDouble());
+      sample.start(end - Offset(distance, 0), 1, 0, 0);
+      sample.extend(end, 1, 0, 0);
+    }
+  } else {
+    sample.start(end, 1, 0, 0);
+  }
   sample.finish();
 
   const tileEdge = Sketch.tileSize;
   final bytes = Uint8List(width * height * 4);
   for (var index = 0; index < sample.tileCount; index++) {
-    final tile = sample.compositeTile(index);
+    final tile = input.paint == null
+        ? sample.compositeTile(index)
+        : sample.rawPaintTile(index, 0);
     if (tile == null && !erase) continue;
     final left = index % sample.columns * tileEdge;
     final top = index ~/ sample.columns * tileEdge;
@@ -154,8 +200,42 @@ Uint8List _rasterize(_StampRequest request) {
   return bytes;
 }
 
-// The worker produced eraser coverage. Recompose only this small patch,
-// reading the current layers without touching the document or its history.
+// Copy only the active tip footprint. Neither the live sketch nor its
+// history crosses the isolate boundary.
+Future<Map<int, Uint32List>> _pickup(
+  Sketch doc,
+  Offset origin,
+  _StampRequest request,
+  bool Function() cancelled,
+) async {
+  final tiles = <int, Uint32List>{};
+  final watch = Stopwatch()..start();
+  const edge = Sketch.tileSize;
+  final columns = (request.width + edge - 1) ~/ edge;
+  final layer = doc.activeLayer;
+  for (var y = 0; y < request.height; y++) {
+    for (var x = 0; x < request.width; x++) {
+      final c = doc.layerPixel(
+        layer,
+        origin.dx.toInt() + x,
+        origin.dy.toInt() + y,
+      );
+      if (c == 0) continue;
+      final index = y ~/ edge * columns + x ~/ edge;
+      (tiles[index] ??= Uint32List(
+        Sketch.tilePixels,
+      ))[(y % edge) * edge + x % edge] = c;
+    }
+    if (watch.elapsedMicroseconds >= 1500) {
+      await Future<void>.delayed(Duration.zero);
+      if (cancelled()) break;
+      watch.reset();
+    }
+  }
+  return tiles;
+}
+
+// Recompose changed pixels with the real lower and upper layers.
 Future<void> _revealUnderInk(
   Sketch doc,
   Offset center,
@@ -165,18 +245,37 @@ Future<void> _revealUnderInk(
 ) async {
   final watch = Stopwatch()..start();
   final width = request.width, height = request.height;
+  final motion = request.tool == DrawingTool.smudge;
+  final layer = doc.activeLayer;
+  final blocked =
+      doc.isLayerLocked(layer) ||
+      !doc.isLayerVisible(layer) ||
+      doc.layerPhoto(layer) != null;
   for (var y = 0; y < height; y++) {
     final sy = (center.dy + (y + .5 - height / 2) * request.step).floor();
     for (var x = 0; x < width; x++) {
       final i = (y * width + x) * 4;
       final mask = rgba[i + 3];
-      if (mask == 0) continue;
+      if (!motion && mask == 0) continue;
       final sx = (center.dx + (x + .5 - width / 2) * request.step).floor();
       if (sx < 0 || sy < 0 || sx >= doc.width || sy >= doc.height) {
         rgba[i + 3] = 0;
         continue;
       }
-      final pixel = doc.compositePixel(sx, sy, previewErase: mask / 255);
+      final int pixel;
+      if (motion) {
+        final next =
+            (mask << 24) | (rgba[i] << 16) | (rgba[i + 1] << 8) | rgba[i + 2];
+        if (blocked ||
+            !doc.selectionContains(sx, sy) ||
+            doc.layerPixel(layer, sx, sy) == next) {
+          rgba[i + 3] = 0;
+          continue;
+        }
+        pixel = doc.compositePixel(sx, sy, previewActivePixel: next);
+      } else {
+        pixel = doc.compositePixel(sx, sy, previewErase: mask / 255);
+      }
       final result = Sketch.blend(canvasDesk.toARGB32(), pixel, 1);
       rgba[i] = result >>> 16;
       rgba[i + 1] = result >>> 8;
@@ -206,7 +305,8 @@ class _TipAdjustmentStampState extends State<TipAdjustmentStamp> {
     super.didUpdateWidget(old);
     if (widget._request != old._request ||
         widget.doc != old.doc ||
-        (widget._request.tool == DrawingTool.eraser &&
+        ((widget._request.tool == DrawingTool.eraser ||
+                widget._request.tool == DrawingTool.smudge) &&
             widget.center != old.center)) {
       schedule();
     }
@@ -222,9 +322,23 @@ class _TipAdjustmentStampState extends State<TipAdjustmentStamp> {
       final request = widget._request;
       final doc = widget.doc, center = widget.center;
       try {
-        final bytes = await compute(_rasterize, request);
+        final motion = request.tool == DrawingTool.smudge;
+        final origin =
+            Offset(center.dx.roundToDouble(), center.dy.roundToDouble()) -
+            Offset(request.width / 2, request.height / 2) *
+                request.step.toDouble();
+        final paint = motion
+            ? await _pickup(doc, origin, request, () => !mounted)
+            : null;
         if (!mounted) return;
-        if (request.tool == DrawingTool.eraser) {
+        final bytes = await compute(_rasterize, (
+          request: request,
+          origin: origin,
+          paint: paint,
+          alphaLocked: doc.isAlphaLocked(doc.activeLayer),
+        ));
+        if (!mounted) return;
+        if (request.tool == DrawingTool.eraser || motion) {
           await _revealUnderInk(doc, center, request, bytes, () => !mounted);
           if (!mounted) return;
         }
@@ -273,7 +387,9 @@ class _TipAdjustmentStampState extends State<TipAdjustmentStamp> {
                   current.image,
                   scale,
                   widget.angle,
-                  widget.showRim && widget._request.tool == DrawingTool.eraser
+                  widget.showRim &&
+                          (widget._request.tool == DrawingTool.eraser ||
+                              widget._request.tool == DrawingTool.smudge)
                       ? widget._request.diameter * widget.canvasScale / 2
                       : null,
                   current.pixel ||
@@ -293,13 +409,13 @@ class _StampPainter extends CustomPainter {
     this.image,
     this.scale,
     this.angle,
-    this.eraserRadius,
+    this.tipRadius,
     this.filter,
   );
   final ui.Image image;
   final double scale, angle;
   final FilterQuality filter;
-  final double? eraserRadius;
+  final double? tipRadius;
   @override
   void paint(Canvas canvas, Size size) {
     canvas.save();
@@ -316,7 +432,7 @@ class _StampPainter extends CustomPainter {
       ),
       Paint()..filterQuality = filter,
     );
-    if (eraserRadius case final radius?) {
+    if (tipRadius case final radius?) {
       final rim = Paint()..style = PaintingStyle.stroke;
       canvas.drawCircle(
         Offset.zero,
@@ -341,6 +457,6 @@ class _StampPainter extends CustomPainter {
       image != old.image ||
       scale != old.scale ||
       angle != old.angle ||
-      eraserRadius != old.eraserRadius ||
+      tipRadius != old.tipRadius ||
       filter != old.filter;
 }

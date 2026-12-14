@@ -7,7 +7,7 @@ The native Linux runner opens the shared Flutter gallery. Desktop checks cover d
 
 ## Mobile release verification, 14 December
 
-Android dev 0.1.3-dev.219392980 and TestFlight 124.2 shipped the Tools shortcut and in-place Transform. All eight workflows passed. Direct Select drags now share the Transform preview. Verify large layered selections on hardware, including pinch, repeated pickups, placement and undo.
+Android dev 0.1.3-dev.219392980 and TestFlight 124.2 shipped the Tools shortcut and in-place Transform. All eight workflows passed. Direct Select drags now share the Transform preview. Smudge and Color push previews now sample existing ink. Partial eraser opacity is capped per contact. Verify large layered selections, repeated pickups, placement, undo and tablet pressure against the full-pressure previews on hardware.
 
 ## Editor controls and touch selection
 

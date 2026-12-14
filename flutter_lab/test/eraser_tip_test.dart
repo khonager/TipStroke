@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter/material.dart';
 import 'package:image/image.dart' as img;
@@ -42,36 +43,77 @@ void stroke(Sketch s) {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  for (final id in ['round', 'ink-v1', 'pixel']) {
+    test(
+      '$id eraser opacity applies once per contact independently of paint alpha',
+      () {
+        final doc = Sketch(width: 64, height: 64)
+          ..tool = DrawingTool.eraser
+          ..color = 0x1000ff00
+          ..size = 20;
+        doc.addImportedTiles(0, {
+          0: Uint32List(Sketch.tilePixels)
+            ..fillRange(0, Sketch.tilePixels, 0xff123456),
+        });
+        if (id == 'pixel') doc.pixelTip = PixelTip.pencil;
+        if (id == 'ink-v1')
+          doc.eraserBrush = presets().singleWhere((b) => b.id == id);
+        doc.tipOpacity = .25;
+        void pass() {
+          doc.start(const Offset(32, 32), 1, 0, 0);
+          for (var i = 0; i < 8; i++) {
+            doc.extend(const Offset(37, 32), 1, 0, 0);
+            doc.extend(const Offset(32, 32), 1, 0, 0);
+          }
+          doc.finish();
+        }
+
+        pass();
+        expect(doc.read(32, 32) >>> 24, 191);
+        pass();
+        expect(doc.read(32, 32) >>> 24, 143);
+        doc.undo();
+        expect(doc.read(32, 32) >>> 24, 191);
+      },
+    );
+  }
   for (final id in ['round', 'ink-v1', 'airbrush-v1']) {
-    test('100 px $id eraser matches mask across tile seams and undoes', () async {
-      final brush = presets().where((tip) => tip.id == id).firstOrNull;
-      final doc = Sketch(width: 384, height: 128)..color = 0xff123456;
-      await doc.fillAt(0, 0);
-      doc
-        ..tool = DrawingTool.eraser
-        ..eraserBrush = brush
-        ..size = 100;
-      final mask = PhotoMaskCoverage(384, 128);
-      final source = Sketch.forPhotoMask(mask, brush,
-          diameter: 100, opacity: doc.tipOpacity);
-      for (final sketch in [doc, source]) {
-        sketch.start(const Offset(110, 63), 1, 0, 0);
-        sketch.extend(const Offset(275, 65), 1, 0, 0);
-        sketch.extend(const Offset(170, 64), .5, 0, 0);
-        sketch.finish();
-      }
-      expect(mask.alphaAt(256, 65), greaterThan(0));
-      for (var y = 0; y < 128; y++) {
-        for (var x = 0; x < 384; x++) {
-          if (mask.alphaAt(x, y) != 255 - (doc.read(x, y) >>> 24)) {
-            fail('Photo mask and eraser disagree at ($x, $y)');
+    test(
+      '100 px $id eraser matches mask across tile seams and undoes',
+      () async {
+        final brush = presets().where((tip) => tip.id == id).firstOrNull;
+        final doc = Sketch(width: 384, height: 128)..color = 0xff123456;
+        await doc.fillAt(0, 0);
+        doc
+          ..tool = DrawingTool.eraser
+          ..eraserBrush = brush
+          ..size = 100;
+        final mask = PhotoMaskCoverage(384, 128);
+        final source = Sketch.forPhotoMask(
+          mask,
+          brush,
+          diameter: 100,
+          opacity: doc.tipOpacity,
+        );
+        for (final sketch in [doc, source]) {
+          sketch.start(const Offset(110, 63), 1, 0, 0);
+          sketch.extend(const Offset(275, 65), 1, 0, 0);
+          sketch.extend(const Offset(170, 64), .5, 0, 0);
+          sketch.finish();
+        }
+        expect(mask.alphaAt(256, 65), greaterThan(0));
+        for (var y = 0; y < 128; y++) {
+          for (var x = 0; x < 384; x++) {
+            if (mask.alphaAt(x, y) != 255 - (doc.read(x, y) >>> 24)) {
+              fail('Photo mask and eraser disagree at ($x, $y)');
+            }
           }
         }
-      }
-      doc.undo();
-      expect(doc.read(256, 65), 0xff123456);
-      mask.dispose();
-    });
+        doc.undo();
+        expect(doc.read(256, 65), 0xff123456);
+        mask.dispose();
+      },
+    );
   }
   test(
     'pen and eraser retain separate IDs and settings even on the same tip',
@@ -114,7 +156,7 @@ void main() {
     'custom-split',
   ]) {
     test(
-      '$id deposits matching pen, raster eraser and source mask coverage',
+      '$id limits erasing per stroke and matches source mask coverage',
       () async {
         final brush =
             [
@@ -155,11 +197,17 @@ void main() {
                 removed = 255 - (erase.read(x, y) >>> 24);
             if (alpha != 0) touched++;
             if (removed > 0 && removed < 255) feathered++;
-            expect(
-              removed,
-              closeTo(alpha, 1),
-              reason: 'pen and destination-out coverage at ($x,$y)',
-            );
+            // The pen may build up on repeated dabs. The eraser is capped
+            // by the selected opacity for the whole contact.
+            expect(removed, lessThanOrEqualTo((brush.opacity * 255).round()));
+            if (brush.singleCoverageTip) {
+              expect(
+                removed,
+                closeTo(alpha.clamp(0, (brush.opacity * 255).round()), 1),
+              );
+            } else {
+              expect(removed, lessThanOrEqualTo(alpha + 1));
+            }
             expect(
               mask.alphaAt(x, y),
               removed,
@@ -305,7 +353,12 @@ void main() {
       expect(find.byTooltip('Eraser · Pixel pencil'), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('dock-eraser')));
       await tester.pumpAndSettle();
-      expect(tester.widget<ChoiceChip>(find.widgetWithText(ChoiceChip, 'Erasers')).selected, isTrue);
+      expect(
+        tester
+            .widget<ChoiceChip>(find.widgetWithText(ChoiceChip, 'Erasers'))
+            .selected,
+        isTrue,
+      );
       for (final name in ['Clean edge', 'Fine point', 'Soft fade']) {
         expect(find.text(name), findsOneWidget);
       }

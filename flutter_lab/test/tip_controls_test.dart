@@ -13,6 +13,92 @@ import 'support/canvas_snapshot.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  for (final name in ['Smudge', 'Color push', 'Eraser']) {
+    testWidgets('$name previews the actual stroke on existing ink', (t) async {
+      final doc = Sketch(width: 128, height: 128);
+      final tile = Uint32List(Sketch.tilePixels);
+      for (int i = 0; i < tile.length; i++) {
+        tile[i] = i % 128 < 64 ? 0xff2444ac : 0xffdb4732;
+      }
+      doc.addImportedTiles(0, {0: tile});
+      doc.color = 0xff00ff00;
+      doc.size = 40;
+      doc.tool = name == 'Eraser' ? DrawingTool.eraser : DrawingTool.smudge;
+      doc.colorPushTip = name == 'Color push';
+      doc.smudgeStrength = .32;
+      if (name == 'Eraser') {
+        final catalog = await t.runAsync(
+          () => rootBundle.loadString('assets/brushes/android_presets.json'),
+        );
+        doc.eraserBrush = LibraryBrush.parse(
+          catalog!,
+        ).singleWhere((b) => b.id == 'ink-v1');
+      }
+      final view = CanvasSnapshot(t);
+      final before = doc.undoCount;
+      for (final strength in [.25, .72]) {
+        doc.tipOpacity = strength;
+        final real = Sketch(width: 128, height: 128)
+          ..addImportedTiles(0, {0: Uint32List.fromList(tile)})
+          ..tool = doc.tool
+          ..size = doc.size
+          ..colorPushTip = doc.colorPushTip
+          ..smudgeStrength = doc.smudgeStrength
+          ..eraserBrush = doc.eraserBrush
+          ..tipOpacity = strength;
+        const end = Offset(64, 64);
+        if (doc.colorPushTip) {
+          real.beginColorPush(const Offset(54, 64));
+          real.updateColorPush(
+            end,
+            diameter: real.size,
+            strength: real.tipOpacity,
+          );
+        } else if (name == 'Smudge') {
+          real.start(const Offset(58, 64), 1, 0, 0);
+          real.extend(end, 1, 0, 0);
+        } else {
+          real.start(end, 1, 0, 0);
+          real.extend(const Offset(70, 64), 1, 0, 0);
+          real.extend(end, 1, 0, 0);
+        }
+        real.finish();
+        final color = real.compositePixel(64, 64);
+        expect(color, isNot(doc.compositePixel(64, 64)));
+        final expected = ((color & 0xffffff) << 8) | 255;
+        await t.pumpWidget(
+          MaterialApp(
+            home: Center(
+              child: RepaintBoundary(
+                key: view.boundaryKey,
+                child: SizedBox.square(
+                  dimension: 128,
+                  child: ColoredBox(
+                    color: const Color(0xffdb4732),
+                    child: TipAdjustmentStamp(
+                      doc: doc,
+                      canvasScale: 1,
+                      viewport: const Size.square(128),
+                      angle: 0,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        int? actual;
+        for (var i = 0; i < 12 && actual != expected; i++) {
+          await t.pump(const Duration(milliseconds: 16));
+          final read = await view.pixels();
+          actual = read(64, 64);
+        }
+        expect(actual, expected, reason: '$name at $strength');
+        expect(doc.read(64, 64), 0xffdb4732);
+        expect(doc.undoCount, before);
+      }
+    });
+  }
   void draw(Sketch doc) {
     doc.start(const Offset(15, 20), .8, .7, 0);
     doc.extend(const Offset(70, 20), .8, .7, 0);
@@ -82,7 +168,9 @@ void main() {
       await view.cycle();
     },
   );
-  testWidgets('eraser stamp reveals lower paint without modifying the layer', (t) async {
+  testWidgets('eraser stamp reveals lower paint without modifying the layer', (
+    t,
+  ) async {
     final doc = Sketch(width: 128, height: 128);
     void fill(int layer, int color) => doc.addImportedTiles(layer, {
       0: Uint32List(Sketch.tilePixels)..fillRange(0, Sketch.tilePixels, color),
@@ -97,14 +185,27 @@ void main() {
       ..tipOpacity = 1;
     final history = doc.undoCount;
     final view = CanvasSnapshot(t);
-    await t.pumpWidget(MaterialApp(home: Center(child: RepaintBoundary(
-      key: view.boundaryKey,
-      child: SizedBox.square(dimension: 128, child: ColoredBox(
-        color: const Color(0xffcc3388),
-        child: TipAdjustmentStamp(doc: doc, canvasScale: 1,
-            viewport: const Size.square(128), angle: 0),
-      )),
-    ))));
+    await t.pumpWidget(
+      MaterialApp(
+        home: Center(
+          child: RepaintBoundary(
+            key: view.boundaryKey,
+            child: SizedBox.square(
+              dimension: 128,
+              child: ColoredBox(
+                color: const Color(0xffcc3388),
+                child: TipAdjustmentStamp(
+                  doc: doc,
+                  canvasScale: 1,
+                  viewport: const Size.square(128),
+                  angle: 0,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
     for (var attempt = 0; attempt < 6; attempt++) {
       await t.pump(const Duration(milliseconds: 16));
       final pixels = await view.pixels();
@@ -114,8 +215,10 @@ void main() {
     }
     expect(doc.compositePixel(64, 64), 0xffcc3388);
     expect(doc.undoCount, history);
-    expect(doc.compositePixel(64, 64, previewErase: .5),
-        Sketch.blend(0xff1166cc, 0xffcc3388, .5));
+    expect(
+      doc.compositePixel(64, 64, previewErase: .5),
+      Sketch.blend(0xff1166cc, 0xffcc3388, .5),
+    );
     doc.setLayerLocked(1, true);
     expect(doc.compositePixel(64, 64, previewErase: 1), 0xffcc3388);
   });
