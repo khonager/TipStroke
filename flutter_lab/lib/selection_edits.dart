@@ -68,6 +68,37 @@ extension SelectionEdits on Sketch {
     region = previous == null ? drawn : previous.combined(drawn, operation);
   }
 
+  // An unbounded Transform starts around the ink, even on a large sparse
+  // canvas. Skip tiles already enclosed by the running bounds.
+  PixelSelection? paintedSelection() {
+    var left = width, top = height, right = 0, bottom = 0;
+    const size = Sketch.tileSize;
+    for (final layer in _selectedLayers) {
+      for (final entry in layer.existingTiles.entries) {
+        final ox = entry.key % Sketch._stride * size;
+        final oy = entry.key ~/ Sketch._stride * size;
+        if (ox >= left && ox + size <= right && oy >= top && oy + size <= bottom) continue;
+        final pixels = entry.value;
+        for (var y = 0; y < size; y++) {
+          final row = y * size;
+          var x = 0;
+          while (x < size && pixels[row + x] == 0) { x++; }
+          if (x == size) continue;
+          left = math.min(left, ox + x);
+          x = size - 1;
+          while (pixels[row + x] == 0) { x--; }
+          right = math.max(right, ox + x + 1);
+          top = math.min(top, oy + y);
+          bottom = math.max(bottom, oy + y + 1);
+        }
+      }
+    }
+    if (right <= left || bottom <= top) return null;
+    return PixelSelection.rectangle(Rect.fromLTRB(
+      left.toDouble(), top.toDouble(), right.toDouble(), bottom.toDouble(),
+    ).intersect(_canvasRect));
+  }
+
   void selectAllPixels() => region = PixelSelection.rectangle(_canvasRect);
   void invertSelection() {
     final all = PixelSelection.rectangle(_canvasRect);
@@ -537,7 +568,7 @@ extension SelectionEdits on Sketch {
     }
   }
 
-  bool commitSelectionPreview() {
+  bool commitSelectionPreview({bool keepSelection = true}) {
     final edit = _selectionEdit;
     if (edit == null) return false;
     if (edit.photos.isNotEmpty &&
@@ -581,8 +612,8 @@ extension SelectionEdits on Sketch {
     _remember(
       edit.before.values.fold<int>(0, (n, s) => n + s.length),
       swap,
-      selectedBefore: edit.source,
-      selectedAfter: after,
+      selectedBefore: keepSelection ? edit.source : null,
+      selectedAfter: keepSelection ? after : null,
     );
     return true;
   }

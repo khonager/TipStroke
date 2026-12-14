@@ -60,6 +60,7 @@ import 'document_settings.dart';
 import 'filter_dialogs.dart';
 import 'selection_geometry.dart';
 import 'selection_panel.dart';
+import 'selection_transform_editor.dart';
 import 'gallery_page.dart';
 import 'display_rotation.dart';
 import 'editor_panel.dart';
@@ -296,11 +297,11 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       ? null
       : doc.pixelTip?.id ?? doc.libraryBrush?.id;
   bool get _drawingTipSelected =>
-      colorAction == null &&
+      _transform == null && colorAction == null &&
       drawingAction == null &&
       (doc.tool == DrawingTool.pen || doc.tool == DrawingTool.pencil);
   bool get _eraserSelected =>
-      colorAction == null &&
+      _transform == null && colorAction == null &&
       drawingAction == null &&
       doc.tool == DrawingTool.eraser;
 
@@ -316,12 +317,15 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     colorAction: colorAction,
   );
   void _changeTool(VoidCallback change) {
+    _finishTransform();
     final before = _toolChoice;
     _clearTipPreview();
     setState(() {
       colorAction = null;
       _adjustingTip = null;
+      doc.colorPushTip = false;
       change();
+      if (_activeTrayTool != null) _lastTrayTool = _activeTrayTool;
     });
     if (_eraserSelected && (before.tool != DrawingTool.eraser ||
         before.action != null || before.colorAction != null)) {
@@ -349,6 +353,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       doc.libraryBrush = previous.brush;
       if (returning == null) doc.eraserBrush = previous.eraser;
       drawingAction = previous.action;
+      doc.colorPushTip = drawingAction == DrawingAction.colorPush;
       colorAction = previous.colorAction;
       if (doc.tool == DrawingTool.pen || doc.tool == DrawingTool.pencil)
         lastDrawingTip = doc.tool;
@@ -433,6 +438,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    _transform?.dispose();
     FileDrops.remove(context);
     WidgetsBinding.instance.removeObserver(this);
     _tabletPresses?.cancel();
@@ -470,6 +476,36 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
   final _eraserChooser = TipChooserPosition(BrushPreferences.eraserSection);
   bool finger = true;
   bool _selectionPanelOpen = true;
+  SelectionTransform? _transform;
+
+  bool _implicitRegion = false;
+  void _startTransform({bool implicit = false}) {
+    if (_transform != null || !doc.canTransformSelection()) return;
+    surface.currentState?.abort();
+    setState(() {
+      _finishModification();
+      _selectionPanelOpen = true;
+      _implicitRegion = implicit;
+      _lastTrayTool = TrayTool.transform;
+      _transform = SelectionTransform(doc);
+    });
+  }
+
+  void _finishTransform({bool cancel = false}) {
+    final tool = _transform;
+    if (tool == null) return;
+    _transform = null;
+    final clearRegion = _implicitRegion && tool.current;
+    final applied = !cancel && tool.apply(keepSelection: !clearRegion);
+    if (clearRegion) doc.region = null;
+    tool.dispose();
+    if (applied) {
+      _changed();
+    } else {
+      setState(() {});
+    }
+  }
+
   PixelSelection? _modifyingRegion;
   bool get _modifyingSelection =>
       _modifyingRegion != null && identical(_modifyingRegion, doc.region);
@@ -491,6 +527,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
           doc.tool == DrawingTool.eraser ? lastDrawingTip : DrawingTool.eraser,
         );
       case PenShortcut.undo:
+        if (_transform != null) { _finishTransform(cancel: true); return; }
         if (surface.currentState?.cancelMove() == true) return;
         if (surface.currentState?.cancelShadowPull() == true) return;
         if (widget.pageHistory != null) { _applyPageHistory(false); return; }
@@ -500,6 +537,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
           _changed();
         }
       case PenShortcut.redo:
+        _finishTransform(cancel: true);
         if (widget.pageHistory != null) { _applyPageHistory(true); return; }
         if (doc.canRedo) {
           doc.redo();
@@ -1364,6 +1402,21 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
 
   double _lastBrushOpacity = 1;
   DrawingAction? drawingAction;
+  TrayTool? _lastTrayTool;
+  TrayTool? get _activeTrayTool => _transform != null ? TrayTool.transform
+      : colorAction == 'fill' ? TrayTool.fill
+      : drawingAction != null ? TrayTool.values.byName(drawingAction!.name)
+      : doc.tool == DrawingTool.smudge ? TrayTool.smudge : null;
+
+  Future<void> _holdTools(TrayTool tool) async {
+    if (!tool.adjustsTip) {
+      await _chooseDrawingTool(tool.name);
+      return;
+    }
+    await _holdTip(tool, isSelected: () => _activeTrayTool == tool,
+        select: () => _chooseDrawingTool(tool.name));
+  }
+
 
   Future<void> _selectPixelTip(PixelTip tip) async {
     if (doc.hasFloatingMove && await surface.currentState?.placeMove() != true)
@@ -1388,13 +1441,20 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       context,
       anchor: _toolsButton.currentContext,
       action: drawingAction,
+      transforming: _transform != null,
+      filling: colorAction == 'fill',
       smudging: drawingAction == null && doc.tool == DrawingTool.smudge,
     );
     if (mounted && choice != null) await _chooseDrawingTool(choice);
   }
 
   Future<void> _adjustTip() async {
-    if (doc.activeBrush != null) {
+    _finishTransform();
+    final active = _activeTrayTool;
+    if (active != null && active.adjustsTip) {
+      _clearTipPreview();
+      setState(() => _adjustingTip = active);
+    } else if (doc.activeBrush != null) {
       await _tuneBrush();
     } else if (doc.tool != DrawingTool.select) {
       await TipControls.showSheet(context, doc: doc,
@@ -1419,6 +1479,32 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
 
   Future<void> _chooseDrawingTool(String choice) async {
     surface.currentState?.abort();
+    if (choice != 'adjust') {
+      _finishTransform();
+      setState(() {
+        _lastTrayTool = TrayTool.values.byName(choice);
+        _adjustingTip = null;
+        colorAction = null;
+      });
+    }
+    if (choice == 'transform') {
+      if (doc.layerPhoto(doc.activeLayer) != null) {
+        await _transformPhotoLayer(doc.layerId(doc.activeLayer));
+        return;
+      }
+      if (doc.hasFloatingMove && await surface.currentState?.placeMove() != true) return;
+      if (!mounted) return;
+      final implicit = doc.region == null;
+      doc.region ??= doc.paintedSelection();
+      if (!doc.canTransformSelection()) {
+        if (implicit) doc.region = null;
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('Choose an unlocked, visible layer with paint to transform.')));
+        return;
+      }
+      _startTransform(implicit: implicit);
+      return;
+    }
     if (choice == 'filter') {
       await _editCanvasFilter(doc.layerId(doc.activeLayer));
       return;
@@ -1444,7 +1530,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
         .where((v) => v.name == choice)
         .firstOrNull;
     if (action == null) {
-      _select(DrawingTool.values.byName(choice));
+      await _select(DrawingTool.values.byName(choice));
       return;
     }
     await _select(
@@ -1555,6 +1641,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     surface.currentState?.abort();
     _changeTool(() {
       drawingAction = action;
+      doc.colorPushTip = action == DrawingAction.colorPush;
       if (action != null || value == DrawingTool.pencil)
         doc.pixelTip = null;
       doc.tool = value;
@@ -1568,6 +1655,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
   }
 
   Future<void> _saveBeforeExit() async {
+    _finishTransform();
     await _flushPending();
     await preferenceWrite;
     await recording?.drained;
@@ -1736,6 +1824,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
   }
 
   Future<void> _canvasAction(String v, {BuildContext? anchor}) async {
+    _finishTransform();
     if (_blockingFill) return;
     if (doc.hasFloatingMove &&
         await surface.currentState?.placeMove() != true)
@@ -2056,7 +2145,17 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
         children: shortcuts,
       ),
     );
+    final shortcut = _lastTrayTool ?? _activeTrayTool;
     final tools = ToolDock(
+      transforming: _transform != null,
+      filling: colorAction == 'fill',
+      shortcut: shortcut,
+      toolsAdjustment: shortcut == null ? null : (
+        onHold: () => _holdTools(shortcut),
+        onMove: (position) => _moveTipAdjustment(shortcut, position),
+        onFinish: _tipDrag.finish,
+        value: _tipValue,
+      ),
       eraserAnchor: _eraserButton,
       toolsAnchor: _toolsButton,
       compact: true,
@@ -2084,6 +2183,8 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
         } else if (tool == DrawingTool.eraser && _eraserSelected) {
           _closeTipControls();
           _pickLibraryBrush(erasing: true);
+        } else if (tool == DrawingTool.select && _transform != null) {
+          _select(tool);
         } else if (tool == DrawingTool.select && doc.tool == tool) {
           if (_modifyingSelection) surface.currentState?.abort();
           setState(() {
@@ -2117,6 +2218,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
             doc: doc,
             vertical: landscapeRails || tabletRails,
             drag: _tipDrag,
+            colorPush: doc.tool == DrawingTool.smudge,
             onPreview: _previewTipValue,
             onChanged: _tipAdjusted,
             onFinished: _finishTipAdjustment,
@@ -2138,7 +2240,10 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
             ),
           )
         : null;
-    final selectionControls = Stack(
+    final selectionControls = _transform != null
+        ? TransformControls(tool: _transform!, cancel: () => _finishTransform(cancel: true),
+            apply: _finishTransform)
+        : Stack(
       alignment: Alignment.center,
       children: [
         Offstage(
@@ -2149,6 +2254,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
             selectionOperation: selectionOperation,
             closeDraft: () => surface.currentState?.abort(),
             onShadow: () => surface.currentState?.armShadowPull(),
+            onTransform: _startTransform,
             onTransformPhoto: () => _transformPhotoLayer(doc.layerId(doc.activeLayer)),
             modifying: _modifyingSelection,
             onModify: () => setState(() {
@@ -2191,6 +2297,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     final drawingSurface = ready && (widget.book == null || store != null)
         ? _Paper(
             key: surface,
+            transform: _transform,
             preview: _previewOpen ? _canvasPreview : null,
             pageCamera:widget.pageCameras?[widget.book?.currentId],
             canOnlyNavigate: () => _layersOpen || (animationPlaying && !doc.liveRecording) ||
@@ -2327,7 +2434,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     );
     // Rotate the whole panel so its rows, text and hit targets share the
     // device's axes. Keep it attached to the stationary dock.
-    final selection = doc.tool == DrawingTool.select && _selectionPanelOpen
+    final selection = _transform != null || doc.tool == DrawingTool.select && _selectionPanelOpen
         ? RotatedBox(
             quarterTurns: turns,
             child: ConstrainedBox(
@@ -2343,7 +2450,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
           )
         : null;
 
-    final deselect = doc.region != null && doc.tool != DrawingTool.select
+    final deselect = _transform == null && doc.region != null && doc.tool != DrawingTool.select
         ? IconButton(
             tooltip: 'Deselect',
             icon: const UprightControl(child: Icon(Icons.deselect)),
@@ -2365,6 +2472,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       canPop: false,
       onPopInvokedWithResult: (didPop, _) {
         if (didPop || committingPhoto || turningPage) return;
+        if (_transform != null) { _finishTransform(cancel: true); return; }
         if (surface.currentState?.finishClipPlacement(null) == true) return;
         if (_controlsHidden) {
           setState(() => _controlsHidden = false);
@@ -2404,7 +2512,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
                     openLayers: (anchor) =>
                         _canvasAction('layers', anchor: anchor),
                     undo:
-                        doc.canUndo || _hasPageHistory(false) ||
+                        _transform != null || doc.canUndo || _hasPageHistory(false) ||
                             doc.hasFloatingMove ||
                             surface.currentState?.shadow != null
                         ? () => _shortcut(PenShortcut.undo, Offset.zero)
@@ -2801,6 +2909,7 @@ class _Paper extends StatefulWidget {
   const _Paper({
     super.key,
     this.pageCamera,
+    this.transform,
     this.preview,
     required this.doc,
     required this.onChanged,
@@ -2836,6 +2945,7 @@ class _Paper extends StatefulWidget {
   final ValueChanged<Rect?> onStrokeEdge;
   final GlobalKey<CanvasPreviewState>? preview;
   final _PageCamera? pageCamera;
+  final SelectionTransform? transform;
   final Sketch doc;
   final ClipPlayback clipPlayback;
   final ValueNotifier<int> zoomPercent;
@@ -4993,11 +5103,14 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
       return Listener(
         key: const ValueKey('drawing-surface'),
         behavior: HitTestBehavior.opaque,
-        onPointerHover: _hoverStylus,
-        onPointerDown: down,
-        onPointerMove: drag,
-        onPointerCancel: (e) => end(e, cancel: true),
-        onPointerUp: end,
+        onPointerHover: widget.transform == null ? _hoverStylus : null,
+        onPointerDown: widget.transform == null ? down : (e) =>
+            widget.transform!.down(e.pointer, logical(e.localPosition), base * zoom),
+        onPointerMove: widget.transform == null ? drag : (e) =>
+            widget.transform!.move(e.pointer, logical(e.localPosition)),
+        onPointerCancel: widget.transform == null ? (e) => end(e, cancel: true) :
+            (e) => widget.transform!.end(e.pointer, cancel: true),
+        onPointerUp: widget.transform == null ? end : (e) => widget.transform!.end(e.pointer),
         onPointerSignal: _scrollCamera,
         onPointerPanZoomStart: _trackpadStart,
         onPointerPanZoomUpdate: _trackpadUpdate,
@@ -5040,12 +5153,18 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
                   base * zoom,
                   View.of(context).devicePixelRatio,
                   rotation,
-                  selectionOutline,
+                  widget.transform == null ? selectionOutline : null,
                   List.of(polygonCorners),
                   widget.diagnostics,
                 ),
               ),
             ),
+            if (widget.transform case final tool?)
+              RepaintBoundary(
+                child: CustomPaint(
+                  painter: SelectionTransformPainter(tool, origin, rotation, base * zoom),
+                ),
+              ),
             if (_showBrushHover && doc.tool == DrawingTool.eraser)
               ValueListenableBuilder<Offset?>(
                 valueListenable: _eraserRest,

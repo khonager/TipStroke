@@ -130,3 +130,11 @@ A second matched run measured CPU consumed by all app threads over the 32 identi
 In **Canvas and layers**, tap a layer name to make it the sole active layer. Tap another layer’s thumbnail or hold its row to add it to the selection. Painting still targets the active layer. **Duplicate selected layers** copies the selected layers in order, preserving links between their copies.
 
 With **Select**, drag a selected region to move paint on all selected paint layers together. A selected image layer moves as a whole and keeps its original image, mask and transform. Lift to adjust the position, then tap **Place selection** to apply the entire move as one undo step. Cancel restores every participating layer. Copy, cut, erase and the transform editor also operate on multiple selected paint layers.
+
+### Tools and Transform
+
+Tap the Tools slot to open the tray. Its icon remembers the last tool. Hold it to repeat that tool or to show the inline controls for Smudge, Color push or Lasso fill. Smudge and Color push remember separate sizes and strengths. **Adjust tip** opens the same controls.
+
+Choose **Transform** from Tools for the selected paint layers or from Select for a region. Drag to move, use the corners to resize, drag the round handle to rotate or use two fingers to scale and turn. The dropdown switches between uniform, freeform, distort, warp and local adjustments. The checkmark or switching tools commits one edit. Cancel discards it.
+
+The preview uses a separate repaint boundary aligned to the editor camera, with two textures capped at 768 pixels on the longest edge. The moving pixels are composited above the stationary artwork during the gesture. Applying samples the original tiles at document resolution and preserves layer order.

@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 
 import 'selection_geometry.dart';
-import 'selection_transform_editor.dart';
 import 'sketch.dart';
 
 enum _Extra {
@@ -27,12 +26,14 @@ class SelectionControls extends StatelessWidget {
     required this.closeDraft,
     required this.onShadow,
     required this.onTransformPhoto,
+    required this.onTransform,
     required this.onShape,
     required this.onOperation,
     required this.redraw,
     required this.edited,
   });
   final Future<void> Function() onTransformPhoto;
+  final VoidCallback onTransform;
   final Sketch doc;
   final SelectionShape selectionShape;
   final SelectionOperation selectionOperation;
@@ -91,10 +92,7 @@ class SelectionControls extends StatelessWidget {
     Future<void> transform() async {
       closeDraft();
       if (photo) return onTransformPhoto();
-      final applied = await editSelectionTransform(context, doc, () {
-        if (context.mounted) redraw();
-      });
-      if (applied && context.mounted) edited();
+      onTransform();
     }
 
     final more = Builder(

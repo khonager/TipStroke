@@ -12,6 +12,48 @@ import 'support/canvas_snapshot.dart';
 
 void main() {
   setUp(() => rootBundle.evict('assets/brushes/android_presets.json'));
+  testWidgets('Smudge and Color push remember their tips and share the dock controls', (t) async {
+    final view = CanvasSnapshot(t);
+    await view.open(Sketch(width:256,height:256));
+    final doc = view.paper.widget.doc as Sketch;
+    final tools = find.byKey(const ValueKey('dock-tools'));
+    final strength = find.byKey(const ValueKey('tip-Strength'));
+    Future<void> choose(String name, IconData icon) async {
+      await t.tap(tools);
+      await t.pumpAndSettle();
+      await t.tap(find.text(name));
+      await t.pumpAndSettle();
+      expect(find.descendant(of:tools,matching:find.byIcon(icon)),findsOneWidget);
+    }
+    await choose('Smudge',Icons.blur_on);
+    expect(doc.tool,DrawingTool.smudge);
+    await choose('Adjust tip',Icons.blur_on);
+    expect(strength,findsOneWidget);
+    expect(find.byKey(const ValueKey('tip-Size')),findsOneWidget);
+    expect(find.byType(BottomSheet),findsNothing);
+    doc.changeTipSize(66);
+    doc.tipOpacity=.37;
+    await t.longPress(tools);
+    await t.pumpAndSettle();
+    expect(strength,findsNothing);
+    await choose('Color push',Icons.swipe_outlined);
+    expect(doc.colorPushTip,isTrue);
+    expect(doc.tipOpacity,1);
+    doc.changeTipSize(42);
+    doc.tipOpacity=.86;
+    await t.tap(find.byKey(const ValueKey('dock-eraser')));
+    await t.pumpAndSettle();
+    await t.longPress(tools);
+    await t.pumpAndSettle();
+    expect(strength,findsOneWidget);
+    expect(doc.size,42);
+    expect(doc.tipOpacity,.86);
+    await choose('Smudge',Icons.blur_on);
+    expect(doc.size,66);
+    expect(doc.tipOpacity,.37);
+    await choose('Bucket fill',Icons.format_color_fill_outlined);
+    await view.close();
+  });
 
   testWidgets('only a completed empty erase returns to the previous tip', (t) async {
     final view = CanvasSnapshot(t);

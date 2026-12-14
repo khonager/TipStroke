@@ -1190,7 +1190,10 @@ class Sketch {
   }
   TipAdjustments tips = TipAdjustments();
   static const _pixelEraserKey = 'eraser.pixel';
-  String get _tipKey => tool == DrawingTool.pen ? 'pen.${nib.name}' : tool.name;
+  bool colorPushTip = false;
+  String get _tipKey => tool == DrawingTool.smudge && colorPushTip
+      ? 'colorPush'
+      : tool == DrawingTool.pen ? 'pen.${nib.name}' : tool.name;
   double get preferredSize => activePixelTip != null
       ? (tool == DrawingTool.eraser ? tips.sizes[_pixelEraserKey] : null) ??
             _pixelSize
@@ -1372,6 +1375,7 @@ class Sketch {
     bool originalImageColors = false,
     int? baseColor,
     double previewErase = 0,
+    bool? selectedLayers,
     int firstLayer = 0,
     int? endLayer,
   }) {
@@ -1399,6 +1403,7 @@ class Sketch {
         if (sample != null) result = blend(result, sample(x, y), 1);
       }
       if (i == end) break;
+      if (selectedLayers != null && isLayerSelected(i) != selectedLayers) continue;
       final layer = _layers[i];
       final photo = layer.activePhoto;
       var opacity = originalImageColors && photo != null

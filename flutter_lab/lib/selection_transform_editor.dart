@@ -1,60 +1,139 @@
 import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
+
 import 'package:flutter/material.dart';
-import 'package:flutter/scheduler.dart';
+
 import 'selection_geometry.dart';
 import 'sketch.dart';
 
-Future<bool> editSelectionTransform(
-  BuildContext context,
-  Sketch doc,
-  VoidCallback redraw,
-) async {
-  final bounds = doc.region?.bounds;
-  if (bounds == null || !doc.canTransformSelection()) return false;
-  try {
-    final applied = await Navigator.of(context).push<bool>(
-      MaterialPageRoute(
-        fullscreenDialog: true,
-        builder: (_) => _TransformPage(doc: doc, bounds: bounds),
-      ),
-    );
-    return applied == true && doc.commitSelectionPreview();
-  } finally {
-    doc.cancel();
-    redraw();
+/// The editor retains its camera and tiles. Only the transform changes while
+/// dragging. A bounded pair of textures replaces the original patch for display.
+class SelectionTransform extends ChangeNotifier {
+  SelectionTransform(this.doc)
+    : region = doc.region!,
+      frame = doc.selectedFrame,
+      layer = doc.layerId(doc.activeLayer) {
+    _capture();
   }
-}
-
-class _TransformPage extends StatefulWidget {
-  const _TransformPage({required this.doc, required this.bounds});
   final Sketch doc;
-  final Rect bounds;
-  @override
-  State<_TransformPage> createState() => _TransformPageState();
-}
-
-class _TransformPageState extends State<_TransformPage> {
+  final PixelSelection region;
+  final String layer;
+  final int frame;
+  Rect get source => region.bounds;
+  bool get current =>
+      identical(doc.region, region) &&
+      doc.selectedFrame == frame &&
+      doc.layerId(doc.activeLayer) == layer;
   var mode = SelectionTransformMode.uniform;
   var mesh = WarpMesh.identity(), offset = Offset.zero;
   double sx = 1, sy = 1, degrees = 0, radius = .25;
-  bool flipX = false, flipY = false, changed = false;
+  bool flipX = false, flipY = false;
   late bool smooth =
-      widget.doc.pixelTip == null &&
-      (widget.doc.width > 128 || widget.doc.height > 128);
+      doc.pixelTip == null && (doc.width > 128 || doc.height > 128);
   int divisions = 4;
-  ui.Image? image;
-  Rect get source => widget.bounds;
-  Rect? imageViewport;
-  Rect get initialViewport =>
-      source.inflate(math.max(16, math.max(source.width, source.height) * .5));
-  late Rect viewport = initialViewport;
-  var screen = Size.zero;
-  double get scale =>
-      math.min(screen.width / viewport.width, screen.height / viewport.height);
-  Offset get origin => screen.center(Offset.zero) - viewport.center * scale;
-  Offset toDoc(Offset p) => (p - origin) / scale;
+  bool get changed =>
+      offset != Offset.zero ||
+      sx != 1 ||
+      sy != 1 ||
+      degrees % 360 != 0 ||
+      flipX ||
+      flipY ||
+      !identical(mesh, WarpMesh.identity());
+  bool _disposed = false;
+  ui.Image? _ink, _base;
+  final controls = ValueNotifier<int>(0);
+
+  Future<void> _capture() async {
+    final ratio = math.min(1.0, 768 / math.max(source.width, source.height));
+    final w = math.max(1, (source.width * ratio).ceil());
+    final h = math.max(1, (source.height * ratio).ceil());
+    final ink = Uint8List(w * h * 4), base = Uint8List(w * h * 4);
+    void write(Uint8List bytes, int k, int c) {
+      final a = c >>> 24;
+      bytes[k] = (((c >> 16) & 255) * a + 127) ~/ 255;
+      bytes[k + 1] = (((c >> 8) & 255) * a + 127) ~/ 255;
+      bytes[k + 2] = ((c & 255) * a + 127) ~/ 255;
+      bytes[k + 3] = a;
+    }
+
+    final timer = Stopwatch()..start();
+    for (var y = 0; y < h; y++) {
+      if (timer.elapsedMicroseconds > 4000) {
+        await Future<void>.delayed(Duration.zero);
+        if (_disposed || !current) return;
+        timer.reset();
+      }
+      final iy = (source.top + (y + .5) * source.height / h).floor();
+      for (var x = 0; x < w; x++) {
+        final ix = (source.left + (x + .5) * source.width / w).floor();
+        if (!region.contains(ix, iy)) continue;
+        final k = (y * w + x) * 4;
+        write(
+          ink,
+          k,
+          doc.compositePixel(
+            ix,
+            iy,
+            includeBackground: false,
+            selectedLayers: true,
+          ),
+        );
+        write(base, k, doc.compositePixel(ix, iy, selectedLayers: false));
+      }
+    }
+    Future<ui.Image> decode(Uint8List bytes) async {
+      final buffer = await ui.ImmutableBuffer.fromUint8List(bytes);
+      final descriptor = ui.ImageDescriptor.raw(
+        buffer,
+        width: w,
+        height: h,
+        pixelFormat: ui.PixelFormat.rgba8888,
+      );
+      try {
+        final codec = await descriptor.instantiateCodec();
+        try {
+          return (await codec.getNextFrame()).image;
+        } finally {
+          codec.dispose();
+        }
+      } finally {
+        descriptor.dispose();
+        buffer.dispose();
+      }
+    }
+
+    final images = await Future.wait([decode(ink), decode(base)]);
+    if (_disposed) {
+      for (final image in images) {
+        image.dispose();
+      }
+      return;
+    }
+    _ink = images.first;
+    _base = images.last;
+    notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    _ink?.dispose();
+    _base?.dispose();
+    controls.dispose();
+    super.dispose();
+  }
+
+  bool apply({bool keepSelection = true}) {
+    if (!current || !changed || !doc.canTransformSelection()) return false;
+    try {
+      doc.previewSelection(transform);
+      return doc.commitSelectionPreview(keepSelection: keepSelection);
+    } finally {
+      doc.cancel();
+    }
+  }
+
   Offset uv(Offset p) => Offset(
     (p.dx - source.left) / source.width,
     (p.dy - source.top) / source.height,
@@ -81,107 +160,31 @@ class _TransformPageState extends State<_TransformPage> {
     source.left + source.width * col / grid,
     source.top + source.height * row / grid,
   );
-  List<Offset> get handles => [
-    for (var j = 0; j <= grid; j++)
-      for (var i = 0; i <= grid; i++) transform.forward(vertex(i, j)),
-  ];
-
-  @override
-  void initState() {
-    super.initState();
-    _refresh();
-  }
-
-  bool refreshing = false, needsImage = false;
-  Future<void> _refresh() async {
-    if (refreshing) {
-      needsImage = true;
-      return;
-    }
-    refreshing = true;
-    try {
-      do {
-        needsImage = false;
-        final renderedViewport = viewport;
-        final factor = math.min(
-          1.0,
-          360 / math.max(viewport.width, viewport.height),
-        );
-        final w = math.max(1, (viewport.width * factor).round()),
-            h = math.max(1, (viewport.height * factor).round());
-        final pixels = Uint8List(w * h * 4);
-        for (int y = 0; y < h; y++) {
-          final iy = (viewport.top + (y + .5) * viewport.height / h).floor();
-          for (int x = 0; x < w; x++) {
-            final ix = (viewport.left + (x + .5) * viewport.width / w).floor(),
-                k = (y * w + x) * 4;
-            if (ix < 0 ||
-                iy < 0 ||
-                ix >= widget.doc.width ||
-                iy >= widget.doc.height)
-              continue;
-            final c = widget.doc.compositePixel(ix, iy), alpha = c >>> 24;
-            pixels[k] = (((c >> 16) & 255) * alpha / 255).round();
-            pixels[k + 1] = (((c >> 8) & 255) * alpha / 255).round();
-            pixels[k + 2] = ((c & 255) * alpha / 255).round();
-            pixels[k + 3] = alpha;
-          }
-        }
-        final buffer = await ui.ImmutableBuffer.fromUint8List(pixels);
-        final descriptor = ui.ImageDescriptor.raw(
-          buffer,
-          width: w,
-          height: h,
-          pixelFormat: ui.PixelFormat.rgba8888,
-        );
-        try {
-          final codec = await descriptor.instantiateCodec();
-          try {
-            final next = (await codec.getNextFrame()).image;
-            if (!mounted) {
-              next.dispose();
-              return;
-            }
-            setState(() {
-              image?.dispose();
-              image = next;
-              imageViewport = renderedViewport;
-            });
-          } finally {
-            codec.dispose();
-          }
-        } finally {
-          descriptor.dispose();
-          buffer.dispose();
-        }
-      } while (mounted && needsImage);
-    } finally {
-      refreshing = false;
-    }
-  }
-
-  bool pending = false;
-  void preview() {
-    if (!pending) return;
-    pending = false;
-    widget.doc.previewSelection(transform);
-    _refresh();
+  List<Offset> get handles {
+    final pose = transform;
+    return [
+      for (var j = 0; j <= grid; j++)
+        for (var i = 0; i <= grid; i++) pose.forward(vertex(i, j)),
+    ];
   }
 
   void edit(VoidCallback fn) {
-    setState(() {
-      fn();
-      changed = true;
-    });
-    if (pending) return;
-    pending = true;
-    SchedulerBinding.instance.scheduleFrameCallback((_) {
-      if (mounted) preview();
-    });
+    if (_disposed) return;
+    final wasChanged = changed;
+    fn();
+    if (changed != wasChanged) controls.value++;
+    notifyListeners();
   }
 
-  Future<void> exactSize() async {
-    final oldX = sx, oldY = sy, oldAngle = degrees, wasChanged = changed;
+  void reset() => edit(() {
+    sx = sy = 1;
+    degrees = 0;
+    offset = Offset.zero;
+    mesh = WarpMesh.identity();
+    flipY = flipX = false;
+  });
+  Future<void> exactSize(BuildContext context) async {
+    final oldX = sx, oldY = sy, oldAngle = degrees;
     final keep = await showDialog<bool>(
       context: context,
       builder: (_) => _ExactTransform(
@@ -196,13 +199,12 @@ class _TransformPageState extends State<_TransformPage> {
         }),
       ),
     );
-    if (!mounted || keep == true) return;
+    if (_disposed || keep == true) return;
     edit(() {
       sx = oldX;
       sy = oldY;
       degrees = oldAngle;
     });
-    changed = wasChanged;
   }
 
   void fitToCanvas() {
@@ -211,8 +213,8 @@ class _TransformPageState extends State<_TransformPage> {
     final canvas = Rect.fromLTWH(
       0,
       0,
-      widget.doc.width.toDouble(),
-      widget.doc.height.toDouble(),
+      doc.width.toDouble(),
+      doc.height.toDouble(),
     );
     final factor = math.min(
       math.min(canvas.width / bounds.width, canvas.height / bounds.height),
@@ -224,309 +226,415 @@ class _TransformPageState extends State<_TransformPage> {
         (source.center + offset - bounds.center) * factor;
     sx *= factor;
     sy *= factor;
-    viewport = canvas;
   }
 
-  final pointers = <int>{};
-  Offset? last;
-  int col = 0, row = 0;
-  bool handle = false, changedBeforeDrag = false;
-  PixelTransform? beforeDrag;
+  final _points = <int, Offset>{};
+  PixelTransform? _start;
+  int? _handle;
+  bool _rotate = false;
+  Offset get rotationHandle {
+    final edge = (handles.first + handles[grid]) / 2;
+    final axis = edge - transform.forward(source.center);
+    return edge +
+        (axis.distance == 0 ? const Offset(0, -1) : axis / axis.distance) *
+            (30 / _scale);
+  }
 
-  void down(PointerDownEvent event) {
-    pointers.add(event.pointer);
-    if (pointers.length > 1) {
-      cancelDrag();
-      return;
-    }
-    last = toDoc(event.localPosition);
-    beforeDrag = transform;
-    changedBeforeDrag = changed;
-    handle = false;
-    final points = handles;
-    var limit = 36.0 / scale;
-    for (int k = 0; k < points.length; k++) {
-      final distance = (points[k] - last!).distance;
-      if (distance < limit) {
-        limit = distance;
-        handle = true;
-        col = k % (grid + 1);
-        row = k ~/ (grid + 1);
+  double _scale = 1;
+  void down(int id, Offset point, double scale) {
+    if (_points.length >= 2) return;
+    _scale = scale;
+    _points[id] = point;
+    if (_points.length != 1) return;
+    _start = transform;
+    _rotate = !local && (point - rotationHandle).distance * scale < 14;
+    _handle = null;
+    if (local || _rotate) return;
+    final pts = handles;
+    var limit = math.min(
+      22 / scale,
+      source.shortestSide * math.min(sx, sy) * .38,
+    );
+    for (var i = 0; i < pts.length; i++) {
+      final d = (pts[i] - point).distance;
+      if (d < limit) {
+        limit = d;
+        _handle = i;
       }
     }
   }
 
-  void cancelDrag() {
-    final saved = beforeDrag;
-    if (saved == null) return;
-    beforeDrag = null;
-    last = null;
-    edit(() {
-      offset = saved.offset;
-      sx = saved.scaleX;
-      sy = saved.scaleY;
-      mesh = saved.mesh ?? WarpMesh.identity();
-    });
-    changed = changedBeforeDrag;
-  }
-
-  void move(PointerMoveEvent event) {
-    final previous = last;
-    if (previous == null || pointers.length != 1) return;
-    final point = toDoc(event.localPosition);
-    if (point == previous) return;
-    final current = transform;
-    final from = uv(current.inverseAffine(previous));
-    final step = uv(current.inverseAffine(point)) - from;
-    if (local) {
+  void move(int id, Offset point) {
+    final previous = _points[id];
+    if (previous == null || previous == point) return;
+    _points[id] = point;
+    if (_points.length == 2 || _rotate) {
+      final center = source.center + offset;
+      final pivot = _rotate && _points.length == 1
+          ? center
+          : _points.entries.firstWhere((e) => e.key != id).value;
+      final a = previous - pivot, b = point - pivot;
+      if (a.distance * _scale < 3 || b.distance * _scale < 3) return;
+      final angle = b.direction - a.direction;
+      final ratio = _points.length == 1
+          ? 1.0
+          : (b.distance / a.distance).clamp(
+              .01 / math.min(sx, sy),
+              8 / math.max(sx, sy),
+            );
       edit(() {
-        mesh = mesh.deform(
+        degrees += angle * 180 / math.pi;
+        sx *= ratio;
+        sy *= ratio;
+        final vector = center - pivot;
+        offset =
+            pivot +
+            Offset.fromDirection(
+              vector.direction + angle,
+              vector.distance * ratio,
+            ) -
+            source.center;
+      });
+      return;
+    }
+    final pose = transform;
+    final from = uv(pose.inverseAffine(previous));
+    final step = uv(pose.inverseAffine(point)) - from;
+    final handle = _handle;
+    if (local) {
+      edit(
+        () => mesh = mesh.deform(
           mode,
           from,
           step,
           radius,
           source.width * sx / (source.height * sy),
-        );
-      });
-    } else if (mode == SelectionTransformMode.distort ||
-        mode == SelectionTransformMode.warp) {
-      if (handle) {
-        edit(() {
-          mesh = mode == SelectionTransformMode.distort
-              ? mesh.distortCorner(col, row, step)
-              : mesh.moveControl(col, row, grid, step);
-        });
-      }
-    } else if (!handle) {
+        ),
+      );
+    } else if (handle == null) {
       edit(() => offset += point - previous);
     } else {
-      final x = math.exp(step.dx * (col == 0 ? -2 : 2));
-      final y = math.exp(step.dy * (row == 0 ? -2 : 2));
-      final uniform = step.dx.abs() > step.dy.abs() ? x : y;
+      final col = handle % (grid + 1), row = handle ~/ (grid + 1);
+      if (mode == SelectionTransformMode.distort ||
+          mode == SelectionTransformMode.warp) {
+        edit(
+          () => mesh = mode == SelectionTransformMode.distort
+              ? mesh.distortCorner(col, row, step)
+              : mesh.moveControl(col, row, grid, step),
+        );
+      } else {
+        final fixed = vertex(1 - col, 1 - row);
+        final anchor = pose.forward(fixed);
+        final dx = step.dx * (col == 0 ? -1 : 1);
+        final dy = step.dy * (row == 0 ? -1 : 1);
+        final uniform = dx.abs() > dy.abs() ? dx : dy;
+        edit(() {
+          sx =
+              (sx *
+                      (1 +
+                          (mode == SelectionTransformMode.uniform
+                              ? uniform
+                              : dx)))
+                  .clamp(.01, 8);
+          sy =
+              (sy *
+                      (1 +
+                          (mode == SelectionTransformMode.uniform
+                              ? uniform
+                              : dy)))
+                  .clamp(.01, 8);
+          offset += anchor - transform.forward(fixed);
+        });
+      }
+    }
+  }
+
+  void end(int id, {bool cancel = false}) {
+    if (_points.remove(id) == null) return;
+    _rotate = false;
+    _handle = null;
+    if (cancel && _start != null) {
+      final old = _start!;
+      _points.clear();
       edit(() {
-        sx = (sx * (mode == SelectionTransformMode.uniform ? uniform : x))
-            .clamp(.01, 8);
-        sy = (sy * (mode == SelectionTransformMode.uniform ? uniform : y))
-            .clamp(.01, 8);
+        offset = old.offset;
+        sx = old.scaleX;
+        sy = old.scaleY;
+        mesh = old.mesh ?? WarpMesh.identity();
+        degrees = old.degrees;
       });
     }
-    last = point;
+    if (_points.isEmpty) _start = null;
+  }
+
+  void paint(Canvas canvas, double scale) {
+    if (_disposed || !current) return;
+    _scale = scale;
+    final ink = _ink, base = _base;
+    if (changed && ink != null && base != null) {
+      final w = ink.width.toDouble(), h = ink.height.toDouble();
+      canvas.save();
+      canvas.clipPath(region.path, doAntiAlias: false);
+      canvas.drawImageRect(
+        base,
+        Rect.fromLTWH(0, 0, w, h),
+        source,
+        Paint()..blendMode = BlendMode.src,
+      );
+      canvas.restore();
+      final pose = transform;
+      final quality = smooth ? FilterQuality.low : FilterQuality.none;
+      if (pose.mesh == null) {
+        canvas.save();
+        canvas.translate(
+          source.center.dx + offset.dx,
+          source.center.dy + offset.dy,
+        );
+        canvas.rotate(degrees * math.pi / 180);
+        canvas.scale(flipX ? -sx : sx, flipY ? -sy : sy);
+        canvas.drawImageRect(
+          ink,
+          Rect.fromLTWH(0, 0, w, h),
+          source.shift(-source.center),
+          Paint()..filterQuality = quality,
+        );
+        canvas.restore();
+      } else {
+        final vertices = ui.Vertices(
+          ui.VertexMode.triangles,
+          [
+            for (final p in WarpMesh.identity().points)
+              pose.forward(
+                source.topLeft +
+                    Offset(p.dx * source.width, p.dy * source.height),
+              ),
+          ],
+          textureCoordinates: [
+            for (final p in WarpMesh.identity().points)
+              Offset(p.dx * w, p.dy * h),
+          ],
+          indices: WarpMesh.indices,
+        );
+        final shader = ui.ImageShader(
+          ink,
+          TileMode.clamp,
+          TileMode.clamp,
+          Matrix4.identity().storage,
+          filterQuality: quality,
+        );
+        canvas.drawVertices(vertices, BlendMode.src, Paint()..shader = shader);
+        shader.dispose();
+        vertices.dispose();
+      }
+    }
+  }
+
+  void paintHandles(Canvas canvas, double scale) {
+    if (_disposed || !current) return;
+    final pts = handles;
+    final line = Paint()
+      ..color = const Color(0xff2277d2)
+      ..strokeWidth = 1.5 / scale;
+    final rim = Paint()..color = Colors.white;
+    void dot(Offset p) {
+      canvas.drawCircle(p, 6 / scale, rim);
+      canvas.drawCircle(p, 4 / scale, line);
+    }
+
+    for (var row = 0; row <= grid; row++) {
+      for (var col = 0; col <= grid; col++) {
+        final i = row * (grid + 1) + col;
+        if (col < grid) canvas.drawLine(pts[i], pts[i + 1], line);
+        if (row < grid) canvas.drawLine(pts[i], pts[i + grid + 1], line);
+      }
+    }
+    if (!local) {
+      final knob = rotationHandle;
+      canvas.drawLine((pts.first + pts[grid]) / 2, knob, line);
+      dot(knob);
+      for (final p in pts) {
+        dot(p);
+      }
+    }
+  }
+}
+
+/// Dragging invalidates this boundary only. The tile painter stays cached.
+class SelectionTransformPainter extends CustomPainter {
+  SelectionTransformPainter(this.tool, this.origin, this.rotation, this.scale)
+    : super(repaint: tool);
+  final SelectionTransform tool;
+  final Offset origin;
+  final double rotation, scale;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.save();
+    canvas.clipRect(Offset.zero & size);
+    canvas.translate(origin.dx, origin.dy);
+    canvas.rotate(rotation);
+    canvas.scale(scale);
+    canvas.save();
+    canvas.clipRect(
+      Rect.fromLTWH(
+        0,
+        0,
+        tool.doc.width.toDouble(),
+        tool.doc.height.toDouble(),
+      ),
+    );
+    tool.paint(canvas, scale);
+    canvas.restore();
+    tool.paintHandles(canvas, scale);
+    canvas.restore();
   }
 
   @override
-  void dispose() {
-    image?.dispose();
-    super.dispose();
-  }
+  bool shouldRepaint(SelectionTransformPainter old) =>
+      old.tool != tool ||
+      old.origin != origin ||
+      old.rotation != rotation ||
+      old.scale != scale;
+}
+
+class TransformControls extends StatelessWidget {
+  const TransformControls({
+    super.key,
+    required this.tool,
+    required this.cancel,
+    required this.apply,
+  });
+  final SelectionTransform tool;
+  final VoidCallback cancel, apply;
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
-      title: const Text('Transform selection'),
-      leading: CloseButton(onPressed: () => Navigator.pop(context, false)),
-      actions: [
-        TextButton(
-          onPressed: changed
-              ? () {
-                  preview();
-                  Navigator.pop(context, true);
-                }
-              : null,
-          child: const Text('Apply'),
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: tool.controls,
+    builder: (context, _) {
+      final actions = <(String, IconData, VoidCallback)>[
+        ('Flip horizontally', Icons.flip, () => tool.flipX = !tool.flipX),
+        (
+          'Flip vertically',
+          Icons.flip_camera_android,
+          () => tool.flipY = !tool.flipY,
         ),
-      ],
-    ),
-    body: SafeArea(
-      child: Column(
+        ('Rotate left 45°', Icons.rotate_left, () => tool.degrees -= 45),
+        ('Rotate right 45°', Icons.rotate_right, () => tool.degrees += 45),
+        (
+          'Fit selection to canvas',
+          Icons.fit_screen_outlined,
+          tool.fitToCanvas,
+        ),
+        ('Reset transform', Icons.restore, tool.reset),
+      ];
+      void update(VoidCallback change) {
+        tool.edit(change);
+        tool.controls.value++;
+      }
+
+      String label(SelectionTransformMode mode) =>
+          mode.name[0].toUpperCase() + mode.name.substring(1);
+      return Column(
+        mainAxisSize: MainAxisSize.min,
         children: [
-          Expanded(
-            child: LayoutBuilder(
-              builder: (_, c) {
-                screen = c.biggest;
-                final pts = handles.map((p) => origin + p * scale).toList();
-                return Listener(
-                  key: const ValueKey('selection-transform-surface'),
-                  behavior: HitTestBehavior.opaque,
-                  onPointerDown: down,
-                  onPointerMove: move,
-                  onPointerCancel: (e) {
-                    pointers.remove(e.pointer);
-                    cancelDrag();
-                  },
-                  onPointerUp: (e) {
-                    pointers.remove(e.pointer);
-                    beforeDrag = null;
-                    last = null;
-                    preview();
-                  },
-                  child: CustomPaint(
-                    size: screen,
-                    painter: _GridPreview(
-                      image,
-                      origin + (imageViewport ?? viewport).topLeft * scale,
-                      (imageViewport ?? viewport).size * scale,
-                      pts,
-                      grid,
-                      local,
-                      smooth,
-                    ),
-                  ),
-                );
-              },
-            ),
-          ),
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Row(
-              children: [
-                for (final (tool, icon, label) in const [
-                  (
-                    SelectionTransformMode.freeform,
-                    Icons.crop_free,
-                    'Freeform',
-                  ),
-                  (
-                    SelectionTransformMode.uniform,
-                    Icons.aspect_ratio,
-                    'Uniform',
-                  ),
-                  (SelectionTransformMode.distort, Icons.transform, 'Distort'),
-                  (SelectionTransformMode.warp, Icons.grid_on, 'Warp'),
-                ])
-                  Semantics(
-                    selected: mode == tool,
-                    child: TextButton(
-                      style: TextButton.styleFrom(
-                        backgroundColor: mode == tool
-                            ? Theme.of(context).colorScheme.secondaryContainer
-                            : null,
-                        foregroundColor: mode == tool
-                            ? Theme.of(context).colorScheme.onSecondaryContainer
-                            : null,
-                      ),
-                      onPressed: () => setState(() => mode = tool),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [Icon(icon), Text(label)],
-                      ),
-                    ),
-                  ),
-                PopupMenuButton<SelectionTransformMode>(
-                  tooltip: 'More transform tools',
-                  initialValue: local ? mode : null,
-                  onSelected: (value) => setState(() => mode = value),
-                  itemBuilder: (_) => [
-                    for (final (tool, label) in const [
-                      (SelectionTransformMode.push, 'Push'),
-                      (SelectionTransformMode.bulge, 'Bulge'),
-                      (SelectionTransformMode.pinch, 'Pinch'),
-                    ])
-                      CheckedPopupMenuItem(
-                        value: tool,
-                        checked: mode == tool,
-                        child: Text(label),
-                      ),
-                  ],
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 8),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Icon(Icons.more_horiz),
-                        Text(
-                          local
-                              ? mode.name[0].toUpperCase() +
-                                    mode.name.substring(1)
-                              : 'More',
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
           Wrap(
             alignment: WrapAlignment.center,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              if (mode == SelectionTransformMode.warp)
-                DropdownButton<int>(
-                  value: divisions,
-                  items: [
-                    for (final n in [2, 4, 8])
-                      DropdownMenuItem(value: n, child: Text('$n × $n')),
-                  ],
-                  onChanged: (v) => setState(() {
-                    divisions = v!;
-                  }),
-                ),
-              if (local)
-                SizedBox(
-                  width: 164,
-                  child: Slider(
-                    value: radius,
-                    min: .08,
-                    max: 1,
-                    label: 'Area ${(radius * 100).round()}%',
-                    onChanged: (v) => setState(() => radius = v),
+              IconButton(
+                tooltip: 'Cancel transform',
+                onPressed: cancel,
+                icon: const Icon(Icons.close),
+              ),
+              PopupMenuButton<SelectionTransformMode>(
+                tooltip: 'Transform tool',
+                initialValue: tool.mode,
+                onSelected: (mode) => update(() => tool.mode = mode),
+                itemBuilder: (_) => [
+                  for (final mode in SelectionTransformMode.values)
+                    CheckedPopupMenuItem(
+                      value: mode,
+                      checked: tool.mode == mode,
+                      child: Text(label(mode)),
+                    ),
+                ],
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 6,
+                    vertical: 12,
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 84),
+                        child: Text(
+                          label(tool.mode),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      const Icon(Icons.expand_more, size: 16),
+                    ],
                   ),
                 ),
-              DropdownButton<bool>(
-                value: smooth,
-                items: const [
-                  DropdownMenuItem(value: false, child: Text('Nearest pixel')),
-                  DropdownMenuItem(value: true, child: Text('Bilinear')),
-                ],
-                onChanged: (v) => edit(() => smooth = v!),
               ),
               IconButton(
                 tooltip: 'Exact size and rotation',
-                onPressed: exactSize,
+                onPressed: () => tool.exactSize(context),
                 icon: const Icon(Icons.straighten),
               ),
-              for (final (icon, label, action)
-                  in <(IconData, String, VoidCallback)>[
-                    (
-                      Icons.fit_screen_outlined,
-                      'Fit selection to canvas',
-                      fitToCanvas,
+              PopupMenuButton<int>(
+                tooltip: 'Transform options',
+                onSelected: (i) => i == actions.length
+                    ? update(() => tool.smooth = !tool.smooth)
+                    : update(actions[i].$3),
+                itemBuilder: (_) => [
+                  for (final (i, action) in actions.indexed)
+                    PopupMenuItem(
+                      value: i,
+                      child: Row(
+                        children: [
+                          Icon(action.$2, size: 20),
+                          const SizedBox(width: 12),
+                          Flexible(child: Text(action.$1)),
+                        ],
+                      ),
                     ),
-                    (Icons.flip, 'Flip horizontally', () => flipX = !flipX),
-                    (
-                      Icons.flip_camera_android,
-                      'Flip vertically',
-                      () => flipY = !flipY,
-                    ),
-                    (Icons.rotate_left, 'Rotate left 45°', () => degrees -= 45),
-                    (
-                      Icons.rotate_right,
-                      'Rotate right 45°',
-                      () => degrees += 45,
-                    ),
-                    (
-                      Icons.restore,
-                      'Reset transform',
-                      () {
-                        viewport = initialViewport;
-                        sx = sy = 1;
-                        degrees = 0;
-                        offset = Offset.zero;
-                        mesh = WarpMesh.identity();
-                        flipY = flipX = false;
-                      },
-                    ),
-                  ])
-                IconButton(
-                  tooltip: label,
-                  icon: Icon(icon),
-                  onPressed: () => edit(action),
-                ),
+                  CheckedPopupMenuItem(
+                    value: actions.length,
+                    checked: tool.smooth,
+                    child: const Text('Bilinear'),
+                  ),
+                ],
+              ),
+              IconButton(
+                tooltip: 'Apply transform',
+                onPressed: tool.changed ? apply : null,
+                icon: const Icon(Icons.check),
+              ),
             ],
           ),
+          if (tool.mode == SelectionTransformMode.warp)
+            DropdownButton<int>(
+              value: tool.divisions,
+              items: [
+                for (final n in [2, 4, 8])
+                  DropdownMenuItem(value: n, child: Text('$n × $n')),
+              ],
+              onChanged: (v) => update(() => tool.divisions = v!),
+            ),
+          if (tool.local)
+            Slider(
+              value: tool.radius,
+              min: .08,
+              max: 1,
+              label: 'Area ${(tool.radius * 100).round()}%',
+              onChanged: (v) => update(() => tool.radius = v),
+            ),
         ],
-      ),
-    ),
+      );
+    },
   );
 }
 
@@ -634,52 +742,4 @@ class _ExactTransformState extends State<_ExactTransform> {
       ],
     );
   }
-}
-
-class _GridPreview extends CustomPainter {
-  _GridPreview(
-    this.image,
-    this.origin,
-    this.size,
-    this.handles,
-    this.grid,
-    this.local,
-    this.smooth,
-  );
-  final ui.Image? image;
-  final Offset origin;
-  final Size size;
-  final List<Offset> handles;
-  final int grid;
-  final bool local, smooth;
-  @override
-  void paint(Canvas canvas, Size area) {
-    canvas.drawColor(const Color(0xff363b3d), BlendMode.src);
-    final frame = image;
-    if (frame != null)
-      canvas.drawImageRect(
-        frame,
-        Rect.fromLTWH(0, 0, frame.width.toDouble(), frame.height.toDouble()),
-        origin & size,
-        Paint()
-          ..filterQuality = smooth ? FilterQuality.low : FilterQuality.none,
-      );
-    final line = Paint()
-      ..color = const Color(0xcc37b9f4)
-      ..strokeWidth = 1.5;
-    for (var r = 0; r <= grid; r++)
-      for (var c = 0; c <= grid; c++) {
-        final i = r * (grid + 1) + c;
-        if (c < grid) canvas.drawLine(handles[i], handles[i + 1], line);
-        if (r < grid) canvas.drawLine(handles[i], handles[i + grid + 1], line);
-      }
-    if (!local)
-      for (final p in handles) {
-        canvas.drawCircle(p, 6, Paint()..color = Colors.white);
-        canvas.drawCircle(p, 4, line);
-      }
-  }
-
-  @override
-  bool shouldRepaint(_GridPreview old) => true;
 }

@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
+
 import 'display_rotation.dart';
 import 'editor_panel.dart';
 import 'sketch.dart';
@@ -14,6 +15,24 @@ enum DrawingAction {
   const DrawingAction(this.label, this.icon);
   final String label;
   final IconData icon;
+}
+
+enum TrayTool {
+  fill('Bucket fill', Icons.format_color_fill_outlined),
+  colorize('Colorize mask', Icons.palette_outlined),
+  smudge('Smudge', Icons.blur_on),
+  filter('Blur & bloom', Icons.flare),
+  adjust('Adjust tip', Icons.tune),
+  lassoFill('Lasso fill', Icons.gesture),
+  colorPush('Color push', Icons.swipe_outlined),
+  transform('Transform', Icons.transform),
+  aids('Brush aids', Icons.architecture);
+
+  const TrayTool(this.label, this.icon);
+  final String label;
+  final IconData icon;
+  bool get adjustsTip =>
+      this == smudge || this == colorPush || this == lassoFill;
 }
 
 const _toolLabels = {
@@ -45,6 +64,10 @@ class ToolDock extends StatelessWidget {
     this.brushName,
     this.eraserName,
     this.eraserAdjustment,
+    this.toolsAdjustment,
+    this.shortcut,
+    this.filling = false,
+    this.transforming = false,
     this.eraserAnchor,
     this.toolsAnchor,
     this.compact = false,
@@ -58,7 +81,9 @@ class ToolDock extends StatelessWidget {
   final ValueChanged<DrawingTool> onSelect;
   final VoidCallback onTools;
   final String? brushName, eraserName;
-  final TipDockAdjustment? eraserAdjustment;
+  final TipDockAdjustment? eraserAdjustment, toolsAdjustment;
+  final TrayTool? shortcut;
+  final bool filling, transforming;
   final Key? eraserAnchor, toolsAnchor;
   final bool compact, vertical, showBrushButton;
   final double slotExtent;
@@ -69,6 +94,8 @@ class ToolDock extends StatelessWidget {
         key: ValueKey('dock-${tool.name}'),
         label: _toolLabels[tool]!,
         selected:
+            !transforming &&
+            !filling &&
             action == null &&
             (currentTool == tool ||
                 tool == DrawingTool.pen && currentTool == DrawingTool.pencil),
@@ -84,6 +111,16 @@ class ToolDock extends StatelessWidget {
       );
     }
 
+    final active = transforming
+        ? TrayTool.transform
+        : filling
+        ? TrayTool.fill
+        : action != null
+        ? TrayTool.values.byName(action!.name)
+        : currentTool == DrawingTool.smudge
+        ? TrayTool.smudge
+        : null;
+    final visible = shortcut ?? active;
     final entries = [
       for (final tool in [
         if (showBrushButton) DrawingTool.pen,
@@ -100,15 +137,17 @@ class ToolDock extends StatelessWidget {
           key: const ValueKey('dock-tools'),
           label: 'Tools',
           compact: compact,
-          hint: action == null
-              ? (currentTool == DrawingTool.smudge
-                    ? 'Drawing tools · Smudge'
-                    : 'Drawing tools')
-              : 'Drawing tools · ${action!.label}',
-          selected: action != null || currentTool == DrawingTool.smudge,
+          hint: visible == null
+              ? 'Drawing tools'
+              : 'Drawing tools · ${visible.label}',
+          selected: active != null && active == visible,
+          adjustment: toolsAdjustment,
+          holdHint: visible?.adjustsTip == true
+              ? 'Hold to adjust the tip.'
+              : 'Hold to repeat the tool.',
           onPressed: onTools,
           glyph: Icon(
-            action?.icon ?? Icons.dashboard_customize_outlined,
+            visible?.icon ?? Icons.dashboard_customize_outlined,
             size: 20,
           ),
         ),
@@ -165,6 +204,7 @@ class _ToolButton extends StatelessWidget {
     required this.glyph,
     required this.label,
     this.hint,
+    this.holdHint,
     this.adjustment,
     required this.compact,
     required this.selected,
@@ -172,7 +212,7 @@ class _ToolButton extends StatelessWidget {
   });
   final Widget glyph;
   final String label;
-  final String? hint;
+  final String? hint, holdHint;
   final TipDockAdjustment? adjustment;
   final bool selected, compact;
   final VoidCallback onPressed;
@@ -209,7 +249,9 @@ class _ToolButton extends StatelessWidget {
       button: true,
       label: label,
       value: hint,
-      hint: adjustment == null ? null : 'Hold for size and opacity.',
+      hint: adjustment == null
+          ? null
+          : holdHint ?? 'Hold for size and opacity.',
       child: Tooltip(
         message: hint ?? label,
         excludeFromSemantics: true,
@@ -335,7 +377,9 @@ Future<String?> showDrawingToolsTray(
   BuildContext context, {
   BuildContext? anchor,
   DrawingAction? action,
+  bool transforming = false,
   bool smudging = false,
+  bool filling = false,
 }) => showEditorPanel<String>(
   context,
   anchor: anchor,
@@ -379,9 +423,8 @@ Future<String?> showDrawingToolsTray(
               Expanded(
                 child: Text(
                   'Drawing tools',
-                  style: Theme.of(
-                    context,
-                  ).textTheme.titleLarge?.copyWith(color: _ink),
+                  style: Theme.of(context).textTheme.titleLarge
+                      ?.copyWith(color: _ink),
                 ),
               ),
               IconButton(
@@ -404,54 +447,22 @@ Future<String?> showDrawingToolsTray(
                 spacing: 8,
                 runSpacing: 8,
                 children: [
-                  SizedBox(
-                    width: width,
-                    child: choice(
-                      'Bucket fill',
-                      const Icon(Icons.format_color_fill_outlined),
-                      'fill',
-                    ),
-                  ),
-                  SizedBox(
-                    width: width,
-                    child: choice(
-                      'Colorize mask',
-                      const Icon(Icons.palette_outlined),
-                      'colorize',
-                    ),
-                  ),
-                  for (final tool in const [
-                    (id: 'smudge', label: 'Smudge', icon: Icons.blur_on),
-                    (id: 'filter', label: 'Blur & bloom', icon: Icons.flare),
-                    (id: 'adjust', label: 'Adjust tip', icon: Icons.tune),
-                  ])
-                    SizedBox(
-                      width: width,
-                      child: choice(
-                        tool.label,
-                        Icon(tool.icon),
-                        tool.id,
-                        selected: smudging && tool.id == 'smudge',
-                      ),
-                    ),
-                  for (final item in DrawingAction.values)
+                  for (final item in TrayTool.values)
                     SizedBox(
                       width: width,
                       child: choice(
                         item.label,
                         Icon(item.icon),
                         item.name,
-                        selected: action == item,
+                        selected: transforming
+                            ? item == TrayTool.transform
+                            : filling
+                            ? item == TrayTool.fill
+                            : smudging
+                            ? item == TrayTool.smudge
+                            : action?.name == item.name,
                       ),
                     ),
-                  SizedBox(
-                    width: width,
-                    child: choice(
-                      'Brush aids',
-                      const Icon(Icons.architecture),
-                      'aids',
-                    ),
-                  ),
                 ],
               );
             },

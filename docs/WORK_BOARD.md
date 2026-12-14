@@ -1,13 +1,13 @@
 # TipStroke work board
 
-**Last updated 13 December 2026.** Android and iOS now launch the Flutter gallery directly. The upgrade migrates native drawings automatically. An Android API 35 in-place debug upgrade of a drawing created with the Kotlin editor preserved every painted pixel and the replay bytes. A cold restart showed one copy. The signed Android dev update was published. The iPhone simulator upgrade and cross-platform artwork checks passed. TestFlight processed build 86 for internal testers. The iPad UI check captured its blank reference before the paper appeared. Its screenshot check now waits for rendered paper.
+**Last updated 14 December 2026.** Android and iOS now launch the Flutter gallery directly. The upgrade migrates native drawings automatically. An Android API 35 in-place debug upgrade of a drawing created with the Kotlin editor preserved every painted pixel and the replay bytes. A cold restart showed one copy. The signed Android dev update was published. The iPhone simulator upgrade and cross-platform artwork checks passed. TestFlight processed build 86 for internal testers. The iPad UI check captured its blank reference before the paper appeared. Its screenshot check now waits for rendered paper.
 
 The native Linux runner opens the shared Flutter gallery. Desktop checks cover drawing persistence, tablet shortcut binding and MP4 encoding/decoding. Input from a physical XP-Pen remains to be verified. [Linux setup](LINUX.md)
 
 
 ## Mobile release verification, 14 December
 
-Check the Android dev APK version against its GitHub release notes. The gallery, drawing tool and rotation tests now wait for pending writes. On iOS verify interrupted migration cleanup, passcode entry on both simulators and TestFlight processing after CocoaPods setup.
+Android dev 0.1.3-dev.219391105 was signed and published. Apple validated TestFlight build 123. Check the next builds for Smudge and Color push adjustments, the Tools shortcut and in-place Transform, including moving, resizing and undo on a large layered canvas.
 
 ## Editor controls and touch selection
 
