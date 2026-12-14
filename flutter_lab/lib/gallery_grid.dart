@@ -126,7 +126,6 @@ extension _GalleryGrid on _GalleryPageState {
         previewSize: _previewSizeDraft ?? (trash
             ? layout.trashPreviewSize
             : stack == null ? layout.previewSize : layout.stackPreviewSizes[stack]),
-        requireCaption: trash,
       );
       final showCaption = masonry.caption > 0;
       final pixelWidth = masonry.widestCard * View.of(context).devicePixelRatio;
@@ -215,6 +214,18 @@ extension _GalleryGrid on _GalleryPageState {
           } else {
             face = _StackCover(members, thumbnailEdge);
           }
+          if (trash && project != null && !showCaption) {
+            // Keep the entire thumbnail tappable when the restore row is hidden.
+            face = PopupMenuButton<String>(
+              enabled: !busy,
+              tooltip: 'Restore $name',
+              onSelected: (action) => _action(project, action),
+              itemBuilder: (_) => [
+                PopupMenuItem(value: 'restore', child: Text('Restore $name')),
+              ],
+              child: ExcludeSemantics(child: face),
+            );
+          }
           if (selecting && !showCaption && checked) {
             face = Stack(fit: StackFit.expand, children: [
               face,
@@ -243,7 +254,7 @@ extension _GalleryGrid on _GalleryPageState {
                   child: ColoredBox(
                     color: project == null ? Colors.transparent : const Color(0xff292b30),
                     child:
-                        project != null && !trash && !reordering && !selecting
+                        project != null && (!trash || !showCaption) && !reordering && !selecting
                         ? face
                         : trash || reordering
                             ? ExcludeSemantics(child: face)

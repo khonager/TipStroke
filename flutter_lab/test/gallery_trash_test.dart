@@ -106,7 +106,7 @@ void main() {
           for (var i = 0; i < 4; i++)
             layout.move((await store.create('Drawing $i')).id, id);
         }
-        for (var i = 0; i < 4; i++)
+        for (var i = 0; i < 16; i++)
           await store.move(await store.create('Trash $i'), toTrash: true);
         layout.previewSize = .35;
         layout.stackPreviewSizes.addAll({a: .6, b: .7});
@@ -124,7 +124,7 @@ void main() {
         await t.pump();
         for (
           var i = 0;
-          i < 160 &&
+          i < 400 &&
               (find.byType(GridView).evaluate().isEmpty ||
                   find.byType(LinearProgressIndicator).evaluate().isNotEmpty);
           i++
@@ -199,12 +199,41 @@ void main() {
       expect(saved.stackPreviewSizes[a], isNot(saved.stackPreviewSizes[b]));
       await openTrash();
       expect(size(), trashSize);
+      await t.binding.setSurfaceSize(const Size(360, 740));
+      addTearDown(() => t.binding.setSurfaceSize(null));
+      await t.pumpAndSettle();
+      // Measure rendered widths during a single pinch. A continuous stored
+      // value alone can still produce only one or two whole-column layouts.
+      final center = t.getCenter(find.byType(GridView));
+      final left = await t.startGesture(center - const Offset(140, 0));
+      final right = await t.startGesture(center + const Offset(140, 0));
+      final widths = <int>{};
+      for (double dx = 130; dx >= 40; dx -= 10) {
+        await left.moveTo(center - Offset(dx, 0));
+        await right.moveTo(center + Offset(dx, 0));
+        await t.pump();
+        final grid =
+            t.widget<GridView>(find.byType(GridView)).gridDelegate
+                as GalleryMasonryDelegate;
+        widths.add(grid.tileBounds(0, 0).width.round());
+      }
+      await left.up();
+      await right.up();
+      await cycle();
+      expect(widths.length, greaterThan(5));
+      expect(size(), 0);
+      await t.tap(find.byTooltip('Restore Trash 0'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Restore Trash 0'));
+      await transition();
+      await ready();
+      expect(find.byTooltip('Restore Trash 0'), findsNothing);
       await t.tap(find.text('Empty Trash'));
       await transition();
       await t.tap(find.text('Cancel'));
       await transition();
       await ready();
-      expect(find.byTooltip('Restore Trash 0'), findsOneWidget);
+      expect(find.byTooltip('Restore Trash 1'), findsOneWidget);
       await t.tap(find.text('Empty Trash'));
       await transition();
       await t.tap(find.widgetWithText(FilledButton, 'Empty Trash'));
@@ -218,7 +247,7 @@ void main() {
       expect(find.text('Trash is empty'), findsOneWidget);
       await t.runAsync(() async {
         expect(await store.list(trash: true), isEmpty);
-        expect(await store.list(), hasLength(8));
+        expect(await store.list(), hasLength(9));
       });
       await t.pumpWidget(const SizedBox.shrink());
     },

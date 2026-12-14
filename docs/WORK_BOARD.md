@@ -7,7 +7,7 @@ The native Linux runner opens the shared Flutter gallery. Desktop checks cover d
 
 ## Release checks, 14 December
 
-The iPhone GIF share test failed when XCTest queried an offscreen Copy action. It now waits for either share sheet container and uses visible coordinates or dismissal gestures. Verify on both simulators. The Android editor comparison workflow was retired with the native editor. Keep the native project round trip for existing drawings.
+The iPhone GIF share test failed when XCTest queried an offscreen Copy action. It now waits for either share sheet container and uses visible coordinates or dismissal gestures. Both simulators and all eight workflows passed on `630bad19`. The Android editor comparison workflow was retired with the native editor. Keep the native project round trip for existing drawings.
 
 ## Canvas tools and pinned tips, 14 December
 
@@ -23,7 +23,7 @@ The editor now fits the outside corners of its controls to reported display curv
 
 ## Gallery and project handoff, 14 December
 
-The gallery now remembers pinch size separately for each stack and Trash. Trash supports confirmed bulk deletion and a 30-day recovery window. Successful shares record only the reported app or action. Android opens project attachments without depending on provider display names. The gallery transfer test exports two layers, imports a renamed copy into an empty gallery and saves another layer. Android CI also sends that export through a content URI on API 35. Check real chat attachment permissions on hardware.
+The gallery remembers pinch size separately for each stack and Trash. Trash uses the same gradual thumbnail sizing as the main gallery. Tap a compact thumbnail to reveal Restore when captions are hidden. Trash supports confirmed bulk deletion and a 30-day recovery window. Successful shares record only the reported app or action. Android opens project attachments without depending on provider display names. The gallery transfer test exports two layers, imports a renamed copy into an empty gallery and saves another layer. Android CI also sends that export through a content URI on API 35. Check real chat attachment permissions on hardware.
 
 ## Editor controls and touch selection
 
