@@ -9,6 +9,7 @@ import 'package:ink_lab/canvas_diagnostics.dart';
 import 'package:ink_lab/display_rotation.dart';
 import 'package:ink_lab/editor_chrome.dart';
 import 'package:ink_lab/main.dart';
+import 'package:ink_lab/studio_icon.dart';
 import 'package:ink_lab/laser_pointer.dart';
 import 'package:ink_lab/selection_geometry.dart';
 import 'package:ink_lab/timeline_panel.dart';
@@ -459,7 +460,7 @@ void main() {
     expect(find.textContaining('Lasso fill'), findsNothing);
     await tester.enterText(find.byType(TextField), 'duplicate');
     await tester.pump();
-    expect(find.byIcon(Icons.file_copy_outlined), findsOneWidget);
+    expect(find.byWidgetPredicate((w) => w is StudioIcon && w.glyph == StudioGlyph.duplicate), findsOneWidget);
     await tester.tap(find.byTooltip('Close icon legend'));
     await tester.pumpAndSettle();
     await view.close();

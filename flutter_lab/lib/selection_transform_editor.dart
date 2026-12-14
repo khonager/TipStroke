@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import 'tip_icon.dart';
 
 import 'selection_geometry.dart';
 import 'sketch.dart';
@@ -590,7 +591,7 @@ class TransformControls extends StatelessWidget {
               IconButton(
                 tooltip: 'Cancel transform',
                 onPressed: cancel,
-                icon: const Icon(Icons.close),
+                icon: const TipIcon(Icons.close),
               ),
               PopupMenuButton<SelectionTransformMode>(
                 tooltip: 'Transform tool',
@@ -620,7 +621,7 @@ class TransformControls extends StatelessWidget {
                           overflow: TextOverflow.ellipsis,
                         ),
                       ),
-                      const Icon(Icons.expand_more, size: 16),
+                      const TipIcon(Icons.expand_more, size: 16),
                     ],
                   ),
                 ),
@@ -628,7 +629,7 @@ class TransformControls extends StatelessWidget {
               IconButton(
                 tooltip: 'Exact size and rotation',
                 onPressed: () => tool.exactSize(context),
-                icon: const Icon(Icons.straighten),
+                icon: const TipIcon(Icons.straighten),
               ),
               PopupMenuButton<int>(
                 tooltip: 'Transform options',
@@ -641,7 +642,7 @@ class TransformControls extends StatelessWidget {
                       value: i,
                       child: Row(
                         children: [
-                          Icon(action.$2, size: 20),
+                          TipIcon(action.$2, size: 20),
                           const SizedBox(width: 12),
                           Flexible(child: Text(action.$1)),
                         ],
@@ -657,7 +658,7 @@ class TransformControls extends StatelessWidget {
               IconButton(
                 tooltip: 'Apply transform',
                 onPressed: tool.changed ? apply : null,
-                icon: const Icon(Icons.check),
+                icon: const TipIcon(Icons.check),
               ),
             ],
           ),

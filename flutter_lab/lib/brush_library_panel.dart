@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
+import 'tip_icon.dart';
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'brush_catalog.dart';
 import 'brush_performance.dart';
@@ -154,7 +155,7 @@ Future<bool> tuneLibraryBrush(
                       Align(
                         alignment: Alignment.centerLeft,
                         child: TextButton.icon(
-                          icon: const Icon(Icons.speed, size: 16),
+                          icon: const TipIcon(Icons.speed, size: 16),
                           label: const Text('Test brush performance'),
                           onPressed: () => showBrushPerformance(context, [
                             BrushProbe.library(

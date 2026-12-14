@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
+import 'tip_icon.dart';
 import 'photo_layer.dart';
 import 'gesture_options.dart';
 import 'photo_snapping.dart';
@@ -547,7 +548,7 @@ class _PhotoMotionState extends State<_PhotoMotion>
                               child: Tooltip(
                                 message: '${item.label} image',
                                 child: ChoiceChip(
-                                  avatar: Icon(item.icon, size: 18),
+                                  avatar: TipIcon(item.icon, size: 18),
                                   label: Text(item.label),
                                   selected: item == tool,
                                   showCheckmark: false,
@@ -604,7 +605,7 @@ class _PhotoMotionState extends State<_PhotoMotion>
                                 ? 'Bilinear sampling'
                                 : 'Nearest pixel sampling',
                             isSelected: pose.filtered,
-                            icon: const Icon(Icons.texture),
+                            icon: const TipIcon(Icons.texture),
                             onPressed: applying
                                 ? null
                                 : () => previewAction(
@@ -662,7 +663,7 @@ class _PhotoMotionState extends State<_PhotoMotion>
                               ])
                             IconButton(
                               tooltip: label,
-                              icon: Icon(icon),
+                              icon: TipIcon(icon),
                               onPressed: applying ? null : action,
                             ),
                         ],
@@ -674,8 +675,8 @@ class _PhotoMotionState extends State<_PhotoMotion>
                           IconButton(
                             tooltip: 'Image snapping',
                             isSelected: widget.gestures.imageSnapping,
-                            icon: const Icon(Icons.grid_off),
-                            selectedIcon: const Icon(Icons.grid_on),
+                            icon: const TipIcon(Icons.grid_off),
+                            selectedIcon: const TipIcon(Icons.grid_on),
                             onPressed: applying ? null : snappingSettings,
                           ),
                         TextButton(

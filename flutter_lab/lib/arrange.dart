@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'tip_icon.dart';
 
 /// Animate just the movable content. Keep hit testing and drop borders still.
 class ArrangeWiggle extends StatefulWidget {
@@ -74,7 +75,7 @@ Future<List<T>?> arrangeItems<T extends Object>(
                   children: [
                     IconButton(
                       tooltip: 'Cancel arranging',
-                      icon: const Icon(Icons.close),
+                      icon: const TipIcon(Icons.close),
                       onPressed: () => Navigator.pop(context),
                     ),
                     Expanded(
@@ -86,7 +87,7 @@ Future<List<T>?> arrangeItems<T extends Object>(
                     ),
                     IconButton(
                       tooltip: 'Save order',
-                      icon: const Icon(Icons.check),
+                      icon: const TipIcon(Icons.check),
                       onPressed: () => Navigator.pop(context, draft),
                     ),
                   ],
@@ -123,7 +124,7 @@ Future<List<T>?> arrangeItems<T extends Object>(
                               dimension: 48,
                               child: const ColoredBox(
                                 color: Colors.transparent,
-                                child: Icon(Icons.drag_handle),
+                                child: TipIcon(Icons.drag_handle),
                               ),
                             ),
                           ),

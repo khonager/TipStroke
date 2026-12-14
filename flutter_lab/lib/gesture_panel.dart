@@ -1,6 +1,7 @@
 import 'file_drag.dart';
 import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/material.dart';
+import 'tip_icon.dart';
 import 'gesture_options.dart';
 import 'tablet_buttons.dart';
 import 'tip_adjustments.dart';
@@ -24,7 +25,7 @@ Future<bool?> chooseBrushSizeUnit(BuildContext context, bool current) =>
             ListTile(
               title: Text(_sizeUnitLabel(context, screen)),
               selected: screen == current,
-              trailing: screen == current ? const Icon(Icons.check) : null,
+              trailing: screen == current ? const TipIcon(Icons.check) : null,
               onTap: () => Navigator.pop(context, screen),
             ),
         ],
@@ -61,7 +62,7 @@ Future<void> showGestureSettings(
             padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
             children: [
               ListTile(
-                leading: const Icon(Icons.straighten),
+                leading: const TipIcon(Icons.straighten),
                 contentPadding: EdgeInsets.zero,
                 title: const Text('Brush size unit'),
                 subtitle: Text(_sizeUnitLabel(context, tips.useScreenSize)),
@@ -77,27 +78,27 @@ Future<void> showGestureSettings(
               ),
               if (defaultTargetPlatform != TargetPlatform.linux)
                 ListTile(
-                  leading: const Icon(Icons.save_alt),
+                  leading: const TipIcon(Icons.save_alt),
                   contentPadding: EdgeInsets.zero,
                   title: const Text('Export destination'),
                   onTap: () => showExportSettings(context),
                 ),
               if (defaultTargetPlatform != TargetPlatform.linux)
                 ListTile(
-                  leading: const Icon(Icons.add_photo_alternate_outlined),
+                  leading: const TipIcon(Icons.add_photo_alternate_outlined),
                   contentPadding: EdgeInsets.zero,
                   title: const Text('Image import picker'),
                   onTap: () => showImageImportSettings(context),
                 ),
               ListTile(
-                leading: const Icon(Icons.open_in_new),
+                leading: const TipIcon(Icons.open_in_new),
                 contentPadding: EdgeInsets.zero,
                 title: const Text('Drag out as'),
                 subtitle: const Text('Hold a drawing in Select mode'),
                 onTap: () => chooseDragFormat(context),
               ),
               ListTile(
-                leading: const Icon(Icons.bug_report_outlined),
+                leading: const TipIcon(Icons.bug_report_outlined),
                 contentPadding: EdgeInsets.zero,
                 title: const Text('Crash and debug log'),
                 onTap: () => showDialog<void>(
@@ -156,7 +157,7 @@ Future<void> showGestureSettings(
                 ListTile(
                   contentPadding: EdgeInsets.zero,
                   title: const Text('Assign tablet button'),
-                  leading: const Icon(Icons.keyboard),
+                  leading: const TipIcon(Icons.keyboard),
                   onTap: () async {
                     await addTabletButton(context, g);
                     if (context.mounted) setState(() {});
@@ -168,7 +169,7 @@ Future<void> showGestureSettings(
                     subtitle: Text(entry.value.label),
                     trailing: IconButton(
                       tooltip: 'Remove binding',
-                      icon: const Icon(Icons.close),
+                      icon: const TipIcon(Icons.close),
                       onPressed: () =>
                           setState(() => g.tabletButtons.remove(entry.key)),
                     ),

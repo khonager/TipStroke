@@ -2,8 +2,10 @@ import 'arrange.dart';
 import 'dart:math' as math;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'tip_icon.dart';
 import 'editor_chrome.dart';
 import 'editor_panel.dart';
+import 'studio_icon.dart';
 import 'package:flutter/scheduler.dart' show Ticker;
 import 'package:flutter/services.dart' show LengthLimitingTextInputFormatter;
 
@@ -169,7 +171,7 @@ class _DocumentSettingsState extends State<_DocumentSettings> {
           IconButton(
             tooltip: 'Close canvas settings',
             onPressed: () => Navigator.pop(context),
-            icon: const Icon(Icons.close),
+            icon: const TipIcon(Icons.close),
           ),
         ],
       ),
@@ -182,7 +184,7 @@ class _DocumentSettingsState extends State<_DocumentSettings> {
             final changed = await showCanvasResize(context, doc);
             if (mounted) update(changed);
           },
-          icon: const Icon(Icons.crop),
+          icon: const TipIcon(Icons.crop),
           label: const Text('Resize canvas'),
         ),
       ),
@@ -191,7 +193,7 @@ class _DocumentSettingsState extends State<_DocumentSettings> {
         alignment: Alignment.centerLeft,
         child: TextButton.icon(
           onPressed: doc.canReduceResolution(2) ? reduce : null,
-          icon: const Icon(Icons.photo_size_select_small),
+          icon: const TipIcon(Icons.photo_size_select_small),
           label: const Text('Reduce resolution'),
         ),
       ),
@@ -223,7 +225,7 @@ class _DocumentSettingsState extends State<_DocumentSettings> {
           final changed = await _editPaper(context, doc, widget.onPreview);
           if (mounted) update(changed);
         },
-        icon: Icon(Icons.circle, color: Color(doc.effectiveBackground)),
+        icon: TipIcon(Icons.circle, color: Color(doc.effectiveBackground)),
         label: const Text('Canvas background'),
       ),
       const Divider(),
@@ -624,7 +626,7 @@ class _PaperSettingsState extends State<_PaperSettings> {
                       return IconButton(
                         tooltip:
                             '#${color.toColor().toARGB32().toRadixString(16).substring(2).toUpperCase()}',
-                        icon: Icon(Icons.circle, color: color.toColor()),
+                        icon: TipIcon(Icons.circle, color: color.toColor()),
                         onPressed: () => _pick(color),
                       );
                     },
@@ -644,7 +646,7 @@ class _PaperSettingsState extends State<_PaperSettings> {
             decoration: InputDecoration(
               labelText: 'Hex color',
               helperText: 'RRGGBB or AARRGGBB',
-              prefixIcon: Icon(Icons.circle, color: Color(argb ?? 0)),
+              prefixIcon: TipIcon(Icons.circle, color: Color(argb ?? 0)),
             ),
             onChanged: (_) {
               setState(() {

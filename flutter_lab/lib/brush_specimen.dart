@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart' show compute;
 import 'package:flutter/material.dart';
+import 'tip_icon.dart';
 import 'package:image/image.dart' as img;
 
 import 'brush_catalog.dart';
@@ -387,12 +388,12 @@ class _BrushTestPadState extends State<BrushTestPad> {
           IconButton(
             tooltip: 'Show sample stroke',
             onPressed: () => _reset(true),
-            icon: const Icon(Icons.gesture),
+            icon: const TipIcon(Icons.gesture),
           ),
           IconButton(
             tooltip: 'Clear drawing pad',
             onPressed: () => _reset(false),
-            icon: const Icon(Icons.clear),
+            icon: const TipIcon(Icons.clear),
           ),
         ],
       ),

@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart' show compute;
 import 'package:flutter/material.dart';
+import 'tip_icon.dart';
 import 'package:flutter/services.dart' show rootBundle;
 import 'brush_catalog.dart';
 import 'brush_performance.dart';
@@ -385,7 +386,7 @@ class _BrushShelfState extends State<BrushShelf> {
       title: 'Arrange categories',
       items: shelf.categories.keys.toList(),
       label: (name) => Text(name),
-      leading: (_) => const Icon(Icons.folder_outlined),
+      leading: (_) => const TipIcon(Icons.folder_outlined),
     );
     if (!mounted || ordered == null) return;
     for (final (index, name) in ordered.indexed) {
@@ -419,19 +420,19 @@ class _BrushShelfState extends State<BrushShelf> {
                       if (names.length > 1)
                         IconButton(
                           tooltip: 'Arrange categories',
-                          icon: const Icon(Icons.reorder),
+                          icon: const TipIcon(Icons.reorder),
                           onPressed: busy ? null : () => change(arrangeCategories),
                         ),
                       IconButton(
                         tooltip: 'Create category',
-                        icon: const Icon(Icons.create_new_folder_outlined),
+                        icon: const TipIcon(Icons.create_new_folder_outlined),
                         onPressed: busy || names.length >= 64
                             ? null
                             : () => change(() => createCategory()),
                       ),
                       IconButton(
                         tooltip: 'Done',
-                        icon: const Icon(Icons.check),
+                        icon: const TipIcon(Icons.check),
                         onPressed: busy ? null : () => Navigator.pop(ctx),
                       ),
                     ],
@@ -490,7 +491,7 @@ class _BrushShelfState extends State<BrushShelf> {
                               ])
                                 IconButton(
                                   tooltip: label,
-                                  icon: Icon(icon),
+                                  icon: TipIcon(icon),
                                   onPressed: busy || !enabled
                                       ? null
                                       : () => change(
@@ -568,7 +569,7 @@ class _BrushShelfState extends State<BrushShelf> {
                     TextField(
                       decoration: const InputDecoration(
                         labelText: 'Search brushes',
-                        prefixIcon: Icon(Icons.search),
+                        prefixIcon: TipIcon(Icons.search),
                       ),
                       onChanged: (value) =>
                           update(() => filter = value.trim().toLowerCase()),
@@ -717,7 +718,7 @@ class _BrushShelfState extends State<BrushShelf> {
     return PopupMenuButton<String>(
       tooltip: 'Actions for ${brush.name}',
       enabled: !busy,
-      icon: const Icon(Icons.more_horiz),
+      icon: const TipIcon(Icons.more_horiz),
       onSelected: (choice) {
         if (choice == 'arrange') {
           arrangePins();
@@ -798,8 +799,8 @@ class _BrushShelfState extends State<BrushShelf> {
                       ),
               InkNib nib => PenNibSample(nib),
               PixelTip p => Center(child: PixelTipPreview(p)),
-              DrawingTool.pencil => const Icon(Icons.edit_outlined),
-              _ => const Icon(Icons.circle_outlined),
+              DrawingTool.pencil => const TipIcon(Icons.edit_outlined),
+              _ => const TipIcon(Icons.circle_outlined),
             },
           ),
           title: Text(name),
@@ -861,7 +862,7 @@ class _BrushShelfState extends State<BrushShelf> {
                   if (group == '/pins' && shelf.pinnedTips.length > 1)
                     IconButton(
                       tooltip: _arranging ? 'Done arranging' : 'Arrange pinned tips',
-                      icon: Icon(_arranging ? Icons.check : Icons.reorder),
+                      icon: TipIcon(_arranging ? Icons.check : Icons.reorder),
                       onPressed: busy ? null : arrangePins,
                     ),
                   TextButton(
@@ -875,7 +876,7 @@ class _BrushShelfState extends State<BrushShelf> {
                   ),
                   IconButton(
                     tooltip: 'Back to canvas',
-                    icon: const Icon(Icons.close),
+                    icon: const TipIcon(Icons.close),
                     onPressed: () => Navigator.pop(context),
                   ),
                 ],
@@ -902,7 +903,7 @@ class _BrushShelfState extends State<BrushShelf> {
                 focusNode: _searchFocus,
                 decoration: const InputDecoration(
                   labelText: 'Search brushes',
-                  prefixIcon: Icon(Icons.search),
+                  prefixIcon: TipIcon(Icons.search),
                 ),
                 onChanged: _quickQuery,
               ),
@@ -937,8 +938,8 @@ class _BrushShelfState extends State<BrushShelf> {
                                     child: switch (entry.key) {
                                       final InkNib nib => PenNibSample(nib),
                                       final PixelTip tip => Center(child: PixelTipPreview(tip)),
-                                      DrawingTool.pencil => const Icon(Icons.edit_outlined),
-                                      _ => const Icon(Icons.circle_outlined),
+                                      DrawingTool.pencil => const TipIcon(Icons.edit_outlined),
+                                      _ => const TipIcon(Icons.circle_outlined),
                                     },
                                   ),
                                   title: Text(entry.value, maxLines: 2, overflow: TextOverflow.ellipsis),
@@ -973,7 +974,7 @@ class _BrushShelfState extends State<BrushShelf> {
                                   maxLines: 2,
                                   overflow: TextOverflow.ellipsis,
                                 ),
-                                trailing: _arranging ? const Icon(Icons.drag_handle)
+                                trailing: _arranging ? const TipIcon(Icons.drag_handle)
                                     : widget.erasing && shelf.erasers.contains(brush)
                                     ? null : _quickTipActions(brush),
                                 selected: brush.id == widget.active?.id,
@@ -1035,7 +1036,7 @@ class _BrushShelfState extends State<BrushShelf> {
                 ),
                 PopupMenuButton<String>(
                   tooltip: 'Create tip',
-                  icon: const Icon(Icons.add),
+                  icon: const TipIcon(Icons.add),
                   enabled: !busy,
                   onSelected: (id) => action(() async {
                     final data = await rootBundle.loadString(
@@ -1060,7 +1061,7 @@ class _BrushShelfState extends State<BrushShelf> {
                 ),
                 IconButton(
                   tooltip: 'Find a brush',
-                  icon: const Icon(Icons.search),
+                  icon: const TipIcon(Icons.search),
                   onPressed: () async {
                     await _scroll.animateTo(
                       0,
@@ -1127,7 +1128,7 @@ class _BrushShelfState extends State<BrushShelf> {
                 IconButton(
                   tooltip: 'Back to canvas',
                   onPressed: busy ? null : () => Navigator.pop(context),
-                  icon: const Icon(Icons.close),
+                  icon: const TipIcon(Icons.close),
                 ),
               ],
             ),
@@ -1143,7 +1144,7 @@ class _BrushShelfState extends State<BrushShelf> {
                         if (selectedCategory case final category?)
                           IconButton(
                             tooltip: 'Export $category pack',
-                            icon: const Icon(Icons.file_upload_outlined),
+                            icon: const TipIcon(Icons.file_upload_outlined),
                             onPressed: busy || all.isEmpty
                                 ? null
                                 : () => action(
@@ -1152,7 +1153,7 @@ class _BrushShelfState extends State<BrushShelf> {
                           ),
                         if (selectedCategory case final category?)
                           PopupMenuButton<String>(
-                            icon: const Icon(Icons.folder_outlined),
+                            icon: const TipIcon(Icons.folder_outlined),
                             tooltip: 'Manage $category',
                             enabled: !busy,
                             onSelected: (key) =>
@@ -1192,12 +1193,12 @@ class _BrushShelfState extends State<BrushShelf> {
                               children: [
                                 IconButton(
                                   tooltip: 'Import tip or pack',
-                                  icon: const Icon(Icons.file_open_outlined),
+                                  icon: const TipIcon(Icons.file_open_outlined),
                                   onPressed: busy ? null : () => action(load),
                                 ),
                                 IconButton(
                                   tooltip: 'Manage brush categories',
-                                  icon: const Icon(Icons.folder_copy_outlined),
+                                  icon: const TipIcon(Icons.folder_copy_outlined),
                                   onPressed: busy ? null : manageCategories,
                                 ),
                                 for (final e in <(String?, String)>[
@@ -1244,7 +1245,7 @@ class _BrushShelfState extends State<BrushShelf> {
                         focusNode: _searchFocus,
                         decoration: const InputDecoration(
                           labelText: 'Search brushes',
-                          prefixIcon: Icon(Icons.search),
+                          prefixIcon: TipIcon(Icons.search),
                         ),
                         onChanged: (value) =>
                             setState(() => query = value.trim().toLowerCase()),
@@ -1304,7 +1305,7 @@ class _BrushShelfState extends State<BrushShelf> {
                           : favoritesFull(b)
                           ? 'Favorites full'
                           : 'Favorite brush',
-                      icon: Icon(
+                      icon: TipIcon(
                         shelf.favorites.contains(b.id)
                             ? Icons.star
                             : Icons.star_outline,
@@ -1321,7 +1322,7 @@ class _BrushShelfState extends State<BrushShelf> {
                       children: [
                         IconButton(
                           tooltip: 'Categories for ${b.name}',
-                          icon: const Icon(Icons.folder_outlined),
+                          icon: const TipIcon(Icons.folder_outlined),
                           onPressed: busy ? null : () => editMembership(b),
                         ),
                         PopupMenuButton<String>(

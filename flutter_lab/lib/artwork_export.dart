@@ -6,6 +6,7 @@ import 'dart:typed_data';
 import 'package:archive/archive.dart' show getCrc32;
 import 'package:flutter/foundation.dart' show compute;
 import 'package:flutter/material.dart';
+import 'tip_icon.dart';
 import 'package:image/image.dart' as img;
 
 import 'sketch.dart';
@@ -333,7 +334,7 @@ class _ExportDialogState extends State<_ExportDialog> {
       ),
       TextButton.icon(
         onPressed: busy ? null : () => save(share: true),
-        icon: const Icon(Icons.ios_share),
+        icon: const TipIcon(Icons.ios_share),
         label: const Text('Share'),
       ),
       FilledButton(onPressed: busy ? null : save, child: const Text('Save')),

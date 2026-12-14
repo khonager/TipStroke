@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import 'tip_icon.dart';
 
 import 'gallery_resample.dart';
 import 'layer_filters.dart';
@@ -179,7 +180,7 @@ class _FilterState extends State<_FilterEditor> {
                     (v) => setState(() => angle = v),
                     leading: Transform.rotate(
                       angle: angle * math.pi / 180,
-                      child: const Icon(Icons.horizontal_rule, size: 24),
+                      child: const TipIcon(Icons.horizontal_rule, size: 24),
                     ),
                   ),
                 if (kind == RasterFilter.perspective) ...[

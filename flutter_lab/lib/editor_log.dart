@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:path_provider/path_provider.dart';
 import 'package:flutter/material.dart';
+import 'tip_icon.dart';
 import 'package:flutter/services.dart';
 
 const _channel = MethodChannel('dev.tipstroke/media');
@@ -123,21 +124,21 @@ class _EditorLogDialogState extends State<EditorLogDialog> {
               IconButton(
                 tooltip: 'Refresh',
                 onPressed: busy ? null : _refresh,
-                icon: const Icon(Icons.refresh),
+                icon: const TipIcon(Icons.refresh),
               ),
               IconButton(
                 tooltip: 'Clear log',
                 onPressed: busy || !readable
                     ? null
                     : () => _refresh(clear: true),
-                icon: const Icon(Icons.delete_sweep_outlined),
+                icon: const TipIcon(Icons.delete_sweep_outlined),
               ),
               IconButton(
                 tooltip: 'Copy log',
                 onPressed: busy || !readable
                     ? null
                     : () => Clipboard.setData(ClipboardData(text: report)),
-                icon: const Icon(Icons.copy_outlined),
+                icon: const TipIcon(Icons.copy_outlined),
               ),
             ],
           ),

@@ -223,7 +223,7 @@ extension _GalleryGrid on _GalleryPageState {
                 child: Center(
                   child: FittedBox(
                     fit: BoxFit.scaleDown,
-                    child: Icon(Icons.check_circle, color: Colors.white, size: 28),
+                    child: TipIcon(Icons.check_circle, color: Colors.white, size: 28),
                   ),
                 ),
               ),
@@ -301,7 +301,7 @@ extension _GalleryGrid on _GalleryPageState {
                       else if (trash && project != null)
                         IconButton(
                           tooltip: 'Restore $name',
-                          icon: const Icon(Icons.restore_from_trash),
+                          icon: const TipIcon(Icons.restore_from_trash),
                           onPressed: busy
                               ? null
                               : () => _action(project, 'restore'),

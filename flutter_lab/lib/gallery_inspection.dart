@@ -3,6 +3,7 @@ import 'dart:ui' as ui;
 import 'dart:math' as math;
 import 'package:flutter/foundation.dart' show SynchronousFuture;
 import 'package:flutter/material.dart';
+import 'tip_icon.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart' show BoxHitTestEntry, RenderMetaData;
 import 'package:flutter/semantics.dart' show CustomSemanticsAction;
@@ -72,7 +73,7 @@ Widget artworkImage(ImageProvider image, {BoxFit fit = BoxFit.contain}) =>
       image: image,
       fit: fit,
       errorBuilder: (_, __, ___) =>
-          const Center(child: Icon(Icons.draw_outlined)),
+          const Center(child: TipIcon(Icons.draw_outlined)),
     );
 
 /// The editor can hide the timeline without changing the saved artwork.
@@ -408,7 +409,7 @@ class _InspectionState extends State<_Inspection>
                   alignment: Alignment.topRight,
                   child: IconButton.filledTonal(
                     tooltip: 'Close preview',
-                    icon: const Icon(Icons.close),
+                    icon: const TipIcon(Icons.close),
                     onPressed: () => Navigator.pop(context),
                   ),
                 ),

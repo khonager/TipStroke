@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'tip_icon.dart';
 
 import 'selection_geometry.dart';
 import 'sketch.dart';
@@ -98,7 +99,7 @@ class SelectionControls extends StatelessWidget {
     final more = Builder(
       builder: (anchor) => PopupMenuButton<_Extra>(
         tooltip: 'More selection actions',
-        icon: const Icon(Icons.more_horiz),
+        icon: const TipIcon(Icons.more_horiz),
         onSelected: (choice) async {
           closeDraft();
           switch (choice) {
@@ -172,8 +173,8 @@ class SelectionControls extends StatelessWidget {
             child: Row(
               children: [
                 const Flexible(child: Text('Reference strokes')),
-                if (doc.hasReferenceLayer) const Icon(Icons.check, size: 16),
-                const Icon(Icons.chevron_right, size: 18),
+                if (doc.hasReferenceLayer) const TipIcon(Icons.check, size: 16),
+                const TipIcon(Icons.chevron_right, size: 18),
               ],
             ),
           ),
@@ -210,7 +211,7 @@ class SelectionControls extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             Flexible(child: Text(label, textAlign: TextAlign.center)),
-            if (chevron) const Icon(Icons.expand_more, size: 16),
+            if (chevron) const TipIcon(Icons.expand_more, size: 16),
           ],
         ),
       ),
@@ -351,7 +352,7 @@ class _Picker<T> extends StatelessWidget {
                 style: const TextStyle(fontWeight: FontWeight.w600),
               ),
             ),
-            const Icon(Icons.expand_more, size: 16),
+            const TipIcon(Icons.expand_more, size: 16),
           ],
         ),
       ),

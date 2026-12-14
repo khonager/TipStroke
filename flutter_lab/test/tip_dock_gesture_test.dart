@@ -7,6 +7,7 @@ import 'package:ink_lab/editor_chrome.dart';
 import 'package:ink_lab/gesture_options.dart';
 import 'package:ink_lab/sketch.dart';
 import 'package:ink_lab/main.dart';
+import 'package:ink_lab/studio_icon.dart';
 import 'package:ink_lab/tip_adjustment_stamp.dart';
 
 import 'support/canvas_snapshot.dart';
@@ -19,16 +20,17 @@ void main() {
     final doc = view.paper.widget.doc as Sketch;
     final tools = find.byKey(const ValueKey('dock-tools'));
     final strength = find.byKey(const ValueKey('tip-Strength'));
-    Future<void> choose(String name, IconData icon) async {
+    Future<void> choose(String name, Finder icon) async {
       await t.tap(tools);
       await t.pumpAndSettle();
       await t.tap(find.text(name));
       await t.pumpAndSettle();
-      expect(find.descendant(of:tools,matching:find.byIcon(icon)),findsOneWidget);
+      expect(find.descendant(of:tools,matching:icon),findsOneWidget);
     }
-    await choose('Smudge',Icons.blur_on);
+    Finder glyph(StudioGlyph kind) => find.byWidgetPredicate((w) => w is StudioIcon && w.glyph == kind);
+    await choose('Smudge',glyph(StudioGlyph.smudge));
     expect(doc.tool,DrawingTool.smudge);
-    await choose('Adjust tip',Icons.blur_on);
+    await choose('Adjust tip',glyph(StudioGlyph.smudge));
     expect(strength,findsOneWidget);
     expect(find.byKey(const ValueKey('tip-Size')),findsOneWidget);
     expect(find.byType(BottomSheet),findsNothing);
@@ -37,7 +39,7 @@ void main() {
     await t.longPress(tools);
     await t.pumpAndSettle();
     expect(strength,findsNothing);
-    await choose('Color push',Icons.swipe_outlined);
+    await choose('Color push',glyph(StudioGlyph.push));
     expect(doc.colorPushTip,isTrue);
     expect(doc.tipOpacity,1);
     doc.changeTipSize(42);
@@ -49,10 +51,10 @@ void main() {
     expect(strength,findsOneWidget);
     expect(doc.size,42);
     expect(doc.tipOpacity,.86);
-    await choose('Smudge',Icons.blur_on);
+    await choose('Smudge',glyph(StudioGlyph.smudge));
     expect(doc.size,66);
     expect(doc.tipOpacity,.37);
-    await choose('Bucket fill',Icons.format_color_fill_outlined);
+    await choose('Bucket fill',find.byIcon(Icons.format_color_fill_outlined));
     await view.close();
   });
 

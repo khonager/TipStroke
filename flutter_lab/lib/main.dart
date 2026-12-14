@@ -15,6 +15,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart'
     show MethodChannel, Clipboard, ClipboardData, HardwareKeyboard, HapticFeedback, KeyUpEvent, KeyRepeatEvent, LogicalKeyboardKey;
 import 'package:flutter/material.dart';
+import 'tip_icon.dart';
 import 'package:path_provider/path_provider.dart';
 
 import 'sketch.dart';
@@ -81,6 +82,16 @@ import 'layer_thumbnail.dart';
 
 void main() => runApp(const InkLab());
 
+void _showIcons(BuildContext context) => showIconLegend(
+  context,
+  (file, number) => DrawingPage(
+    sketchFile: file,
+    brushDirectory: file.parent.parent,
+    title: 'Icon #$number',
+    iconDraft: true,
+  ),
+);
+
 class InkLab extends StatefulWidget {
   const InkLab({super.key});
 
@@ -90,9 +101,19 @@ class InkLab extends StatefulWidget {
 
 class _InkLabState extends State<InkLab> {
   final _drawingRoutes = DrawingRouteObserver();
+  IconLibrary? _icons;
+
+  @override
+  void initState() {
+    super.initState();
+    loadIconLibrary().then((library) {
+      if (mounted) setState(() => _icons = library);
+    });
+  }
 
   @override
   void dispose() {
+    _icons?.dispose();
     _drawingRoutes.active.dispose();
     super.dispose();
   }
@@ -100,6 +121,7 @@ class _InkLabState extends State<InkLab> {
   @override
   Widget build(BuildContext context) {
     final gallery = GalleryPage(
+      openIcons: _showIcons,
       incomingProjects: Platform.isAndroid || Platform.isIOS
           ? const MethodChannel('dev.tipstroke/incoming-projects')
           : null,
@@ -112,23 +134,26 @@ class _InkLabState extends State<InkLab> {
         brushDirectory: project.directory.parent.parent,
       ),
     );
-    return MaterialApp(
-      debugShowCheckedModeBanner: false,
-      title: 'TipStroke',
-      navigatorObservers: [_drawingRoutes],
-      builder: (_, child) => VaultShield(
-        child: EditorDisplay(active: _drawingRoutes.active, child: child!),
-      ),
-      theme: tipStrokeTheme(),
-      // Both mobile hosts can launch the editor with a native-copy route.
-      // Give that request to the one gallery instead of expanding URL segments.
-      onGenerateInitialRoutes: (_) => [
-        MaterialPageRoute<void>(
-          settings: const RouteSettings(name: '/'),
-          builder: (_) => StationaryViewport(child: gallery),
+    return IconScope(
+      notifier: _icons,
+      child: MaterialApp(
+        debugShowCheckedModeBanner: false,
+        title: 'TipStroke',
+        navigatorObservers: [_drawingRoutes],
+        builder: (_, child) => VaultShield(
+          child: EditorDisplay(active: _drawingRoutes.active, child: child!),
         ),
-      ],
-      routes: {'/': (_) => StationaryViewport(child: gallery)},
+        theme: tipStrokeTheme(),
+        // Both mobile hosts can launch the editor with a native-copy route.
+        // Give that request to the one gallery instead of expanding URL segments.
+        onGenerateInitialRoutes: (_) => [
+          MaterialPageRoute<void>(
+            settings: const RouteSettings(name: '/'),
+            builder: (_) => StationaryViewport(child: gallery),
+          ),
+        ],
+        routes: {'/': (_) => StationaryViewport(child: gallery)},
+      ),
     );
   }
 }
@@ -181,7 +206,9 @@ class DrawingPage extends StatefulWidget {
     this.onPageChange,
     this.brushDirectory,
     this.title = 'Flutter drawing lab',
+    this.iconDraft = false,
   });
+  final bool iconDraft;
   final File? sketchFile;
   final PageBook? book;
   final Map<String,_PageCamera>? pageCameras;
@@ -570,6 +597,14 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     }
   }
 
+  void _prepareIconTip() {
+    doc.libraryBrush = null;
+    doc.nib = InkNib.stabilized;
+    doc.tips.useScreenSize = false;
+    doc.changeTipSize(20);
+    doc.tipOpacity = 1;
+  }
+
   Future<void> _readBrushPreferences() async {
     try {
       final support =
@@ -588,6 +623,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
         doc.nib =
             InkNib.values.where((n) => n.name == result.penNib).firstOrNull ??
             InkNib.direct;
+        if (widget.iconDraft) _prepareIconTip();
         doc.size = doc.preferredSize;
         finger = result.finger;
         doc.smudgeStrength = result.gestures.smudge;
@@ -832,6 +868,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     if (defaultTargetPlatform == TargetPlatform.linux) _tabletPresses = TabletButtons.presses.listen((key) => _tabletButton(key));
+    if (widget.iconDraft) _prepareIconTip();
     FileDrops.register(context, _receiveFiles);
     WidgetsBinding.instance.addObserver(this);
     _load();
@@ -1040,9 +1077,9 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       bookColors: widget.book != null,
       existingColors: book != null && book.colors.isNotEmpty && doc.layerCount < Sketch.maxLayers
         ? Builder(builder: (dialog) => PopupMenuButton<String>(
-          tooltip: 'Use project color', child: const ListTile(leading: Icon(Icons.palette_outlined), title: Text('Use project color')),
+          tooltip: 'Use project color', child: const ListTile(leading: TipIcon(Icons.palette_outlined), title: Text('Use project color')),
           itemBuilder: (_) => [for (final entry in book.colors.entries) PopupMenuItem(
-            value: entry.key, child: Row(children:[Icon(Icons.circle, color:Color(entry.value.rgb)), const SizedBox(width:8), Flexible(child:Text(entry.value.name))]))],
+            value: entry.key, child: Row(children:[TipIcon(Icons.circle, color:Color(entry.value.rgb)), const SizedBox(width:8), Flexible(child:Text(entry.value.name))]))],
           onSelected: (id) {
             Navigator.pop(dialog,-1);
             final ink = book.colors[id]!;
@@ -2260,12 +2297,12 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
               const Text('Drag to adjust · Tap to place'),
               IconButton(
                 tooltip: 'Cancel move',
-                icon: const Icon(Icons.close),
+                icon: const TipIcon(Icons.close),
                 onPressed: () => surface.currentState?.cancelMove(),
               ),
               IconButton(
                 tooltip: 'Place selection',
-                icon: const Icon(Icons.check),
+                icon: const TipIcon(Icons.check),
                 onPressed: () => surface.currentState?.placeMove(),
               ),
             ],
@@ -2395,7 +2432,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
             right: 8,
             child: IconButton.filledTonal(
               tooltip: 'Show drawing controls',
-              icon: const UprightControl(child: Icon(Icons.more_horiz)),
+              icon: const UprightControl(child: TipIcon(Icons.more_horiz)),
               onPressed: () => setState(() => _controlsHidden = false),
             ),
           ),
@@ -2432,7 +2469,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     final deselect = _transform == null && doc.region != null && doc.tool != DrawingTool.select
         ? IconButton(
             tooltip: 'Deselect',
-            icon: const UprightControl(child: Icon(Icons.deselect)),
+            icon: const UprightControl(child: TipIcon(Icons.deselect)),
             onPressed: () => setState(() => doc.region = null),
           )
         : null;
@@ -2539,7 +2576,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
                               mainAxisSize: MainAxisSize.min,
                               mainAxisAlignment: MainAxisAlignment.center,
                               children: [
-                                const UprightControl(child: Icon(Icons.ios_share, size: 18)),
+                                const UprightControl(child: TipIcon(Icons.ios_share, size: 18)),
                                 if (withLabel) ...[
                                   const SizedBox(width: 6),
                                   Flexible(
@@ -2570,16 +2607,17 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
                       child: PopupMenuButton<String>(
                       key: _canvasActionsButton,
                       tooltip: 'Canvas actions',
-                      icon: const UprightControl(child: Icon(Icons.more_horiz)),
+                      icon: const UprightControl(child: TipIcon(Icons.more_horiz)),
                       onSelected: (value) {
                         if (value == 'legend') {
-                          showIconLegend(context);
+                          _showIcons(context);
                         } else {
                           _canvasAction(value);
                         }
                       },
                       itemBuilder: (_) => [
-                        const PopupMenuItem(value: 'legend', child: Text('Icon legend')),
+                        if (!widget.iconDraft)
+                          const PopupMenuItem(value: 'legend', child: Text('Icon legend')),
                         if (screen.width < 360) ...[
                           const PopupMenuItem(value: 'export', child: Text('Export artwork')),
                           const PopupMenuItem(value: 'projectExport', child: Text('Export editable project')),
@@ -2706,7 +2744,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
                               IconButton(
                                 tooltip: 'Cancel',
                                 onPressed: () => setState(() => colorAction = null),
-                                icon: const Icon(Icons.close),
+                                icon: const TipIcon(Icons.close),
                               ),
                             ],
                           ),
@@ -2878,7 +2916,7 @@ class _FillGuard extends StatelessWidget {
               child: IconButton.filledTonal(
                 tooltip: 'Cancel fill',
                 onPressed: cancel,
-                icon: const Icon(Icons.close),
+                icon: const TipIcon(Icons.close),
               ),
             ),
           ),

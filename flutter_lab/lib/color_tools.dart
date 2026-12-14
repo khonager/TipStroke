@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'tip_icon.dart';
 import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 
@@ -33,7 +34,7 @@ class ColorModeButtons extends StatelessWidget {
         ButtonSegment(
           value: name,
           tooltip: name,
-          icon: Icon(switch (name) {
+          icon: TipIcon(switch (name) {
             'Wheel' => Icons.donut_large,
             'Classic' => Icons.gradient,
             'Values' => Icons.tune,
@@ -385,7 +386,7 @@ class _ColorPanelState extends State<_ColorPanel> {
         IconButton(
           tooltip: '#${code(value)}',
           onPressed: () => apply(HSVColor.fromColor(Color(value))),
-          icon: Icon(Icons.circle, color: Color(value)),
+          icon: TipIcon(Icons.circle, color: Color(value)),
           style: IconButton.styleFrom(
             side: BorderSide(color: Theme.of(context).dividerColor),
           ),
@@ -425,7 +426,7 @@ class _ColorPanelState extends State<_ColorPanel> {
             children: [
               IconButton(
                 tooltip: 'Previous color',
-                icon: Icon(Icons.circle, color: Color(previous)),
+                icon: TipIcon(Icons.circle, color: Color(previous)),
                 onPressed: () => apply(HSVColor.fromColor(Color(previous))),
               ),
               DecoratedBox(
@@ -456,7 +457,7 @@ class _ColorPanelState extends State<_ColorPanel> {
           ),
           if (widget.linkedLayerName case final name?)
             Row(children: [
-              Icon(Icons.circle, size: 16, color: Color(widget.start)),
+              TipIcon(Icons.circle, size: 16, color: Color(widget.start)),
               const SizedBox(width: 8),
               Expanded(child: Text(name, style: Theme.of(context).textTheme.titleSmall)),
             ]),
@@ -513,7 +514,7 @@ class _ColorPanelState extends State<_ColorPanel> {
           if (widget.existingColors case final controls?) controls,
           if (widget.addLinkedLayer != null)
             TextButton.icon(
-              icon: const Icon(Icons.link),
+              icon: const TipIcon(Icons.link),
               label: Text(widget.bookColors ? 'New project color layer' : 'New linked color layer'),
               onPressed: error == null ? createLinkedLayer : null,
             ),
@@ -522,8 +523,8 @@ class _ColorPanelState extends State<_ColorPanel> {
           SegmentedButton<bool>(
             showSelectedIcon: false,
             segments: const [
-              ButtonSegment(value: true, icon: Icon(Icons.history), label: Text('Recent')),
-              ButtonSegment(value: false, icon: Icon(Icons.blur_on), label: Text('Average')),
+              ButtonSegment(value: true, icon: TipIcon(Icons.history), label: Text('Recent')),
+              ButtonSegment(value: false, icon: TipIcon(Icons.blur_on), label: Text('Average')),
             ],
             selected: {shelf.useRecent},
             onSelectionChanged: (choice) {
@@ -536,7 +537,7 @@ class _ColorPanelState extends State<_ColorPanel> {
               Text('${shelf.useRecent ? "Recent" : "Average"} slots'),
               IconButton(
                 tooltip: 'Fewer slots',
-                icon: const Icon(Icons.remove),
+                icon: const TipIcon(Icons.remove),
                 onPressed: shelf.useRecent
                     ? shelf.slots <= 2 ? null : () => setState(() => shelf.configureSlots(shelf.slots - 1))
                     : shelf.drawingCount <= 1 ? null : () => updateDrawingCount(shelf.drawingCount - 1),
@@ -544,7 +545,7 @@ class _ColorPanelState extends State<_ColorPanel> {
               Text('${shelf.visibleSlots}'),
               IconButton(
                 tooltip: 'More slots',
-                icon: const Icon(Icons.add),
+                icon: const TipIcon(Icons.add),
                 onPressed: shelf.useRecent
                     ? shelf.slots >= 16 ? null : () => setState(() => shelf.configureSlots(shelf.slots + 1))
                     : shelf.drawingCount >= 8 ? null : () => updateDrawingCount(shelf.drawingCount + 1),
@@ -569,7 +570,7 @@ class _ColorPanelState extends State<_ColorPanel> {
           ],
           Text('Saved palette · ${shelf.palette.length}/64'),
           TextButton.icon(
-            icon: const Icon(Icons.bookmark_add),
+            icon: const TipIcon(Icons.bookmark_add),
             label: const Text('Save current color'),
             onPressed:
                 shelf.palette.contains(argb) || shelf.palette.length >= 64
@@ -587,7 +588,7 @@ class _ColorPanelState extends State<_ColorPanel> {
                       swatches([color]),
                       IconButton(
                         tooltip: 'Remove #${code(color)} from palette',
-                        icon: const Icon(Icons.remove_circle_outline, size: 18),
+                        icon: const TipIcon(Icons.remove_circle_outline, size: 18),
                         onPressed: () => setState(() => shelf.toggle(color)),
                       ),
                     ],
@@ -627,7 +628,7 @@ class _ColorPanelState extends State<_ColorPanel> {
                     backgroundColor: Theme.of(context).colorScheme.surface,
                   ),
                   onPressed: () => Navigator.pop(context),
-                  icon: const Icon(Icons.close, size: 20),
+                  icon: const TipIcon(Icons.close, size: 20),
                 ),
               ),
             ],
@@ -733,7 +734,7 @@ class QuickColorShelf extends StatelessWidget {
           child: SizedBox(
             width: 26,
             height: 44,
-            child: UprightControl(child: Icon(
+            child: UprightControl(child: TipIcon(
               colors.useRecent ? Icons.history : Icons.blur_on,
               size: 19,
             )),
@@ -755,7 +756,7 @@ class QuickColorShelf extends StatelessWidget {
                 else
                   const SizedBox.square(
                     dimension: 21,
-                    child: Icon(Icons.circle_outlined, size: 16, color: Colors.white30),
+                    child: TipIcon(Icons.circle_outlined, size: 16, color: Colors.white30),
                   ),
             ],
           ),

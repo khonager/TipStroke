@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 import 'gallery_resample.dart';
 import 'package:flutter/material.dart';
+import 'tip_icon.dart';
 import 'progress_recording.dart';
 import 'motion_export.dart';
 
@@ -212,12 +213,12 @@ class _ReplayState extends State<_Replay> {
                           seek(0);
                         }
                       : null,
-                  icon: const Icon(Icons.replay),
+                  icon: const TipIcon(Icons.replay),
                 ),
                 IconButton(
                   tooltip: playing ? 'Pause' : 'Play',
                   onPressed: n > 1 ? toggle : null,
-                  icon: Icon(playing ? Icons.pause : Icons.play_arrow),
+                  icon: TipIcon(playing ? Icons.pause : Icons.play_arrow),
                 ),
               ],
             ),

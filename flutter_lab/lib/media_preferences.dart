@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'tip_icon.dart';
 import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 
@@ -48,7 +49,7 @@ enum MediaPreference {
             ListTile(
               title: Text(label(v)),
               selected: v == previous,
-              trailing: v == previous ? const Icon(Icons.check) : null,
+              trailing: v == previous ? const TipIcon(Icons.check) : null,
               onTap: () => Navigator.pop(ctx, v),
             ),
         ],

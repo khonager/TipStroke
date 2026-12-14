@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'tip_icon.dart';
 import 'brush_preferences.dart';
 import 'brush_shelf.dart' show penNibLabels;
 import 'gallery_inspection.dart';
@@ -177,7 +178,7 @@ class _YearReviewState extends State<YearReview> {
                 child: Row(
                   children: [
                     Text('$year', style: theme.textTheme.titleMedium),
-                    const Icon(Icons.expand_more),
+                    const TipIcon(Icons.expand_more),
                   ],
                 ),
               ),

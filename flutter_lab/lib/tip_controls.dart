@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
 
 import 'package:flutter/material.dart';
+import 'tip_icon.dart';
 import 'display_rotation.dart';
 import 'editor_chrome.dart';
 import 'editor_panel.dart';
@@ -166,7 +167,7 @@ class TipControls extends StatelessWidget {
               borderRadius: BorderRadius.circular(9),
             ),
           ),
-          child: const UprightControl(child: Icon(Icons.tune, size: 18)),
+          child: const UprightControl(child: TipIcon(Icons.tune, size: 18)),
         ),
       ),
     );

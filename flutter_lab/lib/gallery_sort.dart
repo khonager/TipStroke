@@ -4,6 +4,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'tip_icon.dart';
 import 'package:image/image.dart' as img;
 import 'gallery_store.dart';
 import 'video_edit.dart';
@@ -316,7 +317,7 @@ Future<GalleryView?> chooseGalleryView(BuildContext context, GalleryView view) {
                         _ => descending ? 'Largest first' : 'Smallest first',
                       },
                       iconSize: 18,
-                      icon: Icon(
+                      icon: TipIcon(
                         descending ? Icons.arrow_downward : Icons.arrow_upward,
                       ),
                       onPressed: () => update(() => descending = !descending),

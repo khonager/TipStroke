@@ -4,9 +4,11 @@ import 'dart:math' as math;
 import 'package:flutter/gestures.dart' show HitTestResult;
 import 'package:flutter/rendering.dart' show BoxHitTestEntry, RenderMetaData;
 import 'package:flutter/material.dart';
+import 'tip_icon.dart';
 import 'display_rotation.dart';
 import 'editor_chrome.dart';
 import 'editor_panel.dart';
+import 'studio_icon.dart';
 import 'package:flutter/scheduler.dart';
 import 'frame_thumbnail.dart';
 import 'media_import.dart';
@@ -141,13 +143,13 @@ class TimelinePanelState extends State<TimelinePanel>
               Expanded(child: Text(name)),
               IconButton(
                 tooltip: 'Fewer ${name.toLowerCase()}',
-                icon: const Icon(Icons.remove),
+                icon: const TipIcon(Icons.remove),
                 onPressed: value == 0 ? null : () => change(value - 1),
               ),
               Text('$value'),
               IconButton(
                 tooltip: 'More ${name.toLowerCase()}',
-                icon: const Icon(Icons.add),
+                icon: const TipIcon(Icons.add),
                 onPressed: value == 6 ? null : () => change(value + 1),
               ),
             ],
@@ -181,7 +183,7 @@ class TimelinePanelState extends State<TimelinePanel>
                       IconButton(
                         tooltip: 'Done',
                         onPressed: () => Navigator.pop(context),
-                        icon: const Icon(Icons.check),
+                        icon: const TipIcon(Icons.check),
                       ),
                     ],
                   ),
@@ -375,10 +377,10 @@ class TimelinePanelState extends State<TimelinePanel>
 
   @override
   Widget build(BuildContext context) {
-    Widget action(String label, IconData icon, bool Function() callback) =>
+    Widget action(String label, Widget icon, bool Function() callback) =>
         IconButton(
           tooltip: label,
-          icon: UprightControl(child: Icon(icon)),
+          icon: UprightControl(child: icon),
           onPressed: running
               ? null
               : () {
@@ -388,7 +390,7 @@ class TimelinePanelState extends State<TimelinePanel>
     final holdTicks = doc.frameHoldTicks(doc.selectedFrame);
     Widget holdStep(int delta) => IconButton(
       tooltip: delta < 0 ? 'Shorten drawing hold' : 'Extend drawing hold',
-      icon: UprightControl(child: Icon(delta < 0 ? Icons.remove : Icons.add)),
+      icon: UprightControl(child: TipIcon(delta < 0 ? Icons.remove : Icons.add)),
       onPressed: running || !doc.mediaDrawingActive ||
               (delta < 0 ? holdTicks <= 1 : holdTicks >= 600)
           ? null
@@ -427,7 +429,7 @@ class TimelinePanelState extends State<TimelinePanel>
                   PositionedDirectional(
                     start: 3,
                     top: 3,
-                    child: Icon(
+                    child: TipIcon(
                       painted ? Icons.circle : Icons.circle_outlined,
                       size: 10,
                       color: Colors.white,
@@ -572,16 +574,16 @@ class TimelinePanelState extends State<TimelinePanel>
     final playButton = IconButton(
       tooltip: running ? 'Pause animation' : 'Play animation',
       onPressed: play,
-      icon: UprightControl(child: Icon(running ? Icons.pause : Icons.play_arrow)),
+      icon: UprightControl(child: TipIcon(running ? Icons.pause : Icons.play_arrow)),
     );
     final expandButton = IconButton(
       tooltip: expanded ? 'Collapse timeline' : 'Expand timeline',
-      icon: UprightControl(child: Icon(expanded ? Icons.expand_more : Icons.expand_less)),
+      icon: UprightControl(child: TipIcon(expanded ? Icons.expand_more : Icons.expand_less)),
       onPressed: () => setState(() => expanded = !expanded),
     );
     final menu = Builder(builder: (anchor) => PopupMenuButton<String>(
       tooltip: 'Timeline options',
-      icon: const UprightControl(child: Icon(Icons.more_vert)),
+      icon: const UprightControl(child: TipIcon(Icons.more_vert)),
       onSelected: (choice) {
         if (choice == 'scrub') setState(() => scrubber = !scrubber);
         if (choice == 'edit') widget.editClips?.call(anchor);
@@ -609,12 +611,12 @@ class TimelinePanelState extends State<TimelinePanel>
             playButton,
             action(
               'Add blank frame',
-              Icons.add_box_outlined,
+              const TipIcon(Icons.add_box_outlined),
               () => doc.addFrame(),
             ),
             action(
               'Duplicate frame',
-              Icons.file_copy_outlined,
+              const StudioIcon(StudioGlyph.duplicate),
               () => doc.addFrame(duplicate: true),
             ),
             Flexible(
@@ -648,32 +650,32 @@ class TimelinePanelState extends State<TimelinePanel>
                         : () {
                             _showVideoSeek(doc.stepVideoDrawing(forward: forward), widget.change);
                           },
-                    icon: UprightControl(child: Icon(forward ? Icons.navigate_next : Icons.navigate_before)),
+                    icon: UprightControl(child: TipIcon(forward ? Icons.navigate_next : Icons.navigate_before)),
                   ),
               if (widget.editClips != null)
                 Builder(
                   builder: (anchor) => IconButton(
                     tooltip: 'Edit clips and keyframes',
                     onPressed: running ? null : () => widget.editClips?.call(anchor),
-                    icon: const UprightControl(child: Icon(Icons.video_settings)),
+                    icon: const UprightControl(child: TipIcon(Icons.video_settings)),
                   ),
                 ),
               if (widget.close != null)
                 IconButton(
                   tooltip: 'Close timeline',
                   onPressed: widget.close,
-                  icon: const UprightControl(child: Icon(Icons.close)),
+                  icon: const UprightControl(child: TipIcon(Icons.close)),
                 ),
               action(
                 'Add blank frame',
-                Icons.add_box_outlined,
+                const TipIcon(Icons.add_box_outlined),
                 () => doc.videoEdit == null
                     ? doc.addFrame()
                     : doc.addMediaDrawing(),
               ),
               action(
                 'Duplicate frame',
-                Icons.file_copy_outlined,
+                const StudioIcon(StudioGlyph.duplicate),
                 () => doc.videoEdit == null
                     ? doc.addFrame(duplicate: true)
                     : doc.addMediaDrawing(duplicate: true),
@@ -688,7 +690,7 @@ class TimelinePanelState extends State<TimelinePanel>
                     : () {
                         if (doc.deleteFrame()) widget.change();
                       },
-                icon: const UprightControl(child: Icon(Icons.delete_outline)),
+                icon: const UprightControl(child: TipIcon(Icons.delete_outline)),
               ),
               IconButton(
                 tooltip: doc.liveRecording
@@ -702,7 +704,7 @@ class TimelinePanelState extends State<TimelinePanel>
                         ticker.start();
                         widget.change();
                       },
-                icon: UprightControl(child: Icon(
+                icon: UprightControl(child: TipIcon(
                   doc.liveRecording
                       ? Icons.stop_circle_outlined
                       : Icons.fiber_manual_record_outlined,
@@ -710,7 +712,7 @@ class TimelinePanelState extends State<TimelinePanel>
               ),
               PopupMenuButton<String>(
                 tooltip: 'Frame actions',
-                icon: const UprightControl(child: Icon(Icons.more_vert)),
+                icon: const UprightControl(child: TipIcon(Icons.more_vert)),
                 enabled: !running,
                 onSelected: (action) async {
                   if (action == 'copyCel' || action == 'moveCel') {
@@ -856,7 +858,7 @@ class TimelinePanelState extends State<TimelinePanel>
                       )),
                     ),
                     if (EditorDisplay.turnsOf(context).isOdd)
-                      const UprightControl(child: Icon(Icons.speed, semanticLabel: 'Animation timing')),
+                      const UprightControl(child: TipIcon(Icons.speed, semanticLabel: 'Animation timing')),
                   ],
                 ),
               )),
@@ -864,7 +866,7 @@ class TimelinePanelState extends State<TimelinePanel>
               Builder(
                 builder: (anchor) => IconButton(
                   tooltip: 'Onion skins',
-                  icon: const UprightControl(child: Icon(Icons.filter_none)),
+                  icon: const UprightControl(child: StudioIcon(StudioGlyph.onion)),
                   onPressed: running ? null : () => _onionSettings(anchor),
                 ),
               ),
@@ -878,7 +880,7 @@ class TimelinePanelState extends State<TimelinePanel>
             if (!expanded)
               action(
                 'Add drawing here',
-                Icons.add_box_outlined,
+                const TipIcon(Icons.add_box_outlined),
                 () => doc.addMediaDrawing(),
               ),
             Expanded(
@@ -950,7 +952,7 @@ class TimelinePanelState extends State<TimelinePanel>
                   : () {
                       _showVideoSeek(doc.seekVideo(nextUndrawn), widget.change);
                     },
-              icon: Icon(
+              icon: TipIcon(
                 nextUndrawn == null ? Icons.done_all : Icons.skip_next,
               ),
             ),
@@ -971,7 +973,7 @@ class TimelinePanelState extends State<TimelinePanel>
                 }
               },
             )),
-            action('Append drawing after media', Icons.post_add, () {
+            action('Append drawing after media', const TipIcon(Icons.post_add), () {
               final added = doc.appendMediaDrawing();
               if (added) {
                 setState(() {});

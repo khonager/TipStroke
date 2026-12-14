@@ -6,6 +6,7 @@ import 'dart:typed_data';
 import 'package:archive/archive_io.dart';
 import 'package:flutter/foundation.dart' show compute;
 import 'package:flutter/material.dart';
+import 'tip_icon.dart';
 import 'package:image/image.dart' as img;
 
 import 'mp4_export.dart';
@@ -1032,7 +1033,7 @@ class _ClipDialogState extends State<_ClipDialog> {
           if (widget.allowStill)
             TextButton.icon(
               onPressed: busy ? null : () => Navigator.pop(context, true),
-              icon: const Icon(Icons.image_outlined),
+              icon: const TipIcon(Icons.image_outlined),
               label: const Text('Export current frame as an image'),
             ),
           if (busy && savingTo != null) ...[
@@ -1053,7 +1054,7 @@ class _ClipDialogState extends State<_ClipDialog> {
         ),
         TextButton.icon(
           onPressed: busy ? null : () => save(share: true),
-          icon: const Icon(Icons.ios_share),
+          icon: const TipIcon(Icons.ios_share),
           label: const Text('Share'),
         ),
         FilledButton(onPressed: busy ? null : save, child: const Text('Save')),

@@ -1,5 +1,6 @@
 import 'dart:io';
 import 'package:flutter/material.dart';
+import 'tip_icon.dart';
 import 'package:flutter/services.dart';
 import 'canvas_presets.dart';
 import 'paper_size_browser.dart';
@@ -286,7 +287,7 @@ class _NewDrawingState extends State<_NewDrawingDialog> {
                         : pinned.length >= capacity
                         ? 'Shortcut row full'
                         : 'Pin preset',
-                    icon: Icon(
+                    icon: TipIcon(
                       prefs.favorites.contains(item)
                           ? Icons.star
                           : Icons.star_border,
@@ -304,7 +305,7 @@ class _NewDrawingState extends State<_NewDrawingDialog> {
                   if (prefs.custom.any((p) => p.name == item))
                     IconButton(
                       tooltip: 'Delete preset',
-                      icon: const Icon(Icons.delete_outline),
+                      icon: const TipIcon(Icons.delete_outline),
                       onPressed: saving
                           ? null
                           : () => persist(() {
@@ -345,7 +346,7 @@ class _NewDrawingState extends State<_NewDrawingDialog> {
           if (widget.fromImage != null)
             IconButton(
               tooltip: 'From image',
-              icon: const Icon(Icons.add_photo_alternate_outlined),
+              icon: const TipIcon(Icons.add_photo_alternate_outlined),
               onPressed: saving ? null : widget.fromImage,
             ),
         ],
@@ -409,7 +410,7 @@ class _NewDrawingState extends State<_NewDrawingDialog> {
                   height: dims.height,
                   layout: pageLayout,
                 )),
-          icon: const Icon(Icons.check_rounded),
+          icon: const TipIcon(Icons.check_rounded),
           label: const Text('Create'),
         ),
       ],

@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import 'tip_icon.dart';
 import 'package:flutter/gestures.dart';
 
 import 'brush_source.dart';
@@ -115,24 +116,24 @@ class _BrushSourceControlsState extends State<BrushSourceControls> {
 
             IconButton(
               tooltip: 'Import $name image',
-              icon: const Icon(Icons.add_photo_alternate_outlined),
+              icon: const TipIcon(Icons.add_photo_alternate_outlined),
               onPressed: busy ? null : () => edit(false),
             ),
             IconButton(
               tooltip: 'Draw $name source',
-              icon: const Icon(Icons.draw_outlined),
+              icon: const TipIcon(Icons.draw_outlined),
               onPressed: busy ? null : () => edit(true),
             ),
             IconButton(
               tooltip: 'Invert $name',
-              icon: const Icon(Icons.invert_colors),
+              icon: const TipIcon(Icons.invert_colors),
               onPressed: busy || source == null
                   ? null
                   : () => widget.onChanged(invertBrushSource(source)),
             ),
             IconButton(
               tooltip: 'Rotate $name clockwise',
-              icon: const Icon(Icons.rotate_right),
+              icon: const TipIcon(Icons.rotate_right),
               onPressed: busy || source == null
                   ? null
                   : () => widget.onChanged(rotateBrushSource(source)),
@@ -319,7 +320,7 @@ class _DrawSourceState extends State<_DrawSource> {
                 IconButton(
                   tooltip: 'Draw white',
                   isSelected: !erase,
-                  icon: const Icon(Icons.edit),
+                  icon: const TipIcon(Icons.edit),
                   onPressed: enabled
                       ? () => setState(() => erase = false)
                       : null,
@@ -327,14 +328,14 @@ class _DrawSourceState extends State<_DrawSource> {
                 IconButton(
                   tooltip: 'Erase to black',
                   isSelected: erase,
-                  icon: const Icon(Icons.auto_fix_normal),
+                  icon: const TipIcon(Icons.auto_fix_normal),
                   onPressed: enabled
                       ? () => setState(() => erase = true)
                       : null,
                 ),
                 IconButton(
                   tooltip: 'Clear source',
-                  icon: const Icon(Icons.clear_all),
+                  icon: const TipIcon(Icons.clear_all),
                   onPressed: enabled
                       ? () => setState(() {
                           pointer = null;

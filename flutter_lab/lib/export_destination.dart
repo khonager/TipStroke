@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'tip_icon.dart';
 import 'package:flutter/services.dart';
 import 'share_activity.dart';
 import 'media_preferences.dart';
@@ -67,7 +68,7 @@ Future<ExportDestination?> chooseExportDestination(
           ExportDestination.files,
         ])
           ListTile(
-            leading: Icon(
+            leading: TipIcon(
               value == ExportDestination.library
                   ? Icons.photo_library_outlined
                   : Icons.folder_outlined,

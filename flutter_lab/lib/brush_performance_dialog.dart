@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'tip_icon.dart';
 import 'package:flutter/services.dart';
 
 import 'brush_performance.dart';
@@ -114,7 +115,7 @@ class _BrushPerformanceDialogState extends State<BrushPerformanceDialog> {
                 IconButton(
                   tooltip: 'Close',
                   onPressed: () => Navigator.pop(context),
-                  icon: const Icon(Icons.close, size: 18),
+                  icon: const TipIcon(Icons.close, size: 18),
                 ),
               ],
             ),
@@ -191,7 +192,7 @@ class _BrushPerformanceDialogState extends State<BrushPerformanceDialog> {
                     ),
                   ),
                   onPressed: copy,
-                  icon: const Icon(Icons.copy_outlined, size: 16),
+                  icon: const TipIcon(Icons.copy_outlined, size: 16),
                   label: Text(copyLabel),
                 ),
               ),

@@ -13,6 +13,7 @@ import 'display_edges.dart';
 import 'gallery_inspection.dart';
 import 'gallery_vault.dart';
 import 'package:flutter/material.dart';
+import 'tip_icon.dart';
 import 'package:flutter/gestures.dart' show DragStartBehavior, HitTestResult, kLongPressTimeout;
 import 'package:flutter/rendering.dart' show BoxHitTestEntry, RenderMetaData;
 import 'package:path_provider/path_provider.dart';
@@ -42,11 +43,13 @@ class GalleryPage extends StatefulWidget {
   const GalleryPage({
     super.key,
     required this.editor,
+    this.openIcons,
     this.supportDirectory,
     this.incomingProjects,
     this.initialRoute = '/',
   });
   final Widget Function(GalleryProject project) editor;
+  final ValueChanged<BuildContext>? openIcons;
   final Directory? supportDirectory;
   final MethodChannel? incomingProjects;
   final String initialRoute;
@@ -725,7 +728,7 @@ class _GalleryPageState extends State<GalleryPage> with SingleTickerProviderStat
               onTap: () => Navigator.pop(context, 'root'),
             ),
           ListTile(
-            leading: const Icon(Icons.create_new_folder_outlined),
+            leading: const TipIcon(Icons.create_new_folder_outlined),
             title: const Text('New stack'),
             onTap: () => Navigator.pop(context, 'new'),
           ),
@@ -1097,7 +1100,7 @@ class _GalleryPageState extends State<GalleryPage> with SingleTickerProviderStat
                       ? 'Cancel arranging'
                       : 'Back to drawings',
                   onPressed: busy ? null : _back,
-                  icon: Icon(reordering ? Icons.close : Icons.arrow_back),
+                  icon: TipIcon(reordering ? Icons.close : Icons.arrow_back),
                 ))
               : null,
           actions: [
@@ -1110,24 +1113,24 @@ class _GalleryPageState extends State<GalleryPage> with SingleTickerProviderStat
               IconButton(
                 tooltip: 'Save order',
                 onPressed: busy ? null : _saveOrder,
-                icon: const Icon(Icons.check),
+                icon: const TipIcon(Icons.check),
               ),
             if (initialized && !trash && !selecting && !reordering)
               compactHeader
                   ? IconButton.filled(
                       onPressed: busy ? null : _new,
                       tooltip: 'New drawing',
-                      icon: const Icon(Icons.add),
+                      icon: const TipIcon(Icons.add),
                     )
                   : FilledButton.icon(
                       onPressed: busy ? null : _new,
-                      icon: const Icon(Icons.add),
+                      icon: const TipIcon(Icons.add),
                       label: const Text('New drawing'),
                     ),
             if (initialized && !trash && !selecting && !reordering)
               PopupMenuButton<String>(
                 tooltip: 'Import',
-                icon: const Icon(Icons.move_to_inbox_outlined),
+                icon: const TipIcon(Icons.move_to_inbox_outlined),
                 enabled: !busy,
                 onSelected: (choice) {
                   switch (choice) {
@@ -1144,7 +1147,7 @@ class _GalleryPageState extends State<GalleryPage> with SingleTickerProviderStat
                     value: 'photo',
                     child: ListTile(
                       contentPadding: EdgeInsets.zero,
-                      leading: Icon(Icons.photo_outlined),
+                      leading: TipIcon(Icons.photo_outlined),
                       title: Text('Photo'),
                     ),
                   ),
@@ -1152,7 +1155,7 @@ class _GalleryPageState extends State<GalleryPage> with SingleTickerProviderStat
                     value: 'clip',
                     child: ListTile(
                       contentPadding: EdgeInsets.zero,
-                      leading: Icon(Icons.movie_outlined),
+                      leading: TipIcon(Icons.movie_outlined),
                       title: Text('GIF or video'),
                     ),
                   ),
@@ -1160,7 +1163,7 @@ class _GalleryPageState extends State<GalleryPage> with SingleTickerProviderStat
                     value: 'package',
                     child: ListTile(
                       contentPadding: EdgeInsets.zero,
-                      leading: Icon(Icons.folder_open_outlined),
+                      leading: TipIcon(Icons.folder_open_outlined),
                       title: Text('TipStroke project'),
                     ),
                   ),
@@ -1173,7 +1176,7 @@ class _GalleryPageState extends State<GalleryPage> with SingleTickerProviderStat
                 stack == null)
               IconButton(
                 tooltip: 'Settings',
-                icon: const Icon(Icons.settings_outlined),
+                icon: const TipIcon(Icons.settings_outlined),
                 onPressed: busy ? null : _openSettings,
               ),
             if (selecting) ...[
@@ -1181,7 +1184,7 @@ class _GalleryPageState extends State<GalleryPage> with SingleTickerProviderStat
                 tooltip: allSelected
                     ? 'Clear visible selection'
                     : 'Select visible drawings',
-                icon: const Icon(Icons.select_all),
+                icon: const TipIcon(Icons.select_all),
                 onPressed: busy ? null : () => setState(() {
                   if (allSelected) {
                     selected.removeAll(visibleDrawings);
@@ -1192,7 +1195,7 @@ class _GalleryPageState extends State<GalleryPage> with SingleTickerProviderStat
               ),
               IconButton(
                 tooltip: 'Export selected drawings',
-                icon: const Icon(Icons.ios_share),
+                icon: const TipIcon(Icons.ios_share),
                 onPressed: busy || selected.isEmpty
                     ? null
                     : () => exportGallerySelection(
@@ -1227,6 +1230,8 @@ class _GalleryPageState extends State<GalleryPage> with SingleTickerProviderStat
                     _stackAction(stack!, s);
                   } else if (s == 'select') {
                     _selectDrawings();
+                  } else if (s == 'icons') {
+                    widget.openIcons?.call(context);
                   } else if (s == 'review') {
                     _perform(() => showYearReview(context, store, projects), reloadGallery: false);
                   } else if (s == 'sort') {
@@ -1253,6 +1258,8 @@ class _GalleryPageState extends State<GalleryPage> with SingleTickerProviderStat
                     value: 'select',
                     child: Text('Select drawings'),
                   ),
+                  if (widget.openIcons != null)
+                    const PopupMenuItem(value: 'icons', child: Text('Icon legend')),
                   if (stack == null)
                     const PopupMenuItem(value: 'review', child: Text('Year in review')),
                   const PopupMenuItem(value: 'trash', child: Text('Trash')),

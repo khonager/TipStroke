@@ -2,6 +2,7 @@ import 'arrange.dart';
 import 'dart:io';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'tip_icon.dart';
 import 'display_rotation.dart';
 import 'page_book.dart';
 import 'editor_chrome.dart';
@@ -243,7 +244,7 @@ class PageControls extends StatelessWidget {
     final previous = IconButton(
       tooltip: 'Previous page',
       onPressed: book.selected == 0 ? null : () => turn(book.selected - 1),
-      icon: UprightControl(child: Icon(
+      icon: UprightControl(child: TipIcon(
         vertical
             ? Icons.keyboard_arrow_up
             : rtl
@@ -256,7 +257,7 @@ class PageControls extends StatelessWidget {
       onPressed: book.selected + 1 == book.count
           ? add
           : () => turn(book.selected + 1),
-      icon: UprightControl(child: Icon(
+      icon: UprightControl(child: TipIcon(
         book.selected + 1 == book.count
             ? Icons.add
             : vertical
@@ -443,18 +444,18 @@ class _BrowserState extends State<_Browser> {
                   if (draft != null) ...[
                     IconButton(
                       tooltip: 'Cancel arranging pages',
-                      icon: const Icon(Icons.close),
+                      icon: const TipIcon(Icons.close),
                       onPressed: () => endArrange(save: false),
                     ),
                     IconButton(
                       tooltip: 'Apply page order',
-                      icon: const Icon(Icons.check),
+                      icon: const TipIcon(Icons.check),
                       onPressed: () => endArrange(save: true),
                     ),
                   ] else ...[
                     IconButton(
                       tooltip: 'Add page',
-                      icon: const Icon(Icons.note_add_outlined),
+                      icon: const TipIcon(Icons.note_add_outlined),
                       onPressed: () => finish('add'),
                     ),
                     PopupMenuButton<String>(
@@ -515,7 +516,7 @@ class _BrowserState extends State<_Browser> {
                   errorText: error,
                   suffixIcon: IconButton(
                     tooltip: 'Go',
-                    icon: const Icon(Icons.arrow_forward),
+                    icon: const TipIcon(Icons.arrow_forward),
                     onPressed: submit,
                   ),
                 ),

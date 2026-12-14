@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart' show TargetPlatform, defaultTargetPlatform;
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'tip_icon.dart';
 import 'package:flutter/services.dart';
 import 'display_rotation.dart';
 import 'gallery_store.dart';
@@ -167,7 +168,7 @@ class VaultShieldState extends State<VaultShield> with WidgetsBindingObserver {
                   children: [
                     FilledButton.icon(
                       onPressed: prompting ? null : unlock,
-                      icon: const Icon(Icons.lock_outline),
+                      icon: const TipIcon(Icons.lock_outline),
                       label: const Text('Unlock vault'),
                     ),
                     if (error != null) Text(error!),
@@ -324,7 +325,7 @@ class _PrivateDrawingsState extends State<PrivateDrawings> {
       actions: [
         IconButton(
           tooltip: 'Vault passcode',
-          icon: const Icon(Icons.password),
+          icon: const TipIcon(Icons.password),
           onPressed: busy
               ? null
               : () => promptVaultPasscode(
@@ -406,7 +407,7 @@ class _PrivateDrawingsState extends State<PrivateDrawings> {
                             ),
                             IconButton(
                               tooltip: 'Return to gallery',
-                              icon: const Icon(Icons.drive_file_move_outlined),
+                              icon: const TipIcon(Icons.drive_file_move_outlined),
                               onPressed: busy ? null : () => restore(project),
                             ),
                           ],

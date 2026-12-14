@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart' show DragStartBehavior;
 import 'package:flutter/material.dart';
+import 'tip_icon.dart';
 
 import 'sketch.dart';
 
@@ -248,7 +249,7 @@ class _ClipStripState extends State<ClipStrip> {
           width,
           ColoredBox(
             color: colors.primary,
-            child: Icon(
+            child: TipIcon(
               side == _Grip.start ? Icons.chevron_right : Icons.chevron_left,
               color: colors.onPrimary,
             ),

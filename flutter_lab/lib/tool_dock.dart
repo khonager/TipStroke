@@ -2,31 +2,36 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
+import 'tip_icon.dart';
 
 import 'display_rotation.dart';
 import 'editor_panel.dart';
+import 'studio_icon.dart';
 import 'sketch.dart';
 import 'tip_controls.dart';
 
 enum DrawingAction {
-  hand, laser, lassoFill, colorPush;
+  hand,
+  laser,
+  lassoFill,
+  colorPush;
 
   String get label => TrayTool.values.byName(name).label;
   bool get isPointerTool => this == hand || this == laser;
 }
 
 enum TrayTool {
-  fill('Bucket fill', Icon(Icons.format_color_fill_outlined)),
-  colorize('Colorize mask', Icon(Icons.palette_outlined)),
-  smudge('Smudge', Icon(Icons.blur_on)),
-  filter('Blur & bloom', Icon(Icons.flare)),
-  adjust('Adjust tip', Icon(Icons.tune)),
-  hand('Hand', Icon(Icons.pan_tool_outlined)),
-  laser('Laser pointer', Icon(Icons.ads_click)),
+  fill('Bucket fill', TipIcon(Icons.format_color_fill_outlined)),
+  colorize('Colorize mask', StudioIcon(StudioGlyph.mask)),
+  smudge('Smudge', StudioIcon(StudioGlyph.smudge)),
+  filter('Blur & bloom', TipIcon(Icons.flare)),
+  adjust('Adjust tip', TipIcon(Icons.tune)),
+  hand('Hand', TipIcon(Icons.pan_tool_outlined)),
+  laser('Laser pointer', StudioIcon(StudioGlyph.laser)),
   lassoFill('Lasso fill', LassoFillGlyph()),
-  colorPush('Color push', Icon(Icons.swipe_outlined)),
-  transform('Transform', Icon(Icons.transform)),
-  aids('Brush aids', Icon(Icons.architecture));
+  colorPush('Color push', StudioIcon(StudioGlyph.push)),
+  transform('Transform', StudioIcon(StudioGlyph.transform)),
+  aids('Brush aids', TipIcon(Icons.architecture));
 
   const TrayTool(this.label, this.icon);
   final String label;
@@ -146,7 +151,7 @@ class ToolDock extends StatelessWidget {
               ? 'Hold to adjust the tip.'
               : 'Hold to repeat the tool.',
           onPressed: onTools,
-          glyph: visible?.icon ?? const Icon(Icons.dashboard_customize_outlined),
+          glyph: visible?.icon ?? const StudioIcon(StudioGlyph.tools),
         ),
       ),
     ];
@@ -309,15 +314,21 @@ class _ToolFace extends StatelessWidget {
   );
 }
 
-class LassoFillGlyph extends StatelessWidget {
+class LassoFillGlyph extends StatelessWidget implements ReplaceableIcon {
+  @override
+  String get iconId => 'lassoFill';
   const LassoFillGlyph({super.key});
 
   @override
   Widget build(BuildContext context) {
     final theme = IconTheme.of(context);
-    return CustomPaint(
-      size: Size.square(theme.size ?? 20),
-      painter: _LassoPainter(theme.color ?? _ink),
+    return iconArtwork(
+      context,
+      iconId,
+      CustomPaint(
+        size: Size.square(theme.size ?? 20),
+        painter: _LassoPainter(theme.color ?? _ink),
+      ),
     );
   }
 }
@@ -343,7 +354,12 @@ class _LassoPainter extends CustomPainter {
       ..strokeWidth = 2;
     canvas.drawPath(loop, line);
     canvas.drawCircle(const Offset(7, 16), 2.5, Paint()..color = color);
-    canvas.drawPath(Path()..moveTo(8, 17)..quadraticBezierTo(10, 22, 4, 21), line);
+    canvas.drawPath(
+      Path()
+        ..moveTo(8, 17)
+        ..quadraticBezierTo(10, 22, 4, 21),
+      line,
+    );
     canvas.restore();
   }
 
@@ -351,17 +367,24 @@ class _LassoPainter extends CustomPainter {
   bool shouldRepaint(_LassoPainter old) => color != old.color;
 }
 
-class ToolGlyph extends StatelessWidget {
+class ToolGlyph extends StatelessWidget implements ReplaceableIcon {
+  @override
+  String get iconId => 'tool-${tool.name}';
   const ToolGlyph(this.tool);
   final DrawingTool tool;
   @override
   Widget build(BuildContext context) => switch (tool) {
-    DrawingTool.pencil => const Icon(Icons.edit_outlined),
-    DrawingTool.smudge => const Icon(Icons.blur_on_rounded),
-    DrawingTool.select => const Icon(Icons.select_all),
-    DrawingTool.eraser || DrawingTool.pen => CustomPaint(
-      size: const Size.square(20),
-      painter: _NibGlyph(tool, IconTheme.of(context).color ?? _ink),
+    DrawingTool.pencil => const TipIcon(Icons.edit_outlined),
+    DrawingTool.smudge => const StudioIcon(StudioGlyph.smudge),
+    DrawingTool.select => const TipIcon(Icons.select_all),
+    DrawingTool.eraser || DrawingTool.pen => iconArtwork(
+      context,
+      iconId,
+      CustomPaint(
+        size: const Size.square(20),
+        painter: _NibGlyph(tool, IconTheme.of(context).color ?? _ink),
+      ),
+      size: 20,
     ),
   };
 }
@@ -462,13 +485,14 @@ Future<String?> showDrawingToolsTray(
               Expanded(
                 child: Text(
                   'Drawing tools',
-                  style: Theme.of(context).textTheme.titleLarge
-                      ?.copyWith(color: _ink),
+                  style: Theme.of(
+                    context,
+                  ).textTheme.titleLarge?.copyWith(color: _ink),
                 ),
               ),
               IconButton(
                 tooltip: 'Close drawing tools',
-                icon: const Icon(Icons.close, color: _ink),
+                icon: const TipIcon(Icons.close, color: _ink),
                 onPressed: () => Navigator.pop(context),
               ),
             ],

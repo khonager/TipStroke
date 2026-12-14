@@ -5,6 +5,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'tip_icon.dart';
 
 import 'gallery_resample.dart';
 import 'sketch.dart';
@@ -275,7 +276,7 @@ class CanvasPreviewState extends State<CanvasPreview>
                   ),
                   child: const SizedBox.square(
                     dimension: 52,
-                    child: Icon(Icons.delete_outline, color: Colors.white),
+                    child: TipIcon(Icons.delete_outline, color: Colors.white),
                   ),
                 ),
               ),

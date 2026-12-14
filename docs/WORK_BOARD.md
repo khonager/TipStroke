@@ -7,7 +7,7 @@ The native Linux runner opens the shared Flutter gallery. Desktop checks cover d
 
 ## Canvas tools and pinned tips, 14 December
 
-Hand and Laser pointer are in Tools. Canvas actions includes a searchable icon legend. Reordering in Pinned updates the dock on each drop. Verify stylus contact, palm rejection and dragging pins on a phone and tablet.
+Hand and Laser pointer are in Tools. Gallery options and Canvas actions include the [icon legend](ICON_DESIGNS.md), local drafts, PNG and ZIP sharing and release contenders. Verify the Files and share sheets on both mobile hosts. Reordering in Pinned updates the dock on each drop. Verify stylus contact, palm rejection and dragging pins on a phone and tablet.
 
 ## Mobile release verification, 14 December
 

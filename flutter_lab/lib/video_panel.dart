@@ -6,8 +6,10 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import 'tip_icon.dart';
 import 'package:flutter/scheduler.dart';
 import 'editor_panel.dart';
+import 'studio_icon.dart';
 import 'media_import.dart';
 import 'gallery_resample.dart' show decodePreviewPixels;
 import 'motion_export.dart'
@@ -457,7 +459,7 @@ class _VideoPanelState extends State<_VideoPanel> with SingleTickerProviderState
       title: overlay ? 'Arrange overlays' : 'Arrange clips',
       items: track,
       label: (clip) => Text('${edit.clips.indexOf(clip) + 1}. ${clip.name}'),
-      leading: (clip) => Icon(overlay ? Icons.layers_outlined : Icons.movie_outlined),
+      leading: (clip) => TipIcon(overlay ? Icons.layers_outlined : Icons.movie_outlined),
     );
     if (!mounted || doc.videoEdit != edit || order == null ||
         order.indexed.every((pair) => track[pair.$1] == pair.$2)) return;
@@ -626,17 +628,17 @@ class _VideoPanelState extends State<_VideoPanel> with SingleTickerProviderState
               IconButton(
                 tooltip: 'Add overlay at playhead',
                 onPressed: busy ? null : () => _add(overlay: true),
-                icon: const Icon(Icons.layers_outlined),
+                icon: const TipIcon(Icons.layers_outlined),
               ),
             TextButton.icon(
               onPressed: busy ? null : _add,
-              icon: const Icon(Icons.add),
+              icon: const TipIcon(Icons.add),
               label: const Text('Add media'),
             ),
             IconButton(
               tooltip: 'Close video clips',
               onPressed: () => Navigator.pop(context),
-              icon: const Icon(Icons.close),
+              icon: const TipIcon(Icons.close),
             ),
           ],
         ),
@@ -645,14 +647,14 @@ class _VideoPanelState extends State<_VideoPanel> with SingleTickerProviderState
             children: [
               IconButton(
                 tooltip: 'Undo clip edit',
-                icon: const Icon(Icons.undo),
+                icon: const TipIcon(Icons.undo),
                 onPressed: !busy && doc.canUndoVideoEdit
                     ? () => _history(redo: false)
                     : null,
               ),
               IconButton(
                 tooltip: 'Redo clip edit',
-                icon: const Icon(Icons.redo),
+                icon: const TipIcon(Icons.redo),
                 onPressed: !busy && doc.canRedoVideoEdit
                     ? () => _history(redo: true)
                     : null,
@@ -692,7 +694,7 @@ class _VideoPanelState extends State<_VideoPanel> with SingleTickerProviderState
               IconButton(
                 onPressed: _play,
                 tooltip: !_ticker.isActive ? 'Play video' : 'Pause video',
-                icon: Icon(!_ticker.isActive ? Icons.play_arrow : Icons.pause),
+                icon: TipIcon(!_ticker.isActive ? Icons.play_arrow : Icons.pause),
               ),
               Expanded(
                 child: Slider(
@@ -727,7 +729,7 @@ class _VideoPanelState extends State<_VideoPanel> with SingleTickerProviderState
                 padding: const EdgeInsets.only(right: 6),
                 child: ChoiceChip(
                   avatar: edit.isOverlay(i)
-                      ? const Icon(Icons.layers_outlined, size: 16)
+                      ? const TipIcon(Icons.layers_outlined, size: 16)
                       : null,
                   label: Text('${i + 1}. ${edit.clips[i].name}'),
                   selected: i == selected,
@@ -772,12 +774,12 @@ class _VideoPanelState extends State<_VideoPanel> with SingleTickerProviderState
                 IconButton(
                   tooltip: edit.isOverlay(selected) ? 'Arrange overlays' : 'Arrange clips',
                   onPressed: () => _arrangeTrack(edit),
-                  icon: const Icon(Icons.reorder),
+                  icon: const TipIcon(Icons.reorder),
                 ),
               if (edit.isOverlay(selected))
                 PopupMenuButton<int>(
                   tooltip: 'Place overlay in layer stack',
-                  icon: const Icon(Icons.layers_outlined),
+                  icon: const TipIcon(Icons.layers_outlined),
                   initialValue: [
                     for (var i = 0; i < doc.layerCount; i++) doc.layerId(i),
                   ].indexWhere((id) => id == clip.abovePaintLayer),
@@ -800,14 +802,14 @@ class _VideoPanelState extends State<_VideoPanel> with SingleTickerProviderState
                 ),
               IconButton(
                 tooltip: 'Duplicate clip',
-                icon: const Icon(Icons.file_copy_outlined),
+                icon: const StudioIcon(StudioGlyph.duplicate),
                 onPressed: edit.clips.length < 1000
                     ? () => _duplicate(edit)
                     : null,
               ),
               IconButton(
                 tooltip: 'Go to clip time',
-                icon: const Icon(Icons.schedule),
+                icon: const TipIcon(Icons.schedule),
                 onPressed: () => _goToTime(edit, local),
               ),
               TextButton(
@@ -921,7 +923,7 @@ Future<int?> _clipTimeDialog(
             ),
             IconButton(
               tooltip: action,
-              icon: const Icon(Icons.check),
+              icon: const TipIcon(Icons.check),
               onPressed: valid ? () => Navigator.pop(context, us) : null,
             ),
           ],
@@ -950,7 +952,7 @@ class _FadeState extends State<_FadeSlider> {
   Widget build(BuildContext context) => Column(
     children: [
       TextButton.icon(
-        icon: const Icon(Icons.edit_outlined, size: 16),
+        icon: const TipIcon(Icons.edit_outlined, size: 16),
         label: Text(
           'Crossfade ${_seconds(draft?.round() ?? widget.duration)} s',
         ),
@@ -1160,7 +1162,7 @@ class _PoseState extends State<_PoseDialog> {
                 alignment: Alignment.centerRight,
                 child: IconButton(
                   tooltip: 'Back to placement',
-                  icon: const Icon(Icons.close),
+                  icon: const TipIcon(Icons.close),
                   onPressed: () => Navigator.pop(context),
                 ),
               ),
@@ -1420,19 +1422,19 @@ class _PoseState extends State<_PoseDialog> {
             IconButton(
               tooltip: navigating ? 'Move clip' : 'Pan and zoom canvas',
               isSelected: navigating,
-              icon: Icon(
+              icon: TipIcon(
                 navigating ? Icons.open_with : Icons.pan_tool_outlined,
               ),
               onPressed: () => setState(() => navigating = !navigating),
             ),
           IconButton(
             tooltip: 'Transform settings',
-            icon: const Icon(Icons.tune),
+            icon: const TipIcon(Icons.tune),
             onPressed: () => setState(() => expanded = false),
           ),
           IconButton(
             tooltip: 'Preview composed frame',
-            icon: const Icon(Icons.visibility_outlined),
+            icon: const TipIcon(Icons.visibility_outlined),
             onPressed: previewComposition,
           ),
           TextButton(
@@ -1511,7 +1513,7 @@ class _PoseState extends State<_PoseDialog> {
           const Expanded(child: Text('Clip transform')),
           IconButton(
             tooltip: 'Expand placement canvas',
-            icon: const Icon(Icons.open_in_full),
+            icon: const TipIcon(Icons.open_in_full),
             onPressed: () => setState(() => expanded = true),
           ),
         ],

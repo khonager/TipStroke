@@ -3,6 +3,7 @@ import 'dart:ui' show DisplayFeatureType, FontFeature;
 
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
+import 'tip_icon.dart';
 import 'display_rotation.dart';
 import 'display_edges.dart';
 
@@ -255,7 +256,7 @@ class CanvasHeader extends StatelessWidget {
                             child: compact || turns.isOdd
                                 ? const Center(
                                     child: UprightControl(
-                                      child: Icon(
+                                      child: TipIcon(
                                         Icons.layers_outlined,
                                         size: 19,
                                       ),
@@ -265,7 +266,7 @@ class CanvasHeader extends StatelessWidget {
                                     children: [
                                       SizedBox(width: width < 360 ? 5 : 10),
                                       const UprightControl(
-                                        child: Icon(
+                                        child: TipIcon(
                                           Icons.layers_outlined,
                                           size: 19,
                                         ),
@@ -340,12 +341,12 @@ class CanvasHeader extends StatelessWidget {
                     IconButton(
                       tooltip: 'Undo',
                       onPressed: undo,
-                      icon: const UprightControl(child: Icon(Icons.undo)),
+                      icon: const UprightControl(child: TipIcon(Icons.undo)),
                     ),
                     IconButton(
                       tooltip: 'Redo',
                       onPressed: redo,
-                      icon: const UprightControl(child: Icon(Icons.redo)),
+                      icon: const UprightControl(child: TipIcon(Icons.redo)),
                     ),
                     if (width >= 760 && !compact)
                       SizedBox(

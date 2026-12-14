@@ -480,7 +480,7 @@ class _LayerControlsState extends State<_LayerControls>
       items: units,
       label: (unit) => Text(unit.map(doc.layerName).join(' · '),
           maxLines: 2, overflow: TextOverflow.ellipsis),
-      leading: (unit) => Icon(unit.length > 1
+      leading: (unit) => TipIcon(unit.length > 1
           ? Icons.folder_outlined : Icons.layers_outlined),
     );
     if (!mounted || order == null) return;
@@ -567,7 +567,7 @@ class _LayerControlsState extends State<_LayerControls>
 
   Widget actionIcon(
     String label,
-    IconData icon,
+    Widget icon,
     VoidCallback? action, {
     Color? color,
   }) => IconButton(
@@ -576,7 +576,7 @@ class _LayerControlsState extends State<_LayerControls>
     visualDensity: VisualDensity.compact,
     constraints: const BoxConstraints(minWidth: 40, minHeight: 40),
     padding: EdgeInsets.zero,
-    icon: Icon(icon, size: 19, color: color),
+    icon: IconTheme.merge(data: IconThemeData(size: 19, color: color), child: icon),
   );
 
   Future<void> settings(int i) => showDialog<void>(
@@ -612,7 +612,7 @@ class _LayerControlsState extends State<_LayerControls>
                     padding: const EdgeInsets.symmetric(horizontal: 12),
                   ),
                   onPressed: () => update(doc.selectLayerGroup(index)),
-                  icon: Icon(
+                  icon: TipIcon(
                     selected ? Icons.check : Icons.folder_outlined,
                     size: 16,
                   ),
@@ -627,7 +627,7 @@ class _LayerControlsState extends State<_LayerControls>
           ),
           actionIcon(
             'Ungroup',
-            Icons.layers_clear_outlined,
+            const TipIcon(Icons.layers_clear_outlined),
             () => update(doc.ungroup(index)),
           ),
         ],
@@ -743,7 +743,7 @@ class _LayerControlsState extends State<_LayerControls>
                                     color: marker,
                                     shape: BoxShape.circle,
                                   ),
-                                  child: const Icon(
+                                  child: const TipIcon(
                                     Icons.check,
                                     size: 13,
                                     color: Color(0xff201c1b),
@@ -797,7 +797,7 @@ class _LayerControlsState extends State<_LayerControls>
                 ),
               ),
               if (doc.isLayerLocked(i))
-                Icon(Icons.lock_outline, size: 13, color: secondary),
+                TipIcon(Icons.lock_outline, size: 13, color: secondary),
               if (active)
                 RepaintBoundary(
                   child: ValueListenableBuilder<double?>(
@@ -813,16 +813,16 @@ class _LayerControlsState extends State<_LayerControls>
                 opacityLabel(doc.layerOpacity(i)),
               actionIcon(
                 '${expandedLayer == doc.layerId(i) ? 'Collapse' : 'Expand'} settings for ${doc.layerName(i)}',
-                expandedLayer == doc.layerId(i)
+                TipIcon(expandedLayer == doc.layerId(i)
                     ? Icons.expand_less
-                    : Icons.expand_more,
+                    : Icons.expand_more),
                 () => _selectRow(i, expand: true),
               ),
               actionIcon(
                 '${doc.isLayerVisible(i) ? 'Hide' : 'Show'} layer ${i + 1}',
-                doc.isLayerVisible(i)
+                TipIcon(doc.isLayerVisible(i)
                     ? Icons.visibility_outlined
-                    : Icons.visibility_off_outlined,
+                    : Icons.visibility_off_outlined),
                 () => update(doc.setLayerVisible(i, !doc.isLayerVisible(i))),
                 color: doc.isLayerVisible(i) ? textColor : secondary,
               ),
@@ -874,7 +874,7 @@ class _LayerControlsState extends State<_LayerControls>
                     ),
                     actionIcon(
                       'Move, resize or rotate image',
-                      Icons.open_with,
+                      const TipIcon(Icons.open_with),
                       doc.isLayerLocked(i) ? null : () => _transformPhoto(i),
                     ),
                   ],
@@ -885,7 +885,7 @@ class _LayerControlsState extends State<_LayerControls>
                   children: [
                     actionIcon(
                       'Duplicate layer',
-                      Icons.file_copy_outlined,
+                      const StudioIcon(StudioGlyph.duplicate),
                       doc.layerCount + doc.selectedLayerCount <=
                               Sketch.maxLayers
                           ? () => update(doc.duplicateLayer(i))
@@ -893,7 +893,7 @@ class _LayerControlsState extends State<_LayerControls>
                     ),
                     PopupMenuButton<int>(
                       tooltip: 'Clip to layer',
-                      icon: Icon(
+                      icon: TipIcon(
                         Icons.link,
                         color: doc.layerClip(i) != null ? dropColor : null,
                       ),
@@ -915,7 +915,7 @@ class _LayerControlsState extends State<_LayerControls>
                         doc.isReferenceLayer(i)
                             ? 'Turn off Reference strokes'
                             : 'Use as Reference strokes',
-                        Icons.border_color_outlined,
+                        const StudioIcon(StudioGlyph.reference),
                         () => update(
                           doc.setReferenceLayer(i, !doc.isReferenceLayer(i)),
                         ),
@@ -924,14 +924,14 @@ class _LayerControlsState extends State<_LayerControls>
                     if (photo != null) ...[
                       actionIcon(
                         'Fit image to canvas',
-                        Icons.fit_screen_outlined,
+                        const TipIcon(Icons.fit_screen_outlined),
                         doc.isLayerLocked(i)
                             ? null
                             : () => _resizePhoto(i, fit: true),
                       ),
                       actionIcon(
                         'Original image size',
-                        Icons.photo_size_select_actual_outlined,
+                        const TipIcon(Icons.photo_size_select_actual_outlined),
                         doc.isLayerLocked(i)
                             ? null
                             : () => _resizePhoto(i, fit: false),
@@ -939,12 +939,12 @@ class _LayerControlsState extends State<_LayerControls>
                     ],
                     actionIcon(
                       'Merge down',
-                      Icons.merge_outlined,
+                      const TipIcon(Icons.merge_outlined),
                       doc.canMergeLayerDown(i) ? () => _mergeDown(i) : null,
                     ),
                     actionIcon(
                       'Delete layer',
-                      Icons.delete_outline,
+                      const TipIcon(Icons.delete_outline),
                       doc.layerCount > 1 && !doc.isLayerLocked(i)
                           ? () => update(doc.deleteLayer(i))
                           : null,
@@ -1050,7 +1050,7 @@ class _LayerControlsState extends State<_LayerControls>
   Widget menu(int i) => PopupMenuButton<String>(
     tooltip: 'Options for ${doc.layerName(i)}',
     constraints: const BoxConstraints(minWidth: 180),
-    icon: const Icon(Icons.more_vert, size: 18),
+    icon: const TipIcon(Icons.more_vert, size: 18),
     iconSize: 18,
     padding: EdgeInsets.zero,
     onSelected: (action) async {
@@ -1257,7 +1257,7 @@ class _LayerControlsState extends State<_LayerControls>
           if (doc.selectedLayerCount > 1)
             actionIcon(
               'Duplicate ${doc.selectedLayerCount} selected layers',
-              Icons.file_copy_outlined,
+              const StudioIcon(StudioGlyph.duplicate),
               selectedCount <= availableLayers
                   ? () => update(doc.duplicateLayer(doc.activeLayer))
                   : null,
@@ -1285,18 +1285,18 @@ class _LayerControlsState extends State<_LayerControls>
           if (floating)
             actionIcon(
               'Close layers',
-              Icons.close,
+              const TipIcon(Icons.close),
               () => Navigator.pop(context),
             ),
           if (!floating) ...[
             actionIcon(
               'Import photo',
-              Icons.add_photo_alternate_outlined,
+              const TipIcon(Icons.add_photo_alternate_outlined),
               canImport ? importPhoto : null,
             ),
             TextButton.icon(
               onPressed: canAdd ? add : null,
-              icon: const Icon(Icons.add),
+              icon: const TipIcon(Icons.add),
               label: const Text('Add layer'),
             ),
           ],
@@ -1310,7 +1310,7 @@ class _LayerControlsState extends State<_LayerControls>
           Expanded(
             child: TextButton.icon(
               onPressed: canAdd ? add : null,
-              icon: const Icon(Icons.add, size: 17),
+              icon: const TipIcon(Icons.add, size: 17),
               label: const Text('Add layer'),
               style: TextButton.styleFrom(
                 backgroundColor: const Color(0xff34343b),
@@ -1323,7 +1323,7 @@ class _LayerControlsState extends State<_LayerControls>
           Expanded(
             child: TextButton.icon(
               onPressed: canImport ? importPhoto : null,
-              icon: const Icon(Icons.add_photo_alternate_outlined, size: 16),
+              icon: const TipIcon(Icons.add_photo_alternate_outlined, size: 16),
               label: const Text('Import photo'),
               style: TextButton.styleFrom(
                 backgroundColor: const Color(0xff34343b),
@@ -1348,18 +1348,18 @@ class _LayerControlsState extends State<_LayerControls>
             children: [
               actionIcon(
                 'Arrange layers',
-                Icons.reorder,
+                const TipIcon(Icons.reorder),
                 doc.layerCount > 1 ? _arrangeLayers : null,
               ),
               const Spacer(),
               actionIcon(
                 'Active layer settings',
-                Icons.tune,
+                const TipIcon(Icons.tune),
                 () => settings(active),
               ),
               actionIcon(
                 'Delete active layer',
-                Icons.delete_outline,
+                const TipIcon(Icons.delete_outline),
                 doc.layerCount > 1
                     ? () {
                         update(doc.deleteLayer(active));
@@ -1400,7 +1400,7 @@ class _LayerControlsState extends State<_LayerControls>
               ),
               IconButton(
                 tooltip: 'Dismiss memory warning',
-                icon: const Icon(Icons.close, size: 16),
+                icon: const TipIcon(Icons.close, size: 16),
                 onPressed: () => setState(() => doc.hasMemoryWarning = false),
               ),
             ],
@@ -1466,10 +1466,10 @@ class _LayerControlsState extends State<_LayerControls>
                     elevation: 4,
                     child: Padding(padding: const EdgeInsets.all(8), child: Text(clip.name)),
                   ),
-                  child: const SizedBox.square(dimension: 40, child: Icon(Icons.drag_handle)),
+                  child: const SizedBox.square(dimension: 40, child: TipIcon(Icons.drag_handle)),
                 ),
               ))
-            : Icon(overlay ? Icons.layers_outlined : Icons.movie_outlined),
+            : TipIcon(overlay ? Icons.layers_outlined : Icons.movie_outlined),
         title: Text(clip?.name ?? 'Add timed media', maxLines: 1, overflow: TextOverflow.ellipsis),
         subtitle: Text(
           clip == null ? 'Video, GIF or still image'
@@ -1483,7 +1483,7 @@ class _LayerControlsState extends State<_LayerControls>
                 if (widget.onMediaTransform != null)
                   IconButton(
                     tooltip: 'Transform ${clip.name}',
-                    icon: const Icon(Icons.open_with),
+                    icon: const TipIcon(Icons.open_with),
                     onPressed: () {
                       Navigator.pop(context);
                       widget.onMediaTransform!(clip.id);
@@ -1491,14 +1491,14 @@ class _LayerControlsState extends State<_LayerControls>
                   ),
                 if (overlay) IconButton(
                   tooltip: '${clip.overlayHidden ? 'Show' : 'Hide'} ${clip.name}',
-                  icon: Icon(clip.overlayHidden ? Icons.visibility_off_outlined : Icons.visibility_outlined),
+                  icon: TipIcon(clip.overlayHidden ? Icons.visibility_off_outlined : Icons.visibility_outlined),
                   onPressed: () {
                     setState(() => doc.setVideoEdit(edit.replace(index, clip.toggleOverlayVisibility())));
                     widget.onChanged();
                   },
                 ),
               ])
-            : const Icon(Icons.chevron_right),
+            : const TipIcon(Icons.chevron_right),
         onTap: () {
           Navigator.pop(context);
           if (clip != null && widget.onMediaClip != null) {
@@ -1699,7 +1699,7 @@ class _InlineLayerBlendState extends State<_InlineLayerBlend> {
               tooltip: controller == null
                   ? 'Choose blend mode'
                   : 'Close blend modes',
-              icon: const Icon(Icons.blur_on, size: 19),
+              icon: const StudioIcon(StudioGlyph.blend, size: 19),
               onPressed: _toggle,
             ),
           ],
