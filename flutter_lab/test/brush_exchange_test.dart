@@ -54,8 +54,11 @@ void main() {
   testWidgets('favorite and reorder a pinned tip without leaving the chooser', (t) async {
     final prefs = _ChooserPreferences(stock);
     final first = prefs.pinnedTips.first;
+    final second = prefs.pinnedTips[1];
+    var updates = 0;
     await t.pumpWidget(MaterialApp(home: Scaffold(body: BrushShelf(
       library: prefs, active: first, forPin: true, centered: true,
+      onPinsChanged: () => updates++,
     ))));
     await t.tap(find.text('Pinned'));
     await t.pump();
@@ -71,9 +74,14 @@ void main() {
     await t.tap(find.byTooltip('Arrange pinned tips'));
     await t.pump();
     await t.pump(const Duration(milliseconds: 350));
-    await dragRow(t, 0, 1);
-    expect(prefs.pinnedTips.first.id, first.id);
-    await t.tap(find.byTooltip('Save order'));
+    expect(find.byType(Dialog), findsOneWidget);
+    final from = find.byKey(ValueKey('pin-${first.id}'));
+    final to = find.byKey(ValueKey('pin-${second.id}'));
+    await t.dragFrom(t.getCenter(from), t.getCenter(to) - t.getCenter(from));
+    await t.pumpAndSettle();
+    expect(updates, 1);
+    expect(prefs.pinnedTips[1].id, first.id);
+    await t.tap(find.byTooltip('Done arranging'));
     await t.pumpAndSettle();
     expect(prefs.pinnedTips[1].id, first.id);
     await t.tap(find.text('Favorites'));

@@ -614,7 +614,7 @@ class TimelinePanelState extends State<TimelinePanel>
             ),
             action(
               'Duplicate frame',
-              Icons.copy,
+              Icons.file_copy_outlined,
               () => doc.addFrame(duplicate: true),
             ),
             Flexible(
@@ -673,7 +673,7 @@ class TimelinePanelState extends State<TimelinePanel>
               ),
               action(
                 'Duplicate frame',
-                Icons.copy,
+                Icons.file_copy_outlined,
                 () => doc.videoEdit == null
                     ? doc.addFrame(duplicate: true)
                     : doc.addMediaDrawing(duplicate: true),

@@ -50,6 +50,8 @@ import 'brush_preferences.dart';
 import 'tip_controls.dart';
 import 'tip_adjustment_stamp.dart';
 import 'tool_dock.dart';
+import 'laser_pointer.dart';
+import 'icon_legend.dart';
 import 'editor_chrome.dart';
 import 'canvas_preview.dart';
 import 'canvas_presets.dart';
@@ -670,8 +672,13 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     if (prefs == null) return;
     surface.currentState?.abort();
     final previousTipSize = doc.activeBrush?.size;
-    Future<void> equip(LibraryBrush brush) =>
-        _equipBrush(brush, erasing: erasing, pin: pin);
+    // A pin can move while its chooser is still open.
+    String? pinId = pin == null ? null : prefs.pinnedTips[pin].id;
+    Future<void> equip(LibraryBrush brush) async {
+      final slot = prefs.pinnedTips.indexWhere((tip) => tip.id == pinId);
+      await _equipBrush(brush, erasing: erasing, pin: slot < 0 ? null : slot);
+      if (slot >= 0) pinId = brush.id;
+    }
     final position = erasing ? _eraserChooser : pin == null ? _drawingChooser :
         (_pinChooser ??= TipChooserPosition(prefs.favorites.isEmpty ? '/pins' : '/stars'));
     if (category != null) {
@@ -708,6 +715,9 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
         erasing: erasing,
         forPin: pin != null,
         onTipSaved: equip,
+        onPinsChanged: () {
+          if (mounted) setState(() {});
+        },
       );
     final chosen = await showEditorPanel<Object>(
       context,
@@ -1182,92 +1192,82 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     if (action == null || (action == 'fill' && filling)) return;
     final x = point.dx.floor(), y = point.dy.floor();
     setState(() => colorAction = null);
-    if (action == 'pick') {
-      _selectInk(
-        doc.compositePixel(
-          x,
-          y,
-          originalImageColors: colors.originalImageColors,
-        ),
-      );
-    } else {
-      final canvas = surface.currentState;
-      final ink = doc.color;
-      if (doc.colorDropUnavailableReason case final reason?) {
-        prepared?.cancel();
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(reason)));
-        return;
-      }
-      final editable = _editableFill = doc.beginEditableFill(
-        x,
-        y,
-        tolerance: tolerance,
-        gap: fillGap,
-        prepared: prepared,
-      );
-      canvas?.fillFeedback.begin(
-        doc,
-        point,
-        ink,
-        canvas.images,
-        canvas.versions,
-        tileOpacity: canvas.displayedTileOpacity,
-        reducedMotion: MediaQuery.disableAnimationsOf(context),
-      );
-      var changed = false;
-      setState(() {
-        filling = true;
-        _blockingFill = editable == null;
-      });
-      try {
-        changed = editable != null
-            ? await editable.finish(
-                onProgress: (mask) {
-                  if (canvas?.mounted != true) return;
-                  canvas!.fillFeedback.preparationMask = mask;
-                  canvas._schedule();
-                },
-                beforeCommit: () => canvas?.fillFeedback.captureBackdrop(
-                  doc,
-                  canvas.images,
-                  canvas.versions,
-                  tileOpacity: canvas.displayedTileOpacity,
-                ),
-              )
-            : await doc.fillAt(
-                x,
-                y,
-                tolerance: tolerance,
-                gap: fillGap,
-                onPreparing: (plan) => _pendingFill = plan,
-              );
-        if (changed && mounted) {
-          brushPrefs?.activity.record(['tool:Fill']);
-          colors.record(ink);
-          _changed();
-        }
-      } catch (error) {
-        if (mounted)
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('Could not fill the area. $error')),
-          );
-      } finally {
-        _pendingFill = null;
-        _editableFill = null;
-        if (mounted) {
-          if (canvas?.mounted == true)
-            canvas!.fillFeedback.finish(
-              doc,
-              changed,
-              MediaQuery.disableAnimationsOf(context)
-                  ? 0
-                  : (brushPrefs?.gestures ?? initialGestures).fillAnimationMs,
+    final canvas = surface.currentState;
+    final ink = doc.color;
+    if (doc.colorDropUnavailableReason case final reason?) {
+      prepared?.cancel();
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(reason)));
+      return;
+    }
+    final editable = _editableFill = doc.beginEditableFill(
+      x,
+      y,
+      tolerance: tolerance,
+      gap: fillGap,
+      prepared: prepared,
+    );
+    canvas?.fillFeedback.begin(
+      doc,
+      point,
+      ink,
+      canvas.images,
+      canvas.versions,
+      tileOpacity: canvas.displayedTileOpacity,
+      reducedMotion: MediaQuery.disableAnimationsOf(context),
+    );
+    var changed = false;
+    setState(() {
+      filling = true;
+      _blockingFill = editable == null;
+    });
+    try {
+      changed = editable != null
+          ? await editable.finish(
+              onProgress: (mask) {
+                if (canvas?.mounted != true) return;
+                canvas!.fillFeedback.preparationMask = mask;
+                canvas._schedule();
+              },
+              beforeCommit: () => canvas?.fillFeedback.captureBackdrop(
+                doc,
+                canvas.images,
+                canvas.versions,
+                tileOpacity: canvas.displayedTileOpacity,
+              ),
+            )
+          : await doc.fillAt(
+              x,
+              y,
+              tolerance: tolerance,
+              gap: fillGap,
+              onPreparing: (plan) => _pendingFill = plan,
             );
-          setState(() {
-            filling = false;
-            _blockingFill = false;
-          });
-        }
+      if (changed && mounted) {
+        brushPrefs?.activity.record(['tool:Fill']);
+        colors.record(ink);
+        _changed();
+      }
+    } catch (error) {
+      if (mounted)
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not fill the area. $error')),
+        );
+    } finally {
+      _pendingFill = null;
+      _editableFill = null;
+      if (mounted) {
+        if (canvas?.mounted == true)
+          canvas!.fillFeedback.finish(
+            doc,
+            changed,
+            MediaQuery.disableAnimationsOf(context)
+                ? 0
+                : (brushPrefs?.gestures ?? initialGestures).fillAnimationMs,
+          );
+        setState(() {
+          filling = false;
+          _blockingFill = false;
+        });
       }
     }
   }
@@ -1651,7 +1651,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     _changeTool(() {
       drawingAction = action;
       doc.colorPushTip = action == DrawingAction.colorPush;
-      if (action != null || value == DrawingTool.pencil)
+      if ((action != null && !action.isPointerTool) || value == DrawingTool.pencil)
         doc.pixelTip = null;
       doc.tool = value;
       _selectionPanelOpen = true;
@@ -1845,9 +1845,6 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       await _toggleTimeline();
     } else if (v == 'colors') {
       await _openColors();
-    } else if (v == 'pick') {
-      surface.currentState?.abort();
-      setState(() => colorAction = v);
     } else if (v == 'projectExport') {
       surface.currentState?.abort();
       await recording?.drained;
@@ -1987,39 +1984,12 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     builder: (context, constraints) => _buildEditor(context, constraints.biggest),
   );
 
-  void _toggleTouchDrawing() {
-    final prefs = brushPrefs;
-    if (prefs == null) return;
-    surface.currentState?.abort();
-    setState(() {
-      prefs.finger = !prefs.finger;
-      finger = prefs.finger;
-    });
-    _saveBrushPreferences();
-  }
-
   Widget _buildEditor(BuildContext context, Size screen) {
     final turns = EditorDisplay.turnsOf(context);
     final tablet = screen.shortestSide >= 600;
     final tabletRails = tablet && screen.width > screen.height && screen.width >= 900;
     final landscapeRails = !tablet && screen.width > screen.height;
     final gestures = brushPrefs?.gestures ?? initialGestures;
-    final touchMode = IconButton(
-      tooltip: switch (gestures.drag) {
-        FingerDrag.draw => 'Touch draws; switch to navigation',
-        FingerDrag.navigate => 'Touch navigates; switch to drawing',
-        _ => 'Touch mode: ${gestures.drag.label}; switch to drawing',
-      },
-      icon: UprightControl(
-        child: Icon(
-          gestures.drag == FingerDrag.draw
-              ? Icons.draw_outlined
-              : Icons.pan_tool_outlined,
-          size: 19,
-        ),
-      ),
-      onPressed: !ready || brushPrefs == null ? null : _toggleTouchDrawing,
-    );
     Widget pinnedButton(int? index, LibraryBrush? brush) {
       final id = brush?.id ?? _drawingTipId ?? 'current-tip';
       final current = index == null || _drawingTipId == id;
@@ -2346,7 +2316,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
             originalImageColors: colors.originalImageColors,
             selectionShape: selectionShape,
             selectionOperation: selectionOperation,
-            drawingAction: drawingAction,
+            drawingAction: colorAction == null ? drawingAction : null,
             modifyingSelection: _modifyingSelection,
             onSelection: () => setState(() {
               if (!_modifyingSelection &&
@@ -2526,7 +2496,6 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
                     colors: inkControls,
                     exit: Navigator.canPop(context) ? _exitEditor : null,
                     layerName: doc.layerName(doc.activeLayer),
-                    touchMode: touchMode,
                     zoomPercent: zoomPercent,
                     openLayers: (anchor) =>
                         _canvasAction('layers', anchor: anchor),
@@ -2603,15 +2572,14 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
                       tooltip: 'Canvas actions',
                       icon: const UprightControl(child: Icon(Icons.more_horiz)),
                       onSelected: (value) {
-                        if (value == 'touch-mode') {
-                          _toggleTouchDrawing();
+                        if (value == 'legend') {
+                          showIconLegend(context);
                         } else {
                           _canvasAction(value);
                         }
                       },
                       itemBuilder: (_) => [
-                        if (screen.width < 440)
-                          PopupMenuItem(value: 'touch-mode', enabled: ready && brushPrefs != null, child: Text(touchMode.tooltip!)),
+                        const PopupMenuItem(value: 'legend', child: Text('Icon legend')),
                         if (screen.width < 360) ...[
                           const PopupMenuItem(value: 'export', child: Text('Export artwork')),
                           const PopupMenuItem(value: 'projectExport', child: Text('Export editable project')),
@@ -2643,11 +2611,6 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
                           value: 'gestures',
                           enabled: brushPrefs != null,
                           child: const Text('Gestures and pen'),
-                        ),
-                        const PopupMenuDivider(),
-                        const PopupMenuItem(
-                          value: 'pick',
-                          child: Text('Pick color from canvas'),
                         ),
                         const PopupMenuDivider(),
                         const PopupMenuItem(
@@ -2699,9 +2662,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
                             children: [
                               Flexible(
                                 child: Text(
-                                  colorAction == 'pick'
-                                      ? 'Tap the color to sample'
-                                      : 'Tap an area to fill',
+                                  'Tap an area to fill',
                                 ),
                               ),
                               if (colorAction == 'fill')
@@ -3138,7 +3099,11 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
 
   int barrel = 0;
   final hoverPoint = ValueNotifier<Offset?>(null);
-  bool get _showBrushHover => widget.gestures.hover && !widget.navigationOnly &&
+  late final _laser = LaserPointer(this);
+  int? _laserPointer;
+  bool get _hand => widget.drawingAction == DrawingAction.hand;
+  bool get _pointing => widget.drawingAction == DrawingAction.laser;
+  bool get _showBrushHover => !_hand && !_pointing && widget.gestures.hover && !widget.navigationOnly &&
       widget.doc.tool != DrawingTool.select && widget.drawingAction != DrawingAction.lassoFill;
   int? _hoverPointer;
   final _eraserRest = ValueNotifier<Offset?>(null);
@@ -4310,6 +4275,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
     _eraserDelay?.cancel();
     _eraserRest.dispose();
     hoverPoint.dispose();
+    _laser.dispose();
     fingerSample.dispose();
     fillFeedback.dispose();
     fitAnimation.dispose();
@@ -4446,6 +4412,8 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
   }
 
   void abort() {
+    _laserPointer = null;
+    _laser.clear();
     fingerDragShortcut = null;
     fingerSample.value = null;
     _finishStrokeEdge();
@@ -4585,7 +4553,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
     if (e.kind == PointerDeviceKind.touch) {
       chord.down(e.pointer, e.position, e.timeStamp);
       holdTimer?.cancel();
-      if (!widget.navigationOnly && chord.peak == 1 && widget.gestures.hold != PenShortcut.none) {
+      if (!_hand && !_pointing && !widget.navigationOnly && chord.peak == 1 && widget.gestures.hold != PenShortcut.none) {
         holdTimer = Timer(Duration(milliseconds: widget.gestures.holdMs), () {
           if (!mounted || chord.moved || chord.peak != 1) return;
           abort();
@@ -4627,6 +4595,13 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
       return;
     }
     if (navigating || widget.navigationOnly) return;
+    if (_hand || _pointing) stylus = pen(e);
+    if (_hand) return;
+    if (_pointing) {
+      _laserPointer = e.pointer;
+      _laser.start(e.localPosition);
+      return;
+    }
     if (widget.doc.aids.placing != null &&
         (e.kind != PointerDeviceKind.touch ||
             widget.gestures.drag == FingerDrag.draw)) {
@@ -4827,6 +4802,14 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
       return;
     }
     pointers[e.pointer] = e.position;
+    if (_laserPointer == e.pointer) {
+      _laser.move(e.localPosition);
+      return;
+    }
+    if (_hand && !navigating && pointers.length == 1) {
+      _navigate(e.localPosition - (e.position - previousPoint), e.localPosition, 1, 0);
+      return;
+    }
     if (fingerDragShortcut?.pointer == e.pointer) {
       if (fingerDragShortcut?.action == PenShortcut.pick && chord.moved) {
         previewFingerSample(e.localPosition);
@@ -4909,6 +4892,14 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
       mousePanPointer = null;
       return;
     }
+    if (e.pointer == _laserPointer) {
+      _laserPointer = null;
+      if (cancel) {
+        _laser.clear();
+      } else {
+        _laser.release();
+      }
+    }
     if (selectionModifiers.remove(e.pointer)) {
       if (selectionEnd case final point?) setState(() => updateMarquee(point));
       return;
@@ -4970,11 +4961,12 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
         pointers.length == 1 &&
         touchPointers.length == 1 &&
         chord.moved &&
-        widget.gestures.drag == FingerDrag.navigate) {
+        (_hand || widget.gestures.drag == FingerDrag.navigate)) {
       saveOrientation();
       navigating = false;
     }
     if (pen(e)) {
+      if (active == null) stylus = false;
       barrel = e.buttons & (kPrimaryStylusButton | kSecondaryStylusButton);
       if (e.pointer == lastPenEvent?.pointer) lastPenEvent = null;
     }
@@ -5070,7 +5062,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
       setState(() {});
     }
     if (pointers.isEmpty) {
-      if (navigating && fitStart == null) saveOrientation();
+      if ((navigating || _hand) && fitStart == null) saveOrientation();
       navigating = false;
       quickFit.cancel();
       restoreTool();
@@ -5201,6 +5193,12 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
                       doc.diameterAtScale(base * zoom), View.of(context).devicePixelRatio,
                     ),
                   ),
+                ),
+              ),
+            if (_pointing)
+              IgnorePointer(
+                child: RepaintBoundary(
+                  child: CustomPaint(painter: LaserPainter(_laser)),
                 ),
               ),
             ValueListenableBuilder<({Offset at, int color})?>(

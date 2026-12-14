@@ -9,28 +9,28 @@ import 'sketch.dart';
 import 'tip_controls.dart';
 
 enum DrawingAction {
-  lassoFill('Lasso fill', Icons.gesture),
-  colorPush('Color push', Icons.swipe_outlined);
+  hand, laser, lassoFill, colorPush;
 
-  const DrawingAction(this.label, this.icon);
-  final String label;
-  final IconData icon;
+  String get label => TrayTool.values.byName(name).label;
+  bool get isPointerTool => this == hand || this == laser;
 }
 
 enum TrayTool {
-  fill('Bucket fill', Icons.format_color_fill_outlined),
-  colorize('Colorize mask', Icons.palette_outlined),
-  smudge('Smudge', Icons.blur_on),
-  filter('Blur & bloom', Icons.flare),
-  adjust('Adjust tip', Icons.tune),
-  lassoFill('Lasso fill', Icons.gesture),
-  colorPush('Color push', Icons.swipe_outlined),
-  transform('Transform', Icons.transform),
-  aids('Brush aids', Icons.architecture);
+  fill('Bucket fill', Icon(Icons.format_color_fill_outlined)),
+  colorize('Colorize mask', Icon(Icons.palette_outlined)),
+  smudge('Smudge', Icon(Icons.blur_on)),
+  filter('Blur & bloom', Icon(Icons.flare)),
+  adjust('Adjust tip', Icon(Icons.tune)),
+  hand('Hand', Icon(Icons.pan_tool_outlined)),
+  laser('Laser pointer', Icon(Icons.ads_click)),
+  lassoFill('Lasso fill', LassoFillGlyph()),
+  colorPush('Color push', Icon(Icons.swipe_outlined)),
+  transform('Transform', Icon(Icons.transform)),
+  aids('Brush aids', Icon(Icons.architecture));
 
   const TrayTool(this.label, this.icon);
   final String label;
-  final IconData icon;
+  final Widget icon;
   bool get adjustsTip =>
       this == smudge || this == colorPush || this == lassoFill;
 }
@@ -102,7 +102,7 @@ class ToolDock extends StatelessWidget {
         onPressed: () => onSelect(tool),
         adjustment: tool == DrawingTool.eraser ? eraserAdjustment : null,
         compact: compact,
-        glyph: _ToolGlyph(tool),
+        glyph: ToolGlyph(tool),
         hint: tool == DrawingTool.pen && brushName != null
             ? 'Brushes · $brushName'
             : tool == DrawingTool.eraser && eraserName != null
@@ -146,10 +146,7 @@ class ToolDock extends StatelessWidget {
               ? 'Hold to adjust the tip.'
               : 'Hold to repeat the tool.',
           onPressed: onTools,
-          glyph: Icon(
-            visible?.icon ?? Icons.dashboard_customize_outlined,
-            size: 20,
-          ),
+          glyph: visible?.icon ?? const Icon(Icons.dashboard_customize_outlined),
         ),
       ),
     ];
@@ -312,8 +309,50 @@ class _ToolFace extends StatelessWidget {
   );
 }
 
-class _ToolGlyph extends StatelessWidget {
-  const _ToolGlyph(this.tool);
+class LassoFillGlyph extends StatelessWidget {
+  const LassoFillGlyph({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = IconTheme.of(context);
+    return CustomPaint(
+      size: Size.square(theme.size ?? 20),
+      painter: _LassoPainter(theme.color ?? _ink),
+    );
+  }
+}
+
+class _LassoPainter extends CustomPainter {
+  const _LassoPainter(this.color);
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.save();
+    canvas.scale(size.width / 24);
+    final loop = Path()
+      ..moveTo(6, 15)
+      ..cubicTo(-3, 10, 7, 2, 15, 3)
+      ..cubicTo(25, 4, 23, 16, 10, 16)
+      ..close();
+    canvas.drawPath(loop, Paint()..color = color.withValues(alpha: .44));
+    final line = Paint()
+      ..style = PaintingStyle.stroke
+      ..color = color
+      ..strokeCap = StrokeCap.round
+      ..strokeWidth = 2;
+    canvas.drawPath(loop, line);
+    canvas.drawCircle(const Offset(7, 16), 2.5, Paint()..color = color);
+    canvas.drawPath(Path()..moveTo(8, 17)..quadraticBezierTo(10, 22, 4, 21), line);
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(_LassoPainter old) => color != old.color;
+}
+
+class ToolGlyph extends StatelessWidget {
+  const ToolGlyph(this.tool);
   final DrawingTool tool;
   @override
   Widget build(BuildContext context) => switch (tool) {
@@ -452,7 +491,7 @@ Future<String?> showDrawingToolsTray(
                       width: width,
                       child: choice(
                         item.label,
-                        Icon(item.icon),
+                        item.icon,
                         item.name,
                         selected: transforming
                             ? item == TrayTool.transform

@@ -885,7 +885,7 @@ class _LayerControlsState extends State<_LayerControls>
                   children: [
                     actionIcon(
                       'Duplicate layer',
-                      Icons.library_add_outlined,
+                      Icons.file_copy_outlined,
                       doc.layerCount + doc.selectedLayerCount <=
                               Sketch.maxLayers
                           ? () => update(doc.duplicateLayer(i))
@@ -915,7 +915,7 @@ class _LayerControlsState extends State<_LayerControls>
                         doc.isReferenceLayer(i)
                             ? 'Turn off Reference strokes'
                             : 'Use as Reference strokes',
-                        Icons.gesture,
+                        Icons.border_color_outlined,
                         () => update(
                           doc.setReferenceLayer(i, !doc.isReferenceLayer(i)),
                         ),
@@ -1257,7 +1257,7 @@ class _LayerControlsState extends State<_LayerControls>
           if (doc.selectedLayerCount > 1)
             actionIcon(
               'Duplicate ${doc.selectedLayerCount} selected layers',
-              Icons.copy_all,
+              Icons.file_copy_outlined,
               selectedCount <= availableLayers
                   ? () => update(doc.duplicateLayer(doc.activeLayer))
                   : null,

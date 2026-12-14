@@ -800,7 +800,7 @@ class _VideoPanelState extends State<_VideoPanel> with SingleTickerProviderState
                 ),
               IconButton(
                 tooltip: 'Duplicate clip',
-                icon: const Icon(Icons.copy_outlined),
+                icon: const Icon(Icons.file_copy_outlined),
                 onPressed: edit.clips.length < 1000
                     ? () => _duplicate(edit)
                     : null,

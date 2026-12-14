@@ -5,6 +5,10 @@
 The native Linux runner opens the shared Flutter gallery. Desktop checks cover drawing persistence, tablet shortcut binding and MP4 encoding/decoding. Input from a physical XP-Pen remains to be verified. [Linux setup](LINUX.md)
 
 
+## Canvas tools and pinned tips, 14 December
+
+Hand and Laser pointer are in Tools. Canvas actions includes a searchable icon legend. Reordering in Pinned updates the dock on each drop. Verify stylus contact, palm rejection and dragging pins on a phone and tablet.
+
 ## Mobile release verification, 14 December
 
 Android dev 0.1.3-dev.219392980 and TestFlight 124.2 shipped the Tools shortcut and in-place Transform. All eight workflows passed. Direct Select drags now share the Transform preview. Smudge and Color push previews now sample existing ink. Partial eraser opacity is capped per contact. Return after an empty erase also covers margin taps and blank finger taps in navigation mode. Verify large layered selections, repeated pickups, placement, undo and tablet pressure against the full-pressure previews on hardware.

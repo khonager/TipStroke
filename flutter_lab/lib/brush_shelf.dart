@@ -47,6 +47,7 @@ class BrushShelf extends StatefulWidget {
     this.builtIns = const {},
     this.selectedBuiltIn,
     this.onTipSaved,
+    this.onPinsChanged,
   });
   final Map<Object, String> builtIns;
   final Object? selectedBuiltIn;
@@ -57,6 +58,7 @@ class BrushShelf extends StatefulWidget {
   final String? initialCategory;
   final TipChooserPosition? position;
   final ValueChanged<LibraryBrush>? onTipSaved;
+  final VoidCallback? onPinsChanged;
   final BrushPreferences library;
   final LibraryBrush? active;
   @override
@@ -112,6 +114,7 @@ class _BrushShelfState extends State<BrushShelf> {
 
   void _quickSection(String? section) {
     if (section == group) return;
+    _arranging = false;
     group = section;
     widget.position?.section = section;
     _search.clear();
@@ -322,28 +325,58 @@ class _BrushShelfState extends State<BrushShelf> {
     if (open) group = BrushPreferences.categorySection(title);
   }
 
-  Future<void> arrangePins() async {
-    final pins = shelf.pinnedTips;
-    final ordered = await arrangeItems<LibraryBrush>(
-      context,
-      title: 'Arrange pinned tips',
-      items: pins,
-      label: (tip) => Text(tip.name),
-      leading: (tip) => SizedBox(
-        width: 52,
-        child: shelf.pixelTool(tip) != null
-            ? PixelTipPreview(shelf.pixelTool(tip)!)
-            : BrushSpecimen(brush: tip, revision: _sampleRevisions[tip] ?? 0,
-                color: widget.color, height: 28, sample: _shelfSample),
-      ),
-    );
-    if (!mounted || ordered == null) return;
-    await action(() async {
-      for (final (index, tip) in ordered.indexed) {
-        final current = shelf.pinnedTips[index];
-        if (current != tip) shelf.moveInShelf('/pins', tip.id, current.id);
+  bool _arranging = false;
+
+  void arrangePins() {
+    setState(() {
+      quick = true;
+      _quickSection('/pins');
+      _arranging = !_arranging;
+    });
+  }
+
+  void _moveTip(String from, String to) {
+    if (busy || from == to) return;
+    action(() async {
+      if (shelf.moveInShelf(group, from, to) && group == '/pins') {
+        widget.onPinsChanged?.call();
       }
     });
+  }
+
+  Widget _pinTile(LibraryBrush brush, Widget tile) {
+    final feedback = Material(
+      elevation: 5,
+      borderRadius: BorderRadius.circular(12),
+      child: Padding(padding: const EdgeInsets.all(12), child: Text(brush.name)),
+    );
+    final faded = Opacity(opacity: .35, child: tile);
+    return DragTarget<LibraryBrush>(
+      key: ValueKey('pin-${brush.id}'),
+      onWillAcceptWithDetails: (d) => !busy && d.data.id != brush.id,
+      onAcceptWithDetails: (d) => _moveTip(d.data.id, brush.id),
+      builder: (context, candidates, _) => DecoratedBox(
+        position: DecorationPosition.foreground,
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(8),
+          border: candidates.isEmpty ? null :
+              Border.all(color: Theme.of(context).colorScheme.primary, width: 2),
+        ),
+        child: _arranging
+            ? Draggable<LibraryBrush>(
+                data: brush,
+                feedback: feedback,
+                childWhenDragging: faded,
+                child: tile,
+              )
+            : LongPressDraggable<LibraryBrush>(
+                data: brush,
+                feedback: feedback,
+                childWhenDragging: faded,
+                child: tile,
+              ),
+      ),
+    );
   }
 
   Future<void> arrangeCategories() async {
@@ -827,13 +860,14 @@ class _BrushShelfState extends State<BrushShelf> {
                   ),
                   if (group == '/pins' && shelf.pinnedTips.length > 1)
                     IconButton(
-                      tooltip: 'Arrange pinned tips',
-                      icon: const Icon(Icons.reorder),
+                      tooltip: _arranging ? 'Done arranging' : 'Arrange pinned tips',
+                      icon: Icon(_arranging ? Icons.check : Icons.reorder),
                       onPressed: busy ? null : arrangePins,
                     ),
                   TextButton(
                     onPressed: () => setState(() {
                       if (group == BrushPreferences.eraserSection) group = null;
+                      _arranging = false;
                       quick = false;
                       _revealRank();
                     }),
@@ -915,7 +949,7 @@ class _BrushShelfState extends State<BrushShelf> {
                               }
                               final brush = visible[i - builtIns.length];
                               final pixel = shelf.pixelTool(brush);
-                              return ListTile(
+                              final tile = ListTile(
                                 key: ValueKey(brush.id),
                                 dense: true,
                                 contentPadding: const EdgeInsets.symmetric(
@@ -939,14 +973,16 @@ class _BrushShelfState extends State<BrushShelf> {
                                   maxLines: 2,
                                   overflow: TextOverflow.ellipsis,
                                 ),
-                                trailing: widget.erasing && shelf.erasers.contains(brush)
+                                trailing: _arranging ? const Icon(Icons.drag_handle)
+                                    : widget.erasing && shelf.erasers.contains(brush)
                                     ? null : _quickTipActions(brush),
                                 selected: brush.id == widget.active?.id,
                                 selectedTileColor: Theme.of(
                                   context,
                                 ).colorScheme.secondaryContainer,
-                                onTap: () => Navigator.pop(context, brush),
+                                onTap: _arranging ? null : () => Navigator.pop(context, brush),
                               );
+                              return group == '/pins' && !busy ? _pinTile(brush, tile) : tile;
                             },
                           );
                         },
@@ -1228,10 +1264,7 @@ class _BrushShelfState extends State<BrushShelf> {
                       )
                     : null,
                 onReorderItem: (from, to) {
-                  if (busy || from == to) return;
-                  action(() async {
-                    shelf.moveInShelf(group, visible[from].id, visible[to].id);
-                  });
+                  _moveTip(visible[from].id, visible[to].id);
                 },
                 itemCount: visible.length,
                 itemBuilder: (context, index, wide) {

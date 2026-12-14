@@ -295,6 +295,20 @@ void main() {
     final library = t.widget<BrushShelf>(find.byType(BrushShelf));
     expect(library.forPin, isTrue);
     expect(library.active?.id, 'pencil-v1');
+
+    // Reorder directly in the chooser, then replace the moved pin.
+    await t.tap(find.widgetWithText(ChoiceChip, 'Pinned'));
+    await t.pumpAndSettle();
+    final source = t.getCenter(find.byKey(const ValueKey('pin-pencil-v1')));
+    final target = t.getCenter(find.byKey(const ValueKey('pin-ink-v1')));
+    final drag = await t.startGesture(source);
+    await t.pump(const Duration(milliseconds: 600));
+    await drag.moveTo(target);
+    await t.pump();
+    await drag.up();
+    await t.pumpAndSettle();
+    expect(find.byType(BrushShelf), findsOneWidget);
+    expect(t.getCenter(pencil).dx, lessThan(t.getCenter(ink).dx));
     await t.tap(find.widgetWithText(ChoiceChip, 'All'));
     await t.enterText(find.byType(TextField), 'dither');
     await t.pump();

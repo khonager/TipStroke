@@ -118,7 +118,6 @@ void main() {
                     undo: () {},
                     redo: () {},
                     more: PopupMenuButton<int>(itemBuilder: (_) => []),
-                    touchMode: const Icon(Icons.touch_app),
                     zoomPercent: zoom,
                   ),
                   const Spacer(),

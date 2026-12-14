@@ -101,7 +101,6 @@ class CanvasHeader extends StatelessWidget {
     this.besideCamera = false,
     this.edges,
     this.colors,
-    required this.touchMode,
     required this.zoomPercent,
   });
   final bool besideCamera;
@@ -122,7 +121,7 @@ class CanvasHeader extends StatelessWidget {
   }
 
   // With compact controls the left group needs 80 + 4 + 78 logical pixels,
-  // and the right group needs 38 + 4 + 120 (plus touch mode on wider phones).
+  // and the right group needs 38 + 4 + 120.
   static bool canSpanCamera(MediaQueryData media) {
     final width = media.size.width;
     if (width < 360 ||
@@ -136,9 +135,8 @@ class CanvasHeader extends StatelessWidget {
     if (cameras.length != 1) return false;
     final hole = cameras.single.bounds;
     const clearance = 162 + 4 + 3;
-    final right = clearance + (width >= 440 ? 44 : 0);
     return hole.top <= 0 && !hole.isEmpty && hole.left >= clearance &&
-        width - hole.right >= right &&
+        width - hole.right >= clearance &&
         hole.bottom <= 46 &&
         media.padding.top <= hole.bottom + 1;
   }
@@ -147,7 +145,6 @@ class CanvasHeader extends StatelessWidget {
   final VoidCallback? exit, undo, redo;
   final Widget Function(bool withLabel) exportMenu;
   final Widget more;
-  final Widget touchMode;
   final Widget? colors;
   final ValueListenable<int> zoomPercent;
   final ValueChanged<BuildContext> openLayers;
@@ -333,10 +330,6 @@ class CanvasHeader extends StatelessWidget {
                           child: colors,
                         ),
                 ),
-                const SizedBox(width: 4),
-              ],
-              if (width >= 440) ...[
-                ChromeIsland(child: touchMode),
                 const SizedBox(width: 4),
               ],
               ChromeIsland(

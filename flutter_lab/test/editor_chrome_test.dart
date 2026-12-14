@@ -9,6 +9,7 @@ import 'package:ink_lab/canvas_diagnostics.dart';
 import 'package:ink_lab/display_rotation.dart';
 import 'package:ink_lab/editor_chrome.dart';
 import 'package:ink_lab/main.dart';
+import 'package:ink_lab/laser_pointer.dart';
 import 'package:ink_lab/selection_geometry.dart';
 import 'package:ink_lab/timeline_panel.dart';
 import 'package:ink_lab/sketch.dart';
@@ -401,53 +402,67 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
-  testWidgets('the touch mode switches between drawing and navigation', (
-    tester,
-  ) async {
-    final directory = Directory.systemTemp.createTempSync('tipstroke-touch');
-    addTearDown(() => directory.deleteSync(recursive: true));
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: tipStrokeTheme(),
-        home: DrawingPage(
-          sketchFile: File('${directory.path}/sketch'),
-          brushDirectory: directory,
-        ),
-      ),
-    );
-    final surface = find.byKey(const ValueKey('drawing-surface'));
-    Finder icon(String label) =>
-        find.byWidgetPredicate((w) => w is IconButton && w.tooltip == label);
-    final draws = icon('Touch draws; switch to navigation');
-    final navigates = icon('Touch navigates; switch to drawing');
-    final undo = icon('Undo');
-    for (var i = 0; i < 100; i++) {
-      if (surface.evaluate().isNotEmpty &&
-          draws.evaluate().isNotEmpty &&
-          tester.widget<IconButton>(draws).onPressed != null) {
-        break;
-      }
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 12)),
-      );
-      await tester.pump();
+  testWidgets('Hand pans and Laser fades without painting', (tester) async {
+    final view = CanvasSnapshot(tester);
+    await view.open(Sketch());
+    final center = tester.getCenter(view.canvas);
+    Future<void> choose(String label) async {
+      await tester.tap(find.byKey(const ValueKey('dock-tools')));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text(label));
+      await tester.tap(find.text(label));
+      await tester.pumpAndSettle();
     }
-    expect(
-      find.bySemanticsLabel(RegExp(r'Canvas zoom \d+ percent')),
-      findsOneWidget,
+
+    await choose('Hand');
+    for (final kind in [PointerDeviceKind.touch, PointerDeviceKind.stylus]) {
+      final before = view.paper.pan as Offset;
+      await tester.dragFrom(center, const Offset(36, 0), kind: kind);
+      await tester.pump();
+      expect((view.paper.pan as Offset).dx, closeTo(before.dx + 36, .01));
+    }
+    await choose('Laser pointer');
+    final overlay = find.byWidgetPredicate(
+      (w) => w is CustomPaint && w.painter is LaserPainter,
     );
-    await tester.tap(draws);
+    final laser = (tester.widget<CustomPaint>(overlay).painter as LaserPainter).laser;
+    final pen = await tester.startGesture(center, kind: PointerDeviceKind.stylus);
     await tester.pump();
-    await tester.tapAt(tester.getCenter(surface));
+    expect(laser.visible, isTrue);
+    await pen.moveBy(const Offset(40, 20));
     await tester.pump();
+    await pen.up();
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(laser.visible, isTrue);
+    await tester.pump(LaserPointer.lifetime);
+    expect(laser.visible, isFalse);
+    final undo = find.byWidgetPredicate((w) => w is IconButton && w.tooltip == 'Undo');
     expect(tester.widget<IconButton>(undo).onPressed, isNull);
-    await tester.tap(navigates);
+    await tester.tap(find.byKey(const ValueKey('dock-eraser')));
     await tester.pump();
-    await tester.tapAt(tester.getCenter(surface));
-    await tester.pump();
-    expect(tester.widget<IconButton>(undo).onPressed, isNotNull);
-    await tester.pumpWidget(const SizedBox.shrink());
+    expect(overlay, findsNothing);
+    await view.close();
+  });
+
+  testWidgets('Canvas actions lists searchable icons and omits old shortcuts', (tester) async {
+    final view = CanvasSnapshot(tester);
+    await view.open(Sketch());
+    await tester.tap(find.byTooltip('Canvas actions'));
     await tester.pumpAndSettle();
+    expect(find.textContaining('Touch draws'), findsNothing);
+    expect(find.text('Pick color from canvas'), findsNothing);
+    await tester.tap(find.text('Icon legend'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), '#7');
+    await tester.pump();
+    expect(find.textContaining('Reference strokes'), findsOneWidget);
+    expect(find.textContaining('Lasso fill'), findsNothing);
+    await tester.enterText(find.byType(TextField), 'duplicate');
+    await tester.pump();
+    expect(find.byIcon(Icons.file_copy_outlined), findsOneWidget);
+    await tester.tap(find.byTooltip('Close icon legend'));
+    await tester.pumpAndSettle();
+    await view.close();
   });
 
   for (final (size, textScale) in [
