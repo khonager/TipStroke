@@ -358,6 +358,7 @@ class _GalleryPageState extends State<GalleryPage> with SingleTickerProviderStat
   Future<void> _perform(
     Future<void> Function() action, {
     bool reloadGallery = true,
+    bool? destinationTrash,
   }) async {
     if (busy) return;
     setState(() {
@@ -372,10 +373,15 @@ class _GalleryPageState extends State<GalleryPage> with SingleTickerProviderStat
     } finally {
       if (reloadGallery || error != null) {
         try {
-          projects = await store.list(trash: trash);
+          // Keep the outgoing cards, controls and preview size together until
+          // the destination is ready. A busy frame can paint during any await.
+          final nextTrash = destinationTrash ?? trash;
+          final nextProjects = await store.list(trash: nextTrash);
           await layout.drained;
           await layout.load();
-          if (!trash) await _index.prepare(projects, layout.view);
+          if (!nextTrash) await _index.prepare(nextProjects, layout.view);
+          projects = nextProjects;
+          trash = nextTrash;
         } catch (e) {
           error ??= _message(e);
         }
@@ -899,8 +905,7 @@ class _GalleryPageState extends State<GalleryPage> with SingleTickerProviderStat
 
   Future<void> _toggleTrash() => _perform(() async {
     if (!trash) await store.purgeExpired();
-    trash = !trash;
-  });
+  }, destinationTrash: !trash);
 
   Future<void> _emptyTrash() => _perform(() async {
     final count = projects.length;

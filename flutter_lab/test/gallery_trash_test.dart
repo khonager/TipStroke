@@ -189,6 +189,17 @@ void main() {
       }
       await openTrash();
       final trashSize = await shrink(.8);
+      await t.tap(find.byTooltip('Back to drawings'));
+      // Freeze real file I/O and render the intermediate busy frames.
+      for (var i = 0; i < 3; i++) {
+        await t.pump(const Duration(milliseconds: 16));
+        expect(size(), trashSize);
+        expect(find.text('Empty Trash'), findsOneWidget);
+        expect(find.byKey(ValueKey(a)), findsNothing);
+      }
+      await ready();
+      expect(size(), .35);
+      expect(find.byKey(ValueKey(a)), findsOneWidget);
       await t.pumpWidget(const SizedBox.shrink());
       await launch();
       expect(size(), .35);
