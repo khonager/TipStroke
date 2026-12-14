@@ -14,6 +14,12 @@ class GalleryLayout {
   final order = <String>[];
   int cardWidth = 156;
   double? previewSize;
+  double? trashPreviewSize;
+  final stackPreviewSizes = <String, double>{};
+
+  static double? _size(Object? value) =>
+      value is num && value.isFinite && value >= 0 && value <= 1
+          ? value.toDouble() : null;
   GalleryView view = manualView;
 
   Future<void> load() async {
@@ -34,10 +40,9 @@ class GalleryLayout {
       }
     }
     cardWidth = [156, 220, 320].contains(width) ? width as int : 156;
-    final size = data?['previewSize'];
-    previewSize = size is num && size.isFinite && size >= 0 && size <= 1
-        ? size.toDouble()
-        : null;
+    previewSize = _size(data?['previewSize']);
+    stackPreviewSizes.clear();
+    trashPreviewSize = _size(data?['trashPreviewSize']);
     if (data == null) return;
     view = (
       sort: GallerySort.values.asNameMap()[data['sort']] ?? GallerySort.manual,
@@ -47,6 +52,17 @@ class GalleryLayout {
     stacks
       ..clear()
       ..addAll(Map<String, String>.from(data['stacks'] as Map));
+    // Seed existing folders once from the old shared setting. A missing
+    // value in the new format means the folder still uses its default.
+    final sizes = data['stackPreviewSizes'];
+    if (sizes is Map) {
+      for (final id in stacks.keys) {
+        if (_size(sizes[id]) case final size?) stackPreviewSizes[id] = size;
+      }
+    } else if (previewSize case final size?) {
+      trashPreviewSize = size;
+      for (final id in stacks.keys) stackPreviewSizes[id] = size;
+    }
     membership
       ..clear()
       ..addAll(Map<String, String>.from(data['membership'] as Map));
@@ -76,6 +92,8 @@ class GalleryLayout {
         'order': order,
         'cardWidth': cardWidth,
         if (previewSize != null) 'previewSize': previewSize,
+        if (trashPreviewSize != null) 'trashPreviewSize': trashPreviewSize,
+        'stackPreviewSizes': stackPreviewSizes,
       }),
       flush: true,
     );
@@ -102,6 +120,7 @@ class GalleryLayout {
   String addStack(String name) {
     final id = 'stack-${DateTime.now().microsecondsSinceEpoch}';
     stacks[id] = name;
+    if (previewSize case final size?) stackPreviewSizes[id] = size;
     order.insert(0, id);
     return id;
   }
@@ -109,6 +128,7 @@ class GalleryLayout {
   void unstack(String id) {
     membership.removeWhere((_, v) => v == id);
     stacks.remove(id);
+    stackPreviewSizes.remove(id);
     order.remove(id);
   }
 

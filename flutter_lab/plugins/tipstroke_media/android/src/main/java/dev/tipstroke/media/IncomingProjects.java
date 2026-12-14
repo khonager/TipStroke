@@ -3,9 +3,8 @@ package dev.tipstroke.media;
 import android.content.ContentResolver;
 import android.content.Context;
 import android.content.Intent;
-import android.database.Cursor;
+import android.content.ClipData;
 import android.net.Uri;
-import android.provider.OpenableColumns;
 import io.flutter.plugin.common.BinaryMessenger;
 import io.flutter.plugin.common.MethodChannel;
 import java.io.File;
@@ -13,7 +12,6 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.ArrayDeque;
-import java.util.Locale;
 
 final class IncomingProjects {
     private final Context context;
@@ -37,8 +35,10 @@ final class IncomingProjects {
             new Thread(() -> {
                 try {
                     result.success(stage(uri));
+                } catch (ProjectTooLarge e) {
+                    result.error("open_project", "Project exceeds the 2 GiB limit.", null);
                 } catch (IOException | RuntimeException e) {
-                    result.error("open_project", "Could not read this file. Choose a .tipstroke project.", null);
+                    result.error("open_project", "Could not open the attachment. Save a copy to Files, then choose Import → TipStroke project.", null);
                 }
             }, "TipStroke import").start();
         });
@@ -57,6 +57,10 @@ final class IncomingProjects {
             Object stream = intent.getParcelableExtra(Intent.EXTRA_STREAM);
             uri = stream instanceof Uri ? (Uri) stream : null;
         } else return;
+        ClipData clip = intent.getClipData();
+        if (uri == null && clip != null && clip.getItemCount() == 1) {
+            uri = clip.getItemAt(0).getUri();
+        }
         if (uri == null || !"content".equals(uri.getScheme())) return;
         // Don't re-import on activity recreation.
         intent.setAction(Intent.ACTION_MAIN);
@@ -66,17 +70,12 @@ final class IncomingProjects {
         channel.invokeMethod("available", null);
     }
 
+    private static final class ProjectTooLarge extends IOException {}
+
     private String stage(Uri uri) throws IOException {
         ContentResolver resolver = context.getContentResolver();
-        try (Cursor cursor = resolver.query(uri, new String[]{OpenableColumns.DISPLAY_NAME}, null, null, null)) {
-            if (cursor != null && cursor.moveToFirst()) {
-                int column = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME);
-                String name = column < 0 ? null : cursor.getString(column);
-                if (name != null && name.contains(".") && !name.toLowerCase(Locale.ROOT).endsWith(".tipstroke")) {
-                    throw new IOException("Wrong extension");
-                }
-            }
-        }
+        // Providers can rename projects or deny metadata queries while still
+        // granting read access. The shared importer validates the archive.
         File file = File.createTempFile("incoming-", ".tipstroke", context.getCacheDir());
         try (InputStream input = resolver.openInputStream(uri);
              FileOutputStream output = new FileOutputStream(file)) {
@@ -85,7 +84,7 @@ final class IncomingProjects {
             long size = 0;
             for (int n; (n = input.read(buffer)) != -1;) {
                 size += n;
-                if (size > (2L << 30)) throw new IOException("Project too large");
+                if (size > (2L << 30)) throw new ProjectTooLarge();
                 output.write(buffer, 0, n);
             }
             return file.getPath();

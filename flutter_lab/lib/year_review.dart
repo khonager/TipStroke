@@ -289,7 +289,7 @@ class _YearReviewState extends State<YearReview> {
                         shares == 1
                             ? 'share destination chosen'
                             : 'share destinations chosen',
-                        'Counts reflect choices reported by the share sheet. Delivery is private. Use Add recipient after sharing to label a person or group on this device.',
+                        'Counts reflect choices reported by the share sheet. Delivery is private.',
                       ),
                       ranking('Apps and actions', 'app:'),
                       ranking('People and groups', 'person:'),

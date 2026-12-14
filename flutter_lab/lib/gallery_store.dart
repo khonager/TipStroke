@@ -24,7 +24,11 @@ class GalleryProject {
 }
 
 class GalleryStore {
-  GalleryStore(this.root);
+  GalleryStore(this.root, {DateTime Function()? clock}) : _clock = clock ?? DateTime.now;
+  final DateTime Function() _clock;
+  static const retention = Duration(days: 30);
+  DateTime? nextExpiry;
+  final removedIds = <String>{};
   final Directory root;
   Directory get _projects => Directory('${root.path}/projects');
   Directory get _trash => Directory('${root.path}/trash');
@@ -35,10 +39,12 @@ class GalleryStore {
     await _projects.create(recursive: true);
     await _trash.create(recursive: true);
     await _vault.create(recursive: true);
+    await purgeExpired();
     final old = File('${root.path}/sketch.bin');
     final backup = File('${old.path}.previous');
     const id = 'original-lab-sketch';
-    if (await Directory('${_projects.path}/$id').exists() ||
+    if (await _discarded(id).exists() ||
+        await Directory('${_projects.path}/$id').exists() ||
         await Directory('${_trash.path}/$id').exists() ||
         await Directory('${_vault.path}/$id').exists() ||
         (!await old.exists() && !await backup.exists()))
@@ -191,6 +197,12 @@ class GalleryStore {
         if (name.startsWith('native-')) ids.add(name.substring(7));
       }
     }
+    if (await _discardedCopies.exists()) {
+      await for (final marker in _discardedCopies.list(followLinks: false)) {
+        final id = marker.uri.pathSegments.last;
+        if (marker is File && id.startsWith('native-')) ids.add(id.substring(7));
+      }
+    }
     return ids;
   }
 
@@ -298,8 +310,71 @@ class GalleryStore {
     return _read(await p.directory.rename(path));
   }
 
+  Directory get _discardedCopies => Directory('${root.path}/discarded-copies');
+  File _discarded(String id) => File('${_discardedCopies.path}/$id');
+  File _timestamp(Directory dir) => File('${dir.path}/trashed-at');
+
+  Future<void> _stamp(Directory dir, DateTime now) async {
+    final staging = File('${dir.path}/.trash-${_id()}');
+    await staging.writeAsString(now.toUtc().toIso8601String(), flush: true);
+    await staging.rename(_timestamp(dir).path);
+  }
+
+  void _track(DateTime deadline) {
+    if (nextExpiry == null || deadline.isBefore(nextExpiry!)) nextExpiry = deadline;
+  }
+
+  Future<void> purgeExpired() => _purge(all: false);
+  Future<void> emptyTrash() => _purge(all: true);
+
+  Future<void> _purge({required bool all}) async {
+    final now = _clock().toUtc();
+    nextExpiry = null;
+    await for (final dir in _trash.list(followLinks: false)) {
+      if (dir is! Directory) continue;
+      final id = dir.uri.pathSegments.lastWhere((part) => part.isNotEmpty);
+      if (id.startsWith('.') || !await File('${dir.path}/name.txt').exists()) continue;
+      if (!all) {
+        final marker = _timestamp(dir);
+        final recorded = await marker.exists()
+            ? DateTime.tryParse(await marker.readAsString())?.toUtc() : null;
+        // A drawing's last edit may be years older than its deletion.
+        // Undated trash gets a full recovery window on upgrade.
+        if (recorded == null) await _stamp(dir, now);
+        final deadline = (recorded ?? now).add(retention);
+        if (now.isBefore(deadline)) {
+          _track(deadline);
+          continue;
+        }
+      }
+      // Never delete migration sources or automatically re-import their
+      // discarded editable copies on a subsequent cold start.
+      if (id == 'original-lab-sketch' || id.startsWith('native-')) {
+        await _discardedCopies.create(recursive: true);
+        await _discarded(id).create();
+      }
+      await dir.delete(recursive: true);
+      removedIds.add(id);
+    }
+  }
+
   Future<GalleryProject> move(GalleryProject p, {required bool toTrash}) async {
+    final source = toTrash ? _projects : _trash;
     final dest = toTrash ? _trash : _projects;
-    return _read(await p.directory.rename('${dest.path}/${p.id}'));
+    if (p.directory.parent.path != source.path) {
+      throw const FormatException('This drawing has moved.');
+    }
+    final path = '${dest.path}/${p.id}';
+    if (await Directory(path).exists()) {
+      throw const FormatException('A drawing with this ID already exists.');
+    }
+    if (toTrash) {
+      final now = _clock().toUtc();
+      await _stamp(p.directory, now);
+      _track(now.add(retention));
+    }
+    final moved = await p.directory.rename(path);
+    if (!toTrash && await _timestamp(moved).exists()) await _timestamp(moved).delete();
+    return _read(moved);
   }
 }

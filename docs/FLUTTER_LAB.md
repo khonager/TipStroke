@@ -6,6 +6,10 @@ In Gallery, open **Settings → Export destination** for **Ask every time**, **P
 
 In the brush library, hold and drag a brush to reorder it. **Duplicate and edit** opens Brush Studio. Pencil has separate point size, grain and shading angles. For a stamp tip, use the image and drawing icons under **Stamp shape** and **Grain** to change its source. **Done** keeps your changes and **Cancel** restores your previous tip.
 
+Pinch to resize thumbnails. Drawings, Trash and each stack remember their own size. **Empty Trash** asks for confirmation before permanently deleting the contents. Each drawing expires 30 days after it enters Trash. TipStroke checks on launch, on resume, when opening Trash and while the gallery is running. Existing items without a deletion date get 30 days from the first launch after upgrading.
+
+To move an editable drawing between devices, export **Editable TipStroke project** and transfer the file as a document. On the other device choose **Import → TipStroke project**. If the sending app changes the extension or the system does not offer TipStroke, save the attachment to Files and use the same import command. The importer validates the package contents. Sharing records the destination app locally when the share sheet reports it, without asking for a recipient.
+
 Gallery stacks show up to three overlapping sheets in gallery order, with the first drawing on top.
 
 On the first launch after an update, TipStroke brings older drawings into the Flutter gallery automatically. Drawings keep their stack names and order. Existing editable copies keep their edits and their place in Drawings, Trash, or the vault. If a drawing cannot be read, the gallery shows the error and offers Retry. The original files stay on the device.

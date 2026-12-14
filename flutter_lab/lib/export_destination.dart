@@ -173,9 +173,9 @@ Future<bool> shareExportFiles(BuildContext context, List<XFile> files) async {
       sharePositionOrigin: Rect.fromCenter(center: center, width: 1, height: 1),
     ),
   );
-  if (context.mounted && files.any((f) =>
+  if (files.any((f) =>
       !f.name.endsWith('.tipbrush') && !f.name.endsWith('.tipbrushpack'))) {
-    await noteArtworkShare(context, result);
+    await noteArtworkShare(result);
   }
   return result.status != ShareResultStatus.dismissed;
 }

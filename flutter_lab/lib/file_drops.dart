@@ -16,7 +16,7 @@ class DroppedFile {
   String get name => file.uri.pathSegments.last;
   DropKind get kind {
     final suffix = name.split('.').last.toLowerCase();
-    if (suffix == 'tipstroke') return DropKind.project;
+    if (const {'tipstroke', 'zip', 'bin'}.contains(suffix)) return DropKind.project;
     if (suffix == 'tipbrush' || suffix == 'tipbrushpack')
       return DropKind.brushes;
     if (isMotionFile(suffix)) return DropKind.clip;

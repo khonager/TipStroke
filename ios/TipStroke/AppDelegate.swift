@@ -376,7 +376,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     func scene(_ scene: UIScene, openURLContexts contexts: Set<UIOpenURLContext>) {
         for context in contexts {
             let url = context.url
-            guard url.isFileURL, url.pathExtension.lowercased() == "tipstroke" else { continue }
+            guard url.isFileURL, ["tipstroke", "zip", "bin"].contains(url.pathExtension.lowercased()) else { continue }
             pending.append(url)
         }
         if !pending.isEmpty { projects?.invokeMethod("available", arguments: nil) }

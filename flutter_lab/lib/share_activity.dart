@@ -1,5 +1,4 @@
 import 'dart:io';
-import 'package:flutter/material.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 import 'studio_activity.dart';
@@ -39,12 +38,10 @@ String? shareDestination(ShareResult result) {
   return id;
 }
 
-Future<void> noteArtworkShare(BuildContext context, ShareResult result) async {
+Future<void> noteArtworkShare(ShareResult result) async {
   final app = shareDestination(result);
   if (app == null) return;
   final when = DateTime.now();
-  final messenger = ScaffoldMessenger.maybeOf(context);
-  final navigator = Navigator.of(context, rootNavigator: true);
   late final StudioActivity activity;
   try {
     final support = await getApplicationSupportDirectory();
@@ -56,56 +53,4 @@ Future<void> noteArtworkShare(BuildContext context, ShareResult result) async {
     return;
   }
   activity.record(['app:$app'], at: when);
-  if (messenger == null || !messenger.mounted || !navigator.mounted) return;
-  messenger.showSnackBar(
-    SnackBar(
-      content: Text('Year in review · $app'),
-      persist: false,
-      duration: const Duration(seconds: 6),
-      action: SnackBarAction(
-        label: 'Add recipient',
-        onPressed: () async {
-          final overlay = navigator.overlay;
-          if (overlay == null) return;
-          var label = '';
-          final name = await showDialog<String>(
-            context: overlay.context,
-            builder: (ctx) => AlertDialog(
-              title: const Text('Who did you share with?'),
-              scrollable: true,
-              content: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    'Optional nickname for $app. Saved on this device for your year in review.',
-                  ),
-                  TextField(
-                    autofocus: true,
-                    maxLength: 40,
-                    decoration: const InputDecoration(
-                      labelText: 'Name or group',
-                    ),
-                    onChanged: (v) => label = v,
-                    onSubmitted: (v) => Navigator.pop(ctx, v.trim()),
-                  ),
-                ],
-              ),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.pop(ctx),
-                  child: const Text('Cancel'),
-                ),
-                FilledButton(
-                  onPressed: () => Navigator.pop(ctx, label.trim()),
-                  child: const Text('Save'),
-                ),
-              ],
-            ),
-          );
-          if (name != null && name.isNotEmpty)
-            activity.record(['person:$name · $app'], at: when);
-        },
-      ),
-    ),
-  );
 }

@@ -122,7 +122,9 @@ extension _GalleryGrid on _GalleryPageState {
         scaledCaption: MediaQuery.textScalerOf(context).scale(36),
         headers: headers.keys.toSet(),
         artworkRatios: cells.map((id) => byId[id]?.aspectRatio ?? 1.4),
-        previewSize: _previewSizeDraft ?? layout.previewSize,
+        previewSize: _previewSizeDraft ?? (trash
+            ? layout.trashPreviewSize
+            : stack == null ? layout.previewSize : layout.stackPreviewSizes[stack]),
         requireCaption: trash,
       );
       final showCaption = masonry.caption > 0;
@@ -462,7 +464,7 @@ extension _GalleryGrid on _GalleryPageState {
         builder: (_, _, _) => grid,
       );
       final pinch = GalleryPinch(
-        enabled: !busy && !trash && !selecting && !reordering,
+        enabled: !busy && !selecting && !reordering,
         cache: inspectionCache,
         onStart: (focus) => _startZoom(masonry, focus),
         onScale: _scaleGrid,

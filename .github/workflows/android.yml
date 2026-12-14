@@ -41,6 +41,20 @@ jobs:
           ./gradlew :app:lintDebug :app:assembleDebug
           python3 tools/check-flutter-apk.py --debug app/build/outputs/apk/debug/app-debug.apk
 
+      - name: Export a layered attachment for the Android receiver
+        working-directory: flutter_lab
+        run: |
+          TIPSTROKE_ATTACHMENT_FIXTURE="$GITHUB_WORKSPACE/attachment.tipstroke" flutter test --no-pub test/gallery_transfer_test.dart
+          sudo chmod a+rw /dev/kvm
+      - name: Open a renamed project through Android's content provider
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          script: bash tools/check-project-attachment.sh
+
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:

@@ -164,7 +164,15 @@ class _GalleryPageState extends State<GalleryPage> with SingleTickerProviderStat
   Future<void> _endZoom(bool cancelled) async {
     final next = _previewSizeDraft;
     setState(() {
-      if (!cancelled && next != null) layout.previewSize = next;
+      if (!cancelled && next != null) {
+        if (trash) {
+          layout.trashPreviewSize = next;
+        } else if (stack case final id?) {
+          layout.stackPreviewSizes[id] = next;
+        } else {
+          layout.previewSize = next;
+        }
+      }
       _previewSizeDraft = null;
     });
     if (cancelled || next == null) return;
@@ -190,6 +198,8 @@ class _GalleryPageState extends State<GalleryPage> with SingleTickerProviderStat
 
   @override
   void dispose() {
+    _expiryTimer?.cancel();
+    _lifecycle.dispose();
     _backHover?.cancel();
     widget.incomingProjects?.setMethodCallHandler(null);
     _stopDragScroll();
@@ -207,9 +217,38 @@ class _GalleryPageState extends State<GalleryPage> with SingleTickerProviderStat
   ({int current, int total, String name})? copyProgress;
   bool migrationFailed = false;
   String? error;
+  Timer? _expiryTimer;
+  late final AppLifecycleListener _lifecycle;
+
+  void _scheduleExpiry() {
+    _expiryTimer?.cancel();
+    if (!initialized || store.nextExpiry == null) return;
+    final remaining = store.nextExpiry!.difference(DateTime.now());
+    _expiryTimer = Timer(remaining, _expireTrash);
+  }
+
+  void _expireTrash() {
+    if (!mounted || !initialized || busy || store.nextExpiry == null) return;
+    if (store.nextExpiry!.isAfter(DateTime.now())) {
+      _scheduleExpiry();
+      return;
+    }
+    _perform(store.purgeExpired, reloadGallery: trash);
+  }
+
+  Future<void> _forgetRemoved() async {
+    final ids = store.removedIds;
+    if (ids.isEmpty) return;
+    layout.order.removeWhere(ids.contains);
+    layout.membership.removeWhere((id, _) => ids.contains(id));
+    await layout.save();
+    ids.clear();
+  }
+
   @override
   void initState() {
     super.initState();
+    _lifecycle = AppLifecycleListener(onResume: _expireTrash);
     FileDrops.register(context, _receiveFiles);
     widget.incomingProjects?.setMethodCallHandler((call) async {
       if (call.method != 'available') return;
@@ -236,6 +275,7 @@ class _GalleryPageState extends State<GalleryPage> with SingleTickerProviderStat
       await store.initialize();
       layout = GalleryLayout(store.root);
       await layout.load();
+      await _forgetRemoved();
       initialized = true;
       migrationFailed = false;
       try {
@@ -271,6 +311,7 @@ class _GalleryPageState extends State<GalleryPage> with SingleTickerProviderStat
   void _finishAction() {
     if (!mounted) return;
     setState(() => busy = false);
+    _scheduleExpiry();
     _takeProject();
   }
 
@@ -321,12 +362,14 @@ class _GalleryPageState extends State<GalleryPage> with SingleTickerProviderStat
     });
     try {
       await action();
+      await _forgetRemoved();
     } catch (e) {
       error = _message(e);
     } finally {
       if (reloadGallery || error != null) {
         try {
           projects = await store.list(trash: trash);
+          await layout.drained;
           await layout.load();
           if (!trash) await _index.prepare(projects, layout.view);
         } catch (e) {
@@ -850,7 +893,33 @@ class _GalleryPageState extends State<GalleryPage> with SingleTickerProviderStat
     }
   }
 
-  Future<void> _toggleTrash() => _perform(() async => trash = !trash);
+  Future<void> _toggleTrash() => _perform(() async {
+    if (!trash) await store.purgeExpired();
+    trash = !trash;
+  });
+
+  Future<void> _emptyTrash() => _perform(() async {
+    final count = projects.length;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Empty Trash?'),
+        content: Text('Permanently delete $count ${count == 1 ? 'drawing' : 'drawings'}? This cannot be undone.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: Theme.of(context).colorScheme.error),
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Empty Trash'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true && mounted) {
+      await store.emptyTrash();
+      if (mounted) ScaffoldMessenger.of(context).clearSnackBars();
+    }
+  });
 
   String? _selectionAt(Offset global) {
     final hit = HitTestResult();
@@ -1025,6 +1094,11 @@ class _GalleryPageState extends State<GalleryPage> with SingleTickerProviderStat
                 ))
               : null,
           actions: [
+            if (initialized && trash)
+              TextButton(
+                onPressed: busy || projects.isEmpty ? null : _emptyTrash,
+                child: const Text('Empty Trash'),
+              ),
             if (reordering)
               IconButton(
                 tooltip: 'Save order',
@@ -1207,6 +1281,12 @@ class _GalleryPageState extends State<GalleryPage> with SingleTickerProviderStat
                       child: Text(initialized && !migrationFailed ? 'Dismiss' : 'Retry'),
                     ),
                   ],
+                ),
+              if (trash && projects.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+                  child: Text('Drawings are permanently deleted after 30 days.',
+                      style: Theme.of(context).textTheme.bodySmall),
                 ),
               Expanded(
                 child: ids.isEmpty
