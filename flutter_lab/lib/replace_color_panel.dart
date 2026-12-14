@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart';
-import 'package:flutter/gestures.dart' show DragStartBehavior;
+import 'color_pick_loupe.dart';
 import 'package:flutter/material.dart';
 import 'color_tools.dart';
 import 'selection_geometry.dart';
@@ -11,6 +11,7 @@ import 'tip_icon.dart';
 
 typedef _Preview = ({
   SketchDiskImage image,
+  Rect crop,
   Set<int> layers,
   PixelSelection? mask,
   ColorReplacement rule,
@@ -34,9 +35,10 @@ Uint8List _render(_Preview input) {
 
   var p = 0;
   for (int j = 0; j < input.h; j++) {
-    final y = ((j + .5) * doc.height / input.h).floor();
+    final y = (input.crop.top + (j + .5) * input.crop.height / input.h).floor();
     for (int i = 0; i < input.w; i++) {
-      final x = ((i + .5) * doc.width / input.w).floor();
+      final x = (input.crop.left + (i + .5) * input.crop.width / input.w)
+          .floor();
       changed = false;
       final inside = input.mask?.contains(x, y) ?? true;
       final pixel = doc.compositePixel(
@@ -149,17 +151,19 @@ class _ReplaceColorState extends State<ReplaceColorPanel> {
     rendering = true;
     final request = generation;
     final edge = playing ? 280 : 640;
-    final scale = math.min(1.0, edge / math.max(doc.width, doc.height));
-    final w = math.max(1, (doc.width * scale).round()),
-        h = math.max(1, (doc.height * scale).round());
+    final region = crop;
+    final scale = math.min(1.0, edge / region.longestSide);
+    final w = math.max(1, (region.width * scale).round()),
+        h = math.max(1, (region.height * scale).round());
     final clock = Stopwatch()..start();
     try {
       final bytes = await compute(_render, (
         image: doc.snapshotForFramePreview(frame),
-        layers: original ? <int>{} : layers,
+        crop: region,
+        layers: original || sampleAt != null ? <int>{} : layers,
         mask: mask,
         rule: rule,
-        highlight: highlight && !original,
+        highlight: highlight && !original && sampleAt == null,
         w: w,
         h: h,
       ));
@@ -178,6 +182,7 @@ class _ReplaceColorState extends State<ReplaceColorPanel> {
         return;
       }
       image?.dispose();
+      displayed = region;
       image = next;
       failed = false;
       if (playing) {
@@ -318,66 +323,145 @@ class _ReplaceColorState extends State<ReplaceColorPanel> {
     });
   }
 
+  bool lasso = false;
+  final contacts = <int, Offset>{};
+  bool pinching = false;
+  Offset? sampleAt;
+  int? sample;
+  Sketch? sampleFrame;
+  int? sampleIndex;
+  late final bounds = Rect.fromLTWH(
+    0,
+    0,
+    doc.width.toDouble(),
+    doc.height.toDouble(),
+  );
+  late Rect crop = bounds, displayed = bounds;
+
+  // Read the original cel, never the recolored or downsampled preview.
+  void pick(Offset at, Offset logical) {
+    final x = logical.dx.floor().clamp(0, doc.width - 1);
+    final y = logical.dy.floor().clamp(0, doc.height - 1);
+    if (sampleIndex != frame) {
+      sampleFrame = frame == doc.selectedFrame
+          ? doc
+          : (Sketch()..restoreFromDisk(doc.snapshotForFramePreview(frame)));
+      sampleIndex = frame;
+    }
+    sampleAt = at;
+    sample =
+        sampleFrame!.compositePixel(
+          x,
+          y,
+          originalImageColors: widget.colors.originalImageColors,
+        ) |
+        0xff000000;
+  }
+
   Widget preview() => Center(
     child: AspectRatio(
       aspectRatio: doc.width / doc.height,
       child: LayoutBuilder(
         builder: (_, c) {
-          Offset logical(Offset p) => Offset(
-            p.dx * doc.width / c.maxWidth,
-            p.dy * doc.height / c.maxHeight,
-          );
-          return GestureDetector(
+          final size = c.biggest;
+          final scale = size.width / crop.width;
+          Offset logical(Offset p) => crop.topLeft + p / scale;
+          void end(PointerEvent e, {bool cancel = false}) {
+            if (contacts.remove(e.pointer) == null || contacts.isNotEmpty)
+              return;
+            if (pinching || cancel) {
+              update(() {
+                pinching = false;
+                sampleAt = null;
+                points.clear();
+              });
+            } else if (lasso) {
+              finishLasso();
+            } else {
+              update(() {
+                source = sample!;
+                sampleAt = null;
+                original = false;
+              });
+            }
+          }
+
+          return Listener(
             behavior: HitTestBehavior.opaque,
-            dragStartBehavior: DragStartBehavior.down,
-            onTapUp: playing || rendering
-                ? null
-                : (details) {
-                    final p = logical(details.localPosition);
-                    final sampled = doc.samplePaint(
-                      frame,
-                      p.dx.floor(),
-                      p.dy.floor(),
-                      layers,
-                    );
-                    update(() {
-                      if (sampled == null) {
-                        message = 'Tap paint on a layer in scope.';
-                      } else {
-                        source = sampled;
-                        original = false;
-                      }
-                    });
-                  },
-            onPanStart: playing
-                ? null
-                : (d) => setState(() {
-                    points.clear();
-                    points.add(logical(d.localPosition));
-                  }),
-            onPanUpdate: playing
-                ? null
-                : (d) => setState(() => points.add(logical(d.localPosition))),
-            onPanCancel: () => setState(points.clear),
-            onPanEnd: playing ? null : (_) => finishLasso(),
-            child: ClipRect(
-              child: CustomPaint(
-                foregroundPainter: _Outline(
-                  mask,
-                  List.of(points),
-                  doc.width,
-                  doc.height,
+            onPointerDown: (e) {
+              if (playing || image == null) return;
+              contacts[e.pointer] = e.localPosition;
+              if (contacts.length > 1 || pinching) {
+                setState(() {
+                  pinching = true;
+                  points.clear();
+                  sampleAt = null;
+                });
+              } else if (lasso) {
+                setState(() => points.add(logical(e.localPosition)));
+              } else {
+                update(() => pick(e.localPosition, logical(e.localPosition)));
+              }
+            },
+            onPointerMove: (e) {
+              if (!contacts.containsKey(e.pointer)) return;
+              final old = contacts.values.take(2).toList();
+              contacts[e.pointer] = e.localPosition;
+              if (pinching) {
+                if (contacts.length != 2) return;
+                final a = contacts.values.first, b = contacts.values.last;
+                final focus = logical((old.first + old.last) / 2);
+                final factor =
+                    (a - b).distance /
+                    math.max(1, (old.first - old.last).distance);
+                final zoom = (bounds.width / crop.width * factor).clamp(
+                  1.0,
+                  math.max(16.0, bounds.longestSide / 8),
+                );
+                final next = bounds.size / zoom.toDouble();
+                final start = focus - (a + b) / 2 * (next.width / size.width);
+                setState(
+                  () => crop =
+                      Offset(
+                        start.dx.clamp(0.0, bounds.width - next.width),
+                        start.dy.clamp(0.0, bounds.height - next.height),
+                      ) &
+                      next,
+                );
+              } else if (lasso) {
+                setState(() => points.add(logical(e.localPosition)));
+              } else {
+                setState(() => pick(e.localPosition, logical(e.localPosition)));
+              }
+            },
+            onPointerUp: end,
+            onPointerCancel: (e) => end(e, cancel: true),
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                if (failed)
+                  const Center(child: Text('Preview unavailable'))
+                else if (image == null)
+                  const Center(child: CircularProgressIndicator())
+                else
+                  Positioned.fromRect(
+                    rect:
+                        ((displayed.topLeft - crop.topLeft) * scale) &
+                        (displayed.size * scale),
+                    child: RawImage(
+                      image: image,
+                      fit: BoxFit.fill,
+                      filterQuality: FilterQuality.none,
+                    ),
+                  ),
+                ClipRect(
+                  child: CustomPaint(
+                    painter: _Outline(mask, List.of(points), crop),
+                  ),
                 ),
-                child: failed
-                    ? const Center(child: Text('Preview unavailable'))
-                    : image == null
-                    ? const Center(child: CircularProgressIndicator())
-                    : RawImage(
-                        image: image,
-                        fit: BoxFit.fill,
-                        filterQuality: FilterQuality.none,
-                      ),
-              ),
+                if (sampleAt case final at?)
+                  ColorPickLoupe(area: size, at: at, color: Color(sample!)),
+              ],
             ),
           );
         },
@@ -428,8 +512,30 @@ class _ReplaceColorState extends State<ReplaceColorPanel> {
     children: [
       Row(children: [swatch(true), const SizedBox(width: 8), swatch(false)]),
       const SizedBox(height: 6),
-      const Text(
-        'Tap the preview to sample original paint. Drag to lasso an area.',
+      Row(
+        children: [
+          Expanded(
+            child: SegmentedButton<bool>(
+              segments: const [
+                ButtonSegment(value: false, label: Text('Pick')),
+                ButtonSegment(value: true, label: Text('Lasso')),
+              ],
+              selected: {lasso},
+              onSelectionChanged: (v) => update(() => lasso = v.single),
+            ),
+          ),
+          TextButton(
+            onPressed: crop == bounds
+                ? null
+                : () => update(() => crop = bounds),
+            child: const Text('Fit'),
+          ),
+        ],
+      ),
+      Text(
+        lasso
+            ? 'Drag to outline an area. Pinch to zoom.'
+            : 'Tap or drag to sample. Pinch to zoom.',
       ),
       const SizedBox(height: 12),
       Text(
@@ -694,14 +800,15 @@ class _ReplaceColorState extends State<ReplaceColorPanel> {
 }
 
 class _Outline extends CustomPainter {
-  _Outline(this.mask, this.points, this.width, this.height);
+  _Outline(this.mask, this.points, this.crop);
   final PixelSelection? mask;
   final List<Offset> points;
-  final int width, height;
+  final Rect crop;
   @override
   void paint(Canvas canvas, Size size) {
-    final scale = size.width / width;
-    canvas.scale(scale, size.height / height);
+    final scale = size.width / crop.width;
+    canvas.scale(scale);
+    canvas.translate(-crop.left, -crop.top);
     final path = Path();
     if (mask != null) path.addPath(mask!.path, Offset.zero);
     if (points.isNotEmpty) path.addPolygon(points, false);
@@ -718,5 +825,8 @@ class _Outline extends CustomPainter {
 
   @override
   bool shouldRepaint(_Outline old) =>
-      mask != old.mask || points.isNotEmpty || old.points.isNotEmpty;
+      crop != old.crop ||
+      mask != old.mask ||
+      points.isNotEmpty ||
+      old.points.isNotEmpty;
 }

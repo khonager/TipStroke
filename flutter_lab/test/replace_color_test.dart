@@ -228,7 +228,31 @@ void main() {
       expect(raw, findsOneWidget);
       expect(doc.read(0, 0), skin);
       await t.pump(const Duration(milliseconds: 600));
-      await t.tap(raw);
+      final picker = await t.startGesture(t.getCenter(raw));
+      await t.pump();
+      expect(
+        find.byKey(const ValueKey('finger-color-preview')),
+        findsOneWidget,
+      );
+      await picker.moveBy(const Offset(15, 5));
+      await picker.up();
+      await t.pump();
+      expect(find.byKey(const ValueKey('finger-color-preview')), findsNothing);
+      final center = t.getCenter(raw);
+      final a = await t.startGesture(center - const Offset(30, 0));
+      final b = await t.startGesture(center + const Offset(30, 0));
+      await a.moveBy(const Offset(-35, 0));
+      await b.moveBy(const Offset(35, 0));
+      await a.up();
+      await b.up();
+      await t.pump();
+      expect(
+        t.widget<TextButton>(find.widgetWithText(TextButton, 'Fit')).onPressed,
+        isNotNull,
+      );
+      await t.tap(find.text('Fit'));
+      await t.pump();
+      await t.tap(find.text('Lasso'));
       await canvas.cycle();
       final bounds = t.getRect(raw);
       final pen = await t.startGesture(bounds.topLeft + const Offset(4, 4));
