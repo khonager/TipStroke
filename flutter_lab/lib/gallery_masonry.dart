@@ -1,6 +1,16 @@
 import 'dart:math' as math;
 import 'package:flutter/rendering.dart';
 
+/// A short pile resists nearly all motion. Taller piles bend progressively
+/// more, with a bounded response even during a very fast fling.
+double stackDeflection(int count, double displacement) {
+  if (count < 2) return 0;
+  final threshold = 66 / math.pow(count - 1, 1.8);
+  final excess = math.max(0.0, displacement.abs() - threshold);
+  final flexibility = 1 - math.exp(-(count - 1) / 10);
+  return displacement.sign * flexibility * (1 - math.exp(-excess / 32));
+}
+
 /// Place each successive drawing in the shortest column. The reading order
 /// (top to bottom, then across) follows the user's saved gallery order.
 class GalleryMasonryDelegate extends SliverGridDelegate {
@@ -165,6 +175,24 @@ class GalleryMasonryDelegate extends SliverGridDelegate {
     final tile = _cached!.getGeometryForChildIndex(index);
     return Rect.fromLTWH(tile.crossAxisOffset, gap + tile.scrollOffset - scroll,
         tile.crossAxisExtent, tile.mainAxisExtent);
+  }
+
+  // Bounds in the cover's local coordinates. Restrict the search to the
+  // masonry rows touched by the spill, independent of gallery length.
+  Iterable<Rect> neighbors(int index, Rect area) sync* {
+    final layout = _cached!;
+    final origin = tileBounds(index, 0).topLeft;
+    final first = layout.getMinChildIndexForScrollOffset(
+      origin.dy + area.top - gap,
+    );
+    final last = layout.getMaxChildIndexForScrollOffset(
+      origin.dy + area.bottom - gap,
+    );
+    for (var i = first; i <= last; i++) {
+      if (i == index) continue;
+      final rect = tileBounds(i, 0).shift(-origin);
+      if (rect.overlaps(area)) yield rect;
+    }
   }
 
   double? offsetFor(({int index, double fraction, double y}) anchor) {

@@ -15,6 +15,94 @@ import 'package:ink_lab/sketch_store.dart';
 import 'support/pending_io.dart';
 
 void main() {
+  test(
+    'stack response resists ordinary movement for two sheets and grows with height and speed',
+    () {
+      expect(stackDeflection(2, 60), 0);
+      expect(stackDeflection(2, 95), inExclusiveRange(0, .1));
+      expect(stackDeflection(15, 50), greaterThan(stackDeflection(4, 50)));
+      expect(stackDeflection(15, 50), greaterThan(stackDeflection(15, 15)));
+      expect(stackDeflection(15, -50), -stackDeflection(15, 50));
+    },
+  );
+
+  testWidgets(
+    'the front sheet sizes the stack, back sheets retain their own proportions and settle',
+    (t) async {
+      await t.binding.setSurfaceSize(const Size(380, 550));
+      addTearDown(() => t.binding.setSurfaceSize(null));
+      final support = Directory.systemTemp.createTempSync('stack-geometry');
+      addTearDown(() => support.deleteSync(recursive: true));
+      final store = GalleryStore(Directory('${support.path}/flutter-ink-lab'));
+      final layout = GalleryLayout(store.root);
+      final stack = layout.addStack('Album');
+      await t.runAsync(() async {
+        await store.initialize();
+        for (int i = 0; i < 10; i++) {
+          final item = await store.create(
+            'Drawing $i',
+            initializeDrawing: (file) async {
+              final sketch = Sketch(
+                width: i == 0
+                    ? 80
+                    : i == 2
+                    ? 200
+                    : 20,
+                height: 40,
+              );
+              await SketchStore(file).save(sketch);
+              await saveGalleryThumbnail(sketch, file);
+            },
+          );
+          layout.order.add(item.id);
+          if (i < 6) layout.move(item.id, stack);
+        }
+        await layout.save();
+      });
+      await t.pumpWidget(
+        MaterialApp(
+          home: GalleryPage(
+            supportDirectory: support,
+            editor: (_) => const SizedBox(),
+          ),
+        ),
+      );
+      Finder sheet(int i) => find.byKey(ValueKey('stack-sheet-$i'));
+      for (
+        int i = 0;
+        i < 250 &&
+            (sheet(0).evaluate().isEmpty ||
+                find.byType(LinearProgressIndicator).evaluate().isNotEmpty);
+        i++
+      ) {
+        await t.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
+        await t.pump();
+      }
+      for (final (i, ratio) in [2.0, .5, 3.2].indexed) {
+        expect(t.getSize(sheet(i)).aspectRatio, closeTo(ratio, .001));
+      }
+      final grid =
+          t.widget<GridView>(find.byType(GridView)).gridDelegate
+              as GalleryMasonryDelegate;
+      expect(grid.ratios.first, 2);
+      double difference() =>
+          t.getCenter(sheet(1)).dy - t.getCenter(sheet(0)).dy;
+      final rest = difference();
+      final drag = await t.startGesture(const Offset(310, 380));
+      await drag.moveBy(const Offset(0, -25));
+      await t.pump();
+      await drag.moveBy(const Offset(0, -65));
+      await t.pump(const Duration(milliseconds: 16));
+      expect(difference(), greaterThan(rest + .2));
+      await drag.cancel();
+      await t.pumpAndSettle();
+      expect(difference(), closeTo(rest, .01));
+      await t.pumpWidget(const SizedBox());
+    },
+  );
+
   testWidgets('sort arrow describes the current order and reverses it', (t) async {
     await t.pumpWidget(const MaterialApp(home: Scaffold()));
     final result = chooseGalleryView(t.element(find.byType(Scaffold)),

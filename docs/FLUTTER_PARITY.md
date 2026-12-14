@@ -232,6 +232,11 @@ wide rectangle to show one preview across the entire gallery width. The gallery
 saves the slider position. Between whole column counts the trailing column
 absorbs spare width, then splits into two. Drawings flow into the shortest
 column at their own aspect ratio without changing the saved order.
+Stack covers take their proportions from the first drawing in the current sort.
+Each rear sheet uses its own ratio within the same 0.5–3.2 limits. Neighboring
+drawings stay above the edges of the pile. The rear sheets lag during scrolling
+and spring back at rest. Taller piles respond more readily to movement.
+Reduced motion keeps the sheets stationary.
 Tight overviews hide card captions to give the artwork
 more room. Selection, reordering and Trash keep their card controls visible.
 

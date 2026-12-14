@@ -117,12 +117,33 @@ extension _GalleryGrid on _GalleryPageState {
         }
         cells.add(id);
       }
+      // Sort once in the same order used inside a stack, then group in a
+      // single pass. Cover ratios must be known before laying out the grid.
+      final piles = <String, List<GalleryProject>>{};
+      if (!trash && stack == null && layout.stacks.isNotEmpty) {
+        final remaining = byId.keys.toSet();
+        final ordered = [
+          for (final id in layout.order)
+            if (remaining.remove(id)) id,
+          ...remaining,
+        ];
+        for (final id in _index.arrange(
+          ordered,
+          layout.view,
+          byId,
+          layout.stacks,
+          layout.membership,
+        )) {
+          final parent = layout.membership[id];
+          if (parent != null) (piles[parent] ??= []).add(byId[id]!);
+        }
+      }
       final masonry = GalleryMasonryDelegate.forViewport(
         c,
         preferredWidth: layout.cardWidth,
         scaledCaption: MediaQuery.textScalerOf(context).scale(36),
         headers: headers.keys.toSet(),
-        artworkRatios: cells.map((id) => byId[id]?.aspectRatio ?? 1.4),
+        artworkRatios: cells.map((id) => byId[id]?.aspectRatio ?? piles[id]?.first.aspectRatio ?? 1.4),
         previewSize: _previewSizeDraft ?? (trash
             ? layout.trashPreviewSize
             : stack == null ? layout.previewSize : layout.stackPreviewSizes[stack]),
@@ -154,11 +175,7 @@ extension _GalleryGrid on _GalleryPageState {
           final id = cells[index],
               project = byId[id],
               name = project?.name ?? layout.stacks[id]!;
-          final members = project == null
-              ? _sorted(id, byId)
-                    .map((child) => byId[child]!)
-                    .toList()
-              : <GalleryProject>[];
+          final members = piles[id] ?? const <GalleryProject>[];
           final group = project != null
               ? [id]
               : members.map((p) => p.id).toList();
@@ -212,7 +229,7 @@ extension _GalleryGrid on _GalleryPageState {
               fit: BoxFit.cover,
             );
           } else {
-            face = _StackCover(members, thumbnailEdge);
+            face = _StackCover(members, thumbnailEdge, _stackMotion, masonry, index);
           }
           if (trash && project != null && !showCaption) {
             // Keep the entire thumbnail tappable when the restore row is hidden.
@@ -243,7 +260,7 @@ extension _GalleryGrid on _GalleryPageState {
           Widget card = Material(
             key: ValueKey(id),
             color: Colors.transparent,
-            clipBehavior: Clip.antiAlias,
+            clipBehavior: project == null ? Clip.none : Clip.antiAlias,
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(3),
             ),
@@ -357,7 +374,7 @@ extension _GalleryGrid on _GalleryPageState {
                   child: Transform.rotate(
                     angle: const [0.0, -.13, .13][sheet] * k,
                     child: Transform.scale(
-                      scale: t + k * .76 * _cover.width / target.width,
+                      scale: t + k * .84 * _cover.width / target.width,
                       child: Opacity(opacity: index < 3 ? t : t * t, child: child),
                     ),
                   ),
@@ -505,7 +522,10 @@ extension _GalleryGrid on _GalleryPageState {
                   );
                 },
               ),
-            pinch,
+            NotificationListener<ScrollUpdateNotification>(
+              onNotification: piles.isEmpty ? null : _scrollStacks,
+              child: pinch,
+            ),
           ]),
         ),
       );
@@ -513,57 +533,132 @@ extension _GalleryGrid on _GalleryPageState {
   );
 }
 
-/// Show the first drawing on top, in the same order as the open stack.
+/// The front sheet determines the layout. Back sheets may spill into the gaps,
+/// but never across the artwork or captions of surrounding cards.
 class _StackCover extends StatelessWidget {
-  const _StackCover(this.members, this.thumbnailEdge);
+  const _StackCover(
+    this.members,
+    this.thumbnailEdge,
+    this.motion,
+    this.grid,
+    this.index,
+  );
 
   final List<GalleryProject> members;
   final int? thumbnailEdge;
+  final Animation<double> motion;
+  final GalleryMasonryDelegate grid;
+  final int index;
+
+  Widget sheet(int i) => DecoratedBox(
+    key: ValueKey('stack-sheet-$i'),
+    decoration: const BoxDecoration(
+      color: Color(0xff292b30),
+      boxShadow: [
+        BoxShadow(color: Colors.black54, blurRadius: 5, offset: Offset(0, 2)),
+      ],
+    ),
+    child: DecoratedBox(
+      position: DecorationPosition.foreground,
+      decoration: BoxDecoration(
+        color: const [null, Color(0x29000000), Color(0x48000000)][i],
+      ),
+      child: i < members.length
+          ? artworkImage(
+              galleryThumbnail(members[i], maxEdge: thumbnailEdge),
+              fit: BoxFit.cover,
+            )
+          : const SizedBox.expand(),
+    ),
+  );
 
   @override
-  Widget build(BuildContext context) => Stack(
-    fit: StackFit.expand,
-    children: [
-      for (var i = members.length.clamp(2, 3) - 1; i >= 0; i--)
-        FractionallySizedBox(
-          key: ValueKey('stack-sheet-$i'),
-          widthFactor: .76,
-          heightFactor: .76,
-          alignment: const [
-            Alignment.center,
-            Alignment(-.54, -.28),
-            Alignment(.54, -.28),
-          ][i],
-          child: Transform.rotate(
-            angle: const [0.0, -.13, .13][i],
-            child: DecoratedBox(
-              decoration: const BoxDecoration(
-                color: Colors.transparent,
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black54,
-                    blurRadius: 5,
-                    offset: Offset(0, 2),
-                  ),
-                ],
-              ),
-              child: DecoratedBox(
-                position: DecorationPosition.foreground,
-                decoration: BoxDecoration(
-                  color: const [null, Color(0x29000000), Color(0x48000000)][i],
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (_, bounds) {
+      final size = bounds.biggest;
+      final w = size.width, h = size.height;
+      Widget back(int i) {
+        final ratio = i < members.length
+            ? members[i].aspectRatio.clamp(.5, 3.2)
+            : w / h;
+        final width = math.min(.87 * w, (h + .42 * w) * ratio);
+        final side = i == 1 ? -1.0 : 1.0;
+        final center = Offset(w * (.5 + side * .085), h * .46);
+        return Positioned.fromRect(
+          rect: Rect.fromCenter(
+            center: center,
+            width: width,
+            height: width / ratio,
+          ),
+          child: AnimatedBuilder(
+            animation: motion,
+            child: sheet(i),
+            builder: (_, child) {
+              final lag =
+                  stackDeflection(members.length, motion.value) *
+                  (i == 1 ? .7 : 1);
+              return Transform.translate(
+                offset: Offset(side * lag * w * .025, lag * w * .14),
+                child: Transform.rotate(
+                  angle: side * (.13 + lag * .14),
+                  child: child,
                 ),
-                child: i < members.length
-                    ? artworkImage(
-                        galleryThumbnail(members[i], maxEdge: thumbnailEdge),
-                        fit: BoxFit.cover,
-                      )
-                    : const SizedBox.expand(),
-              ),
+              );
+            },
+          ),
+        );
+      }
+
+      return Stack(
+        fit: StackFit.expand,
+        clipBehavior: Clip.none,
+        children: [
+          ClipPath(
+            clipper: _BehindDrawings(grid, index),
+            clipBehavior: Clip.hardEdge,
+            child: Stack(
+              clipBehavior: Clip.none,
+              children: [
+                for (int i = members.length.clamp(2, 3) - 1; i >= 1; i--)
+                  back(i),
+              ],
             ),
           ),
-        ),
-    ],
+          FractionallySizedBox(
+            widthFactor: .84,
+            heightFactor: .84,
+            child: sheet(0),
+          ),
+        ],
+      );
+    },
   );
+}
+
+class _BehindDrawings extends CustomClipper<Path> {
+  const _BehindDrawings(this.grid, this.index);
+  final GalleryMasonryDelegate grid;
+  final int index;
+
+  @override
+  Path getClip(Size size) {
+    final area = (Offset.zero & size).inflate(size.width * .6);
+    final path = Path()
+      ..fillType = PathFillType.evenOdd
+      ..addRect(area);
+    for (final rect in grid.neighbors(index, area)) {
+      path.addRect(area.intersect(rect));
+    }
+    if (grid.caption > 0)
+      path.addRect(
+        Rect.fromLTWH(0, size.height, size.width, grid.caption).intersect(area),
+      );
+    return path;
+  }
+
+  @override
+  bool shouldReclip(_BehindDrawings old) =>
+      grid != old.grid || index != old.index;
 }
 
 /// Resolve the focal card against the new grid before painting a zoom frame.

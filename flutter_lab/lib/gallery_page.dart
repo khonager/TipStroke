@@ -13,6 +13,7 @@ import 'display_edges.dart';
 import 'gallery_inspection.dart';
 import 'gallery_vault.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/physics.dart';
 import 'tip_icon.dart';
 import 'package:flutter/gestures.dart' show DragStartBehavior, HitTestResult, kLongPressTimeout;
 import 'package:flutter/rendering.dart' show BoxHitTestEntry, RenderMetaData;
@@ -57,7 +58,7 @@ class GalleryPage extends StatefulWidget {
   State<GalleryPage> createState() => _GalleryPageState();
 }
 
-class _GalleryPageState extends State<GalleryPage> with SingleTickerProviderStateMixin {
+class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin {
   late Directory support;
   late GalleryStore store;
   late GalleryLayout layout;
@@ -148,6 +149,27 @@ class _GalleryPageState extends State<GalleryPage> with SingleTickerProviderStat
   List<String>? _draftOrder;
   bool get reordering => _draftOrder != null;
   final _gridScroll = _GalleryScroll();
+  late final _stackMotion = AnimationController.unbounded(vsync: this);
+
+  bool _scrollStacks(ScrollUpdateNotification event) {
+    final delta = event.scrollDelta ?? 0;
+    if (event.depth != 0 ||
+        delta == 0 ||
+        MediaQuery.disableAnimationsOf(context))
+      return false;
+    final lag = (_stackMotion.value + delta * .42).clamp(-100.0, 100.0);
+    _stackMotion.animateWith(
+      SpringSimulation(
+        const SpringDescription(mass: 1, stiffness: 160, damping: 15),
+        lag,
+        0,
+        _stackMotion.velocity,
+        snapToEnd: true,
+      ),
+    );
+    return false;
+  }
+
   double? _previewSizeDraft;
   double _startSize = 0;
   ({int index, double fraction, double y})? _zoomAnchor;
@@ -210,6 +232,7 @@ class _GalleryPageState extends State<GalleryPage> with SingleTickerProviderStat
     FileDrops.remove(context);
     _entrance.dispose();
     _previous?.dispose();
+    _stackMotion.dispose();
     _gridScroll.dispose();
     _dropHighlight.dispose();
     super.dispose();

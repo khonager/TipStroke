@@ -27,7 +27,7 @@ The editor now fits the outside corners of its controls to reported display curv
 
 ## Gallery and project handoff, 14 December
 
-The gallery remembers pinch size separately for each stack and Trash. A folder change publishes the new cards and zoom together after loading. Trash uses the same gradual thumbnail sizing as the main gallery. Tap a compact thumbnail to reveal Restore when captions are hidden. Trash supports confirmed bulk deletion and a 30-day recovery window. Successful shares record only the reported app or action. Android opens project attachments without depending on provider display names. The gallery transfer test exports two layers, imports a renamed copy into an empty gallery and saves another layer. Android CI also sends that export through a content URI on API 35. Check real chat attachment permissions on hardware.
+Stack covers follow the front drawing’s proportions. Rear sheets lag behind fast scrolling, with more motion for taller stacks. The gallery remembers pinch size separately for each stack and Trash. A folder change publishes the new cards and zoom together after loading. Trash uses the same gradual thumbnail sizing as the main gallery. Tap a compact thumbnail to reveal Restore when captions are hidden. Trash supports confirmed bulk deletion and a 30-day recovery window. Successful shares record only the reported app or action. Android opens project attachments without depending on provider display names. The gallery transfer test exports two layers, imports a renamed copy into an empty gallery and saves another layer. Android CI also sends that export through a content URI on API 35. Check real chat attachment permissions on hardware.
 
 ## Editor controls and touch selection
 
