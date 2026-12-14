@@ -13,6 +13,23 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
         #if canImport(tipstroke_media)
         VaultResetNotice.shared.install()
         #endif
+        // A terminated migration may leave a temporary export behind. Detach
+        // only the previous process's cache before a new scene can stage data.
+        let files = FileManager.default
+        if let cache = files.urls(for: .cachesDirectory, in: .userDomainMask).first {
+            let previous = cache.appendingPathComponent("tipstroke-native-copy", isDirectory: true)
+            let retired = cache.appendingPathComponent("retired-copy-" + UUID().uuidString)
+            if files.fileExists(atPath: previous.path) {
+                do {
+                    try files.moveItem(at: previous, to: retired)
+                    DispatchQueue.global(qos: .utility).async {
+                        try? FileManager.default.removeItem(at: retired)
+                    }
+                } catch {
+                    NSLog("Could not retire the previous migration cache: %@", error.localizedDescription)
+                }
+            }
+        }
         return true
     }
 }

@@ -12,6 +12,8 @@ import 'package:ink_lab/gallery_thumbnail.dart';
 import 'package:ink_lab/sketch.dart';
 import 'package:ink_lab/sketch_store.dart';
 
+import 'support/pending_io.dart';
+
 void main() {
   testWidgets('sort arrow describes the current order and reverses it', (t) async {
     await t.pumpWidget(const MaterialApp(home: Scaffold()));
@@ -220,6 +222,8 @@ void main() {
         t.getTopLeft(find.text('Page 0')).dy,
         lessThan(t.getTopLeft(find.text('Page 1')).dy),
       );
+      final dynamic galleryState = t.state(find.byType(GalleryPage));
+      await finishIO(t, (galleryState.layout as GalleryLayout).drained);
       await t.pumpWidget(const SizedBox.shrink());
       await launch();
       expect(t.getSize(firstCard).width, 380);

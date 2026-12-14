@@ -56,6 +56,8 @@ class GalleryLayout {
   }
 
   Future<void>? _writing;
+  Future<void> get drained => _writing ?? Future<void>.value();
+
   Future<void> save() {
     final next = _writing?.then((_) => _save()) ?? _save();
     _writing = next.catchError((Object _) {});

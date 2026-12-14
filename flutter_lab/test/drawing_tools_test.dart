@@ -7,6 +7,8 @@ import 'package:ink_lab/main.dart';
 import 'package:ink_lab/sketch.dart';
 import 'package:ink_lab/sketch_store.dart';
 
+import 'support/pending_io.dart';
+
 void main() {
   testWidgets('draw, cancel and push using the shipped drawing tool controls', (
     t,
@@ -62,17 +64,12 @@ void main() {
     await trace(false);
     expect(canUndo(), true);
     Future<Sketch> read() async {
-      for (int i = 0; i < 20; i++) {
-        await cycle();
-      }
+      final dynamic editor = t.state(find.byType(DrawingPage));
+      if (editor.writing case final Future<void> save) await finishIO(t, save);
       final s = Sketch();
-      var done = false;
-      final f = SketchStore(file).open(s).then((_) => done = true);
-      for (int i = 0; i < 100 && !done; i++) {
-        await cycle();
-      }
-      expect(done, true);
-      await f;
+      await t.runAsync(() async {
+        expect(await SketchStore(file).open(s), isTrue);
+      });
       return s;
     }
 

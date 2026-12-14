@@ -356,7 +356,13 @@ final class FlutterGalleryTests: XCTestCase {
             let field = app.secureTextFields.firstMatch
             XCTAssertTrue(field.waitForExistence(timeout: 10), app.debugDescription)
             field.tap()
-            app.typeText(pin)
+            field.typeText(pin)
+            // XCUI can finish injecting keystrokes before Flutter has received
+            // the final editing update. Wait for the masked length, never log it.
+            let entered = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                (field.value as? String)?.count == pin.count && item(action).isHittable
+            }, object: nil)
+            XCTAssertEqual(XCTWaiter.wait(for: [entered], timeout: 15), .completed)
             item(action).tap()
         }
         enterPin("Choose vault passcode", "Continue")

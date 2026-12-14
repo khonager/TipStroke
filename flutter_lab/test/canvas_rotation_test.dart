@@ -8,6 +8,8 @@ import 'package:ink_lab/main.dart';
 import 'package:ink_lab/sketch.dart';
 import 'package:ink_lab/sketch_store.dart';
 
+import 'support/pending_io.dart';
+
 void main() {
   for (final (size, locked) in [
     (const Size(360, 740), false),
@@ -74,27 +76,14 @@ void main() {
         await tester.tapAt(center + Offset(0, 100 * factor));
         await tester.pumpAndSettle();
         final restored = Sketch();
-        for (var i = 0; i < 100 && !file.existsSync(); i++) {
-          await cycle();
+        // The editor drains queued camera and ink revisions in one write loop.
+        final dynamic editor = tester.state(find.byType(DrawingPage));
+        if (editor.writing case final Future<void> save) {
+          await finishIO(tester, save);
         }
-        expect(file.existsSync(), isTrue);
-        // A camera-only autosave may finish before the later stroke is committed.
-        // Wait for that stroke's revision before checking its document position.
-        for (
-          var revision = 0;
-          revision < 5 && restored.allocatedTileCount == 0;
-          revision++
-        ) {
-          var complete = false;
-          final read = SketchStore(
-            file,
-          ).open(restored).then((_) => complete = true);
-          for (var i = 0; i < 100 && !complete; i++) {
-            await cycle();
-          }
-          expect(complete, isTrue);
-          await read;
-        }
+        await tester.runAsync(() async {
+          expect(await SketchStore(file).open(restored), isTrue);
+        });
         expect(restored.galleryRotationQuarterTurns, locked ? 0 : 1);
         expect(restored.read(locked ? 384 : 484, locked ? 612 : 512), isNot(0));
         expect(restored.read(locked ? 484 : 384, locked ? 512 : 612), 0);

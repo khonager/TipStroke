@@ -56,7 +56,11 @@ jobs:
       - name: Test and build signed dev APK
         run: |
           export TIPSTROKE_VERSION_CODE=$(( $(date -u +%s) - 1577836800 ))
-          (cd flutter_lab && flutter test --no-pub)
+          base=$(sed -n 's/.*versionName = ciVersionName ?: "\([0-9.]*\)".*/\1/p' app/build.gradle.kts)
+          [[ "$base" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]
+          export TIPSTROKE_VERSION_NAME="${BASH_REMATCH[1]}.${BASH_REMATCH[2]}.$((BASH_REMATCH[3]+1))-dev.$TIPSTROKE_VERSION_CODE"
+          echo "TIPSTROKE_VERSION_NAME=$TIPSTROKE_VERSION_NAME" >> "$GITHUB_ENV"
+          (cd flutter_lab && flutter test --no-pub --concurrency=2)
           ./gradlew test lint assembleRelease
 
       - name: Verify and prepare dev APK
@@ -82,8 +86,8 @@ jobs:
             gh api -X PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/dev" \
               -f sha="$GITHUB_SHA" -F force=true >/dev/null
             gh release upload dev TipStroke-dev.apk TipStroke-dev.apk.sha256 --clobber
-            gh release edit dev --prerelease --title "TipStroke dev" \
-              --notes "Latest dev build from $GITHUB_SHA."
+            gh release edit dev --prerelease --title "TipStroke $TIPSTROKE_VERSION_NAME" \
+              --notes "$(printf 'Version: %s\n\nLatest dev build from %s.' "$TIPSTROKE_VERSION_NAME" "$GITHUB_SHA")"
           else
             if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/dev" >/dev/null 2>&1; then
               gh api -X PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/dev" \
@@ -93,8 +97,8 @@ jobs:
                 -f ref=refs/tags/dev -f sha="$GITHUB_SHA" >/dev/null
             fi
             gh release create dev TipStroke-dev.apk TipStroke-dev.apk.sha256 \
-              --verify-tag --prerelease --title "TipStroke dev" \
-              --notes "Latest dev build from $GITHUB_SHA."
+              --verify-tag --prerelease --title "TipStroke $TIPSTROKE_VERSION_NAME" \
+              --notes "$(printf 'Version: %s\n\nLatest dev build from %s.' "$TIPSTROKE_VERSION_NAME" "$GITHUB_SHA")"
           fi
 
       - name: Remove decoded signing key

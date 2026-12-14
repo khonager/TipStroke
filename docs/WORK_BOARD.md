@@ -5,6 +5,10 @@
 The native Linux runner opens the shared Flutter gallery. Desktop checks cover drawing persistence, tablet shortcut binding and MP4 encoding/decoding. Input from a physical XP-Pen remains to be verified. [Linux setup](LINUX.md)
 
 
+## Mobile release verification, 14 December
+
+Check the Android dev APK version against its GitHub release notes. The gallery, drawing tool and rotation tests now wait for pending writes. On iOS verify interrupted migration cleanup, passcode entry on both simulators and TestFlight processing after CocoaPods setup.
+
 ## Editor controls and touch selection
 
 On device, check horizontal range selection and cancellation, pulling a fitted preview back to its card, and carrying drawings over the stack back arrow. Check clip handles and decoder latency on long movies, then export a drawing-only lead-in, footage and a hand-drawn ending.
