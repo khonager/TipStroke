@@ -1,11 +1,10 @@
+import 'editor_panel.dart';
 import 'package:flutter/material.dart';
 import 'brush_aids.dart';
 
 Future<void> showBrushAids(BuildContext context, BrushAids aids) =>
-    showModalBottomSheet<void>(
+    showEditorSheet<void>(
       context: context,
-      showDragHandle: true,
-      isScrollControlled: true,
       useSafeArea: true,
       builder: (context) => StatefulBuilder(
         builder: (context, update) {

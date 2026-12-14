@@ -1,3 +1,4 @@
+import 'editor_panel.dart';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'tip_icon.dart';
@@ -27,10 +28,8 @@ Future<bool> tuneLibraryBrush(
   var title = brush.name;
   var author = brush.source['author'] as String? ?? '';
   var description = brush.source['description'] as String? ?? '';
-  final done = await showModalBottomSheet<bool>(
+  final done = await showEditorSheet<bool>(
     context: context,
-    showDragHandle: true,
-    isScrollControlled: true,
     builder: (context) => StatefulBuilder(
       builder: (context, setState) {
         void update(VoidCallback change) {

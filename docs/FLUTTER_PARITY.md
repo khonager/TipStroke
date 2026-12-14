@@ -6,6 +6,10 @@ An item is complete once the shared Dart implementation has reproductions for it
 
 Core verified an installed .32 → .33 upgrade through its version picker. The [iPhone and iPad drawing checks](https://github.com/khonager/TipStroke/actions/runs/47082223749) passed. App Store Connect confirmed [TestFlight build 0.1.1 (65)](https://github.com/khonager/TipStroke/actions/runs/47082259346) is valid and in beta testing with all three existing internal groups. The signed .33 comparison covered 1024², 2048², 4096² and 8192² canvases. Native editable-copy and mobile video round-trip checks passed. The brush-library and filter-preview work following .33 is accumulating on the shared development branch. [Core upgrade](https://github.com/khonager/TipStroke/actions/runs/47082222338) · [Android trials](https://github.com/khonager/TipStroke/actions/runs/47082223803) · [Editable copy](https://github.com/khonager/TipStroke/actions/runs/47082223807) · [Video round trip](https://github.com/khonager/TipStroke/actions/runs/47082223811)
 
+### Navigation around editor panels
+
+Drag exposed paper to pan or use two fingers to zoom and rotate while an editor palette, Canvas actions, Export, brush aids, brush tuning or gesture settings are open. A tap outside still dismisses the panel. These gestures move the camera independently of the active drawing tool and respect rotation lock.
+
 ### Copy a color
 
 Tap the active color mode again to copy the current color. Wheel and Classic copy HSV, Values copies RGB and Harmony copies the selected swatch as hex. The copy button beside Hex works in every mode and includes the leading #. In Canvas background it retains the alpha digits when present. Switching modes leaves the clipboard unchanged.

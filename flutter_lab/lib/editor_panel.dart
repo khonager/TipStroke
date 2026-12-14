@@ -1,3 +1,4 @@
+import 'dart:ui' show SemanticsRole;
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -7,32 +8,152 @@ import 'display_rotation.dart';
 import 'display_edges.dart';
 import 'editor_chrome.dart';
 
+/// Only panels launched from a drawing have a camera behind them.
+class CanvasPanelScope extends InheritedWidget {
+  const CanvasPanelScope({
+    super.key,
+    required this.navigation,
+    required super.child,
+  });
+  final WidgetBuilder navigation;
+  @override
+  bool updateShouldNotify(CanvasPanelScope oldWidget) => false;
+}
+
+Future<T?> showEditorSheet<T>({
+  required BuildContext context,
+  required WidgetBuilder builder,
+  bool useSafeArea = false,
+}) {
+  final scope = context.getInheritedWidgetOfExactType<CanvasPanelScope>();
+  if (scope == null) {
+    return showModalBottomSheet<T>(
+      context: context,
+      builder: builder,
+      isScrollControlled: true,
+      showDragHandle: true,
+      useSafeArea: useSafeArea,
+    );
+  }
+  final nav = Navigator.of(context);
+  return nav.push(
+    _CanvasSheet<T>(
+      navigation: scope.navigation,
+      builder: builder,
+      capturedThemes: InheritedTheme.capture(from: context, to: nav.context),
+      useSafeArea: useSafeArea,
+      barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
+    ),
+  );
+}
+
+class _CanvasSheet<T> extends ModalBottomSheetRoute<T> {
+  _CanvasSheet({
+    required this.navigation,
+    required super.builder,
+    required super.capturedThemes,
+    required super.useSafeArea,
+    required super.barrierLabel,
+  }) : super(isScrollControlled: true, showDragHandle: true);
+  final WidgetBuilder navigation;
+
+  @override
+  Widget buildModalBarrier() => Stack(
+    fit: StackFit.expand,
+    children: [
+      super.buildModalBarrier(),
+      Builder(builder: navigation),
+    ],
+  );
+}
+
 Future<T?> showEditorPanel<T>(
   BuildContext context, {
   BuildContext? anchor,
   required Size size,
   required WidgetBuilder builder,
-}) => showGeneralDialog<T>(
-  context: context,
-  barrierDismissible: true,
-  barrierColor: Colors.transparent,
-  barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
-  transitionDuration: const Duration(milliseconds: 130),
-  pageBuilder: (context, _, _) => EditorPanel(
-    anchor: anchor,
-    size: size,
-    child: ChromeIsland(
-      child: MediaQuery(
-        data: MediaQuery.of(context).copyWith(
-          padding: EdgeInsets.zero,
-          viewPadding: EdgeInsets.zero,
-          viewInsets: EdgeInsets.zero,
+}) {
+  final scope = (anchor ?? context)
+      .getInheritedWidgetOfExactType<CanvasPanelScope>();
+  return showGeneralDialog<T>(
+    context: context,
+    barrierDismissible: true,
+    barrierColor: Colors.transparent,
+    barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
+    transitionDuration: const Duration(milliseconds: 130),
+    pageBuilder: (context, _, _) {
+      final panel = EditorPanel(
+        anchor: anchor,
+        size: size,
+        child: ChromeIsland(
+          child: MediaQuery(
+            data: MediaQuery.of(context).copyWith(
+              padding: EdgeInsets.zero,
+              viewPadding: EdgeInsets.zero,
+              viewInsets: EdgeInsets.zero,
+            ),
+            child: Builder(builder: builder),
+          ),
         ),
-        child: Builder(builder: builder),
-      ),
-    ),
-  ),
-);
+      );
+      if (scope == null) return panel;
+      return Stack(
+        fit: StackFit.expand,
+        children: [scope.navigation(context), panel],
+      );
+    },
+  );
+}
+
+/// Regular PopupMenuButton uses a modal barrier that consumes every drag.
+class CanvasMenuButton<T> extends StatelessWidget {
+  const CanvasMenuButton({
+    super.key,
+    required this.tooltip,
+    required this.itemBuilder,
+    required this.onSelected,
+    this.icon,
+    this.child,
+  });
+  final String tooltip;
+  final Widget? icon, child;
+  final PopupMenuItemBuilder<T> itemBuilder;
+  final ValueChanged<T> onSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    Future<void> open() async {
+      final entries = itemBuilder(context);
+      final value = await showEditorPanel<T>(
+        context,
+        anchor: context,
+        size: const Size(232, 640),
+        builder: (_) => Semantics(
+          role: SemanticsRole.menu,
+          scopesRoute: true,
+          namesRoute: true,
+          explicitChildNodes: true,
+          label: tooltip,
+          child: SingleChildScrollView(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              mainAxisSize: MainAxisSize.min,
+              children: entries,
+            ),
+          ),
+        ),
+      );
+      if (value != null && context.mounted) onSelected(value);
+    }
+
+    return child == null
+        ? IconButton(tooltip: tooltip, icon: icon!, onPressed: open)
+        : Tooltip(
+            message: tooltip,
+            child: InkWell(onTap: open, child: child),
+          );
+  }
+}
 
 /// Places a panel beside its button in the root overlay's current coordinates.
 class EditorPanel extends StatefulWidget {
@@ -102,7 +223,9 @@ class _EditorPanelState extends State<EditorPanel> {
         safe.left + gap,
         safe.top + math.max(gap, edges.topSpace(gap, curve: 15)),
         bounds.maxWidth - safe.right - gap,
-        bounds.maxHeight - safe.bottom - math.max(gap, edges.bottomSpace(gap, curve: 15)),
+        bounds.maxHeight -
+            safe.bottom -
+            math.max(gap, edges.bottomSpace(gap, curve: 15)),
       );
       if (viewport.isEmpty) return const SizedBox.shrink();
       _checkAnchorAfterLayout();

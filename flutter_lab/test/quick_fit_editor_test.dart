@@ -14,6 +14,59 @@ import 'support/editor_document.dart';
 import 'support/canvas_snapshot.dart';
 
 void main() {
+  for (final name in [
+    'Canvas actions',
+    'Tools',
+    'Colors',
+    'Export',
+    'Brush aids',
+  ]) {
+    testWidgets('exposed paper pans, rotates and zooms behind $name', (
+      t,
+    ) async {
+      final view = CanvasSnapshot(t);
+      await view.open(Sketch(width: 512, height: 512));
+      await t.tap(
+        name == 'Tools' || name == 'Brush aids'
+            ? find.byKey(const ValueKey('dock-tools'))
+            : find.byTooltip(name),
+      );
+      await t.pumpAndSettle();
+      if (name == 'Brush aids') {
+        await t.tap(find.text('Brush aids'));
+        await t.pumpAndSettle();
+      }
+      final menu = find.text(switch (name) {
+        'Brush aids' => 'Paint inside',
+        'Tools' => 'Drawing tools',
+        'Canvas actions' => 'Canvas and layers',
+        'Colors' => 'Hex',
+        _ => 'Export artwork',
+      });
+      expect(menu, findsOneWidget);
+      final start = name == 'Brush aids'
+          ? const Offset(20, 30)
+          : const Offset(20, 610);
+      await t.dragFrom(start, const Offset(0, 55));
+      await t.pump();
+      expect(view.paper.pan.dy, closeTo(55, .01));
+      final a = await t.startGesture(start);
+      final b = await t.startGesture(start + const Offset(0, 80));
+      await b.moveBy(const Offset(40, 70));
+      await b.up();
+      await a.up();
+      await t.pumpAndSettle();
+      expect(view.paper.zoom, greaterThan(1.5));
+      expect(view.paper.rotation.abs(), greaterThan(.1));
+      expect(view.paper.widget.doc.undoCount, 0);
+      expect(menu, findsOneWidget);
+      await t.tapAt(start);
+      await t.pumpAndSettle();
+      expect(menu, findsNothing);
+      await view.close();
+    });
+  }
+
   for (final density in [1.0, 2.625, 3.0]) {
     testWidgets('Actual pixels aligns rotated art at ${density}x density', (t) async {
       t.view.devicePixelRatio = density;

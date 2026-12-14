@@ -1,3 +1,4 @@
+import 'editor_panel.dart';
 import 'file_drag.dart';
 import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/material.dart';
@@ -36,10 +37,8 @@ Future<void> showGestureSettings(
   BuildContext context,
   GestureOptions g,
   TipAdjustments tips,
-) => showModalBottomSheet<void>(
+) => showEditorSheet<void>(
   context: context,
-  showDragHandle: true,
-  isScrollControlled: true,
   builder: (context) => StatefulBuilder(
     builder: (context, setState) {
       Widget action(

@@ -843,7 +843,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     if (brush == null || brushPrefs == null) return;
     surface.currentState?.abort();
     await tuneLibraryBrush(
-      context,
+      surface.currentContext ?? context,
       brush,
       finger,
       (v) => brushPrefs!.finger = finger = v,
@@ -1683,7 +1683,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
   Future<void> _openBrushAids() async {
     surface.currentState?.abort();
     doc.aids.placing = null;
-    await showBrushAids(context, doc.aids);
+    await showBrushAids(surface.currentContext ?? context, doc.aids);
     if (!mounted) return;
     setState(() {});
     if (doc.aids.placing case final target?) {
@@ -1980,7 +1980,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     } else if (v == 'export-settings') {
       await showExportSettings(context);
     } else if (v == 'gestures' && brushPrefs != null) {
-      await showGestureSettings(context, brushPrefs!.gestures, doc.tips);
+      await showGestureSettings(surface.currentContext ?? context, brushPrefs!.gestures, doc.tips);
       if (!mounted) return;
       setState(() {
         finger = brushPrefs!.finger;
@@ -2002,7 +2002,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
             canvas?.queueOpacityWarmup();
           },
           anchor: anchor,
-          navigationSurface: canvas?.layersNavigation,
+          navigationSurface: canvas?.panelNavigation,
           visibleDocumentRect: canvas?._visibleDocumentRect,
           thumbnails: layerThumbnails,
           onPreview: () {
@@ -2568,7 +2568,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
                         : null,
                     exportMenu: (withLabel) => Semantics(
                       identifier: 'editor-export',
-                      child: PopupMenuButton<String>(
+                      child: CanvasMenuButton<String>(
                         tooltip: 'Export',
                         onSelected: _canvasAction,
                         itemBuilder: (_) => [
@@ -2625,7 +2625,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
                       customSemanticsActions: {
                         const CustomSemanticsAction(label: 'Fit canvas'): () => surface.currentState?.fit(),
                       },
-                      child: PopupMenuButton<String>(
+                      child: CanvasMenuButton<String>(
                       key: _canvasActionsButton,
                       tooltip: 'Canvas actions',
                       icon: const UprightControl(child: TipIcon(Icons.more_horiz)),
@@ -2906,7 +2906,10 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
           return key != null && _tabletButton(key, repeat: event is KeyRepeatEvent)
               ? KeyEventResult.handled : KeyEventResult.ignored;
         } : null,
-        child: AbsorbPointer(absorbing: turningPage, child: editor),
+        child: CanvasPanelScope(
+          navigation: (dialog) => surface.currentState?.panelNavigation(dialog) ?? const SizedBox.shrink(),
+          child: AbsorbPointer(absorbing: turningPage, child: editor),
+        ),
       ),
     );
   }
@@ -4538,31 +4541,55 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
     return widget.doc.nib == InkNib.stabilized ? 48 : 0;
   }
 
-  // The dialog lives in the root overlay. Transform its contacts into the
-  // paper's coordinates before reusing the normal navigation-only path.
-  Widget layersNavigation(BuildContext dialog) {
+  // Only the uncovered backdrop receives these contacts. Keep its camera
+  // gestures independent of drawing tools, shortcuts and selection edits.
+  Widget panelNavigation(BuildContext dialog) {
     final box = context.findRenderObject() as RenderBox;
     final transform = box.getTransformTo(null)..invert();
-    var multiTouch = false;
-    return GestureDetector(
+    final contacts = <int, Offset>{};
+    Offset? tap;
+    void finish(PointerEvent event) {
+      if (contacts.remove(event.pointer) == null || contacts.isNotEmpty) return;
+      if (tap != null && event is PointerUpEvent && dialog.mounted) {
+        Navigator.of(dialog).maybePop();
+      } else if (mounted) {
+        saveOrientation();
+      }
+      tap = null;
+    }
+    return Listener(
       behavior: HitTestBehavior.opaque,
-      onTap: () {
-        if (!multiTouch) Navigator.pop(dialog);
+      onPointerDown: (e) {
+        if (!mounted) return;
+        _interruptFit();
+        final p = box.globalToLocal(e.position);
+        tap = contacts.isEmpty ? p : null;
+        contacts[e.pointer] = p;
       },
-      child: Listener(
-        behavior: HitTestBehavior.opaque,
-        onPointerDown: (e) {
-          multiTouch = pointers.isNotEmpty;
-          down(e.transformed(transform));
-        },
-        onPointerMove: (e) => drag(e.transformed(transform)),
-        onPointerUp: (e) => end(e.transformed(transform)),
-        onPointerCancel: (e) => end(e.transformed(transform), cancel: true),
-        onPointerSignal: (e) => _scrollCamera(e.transformed(transform) as PointerSignalEvent),
-        onPointerPanZoomStart: (e) => _trackpadStart(e.transformed(transform)),
-        onPointerPanZoomUpdate: (e) => _trackpadUpdate(e.transformed(transform)),
-        onPointerPanZoomEnd: _trackpadEnd,
-      ),
+      onPointerMove: (e) {
+        if (!mounted || !contacts.containsKey(e.pointer)) return;
+        final p = box.globalToLocal(e.position);
+        final old = contacts[e.pointer]!;
+        if (contacts.length == 1) {
+          if (tap != null && (tap! - p).distance < kTouchSlop) return;
+          tap = null;
+          _navigate(old, p, 1, 0);
+        } else if (contacts.length == 2) {
+          final other = contacts.entries.firstWhere((v) => v.key != e.pointer).value;
+          final a = old - other, b = p - other;
+          if (a.distance > 1 && b.distance > 1) {
+            _navigate((old + other) / 2, (p + other) / 2, b.distance / a.distance,
+              b.direction - a.direction);
+          }
+        }
+        contacts[e.pointer] = p;
+      },
+      onPointerUp: finish,
+      onPointerCancel: finish,
+      onPointerSignal: (e) => _scrollCamera(e.transformed(transform) as PointerSignalEvent),
+      onPointerPanZoomStart: (e) => _trackpadStart(e.transformed(transform)),
+      onPointerPanZoomUpdate: (e) => _trackpadUpdate(e.transformed(transform)),
+      onPointerPanZoomEnd: _trackpadEnd,
     );
   }
 
