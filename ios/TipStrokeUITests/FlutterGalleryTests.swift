@@ -143,37 +143,43 @@ final class FlutterGalleryTests: XCTestCase {
         item("Share").tap()
         let sheet = item("ActivityListView")
         let remote = item("ShareSheet.RemoteContainerView")
-        XCTAssertTrue(sheet.waitForExistence(timeout: 30) || remote.exists, app.debugDescription)
-        keep(app.screenshot(), "System GIF share sheet")
-        let copyActivity = app.cells.matching(NSPredicate(format: "label == %@", "Copy")).firstMatch
-        let copyButton = app.buttons["Copy"].firstMatch
-        let copyReady = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-            (copyActivity.exists && copyActivity.isHittable) || (copyButton.exists && copyButton.isHittable)
+        let presented = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            sheet.exists || remote.exists
         }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [presented], timeout: 30), .completed, app.debugDescription)
+        keep(app.screenshot(), "System GIF share sheet")
         func sheetClosed(within seconds: TimeInterval) -> Bool {
             let closed = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
                 !sheet.exists && !remote.exists
             }, object: nil)
             return XCTWaiter.wait(for: [closed], timeout: seconds) == .completed
         }
-        if XCTWaiter.wait(for: [copyReady], timeout: 6) == .completed {
-            if copyActivity.exists && copyActivity.isHittable { copyActivity.tap() } else { copyButton.tap() }
+        // A remote Copy cell can fail the test just by querying isHittable.
+        // Use its on-screen bounds when available, otherwise dismiss the sheet.
+        let window = app.frame
+        let origin = app.coordinate(withNormalizedOffset: .zero)
+        let copy = item("Copy")
+        let visibleCopy = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            guard copy.exists else { return false }
+            let bounds = copy.frame
+            return !bounds.isEmpty && window.contains(bounds)
+        }, object: nil)
+        if XCTWaiter.wait(for: [visibleCopy], timeout: 6) == .completed {
+            let bounds = copy.frame
+            origin.withOffset(CGVector(dx: bounds.midX - window.minX, dy: bounds.midY - window.minY)).tap()
         } else {
-            // A compact remote sheet can expose only its container and the
-            // backdrop. Tap an uncovered point; the backdrop's center can be
-            // inside the sheet and would deliver the tap to the shared file.
+            // Compact sheets leave a tappable backdrop above their top edge.
             let frame = sheet.exists ? sheet.frame : remote.frame
-            let window = app.frame
-            if frame.minY > window.minY + 30 {
-                let point = CGVector(dx: frame.midX - window.minX, dy: (frame.minY - window.minY) / 2)
-                app.coordinate(withNormalizedOffset: .zero).withOffset(point).tap()
+            if frame.minY > window.minY + 30 && frame.minY < window.maxY {
+                origin.withOffset(CGVector(dx: window.width / 2, dy: (frame.minY - window.minY) / 2)).tap()
             }
-            if !sheetClosed(within: 3) {
-                let start = app.coordinate(withNormalizedOffset: .zero).withOffset(
-                    CGVector(dx: frame.midX - window.minX, dy: frame.minY - window.minY + 12))
-                let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.99))
-                start.press(forDuration: 0.1, thenDragTo: end)
-            }
+        }
+        if !sheetClosed(within: 3) {
+            // The remote container can span the whole screen. Start inside
+            // the sheet, clear of the system gestures at the status bar.
+            let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6))
+            let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.99))
+            start.press(forDuration: 0.1, thenDragTo: end, withVelocity: .fast, thenHoldForDuration: 0)
         }
         XCTAssertTrue(sheetClosed(within: 15), app.debugDescription)
         // Some activities complete the export while dismissing their sheet.

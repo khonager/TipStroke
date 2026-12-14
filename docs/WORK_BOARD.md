@@ -5,6 +5,10 @@
 The native Linux runner opens the shared Flutter gallery. Desktop checks cover drawing persistence, tablet shortcut binding and MP4 encoding/decoding. Input from a physical XP-Pen remains to be verified. [Linux setup](LINUX.md)
 
 
+## Release checks, 14 December
+
+The iPhone GIF share test failed when XCTest queried an offscreen Copy action. It now waits for either share sheet container and uses visible coordinates or dismissal gestures. Verify on both simulators. The Android editor comparison workflow was retired with the native editor. Keep the native project round trip for existing drawings.
+
 ## Canvas tools and pinned tips, 14 December
 
 Hand and Laser pointer are in Tools. Gallery options and Canvas actions include the [icon legend](ICON_DESIGNS.md), local drafts, PNG and ZIP sharing and release contenders. Verify the Files and share sheets on both mobile hosts. Reordering in Pinned updates the dock on each drop. Verify stylus contact, palm rejection and dragging pins on a phone and tablet.
