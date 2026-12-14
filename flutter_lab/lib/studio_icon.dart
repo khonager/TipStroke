@@ -14,6 +14,7 @@ enum StudioGlyph {
   push,
   onion,
   blend,
+  replaceColor,
 }
 
 /// TipStroke symbols share a 24-unit grid. Use the surrounding button's
@@ -73,6 +74,15 @@ class _StudioPainter extends CustomPainter {
         );
 
     switch (glyph) {
+      case StudioGlyph.replaceColor:
+        canvas.drawCircle(const Offset(6, 8), 4, line);
+        canvas.drawCircle(const Offset(18, 16), 4.5, ink);
+        stroke(13, 6, 20, 6);
+        stroke(17, 3, 20, 6);
+        stroke(17, 9, 20, 6);
+        stroke(11, 18, 4, 18);
+        stroke(7, 15, 4, 18);
+        stroke(7, 21, 4, 18);
       case StudioGlyph.tools:
         box(2, 7, 22, 20.5, 2.5);
         canvas.drawPath(

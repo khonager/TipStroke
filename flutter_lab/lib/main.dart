@@ -61,6 +61,7 @@ import 'editor_log.dart';
 import 'brush_aids_panel.dart';
 import 'document_settings.dart';
 import 'filter_dialogs.dart';
+import 'replace_color_panel.dart';
 import 'selection_geometry.dart';
 import 'selection_panel.dart';
 import 'selection_transform_editor.dart';
@@ -1549,6 +1550,26 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
         return;
       }
       _startTransform(implicit: implicit);
+      return;
+    }
+    if (choice == 'replaceColor') {
+      if (doc.hasFloatingMove && await surface.currentState?.placeMove() != true) return;
+      if (!mounted) return;
+      if (animationPlaying || doc.liveRecording) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('Stop playback or recording before replacing colors.')));
+        return;
+      }
+      final panel = ReplaceColorPanel(
+        doc: doc, colors: colors, drawn: _sampleDrawingPalette(colors.drawingCount),
+      );
+      final applied = await Navigator.of(context).push<bool>(
+        MaterialPageRoute(builder: (_) => panel, fullscreenDialog: true),
+      );
+      if (applied == true && mounted) {
+        surface.currentState?._schedule();
+        _changed();
+      }
       return;
     }
     if (choice == 'filter') {

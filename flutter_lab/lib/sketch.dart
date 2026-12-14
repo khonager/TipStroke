@@ -31,6 +31,7 @@ part 'pixel_tip.dart';
 part 'multi_layer_erase.dart';
 part 'lasso_fill.dart';
 part 'sketch_effects.dart';
+part 'replace_color.dart';
 
 part 'sketch_timeline.dart';
 part 'resolution_reduction.dart';
@@ -1377,6 +1378,7 @@ class Sketch {
     int? baseColor,
     double previewErase = 0,
     int? previewActivePixel,
+    int Function(int layer, int pixel)? previewColor,
     bool? selectedLayers,
     bool photosOnlySelection = false,
     int firstLayer = 0,
@@ -1422,9 +1424,10 @@ class Sketch {
         opacity *= 1 - previewErase;
         if (opacity == 0) continue;
       }
-      final src = previewActivePixel != null && i == _active
+      var src = previewActivePixel != null && i == _active
           ? previewActivePixel
           : layer.paintPixel(layer.existingTiles[key]?[offset] ?? 0);
+      if (previewColor != null) src = previewColor(i, src);
       if (src == 0) continue;
       final masks = layer.clipSourceId == null ? null : _maskTiles(layer, key);
       if (layer.clipSourceId != null && masks == null) continue;

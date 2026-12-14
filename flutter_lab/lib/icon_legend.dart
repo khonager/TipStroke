@@ -37,6 +37,7 @@ const legendIcons = <(String, ReplaceableIcon, String)>[
   ('Drawing', TipIcon(Icons.deselect), 'Clear selection'),
   ('Drawing', StudioIcon(StudioGlyph.transform), 'Transform selected paint'),
   ('Drawing', TipIcon(Icons.format_color_fill_outlined), 'Bucket fill'),
+  ('Drawing', StudioIcon(StudioGlyph.replaceColor), 'Replace color across frames'),
   ('Drawing', StudioIcon(StudioGlyph.mask), 'Colorize mask'),
   ('Drawing', TipIcon(Icons.blur_on), 'Average colors'),
   ('Drawing', StudioIcon(StudioGlyph.smudge), 'Smudge'),

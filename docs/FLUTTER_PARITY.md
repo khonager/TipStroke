@@ -6,6 +6,16 @@ An item is complete once the shared Dart implementation has reproductions for it
 
 Core verified an installed .32 → .33 upgrade through its version picker. The [iPhone and iPad drawing checks](https://github.com/khonager/TipStroke/actions/runs/47082223749) passed. App Store Connect confirmed [TestFlight build 0.1.1 (65)](https://github.com/khonager/TipStroke/actions/runs/47082259346) is valid and in beta testing with all three existing internal groups. The signed .33 comparison covered 1024², 2048², 4096² and 8192² canvases. Native editable-copy and mobile video round-trip checks passed. The brush-library and filter-preview work following .33 is accumulating on the shared development branch. [Core upgrade](https://github.com/khonager/TipStroke/actions/runs/47082222338) · [Android trials](https://github.com/khonager/TipStroke/actions/runs/47082223803) · [Editable copy](https://github.com/khonager/TipStroke/actions/runs/47082223807) · [Video round trip](https://github.com/khonager/TipStroke/actions/runs/47082223811)
 
+### Replace color
+
+Choose **Tools → Replace color**. Source starts with the current drawing color. Tap the preview to sample original paint from the top visible eligible layer at that point. Either swatch opens the color picker. The preview starts on the selected frame and Apply covers all frames by default. Choose This frame or drag the range handles to narrow the edit. Scrubbing and playing this preview leave the editor playhead in place.
+
+Zero tolerance matches exact RGB at any nonzero opacity. Raising tolerance permits that much difference in each channel. Preserve shading maps lighter and darker pixels toward white and black relative to the replacement. Turn it off for a flat color. Both modes retain the original alpha. Highlight changes marks matching changes in pink. Show original lets you compare the same frame before applying.
+
+A canvas selection carries into the preview. Drag to lasso, then use Add or Subtract to refine the area. A shared area stays at fixed canvas coordinates. For a moving subject, turn on Adjust only this frame, scrub and lasso each exception. Reset frame restores the shared area. Clear all areas removes the preview masks. Applying leaves the editor selection in place.
+
+The scope can include the current layer, the layers selected in Layers or all unlocked paint layers, including hidden paint. Linked colors, photos, generated outputs and locked layers are excluded. Shared timeline backgrounds can change only with all frames and a common area. Paper and video are outside the paint edit. The preview samples paint at reduced resolution. Apply visits original sparse tiles, stages changed buffers and records a single reversible edit. If interrupted or over the undo budget, it leaves the drawing intact.
+
 ### Animation and the native editor cutover
 
 Older timelines can omit onion-skin settings. Editable package export and import preserve the original editor defaults of one preceding drawing, one following drawing and 30% opacity.

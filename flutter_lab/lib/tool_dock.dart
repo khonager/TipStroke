@@ -31,7 +31,8 @@ enum TrayTool {
   lassoFill('Lasso fill', LassoFillGlyph()),
   colorPush('Color push', StudioIcon(StudioGlyph.push)),
   transform('Transform', StudioIcon(StudioGlyph.transform)),
-  aids('Brush aids', TipIcon(Icons.architecture));
+  aids('Brush aids', TipIcon(Icons.architecture)),
+  replaceColor('Replace color', StudioIcon(StudioGlyph.replaceColor));
 
   const TrayTool(this.label, this.icon);
   final String label;
