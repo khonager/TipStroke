@@ -243,7 +243,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       _playbackTap.clear();
     }
     _emptyTap =
-        _adjustingTip != null &&
+        (_adjustingTip != null || (ready && _eraserSelected)) &&
             _canvasContacts.isEmpty &&
             event is PointerDownEvent &&
             event.buttons == kPrimaryButton &&
@@ -265,6 +265,14 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
         (event.position - down.position).distance <= _deskTapSlop &&
         _outsidePaper(event.position)) {
       _closeTipControls();
+      final paper = surface.currentState;
+      if (paper != null && _eraserSelected && !paper.widget.navigationOnly &&
+          paper.temporaryOriginal == null &&
+          (down.kind != PointerDeviceKind.touch ||
+              paper.widget.gestures.drag != FingerDrag.disabled) &&
+          event.timeStamp - down.timeStamp <= const Duration(milliseconds: 350)) {
+        _emptyErase();
+      }
     }
     final taps = _playbackTap.up(
       event.pointer,
@@ -4917,6 +4925,18 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
     final tapCount = e.kind == PointerDeviceKind.touch
         ? chord.up(e.pointer, e.timeStamp, cancelled: cancel)
         : 0;
+    // A finger assigned to navigation or a drag shortcut never starts
+    // an erase stroke. A single tap on blank paper can still exit Eraser.
+    if (tapCount == 1 && active == null && !widget.navigationOnly &&
+        temporaryOriginal == null && widget.doc.tool == DrawingTool.eraser &&
+        (widget.gestures.drag == FingerDrag.navigate || shortcut != null)) {
+      final p = logical(e.localPosition);
+      if (canvasBounds.contains(p) && widget.doc.compositePixel(
+            p.dx.floor(), p.dy.floor(), includeBackground: false,
+          ) >>> 24 == 0) {
+        widget.onEmptyErase();
+      }
+    }
     pointers.remove(e.pointer);
     touchPointers.remove(e.pointer);
     if (pinchingMove && pointers.length == 1) {

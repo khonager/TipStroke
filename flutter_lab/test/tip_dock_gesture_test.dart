@@ -4,6 +4,7 @@ import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ink_lab/brush_shelf.dart';
 import 'package:ink_lab/editor_chrome.dart';
+import 'package:ink_lab/gesture_options.dart';
 import 'package:ink_lab/sketch.dart';
 import 'package:ink_lab/main.dart';
 import 'package:ink_lab/tip_adjustment_stamp.dart';
@@ -94,6 +95,44 @@ void main() {
     await t.tapAt(blank, kind: PointerDeviceKind.stylus);
     await t.pump();
     expect(doc.tool, DrawingTool.eraser);
+    await view.close();
+  });
+
+  testWidgets('blank taps return from eraser in the margin and with finger drawing off', (t) async {
+    final view = CanvasSnapshot(t);
+    await view.open(Sketch(width: 256, height: 128));
+    final doc = view.paper.widget.doc as Sketch;
+    final original = doc.tool;
+    final center = t.getCenter(view.canvas);
+    final margin = center + const Offset(0, 245);
+    expect(view.paper.canvasBounds.contains(view.paper.logical(
+        t.renderObject<RenderBox>(view.canvas).globalToLocal(margin))), isFalse);
+    await t.tapAt(center, kind: PointerDeviceKind.stylus);
+    await t.pump();
+    final eraser = find.byKey(const ValueKey('dock-eraser'));
+    await t.tap(eraser);
+    await t.pumpAndSettle();
+    await (await t.startGesture(margin)).cancel();
+    await t.dragFrom(margin, const Offset(32, 0));
+    await t.pump();
+    expect(doc.tool, DrawingTool.eraser);
+    view.paper.widget.gestures.returnOnEmptyErase = false;
+    await t.tapAt(margin);
+    await t.pump();
+    expect(doc.tool, DrawingTool.eraser);
+    view.paper.widget.gestures.returnOnEmptyErase = true;
+    await t.tapAt(margin, kind: PointerDeviceKind.stylus);
+    await t.pump();
+    expect(doc.tool, original);
+    await t.tap(eraser);
+    await t.pumpAndSettle();
+    view.paper.widget.gestures.drag = FingerDrag.navigate;
+    await t.tapAt(center);
+    await t.pump();
+    expect(doc.tool, DrawingTool.eraser);
+    await t.tapAt(center + const Offset(85, 0));
+    await t.pump();
+    expect(doc.tool, original);
     await view.close();
   });
 

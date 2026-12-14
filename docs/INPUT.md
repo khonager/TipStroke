@@ -743,7 +743,7 @@ In Sort and group, tap the arrow beside the sort field to reverse the order. Hov
 
 On a phone, turn sideways to move the animation timeline to the long edge between the toolbars. The compact landscape view pairs the frames with the scrubber. Expand it for editing. With video, the upper row combines playback controls and seeking, while clip handles and drawing frames share the lower row.
 
-In Settings → Gestures and pen, Return after an empty erase defaults on. An accepted eraser stroke with no committed edit restores the tool from before entering the eraser, even after changing eraser tips. Canceled input and temporary stylus tools do not trigger this switch.
+In Settings → Gestures and pen, Return after an empty erase defaults on. An accepted eraser stroke with no committed edit restores the tool from before entering the eraser, even after changing eraser tips. Tapping the empty margin also returns to the previous tool. With finger drawing set to navigation or a drag shortcut, a single tap on blank paper returns without making a stroke. Canceled input, pans, pinches and temporary stylus tools do not trigger this switch.
 
 Most used ranks available tips by completed strokes across projects. Drawing and erasing have separate rankings. The private studio-activity.json file holds local yearly counts by stable tip ID and tool. Each accepted edit counts once even if later undone. Empty strokes, hovering and browsing do not count.
 Recent lists the last 12 distinct tips in stroke order. Tap any ranked tip to use it.
