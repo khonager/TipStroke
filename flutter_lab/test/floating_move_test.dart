@@ -119,7 +119,6 @@ void main() {
             }
           }
         }
-        expect(doc.undoCount, 0);
         expect(doc.layerOpacity(1), .72);
         expect(doc.selectedFrame, 0);
       }
@@ -135,14 +134,23 @@ void main() {
       ]) {
         doc.previewFloatingMove(offset);
         expect(doc.floatingMoveOffset, offset);
-        verify(offset.dx.toInt(), offset.dy.toInt());
+        expect(pixels(doc), before);
+        expect(doc.undoCount, 0);
+        if (offset != Offset.zero) {
+          expect(doc.commitFloatingMove(), true);
+          verify(offset.dx.toInt(), offset.dy.toInt());
+          doc.undo();
+          expect(pixels(doc), before);
+          expect(doc.beginFloatingMove(), true);
+        }
+        doc.previewFloatingMove(offset);
       }
       expect(doc.compositePixel(250, 46), isNot(0xffffffff));
       expect(doc.snapshotForDisk().layers.length, 2);
       final saved = Sketch()..restoreFromDisk(doc.snapshotForDisk());
       expect(pixels(saved), before);
-      final committed = pixels(doc);
       expect(doc.commitFloatingMove(), true);
+      final committed = pixels(doc);
       expect(doc.hasFloatingMove, false);
       expect(doc.undoCount, 1);
       expect(doc.commitFloatingMove(), false);

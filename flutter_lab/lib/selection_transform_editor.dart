@@ -10,18 +10,34 @@ import 'sketch.dart';
 /// The editor retains its camera and tiles. Only the transform changes while
 /// dragging. A bounded pair of textures replaces the original patch for display.
 class SelectionTransform extends ChangeNotifier {
-  SelectionTransform(this.doc)
+  SelectionTransform(this.doc, {this.floating = false})
     : region = doc.region!,
       frame = doc.selectedFrame,
       layer = doc.layerId(doc.activeLayer) {
     _capture();
   }
   final Sketch doc;
+  final bool floating;
+  late final bool _wholePhotos = floating && doc.floatingPhotos;
+  late final Rect _patch = _wholePhotos
+      ? Rect.fromLTWH(0, 0, doc.width.toDouble(), doc.height.toDouble())
+      : source;
+
+  void moveSelection(PixelTransform pose) {
+    if (!current || !pose.valid) return;
+    doc.previewFloatingPose(pose);
+    offset = pose.offset;
+    sx = sy = pose.scale;
+    degrees = pose.degrees;
+    notifyListeners();
+  }
+
   final PixelSelection region;
   final String layer;
   final int frame;
   Rect get source => region.bounds;
   bool get current =>
+      (!floating || doc.hasFloatingMove) &&
       identical(doc.region, region) &&
       doc.selectedFrame == frame &&
       doc.layerId(doc.activeLayer) == layer;
@@ -45,9 +61,9 @@ class SelectionTransform extends ChangeNotifier {
   final controls = ValueNotifier<int>(0);
 
   Future<void> _capture() async {
-    final ratio = math.min(1.0, 768 / math.max(source.width, source.height));
-    final w = math.max(1, (source.width * ratio).ceil());
-    final h = math.max(1, (source.height * ratio).ceil());
+    final ratio = math.min(1.0, 768 / math.max(_patch.width, _patch.height));
+    final w = math.max(1, (_patch.width * ratio).ceil());
+    final h = math.max(1, (_patch.height * ratio).ceil());
     final ink = Uint8List(w * h * 4), base = Uint8List(w * h * 4);
     void write(Uint8List bytes, int k, int c) {
       final a = c >>> 24;
@@ -64,10 +80,11 @@ class SelectionTransform extends ChangeNotifier {
         if (_disposed || !current) return;
         timer.reset();
       }
-      final iy = (source.top + (y + .5) * source.height / h).floor();
+      final iy = (_patch.top + (y + .5) * _patch.height / h).floor();
       for (var x = 0; x < w; x++) {
-        final ix = (source.left + (x + .5) * source.width / w).floor();
-        if (!region.contains(ix, iy)) continue;
+        final ix = (_patch.left + (x + .5) * _patch.width / w).floor();
+        final outside = !region.contains(ix, iy);
+        if (outside && !_wholePhotos) continue;
         final k = (y * w + x) * 4;
         write(
           ink,
@@ -77,9 +94,19 @@ class SelectionTransform extends ChangeNotifier {
             iy,
             includeBackground: false,
             selectedLayers: true,
+            photosOnlySelection: outside,
           ),
         );
-        write(base, k, doc.compositePixel(ix, iy, selectedLayers: false));
+        write(
+          base,
+          k,
+          doc.compositePixel(
+            ix,
+            iy,
+            selectedLayers: false,
+            photosOnlySelection: outside,
+          ),
+        );
       }
     }
     Future<ui.Image> decode(Uint8List bytes) async {
@@ -367,6 +394,16 @@ class SelectionTransform extends ChangeNotifier {
     if (_points.isEmpty) _start = null;
   }
 
+  void _applyPose(Canvas canvas) {
+    canvas.translate(
+      source.center.dx + offset.dx,
+      source.center.dy + offset.dy,
+    );
+    canvas.rotate(degrees * math.pi / 180);
+    canvas.scale(flipX ? -sx : sx, flipY ? -sy : sy);
+    canvas.translate(-source.center.dx, -source.center.dy);
+  }
+
   void paint(Canvas canvas, double scale) {
     if (_disposed || !current) return;
     _scale = scale;
@@ -374,11 +411,11 @@ class SelectionTransform extends ChangeNotifier {
     if (changed && ink != null && base != null) {
       final w = ink.width.toDouble(), h = ink.height.toDouble();
       canvas.save();
-      canvas.clipPath(region.path, doAntiAlias: false);
+      if (!_wholePhotos) canvas.clipPath(region.path, doAntiAlias: false);
       canvas.drawImageRect(
         base,
         Rect.fromLTWH(0, 0, w, h),
-        source,
+        _patch,
         Paint()..blendMode = BlendMode.src,
       );
       canvas.restore();
@@ -386,16 +423,11 @@ class SelectionTransform extends ChangeNotifier {
       final quality = smooth ? FilterQuality.low : FilterQuality.none;
       if (pose.mesh == null) {
         canvas.save();
-        canvas.translate(
-          source.center.dx + offset.dx,
-          source.center.dy + offset.dy,
-        );
-        canvas.rotate(degrees * math.pi / 180);
-        canvas.scale(flipX ? -sx : sx, flipY ? -sy : sy);
+        _applyPose(canvas);
         canvas.drawImageRect(
           ink,
           Rect.fromLTWH(0, 0, w, h),
-          source.shift(-source.center),
+          _patch,
           Paint()..filterQuality = quality,
         );
         canvas.restore();
@@ -431,6 +463,19 @@ class SelectionTransform extends ChangeNotifier {
 
   void paintHandles(Canvas canvas, double scale) {
     if (_disposed || !current) return;
+    if (floating) {
+      canvas.save();
+      _applyPose(canvas);
+      canvas.drawPath(
+        region.path,
+        Paint()
+          ..color = const Color(0xff356cc0)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.5 / (scale * sx),
+      );
+      canvas.restore();
+      return;
+    }
     final pts = handles;
     final line = Paint()
       ..color = const Color(0xff2277d2)

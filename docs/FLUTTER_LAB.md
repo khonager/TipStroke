@@ -137,4 +137,8 @@ Tap the Tools slot to open the tray. Its icon remembers the last tool. Hold it t
 
 Choose **Transform** from Tools for the selected paint layers or from Select for a region. Drag to move, use the corners to resize, drag the round handle to rotate or use two fingers to scale and turn. The dropdown switches between uniform, freeform, distort, warp and local adjustments. The checkmark or switching tools commits one edit. Cancel discards it.
 
+Direct dragging inside a selection and Transform share the same cached preview and final pixel transform. Select keeps its outline and lets you pick up the floating selection again. A pinch after starting a move changes the selection. Starting with two fingers navigates the canvas. A simple move follows fractional coordinates and snaps to whole pixels on placement. Selected photo layers move in their entirety, including areas outside the selection, and are rendered from their original files at placement.
+
 The preview uses a separate repaint boundary aligned to the editor camera, with two textures capped at 768 pixels on the longest edge. The moving pixels are composited above the stationary artwork during the gesture. Applying samples the original tiles at document resolution and preserves layer order.
+
+Run `flutter test tool/selection_drag_benchmark_test.dart -r expanded` from `flutter_lab` to time steady movement of a 512 × 512 selection. The benchmark measures pointer handling and the Flutter test frame after warmup. It excludes initial capture, final placement and physical display timing.

@@ -130,13 +130,13 @@ void main() {
       expect(doc.beginFloatingMove(), true);
       for (final x in [125, -500, 140])
         doc.previewFloatingMove(Offset(x.toDouble(), 0));
-      expect(doc.layerPixel(0, 149, 8), 0x80648aaf);
-      expect(doc.layerPixel(1, 11, 8), 0xff08040c);
-      expect(doc.layerPixel(2, 150, 8), 0xfe886644);
       final during = Sketch()..restoreFromDisk(doc.snapshotForDisk());
       expect(during.layerPixel(0, 9, 8), 0x80648aaf);
       expect(during.layerPixel(2, 150, 8), 0);
       expect(doc.commitFloatingMove(), true);
+      expect(doc.layerPixel(0, 149, 8), 0x80648aaf);
+      expect(doc.layerPixel(1, 11, 8), 0xff08040c);
+      expect(doc.layerPixel(2, 150, 8), 0xfe886644);
       expect(doc.undoCount, steps + 1);
       doc.undo();
       expect(
@@ -198,16 +198,16 @@ void main() {
       expect(doc.beginFloatingMove(), true);
       doc.previewFloatingMove(const Offset(16, 0));
       expect(await doc.renderFloatingPhotos(), true);
-      expect(doc.layerPixel(0, 6, 8), 0xff1e3c5a);
-      expect(doc.layerPixel(0, 25, 8), 0xff1e3c5a);
-      expect(doc.layerPixel(0, 12, 8), 0);
-      expect(doc.layerPixel(0, 26, 8), 0);
-      expect(doc.layerPixel(1, 19, 8), 0xfffedcba);
       final previewSave = Sketch()..restoreFromDisk(doc.snapshotForDisk());
       expect(previewSave.layerPhoto(0)!.x, 0);
       expect(previewSave.layerPixel(1, 3, 8), 0xfffedcba);
       expect(previewSave.layerPixel(0, 25, 8), 0);
       expect(doc.commitFloatingMove(), true);
+      expect(doc.layerPixel(0, 6, 8), 0xff1e3c5a);
+      expect(doc.layerPixel(0, 25, 8), 0xff1e3c5a);
+      expect(doc.layerPixel(0, 12, 8), 0);
+      expect(doc.layerPixel(0, 26, 8), 0);
+      expect(doc.layerPixel(1, 19, 8), 0xfffedcba);
       expect(doc.undoCount, count + 1);
       final saved = Sketch()..restoreFromDisk(doc.snapshotForDisk());
       expect(saved.layerPhoto(0)!.x, 16);

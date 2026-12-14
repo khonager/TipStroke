@@ -3335,23 +3335,14 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
   }
 
   Offset pan = Offset.zero;
-  PixelTransform? pickupPose, moveBase, pendingMove;
+  PixelTransform? pickupPose, moveBase;
   bool pinchingMove = false;
-  int? moveFrame;
   bool moveDragged = false, pickedUpPreviously = false;
-  void discardMoveFrame() {
-    if (moveFrame case final id?)
-      WidgetsBinding.instance.cancelFrameCallbackWithId(id);
-    moveFrame = null;
-    pendingMove = null;
-  }
+  SelectionTransform? _movePreview;
 
-  void flushMove() {
-    final target = pendingMove;
-    discardMoveFrame();
-    if (target == null || !widget.doc.hasFloatingMove) return;
-    widget.doc.previewFloatingPose(target);
-    _schedule();
+  void _releaseMovePreview() {
+    _movePreview?.dispose();
+    _movePreview = null;
   }
 
   void dragMove(Offset point) {
@@ -3362,16 +3353,15 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
       if (delta.distance * base * zoom < 3) return;
       if (!widget.doc.hasFloatingMove && !widget.doc.beginFloatingMove())
         return;
+      _movePreview ??= SelectionTransform(widget.doc, floating: true);
       moveDragged = true;
       widget.onSelection();
     }
     final pose = moveBase ??= widget.doc.floatingPose!;
     final offset = pose.offset + delta;
-    queueMove(PixelTransform(
+    _movePreview!.moveSelection(PixelTransform(
       center: pose.center,
-      offset: pose.translationOnly
-          ? Offset(offset.dx.roundToDouble(), offset.dy.roundToDouble())
-          : offset,
+      offset: offset,
       scale: pose.scale,
       degrees: pose.degrees,
     ));
@@ -3380,11 +3370,11 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
   // Compose in document coordinates, keeping the pixels beneath the fingers
   // attached to the gesture even on a previously rotated canvas.
   void pinchMove(Offset oldCenter, Offset newCenter, double ratio, double angle) {
-    final pose = pendingMove ?? widget.doc.floatingPose!;
+    final pose = widget.doc.floatingPose!;
     final anchor = logical(oldCenter);
     final center = logical(newCenter) +
         rotate(pose.center + pose.offset - anchor, angle) * ratio;
-    queueMove(PixelTransform(
+    _movePreview!.moveSelection(PixelTransform(
       center: pose.center,
       offset: center - pose.center,
       scale: pose.scale * ratio,
@@ -3392,20 +3382,14 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
     ));
   }
 
-  void queueMove(PixelTransform pose) {
-    if (!pose.valid) return;
-    pendingMove = pose;
-    moveFrame ??= WidgetsBinding.instance.scheduleFrameCallback((_) {
-      moveFrame = null;
-      if (mounted) flushMove();
-    });
-  }
-
   bool placingMove = false;
   Future<bool> placeMove() async {
     if (!widget.doc.hasFloatingMove) return false;
     if (placingMove) return false;
-    flushMove();
+    // Keep fractional movement under the pointer. Snap a translation only
+    // when placing it, so a plain move preserves exact pixel colors.
+    final pose = widget.doc.floatingPose!;
+    if (pose.translationOnly) widget.doc.previewFloatingMove(pose.offset);
     if (widget.doc.floatingPhotos) {
       placingMove = true;
       widget.onPlacingPhotos(true);
@@ -3426,6 +3410,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
         if (mounted) widget.onPlacingPhotos(false);
       }
     }
+    _releaseMovePreview();
     final changed = widget.doc.commitFloatingMove();
     widget.doc.selection = null;
     moving = false;
@@ -3439,7 +3424,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
 
   bool cancelMove() {
     if (!widget.doc.hasFloatingMove) return false;
-    discardMoveFrame();
+    _releaseMovePreview();
     widget.doc.cancelFloatingMove();
     moving = false;
     widget.onSelection();
@@ -3906,6 +3891,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
   @override
   void didUpdateWidget(_Paper old) {
     super.didUpdateWidget(old);
+    if (_movePreview?.current == false || old.doc != widget.doc) _releaseMovePreview();
     if (!_showBrushHover) _clearStylusHover();
     if (widget.doc.tool != DrawingTool.eraser && _eraserAnchor != null) _restEraser(null);
     if (old.fitViewport != widget.fitViewport) _edgeInputTransform = null;
@@ -4290,6 +4276,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
 
   @override
   void dispose() {
+    _releaseMovePreview();
     _clipResult?.complete(null);
     if (_hoverPointer case final pointer?) {
       WidgetsBinding.instance.pointerRouter.removeRoute(pointer, _trackStylusExit);
@@ -4450,13 +4437,13 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
     shadow = null;
     pendingShadow = null;
     holdTimer?.cancel();
-    discardMoveFrame();
     pinchingMove = false;
     if (active != null && widget.doc.hasFloatingMove) {
       if (moving) {
         if (pickedUpPreviously) {
-          widget.doc.previewFloatingPose(pickupPose!);
+          _movePreview?.moveSelection(pickupPose!);
         } else {
+          _releaseMovePreview();
           widget.doc.cancelFloatingMove();
         }
         widget.onSelection();
@@ -4839,6 +4826,10 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
     widget.diagnostics?.sample(pressure(e), angles.tilt);
     recordTilt(e, angles.tilt);
     final raw = logical(e.localPosition);
+    if (moving) {
+      dragMove(raw);
+      return;
+    }
     if (fillingLasso case final stroke?) {
       stroke.extend(raw);
       _schedule();
@@ -4867,15 +4858,11 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
       return;
     }
     if (widget.doc.tool == DrawingTool.select) {
-      if (moving) {
-        dragMove(p);
-      } else {
-        if (widget.selectionShape == SelectionShape.freehand) {
-          if (lasso.isEmpty || (p - lasso.last).distance * base * zoom >= 1)
-            lasso.add(p);
-        } else {
-          if (widget.selectionShape != SelectionShape.polygon) updateMarquee(p);
-        }
+      if (widget.selectionShape == SelectionShape.freehand) {
+        if (lasso.isEmpty || (p - lasso.last).distance * base * zoom >= 1)
+          lasso.add(p);
+      } else if (widget.selectionShape != SelectionShape.polygon) {
+        updateMarquee(p);
       }
       setState(() {});
     } else {
@@ -4940,7 +4927,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
         active = pointers.keys.single;
         anchor = logical(pointers.values.single - _navigationOrigin);
         filter.start(anchor!, e.timeStamp);
-        moveBase = pendingMove ?? widget.doc.floatingPose;
+        moveBase = widget.doc.floatingPose;
       }
       return;
     }
@@ -4995,19 +4982,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
         } else if (widget.doc.tool == DrawingTool.select) {
           if (moving) {
             dragMove(logical(e.localPosition));
-            flushMove();
-            if (!moveDragged && pickedUpPreviously) {
-              placeMove();
-            } else if (widget.doc.floatingPhotos) {
-              widget.doc
-                  .renderFloatingPhotos()
-                  .then((changed) {
-                    if (changed && mounted) _schedule();
-                  })
-                  .catchError((Object error) {
-                    // Placement retries the render and reports a failure there.
-                  });
-            }
+            if (!moveDragged && pickedUpPreviously) placeMove();
           } else {
             final point = logical(e.localPosition);
             if (widget.selectionShape == SelectionShape.polygon) {
@@ -5153,13 +5128,13 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
                   base * zoom,
                   View.of(context).devicePixelRatio,
                   rotation,
-                  widget.transform == null ? selectionOutline : null,
+                  widget.transform == null && _movePreview == null ? selectionOutline : null,
                   List.of(polygonCorners),
                   widget.diagnostics,
                 ),
               ),
             ),
-            if (widget.transform case final tool?)
+            if (widget.transform ?? _movePreview case final tool?)
               RepaintBoundary(
                 child: CustomPaint(
                   painter: SelectionTransformPainter(tool, origin, rotation, base * zoom),

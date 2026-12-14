@@ -1376,6 +1376,7 @@ class Sketch {
     int? baseColor,
     double previewErase = 0,
     bool? selectedLayers,
+    bool photosOnlySelection = false,
     int firstLayer = 0,
     int? endLayer,
   }) {
@@ -1403,9 +1404,10 @@ class Sketch {
         if (sample != null) result = blend(result, sample(x, y), 1);
       }
       if (i == end) break;
-      if (selectedLayers != null && isLayerSelected(i) != selectedLayers) continue;
       final layer = _layers[i];
       final photo = layer.activePhoto;
+      if (selectedLayers != null &&
+          (isLayerSelected(i) && (!photosOnlySelection || photo != null)) != selectedLayers) continue;
       var opacity = originalImageColors && photo != null
           ? 1.0
           : layer.opacity;

@@ -10,6 +10,8 @@ class _SelectionEdit {
   final PixelSelection source;
   final String frame;
   final bool floating;
+  final paintLayers = <_Layer>[];
+  final renderedPhotos = <_Layer, Map<int, Uint32List>>{};
   final pixels = <_Layer, _SelectionPixels>{};
   final photos = <_Layer, PhotoLayer>{};
   final before = <_Layer, _TileState>{};
@@ -216,18 +218,20 @@ extension SelectionEdits on Sketch {
     for (final layer in _selectedLayers) {
       if (layer.activePhoto case final photo?) {
         edit.photos[layer] = photo;
-        // Move the entire image. Keep the current raster for the responsive
-        // preview. Placement rerenders the original to recover off-canvas detail.
-        edit.pixels[layer] = (
-          picked: Map.of(layer.tiles),
-          remaining: {for (final k in layer.tiles.keys) k: null},
-        );
       } else {
-        final pixels = _partitionSelection(layer, copy: true, remove: true);
-        if (pixels.picked.isNotEmpty) edit.pixels[layer] = pixels;
+        edit.paintLayers.add(layer);
       }
     }
-    return edit.pixels.isEmpty ? null : edit;
+    return edit;
+  }
+
+  // Keep the original tiles in place until the one full-resolution pass.
+  void _pickPaint(_SelectionEdit edit) {
+    for (final layer in edit.paintLayers) {
+      final pixels = _partitionSelection(layer, copy: true, remove: true);
+      if (pixels.picked.isNotEmpty) edit.pixels[layer] = pixels;
+    }
+    edit.paintLayers.clear();
   }
 
   bool beginFloatingMove() {
@@ -264,7 +268,7 @@ extension SelectionEdits on Sketch {
         old.degrees == pose.degrees) return;
     edit.pose = pose;
     edit.renderedPose = null;
-    _previewTransform(edit, pose);
+    edit.renderedPhotos.clear();
   }
 
   /// Refine transformed photo rasters against their original encoded image and
@@ -304,17 +308,7 @@ extension SelectionEdits on Sketch {
           tile.key ~/ columns * Sketch._stride + tile.key % columns: tile.value,
       };
     }
-    for (final entry in exact.entries) {
-      final base = entry.key.tiles,
-          before = edit.before.putIfAbsent(entry.key, () => {});
-      for (final key in {...base.keys, ...entry.value.keys}) {
-        if (!before.containsKey(key)) before[key] = base[key];
-        _touch(key);
-      }
-      base
-        ..clear()
-        ..addAll(entry.value);
-    }
+    edit.renderedPhotos.addAll(exact);
     edit.renderedPose = requested;
     return true;
   }
@@ -348,81 +342,25 @@ extension SelectionEdits on Sketch {
     _restoreSelectionTiles(edit);
     region = edit.source;
     if (transform.translationOnly && transform.offset == Offset.zero) return;
+    _pickPaint(edit);
     final transformed = edit.source.transformed(transform, _canvasRect);
     for (final entry in edit.pixels.entries) {
+      _transformPixels(edit.source, transformed, entry.key, entry.value,
+          transform, edit.before[entry.key] = {});
+    }
+    for (final entry in edit.renderedPhotos.entries) {
+      final tiles = entry.key.tiles;
       final before = edit.before[entry.key] = {};
-      final photo = edit.photos.containsKey(entry.key);
-      if (photo && transform.translationOnly) {
-        _translatePhotoPreview(
-          entry.key,
-          entry.value.picked,
-          transform.offset,
-          before,
-        );
-        continue;
+      for (final key in {...tiles.keys, ...entry.value.keys}) {
+        before[key] = tiles[key];
+        _touch(key);
       }
-      final source = photo ? PixelSelection.rectangle(_canvasRect) : edit.source;
-      _transformPixels(
-        source,
-        photo ? source.transformed(transform, _canvasRect) : transformed,
-        entry.key,
-        entry.value,
-        transform,
-        before,
-      );
+      tiles
+        ..clear()
+        ..addAll(entry.value);
     }
+    edit.renderedPhotos.clear();
     region = transformed;
-  }
-
-  // Photo layers move as a unit, so copy contiguous scanlines instead of
-  // blending each pixel into a transparent destination.
-  void _translatePhotoPreview(
-    _Layer layer,
-    Map<int, Uint32List> source,
-    Offset offset,
-    _TileState before,
-  ) {
-    final dest = layer.tiles;
-    before.addAll(dest);
-    dest.clear();
-    const size = Sketch.tileSize;
-    for (final entry in source.entries) {
-      final left = entry.key % Sketch._stride * size + offset.dx.toInt();
-      final top = entry.key ~/ Sketch._stride * size + offset.dy.toInt();
-      final x0 = math.max(0, left), x1 = math.min(width, left + size);
-      if (x0 >= x1) continue;
-      final y0 = math.max(0, top), y1 = math.min(height, top + size);
-      if (y0 >= y1) continue;
-      if (left % size == 0 &&
-          top % size == 0 &&
-          x1 - x0 == size &&
-          y1 - y0 == size) {
-        final key = top ~/ size * Sketch._stride + left ~/ size;
-        before.putIfAbsent(key, () => null);
-        dest[key] = entry.value;
-        continue;
-      }
-      for (var y = y0; y < y1; y++) {
-        for (var x = x0; x < x1;) {
-          final key = y ~/ size * Sketch._stride + x ~/ size;
-          before.putIfAbsent(key, () => null);
-          final tile = dest.putIfAbsent(
-            key,
-            () => Uint32List(Sketch.tilePixels),
-          );
-          final destIndex = y % size * size + x % size;
-          final n = math.min(x1 - x, size - x % size);
-          tile.setRange(
-            destIndex,
-            destIndex + n,
-            entry.value,
-            (y - top) * size + x - left,
-          );
-          x += n;
-        }
-      }
-    }
-    before.keys.forEach(_touch);
   }
 
   void _transformPixels(
@@ -575,6 +513,7 @@ extension SelectionEdits on Sketch {
         !edit.unchanged &&
         edit.renderedPose != edit.pose)
       return false;
+    if (edit.floating && !edit.unchanged) _previewTransform(edit, edit.pose);
     _selectionEdit = null;
     if (edit.before.isEmpty) return false;
     final after = region;
