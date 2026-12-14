@@ -55,6 +55,7 @@ void main() {
     await t.pump();
     expect(doc.hasFloatingMove, isTrue);
     expect(doc.read(130, 100), 0);
+    await view.waitForSelectionPreview();
     final image = await view.pixels();
     final dest = view.screen(130, 100);
     expect(image(dest.dx.floor(), dest.dy.floor()), isNot(0xffffffff));
@@ -112,6 +113,7 @@ void main() {
     final finger = await t.startGesture(view.screen(32, 50));
     await finger.moveTo(view.screen(72.25, 50));
     await t.pump();
+    await view.waitForSelectionPreview();
     final read = await view.pixels();
     int pixel(double x) {
       final p = view.screen(x, 50);
@@ -414,6 +416,7 @@ void main() {
         (w) => w is CustomPaint && w.painter is SelectionTransformPainter,
       );
       expect(overlay, findsOneWidget);
+      await view.waitForSelectionPreview();
       final moving = await view.pixels();
       final destination = view.screen(120, 110);
       expect(
@@ -424,6 +427,7 @@ void main() {
       await t.pump();
       await drag(120, 110, 193, 110);
       expect(live.hasFloatingMove, isTrue);
+      await view.waitForSelectionPreview();
       final read = await view.pixels();
       final crossed = view.screen(120, 110), source = view.screen(51, 110);
       expect(read(crossed.dx.floor(), crossed.dy.floor()), 0x4b71afff);

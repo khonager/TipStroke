@@ -58,6 +58,7 @@ class SelectionTransform extends ChangeNotifier {
       !identical(mesh, WarpMesh.identity());
   bool _disposed = false;
   ui.Image? _ink, _base;
+  bool get previewReady => !_disposed && _ink != null && _base != null;
   final controls = ValueNotifier<int>(0);
 
   Future<void> _capture() async {

@@ -22,7 +22,7 @@ void main() {
     final g = await t.startGesture(v.screen(384, 384));
     await g.moveTo(v.screen(400, 384));
     await t.pump();
-    for (var i = 0; i < 30; i++) await v.cycle();
+    await v.waitForSelectionPreview();
     expect(doc.hasFloatingMove, isTrue);
     final points = [
       for (int i = 1; i <= 65; i++) v.screen(400 + i.toDouble(), 384),

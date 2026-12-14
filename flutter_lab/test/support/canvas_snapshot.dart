@@ -7,6 +7,7 @@ import 'package:ink_lab/main.dart';
 import 'package:ink_lab/native_import.dart';
 import 'package:ink_lab/progress_recording.dart';
 import 'package:ink_lab/sketch.dart';
+import 'package:ink_lab/selection_transform_editor.dart';
 import 'package:ink_lab/sketch_store.dart';
 
 class CanvasSnapshot {
@@ -81,6 +82,21 @@ class CanvasSnapshot {
             paper.rotation,
           )
           as Offset);
+
+  // Advance simulated timers for the time-sliced capture and real time for
+  // native image decoding before sampling the overlay.
+  Future<void> waitForSelectionPreview() async {
+    final overlay = find.byWidgetPredicate(
+      (w) => w is CustomPaint && w.painter is SelectionTransformPainter,
+    );
+    final painter = tester.widget<CustomPaint>(overlay).painter as SelectionTransformPainter;
+    for (var i = 0; i < 250 && !painter.tool.previewReady; i++) {
+      await tester.pump(const Duration(milliseconds: 16));
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 5)));
+    }
+    expect(painter.tool.previewReady, isTrue, reason: 'Selection preview did not decode');
+    await tester.pump();
+  }
 
   Future<int Function(int, int)> pixels() async {
     for (var i = 0; i < 8; i++) {

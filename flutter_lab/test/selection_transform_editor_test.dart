@@ -49,6 +49,7 @@ void main() {
       expect(s.undoCount, count);
     }
     await finger.up();
+    await view.waitForSelectionPreview();
     final image = await view.pixels();
     final dest = view.screen(52, 40);
     expect(
