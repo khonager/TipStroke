@@ -707,7 +707,7 @@ class BrushPreferences {
               for (final tip in result.brushes)
                 if (name == 'Manga'
                     ? tip.id.startsWith('manga-')
-                    : tip.source['ink'] != null)
+                    : tip.configurableInk)
                   tip.id,
             };
           }

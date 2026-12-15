@@ -1,4 +1,22 @@
-# Android tip creation, selection, and sharing
+# Tip creation, selection, and sharing
+
+## Tip Studio in the shared editor
+
+Open **Library → Create tip** to start with a blank **Shape & grain** tip.
+Use **Duplicate and edit** to start from any non-pixel preset. **Stroke style**
+switches between Solid line, Ink, Shape & grain, Pencil and Airbrush.
+See [Brush engine](BRUSH_ENGINE.md) for examples. The test pad replays your
+strokes as you change settings. **Test brush performance** measures the current
+draft, including its size.
+
+Size, opacity and pressure controls carry across styles. Switch back during
+the same edit to recover a style's texture, spacing and other specific settings.
+**Done** saves the active style. **Cancel** restores the previous tip.
+**Reset brush** clears the session drafts and restores the tip's default.
+Duplicate a tip before saving if you want to keep two variants in the library.
+Pixel pencil, Pixel line and Dither retain their grid controls.
+
+## Original Android editor
 
 Hold a dock swatch and choose **Library**. The library has All tips,
 Jetpack Ink, My tips, and Favorites sections, stroke previews, search, import, and

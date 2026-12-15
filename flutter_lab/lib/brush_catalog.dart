@@ -16,17 +16,43 @@ class _TextureCoverage {
   String get encoded => _text ??= base64Encode(pixels);
 }
 
+/// The mark a tip makes. Package versions are only used for interchange.
+enum TipStyle {
+  line('Solid line', 'Draw a clean, pressure-sensitive line.'),
+  ink('Ink', 'Use a continuous nib or build up separate particles.'),
+  stamp('Shape & grain', 'Paint with a texture, custom image or scattered marks.'),
+  pencil('Pencil', 'Tilt from a fine point to broad graphite shading.'),
+  airbrush('Airbrush', 'Shade with a soft edge and even coverage.');
+
+  const TipStyle(this.label, this.hint);
+  final String label, hint;
+}
+
 /// Serialized by the native Kotlin BrushPackage encoder, including stamp texture bytes.
 class LibraryBrush {
   LibraryBrush._(this.source) {
-    pencil = source['engine'] == 'PENCIL';
     reset();
   }
+  // Keep the active mark separate from the reset preset. Old packages and
+  // new tips enter the same painter with the same resolved properties.
+  late TipStyle _style;
+  TipStyle get style => _style;
+  late String _engine;
+  late int _version;
+  late Map<String, dynamic> _options;
+
   void _setTip(Map<String, dynamic> data) {
+    _engine = data['engine'] as String;
+    _version = data['version'] as int;
+    _style = data['stamp'] != null ? TipStyle.stamp
+        : data['ink'] != null ? TipStyle.ink
+        : _engine == 'PENCIL' ? TipStyle.pencil
+        : _engine == 'AIRBRUSH' ? TipStyle.airbrush : TipStyle.line;
     _grainCoverage = null;
     _shapeCoverage = null;
     final stamp = data['stamp'] as Map<String, dynamic>? ?? {};
     final ink = data['ink'] as Map<String, dynamic>? ?? {};
+    _options = style == TipStyle.stamp ? stamp : ink;
     inkTexture = ink['texture'] as String? ?? 'SOLID';
     inkRounding = (ink['rounding'] as num? ?? 1).toDouble();
     inkParticles = ink['particles'] == true;
@@ -184,10 +210,12 @@ class LibraryBrush {
   }
 
   Map<String, dynamic> package() => {
-    ...source,
-    if (source['stamp'] != null)
+    ...(Map.of(source)..remove('stamp')..remove('ink')),
+    'version': _version,
+    'engine': _engine,
+    if (style == TipStyle.stamp)
       'stamp': {
-        ...source['stamp'] as Map<String, dynamic>,
+        ..._options,
         ..._tipValues,
         ...dynamics!.package,
         'shape': shape,
@@ -208,9 +236,9 @@ class LibraryBrush {
             'coverage': _grainCoverage!.encoded,
           },
       },
-    if (source['ink'] != null)
+    if (style == TipStyle.ink)
       'ink': {
-        ...source['ink'] as Map<String, dynamic>,
+        ..._options,
         ..._tipValues,
         'texture': inkTexture,
         'rounding': inkRounding,
@@ -245,17 +273,32 @@ class LibraryBrush {
   final Map<String, dynamic> source;
   String get id => source['id'] as String;
   String get name => source['name'] as String;
-  bool get usesInkMesh => source['ink'] != null;
-  late final bool pencil;
+  bool get configurableInk => style == TipStyle.ink;
+  bool get pencil => _engine == 'PENCIL';
   late String inkTexture;
   late double inkRounding;
   late bool inkParticles, inkBuildup;
   bool get requiresInkBuildup => inkTexture == 'SOFT' || minOpacity != 1;
-  bool get singleCoverageTip => !usesInkMesh && dynamics == null && (soft || pencil);
-  bool get buildsUpInk => usesInkMesh && (inkBuildup || requiresInkBuildup);
-  bool get usesInkParticles => usesInkMesh && (inkParticles || buildsUpInk);
+  bool get singleCoverageTip => !configurableInk && dynamics == null && (soft || pencil);
+  bool get buildsUpInk => configurableInk && (inkBuildup || requiresInkBuildup);
+  bool get usesInkParticles => configurableInk && (inkParticles || buildsUpInk);
+  bool get usesStamps => dynamics != null || usesInkParticles;
+  bool get singleCoveragePaint => singleCoverageTip || (configurableInk && !buildsUpInk);
+  double get edgeHardness => inkTexture == 'SOFT' ? .04 :
+      soft || dynamics != null ? hardness : 1.0;
+
+  double continuousSpacing(double diameter, double pressure) {
+    if (configurableInk) {
+      return diameter * math.min(.2, aspect * .3) * widthAt(pressure);
+    }
+    final step = diameter * spacing;
+    if (!pencil) return step;
+    final pointWidth = diameter * .18 * pointSize * widthAt(pressure);
+    return math.min(step, pointWidth * .5);
+  }
+
   bool get graphite => inkTexture == 'GRAPHITE';
-  bool get soft => inkTexture == 'SOFT' || source['engine'] == 'AIRBRUSH';
+  bool get soft => inkTexture == 'SOFT' || _engine == 'AIRBRUSH';
   late double angle, aspect, flow, tiltSize;
   _TextureCoverage? _grainCoverage, _shapeCoverage;
   Uint8List? get mask => _grainCoverage?.pixels;
@@ -317,11 +360,11 @@ class LibraryBrush {
     if (dynamics != null) {
       return 1 - speedTaper * (pixelsPerSecond / 2500).clamp(0, .85);
     }
-    if (usesInkMesh) {
+    if (configurableInk) {
       return 1 -
           .8 * speedTaper * (pixelsPerSecond / (18 * diameter)).clamp(0, 1);
     }
-    final strength = !erasing && source['engine'] == 'INK' ? .28 : .65;
+    final strength = !erasing && _engine == 'INK' ? .28 : .65;
     return 1 - strength * speedTaper * (pixelsPerSecond / 2500).clamp(0, 1);
   }
 
@@ -351,8 +394,10 @@ class LibraryBrush {
   }
 
   Map<String, dynamic> preferences() => {
-    if (source['stamp'] != null) 'stamp': package()['stamp'],
-    if (source['ink'] != null) 'ink': package()['ink'],
+    'engine': _engine,
+    'version': _version,
+    if (style == TipStyle.stamp) 'stamp': package()['stamp'],
+    if (style == TipStyle.ink) 'ink': package()['ink'],
     'size': size,
     'opacity': opacity,
     'hardness': hardness,
@@ -372,9 +417,44 @@ class LibraryBrush {
     'tiltSensitivity': tiltSensitivity,
     'gradualTilt': gradualTilt,
   };
+  void saveDefault() {
+    final current = package();
+    source
+      ..clear()
+      ..addAll(current);
+  }
+
+  // Size, pressure and other common controls follow the artist between
+  // styles. Only the active style is written to a portable brush file.
+  void changeStyle(TipStyle next, {Map<String, dynamic>? draft}) {
+    if (next == style) return;
+    _setTip(draft ?? {
+      'engine': switch (next) {
+        TipStyle.pencil => 'PENCIL',
+        TipStyle.airbrush => 'AIRBRUSH',
+        _ => 'INK',
+      },
+      'version': next == TipStyle.ink ? 3 : 2,
+      if (next == TipStyle.ink) 'ink': <String, dynamic>{},
+      if (next == TipStyle.stamp)
+        'stamp': <String, dynamic>{'flow': .7, 'grainDepth': .6},
+    });
+    hardness = draft?['hardness'] as double? ??
+        (next == TipStyle.airbrush ? .06 : 1.0);
+    spacing = draft?['spacing'] as double? ?? switch (next) {
+      TipStyle.stamp => .15,
+      TipStyle.pencil => .09,
+      TipStyle.airbrush => .08,
+      _ => .06,
+    };
+  }
+
   void restore(Map<String, dynamic> prefs) {
-    if (prefs['stamp'] is Map || prefs['ink'] is Map)
+    if (prefs['engine'] is String && prefs['version'] is int) {
+      _setTip(prefs);
+    } else if (prefs['stamp'] is Map || prefs['ink'] is Map) {
       _setTip({...source, ...prefs});
+    }
     double value(String key, double fallback, double low, double high) {
       final input = prefs[key];
       return input is num && input.isFinite

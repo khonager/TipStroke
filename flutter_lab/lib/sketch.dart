@@ -1913,9 +1913,9 @@ class Sketch {
     final brush = activeBrush;
     // The native airbrush and graphite lay down translucent coverage once
     // along a stroke. Repeated overlapping samples retain the paper grain.
-    final singleCoverage = brush != null &&
-        (brush.singleCoverageTip ||
-            (tool == DrawingTool.pen && brush.usesInkMesh && !brush.buildsUpInk));
+    final singleCoverage = tool == DrawingTool.pen
+        ? brush?.singleCoveragePaint == true
+        : brush?.singleCoverageTip == true;
     _inkCoverage = tool == DrawingTool.pen && singleCoverage ? {} : null;
     _strokeBase = tipOpacity < 1 || singleCoverage ? _before : null;
     if (tool != DrawingTool.smudge && _imageErase == null) {
@@ -1938,7 +1938,7 @@ class Sketch {
       _pixelSegment(point, point);
       return;
     }
-    if (activeBrush?.dynamics != null || activeBrush?.usesInkParticles == true) {
+    if (activeBrush?.usesStamps == true) {
       _stampTravel = 0;
       _stampIndex = 0;
       _untilStamp = _stampSpacing;
@@ -1972,7 +1972,7 @@ class Sketch {
         ? math.max(delta.dx.abs(), delta.dy.abs()).floor().clamp(0, 2048)
         : 2048;
     if (maxSteps == 0) return;
-    if (activeBrush?.dynamics != null || activeBrush?.usesInkParticles == true) {
+    if (activeBrush?.usesStamps == true) {
       final increment = math.max(_stampSpacing, distance / 8192);
       var travelled = _untilStamp;
       while (travelled <= distance) {
@@ -1994,16 +1994,11 @@ class Sketch {
       return;
     }
     final brush = activeBrush;
-    var spacing = _strokeDiameter * (brush?.spacing ?? (tool == DrawingTool.smudge ? .16 : .11));
-    if (brush?.usesInkMesh == true) {
-      spacing = _strokeDiameter * math.min(.2, brush!.aspect * .3) * brush.widthAt(math.min(pressure, _pressure));
-    }
-    if (brush?.pencil == true) {
-      final pointWidth = _strokeDiameter * .18 * brush!.pointSize *
-          brush.widthAt(math.min(pressure, _pressure));
-      spacing = math.min(spacing, pointWidth * .5);
-    }
-    spacing = math.max(.65, spacing);
+    final spacing = math.max(
+      .65,
+      brush?.continuousSpacing(_strokeDiameter, math.min(pressure, _pressure)) ??
+          _strokeDiameter * (tool == DrawingTool.smudge ? .16 : .11),
+    );
     final steps = (distance / spacing).ceil().clamp(1, maxSteps);
     var source = previous;
     for (var i = 1; i <= steps; i++) {
@@ -2169,7 +2164,7 @@ class Sketch {
       radius = math.max(.5, _strokeDiameter * sizeScale * .18 * brush.pointSize)
           * pressureSize * taper * variation / (2 * pixelSize);
     } else {
-      final tiltScale = brush?.usesInkMesh == true
+      final tiltScale = brush?.configurableInk == true
           ? 1 + brush!.tiltSize * (tilt / 1.2).clamp(0, 1) : 1.0;
       radius = math.max(
         .75,
@@ -2307,8 +2302,7 @@ class Sketch {
       _smudgeWeightsReady = false;
     }
     final selection = region;
-    final feathered = brush != null && (brush.soft || brush.source['stamp'] != null);
-    final hardness = !feathered ? 1.0 : brush.soft && brush.usesInkMesh ? .04 : brush.hardness;
+    final hardness = brush?.edgeHardness ?? 1.0;
     final customShape = brush?.shape == 'BRISTLES' || brush?.shape == 'IMAGE';
     final baseGrain = brush?.stampGrain;
     final grain = pixelSize == 1
@@ -2339,18 +2333,17 @@ class Sketch {
     final skipPainted = brush != null && tool == DrawingTool.pen &&
         unrestricted && pigment >>> 24 == 255;
     // A round, untextured Ink dab has constant coverage inside its rim.
-    final legacyInk = brush != null && brush.source['engine'] == 'INK' &&
-        brush.dynamics == null && !brush.usesInkMesh;
+    final solidLine = brush?.style == TipStyle.line;
     // A previous cleared disk can only be reused on the same erase target.
     final solidErase = directErase && baseOpacity == 1 && stampOpacity == 1 &&
         _eraseTargets == null;
     final roundInk = brush != null && (skipPainted || solidErase) &&
         radius >= 24 && selection == null &&
-        (brush.usesInkMesh || legacyInk) && !graphite && !softInk &&
+        (brush.configurableInk || solidLine) && !graphite && !softInk &&
         !square && !oval && !customShape && grain == null && hardness == 1 &&
         minor == radius && wide == radius;
     final solidInk = roundInk && baseOpacity == 1 && stampOpacity == 1;
-    final partialInk = roundInk && legacyInk && !solidInk;
+    final partialInk = roundInk && solidLine && !solidInk;
     final coverage = baseOpacity * stampOpacity;
     // The common case is paint over transparency or over the same color.
     // These 256 entries reproduce source-over exactly at every destination alpha.

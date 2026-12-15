@@ -100,7 +100,7 @@ void main() {
   test(
     'Ink taper follows tip widths per second and stamp taper follows document speed',
     () {
-      final ink = brushes.firstWhere((b) => b.usesInkMesh)..speedTaper = 1;
+      final ink = brushes.firstWhere((b) => b.configurableInk)..speedTaper = 1;
       final stamp = brushes.firstWhere((b) => b.dynamics != null)
         ..speedTaper = 1;
       expect(ink.widthAtSpeed(180, 10), closeTo(.2, 1e-8));

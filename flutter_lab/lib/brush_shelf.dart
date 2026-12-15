@@ -1034,30 +1034,19 @@ class _BrushShelfState extends State<BrushShelf> {
                     overflow: TextOverflow.ellipsis,
                   ),
                 ),
-                PopupMenuButton<String>(
+                IconButton(
                   tooltip: 'Create tip',
                   icon: const TipIcon(Icons.add),
-                  enabled: !busy,
-                  onSelected: (id) => action(() async {
+                  onPressed: busy ? null : () => action(() async {
                     final data = await rootBundle.loadString(
                       'assets/brushes/new_tip_templates.json',
                     );
                     if (!mounted) return;
-                    final template = LibraryBrush.parse(
-                      data,
-                    ).singleWhere((brush) => brush.id == id);
+                    final template = LibraryBrush.parse(data).singleWhere(
+                      (brush) => brush.style == TipStyle.stamp,
+                    );
                     await editTip(template, duplicate: true, blank: true);
                   }),
-                  itemBuilder: (_) => const [
-                    PopupMenuItem(
-                      value: 'blank-stamp',
-                      child: Text('Custom stamp tip'),
-                    ),
-                    PopupMenuItem(
-                      value: 'blank-jetpack-ink',
-                      child: Text('Custom Ink tip'),
-                    ),
-                  ],
                 ),
                 IconButton(
                   tooltip: 'Find a brush',

@@ -3,15 +3,21 @@
 ## Shared editor (Flutter)
 
 Android and iOS use the same sparse tile painter in `flutter_lab/lib/sketch.dart`.
-The two **Create tip** choices describe how to make a mark. Both feed that
-painter. The Jetpack name identifies a preset family in this editor.
+**Create tip** opens the same Tip Studio used to tune, duplicate and edit
+library brushes. The Jetpack name identifies a preset family in this editor.
+`LibraryBrush` resolves old package fields to a stroke style when loading.
+The painter uses the active tip's coverage, spacing, edge and stamp settings.
+Changing the style leaves the reset preset intact until the owner explicitly
+replaces that default. Brush exchange writes only the selected style in its
+compatible package version.
 
 | Desired mark | Starting point | Built-in examples |
 | --- | --- | --- |
-| Continuous pressure line, or repeated solid, graphite or soft particles with adjustable buildup | Custom Ink tip | Jetpack Round, Stamp, Graphite and Soft |
-| Imported shape, repeating paper pattern, scatter or varying stamp orientation | Custom stamp tip | Manga tones and hatching, Calligraphy |
-| Upright point transitioning into broad side shading with paper tooth | Customize Pencil | Pencil |
-| Single-coverage soft shading or a tapered solid line | Customize the corresponding original tip | Airbrush, Hard airbrush, Ink |
+| Continuous pressure line, or repeated solid, graphite or soft particles with adjustable buildup | Ink | Jetpack Round, Stamp, Graphite and Soft |
+| Imported shape, repeating paper pattern, scatter or varying stamp orientation | Shape & grain | Manga tones and hatching, Calligraphy |
+| Upright point transitioning into broad side shading with paper tooth | Pencil | Pencil |
+| Single-coverage soft shading | Airbrush | Airbrush, Hard airbrush |
+| Continuous solid strokes with pressure taper | Solid line | Ink |
 | Grid-aligned cells with no antialiasing | Pixel tools | Pixel pencil, Pixel line, Dither |
 
 Choose by the intended mark for both shipped and user-created brushes.

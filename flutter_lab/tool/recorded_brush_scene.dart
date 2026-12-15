@@ -77,7 +77,7 @@ Future<Uint8List> recordedBrushScene(Directory directory) async {
     ..shape = 'OVAL'
     ..angle = .6
     ..tiltSize = 1.4;
-  final customInk = templates.firstWhere((brush) => brush.usesInkMesh)
+  final customInk = templates.firstWhere((brush) => brush.configurableInk)
     ..inkRounding = .35
     ..angle = .4
     ..tiltSize = .6;

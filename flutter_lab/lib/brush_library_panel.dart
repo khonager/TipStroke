@@ -22,6 +22,7 @@ Future<bool> tuneLibraryBrush(
   bool canReplaceDefault = false,
 }) async {
   final previous = brush.preferences(), previousFinger = finger;
+  final drafts = <TipStyle, Map<String, dynamic>>{};
   int revision = 0;
   bool replaceDefault = false;
   double? hoverTilt;
@@ -151,6 +152,26 @@ Future<bool> tuneLibraryBrush(
                   child: ListView(
                     padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
                     children: [
+                      Text('Tip Studio', style: Theme.of(context).textTheme.titleLarge),
+                      DropdownButtonFormField<TipStyle>(
+                        key: ValueKey(brush.style),
+                        initialValue: brush.style,
+                        isExpanded: true,
+                        decoration: const InputDecoration(labelText: 'Stroke style'),
+                        items: [
+                          for (final style in TipStyle.values)
+                            DropdownMenuItem(value: style, child: Text(style.label)),
+                        ],
+                        onChanged: (style) {
+                          if (style == null || style == brush.style) return;
+                          update(() {
+                            drafts[brush.style] = brush.preferences();
+                            brush.changeStyle(style, draft: drafts[style]);
+                          });
+                        },
+                      ),
+                      const SizedBox(height: 6),
+                      Text(brush.style.hint, style: Theme.of(context).textTheme.bodySmall),
                       Align(
                         alignment: Alignment.centerLeft,
                         child: TextButton.icon(
@@ -211,7 +232,7 @@ Future<bool> tuneLibraryBrush(
                         1,
                         (v) => brush.opacity = v,
                       ),
-                      if (brush.source['engine'] == 'AIRBRUSH' ||
+                      if (brush.style == TipStyle.airbrush ||
                           brush.dynamics != null && brush.shape != 'IMAGE')
                         slider(
                           'Edge hardness',
@@ -367,7 +388,7 @@ Future<bool> tuneLibraryBrush(
                         1,
                         (v) => brush.speedTaper = v,
                       ),
-                      if (brush.source['stamp'] != null) ...[
+                      if (brush.dynamics != null) ...[
                         DropdownButtonFormField<String>(
                           initialValue: brush.shape,
                           decoration: const InputDecoration(
@@ -443,7 +464,7 @@ Future<bool> tuneLibraryBrush(
                               update(() => brush.grainOnCanvas = v),
                         ),
                       ],
-                      if (brush.usesInkMesh) ...[
+                      if (brush.configurableInk) ...[
                         DropdownButtonFormField<String>(
                           initialValue: brush.inkTexture,
                           decoration: const InputDecoration(
@@ -488,8 +509,8 @@ Future<bool> tuneLibraryBrush(
                           (v) => brush.inkRounding = v,
                         ),
                       ],
-                      if (brush.source['stamp'] != null ||
-                          brush.usesInkMesh) ...[
+                      if (brush.dynamics != null ||
+                          brush.configurableInk) ...[
                         slider(
                           'Aspect ratio',
                           brush.aspect,
@@ -554,6 +575,7 @@ Future<bool> tuneLibraryBrush(
                         ),
                       OutlinedButton(
                         onPressed: () => update(() {
+                          drafts.clear();
                           brush.reset();
                           replaceDefault = false;
                         }),
@@ -581,7 +603,7 @@ Future<bool> tuneLibraryBrush(
     brush.source['description'] = description.trim();
   }
   if (canReplaceDefault && replaceDefault) {
-    brush.source.addAll(brush.package());
+    brush.saveDefault();
   }
   return true;
 }

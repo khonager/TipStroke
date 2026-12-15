@@ -26,6 +26,84 @@ void main() {
       File('assets/brushes/android_presets.json').readAsStringSync(),
     ),
   );
+  test('every stock tip can change style, round-trip and reset', () {
+    for (final brush in stock) {
+      final original = brush.package();
+      final style = brush.style;
+      for (final next in TipStyle.values) {
+        brush.changeStyle(next);
+        expect(brush.style, next);
+        expect(brush.size, original['size']);
+        final saved = LibraryBrush.fromPackage(original)
+          ..restore(jsonDecode(jsonEncode(brush.preferences())));
+        expect(saved.style, next);
+        final copy = decodeBrushFile(encodeBrushFile([saved])).brushes.single;
+        expect(copy.style, next);
+        expect(copy.id, brush.id);
+        expect(copy.package(), brush.package());
+        brush.reset();
+        expect(brush.package(), original);
+        expect(brush.style, style);
+      }
+    }
+  });
+
+  test('a tuned factory tip reopens with its style and original reset', () async {
+    final dir = Directory.systemTemp.createTempSync('studio-reopen');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final prefs = BrushPreferences(File('${dir.path}/brushes.json'), stock);
+    final tip = stock.firstWhere((b) => b.id == 'jetpack-graphite-v1');
+    final original = tip.package();
+    tip.changeStyle(TipStyle.stamp);
+    tip.shape = 'BRISTLES';
+    tip.grainType = 'PAPER';
+    await prefs.save();
+    final library = await BrushPreferences.load(dir);
+    final restored = library.brushes.singleWhere((b) => b.id == tip.id);
+    expect(restored.package(), tip.package());
+    restored.reset();
+    expect(restored.package(), original);
+  });
+
+  test('replacing a default discards incompatible fields', () {
+    final brush = stock.firstWhere((b) => b.style == TipStyle.stamp);
+    brush.changeStyle(TipStyle.ink);
+    brush.inkTexture = 'GRAPHITE';
+    brush.saveDefault();
+    brush.changeStyle(TipStyle.airbrush);
+    brush.reset();
+    expect(brush.graphite, isTrue);
+    expect(brush.source.containsKey('stamp'), isFalse);
+    expect(LibraryBrush.fromPackage(brush.source).style, TipStyle.ink);
+  });
+
+  testWidgets('switching styles keeps draft grain and Cancel restores the original', (t) async {
+    final brush = stock.firstWhere((b) => b.id == 'manga-dots-10-v1');
+    final original = brush.package();
+    await t.pumpWidget(const MaterialApp(home: Scaffold()));
+    final result = tuneLibraryBrush(
+      t.element(find.byType(Scaffold)), brush, true, (_) {}, () {},
+    );
+    await t.pumpAndSettle();
+    Future<void> choose(TipStyle style) async {
+      await t.tap(find.byType(DropdownButtonFormField<TipStyle>));
+      await t.pumpAndSettle();
+      await t.tap(find.text(style.label).last);
+      await t.pumpAndSettle();
+      expect(brush.style, style);
+    }
+    brush.grainDepth = .31;
+    await choose(TipStyle.pencil);
+    await choose(TipStyle.stamp);
+    expect(brush.grainDepth, .31);
+    expect(brush.mask, isNotNull);
+    await choose(TipStyle.ink);
+    await t.tap(find.text('Cancel'));
+    await t.pumpAndSettle();
+    expect(await result, isFalse);
+    expect(brush.package(), original);
+  });
+
   testWidgets('reopening a chooser restores the query and the other tool keeps its own section', (t) async {
     final prefs = BrushPreferences(File('unused'), stock);
     final drawing = TipChooserPosition('/pins'), eraser = TipChooserPosition(null);
@@ -115,7 +193,7 @@ void main() {
   });
 
   testWidgets(
-    'Create tip starts with the native blank templates and saves only on Done',
+    'one Tip Studio creates different marks and saves only on Done',
     (tester) async {
       final dir = Directory.systemTemp.createTempSync('tip-templates');
       addTearDown(() => dir.deleteSync(recursive: true));
@@ -133,24 +211,32 @@ void main() {
         ),
       );
       for (final (label, accept) in [
-        ('Custom stamp tip', false),
-        ('Custom stamp tip', true),
-        ('Custom Ink tip', true),
+        ('Pencil', false),
+        ('Shape & grain', true),
+        ('Ink', true),
       ]) {
         await tester.tap(find.byTooltip('Create tip'));
-        await tester.pumpAndSettle();
-        await tester.tap(find.text(label));
+        await tester.pump();
         await tester.pump(const Duration(milliseconds: 400));
-        await tester.pump(const Duration(milliseconds: 400));
+        expect(find.text('Tip Studio'), findsOneWidget);
+        if (label != 'Shape & grain') {
+          await tester.tap(find.byType(DropdownButtonFormField<TipStyle>));
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 400));
+          await tester.tap(find.text(label).last);
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 400));
+        }
         final priorCount = equipped.length;
         await tester.tap(find.text(accept ? 'Done' : 'Cancel'));
         await tester.pump(const Duration(milliseconds: 400));
         for (
           int i = 0;
-          i < 250 && (!tester.widget<PopupMenuButton<String>>(find.byWidgetPredicate(
-                (widget) => widget is PopupMenuButton<String> && widget.tooltip == 'Create tip',
-              )).enabled ||
-              (accept && equipped.length == priorCount));
+          i < 250 &&
+              (tester.widget<IconButton>(find.byWidgetPredicate(
+                    (w) => w is IconButton && w.tooltip == 'Create tip',
+                  )).onPressed == null ||
+                  (accept && equipped.length == priorCount));
           i++
         ) {
           await tester.runAsync(
@@ -170,10 +256,10 @@ void main() {
       final tips = saved.brushes
           .where((b) => saved.custom.contains(b.id))
           .toList();
-      expect(tips.map((b) => b.name), ['New tip', 'New Ink tip']);
+      expect(tips.map((b) => b.name), ['New tip', 'New tip']);
       expect(tips.first.dynamics, isNotNull);
       expect(tips.first.flow, .7);
-      expect(tips.last.usesInkMesh, isTrue);
+      expect(tips.last.configurableInk, isTrue);
       expect(tips.every((b) => b.size == 32 && saved.ownsDefault(b)), isTrue);
     },
   );
@@ -332,6 +418,8 @@ void main() {
         final inputs = find.byType(TextFormField);
         await tester.enterText(inputs.at(0), 'Fine nib');
         await tester.enterText(inputs.at(1), 'A. Artist');
+        await tester.drag(find.byType(ListView), const Offset(0, -160));
+        await tester.pumpAndSettle();
         await tester.enterText(inputs.at(2), 'A fine everyday line.');
         tester.testTextInput.hide();
         final button = find.text(accept ? 'Done' : 'Cancel');
