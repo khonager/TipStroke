@@ -94,6 +94,8 @@ extension _BubbleStroke on Sketch {
     final selection = region;
     final pigment = color;
     final soap = brush.style == TipStyle.soap;
+    final c = math.cos(_lightRotation), s = math.sin(_lightRotation);
+    final lightX = .86 * c - .51 * s, lightY = .86 * s + .51 * c;
     // A cool outer edge and a white reflection stay visible over both white
     // and black paper. Keep the chosen color in the translucent film.
     final rim = soap ? Sketch.blend(pigment, 0xff162442, .48) : pigment;
@@ -172,7 +174,7 @@ extension _BubbleStroke on Sketch {
           // Broad reflected light at upper left, a tighter caustic opposite.
           final normal =
               (shape == null ? 1 : -1) *
-              (u * .86 + v * .51) /
+              (u * lightX + v * lightY) /
               math.max(.001, d);
           final keyLight = (-normal).clamp(0.0, 1.0);
           final backLight = normal.clamp(0.0, 1.0);

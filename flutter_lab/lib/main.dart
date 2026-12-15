@@ -70,6 +70,7 @@ import 'gallery_page.dart';
 import 'display_rotation.dart';
 import 'display_edges.dart';
 import 'editor_panel.dart';
+import 'last_stroke_panel.dart';
 import 'page_book.dart';
 import 'page_history.dart';
 import 'page_browser.dart';
@@ -870,6 +871,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     if (defaultTargetPlatform == TargetPlatform.linux) _tabletPresses = TabletButtons.presses.listen((key) => _tabletButton(key));
+    doc.retainLastStroke = !widget.iconDraft;
     if (widget.iconDraft) _prepareIconTip();
     FileDrops.register(context, _receiveFiles);
     WidgetsBinding.instance.addObserver(this);
@@ -1902,6 +1904,27 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
         await surface.currentState?.placeMove() != true)
       return;
     if (!mounted) return;
+    if (v == 'last-stroke') {
+      final edit = doc.editLastStroke();
+      if (edit == null) return;
+      try {
+        final apply = await showEditorPanel<bool>(
+          context,
+          anchor: _canvasActionsButton.currentContext,
+          size: const Size(390, 320),
+          builder: (_) => LastStrokePanel(
+            edit: edit,
+            colors: colors,
+            repaint: () => surface.currentState?._schedule(),
+          ),
+        );
+        if (mounted && apply == true && edit.apply()) _changed();
+      } finally {
+        edit.cancel();
+        surface.currentState?._schedule();
+      }
+      return;
+    }
     if (v == 'video') {
       await _openVideoPanel(anchor: _canvasActionsButton.currentContext);
     } else if (v == 'timeline') {
@@ -2691,6 +2714,8 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
                         }
                       },
                       itemBuilder: (_) => [
+                        if (doc.canEditLastStroke && !animationPlaying)
+                          const PopupMenuItem(value: 'last-stroke', child: Text('Edit last stroke')),
                         if (!widget.iconDraft)
                           const PopupMenuItem(value: 'legend', child: Text('Icon legend')),
                         if (screen.width < 360) ...[

@@ -19,6 +19,38 @@ import 'package:ink_lab/sketch_store.dart';
 import 'support/canvas_snapshot.dart';
 
 void main() {
+  testWidgets('edit the latest stylus stroke from Canvas actions', (tester) async {
+    final view = CanvasSnapshot(tester);
+    await view.open(Sketch(width: 630, height: 1130));
+    final Sketch doc = view.paper.widget.doc;
+    doc
+      ..tool = DrawingTool.pen
+      ..libraryBrush = null
+      ..nib = InkNib.direct
+      ..size = 32;
+    final pen = await tester.startGesture(
+      view.screen(300, 330),
+      kind: PointerDeviceKind.stylus,
+    );
+    await pen.moveTo(view.screen(350, 330));
+    await pen.up();
+    await pen.removePointer();
+    await tester.pumpAndSettle();
+    final original = doc.undoToken;
+    await tester.tap(find.byTooltip('Canvas actions'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Edit last stroke'));
+    await tester.pumpAndSettle();
+    await tester.drag(find.byType(Slider).last, const Offset(-100, 0));
+    await tester.pumpAndSettle();
+    expect(doc.undoToken, original);
+    await tester.tap(find.text('Apply'));
+    await tester.pumpAndSettle();
+    expect(doc.undoToken, isNot(original));
+    expect(doc.size, 32);
+    await view.close();
+  });
+
   testWidgets('artwork stays visible and drawable between toolbar buttons', (
     tester,
   ) async {

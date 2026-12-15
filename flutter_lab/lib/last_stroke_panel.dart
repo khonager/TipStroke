@@ -1,0 +1,197 @@
+import 'dart:async';
+import 'dart:math' as math;
+import 'package:flutter/material.dart';
+import 'color_tools.dart';
+import 'sketch.dart';
+
+class LastStrokePanel extends StatefulWidget {
+  const LastStrokePanel({
+    super.key,
+    required this.edit,
+    required this.colors,
+    required this.repaint,
+  });
+  final LastStrokeEdit edit;
+  final ArtistColors colors;
+  final VoidCallback repaint;
+  @override
+  State<LastStrokePanel> createState() => _LastStrokePanelState();
+}
+
+class _LastStrokePanelState extends State<LastStrokePanel> {
+  LastStrokeEdit get edit => widget.edit;
+  Timer? _timer;
+  bool failed = false, applying = false;
+  int generation = 0;
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  void update(void Function() change) {
+    setState(() {
+      change();
+      failed = false;
+      generation++;
+    });
+    _timer?.cancel();
+    _timer = Timer(const Duration(milliseconds: 65), preview);
+  }
+
+  Future<void> preview({bool apply = false}) async {
+    _timer?.cancel();
+    final ticket = ++generation;
+    if (apply) setState(() => applying = true);
+    final ok = await edit.preview();
+    if (!mounted || ticket != generation) return;
+    if (ok) widget.repaint();
+    if (ok && apply && ModalRoute.of(context)!.isCurrent) {
+      Navigator.pop(context, true);
+      return;
+    }
+    setState(() {
+      failed = !ok;
+      applying = false;
+    });
+  }
+
+  Widget control(
+    String name,
+    String label,
+    double value,
+    double min,
+    double max,
+    ValueChanged<double> change,
+  ) => Row(
+    children: [
+      SizedBox(width: 76, child: Text(name)),
+      Expanded(
+        child: Slider(
+          min: min,
+          max: max,
+          value: value,
+          semanticFormatterCallback: (_) => label,
+          onChanged: (v) => update(() => change(v)),
+          onChangeEnd: (_) => preview(),
+        ),
+      ),
+      SizedBox(
+        width: 70,
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: Alignment.centerRight,
+          child: Text(label),
+        ),
+      ),
+    ],
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final width = edit.originalWidth;
+    return SafeArea(
+      top: false,
+      child: SingleChildScrollView(
+        child: AbsorbPointer(
+          absorbing: applying,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(14, 6, 14, 10),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        'Edit last stroke',
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w600,
+                          fontSize: 16,
+                        ),
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: 'Stroke color',
+                      onPressed: () async {
+                        final picked = await chooseArtistColor(
+                          context,
+                          edit.color,
+                          widget.colors,
+                        );
+                        if (mounted && picked != null)
+                          update(() => edit.color = picked);
+                      },
+                      icon: Container(
+                        height: 26,
+                        width: 26,
+                        decoration: BoxDecoration(
+                          color: Color(edit.color),
+                          shape: BoxShape.circle,
+                          border: Border.all(
+                            color: Theme.of(context).colorScheme.outline,
+                          ),
+                        ),
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: 'Reset stroke',
+                      onPressed: edit.changed ? () => update(edit.reset) : null,
+                      icon: const Icon(Icons.restart_alt),
+                    ),
+                  ],
+                ),
+                control(
+                  'Width',
+                  '${edit.width.toStringAsFixed(1)} px',
+                  edit.width,
+                  width * .1,
+                  math.max(width, math.min(8192.0, width * 3)),
+                  (v) => edit.width = v,
+                ),
+                control(
+                  'Opacity',
+                  '${(edit.opacity * 100).round()}%',
+                  edit.opacity,
+                  math.min(.01, edit.opacity),
+                  1,
+                  (v) => edit.opacity = v,
+                ),
+                if (edit.canRelight)
+                  control(
+                    'Light',
+                    '${(edit.light * 180 / math.pi).round()}°',
+                    edit.light,
+                    -math.pi,
+                    math.pi,
+                    (v) => edit.light = v,
+                  ),
+                if (failed)
+                  const Text(
+                    'Preview unavailable. Try a smaller width or reset the stroke.',
+                  ),
+                OverflowBar(
+                  spacing: 8,
+                  alignment: MainAxisAlignment.end,
+                  children: [
+                    TextButton(
+                      onPressed: () => Navigator.pop(context),
+                      child: const Text('Cancel'),
+                    ),
+                    FilledButton(
+                      onPressed: edit.changed
+                          ? () => preview(apply: true)
+                          : null,
+                      child: const Text('Apply'),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

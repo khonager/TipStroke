@@ -1,3 +1,4 @@
+import 'dart:collection' show MapBase;
 import 'dart:convert';
 import 'dart:io' show File, Directory;
 import 'video_edit.dart';
@@ -29,6 +30,7 @@ part 'flood_fill.dart';
 part 'color_push.dart';
 part 'pixel_tip.dart';
 part 'bubble_tip.dart';
+part 'last_stroke.dart';
 part 'multi_layer_erase.dart';
 part 'lasso_fill.dart';
 part 'sketch_effects.dart';
@@ -638,6 +640,8 @@ class Sketch {
   }
 
   void reportMemoryPressure() {
+    if (_previewOwner == null) _lastStroke = null;
+    _pendingStroke = null;
     hasMemoryWarning = true;
     _receivedMemoryPressure = true;
     for (final layer in _layers) {
@@ -1037,6 +1041,10 @@ class Sketch {
   final _redo = <_Edit>[];
   int _artworkRevision = 0;
   int get artworkRevision => _artworkRevision;
+  bool retainLastStroke = false;
+  _Gesture? _pendingStroke, _lastStroke;
+  LastStrokeEdit? _previewOwner;
+  double _lightRotation = 0;
   _TileState? _before;
   Map<int, Uint16List>? _glassDepth;
   List<Offset>? _bubbleOutline;
@@ -1290,6 +1298,7 @@ class Sketch {
       w > 0 && h > 0 && w <= maxDimension && h <= maxDimension;
 
   void _setGeometry(int w, int h) {
+    _lastStroke = null;
     _lastRegion = null;
     _additionalLayers.removeWhere((layer) => !_layers.contains(layer));
     _mediaCoverage = null;
@@ -1918,6 +1927,9 @@ class Sketch {
       return;
     }
     _previousSolidDab = null;
+    if (retainLastStroke && _canCaptureStroke) {
+      _pendingStroke = _Gesture(this, layer);
+    }
     _captureInput(point, pressure, tilt, direction, first: true);
     _before = {};
     final brush = activeBrush;
@@ -3009,6 +3021,7 @@ class Sketch {
     PixelSelection? selectedBefore,
     PixelSelection? selectedAfter,
   }) {
+    _lastStroke = null;
     _artworkRevision++;
     _mediaCoverage = null;
     final edit = _Edit(
@@ -3124,6 +3137,9 @@ class Sketch {
     _last = null;
     final before = _before;
     _before = null;
+    final gesture = _pendingStroke;
+    _pendingStroke = null;
+    _previewOwner = null;
     if (before == null || before.isEmpty) return false;
     final layer = _layers[_active];
     for (final key in before.keys) {
@@ -3135,6 +3151,9 @@ class Sketch {
       selectedBefore: selectedBefore,
       selectedAfter: selectedAfter,
     );
+    if (gesture != null && before.length <= historyTileBudget) {
+      _lastStroke = gesture..commit(this, before);
+    }
     return true;
   }
 
@@ -3156,6 +3175,8 @@ class Sketch {
   }
 
   void cancel() {
+    _pendingStroke = null;
+    _previewOwner = null;
     _glassDepth = null;
     _bubbleOutline = null;
     _smudgePickup = null;
@@ -3197,6 +3218,7 @@ class Sketch {
       _syncVideoCel();
       _mediaCoverage = null;
       _redo.add(edit);
+      _lastStroke = null;
       _artworkRevision++;
       region = edit.selectedBefore;
     }
@@ -3214,6 +3236,7 @@ class Sketch {
       _syncVideoCel();
       _mediaCoverage = null;
       _undo.add(edit);
+      _lastStroke = null;
       _artworkRevision++;
       region = edit.selectedAfter;
     }

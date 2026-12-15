@@ -45,6 +45,7 @@ class BrushProbe {
 // isolate startup, image presentation and project I/O.
 double measureBrush(BrushProbe probe) {
   final doc = Sketch(width: 1024, height: 768)
+    ..retainLastStroke = true
     ..tool = probe.brush == null && probe.nib == null
         ? DrawingTool.pencil
         : DrawingTool.pen

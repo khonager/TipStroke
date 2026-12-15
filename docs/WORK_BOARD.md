@@ -1,6 +1,8 @@
 # TipStroke work board
 
-**[Editable strokes → progress and next task](EDITABLE_STROKES.md)** · Start with a replayable Bubbles gesture, then edit its width and lighting on the shared canvas.
+**[Editable strokes → progress and next task](EDITABLE_STROKES.md)** · M1 and M2 implemented locally. Verify Canvas actions → Edit last stroke on the S25, including Bubbles lighting, cancellation, sustained drawing and memory. Persistence is undecided.
+
+**[Character creator and music video](CHARACTER_CREATOR.md)** · Parallel priority. Start C1 with character-specific eyes, mouth and outfit swaps that stay aligned on a posed character. Prove audio sync and MP4 export for a recorded shot. Keep game sprites and live avatars as explicit targets.
 
 **Migration status, 14 December 2026.** Android and iOS now launch the Flutter gallery directly. The upgrade migrates native drawings automatically. An Android API 35 in-place debug upgrade of a drawing created with the Kotlin editor preserved every painted pixel and the replay bytes. A cold restart showed one copy. The signed Android dev update was published. The iPhone simulator upgrade and cross-platform artwork checks passed. TestFlight processed build 86 for internal testers. The iPad UI check captured its blank reference before the paper appeared. Its screenshot check now waits for rendered paper.
 

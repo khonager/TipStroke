@@ -10,9 +10,13 @@ a focused device check measured at most 4/255 residual alpha variation.
 Wet/final visual comparison and sustained-stroke device profiling remain pending. Keep Airbrush as the default soft brush and evaluate renderer
 consolidation only after visual and latency parity; see [Brush engine](BRUSH_ENGINE.md).
 
+## Character creator and animation
+
+The [character creator plan](CHARACTER_CREATOR.md) is a parallel priority. Start with reusable, anchored eyes, mouth and clothing choices on the shared canvas. Use a short recorded music-video shot to test pose and expression keys, occlusion, synchronized music and export. Reuse those parts for game animation and live avatars. Audio export remains a blocker for a finished music video.
+
 ## Brush research
 
-Follow the [editable strokes plan](EDITABLE_STROKES.md) for the Bubbles prototype, test evidence and open decisions.
+Follow the [editable strokes plan](EDITABLE_STROKES.md) for the in-memory last-stroke editor, device checks and decisions about persistence. Keep the main canvas shared across raster paint, SVG paths and future character instances. Explore mixed layers, resolution-independent distance fields, editable graphite, raised paint with adjustable light, animated water and fire, and local fluid simulation as separate experiments. Measure each against a normal drawing with the feature disabled before adopting it.
 
 ## Multiplatform migration
 
