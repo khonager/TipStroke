@@ -111,8 +111,16 @@ extension _BubbleStroke on Sketch {
             ? 1.0
             : ((dy + padding) / delta.dy).clamp(0.0, 1.0);
         final x0 = a.dx + t0 * delta.dx, x1 = a.dx + t1 * delta.dx;
-        final left = math.max(0, (math.min(x0, x1) - padding).floor());
-        final right = math.min(width, (math.max(x0, x1) + padding).ceil());
+        var left = math.max(0, (math.min(x0, x1) - padding).floor());
+        var right = math.min(width, (math.max(x0, x1) + padding).ceil());
+        // Most scanlines have just one interior span. Clip before computing
+        // distances and tile addresses, and only test holes for complex rows.
+        final spans = shape?.polygonCrossings(y);
+        if (spans != null) {
+          if (spans.length < 2) continue;
+          left = math.max(left, (spans.first - .5).ceil());
+          right = math.min(right, (spans.last - .5).ceil());
+        }
         for (var x = left; x < right; x++) {
           final dx = x + .5 - a.dx;
           final t = length2 == 0
@@ -130,12 +138,13 @@ extension _BubbleStroke on Sketch {
           final depths = mask[key] ??= Uint16List(Sketch.tilePixels);
           final depth = 1 + ((1 - d / (r + .5)) * 65534).round();
           if (depth <= depths[index]) continue;
-          if (shape != null && !shape.contains(x, y)) continue;
+          if (spans != null && spans.length > 2 && !shape!.contains(x, y))
+            continue;
           depths[index] = depth;
           final radial = shape == null
               ? (d / r).clamp(0.0, 1.0)
               : 1 - (d / r).clamp(0.0, 1.0);
-          final edge = (r + .5 - d).clamp(0.0, 1.0);
+          final edge = shape == null ? (r + .5 - d).clamp(0.0, 1.0) : 1.0;
           // Broad reflected light at upper left, a tighter caustic opposite.
           final normal =
               (shape == null ? 1 : -1) *
