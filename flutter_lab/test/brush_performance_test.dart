@@ -31,11 +31,13 @@ void main() {
         hasLength(3),
       );
       for (final brush in fresh.brushes) {
-        final ms = await compute(
-          measureBrush,
-          BrushProbe.library(brush, pixel: fresh.pixelTool(brush)),
-        );
-        expect(ms, greaterThanOrEqualTo(0));
+        final probe = BrushProbe.library(brush, pixel: fresh.pixelTool(brush));
+        final size = probe.pixel == null ? 16 : 32;
+        final result = await compute(measureBrush, (
+          probe: probe,
+          diameter: size,
+        ));
+        expect(result.worst, greaterThanOrEqualTo(0));
       }
       expect(shelf.brushes.first.size, 50);
     },
@@ -64,7 +66,8 @@ void main() {
             body: BrushPerformanceDialog(
               [BrushProbe.builtIn('Sketch pencil', null)],
               'Factory defaults',
-              measure: (_) async => 21.3,
+              measure: (trial) async =>
+                  BrushTiming(1, trial.diameter == 4096 ? 21.3 : 2, 24),
             ),
           ),
         ),
@@ -72,11 +75,12 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.textContaining('Likely to lag'), findsOneWidget);
-    expect(find.textContaining('9 px'), findsOneWidget);
+    expect(find.textContaining('4096 px sweep'), findsOneWidget);
     await tester.tap(find.text('Copy report'));
     await tester.pump();
     expect(copied, contains('Sketch pencil [sketch-pencil]'));
-    expect(copied, contains(' ms'));
+    expect(copied, contains('65536 px'));
+    expect(copied, contains('peak 24.00 ms'));
   });
 
   test(
@@ -92,12 +96,57 @@ void main() {
       imported.size = 37;
       final probe = BrushProbe.library(imported, title: 'Edited');
       expect(probe.name, 'Edited');
-      expect(probe.size, 37);
-      expect((await compute(measureBrush, probe)).isFinite, isTrue);
+      expect(probe.sizes, [16, 96, 512, 1024, 4096, 65536]);
+      imported.size = 1;
+      expect(BrushProbe.library(imported).sizes, probe.sizes);
+      expect(BrushProbe.library(imported, pixel: PixelTip.line).sizes, [
+        1,
+        8,
+        32,
+      ]);
+      imported.size = 37;
+      final measured = await compute(measureBrush, (
+        probe: probe,
+        diameter: 96,
+      ));
+      expect(measured.worst, greaterThanOrEqualTo(0));
       expect(imported.source['size'], source);
       expect(imported.size, 37);
     },
   );
+
+  testWidgets('isolated peaks and missing sizes prevent a smooth rating', (
+    tester,
+  ) async {
+    final probes = [
+      BrushProbe.builtIn('Spiky', InkNib.pressure),
+      BrushProbe.builtIn('Partial', InkNib.direct),
+    ];
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: tipStrokeTheme(),
+        home: Scaffold(
+          body: BrushPerformanceDialog(
+            probes,
+            'Factory defaults',
+            measure: (trial) async {
+              if (trial.diameter == 512 && trial.probe == probes.last)
+                throw StateError('failed');
+              return BrushTiming(1, 2, trial.diameter == 4096 ? 30 : 4);
+            },
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Frame spike'), findsOneWidget);
+    expect(find.textContaining('Incomplete'), findsOneWidget);
+    expect(find.textContaining('Smooth'), findsNothing);
+    await tester.tap(find.text('Spiky'));
+    await tester.pumpAndSettle();
+    expect(find.text('65536'), findsOneWidget);
+    expect(find.text('30.00'), findsOneWidget);
+  });
 
   testWidgets('a batch sorts by cost and continues past failed tests', (
     tester,
@@ -115,10 +164,13 @@ void main() {
           body: BrushPerformanceDialog(
             probes,
             'Visible brushes',
-            measure: (probe) async => switch (probe.name) {
-              'Quick' => 1,
-              'Slow' => 10,
-              'Huge' => double.infinity,
+            measure: (probe) async => switch (probe.probe.name) {
+              'Quick' => const BrushTiming(1, 1, 1),
+              'Slow' => const BrushTiming(10, 2, 12),
+              'Huge' =>
+                probe.diameter == 65536
+                    ? const BrushTiming(double.infinity, 1, 1)
+                    : const BrushTiming(1, 1, 1),
               _ => throw StateError('unavailable'),
             },
           ),
@@ -129,10 +181,13 @@ void main() {
     expect(find.textContaining('Smooth'), findsOneWidget);
     expect(find.textContaining('May lag'), findsOneWidget);
     expect(find.textContaining('Test exceeded'), findsOneWidget);
-    expect(find.textContaining('Test failed'), findsOneWidget);
+
     expect(
       tester.getTopLeft(find.text('Slow')).dy,
       lessThan(tester.getTopLeft(find.text('Quick')).dy),
     );
+    await tester.drag(find.byType(ListView), const Offset(0, -400));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Test failed'), findsOneWidget);
   });
 }

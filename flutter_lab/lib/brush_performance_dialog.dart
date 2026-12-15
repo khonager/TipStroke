@@ -10,13 +10,13 @@ import 'brush_performance.dart';
 Future<void> showBrushPerformance(
   BuildContext context,
   List<BrushProbe> probes, {
-  String scope = 'Current settings',
+  String scope = 'Current tuning',
 }) => showDialog<void>(
   context: context,
   builder: (_) => BrushPerformanceDialog(probes, scope),
 );
 
-Future<double> _measure(BrushProbe probe) => compute(measureBrush, probe);
+Future<BrushTiming> _measure(BrushTrial trial) => compute(measureBrush, trial);
 
 class BrushPerformanceDialog extends StatefulWidget {
   const BrushPerformanceDialog(
@@ -27,14 +27,17 @@ class BrushPerformanceDialog extends StatefulWidget {
   });
   final List<BrushProbe> probes;
   final String scope;
-  final Future<double> Function(BrushProbe) measure;
+  final Future<BrushTiming> Function(BrushTrial) measure;
 
   @override
   State<BrushPerformanceDialog> createState() => _BrushPerformanceDialogState();
 }
 
 class _BrushPerformanceDialogState extends State<BrushPerformanceDialog> {
-  final results = <BrushProbe, double?>{};
+  final results = <BrushProbe, Map<int, BrushTiming?>>{};
+  late final total = widget.probes.fold<int>(0, (n, p) => n + p.sizes.length);
+  int completed = 0;
+  String testing = '';
   String copyLabel = 'Copy report';
 
   @override
@@ -45,26 +48,113 @@ class _BrushPerformanceDialogState extends State<BrushPerformanceDialog> {
 
   Future<void> run() async {
     for (final probe in widget.probes) {
-      if (!mounted || ModalRoute.of(context)?.isCurrent == false) return;
-      double? ms;
-      try {
-        ms = await widget.measure(probe);
-      } catch (error) {
-        debugPrint('Brush test failed for ${probe.id}: $error');
+      for (final diameter in probe.sizes) {
+        if (!mounted || ModalRoute.of(context)?.isCurrent == false) return;
+        setState(() => testing = '${probe.name} · $diameter px');
+        BrushTiming? result;
+        try {
+          result = await widget.measure((probe: probe, diameter: diameter));
+        } catch (error) {
+          debugPrint(
+            'Brush test failed for ${probe.id} at $diameter px — $error',
+          );
+        }
+        if (!mounted) return;
+        setState(() {
+          (results[probe] ??= {})[diameter] = result;
+          completed++;
+        });
       }
-      if (!mounted) return;
-      setState(() => results[probe] = ms);
     }
   }
 
-  String summary(BrushProbe probe) {
-    final ms = results[probe];
-    final rating = ms == null
-        ? 'Test failed'
-        : ms.isInfinite
-        ? 'Likely to lag · Test exceeded 3 s'
+  double score(BrushProbe p) => results[p]!.values
+      .whereType<BrushTiming>()
+      .fold<double>(-1, (v, r) => math.max(v, r.worst));
+
+  String summary(BrushProbe p) {
+    final rows = results[p]!;
+    final ms = score(p);
+    if (ms < 0) return 'Test failed';
+    final size = rows.keys.firstWhere((size) => rows[size]?.worst == ms);
+    final path = rows[size]!.limitingPath;
+    final rating = ms.isInfinite
+        ? 'Likely to lag · Test exceeded 750 ms'
         : '${BrushRating.at(ms).label} · ${ms.toStringAsFixed(2)} ms';
-    return '${probe.size.round()} px · $rating';
+    final status = rows.containsValue(null)
+        ? 'Incomplete'
+        : rows.length < p.sizes.length
+        ? 'Testing'
+        : rating;
+    final spike = rows.values.whereType<BrushTiming>().fold<double>(
+      0,
+      (peak, t) => math.max(peak, t.peak),
+    );
+    final warning = status == rating && ms < 1000 / 120 && spike >= 1000 / 60;
+    if (warning) {
+      final spikeSize = rows.keys.firstWhere(
+        (size) => rows[size]?.peak == spike,
+      );
+      return 'Frame spike · ${spike.toStringAsFixed(2)} ms at $spikeSize px · worst p95 ${ms.toStringAsFixed(2)} ms';
+    }
+    return '$status · $size px $path';
+  }
+
+  String details(BrushProbe p) {
+    String time(double ms) =>
+        ms.isInfinite ? 'timeout' : '${ms.toStringAsFixed(2)} ms';
+    return results[p]!.entries
+        .map((entry) {
+          final r = entry.value;
+          return '${entry.key} px · ' +
+              (r == null
+                  ? 'Test failed'
+                  : 'curve ${time(r.curve)} · sweep ${time(r.sweep)}' +
+                        (r.worst.isFinite ? ' · peak ${time(r.peak)}' : ''));
+        })
+        .join('\n');
+  }
+
+  Widget breakdown(BrushProbe probe) {
+    Widget cell(String value) => Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        alignment: Alignment.centerRight,
+        child: Text(value),
+      ),
+    );
+    String time(double ms) => ms.isInfinite ? 'timeout' : ms.toStringAsFixed(2);
+    return Column(
+      children: [
+        const Text('Paint time in milliseconds'),
+        Table(
+          children: [
+            TableRow(
+              children: [
+                for (final label in ['Size (px)', 'Curve', 'Sweep', 'Peak'])
+                  cell(label),
+              ],
+            ),
+            for (final row in results[probe]!.entries)
+              TableRow(
+                children: [
+                  cell(row.key.toString()),
+                  if (row.value case final timing?) ...[
+                    cell(time(timing.curve)),
+                    cell(time(timing.sweep)),
+                    cell(timing.worst.isFinite ? time(timing.peak) : '—'),
+                  ] else ...[
+                    cell('failed'),
+                    cell('—'),
+                    cell('—'),
+                  ],
+                ],
+              ),
+          ],
+        ),
+      ],
+    );
   }
 
   Future<void> copy() async {
@@ -75,8 +165,10 @@ class _BrushPerformanceDialogState extends State<BrushPerformanceDialog> {
         : 'debug';
     final report = [
       'TipStroke • ${widget.scope} • ${defaultTargetPlatform.name} ($mode)',
-      'CPU paint p95, 2 samples/frame at 60 Hz, 1024×768, 1× zoom',
-      for (final p in ordered) '${p.name} [${p.id}] — ${summary(p)}',
+      'Stress v2 · CPU paint p95, 2 samples/frame at 60 Hz, 1024×768, 1× zoom',
+      'Worst size and path · 48 frames/path · 750 ms limit per path including warmup',
+      for (final p in ordered)
+        '${p.name} [${p.id}] — ${summary(p)}\n${details(p)}',
     ].join('\n');
     try {
       await Clipboard.setData(ClipboardData(text: report));
@@ -87,13 +179,12 @@ class _BrushPerformanceDialogState extends State<BrushPerformanceDialog> {
   }
 
   List<BrushProbe> get ordered =>
-      results.keys.toList()
-        ..sort((a, b) => (results[b] ?? -1).compareTo(results[a] ?? -1));
+      results.keys.toList()..sort((a, b) => score(b).compareTo(score(a)));
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final done = results.length == widget.probes.length;
+    final done = completed == total;
     return Dialog(
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
       backgroundColor: theme.colorScheme.surfaceContainerHigh,
@@ -130,53 +221,35 @@ class _BrushPerformanceDialogState extends State<BrushPerformanceDialog> {
                   const SizedBox(height: 8),
                   if (!done) ...[
                     const SizedBox(height: 16),
-                    LinearProgressIndicator(
-                      value: widget.probes.length == 1
-                          ? null
-                          : results.length / widget.probes.length,
-                    ),
-                    Text(
-                      'Testing ${results.length + 1} of ${widget.probes.length} · ${widget.probes[results.length].name}',
-                    ),
+                    LinearProgressIndicator(value: completed / total),
+                    Text('Testing ${completed + 1} of $total · $testing'),
                   ],
                   for (final probe in ordered) ...[
                     const Divider(height: 24),
-                    Row(
-                      children: [
-                        if (results[probe] case final ms?) ...[
-                          CustomPaint(
-                            size: const Size(40, 25),
-                            painter: _Gauge(ms, theme.colorScheme.onSurface),
-                          ),
-                          const SizedBox(width: 10),
-                        ],
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                probe.name,
-                                style: theme.textTheme.titleMedium,
+                    ExpansionTile(
+                      key: PageStorageKey(probe),
+                      tilePadding: EdgeInsets.zero,
+                      enabled: done,
+                      leading: score(probe) < 0
+                          ? null
+                          : CustomPaint(
+                              size: const Size(36, 24),
+                              painter: _Gauge(
+                                score(probe),
+                                theme.colorScheme.onSurface,
                               ),
-                              Text(summary(probe)),
-                            ],
-                          ),
-                        ),
-                      ],
+                            ),
+                      title: Text(
+                        probe.name,
+                        style: theme.textTheme.titleMedium,
+                      ),
+                      subtitle: Text(summary(probe)),
+                      children: [breakdown(probe)],
                     ),
                   ],
-                  if (results.values.whereType<double>().any(
-                    (v) => BrushRating.at(v) != BrushRating.smooth,
-                  ))
-                    const Padding(
-                      padding: EdgeInsets.only(top: 16),
-                      child: Text(
-                        'Try a smaller brush or increase stamp spacing to reduce lag.',
-                      ),
-                    ),
                   const SizedBox(height: 12),
                   Text(
-                    'CPU paint time at 1× zoom. 95% of sample pairs took this long or less. Orange starts at 8.3 ms and red at 16.7 ms, a full frame at 60 Hz.',
+                    'Worst CPU paint p95 across sizes, including maximum. The curve varies pressure and tilt. The fast sweep uses full pressure. Orange starts at 8.3 ms and red at 16.7 ms at 60 Hz. GPU and display time are excluded.',
                     style: theme.textTheme.bodySmall,
                   ),
                 ],

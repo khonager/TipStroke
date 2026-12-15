@@ -9,17 +9,18 @@ import 'package:image/image.dart' as img;
 
 // flutter test tool/experimental_brushes_test.dart -r expanded
 void main() {
-  test('sample experimental tips and report median of five CPU p95 runs', () {
+  test('sample experimental tips and report CPU p95 by size and path', () {
     final pack = decodeBrushFile(
       File('assets/brushes/Experimental.tipbrushpack').readAsBytesSync(),
     );
     final output = Platform.environment['TIPSTROKE_SAMPLES'];
     if (output != null) Directory(output).createSync(recursive: true);
     for (final tip in pack.brushes) {
-      final times = [
-        for (var i = 0; i < 5; i++) measureBrush(BrushProbe.library(tip)),
-      ]..sort();
-      print('${tip.name}|${tip.size.round()}|${times[2]}');
+      final probe = BrushProbe.library(tip);
+      for (final diameter in probe.sizes) {
+        final timing = measureBrush((probe: probe, diameter: diameter));
+        print('${tip.name}|$diameter|${timing.curve}|${timing.sweep}');
+      }
       if (output == null) continue;
       final doc = Sketch(width: 420, height: 116)
         ..tool = DrawingTool.pen
@@ -70,5 +71,5 @@ void main() {
       }
       File('$output/${tip.name}.png').writeAsBytesSync(img.encodePng(sample));
     }
-  });
+  }, timeout: const Timeout(Duration(minutes: 10)));
 }

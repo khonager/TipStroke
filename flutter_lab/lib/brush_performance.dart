@@ -25,63 +25,93 @@ class BrushProbe {
     : brush = brush,
       name = title ?? brush.name,
       id = brush.id,
-      size = brush.size,
       nib = null;
 
   BrushProbe.builtIn(this.name, this.nib)
     : brush = null,
       pixel = null,
-      id = nib?.name ?? 'sketch-pencil',
-      size = nib == null ? 9 : 18;
+      id = nib?.name ?? 'sketch-pencil';
 
   final String name, id;
-  final double size;
+  List<int> get sizes =>
+      pixel != null ? const [1, 8, 32] : const [16, 96, 512, 1024, 4096, 65536];
   final LibraryBrush? brush;
   final PixelTip? pixel;
   final InkNib? nib;
 }
 
-// Runs in a worker isolate. Time only the CPU paint path, excluding setup,
-// isolate startup, image presentation and project I/O.
-double measureBrush(BrushProbe probe) {
-  final doc = Sketch(width: 1024, height: 768)
-    ..retainLastStroke = true
-    ..tool = probe.brush == null && probe.nib == null
-        ? DrawingTool.pencil
-        : DrawingTool.pen
-    ..nib = probe.nib ?? InkNib.pressure
-    ..pixelTip = probe.pixel
-    ..libraryBrush = probe.brush
-    ..size = probe.size;
-  final times = <int>[];
-  final clock = Stopwatch();
-  final budget = Stopwatch()..start();
-  // Two 120 Hz input samples per 60 Hz frame. Warm the tip and texture
-  // caches before measuring three passes over the same pressure ramp.
-  for (var pass = 0; pass <= 3; pass++) {
-    // Include pen-down in each 16-frame pass so sparse, expensive stamps
-    // are represented in the 95th percentile even at very large sizes.
-    for (var i = 0; i < 32; i++) {
-      final t = i / 31, strength = math.cos(math.pi * t).abs();
-      final point = Offset(320 + 384 * t, 384 + 64 * math.sin(2 * math.pi * t));
-      clock.start();
-      if (i == 0) {
-        doc.start(point, 1, 0, .4);
-      } else {
-        doc.extend(point, .2 + .8 * strength, 1.1 * strength, .4);
-      }
-      // Closing and shading a traced bubble is part of its last frame.
-      if (i == 31 && probe.brush?.style == TipStyle.bubble) doc.finish();
-      clock.stop();
-      // Bound work between samples for very dense or oversized imports.
-      if (budget.elapsedMilliseconds > 3000) return double.infinity;
-      if (i.isOdd) {
-        if (pass > 0) times.add(clock.elapsedMicroseconds);
-        clock.reset();
+typedef BrushTrial = ({BrushProbe probe, int diameter});
+
+class BrushTiming {
+  const BrushTiming(this.curve, this.sweep, this.peak);
+  final double curve, sweep, peak;
+  double get worst => math.max(curve, sweep);
+  String get limitingPath => sweep > curve ? 'sweep' : 'curve';
+}
+
+// Run one size per worker so dismissing a batch stops between sizes. Bound
+// each path independently so a pathological sweep cannot skip the maximum.
+BrushTiming measureBrush(BrushTrial trial) {
+  final probe = trial.probe;
+  var peak = 0;
+  double measurePath(bool sweep) {
+    final doc = Sketch(width: 1024, height: 768)
+      ..retainLastStroke = true
+      ..tool = probe.brush == null && probe.nib == null
+          ? DrawingTool.pencil
+          : DrawingTool.pen
+      ..nib = probe.nib ?? InkNib.pressure
+      ..pixelTip = probe.pixel
+      ..libraryBrush = probe.brush
+      ..size = trial.diameter.toDouble();
+    final times = <int>[];
+    final clock = Stopwatch();
+    final budget = Stopwatch()..start();
+    // Warm up, then collect 48 frames, including four pen-down and
+    // pen-up frames. Repeated passes exercise overdraw on occupied tiles.
+    for (var pass = 0; pass < 5; pass++) {
+      // Reusing the same opaque color can hit the already-painted fast path
+      // for an entire pass, particularly when one dab fills the canvas.
+      doc.color = pass.isEven ? 0xff225a91 : 0xffb93647;
+      Offset? last;
+      final count = pass == 0 ? 6 : 24;
+      for (var i = 0; i < count; i++) {
+        final t = i / 23;
+        final phase = 2 * math.pi * t;
+        final strength = math.cos(phase / 2).abs();
+        final point = sweep
+            ? Offset(
+                512 - 400 * math.cos(phase),
+                384 + 190 * math.sin(phase * 2),
+              )
+            : Offset(320 + 384 * t, 384 + 64 * math.sin(phase));
+        final pressure = sweep ? 1.0 : .15 + .85 * strength;
+        final tilt = sweep ? 0.0 : 1.2 * strength;
+        doc.strokeSpeed = last == null ? 0 : (point - last).distance * 120;
+        last = point;
+        clock.start();
+        if (i == 0) {
+          doc.start(point, pressure, tilt, phase);
+        } else {
+          doc.extend(point, pressure, tilt, phase);
+        }
+        if (i == count - 1) doc.finish();
+        clock.stop();
+        if (i.isOdd) {
+          if (pass > 0) {
+            times.add(clock.elapsedMicroseconds);
+            peak = math.max(peak, clock.elapsedMicroseconds);
+          }
+          clock.reset();
+        }
+        if (budget.elapsedMilliseconds > 750) return double.infinity;
       }
     }
-    if (probe.brush?.style != TipStyle.bubble) doc.finish();
+    times.sort();
+    return times[(times.length * .95).ceil() - 1] / 1000;
   }
-  times.sort();
-  return times[(times.length * .95).ceil() - 1] / 1000;
+
+  final curve = measurePath(false);
+  final sweep = measurePath(true);
+  return BrushTiming(curve, sweep, peak / 1000);
 }

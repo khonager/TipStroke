@@ -23,6 +23,88 @@ class _LastStrokePanelState extends State<LastStrokePanel> {
   Timer? _timer;
   bool failed = false, applying = false;
   int generation = 0;
+  bool hidden = false;
+
+  void restore() {
+    _timer?.cancel();
+    generation++;
+    edit.restore();
+    widget.repaint();
+    setState(() {
+      failed = false;
+      hidden = false;
+    });
+  }
+
+  Widget selector() => Row(
+    children: [
+      Expanded(
+        child: DropdownButton<int>(
+          isExpanded: true,
+          value: edit.index,
+          onChanged: edit.changed
+              ? null
+              : (i) {
+                  if (i == null) return;
+                  restore();
+                  setState(() => edit.select(i));
+                },
+          items: [
+            for (var i = edit.count - 1; i >= 0; i--)
+              DropdownMenuItem(
+                value: i,
+                child: Row(
+                  children: [
+                    Container(
+                      width: 14,
+                      height: 14,
+                      decoration: BoxDecoration(
+                        color: Color(edit.strokeColor(i)),
+                        shape: BoxShape.circle,
+                        border: Border.all(
+                          color: Theme.of(context).colorScheme.outline,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        edit.label(i),
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+          ],
+        ),
+      ),
+      IconButton(
+        tooltip: hidden ? 'Show stroke' : 'Hide stroke to identify it',
+        onPressed: edit.changed
+            ? null
+            : () async {
+                if (hidden) {
+                  restore();
+                  return;
+                }
+                setState(() => hidden = true);
+                final ticket = ++generation;
+                final ok = await edit.preview(hide: true);
+                if (!mounted || ticket != generation) return;
+                if (ok) {
+                  widget.repaint();
+                } else {
+                  restore();
+                  setState(() => failed = true);
+                }
+              },
+        icon: Icon(
+          hidden ? Icons.visibility_off_outlined : Icons.visibility_outlined,
+        ),
+      ),
+    ],
+  );
 
   @override
   void dispose() {
@@ -105,7 +187,7 @@ class _LastStrokePanelState extends State<LastStrokePanel> {
                   children: [
                     Expanded(
                       child: Text(
-                        'Edit last stroke',
+                        edit.count > 1 ? 'Edit strokes' : 'Edit last stroke',
                         style: const TextStyle(
                           fontWeight: FontWeight.w600,
                           fontSize: 16,
@@ -114,15 +196,17 @@ class _LastStrokePanelState extends State<LastStrokePanel> {
                     ),
                     IconButton(
                       tooltip: 'Stroke color',
-                      onPressed: () async {
-                        final picked = await chooseArtistColor(
-                          context,
-                          edit.color,
-                          widget.colors,
-                        );
-                        if (mounted && picked != null)
-                          update(() => edit.color = picked);
-                      },
+                      onPressed: hidden
+                          ? null
+                          : () async {
+                              final picked = await chooseArtistColor(
+                                context,
+                                edit.color,
+                                widget.colors,
+                              );
+                              if (mounted && picked != null)
+                                update(() => edit.color = picked);
+                            },
                       icon: Container(
                         height: 26,
                         width: 26,
@@ -137,36 +221,46 @@ class _LastStrokePanelState extends State<LastStrokePanel> {
                     ),
                     IconButton(
                       tooltip: 'Reset stroke',
-                      onPressed: edit.changed ? () => update(edit.reset) : null,
+                      onPressed: edit.changed
+                          ? () {
+                              edit.reset();
+                              restore();
+                            }
+                          : null,
                       icon: const Icon(Icons.restart_alt),
                     ),
                   ],
                 ),
-                control(
-                  'Width',
-                  '${edit.width.toStringAsFixed(1)} px',
-                  edit.width,
-                  width * .1,
-                  math.max(width, math.min(8192.0, width * 3)),
-                  (v) => edit.width = v,
-                ),
-                control(
-                  'Opacity',
-                  '${(edit.opacity * 100).round()}%',
-                  edit.opacity,
-                  math.min(.01, edit.opacity),
-                  1,
-                  (v) => edit.opacity = v,
-                ),
-                if (edit.canRelight)
+                if (edit.count > 1) selector(),
+                if (hidden)
+                  const Text('Stroke hidden for preview')
+                else ...[
                   control(
-                    'Light',
-                    '${(edit.light * 180 / math.pi).round()}°',
-                    edit.light,
-                    -math.pi,
-                    math.pi,
-                    (v) => edit.light = v,
+                    'Width',
+                    '${edit.width.toStringAsFixed(1)} px',
+                    edit.width,
+                    width * .1,
+                    math.max(width, math.min(8192.0, width * 3)),
+                    (v) => edit.width = v,
                   ),
+                  control(
+                    'Opacity',
+                    '${(edit.opacity * 100).round()}%',
+                    edit.opacity,
+                    math.min(.01, edit.opacity),
+                    1,
+                    (v) => edit.opacity = v,
+                  ),
+                  if (edit.canRelight)
+                    control(
+                      'Light',
+                      '${(edit.light * 180 / math.pi).round()}°',
+                      edit.light,
+                      -math.pi,
+                      math.pi,
+                      (v) => edit.light = v,
+                    ),
+                ],
                 if (failed)
                   const Text(
                     'Preview unavailable. Try a smaller width or reset the stroke.',

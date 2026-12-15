@@ -657,13 +657,10 @@ extension StrokeReveal on Sketch {
   }) {
     final gesture = _pendingStroke;
     if (gesture != null) {
-      if (gesture.points.length >= 8192) {
+      if (gesture.length >= 8192) {
         _pendingStroke = null;
       } else {
-        gesture.points.add((
-          point: point, pressure: pressure, tilt: tilt, direction: direction,
-          speed: strokeSpeed, micros: gesture.clock.elapsedMicroseconds,
-        ));
+        gesture.add(point, pressure, tilt, direction, strokeSpeed);
       }
     }
     final capture = _capture;

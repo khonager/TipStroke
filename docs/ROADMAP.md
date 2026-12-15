@@ -16,7 +16,7 @@ The [character creator plan](CHARACTER_CREATOR.md) is a parallel priority. Start
 
 ## Brush research
 
-Follow the [editable strokes plan](EDITABLE_STROKES.md) for the in-memory last-stroke editor, device checks and decisions about persistence. Keep the main canvas shared across raster paint, SVG paths and future character instances. Explore mixed layers, resolution-independent distance fields, editable graphite, raised paint with adjustable light, animated water and fire, and local fluid simulation as separate experiments. Measure each against a normal drawing with the feature disabled before adopting it.
+Follow the [editable strokes plan](EDITABLE_STROKES.md) for the bounded session editor and device checks. Keep persisted stroke history deferred. Use the [fixed-size stress suite](BRUSH_ENGINE.md#brush-stress-tests) to find and address lag up through maximum size. Keep the main canvas shared across raster paint, SVG paths and future character instances. Explore mixed layers, resolution-independent distance fields, editable graphite, raised paint with adjustable light, animated water and fire, and local fluid simulation as separate experiments. Measure each against a normal drawing with the feature disabled before adopting it.
 
 ## Multiplatform migration
 

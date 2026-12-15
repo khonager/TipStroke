@@ -10,13 +10,13 @@ List<int> pixels(Sketch doc) => [
     for (var x = 0; x < doc.width; x++) doc.read(x, y),
 ];
 
-Sketch painted({bool tap = false, double width = 54}) {
+Sketch painted({bool tap = false, double width = 54, double ink = 11}) {
   final doc = canvas(TipStyle.soap)..retainLastStroke = true;
   final soap = doc.libraryBrush;
   doc
     ..libraryBrush = null
     ..color = 0xff72203e
-    ..size = 11;
+    ..size = ink;
   doc.start(const Offset(20, 88), 1, 0, 0);
   doc.extend(const Offset(224, 88), 1, 0, 0);
   doc.finish();
@@ -132,6 +132,26 @@ void main() {
     },
   );
 
+  test('packed samples retain precision across block boundaries', () async {
+    final doc = canvas(TipStyle.soap)..retainLastStroke = true;
+    doc.start(const Offset(15.333, 45.1), .6, .4, .7);
+    for (var i = 1; i < 110; i++) {
+      doc.strokeSpeed = i * 23.51;
+      doc.extend(
+        Offset(15.333 + i * 1.71, 45.1 + i % 19),
+        .35 + i / 200,
+        .031 * i,
+        .23,
+      );
+    }
+    expect(doc.finish(), isTrue);
+    final original = pixels(doc);
+    final edit = doc.editLastStroke()!;
+    expect(await edit.preview(), isTrue);
+    expect(pixels(doc), original);
+    edit.cancel();
+  });
+
   test('a cancelled preview cannot publish again after dismissal', () async {
     final doc = painted();
     final original = pixels(doc);
@@ -163,6 +183,65 @@ void main() {
       expect(doc.canEditLastStroke, isFalse);
       doc.undo();
       expect(doc.read(10, 10), 0);
+    },
+  );
+
+  test(
+    'edit under translucent strokes, rebase later edits and undo both',
+    () async {
+      final doc = painted();
+      final original = pixels(doc);
+      expect(doc.editableStrokeCount, 2);
+      final edit = doc.editLastStroke()!;
+      expect(edit.select(0), isTrue);
+      expect(await edit.preview(hide: true), isTrue);
+      expect(doc.read(30, 88), 0);
+      expect(edit.apply(), isFalse);
+      edit.restore();
+      expect(pixels(doc), original);
+      edit.width = 82;
+      expect(await edit.preview(), isTrue);
+      expect(pixels(doc), pixels(painted(ink: 82)));
+      expect(
+        pixels(Sketch()..restoreFromDisk(doc.snapshotForDisk())),
+        original,
+      );
+      expect(edit.apply(), isTrue);
+      final later = doc.editLastStroke()!..width = 30;
+      expect(await later.preview(), isTrue);
+      expect(later.apply(), isTrue);
+      expect(pixels(doc), pixels(painted(ink: 82, width: 30)));
+      doc.undo();
+      expect(pixels(doc), pixels(painted(ink: 82)));
+      doc.undo();
+      expect(pixels(doc), original);
+      doc.redo();
+      expect(pixels(doc), pixels(painted(ink: 82)));
+    },
+  );
+
+  test(
+    'session evicts old strokes without changing paint or saving gestures',
+    () async {
+      final doc = Sketch(width: 64, height: 64)
+        ..retainLastStroke = true
+        ..tool = DrawingTool.pen
+        ..size = 6;
+      for (var i = 0; i < 150; i++) {
+        doc.color = 0xff112200 + i;
+        doc.start(Offset(10.0 + i % 40, 20), 1, 0, 0);
+        doc.finish();
+      }
+      expect(doc.editableStrokeCount, inInclusiveRange(2, 64));
+      final saved = Sketch()..restoreFromDisk(doc.snapshotForDisk());
+      expect(saved.canEditLastStroke, isFalse);
+      final edit = doc.editLastStroke()!;
+      expect(edit.select(0), isTrue);
+      expect(await edit.preview(), isTrue);
+      expect(pixels(doc), pixels(saved));
+      doc.clearStrokeSession();
+      expect(doc.canEditLastStroke, isFalse);
+      expect(pixels(doc), pixels(saved));
     },
   );
 }

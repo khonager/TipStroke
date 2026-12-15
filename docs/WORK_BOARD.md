@@ -1,6 +1,10 @@
 # TipStroke work board
 
-**[Editable strokes → progress and next task](EDITABLE_STROKES.md)** · M1 and M2 implemented locally. Verify Canvas actions → Edit last stroke on the S25, including Bubbles lighting, cancellation, sustained drawing and memory. Persistence is undecided.
+**[Editable strokes → progress and next task](EDITABLE_STROKES.md)** · M4 now supports a rolling session of recent strokes. On the S25, use Canvas actions → Edit strokes, identify an earlier stroke with the eye control, and check overlap, editing latency, evictions and memory pressure. Keep session data out of project files.
+
+**[Brush stress tests](BRUSH_ENGINE.md#brush-stress-tests)** · Run Test default brushes in an Android release build. Use the Stress v2 report to investigate the worst paths and peaks across fixed sizes. Prioritize visible lag at large widths and compare against real stylus input. The older single-size figures below use a different protocol.
+
+Local Linux debug sweep with alternating colors covered 52 factory brushes, 303 brush-size combinations and 606 paths in 3 min 58 s. 37 brushes hit the 750 ms workload limit on at least one path. At 1,024 px 35 brushes timed out, compared with 11 at 65,536 px. Clipping and wider spacing can make the largest size cheaper. Recheck on release hardware before prioritizing individual tips.
 
 **[Character creator and music video](CHARACTER_CREATOR.md)** · Parallel priority. Start C1 with character-specific eyes, mouth and outfit swaps that stay aligned on a posed character. Prove audio sync and MP4 export for a recorded shot. Keep game sprites and live avatars as explicit targets.
 

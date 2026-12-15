@@ -479,6 +479,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    doc.clearStrokeSession();
     _transform?.dispose();
     FileDrops.remove(context);
     WidgetsBinding.instance.removeObserver(this);
@@ -2715,7 +2716,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
                       },
                       itemBuilder: (_) => [
                         if (doc.canEditLastStroke && !animationPlaying)
-                          const PopupMenuItem(value: 'last-stroke', child: Text('Edit last stroke')),
+                          PopupMenuItem(value: 'last-stroke', child: Text(doc.editableStrokeCount > 1 ? 'Edit strokes' : 'Edit last stroke')),
                         if (!widget.iconDraft)
                           const PopupMenuItem(value: 'legend', child: Text('Icon legend')),
                         if (screen.width < 360) ...[

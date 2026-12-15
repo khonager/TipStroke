@@ -45,6 +45,16 @@ and a brush-file round trip. Measure frame and lift costs at representative
 sizes on release devices. Check the actual feel with a stylus on both mobile
 hosts before promoting a tip. Synthetic timing alone cannot establish that.
 
+## Brush stress tests
+
+Use **Library actions → Test default brushes** to compare releases on the same device. **Test visible brushes** includes user tuning. Individual tests also use the tuning under review. All use fixed document diameters independent of the saved size. Stress v2 supersedes the older single-size benchmark.
+
+- Ordinary brushes use 16, 96, 512, 1,024, 4,096 and 65,536 px. The last two cover the slider maximum for the reference canvas and the Tip Studio ceiling. Pixel tools use 1, 8 and 32 px. Intermediate sizes matter because oversized dabs clip against the canvas and spacing can increase with diameter.
+- Each size runs a variable-pressure and tilt curve plus a fast full-pressure sweep with reversals. Compute speed from the sampled path. Warm up, then time four passes with alternating colors over existing paint at 1× on 1,024 × 768. Each path measures 48 frames of two 120 Hz samples, including pen down, lift, stroke capture and history. Each path has its own 750 ms work budget checked between samples. Timeouts still allow larger sizes to run.
+- Expand a brush for p95 by path and peak frame time. The worst p95 controls the rating, with warnings at 8.33 and 16.67 ms and an additional spike warning for otherwise smooth results. Incomplete tests cannot earn Smooth. Copy report includes every size and path. Compare runs with similar thermal conditions, preferably on a cool device in release mode.
+- This measures CPU paint only. Check GPU composition, input latency, zoom, large layered canvases, sustained heat and actual 60/120 Hz stylus feel separately. A desktop debug result is only useful for investigation.
+- From `flutter_lab`, run `TIPSTROKE_CSV=/tmp/tips.csv flutter test tool/factory_stress_test.dart -r expanded` to capture a local sweep. Use a fresh output path.
+
 ## Native Android implementation
 
 `BrushPreset` is versioned serializable domain data; rendering is separate. The v2 schema contains an ID, name, engine type, base size, opacity, hardness, spacing, stabilization, pressure curves, and an optional speed taper. Texture assets, scatter, flow, dynamics, rotation, tip/grain references, and richer blend behavior can be added through schema migration.

@@ -48,6 +48,33 @@ void main() {
     await tester.pumpAndSettle();
     expect(doc.undoToken, isNot(original));
     expect(doc.size, 32);
+
+    final next = await tester.startGesture(
+      view.screen(310, 420),
+      kind: PointerDeviceKind.stylus,
+    );
+    await next.up();
+    await next.removePointer();
+    await tester.pumpAndSettle();
+    final saved = doc.read(300, 330);
+    final second = doc.read(310, 420);
+    expect(saved, isNot(0));
+    expect(second, isNot(0));
+    await tester.tap(find.byTooltip('Canvas actions'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Edit strokes'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(DropdownButton<int>));
+    await tester.pumpAndSettle();
+    await tester.tap(find.textContaining('1 · ').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Hide stroke to identify it'));
+    await tester.pumpAndSettle();
+    expect(doc.read(300, 330), 0);
+    expect(doc.read(310, 420), second);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(doc.read(300, 330), saved);
     await view.close();
   });
 

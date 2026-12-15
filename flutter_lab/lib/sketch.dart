@@ -640,7 +640,7 @@ class Sketch {
   }
 
   void reportMemoryPressure() {
-    if (_previewOwner == null) _lastStroke = null;
+    if (_previewOwner == null) _strokes = [];
     _pendingStroke = null;
     hasMemoryWarning = true;
     _receivedMemoryPressure = true;
@@ -1042,7 +1042,8 @@ class Sketch {
   int _artworkRevision = 0;
   int get artworkRevision => _artworkRevision;
   bool retainLastStroke = false;
-  _Gesture? _pendingStroke, _lastStroke;
+  _Gesture? _pendingStroke;
+  List<_Gesture> _strokes = [];
   LastStrokeEdit? _previewOwner;
   double _lightRotation = 0;
   _TileState? _before;
@@ -1298,7 +1299,7 @@ class Sketch {
       w > 0 && h > 0 && w <= maxDimension && h <= maxDimension;
 
   void _setGeometry(int w, int h) {
-    _lastStroke = null;
+    _strokes = [];
     _lastRegion = null;
     _additionalLayers.removeWhere((layer) => !_layers.contains(layer));
     _mediaCoverage = null;
@@ -3021,7 +3022,7 @@ class Sketch {
     PixelSelection? selectedBefore,
     PixelSelection? selectedAfter,
   }) {
-    _lastStroke = null;
+    _strokes = [];
     _artworkRevision++;
     _mediaCoverage = null;
     final edit = _Edit(
@@ -3138,6 +3139,7 @@ class Sketch {
     final before = _before;
     _before = null;
     final gesture = _pendingStroke;
+    final previous = _strokes;
     _pendingStroke = null;
     _previewOwner = null;
     if (before == null || before.isEmpty) return false;
@@ -3152,7 +3154,13 @@ class Sketch {
       selectedAfter: selectedAfter,
     );
     if (gesture != null && before.length <= historyTileBudget) {
-      _lastStroke = gesture..commit(this, before);
+      final last = previous.lastOrNull;
+      if (last != null && last.layer == layer && last.frame == layer.frameId &&
+          last.revision == artworkRevision - 1) {
+        _strokes = previous;
+      }
+      _strokes.add(gesture..commit(this, before));
+      _trimStrokes();
     }
     return true;
   }
@@ -3218,7 +3226,7 @@ class Sketch {
       _syncVideoCel();
       _mediaCoverage = null;
       _redo.add(edit);
-      _lastStroke = null;
+      _strokes = [];
       _artworkRevision++;
       region = edit.selectedBefore;
     }
@@ -3236,7 +3244,7 @@ class Sketch {
       _syncVideoCel();
       _mediaCoverage = null;
       _undo.add(edit);
-      _lastStroke = null;
+      _strokes = [];
       _artworkRevision++;
       region = edit.selectedAfter;
     }
