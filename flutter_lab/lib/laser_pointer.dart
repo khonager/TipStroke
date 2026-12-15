@@ -11,13 +11,15 @@ class LaserPointer extends ChangeNotifier {
 
   static const lifetime = Duration(milliseconds: 750);
   late final Ticker _ticker;
-  final _trail = Queue<({Offset from, Offset to, Duration time})>();
+  final _trail = Queue<({Offset point, Duration time, int stroke})>();
+  int _stroke = 0;
   Offset? _point;
   Duration _now = Duration.zero;
 
   bool get visible => _point != null || _trail.isNotEmpty;
 
   void start(Offset point) {
+    _stroke++;
     _point = point;
     notifyListeners();
   }
@@ -25,25 +27,27 @@ class LaserPointer extends ChangeNotifier {
   void move(Offset point) {
     final previous = _point;
     if (previous == null || previous == point) return;
-    _add(previous, point);
     _point = point;
+    if (_trail.isEmpty || _trail.last.stroke != _stroke) _add(previous);
+    _add(point);
+    notifyListeners();
   }
 
   void release() {
     final point = _point;
     if (point == null) return;
     _point = null;
-    _add(point, point);
+    if (_trail.isEmpty || _trail.last.stroke != _stroke) _add(point);
+    notifyListeners();
   }
 
-  void _add(Offset from, Offset to) {
+  void _add(Offset point) {
     if (!_ticker.isActive) {
       _now = Duration.zero;
       _ticker.start();
     }
-    _trail.add((from: from, to: to, time: _now));
+    _trail.add((point: point, time: _now, stroke: _stroke));
     if (_trail.length > 512) _trail.removeFirst();
-    notifyListeners();
   }
 
   void _fade(Duration elapsed) {
@@ -80,18 +84,48 @@ class LaserPainter extends CustomPainter {
     final paint = Paint()..strokeCap = StrokeCap.round;
     canvas.save();
     canvas.clipRect(Offset.zero & size);
-    for (final segment in laser._trail) {
-      final age =
-          (laser._now - segment.time).inMicroseconds /
-          LaserPointer.lifetime.inMicroseconds;
-      paint.color = red.withValues(alpha: 1 - age);
-      if (segment.from == segment.to) {
-        canvas.drawCircle(segment.to, 5 * (1 - age), paint);
-      } else {
-        paint.strokeWidth = 4 * (1 - age);
-        canvas.drawLine(segment.from, segment.to, paint);
+    // Fill each gesture once. Adjacent translucent caps would accumulate
+    // extra red at every input sample, particularly on a slow drag.
+    var stroke = -1;
+    final points = <Offset>[];
+    final radii = <double>[];
+    void flush() {
+      if (points.isEmpty) return;
+      final strength = radii.last / 2;
+      paint.color = red.withValues(alpha: strength);
+      if (points.length == 1) {
+        canvas.drawCircle(points.first, radii.first, paint);
+        return;
       }
+      final path = Path();
+      for (var i = 1; i < points.length; i++) {
+        final a = points[i - 1], b = points[i];
+        final delta = b - a;
+        if (delta.distanceSquared == 0) continue;
+        final n = Offset(-delta.dy, delta.dx) / delta.distance;
+        final start = n * radii[i - 1], end = n * radii[i];
+        // Clockwise winding, including joins, keeps overlaps filled.
+        path.addPolygon([a - start, b - end, b + end, a + start], true);
+        path.addOval(Rect.fromCircle(center: a, radius: radii[i - 1]));
+      }
+      path.addOval(Rect.fromCircle(center: points.last, radius: radii.last));
+      canvas.drawPath(path, paint);
     }
+
+    for (final sample in laser._trail) {
+      if (sample.stroke != stroke) {
+        flush();
+        points.clear();
+        radii.clear();
+        stroke = sample.stroke;
+      }
+      final age =
+          (laser._now - sample.time).inMicroseconds /
+          LaserPointer.lifetime.inMicroseconds;
+      points.add(sample.point);
+      radii.add(2 * (1 - age));
+    }
+    flush();
     if (laser._point case final point?) {
       canvas.drawCircle(point, 11, paint..color = const Color(0x55ff233c));
       canvas.drawCircle(point, 6, paint..color = red);

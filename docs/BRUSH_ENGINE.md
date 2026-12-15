@@ -18,7 +18,8 @@ compatible package version.
 | Upright point transitioning into broad side shading with paper tooth | Pencil | Pencil |
 | Single-coverage soft shading | Airbrush | Airbrush, Hard airbrush |
 | Continuous solid strokes with pressure taper | Solid line | Ink |
-| Closed glossy contour shaded at lift | Bubble outline | Bubbles |
+| Round translucent tip with reflected highlights and a tinted rim | Soap bubble | Bubbles |
+| Closed glossy contour shaded at lift | Bubble outline | Custom tips |
 | Continuous pressure-sensitive glass ribbon | Liquid glass | Liquid Glass |
 | Grid-aligned cells with no antialiasing | Pixel tools | Pixel pencil, Pixel line, Dither |
 

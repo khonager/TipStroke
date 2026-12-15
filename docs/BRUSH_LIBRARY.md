@@ -4,7 +4,7 @@
 
 Open **Library → Create tip** to start with a blank **Shape & grain** tip.
 Use **Duplicate and edit** to start from any non-pixel preset. **Stroke style**
-switches between Solid line, Ink, Shape & grain, Pencil, Airbrush, Bubble outline and Liquid glass.
+switches between Solid line, Ink, Shape & grain, Pencil, Airbrush, Soap bubble, Bubble outline and Liquid glass.
 See [Brush engine](BRUSH_ENGINE.md) for examples. The test pad replays your
 strokes as you change settings. **Test brush performance** measures the current
 draft, including its size.
@@ -15,6 +15,12 @@ the same edit to recover a style's texture, spacing and other specific settings.
 **Reset brush** clears the session drafts and restores the tip's default.
 Duplicate a tip before saving if you want to keep two variants in the library.
 Pixel pencil, Pixel line and Dither retain their grid controls.
+
+### Sort and hide tips on this device
+
+In the quick chooser, select **All** and tap **Arrange drawing tips**. Drag the handles and confirm with the checkmark. The list includes built-in nibs and library tips. Filter with search before arranging to change only the matching slots. You can also hold and drag a tip directly in the chooser. Pinned tips, favorites and custom groups keep their own orders.
+
+Open a tip’s **…** menu and choose **Hide tip**. Use **Hidden → … → Show tip** to bring it back with its settings, favorites, group memberships and pin intact. The current tool stays usable until you switch. Factory benchmarks still include every preset.
 
 ### Experimental
 
@@ -37,8 +43,9 @@ editable shapes, grain and dynamics. They do not simulate fluids or emit light.
 
 - For water, paint a deep blue base and brush pale cyan **Water Light** across
   it. Tap **Rain Ripples** on the surface. Use **Sea Foam** at a wave crest
-  and trace **Bubbles** below it. Lift to connect the last point to the first
-  and shade the enclosed area. Size controls the reflection band.
+  and tap **Bubbles** below it. Drag to stretch a single soap bubble along
+  an open path. Pressure controls its diameter. For custom tips that join
+  the ends on lift, Tip Studio still offers **Bubble outline**.
 - Draw **Liquid Glass** as an open path. Pressure changes the width of one
   continuous ribbon. A tap with either glass brush places a round drop.
   Try near-white over dark paint to see the directional reflections.

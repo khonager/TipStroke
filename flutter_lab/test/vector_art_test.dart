@@ -3,6 +3,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ink_lab/sketch.dart';
+import 'package:ink_lab/main.dart' show DrawingPage;
 import 'package:ink_lab/new_drawing_dialog.dart';
 import 'package:ink_lab/sketch_store.dart';
 import 'package:ink_lab/vector_art.dart';
@@ -136,17 +137,28 @@ void main() {
     addTearDown(t.view.reset);
     final doc = Sketch(width: 512, height: 512)
       ..vectorFrames = [VectorFrame(const Size(512, 512)).svg()];
+    final file = File('${dir.path}/sketch.bin');
+    await t.runAsync(() => SketchStore(file).save(doc));
     await t.pumpWidget(
       MaterialApp(
         theme: tipStrokeTheme(),
-        home: VectorEditor(
-          store: SketchStore(File('${dir.path}/sketch.bin')),
-          doc: doc,
+        home: DrawingPage(
+          sketchFile: file,
+          brushDirectory: dir,
           title: 'Vector',
         ),
       ),
     );
-    final sheet = find.byKey(const ValueKey('vector-canvas'));
+    final sheet = find.byKey(const ValueKey('drawing-surface'));
+    for (int i = 0; i < 100 && sheet.evaluate().isEmpty; i++) {
+      await t.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 15)),
+      );
+      await t.pump();
+    }
+    expect(sheet, findsOneWidget);
+    expect(find.byType(CanvasHeader), findsOneWidget);
+    expect(find.byType(InteractiveViewer), findsNothing);
     Future<void> tap(String label) async {
       await t.tap(find.byTooltip(label));
       await t.pump();
@@ -168,6 +180,13 @@ void main() {
     expect(find.text('1 / 1'), findsOneWidget);
     await tap('Redo');
     expect(find.text('2 / 2'), findsOneWidget);
+    await tap('Pan and zoom');
+    await t.dragFrom(t.getCenter(sheet), const Offset(32, 0));
+    await t.pump();
+    await tap('Select and edit points');
+    await t.tapAt(t.getCenter(sheet) + const Offset(117, 0));
+    await t.pump();
+    expect(find.byTooltip('Delete shape'), findsOneWidget);
     await t.pumpWidget(const SizedBox.shrink());
   });
 }

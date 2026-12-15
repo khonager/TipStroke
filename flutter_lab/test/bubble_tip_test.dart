@@ -11,7 +11,9 @@ Sketch canvas(TipStyle style) {
   ).brushes;
   return Sketch(width: 256, height: 196)
     ..tool = DrawingTool.pen
-    ..libraryBrush = tips.singleWhere((b) => b.style == style)
+    ..libraryBrush = (tips.singleWhere(
+      (b) => b.style == (style == TipStyle.bubble ? TipStyle.soap : style),
+    )..changeStyle(style))
     ..color = 0xffffffff
     ..size = 54;
 }
@@ -50,6 +52,21 @@ void main() {
       expect(doc.read(33, 90), isNonZero);
     },
   );
+  test('Bubbles paints immediately and never joins an open stroke', () {
+    final doc = canvas(TipStyle.soap);
+    doc.start(const Offset(35, 40), 1, 0, 0);
+    expect(doc.read(56, 40) >>> 24, greaterThan(60));
+    doc.extend(const Offset(210, 40), 1, 0, 0);
+    doc.extend(const Offset(210, 165), 1, 0, 0);
+    final rim = doc.read(120, 65);
+    expect(rim >>> 24, greaterThan(90));
+    expect(doc.read(120, 40) >>> 24, lessThan(10));
+    doc.finish();
+    expect(doc.read(120, 65), rim);
+    expect(doc.read(123, 103), 0);
+    doc.undo();
+    expect(doc.read(120, 65), 0);
+  });
   test('glass ribbon has clear middle without internal end caps', () {
     final doc = canvas(TipStyle.glass);
     doc.start(const Offset(36, 80), 1, 0, 0);

@@ -93,12 +93,21 @@ extension _BubbleStroke on Sketch {
     final padding = math.max(r0, r1) + .5;
     final selection = region;
     final pigment = color;
+    final soap = brush.style == TipStyle.soap;
+    // A cool outer edge and a white reflection stay visible over both white
+    // and black paper. Keep the chosen color in the translucent film.
+    final rim = soap ? Sketch.blend(pigment, 0xff162442, .48) : pigment;
+    final shine = soap ? Sketch.blend(pigment, 0xfffcffff, .93) : pigment;
     final mask = _glassDepth ??= {};
     for (var copy = 0; copy < (shape == null ? aids.mirrorCopies : 1); copy++) {
       final a = copy == 0 ? from : aids.copyPoint(from, copy, documentSize);
       final b = copy == 0 ? to : aids.copyPoint(to, copy, documentSize);
       final delta = b - a;
       final length2 = delta.distanceSquared;
+      final dr = r1 - r0;
+      final constantOpacity = p0 == p1 || brush.minOpacity == 1
+          ? brush.opacityAt(p0)
+          : null;
       final top = math.max(0, (math.min(a.dy, b.dy) - padding).floor());
       final bottom = math.min(height, (math.max(a.dy, b.dy) + padding).ceil());
       // Clip long diagonal sweeps to the relevant portion of each scanline.
@@ -123,9 +132,24 @@ extension _BubbleStroke on Sketch {
         }
         for (var x = left; x < right; x++) {
           final dx = x + .5 - a.dx;
-          final t = length2 == 0
-              ? 0.0
-              : ((dx * delta.dx + dy * delta.dy) / length2).clamp(0.0, 1.0);
+          // Minimize distance divided by the changing radius. Projecting
+          // onto the axis alone leaves old end caps at pressure changes.
+          final dot = dx * delta.dx + dy * delta.dy;
+          final double t;
+          if (length2 == 0) {
+            t = 0;
+          } else if (dr == 0) {
+            t = (dot / length2).clamp(0.0, 1.0);
+          } else {
+            final k = (r0 + .5) * length2 + dr * dot;
+            final d2 = dx * dx + dy * dy;
+            t = k > 0
+                ? (((r0 + .5) * dot + dr * d2) / k).clamp(0.0, 1.0)
+                : (d2 - 2 * dot + length2) * (r0 + .5) * (r0 + .5) <
+                      d2 * (r1 + .5) * (r1 + .5)
+                ? 1
+                : 0;
+          }
           final r = r0 + (r1 - r0) * t;
           final u = dx - delta.dx * t, v = dy - delta.dy * t;
           final d = math.sqrt(u * u + v * v);
@@ -152,6 +176,34 @@ extension _BubbleStroke on Sketch {
               math.max(.001, d);
           final keyLight = (-normal).clamp(0.0, 1.0);
           final backLight = normal.clamp(0.0, 1.0);
+          final opacity =
+              constantOpacity ?? brush.opacityAt(p0 + (p1 - p0) * t);
+          if (soap) {
+            final border = (1 - (radial - .953).abs() * 12).clamp(0.0, 1.0);
+            final reflection = (1 - (radial - .77).abs() * 6).clamp(0.0, 1.0);
+            final glint = (1 - (radial - .86).abs() * 13).clamp(0.0, 1.0);
+            final light = (reflection * keyLight + glint * backLight).clamp(
+              0.0,
+              1.0,
+            );
+            final shoulder = (1 - (radial - .76).abs() * 3.2).clamp(0.0, 1.0);
+            final base =
+                .018 +
+                (.14 + .26 * backLight) * shoulder * shoulder +
+                .62 * border;
+            final old = _beforePixel(x, y, read(x, y));
+            final tint = _inkOver(
+              old,
+              border > 0 ? Sketch.blend(pigment, rim, border) : pigment,
+              base * edge * opacity,
+            );
+            _write(
+              x,
+              y,
+              light == 0 ? tint : _inkOver(tint, shine, light * edge * opacity),
+            );
+            continue;
+          }
           final broad = (1 - (radial - .76).abs() * 4.6).clamp(0.0, 1.0);
           final sharp = (1 - (radial - .81).abs() * 7).clamp(0.0, 1.0);
           final lip = (1 - (radial - .97).abs() * 18).clamp(0.0, 1.0);
@@ -161,10 +213,7 @@ extension _BubbleStroke on Sketch {
                       .93 * broad * keyLight +
                       1.55 * sharp * backLight)
                   .clamp(0.0, 1.0);
-          final amount =
-              (preview ? .72 : film) *
-              edge *
-              brush.opacityAt(p0 + (p1 - p0) * t);
+          final amount = (preview ? .72 : film) * edge * opacity;
           final old = _beforePixel(x, y, read(x, y));
           _write(x, y, _inkOver(old, pigment, amount));
         }

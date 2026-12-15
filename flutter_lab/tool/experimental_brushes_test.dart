@@ -42,12 +42,7 @@ void main() {
       for (var i = 0; i <= 100; i++) {
         final t = i / 100, p = .15 + .85 * math.sin(math.pi * t);
         final a = 2 * math.pi * t;
-        final point = tip.name == 'Bubbles'
-            ? Offset(
-                210 + 130 * math.cos(a),
-                58 + 39 * math.sin(a) + 12 * math.sin(3 * a),
-              )
-            : Offset(42 + t * 336, 58 + 24 * math.sin(a));
+        final point = Offset(42 + t * 336, 58 + 24 * math.sin(a));
         if (i == 0) {
           doc.start(point, p, 0, .4);
         } else {

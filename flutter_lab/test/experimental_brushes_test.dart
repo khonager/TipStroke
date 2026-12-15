@@ -19,7 +19,10 @@ void main() {
       final prefs = await BrushPreferences.load(path);
       final tips = prefs.brushesIn(section);
       expect(tips, hasLength(28));
-      expect(tips.map((b) => b.style).toSet(), TipStyle.values.toSet());
+      expect(
+        tips.map((b) => b.style).toSet(),
+        TipStyle.values.toSet()..remove(TipStyle.bubble),
+      );
       expect(prefs.custom, isEmpty);
       final marks = <int>{};
       for (final brush in tips) {

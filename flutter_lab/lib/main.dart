@@ -2044,13 +2044,19 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
-    builder: (context, constraints) => _buildEditor(context, constraints.biggest),
+    builder: (context, constraints) {
+      final screen = constraints.biggest;
+      if (doc.vectorFrames != null && store != null) {
+        return VectorTools(
+          store: store!, doc: doc, title: widget.title,
+          builder: (tools) => _buildEditor(context, screen, tools),
+        );
+      }
+      return _buildEditor(context, screen);
+    },
   );
 
-  Widget _buildEditor(BuildContext context, Size screen) {
-    if (doc.vectorFrames != null && store != null) {
-      return VectorEditor(store: store!, doc: doc, title: widget.title);
-    }
+  Widget _buildEditor(BuildContext context, Size screen, [VectorToolsState? vector]) {
     final turns = EditorDisplay.turnsOf(context);
     final tablet = screen.shortestSide >= 600;
     final tabletRails = tablet && screen.width > screen.height && screen.width >= 900;
@@ -2339,13 +2345,14 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       ],
     );
     clipPlayback.sync(doc, playing: animationPlaying || clipPanelPlaying);
-    final drawingSurface = ready && (widget.book == null || store != null)
+    final drawingSurface = vector != null || ready && (widget.book == null || store != null)
         ? _Paper(
             key: surface,
+            vector: vector,
             transform: _transform,
             preview: _previewOpen ? _canvasPreview : null,
             pageCamera:widget.pageCameras?[widget.book?.currentId],
-            canOnlyNavigate: () => _layersOpen || (animationPlaying && !doc.liveRecording) ||
+            canOnlyNavigate: () => vector?.play != null || _layersOpen || (animationPlaying && !doc.liveRecording) ||
                 (_timelineKey.currentState?.loadingDrawing ?? false),
             edgeAxis: tablet || _controlsHidden ? null : landscapeRails ? Axis.horizontal : Axis.vertical,
             fitViewport: _strokeViewport,
@@ -2357,6 +2364,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
             },
             doc: doc,
             onOrientationChanged: () {
+              if (vector != null) return;
               setState(() {});
               _save();
             },
@@ -2378,11 +2386,16 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
             onColorPoint: colorAction == null ? null : applyColorAction,
             tiltDegrees: tiltDegrees,
             gestures: gestures,
-            onShortcut: _shortcut,
+            onShortcut: vector == null ? _shortcut : (action, _) {
+              if (action == PenShortcut.undo) vector.undoAction?.call();
+              if (action == PenShortcut.redo) vector.redoAction?.call();
+            },
             originalImageColors: colors.originalImageColors,
             selectionShape: selectionShape,
             selectionOperation: selectionOperation,
-            drawingAction: colorAction == null ? drawingAction : null,
+            drawingAction: vector != null
+                ? (vector.pan ? DrawingAction.hand : null)
+                : colorAction == null ? drawingAction : null,
             modifyingSelection: _modifyingSelection,
             onSelection: () => setState(() {
               if (!_modifyingSelection &&
@@ -2514,7 +2527,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       children: [
         if (widget.book case final book?)
           PageDesk(key: _pages, book: book, paper: paper, onTurn: _turnPage)
-        else paper,
+        else if (vector == null) paper,
         SafeArea(
           top: !besideCamera,
           minimum: EdgeInsets.only(top: topInset),
@@ -2526,6 +2539,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       canPop: false,
       onPopInvokedWithResult: (didPop, _) {
         if (didPop || committingPhoto || turningPage) return;
+        if (vector != null) return vector.close();
         if (_transform != null) { _finishTransform(cancel: true); return; }
         if (surface.currentState?.finishClipPlacement(null) == true) return;
         if (_controlsHidden) {
@@ -2554,6 +2568,38 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
           body: workspace(
             Column(
               children: [
+                if (vector != null) ...[
+                  _drawingChrome(CanvasHeader(
+                    edges: edges, besideCamera: besideCamera, title: widget.title,
+                    exit: vector.close, zoomPercent: zoomPercent, layerName: '',
+                    layerControl: Padding(padding: const EdgeInsets.all(3), child: vector.colorButton()),
+                    undo: vector.undoAction, redo: vector.redoAction,
+                    exportMenu: (_) => vector.files(),
+                    more: screen.width < 360 ? vector.files() : IconButton(
+                      tooltip: 'Fit canvas', icon: const TipIcon(Icons.fit_screen),
+                      onPressed: () => surface.currentState?.fit(),
+                    ),
+                  )),
+                  if (vector.busy) const LinearProgressIndicator(),
+                  Expanded(
+                    child: Flex(
+                      direction: landscapeRails ? Axis.horizontal : Axis.vertical,
+                      children: [
+                        Expanded(child: Padding(padding: const EdgeInsets.all(8), child: paper)),
+                        Padding(
+                          padding: const EdgeInsets.all(6),
+                          child: ConstrainedBox(
+                            constraints: BoxConstraints(
+                              maxWidth: landscapeRails ? math.min(340, screen.width * .48) : 520,
+                              maxHeight: landscapeRails ? screen.height : screen.height * .38,
+                            ),
+                            child: SingleChildScrollView(child: vector.dock()),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ] else ...[
                 if (!_controlsHidden && _strokeViewport == null)
                   _drawingChrome(CanvasHeader(
                     edges: edges,
@@ -2872,6 +2918,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
                       adjustmentStatus: tiltStatus,
                     )),
                 ],
+                ],
               ],
             ),
           ),
@@ -2885,15 +2932,13 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
             LogicalKeyboardKey.keyZ,
             control: !meta,
             meta: meta,
-          ): () =>
-              _shortcut(PenShortcut.undo, Offset.zero),
+          ): () => vector == null ? _shortcut(PenShortcut.undo, Offset.zero) : vector.undoAction?.call(),
           SingleActivator(
             LogicalKeyboardKey.keyZ,
             control: !meta,
             meta: meta,
             shift: true,
-          ): () =>
-              _shortcut(PenShortcut.redo, Offset.zero),
+          ): () => vector == null ? _shortcut(PenShortcut.redo, Offset.zero) : vector.redoAction?.call(),
           SingleActivator(
             LogicalKeyboardKey.digit0,
             control: !meta,
@@ -2961,6 +3006,7 @@ class _Paper extends StatefulWidget {
   const _Paper({
     super.key,
     this.pageCamera,
+    this.vector,
     this.transform,
     this.preview,
     required this.doc,
@@ -2997,6 +3043,7 @@ class _Paper extends StatefulWidget {
   final ValueChanged<Rect?> onStrokeEdge;
   final GlobalKey<CanvasPreviewState>? preview;
   final _PageCamera? pageCamera;
+  final VectorToolsState? vector;
   final SelectionTransform? transform;
   final Sketch doc;
   final ClipPlayback clipPlayback;
@@ -3173,7 +3220,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
   int? _laserPointer;
   bool get _hand => widget.drawingAction == DrawingAction.hand;
   bool get _pointing => widget.drawingAction == DrawingAction.laser;
-  bool get _showBrushHover => !_hand && !_pointing && widget.gestures.hover && !widget.navigationOnly &&
+  bool get _showBrushHover => widget.vector == null && !_hand && !_pointing && widget.gestures.hover && !widget.navigationOnly &&
       widget.doc.tool != DrawingTool.select && widget.drawingAction != DrawingAction.lassoFill;
   int? _hoverPointer;
   final _eraserRest = ValueNotifier<Offset?>(null);
@@ -4482,6 +4529,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
   }
 
   void abort() {
+    widget.vector?.cancelStroke();
     _laserPointer = null;
     _laser.clear();
     fingerDragShortcut = null;
@@ -4647,7 +4695,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
     if (e.kind == PointerDeviceKind.touch) {
       chord.down(e.pointer, e.position, e.timeStamp);
       holdTimer?.cancel();
-      if (!_hand && !_pointing && !widget.navigationOnly && chord.peak == 1 && widget.gestures.hold != PenShortcut.none) {
+      if (widget.vector == null && !_hand && !_pointing && !widget.navigationOnly && chord.peak == 1 && widget.gestures.hold != PenShortcut.none) {
         holdTimer = Timer(Duration(milliseconds: widget.gestures.holdMs), () {
           if (!mounted || chord.moved || chord.peak != 1) return;
           abort();
@@ -4694,6 +4742,16 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
     if (_pointing) {
       _laserPointer = e.pointer;
       _laser.start(e.localPosition);
+      return;
+    }
+    if (widget.vector case final tools?) {
+      if (e.kind == PointerDeviceKind.touch &&
+          (widget.gestures.drag == FingerDrag.navigate || widget.gestures.drag == FingerDrag.disabled)) return;
+      final p = logical(e.localPosition);
+      if (canvasBounds.contains(p)) {
+        stylus = pen(e);
+        tools.down(e.pointer, p, base * zoom);
+      }
       return;
     }
     if (widget.doc.aids.placing != null &&
@@ -4918,6 +4976,10 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
       setState(() => pan += e.position - previousPoint);
       return;
     }
+    if (widget.vector case final tools?) {
+      tools.drag(e.pointer, logical(e.localPosition));
+      return;
+    }
     if (active != e.pointer) return;
     _updateStrokeEdge(e.position);
     final angles = penAngles(e);
@@ -5035,6 +5097,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
         widget.onEmptyErase();
       }
     }
+    widget.vector?.end(e.pointer, logical(e.localPosition), cancel: cancel);
     pointers.remove(e.pointer);
     touchPointers.remove(e.pointer);
     if (pinchingMove && pointers.length == 1) {
@@ -5230,7 +5293,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
             RepaintBoundary(
               child: CustomPaint(
                 size: area,
-                painter: _CanvasPainter(
+                painter: widget.vector?.painter(origin, base * zoom, rotation) ?? _CanvasPainter(
                   widget.doc,
                   mediaImage,
                   nativeVideo,

@@ -23,6 +23,54 @@ class BrushPreferences {
   bool ownsDefault(LibraryBrush brush) => _ownedDefaults.contains(brush.id);
 
   final _libraryOrder = <String>[];
+  // Legacy nibs have no library ID. Store their slots separately so the
+  // library order continues to contain only real brush IDs.
+  final _nibSlots = <String, int>{};
+
+  List<Object> drawingOrder(Iterable<Object> builtIns) {
+    final byId = {for (final b in brushes) b.id:b};
+    final result = <Object>[
+      for (final id in {..._libraryOrder, ...byId.keys})
+        if (byId[id] case final b?) b,
+    ];
+    int slot(Object tip) => _nibSlots[tipKey(tip,false)] ?? -1;
+    final positioned = builtIns.where((b) => slot(b) >= 0).toList()
+      ..sort((a,b) => slot(a).compareTo(slot(b)));
+    for (final tip in positioned) {
+      result.insert(min(slot(tip),result.length),tip);
+    }
+    result.insertAll(0,builtIns.where((b) => slot(b)<0));
+    return result;
+  }
+
+  void arrangeDrawingTips(Iterable<Object> builtIns, List<Object> visible) {
+    final order = drawingOrder(builtIns);
+    final moving = visible.toSet();
+    var next = 0;
+    for (var i = 0; i < order.length; i++) {
+      if (moving.contains(order[i])) order[i] = visible[next++];
+    }
+    _libraryOrder
+      ..clear()
+      ..addAll(order.whereType<LibraryBrush>().map((b) => b.id));
+    for (final (index,tip) in order.indexed) {
+      if (tip is! LibraryBrush) _nibSlots[tipKey(tip,false)] = index;
+    }
+  }
+
+  static const hiddenSection = '/hidden';
+  final _hiddenTips = <String>{};
+  bool get hasHidden => _hiddenTips.isNotEmpty;
+  bool isHidden(Object tip) => _hiddenTips.contains(tipKey(tip, false));
+  void setHidden(Object tip, bool hide) {
+    final key = tipKey(tip, false);
+    if (hide) {
+      _hiddenTips.add(key);
+    } else {
+      _hiddenTips.remove(key);
+    }
+  }
+
   static const experimentalSection = '/experimental';
   final _experimental = <String>{};
 
@@ -57,7 +105,7 @@ class BrushPreferences {
     final byId = {for (final brush in brushes) brush.id: brush};
     final all = {..._libraryOrder, ...byId.keys};
     final ids = switch (section) {
-      null => all,
+      null || hiddenSection => all,
       '/custom' => all.where(custom.contains),
       experimentalSection => all.where(_experimental.contains),
       '/pins' => _pins,
@@ -66,7 +114,8 @@ class BrushPreferences {
     };
     return [
       for (final id in ids)
-        if (byId[id] case final brush?) brush,
+        if (byId[id] case final brush?)
+          if (isHidden(brush) == (section == hiddenSection)) brush,
     ];
   }
 
@@ -74,7 +123,8 @@ class BrushPreferences {
     final ids = switch (section) {
       '/pins' => List.of(_pins),
       '/stars' => favorites.toList(),
-      null || '/custom' || experimentalSection => brushesIn(null).map((b) => b.id).toList(),
+      null || '/custom' || experimentalSection || hiddenSection =>
+        {..._libraryOrder, ...brushes.map((b) => b.id)}.toList(),
       final name =>
         categories[categoryName(name) ?? name]?.toList() ?? <String>[],
     };
@@ -82,7 +132,7 @@ class BrushPreferences {
     if (from < 0 || to < 0 || from == to) return false;
     ids.insert(to, ids.removeAt(from));
     if (section == '/pins' || section == null || section == '/custom' ||
-        section == experimentalSection) {
+        section == experimentalSection || section == hiddenSection) {
       if (section == '/pins') {
         _pinHistory.insert(to, _pinHistory.removeAt(from));
       }
@@ -112,7 +162,8 @@ class BrushPreferences {
   final _pinHistory = List.generate(starterPins.length, (_) => <String>[]);
   List<LibraryBrush> get pinnedTips => [
     for (final id in _pins)
-      if (brushes.where((b) => b.id == id).firstOrNull case final tip?) tip,
+      if (brushes.where((b) => b.id == id).firstOrNull case final tip?)
+        if (!isHidden(tip)) tip,
   ];
   final categories = <String, Set<String>>{};
   final hiddenDockCategories = <String>{};
@@ -169,6 +220,11 @@ class BrushPreferences {
   }
 
   bool assignPin(int slot, String id) {
+    // Slots in the dock are compacted while a pin is hidden. Keep its saved
+    // slot and replacement history intact for when the artist restores it.
+    final visible = pinnedTips;
+    if (slot < 0 || slot >= visible.length || _hiddenTips.contains('draw:brush:$id')) return false;
+    slot = _pins.indexOf(visible[slot].id);
     if (slot < 0 ||
         slot >= _pins.length ||
         _pins[slot] == id ||
@@ -202,11 +258,12 @@ class BrushPreferences {
   }
 
   bool movePin(String id, int direction) {
-    final from = _pins.indexOf(id), to = from + direction;
-    if (from < 0 || direction.abs() != 1 || to < 0 || to >= _pins.length) {
+    final visible = pinnedTips;
+    final from = visible.indexWhere((b) => b.id == id), to = from + direction;
+    if (from < 0 || direction.abs() != 1 || to < 0 || to >= visible.length) {
       return false;
     }
-    return moveInShelf('/pins', id, _pins[to]);
+    return moveInShelf('/pins', id, visible[to].id);
   }
 
   void _restorePins(Object? ids, Object? history) {
@@ -306,6 +363,7 @@ class BrushPreferences {
   bool deleteCustom(String id) {
     if (!custom.remove(id)) return false;
     brushes.removeWhere((brush) => brush.id == id);
+    _hiddenTips.remove('draw:brush:$id');
     _ownedDefaults.remove(id);
     favorites.remove(id);
     _libraryOrder.remove(id);
@@ -630,6 +688,12 @@ class BrushPreferences {
           result.custom.contains,
         ),
       );
+      if (prefs['nibSlots'] case final Map<String,dynamic> slots) {
+        for (final entry in slots.entries) {
+          if (entry.value case final int index) result._nibSlots[entry.key] = index;
+        }
+      }
+      result._hiddenTips.addAll((prefs['hiddenTips'] as List? ?? []).whereType<String>());
       result._libraryOrder.addAll(
         (prefs['libraryOrder'] as List? ?? []).whereType<String>(),
       );
@@ -657,11 +721,12 @@ class BrushPreferences {
       for (final brush in result.brushes.followedBy(result.erasers)) {
         final values = saved[brush.id];
         if (values is Map<String, dynamic>) {
-          // The original bundled Bubbles was a scatter stamp. Keep size and
-          // pressure tuning but don't reinstall the retired stamp on upgrade.
-          if (brush.style == TipStyle.bubble && result._experimental.contains(brush.id) &&
-              values['stamp'] is Map && prefs['bubbleOutline'] != true) {
-            brush.restore({...values, 'bubble': true}..remove('stamp'));
+          // Upgrade only retired factory variants. A custom outline or a
+          // deliberately edited stamp retains its own behavior.
+          if (brush.style == TipStyle.soap && result._experimental.contains(brush.id) &&
+              prefs['soapBubble'] != true && (values['bubble'] == true ||
+                values['stamp'] is Map && prefs['bubbleOutline'] != true)) {
+            brush.restore({...values, 'bubble': 'soap'}..remove('stamp'));
           } else {
             brush.restore(values);
           }
@@ -822,7 +887,7 @@ class BrushPreferences {
 
   Future<void> save() {
     final snapshot = <String, dynamic>{
-      'bubbleOutline': true,
+      'soapBubble': true,
       'finger': finger,
       'gestures': gestures.toJson(),
       'tipAdjustments': tips.toJson(),
@@ -841,6 +906,8 @@ class BrushPreferences {
       ],
       'favorites': favorites.toList(),
       'libraryOrder': List.of(_libraryOrder),
+      'hiddenTips': _hiddenTips.toList(),
+      'nibSlots': Map.of(_nibSlots),
       'pins': List.of(_pins),
       'pinHistory': [for (final entries in _pinHistory) List.of(entries)],
       'hiddenDockCategories': hiddenDockCategories.toList(),

@@ -345,17 +345,30 @@ class _BrushShelfState extends State<BrushShelf> {
     });
   }
 
-  Widget _pinTile(LibraryBrush brush, Widget tile) {
+  Widget _dragTile(Object brush, Widget tile) {
+    final label = brush is LibraryBrush ? brush.name : widget.builtIns[brush]!;
+    final id = brush is LibraryBrush ? brush.id : tipKey(brush,false);
     final feedback = Material(
       elevation: 5,
       borderRadius: BorderRadius.circular(12),
-      child: Padding(padding: const EdgeInsets.all(12), child: Text(brush.name)),
+      child: Padding(padding: const EdgeInsets.all(12), child: Text(label)),
     );
     final faded = Opacity(opacity: .35, child: tile);
-    return DragTarget<LibraryBrush>(
-      key: ValueKey('pin-${brush.id}'),
-      onWillAcceptWithDetails: (d) => !busy && d.data.id != brush.id,
-      onAcceptWithDetails: (d) => _moveTip(d.data.id, brush.id),
+    return DragTarget<Object>(
+      key: ValueKey('pin-$id'),
+      onWillAcceptWithDetails: (d) => !busy && d.data != brush &&
+          (d.data is LibraryBrush || widget.builtIns.containsKey(d.data)),
+      onAcceptWithDetails: (d) {
+        if (group == null) {
+          final order = shelf.drawingOrder(widget.builtIns.keys);
+          final from = order.indexOf(d.data), to = order.indexOf(brush);
+          if (from < 0 || to < 0) return;
+          order.insert(to, order.removeAt(from));
+          action(() async => shelf.arrangeDrawingTips(widget.builtIns.keys,order));
+        } else if (brush is LibraryBrush && d.data is LibraryBrush) {
+          _moveTip((d.data as LibraryBrush).id, brush.id);
+        }
+      },
       builder: (context, candidates, _) => DecoratedBox(
         position: DecorationPosition.foreground,
         decoration: BoxDecoration(
@@ -364,13 +377,13 @@ class _BrushShelfState extends State<BrushShelf> {
               Border.all(color: Theme.of(context).colorScheme.primary, width: 2),
         ),
         child: _arranging
-            ? Draggable<LibraryBrush>(
+            ? Draggable<Object>(
                 data: brush,
                 feedback: feedback,
                 childWhenDragging: faded,
                 child: tile,
               )
-            : LongPressDraggable<LibraryBrush>(
+            : LongPressDraggable<Object>(
                 data: brush,
                 feedback: feedback,
                 childWhenDragging: faded,
@@ -711,6 +724,20 @@ class _BrushShelfState extends State<BrushShelf> {
     child: Text('Test brush performance'),
   );
 
+  bool get _hidden => group == BrushPreferences.hiddenSection;
+  PopupMenuItem<String> _visibilityItem(Object tip) => PopupMenuItem(
+    value: '/visibility',
+    child: Text(shelf.isHidden(tip) ? 'Show tip' : 'Hide tip'),
+  );
+
+  void _toggleVisibility(Object tip) {
+    action(() async {
+      shelf.setHidden(tip, !shelf.isHidden(tip));
+      widget.onPinsChanged?.call();
+      if (_hidden && !shelf.hasHidden) _quickSection(null);
+    });
+  }
+
   Widget _quickTipActions(LibraryBrush brush) {
     final favorite = shelf.favorites.contains(brush.id);
     final pins = shelf.pinnedTips;
@@ -720,6 +747,7 @@ class _BrushShelfState extends State<BrushShelf> {
       enabled: !busy,
       icon: const TipIcon(Icons.more_horiz),
       onSelected: (choice) {
+        if (choice == '/visibility') return _toggleVisibility(brush);
         if (choice == 'arrange') {
           arrangePins();
           return;
@@ -744,6 +772,7 @@ class _BrushShelfState extends State<BrushShelf> {
       },
       itemBuilder: (_) => [
         performanceItem,
+        _visibilityItem(brush),
         PopupMenuItem(
           value: 'favorite',
           enabled: !favoritesFull(brush),
@@ -764,9 +793,9 @@ class _BrushShelfState extends State<BrushShelf> {
     final counts = shelf.activity.totals();
     final tips = <String, (Object, String)>{
       for (final entry in widget.builtIns.entries)
-        tipKey(entry.key, widget.erasing): (entry.key, entry.value),
+        if (!shelf.isHidden(entry.key)) tipKey(entry.key, widget.erasing): (entry.key, entry.value),
       for (final b in [...shelf.brushes, if (widget.erasing) ...shelf.erasers])
-        if (!widget.erasing || shelf.pixelTool(b) == null)
+        if (!shelf.isHidden(b) && (!widget.erasing || shelf.pixelTool(b) == null))
           tipKey(b, widget.erasing): (b, b.name),
     };
     final keys = counts.keys.toList().reversed.where(tips.containsKey).toList();
@@ -835,14 +864,20 @@ class _BrushShelfState extends State<BrushShelf> {
       '/pins': 'Pinned',
       '/custom': 'Custom',
       if (shelf.hasExperimental) BrushPreferences.experimentalSection: shelf.experimentalLabel,
+      if (shelf.hasHidden) BrushPreferences.hiddenSection: 'Hidden',
       '/recent': 'Recent',
       '/most': 'Most used',
       for (final name in shelf.categories.keys)
         BrushPreferences.categorySection(name): name,
     };
-    final builtIns = group == null || group == BrushPreferences.eraserSection
-        ? widget.builtIns.entries.where((e) => e.value.toLowerCase().contains(query)).toList()
+    final builtIns = _hidden || group == null || group == BrushPreferences.eraserSection
+        ? widget.builtIns.entries.where((e) => shelf.isHidden(e.key) == _hidden && e.value.toLowerCase().contains(query)).toList()
         : <MapEntry<Object, String>>[];
+    final mixed = group == null && !widget.erasing;
+    final shown = <Object>{...builtIns.map((e) => e.key), ...visible};
+    final items = mixed
+        ? shelf.drawingOrder(widget.builtIns.keys).where(shown.contains).toList()
+        : shown.toList();
     return SafeArea(
       child: FractionallySizedBox(
         heightFactor: .8,
@@ -860,6 +895,20 @@ class _BrushShelfState extends State<BrushShelf> {
                       style: Theme.of(context).textTheme.titleMedium,
                     ),
                   ),
+                  if (mixed && items.length > 1)
+                    IconButton(
+                      tooltip: 'Arrange drawing tips',
+                      icon: const TipIcon(Icons.reorder),
+                      onPressed: busy ? null : () async {
+                        final order = await arrangeItems<Object>(
+                          context, title:'Arrange drawing tips', items:items,
+                          label:(tip) => Text(tip is LibraryBrush ? tip.name : widget.builtIns[tip]!),
+                        );
+                        if (mounted && order != null) {
+                          action(() async => shelf.arrangeDrawingTips(widget.builtIns.keys,order));
+                        }
+                      },
+                    ),
                   if (group == '/pins' && shelf.pinnedTips.length > 1)
                     IconButton(
                       tooltip: _arranging ? 'Done arranging' : 'Arrange pinned tips',
@@ -917,7 +966,7 @@ class _BrushShelfState extends State<BrushShelf> {
                         builder: (context, bounds) {
                           final scale =
                               MediaQuery.textScalerOf(context).scale(14) / 14;
-                          final columns = (bounds.maxWidth / (185 * scale))
+                          final columns = (bounds.maxWidth / (232 * scale))
                               .floor()
                               .clamp(1, 8);
                           return GridView.builder(
@@ -927,13 +976,15 @@ class _BrushShelfState extends State<BrushShelf> {
                                   crossAxisCount: columns,
                                   mainAxisExtent: 56 * scale.clamp(1, 3),
                                 ),
-                            itemCount: visible.length + builtIns.length,
+                            itemCount: items.length,
                             itemBuilder: (_, i) {
-                              if (i < builtIns.length) {
-                                final entry = builtIns[i];
-                                return ListTile(
+                              final brush = items[i];
+                              if (brush is! LibraryBrush) {
+                                final entry = MapEntry(brush,widget.builtIns[brush]!);
+                                final tile = ListTile(
                                   key: ValueKey(entry.key),
                                   dense: true,
+                                  contentPadding: const EdgeInsets.symmetric(horizontal: 5),
                                   leading: SizedBox(
                                     width: 42,
                                     child: switch (entry.key) {
@@ -946,10 +997,16 @@ class _BrushShelfState extends State<BrushShelf> {
                                   title: Text(entry.value, maxLines: 2, overflow: TextOverflow.ellipsis),
                                   selectedTileColor: Theme.of(context).colorScheme.secondaryContainer,
                                   selected: entry.key == widget.selectedBuiltIn,
+                                  trailing: widget.erasing ? null : PopupMenuButton<String>(
+                                    tooltip: 'Actions for ${entry.value}',
+                                    icon: const TipIcon(Icons.more_horiz),
+                                    itemBuilder: (_) => [_visibilityItem(entry.key)],
+                                    onSelected: (_) => _toggleVisibility(entry.key),
+                                  ),
                                   onTap: () => Navigator.pop(context, entry.key),
                                 );
+                                return mixed && !busy ? _dragTile(brush, tile) : tile;
                               }
-                              final brush = visible[i - builtIns.length];
                               final pixel = shelf.pixelTool(brush);
                               final tile = ListTile(
                                 key: ValueKey(brush.id),
@@ -984,7 +1041,7 @@ class _BrushShelfState extends State<BrushShelf> {
                                 ).colorScheme.secondaryContainer,
                                 onTap: _arranging ? null : () => Navigator.pop(context, brush),
                               );
-                              return group == '/pins' && !busy ? _pinTile(brush, tile) : tile;
+                              return !busy && !_hidden && !widget.erasing ? _dragTile(brush, tile) : tile;
                             },
                           );
                         },
@@ -1198,6 +1255,7 @@ class _BrushShelfState extends State<BrushShelf> {
                                   ('/custom', 'Custom'),
                                   if (shelf.hasExperimental)
                                     (BrushPreferences.experimentalSection, shelf.experimentalLabel),
+                                  if (shelf.hasHidden) (BrushPreferences.hiddenSection, 'Hidden'),
                                   ('/recent', 'Recent'),
                                   ('/most', 'Most used'),
                                   ...shelf.categories.keys.map(
@@ -1243,11 +1301,18 @@ class _BrushShelfState extends State<BrushShelf> {
                             setState(() => query = value.trim().toLowerCase()),
                       ),
                     ),
+                    if (_hidden)
+                      for (final entry in widget.builtIns.entries)
+                        if (shelf.isHidden(entry.key) && entry.value.toLowerCase().contains(query))
+                          ListTile(title: Text(entry.value), trailing: TextButton(
+                            onPressed: busy ? null : () => _toggleVisibility(entry.key),
+                            child: const Text('Show tip'),
+                          )),
                     if (error != null) Text(error!),
                     if (busy) const LinearProgressIndicator(),
                   ],
                 ),
-                footer: visible.isEmpty
+                footer: visible.isEmpty && !(_hidden && widget.builtIns.keys.any(shelf.isHidden))
                     ? Center(
                         child: Text(
                           query.isNotEmpty
@@ -1320,7 +1385,9 @@ class _BrushShelfState extends State<BrushShelf> {
                         PopupMenuButton<String>(
                           tooltip: 'Options for ${b.name}',
                           enabled: !busy,
-                          onSelected: (value) => value == '/arrange'
+                          onSelected: (value) => value == '/visibility'
+                              ? _toggleVisibility(b)
+                              : value == '/arrange'
                               ? arrangePins()
                               : value == 'performance'
                               ? testBrush(b)
@@ -1336,6 +1403,7 @@ class _BrushShelfState extends State<BrushShelf> {
                               }),
                           itemBuilder: (_) => [
                             performanceItem,
+                            _visibilityItem(b),
                             if (shelf.custom.contains(b.id))
                               const PopupMenuItem(
                                 value: '/edit',

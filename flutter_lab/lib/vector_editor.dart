@@ -6,6 +6,7 @@ import 'dart:ui' as ui;
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:path_parsing/path_parsing.dart';
+import 'editor_chrome.dart';
 import 'export_destination.dart';
 import 'gallery_thumbnail.dart';
 import 'sketch.dart';
@@ -75,24 +76,25 @@ Future<Sketch> vectorCover(List<String> frames, VectorFrame first) async {
   return doc;
 }
 
-class VectorEditor extends StatefulWidget {
-  const VectorEditor({
+class VectorTools extends StatefulWidget {
+  const VectorTools({
     super.key,
+    required this.builder,
     required this.store,
     required this.doc,
     required this.title,
   });
+  final Widget Function(VectorToolsState state) builder;
   final SketchStore store;
   final Sketch doc;
   final String title;
   @override
-  State<VectorEditor> createState() => _VectorEditorState();
+  State<VectorTools> createState() => VectorToolsState();
 }
 
 typedef _State = ({List<VectorFrame> frames, int index});
 
-class _VectorEditorState extends State<VectorEditor>
-    with WidgetsBindingObserver {
+class VectorToolsState extends State<VectorTools> with WidgetsBindingObserver {
   late List<VectorFrame> frames;
   int index = 0, selected = -1, node = -1;
   VectorFrame get frame => frames[index];
@@ -103,7 +105,7 @@ class _VectorEditorState extends State<VectorEditor>
   Color color = const Color(0xff171c29);
   double width = 5, scale = 1;
   bool filled = false, busy = false;
-  final view = TransformationController();
+
   final update = ValueNotifier(0);
   VectorMark? draft;
   Offset? start;
@@ -133,7 +135,7 @@ class _VectorEditorState extends State<VectorEditor>
     WidgetsBinding.instance.removeObserver(this);
     timer?.cancel();
     play?.cancel();
-    view.dispose();
+
     update.dispose();
     super.dispose();
   }
@@ -229,11 +231,12 @@ class _VectorEditorState extends State<VectorEditor>
     });
   }
 
-  void down(PointerDownEvent e) {
+  void down(int id, Offset p, double pixelsPerUnit) {
     if (pointer != null || busy || play != null || tool == _Tool.pan) return;
-    pointer = e.pointer;
-    final p = start = e.localPosition / scale;
-    final slop = 13 / scale / view.value.getMaxScaleOnAxis();
+    pointer = id;
+    start = p;
+    scale = pixelsPerUnit;
+    final slop = 13 / scale;
     if (tool == _Tool.select) {
       node = -1;
       double best = slop;
@@ -266,9 +269,9 @@ class _VectorEditorState extends State<VectorEditor>
     setState(() {});
   }
 
-  void drag(PointerEvent e) {
-    if (pointer != e.pointer || draft == null) return;
-    final p = e.localPosition / scale, d = draft!;
+  void drag(int id, Offset p) {
+    if (pointer != id || draft == null) return;
+    final d = draft!;
     switch (tool) {
       case _Tool.select:
         for (int i = 0; i < d.points.length; i++) {
@@ -304,11 +307,15 @@ class _VectorEditorState extends State<VectorEditor>
     update.value++;
   }
 
-  void end(PointerEvent e, {bool cancel = false}) {
-    if (pointer != e.pointer) return;
+  void cancelStroke() {
+    if (pointer != null) end(pointer!, start!, cancel: true);
+  }
+
+  void end(int id, Offset p, {bool cancel = false}) {
+    if (pointer != id) return;
     final d = draft;
-    final moved = (start! - e.localPosition / scale).distance > .01;
-    if (!cancel && moved) drag(e);
+    final moved = (start! - p).distance > .01;
+    if (!cancel && moved) drag(id, p);
     pointer = null;
     draft = null;
     if (cancel ||
@@ -500,6 +507,14 @@ class _VectorEditorState extends State<VectorEditor>
     onPressed: action,
     color: active ? Theme.of(context).colorScheme.primary : null,
   );
+  bool get idle => pointer == null && play == null && !busy;
+  bool get pan => tool == _Tool.pan;
+  VoidCallback? get undoAction =>
+      idle && undo.isNotEmpty ? () => history(undo, redo) : null;
+  VoidCallback? get redoAction =>
+      idle && redo.isNotEmpty ? () => history(redo, undo) : null;
+  void close() => run(leave);
+
   @override
   Widget build(BuildContext context) {
     if (failure != null)
@@ -507,46 +522,22 @@ class _VectorEditorState extends State<VectorEditor>
         appBar: AppBar(),
         body: Center(child: Text(failure!)),
       );
-    final idle = pointer == null && play == null;
-    final screen = MediaQuery.sizeOf(context);
-    final compact = screen.height < 500 && screen.width >= 560;
-    final sheet = Expanded(
-      child: InteractiveViewer(
-        transformationController: view,
-        panEnabled: tool == _Tool.pan,
-        scaleEnabled: tool == _Tool.pan,
-        maxScale: 24,
-        child: Center(
-          child: Padding(
-            padding: const EdgeInsets.all(14),
-            child: AspectRatio(
-              aspectRatio: frame.size.aspectRatio,
-              child: LayoutBuilder(
-                builder: (_, constraints) {
-                  scale = constraints.maxWidth / frame.size.width;
-                  return Listener(
-                    key: const ValueKey('vector-canvas'),
-                    behavior: HitTestBehavior.opaque,
-                    onPointerDown: down,
-                    onPointerMove: drag,
-                    onPointerUp: end,
-                    onPointerCancel: (e) => end(e, cancel: true),
-                    child: CustomPaint(painter: _VectorPainter(this)),
-                  );
-                },
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
+    return AbsorbPointer(absorbing: busy, child: widget.builder(this));
+  }
+
+  Widget dock() {
     final controls = <Widget>[
       if (tool == _Tool.select)
         SizedBox(
           height: 48,
           child: mark == null || !idle
               ? const Center(
-                  child: Text("Select a shape to move it or edit points"),
+                  child: Text(
+                    'Select a shape to edit points',
+                    maxLines: 2,
+                    textAlign: TextAlign.center,
+                    overflow: TextOverflow.ellipsis,
+                  ),
                 )
               : SingleChildScrollView(
                   scrollDirection: Axis.horizontal,
@@ -629,47 +620,6 @@ class _VectorEditorState extends State<VectorEditor>
       Row(
         children: [
           const SizedBox(width: 12),
-          PopupMenuButton<Color>(
-            tooltip: 'Ink color',
-            enabled: idle,
-            onSelected: (v) {
-              if (v == Colors.transparent) {
-                hexColor();
-                return;
-              }
-              setState(() => color = v);
-              restyle();
-            },
-            itemBuilder: (_) => [
-              const PopupMenuItem(
-                value: Colors.transparent,
-                child: Text('Hex color…'),
-              ),
-              for (final c in [
-                0xff171c29,
-                0xffffffff,
-                0xffec6052,
-                0xffffac36,
-                0xff18996a,
-                0xff146ce3,
-                0xff873dd7,
-                0xfff34693,
-              ])
-                PopupMenuItem(
-                  value: Color(c),
-                  child: Container(height: 32, color: Color(c)),
-                ),
-            ],
-            child: Container(
-              width: 36,
-              height: 36,
-              decoration: BoxDecoration(
-                color: color,
-                shape: BoxShape.circle,
-                border: Border.all(color: Colors.grey),
-              ),
-            ),
-          ),
           Expanded(
             child: Slider(
               value: width,
@@ -681,12 +631,6 @@ class _VectorEditorState extends State<VectorEditor>
           ),
           Text(width.toStringAsFixed(1)),
           const SizedBox(width: 14),
-          if (tool == _Tool.pan)
-            button(
-              'Fit canvas',
-              Icons.fit_screen,
-              () => view.value = Matrix4.identity(),
-            ),
         ],
       ),
       SingleChildScrollView(
@@ -745,111 +689,98 @@ class _VectorEditorState extends State<VectorEditor>
         ),
       ),
     ];
-    return PopScope(
-      canPop: false,
-      onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) run(leave);
-      },
-      child: AbsorbPointer(
-        absorbing: busy,
-        child: Scaffold(
-          appBar: AppBar(
-            leading: button(
-              'Save and close',
-              Icons.arrow_back,
-              () => run(leave),
-            ),
-            title: Text(widget.title, overflow: TextOverflow.ellipsis),
-            actions: [
-              button(
-                'Undo',
-                Icons.undo,
-                idle && undo.isNotEmpty ? () => history(undo, redo) : null,
-              ),
-              button(
-                'Redo',
-                Icons.redo,
-                idle && redo.isNotEmpty ? () => history(redo, undo) : null,
-              ),
-              PopupMenuButton<String>(
-                tooltip: 'Vector files',
-                enabled: idle,
-                onSelected: (v) {
-                  if (v == 'figure') return insertFigure();
-                  if (v == 'tween') return interpolate();
-                  run(v == 'import' ? importSvg : () => export(v));
-                },
-                itemBuilder: (_) => [
-                  const PopupMenuItem(
-                    value: 'figure',
-                    child: Text('Insert stick figure'),
-                  ),
-                  if (index > 0 && frames.length <= 235)
-                    const PopupMenuItem(
-                      value: 'tween',
-                      child: Text('Add 5 in-between frames'),
-                    ),
-                  const PopupMenuItem(
-                    value: 'import',
-                    child: Text('Import SVG paths'),
-                  ),
-                  const PopupMenuItem(value: 'svg', child: Text('Export SVG')),
-                  if (frames.length > 1)
-                    const PopupMenuItem(
-                      value: 'motion',
-                      child: Text('Animated SVG · 12 fps'),
-                    ),
-                  for (final n in [64, 128, 256, 512, 1024, 2048, 4096])
-                    PopupMenuItem(
-                      value: '$n',
-                      child: Text('Transparent PNG · $n px'),
-                    ),
-                ],
-              ),
-            ],
-          ),
-          body: SafeArea(
-            child: Column(
-              children: [
-                if (busy) const LinearProgressIndicator(),
-                if (compact)
-                  Expanded(
-                    child: Row(
-                      children: [
-                        sheet,
-                        SizedBox(
-                          width: 336,
-                          child: SingleChildScrollView(
-                            child: Column(children: controls),
-                          ),
-                        ),
-                      ],
-                    ),
-                  )
-                else ...[
-                  if (tool == _Tool.select) controls.first,
-                  sheet,
-                  ...controls.skip(tool == _Tool.select ? 1 : 0),
-                ],
-              ],
-            ),
-          ),
-        ),
-      ),
+    return CanvasDock(
+      child: Column(mainAxisSize: MainAxisSize.min, children: controls),
     );
   }
+
+  Widget colorButton() => PopupMenuButton<Color>(
+    tooltip: 'Ink color',
+    enabled: idle,
+    onSelected: (v) {
+      if (v == Colors.transparent) {
+        hexColor();
+        return;
+      }
+      setState(() => color = v);
+      restyle();
+    },
+    itemBuilder: (_) => [
+      const PopupMenuItem(value: Colors.transparent, child: Text('Hex color…')),
+      for (final c in [
+        0xff171c29,
+        0xffffffff,
+        0xffec6052,
+        0xffffac36,
+        0xff18996a,
+        0xff146ce3,
+        0xff873dd7,
+        0xfff34693,
+      ])
+        PopupMenuItem(
+          value: Color(c),
+          child: Container(height: 32, color: Color(c)),
+        ),
+    ],
+    child: Container(
+      width: 36,
+      height: 36,
+      decoration: BoxDecoration(
+        color: color,
+        shape: BoxShape.circle,
+        border: Border.all(color: Colors.grey),
+      ),
+    ),
+  );
+
+  Widget files() => PopupMenuButton<String>(
+    tooltip: 'Vector files',
+    icon: const TipIcon(Icons.ios_share),
+    enabled: idle,
+    onSelected: (v) {
+      if (v == 'figure') return insertFigure();
+      if (v == 'tween') return interpolate();
+      run(v == 'import' ? importSvg : () => export(v));
+    },
+    itemBuilder: (_) => [
+      const PopupMenuItem(value: 'figure', child: Text('Insert stick figure')),
+      if (index > 0 && frames.length <= 235)
+        const PopupMenuItem(
+          value: 'tween',
+          child: Text('Add 5 in-between frames'),
+        ),
+      const PopupMenuItem(value: 'import', child: Text('Import SVG paths')),
+      const PopupMenuItem(value: 'svg', child: Text('Export SVG')),
+      if (frames.length > 1)
+        const PopupMenuItem(
+          value: 'motion',
+          child: Text('Animated SVG · 12 fps'),
+        ),
+      for (final n in [64, 128, 256, 512, 1024, 2048, 4096])
+        PopupMenuItem(value: '$n', child: Text('Transparent PNG · $n px')),
+    ],
+  );
+
+  CustomPainter painter(Offset origin, double scale, double angle) =>
+      _VectorPainter(this, origin, scale, angle);
 }
 
 class _VectorPainter extends CustomPainter {
-  _VectorPainter(this.editor) : super(repaint: editor.update);
-  final _VectorEditorState editor;
+  _VectorPainter(this.editor, this.origin, this.scale, this.angle)
+    : super(repaint: editor.update);
+  final Offset origin;
+  final double scale, angle;
+  final VectorToolsState editor;
   @override
   void paint(Canvas canvas, Size size) {
     canvas.save();
     canvas.clipRect(Offset.zero & size);
-    canvas.drawColor(Colors.white, BlendMode.src);
-    final scale = size.width / editor.frame.size.width;
+    canvas.translate(origin.dx, origin.dy);
+    canvas.rotate(angle);
     canvas.scale(scale);
+    canvas.clipRect(Offset.zero & editor.frame.size);
+    canvas.drawColor(Colors.white, BlendMode.src);
+
     if (editor.index > 0 && editor.play == null) {
       canvas.saveLayer(
         Offset.zero & editor.frame.size,
@@ -867,7 +798,7 @@ class _VectorPainter extends CustomPainter {
     if (editor.selected < 0) editor.draft?.paint(canvas);
     final chosen = editor.selected < 0 ? null : editor.draft ?? editor.mark;
     if (chosen != null) {
-      final r = 4 / (scale * editor.view.value.getMaxScaleOnAxis());
+      final r = 4 / scale;
       final rim = Paint()
         ..style = PaintingStyle.stroke
         ..strokeWidth = r * .45

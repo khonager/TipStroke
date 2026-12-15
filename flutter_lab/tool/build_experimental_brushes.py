@@ -112,8 +112,8 @@ mark("Water Light", "Paint pale blue over deep water for a net of rippling refle
      84, .19, paper=water, grainScale=102, flow=.74, pressure=.65)
 mark("Rain Ripples", "Tap once for concentric ripples or skim across a pond.", 56, .68,
      shape=ripple, scatter=.32, sizeJitter=.44, opacityJitter=.4, flow=1)
-tip("Bubbles", "Trace one outline. Lift to close and shade it. Try white on a dark background.",
-    44, stock["ink-v1"], bubble=True, pressureSizeStart=.64, speedTaper=0)
+tip("Bubbles", "Tap for a soap bubble. Drag to stretch it, press to inflate it.",
+    44, stock["ink-v1"], bubble="soap", pressureSizeStart=.64, speedTaper=0)
 mark("Sea Foam", "Trace the crest of a wave in white or pale turquoise.", 32, .28,
      shape=foam, rotationJitter=180, sizeJitter=.51, scatter=.35, flow=.9)
 mark("Driving Rain", "Sweep sideways to lay in slanted rain streaks.", 36, .34,

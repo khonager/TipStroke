@@ -22,6 +22,7 @@ enum TipStyle {
   ink('Ink', 'Use a continuous nib or build up separate particles.'),
   stamp('Shape & grain', 'Paint with a texture, custom image or scattered marks.'),
   pencil('Pencil', 'Tilt from a fine point to broad graphite shading.'),
+  soap('Soap bubble', 'Tap for a bubble. Drag to stretch it, press to inflate it.'),
   bubble('Bubble outline', 'Trace the perimeter. Lift to join the ends and shade the inside.'),
   glass('Liquid glass', 'Tap for a sphere or drag to stretch one glossy ribbon.'),
   airbrush('Airbrush', 'Shade with a soft edge and even coverage.');
@@ -48,6 +49,7 @@ class LibraryBrush {
     _version = data['version'] as int;
     _style = data['stamp'] != null ? TipStyle.stamp
         : data['ink'] != null ? TipStyle.ink
+        : data['bubble'] == 'soap' ? TipStyle.soap
         : data['bubble'] == 'ribbon' ? TipStyle.glass
         : data['bubble'] == true ? TipStyle.bubble
         : _engine == 'PENCIL' ? TipStyle.pencil
@@ -220,6 +222,7 @@ class LibraryBrush {
     ...(Map.of(source)..remove('stamp')..remove('ink')..remove('bubble')),
     'version': _version,
     'engine': _engine,
+    if (style == TipStyle.soap) 'bubble': 'soap',
     if (style == TipStyle.bubble) 'bubble': true,
     if (style == TipStyle.glass) 'bubble': 'ribbon',
     if (style == TipStyle.stamp)
@@ -292,7 +295,7 @@ class LibraryBrush {
   bool get buildsUpInk => configurableInk && (inkBuildup || requiresInkBuildup);
   bool get usesInkParticles => configurableInk && (inkParticles || buildsUpInk);
   bool get usesStamps => dynamics != null || usesInkParticles;
-  bool get glassStroke => style == TipStyle.bubble || style == TipStyle.glass;
+  bool get glassStroke => style == TipStyle.soap || style == TipStyle.bubble || style == TipStyle.glass;
   bool get singleCoveragePaint => glassStroke || singleCoverageTip || (configurableInk && !buildsUpInk);
   double get edgeHardness => inkTexture == 'SOFT' ? .04 :
       soft || dynamics != null ? hardness : 1.0;
@@ -405,6 +408,7 @@ class LibraryBrush {
 
   Map<String, dynamic> preferences() => {
     'engine': _engine,
+    if (style == TipStyle.soap) 'bubble': 'soap',
     if (style == TipStyle.bubble) 'bubble': true,
     if (style == TipStyle.glass) 'bubble': 'ribbon',
     'version': _version,
@@ -447,6 +451,7 @@ class LibraryBrush {
         _ => 'INK',
       },
       'version': next == TipStyle.ink ? 3 : 2,
+      if (next == TipStyle.soap) 'bubble': 'soap',
       if (next == TipStyle.glass) 'bubble': 'ribbon',
       if (next == TipStyle.bubble) 'bubble': true,
       if (next == TipStyle.ink) 'ink': <String, dynamic>{},

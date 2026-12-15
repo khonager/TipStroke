@@ -98,12 +98,13 @@ class CanvasHeader extends StatelessWidget {
     required this.redo,
     required this.more,
     required this.layerName,
-    required this.openLayers,
+    this.openLayers,
+    this.layerControl,
     this.besideCamera = false,
     this.edges,
     this.colors,
     required this.zoomPercent,
-  });
+  }) : assert(openLayers != null || layerControl != null);
   final bool besideCamera;
   final DisplayEdges? edges;
 
@@ -148,7 +149,8 @@ class CanvasHeader extends StatelessWidget {
   final Widget more;
   final Widget? colors;
   final ValueListenable<int> zoomPercent;
-  final ValueChanged<BuildContext> openLayers;
+  final ValueChanged<BuildContext>? openLayers;
+  final Widget? layerControl;
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
@@ -222,9 +224,9 @@ class CanvasHeader extends StatelessWidget {
                 const Spacer(),
               const SizedBox(width: 4),
               ChromeIsland(
-                child: Builder(
+                child: layerControl ?? Builder(
                   builder: (buttonContext) {
-                    void open() => openLayers(buttonContext);
+                    void open() => openLayers!(buttonContext);
 
                     return Tooltip(
                       message: 'Layers',
