@@ -28,6 +28,7 @@ import 'gallery_export.dart';
 import 'gallery_layout.dart';
 import 'legacy_gallery.dart';
 import 'new_drawing_dialog.dart';
+import 'vector_art.dart';
 import 'media_import.dart';
 import 'photo_import.dart';
 import 'brush_preferences.dart';
@@ -475,7 +476,18 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
   }
 
   Future<void> _new() => _perform(() async {
-    final choice = await showNewDrawingDialog(context, store.root, fromImage: _createFromPhoto);
+    final choice = await showNewDrawingDialog(
+      context, store.root, fromImage: _createFromPhoto,
+      fromVector: (drawing) async {
+        final project = await store.create(drawing.name, initializeDrawing: (file) async {
+          final size = Size(drawing.width.toDouble(), drawing.height.toDouble());
+          final doc = Sketch(width: drawing.width, height: drawing.height)
+            ..vectorFrames = [VectorFrame(size).svg()];
+          await _saveNewSketch(file, doc);
+        });
+        await _openNew(project);
+      },
+    );
     if (choice == null) return;
     final project = await store.create(
       choice.name,

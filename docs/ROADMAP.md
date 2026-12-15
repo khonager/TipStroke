@@ -21,7 +21,7 @@ Continue the shared Flutter editor on Android and iOS, with the Android APK prov
 3. Image and raster-selection editing now share a compact icon toolbar; selection Move opens the full transform editor with Apply/Cancel. Selected raster pixels support Uniform/Freeform, Distort/Warp and local Push/Bulge/Pinch with native handles, sparse live preview, Apply/Cancel, interpolation choice, and grouped undo. Lasso/rectangle/ellipse selection and move are available for paint; image selections constrain non-destructive mask editing while whole images retain their own transforms.
 4. Android shape-and-grain brush authoring, imported/drawn editable sources, native freehand testing, dynamics, portable texture packages, a dedicated library, and favorites limited by available dock space are available; see [Brush library](BRUSH_LIBRARY.md). Next: richer rendering such as wet mixing and dual brushes. Public publishing/popularity requires an explicit optional-network policy decision and a backend; it is not implemented.
 5. Refine the initial animation workflow: physical-device profiling of long projects, live recording and MP4 encoding, richer cel manipulation, and more compact iconography after usability review. Disk-backed edited cels, worker decoding, whole-project resolution reduction and copy-on-write frame duplication are available. The separate frame/cel model, shared backgrounds, holds, onion skins, playback modes, live motion/line recording, and MP4/GIF/PNG-sequence export are in the first Android slice.
-6. Real vector layers and the icon/logo workflow with SVG import/export.
+6. Extend [vector drawings](FLUTTER_LAB.md#vector-drawings) with mixed vector and raster layers, richer SVG support and constrained animation joints.
 
 ## Proposed comic workflow
 

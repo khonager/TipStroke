@@ -148,3 +148,13 @@ Direct dragging inside a selection and Transform share the same cached preview a
 The preview uses a separate repaint boundary aligned to the editor camera, with two textures capped at 768 pixels on the longest edge. The moving pixels are composited above the stationary artwork during the gesture. Applying samples the original tiles at document resolution and preserves layer order.
 
 Run `flutter test tool/selection_drag_benchmark_test.dart -r expanded` from `flutter_lab` to time steady movement of a 512 × 512 selection. The benchmark measures pointer handling and the Flutter test frame after warmup. It excludes initial capture, final placement and physical display timing.
+
+## Vector drawings
+
+In the gallery choose **New drawing → Page layout → Vector · SVG**. Choose an aspect ratio. A square works well for an app icon. Draw freehand, lines, ellipses or rounded rectangles. Use the arrow to select a path, drag its body to move it or drag a handle to edit a point. Use the hand for pan and zoom. The white paper is transparent on export.
+
+Open **Vector files** for SVG import and export, or choose the long edge of a transparent PNG from 64 to 4096 pixels. Export inside the vector editor for full resolution. Gallery image previews use a 512-pixel cover of the first frame. The project keeps editable SVG strings in the optional `vectorFrames` manifest entry. Keep the project for further edits and use a build with vector support. Older builds only understand the cover.
+
+**Insert stick figure** adds a compound path. Duplicate a pose, move a hand or joint and use **Add 5 in-between frames** on the second pose. Corresponding points move in straight lines, so use matching paths in the same order. Check motion with Play. Animated SVG export loops at 12 fps in viewers with SVG animation support. The editor supports up to 240 frames.
+
+SVG import fits static paths and basic shapes into the current frame. Use solid hex colors and flatten transforms and effects first. Stroke caps and joins become round. Text, embedded images, CSS, gradients, scripts and animated SVG import are unsupported. Vector projects currently have separate tools from raster painting.

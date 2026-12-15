@@ -19,6 +19,7 @@ import 'tip_icon.dart';
 import 'package:path_provider/path_provider.dart';
 
 import 'sketch.dart';
+import 'vector_editor.dart';
 import 'video_panel.dart';
 import 'video_renderer.dart';
 import 'video_playback.dart';
@@ -938,6 +939,10 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       doc.videoDirectory = file.parent;
       final opened = parked?.store ?? SketchStore(file);
       final found = parked != null || await opened.open(doc);
+      if (doc.vectorFrames != null && mounted) {
+        setState(() => store = opened);
+        return;
+      }
       _lastStep = doc.undoToken;
       if (widget.book != null && !found) throw const FormatException('Missing page artwork.');
       widget.book?.resolveColors(doc);
@@ -2043,6 +2048,9 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
   );
 
   Widget _buildEditor(BuildContext context, Size screen) {
+    if (doc.vectorFrames != null && store != null) {
+      return VectorEditor(store: store!, doc: doc, title: widget.title);
+    }
     final turns = EditorDisplay.turnsOf(context);
     final tablet = screen.shortestSide >= 600;
     final tabletRails = tablet && screen.width > screen.height && screen.width >= 900;

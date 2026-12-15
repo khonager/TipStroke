@@ -18,6 +18,8 @@ dependencies:
   share_plus: ^13.3.1
   plist_parser: ^0.3.0
   cryptography: ^2.9.0
+  path_parsing: ^1.1.0
+  xml: 7.1.0
 dev_dependencies:
   flutter_test:
     sdk: flutter

@@ -352,6 +352,7 @@ class SketchStore {
         index['active'] as int,
         layers,
         timeline: artworkFrame == null ? timeline : null,
+        vectorFrames: preview ? null : (index['vectorFrames'] as List?)?.cast<String>(),
         galleryRotationQuarterTurns:
             index['galleryRotationQuarterTurns'] as int? ?? 0,
         backgroundColor: (index['backgroundColor'] ?? 0xffffffff) as int,
@@ -583,6 +584,7 @@ class SketchStore {
           'active': image.active,
           'layers': layers,
           'timeline': image.timeline,
+          if (image.vectorFrames != null) 'vectorFrames': image.vectorFrames,
           'galleryRotationQuarterTurns': image.galleryRotationQuarterTurns,
           'backgroundColor': image.backgroundColor,
           'backgroundOpacity': image.backgroundOpacity,

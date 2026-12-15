@@ -5,6 +5,10 @@
 The native Linux runner opens the shared Flutter gallery. Desktop checks cover drawing persistence, tablet shortcut binding and MP4 encoding/decoding. Input from a physical XP-Pen remains to be verified. [Linux setup](LINUX.md)
 
 
+## Vector drawings and glass brushes
+
+[Vector drawings](FLUTTER_LAB.md#vector-drawings) support editable paths, SVG and PNG export, and pose animation. Check file pickers, save and reopen, and stylus editing on both mobile hosts. Bubbles closes a traced contour and Liquid Glass sweeps an open ribbon. Both stay in Experimental pending [default brush checks](BRUSH_ENGINE.md#release-checks-for-a-default-brush), including sharp bends and lift cost on large loops.
+
 ## Replace color, 14 December
 
 Tools → Replace color edits existing paint across a frame range in one undo step. Nearby shades preserve RGB differences by default. Tap the active picker mode again to copy the color, or use the copy button beside Hex. The [animation notes](FLUTTER_PARITY.md#replace-color) describe matching and selection scope. Check stylus lasso accuracy and playback speed on physical phones with long timelines.

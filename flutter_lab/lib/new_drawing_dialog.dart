@@ -14,6 +14,7 @@ Future<NewDrawing?> showNewDrawingDialog(
   BuildContext context,
   Directory root, {
   Future<void> Function()? fromImage,
+  Future<void> Function(NewDrawing)? fromVector,
 }) async {
   final display = View.of(context).physicalSize;
   final presets = CanvasPresets(File('${root.path}/canvas-presets.json'));
@@ -21,13 +22,14 @@ Future<NewDrawing?> showNewDrawingDialog(
   final builtIns = CanvasPresets.standard(display, budget);
   await presets.load();
   if (!context.mounted) return null;
-  bool imageRequested = false;
+  bool imageRequested = false, vectorRequested = false;
   final choice = await showDialog<NewDrawing>(
     context: context,
     builder: (dialog) => _NewDrawingDialog(
       presets,
       builtIns,
       budget,
+      onVector: fromVector == null ? null : () => vectorRequested = true,
       fromImage: fromImage == null
           ? null
           : () {
@@ -37,6 +39,10 @@ Future<NewDrawing?> showNewDrawingDialog(
     ),
   );
   if (imageRequested && context.mounted) await fromImage!();
+  if (vectorRequested && choice != null && context.mounted) {
+    await fromVector!(choice);
+    return null;
+  }
   return choice;
 }
 
@@ -46,9 +52,10 @@ class _NewDrawingDialog extends StatefulWidget {
     this.builtIns,
     this.budget, {
     this.fromImage,
+    this.onVector,
   });
   final int budget;
-  final VoidCallback? fromImage;
+  final VoidCallback? fromImage, onVector;
   final CanvasPresets preferences;
   final List<DrawingPreset> builtIns;
   @override
@@ -62,6 +69,15 @@ class _NewDrawingState extends State<_NewDrawingDialog> {
       height = TextEditingController(),
       presetName = TextEditingController();
   PageLayout? pageLayout;
+  bool vector = false;
+  static const ratios = {
+    'Square · 1:1': (width: 512, height: 512),
+    'Landscape · 16:9': (width: 512, height: 288),
+    'Portrait · 9:16': (width: 288, height: 512),
+    'Landscape · 4:3': (width: 512, height: 384),
+    'Portrait · 3:4': (width: 384, height: 512),
+  };
+  String ratio = ratios.keys.first;
   late String? selected;
   String? error;
   bool saving = false;
@@ -138,7 +154,7 @@ class _NewDrawingState extends State<_NewDrawingDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final dims = size, item = selected;
+    final dims = vector ? ratios[ratio] : size, item = selected;
     final label = presetName.text.trim().isNotEmpty
         ? presetName.text.trim()
         : '${dims?.width} × ${dims?.height}';
@@ -328,15 +344,19 @@ class _NewDrawingState extends State<_NewDrawingDialog> {
       },
     );
     final projectKind = DropdownButtonFormField<String>(
-      initialValue: pageLayout?.name ?? 'single',
+      isExpanded: true,
+      initialValue: vector ? 'vector' : pageLayout?.name ?? 'single',
       decoration: const InputDecoration(labelText: 'Page layout'),
       items: [
         const DropdownMenuItem(value: 'single', child: Text('Single canvas')),
+        if (widget.onVector != null)
+          const DropdownMenuItem(value: 'vector', child: Text('Vector · SVG')),
         for (final layout in PageLayout.values)
           DropdownMenuItem(value: layout.name, child: Text('Pages · ${layout.label}')),
       ],
       onChanged: saving ? null : (value) => setState(() {
-        pageLayout = value == 'single' ? null : PageLayout.values.byName(value!);
+        vector = value == 'vector';
+        pageLayout = vector || value == 'single' ? null : PageLayout.values.byName(value!);
       }),
     );
     return AlertDialog(
@@ -366,7 +386,20 @@ class _NewDrawingState extends State<_NewDrawingDialog> {
       content: SizedBox(
         width: 560,
         child: SingleChildScrollView(
-          child: shortLandscape
+          child: vector
+              ? Column(mainAxisSize: MainAxisSize.min, children: [
+                  nameField, projectKind,
+                  DropdownButtonFormField<String>(
+                    initialValue: ratio,
+                    decoration: const InputDecoration(labelText: 'Aspect ratio'),
+                    items: [for (final key in ratios.keys)
+                      DropdownMenuItem(value: key, child: Text(key))],
+                    onChanged: (key) => setState(() => ratio = key!),
+                  ),
+                  const SizedBox(height: 12),
+                  const Text('Draw with editable paths. Choose a pixel size when exporting PNG.'),
+                ])
+              : shortLandscape
               ? Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -402,14 +435,17 @@ class _NewDrawingState extends State<_NewDrawingDialog> {
         FilledButton.icon(
           onPressed: saving || dims == null
               ? null
-              : () => Navigator.pop(context, (
+              : () {
+                if (vector) widget.onVector!();
+                Navigator.pop(context, (
                   name: name.text.trim().isEmpty
                       ? 'Untitled drawing'
                       : name.text.trim(),
                   width: dims.width,
                   height: dims.height,
                   layout: pageLayout,
-                )),
+                ));
+              },
           icon: const TipIcon(Icons.check_rounded),
           label: const Text('Create'),
         ),

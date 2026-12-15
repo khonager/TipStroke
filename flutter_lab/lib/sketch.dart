@@ -245,6 +245,7 @@ class SketchDiskImage {
     this.active,
     this.layers, {
     this.timeline,
+    this.vectorFrames,
     this.galleryRotationQuarterTurns = 0,
     this.backgroundColor = 0xffffffff,
     this.backgroundOpacity = 1,
@@ -253,6 +254,7 @@ class SketchDiskImage {
     this.progressDirectory,
   });
   final Map<String, dynamic>? timeline;
+  final List<String>? vectorFrames;
   final int galleryRotationQuarterTurns;
   final int backgroundColor;
   final double backgroundOpacity;
@@ -263,6 +265,9 @@ class SketchDiskImage {
 }
 
 class Sketch {
+  // SVG frames are authoritative in a vector project. The raster layer is
+  // a replaceable cover for the gallery and older still-image consumers.
+  List<String>? vectorFrames;
   int galleryRotationQuarterTurns = 0;
   PageOrientation get page => PageOrientation(width, height, galleryRotationQuarterTurns);
   int get pageWidth => page.displayWidth;
@@ -443,6 +448,7 @@ class Sketch {
       _active,
       layers,
       timeline: currentFrameOnly ? null : _timelineMetadata,
+      vectorFrames: currentFrameOnly ? null : vectorFrames,
       progressDirectory: currentFrameOnly ? null : progressDirectory,
       nativeReplayDirectory: currentFrameOnly ? null : nativeReplayDirectory,
       videoSources: currentFrameOnly
@@ -532,6 +538,7 @@ class Sketch {
       ..clear()
       ..addAll(restored);
     _restoreTimeline(image.timeline);
+    vectorFrames = image.vectorFrames;
     _syncVideoCel();
     galleryRotationQuarterTurns = image.galleryRotationQuarterTurns % 4;
     _backgroundColor = image.backgroundColor;
