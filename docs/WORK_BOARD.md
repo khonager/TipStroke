@@ -5,6 +5,10 @@
 The native Linux runner opens the shared Flutter gallery. Desktop checks cover drawing persistence, tablet shortcut binding and MP4 encoding/decoding. Input from a physical XP-Pen remains to be verified. [Linux setup](LINUX.md)
 
 
+## Mobile CI follow-up
+
+On `628cdfef`, Maven Central rate-limited the Kotlin 2.4.20 plugin marker, the Android emulator timed out starting the attachment receiver and the iPhone disk check found ink in only one project. Use the mirror during Flutter settings evaluation, wait for Android boot broadcasts before cold launch, and wait for the gallery before terminating the iPhone app after editing the native copy. Keep both saved-ink assertions and the renamed attachment check.
+
 ## Vector drawings and glass brushes
 
 [Vector drawings](FLUTTER_LAB.md#vector-drawings) support editable paths, SVG and PNG export, and pose animation. Check file pickers, save and reopen, and stylus editing on both mobile hosts. Bubbles closes a traced contour and Liquid Glass sweeps an open ribbon. Both stay in Experimental pending [default brush checks](BRUSH_ENGINE.md#release-checks-for-a-default-brush), including sharp bends and lift cost on large loops.

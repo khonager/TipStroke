@@ -223,6 +223,9 @@ final class FlutterGalleryTests: XCTestCase {
         keep(drawnCopy, "Editing the copied drawing")
         XCTAssertGreaterThan(try countDarkCenterPixels(drawnCopy) - beforeCopyStroke, 100)
         back.tap()
+        // Back flushes the edited copy asynchronously. Wait for navigation to
+        // finish before killing the process, just as for the original drawing.
+        XCTAssertTrue(item("New drawing").waitForExistence(timeout: 12), app.debugDescription)
         app.terminate()
         try openSharedGallery()
         item("Gallery options").tap()
