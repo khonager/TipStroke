@@ -18,6 +18,8 @@ compatible package version.
 | Upright point transitioning into broad side shading with paper tooth | Pencil | Pencil |
 | Single-coverage soft shading | Airbrush | Airbrush, Hard airbrush |
 | Continuous solid strokes with pressure taper | Solid line | Ink |
+| Closed glossy contour shaded at lift | Bubble outline | Bubbles |
+| Continuous pressure-sensitive glass ribbon | Liquid glass | Liquid Glass |
 | Grid-aligned cells with no antialiasing | Pixel tools | Pixel pencil, Pixel line, Dither |
 
 Choose by the intended mark for both shipped and user-created brushes.
@@ -31,6 +33,16 @@ the 256 paper values once per dab. Interior runs reuse those values and
 the corresponding colors over transparency. Over paint, the strongest
 coverage still blends against the original stroke tile. The rim, selections,
 erasers and constrained layers retain the general pixel calculation.
+
+## Release checks for a default brush
+
+Keep new tips in Experimental until they have a distinct use and a predictable
+response. Inspect taps, slow curves, rapid turns, pressure transitions,
+retracing and pen lift against light, dark and painted backgrounds. Check
+tile seams at high zoom, previews against committed strokes, undo, recording
+and a brush-file round trip. Measure frame and lift costs at representative
+sizes on release devices. Check the actual feel with a stylus on both mobile
+hosts before promoting a tip. Synthetic timing alone cannot establish that.
 
 ## Native Android implementation
 

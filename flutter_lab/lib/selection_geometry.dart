@@ -177,7 +177,18 @@ class PixelSelection {
     }
     final points = vertices;
     if (points == null) return true;
-    final edges = _rows.putIfAbsent(y, () {
+    final edges = polygonCrossings(y);
+    final at = x + .5;
+    for (int i = 0; i + 1 < edges.length; i += 2) {
+      if (at < edges[i]) break;
+      if (at < edges[i + 1]) return true;
+    }
+    return false;
+  }
+
+  // Paired left/right intersections at pixel centers for a polygon row.
+  List<double> polygonCrossings(int y) => _rows.putIfAbsent(y, () {
+      final points = vertices!;
       final crossings = <double>[], at = y + .5;
       for (int i = 0; i < points.length; i++) {
         final a = points[i], b = points[(i + 1) % points.length];
@@ -186,13 +197,6 @@ class PixelSelection {
       }
       return crossings..sort();
     });
-    final at = x + .5;
-    for (int i = 0; i + 1 < edges.length; i += 2) {
-      if (at < edges[i]) break;
-      if (at < edges[i + 1]) return true;
-    }
-    return false;
-  }
 }
 
 class PixelTransform {

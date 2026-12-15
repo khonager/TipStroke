@@ -32,13 +32,22 @@ void main() {
           'Star Trail' => 0xffda9aff,
           'Lightning' => 0xffffdb62,
           'Smoke' => 0xffe6e1f4,
-          'Bubbles' || 'Sea Foam' || 'Snowflakes' => 0xffe1faff,
+          'Liquid Glass' ||
+          'Bubbles' ||
+          'Sea Foam' ||
+          'Snowflakes' => 0xffe1faff,
           'Water Light' || 'Rain Ripples' || 'Driving Rain' => 0xff63ddff,
           _ => 0xff1a509d,
         };
       for (var i = 0; i <= 100; i++) {
         final t = i / 100, p = .15 + .85 * math.sin(math.pi * t);
-        final point = Offset(42 + t * 336, 58 + 24 * math.sin(t * math.pi * 2));
+        final a = 2 * math.pi * t;
+        final point = tip.name == 'Bubbles'
+            ? Offset(
+                210 + 130 * math.cos(a),
+                58 + 39 * math.sin(a) + 12 * math.sin(3 * a),
+              )
+            : Offset(42 + t * 336, 58 + 24 * math.sin(a));
         if (i == 0) {
           doc.start(point, p, 0, .4);
         } else {

@@ -367,6 +367,7 @@ Future<bool> tuneLibraryBrush(
                           (v) => brush.shadeOpacity = v,
                         ),
                       ],
+                      if (!brush.glassStroke)
                       slider(
                         'Spacing',
                         brush.spacing,

@@ -18,7 +18,7 @@ void main() {
       addTearDown(() => path.deleteSync(recursive: true));
       final prefs = await BrushPreferences.load(path);
       final tips = prefs.brushesIn(section);
-      expect(tips, hasLength(27));
+      expect(tips, hasLength(28));
       expect(tips.map((b) => b.style).toSet(), TipStyle.values.toSet());
       expect(prefs.custom, isEmpty);
       final marks = <int>{};

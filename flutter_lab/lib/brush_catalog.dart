@@ -22,6 +22,8 @@ enum TipStyle {
   ink('Ink', 'Use a continuous nib or build up separate particles.'),
   stamp('Shape & grain', 'Paint with a texture, custom image or scattered marks.'),
   pencil('Pencil', 'Tilt from a fine point to broad graphite shading.'),
+  bubble('Bubble outline', 'Trace the perimeter. Lift to join the ends and shade the inside.'),
+  glass('Liquid glass', 'Tap for a sphere or drag to stretch one glossy ribbon.'),
   airbrush('Airbrush', 'Shade with a soft edge and even coverage.');
 
   const TipStyle(this.label, this.hint);
@@ -46,6 +48,8 @@ class LibraryBrush {
     _version = data['version'] as int;
     _style = data['stamp'] != null ? TipStyle.stamp
         : data['ink'] != null ? TipStyle.ink
+        : data['bubble'] == 'ribbon' ? TipStyle.glass
+        : data['bubble'] == true ? TipStyle.bubble
         : _engine == 'PENCIL' ? TipStyle.pencil
         : _engine == 'AIRBRUSH' ? TipStyle.airbrush : TipStyle.line;
     _grainCoverage = null;
@@ -133,6 +137,9 @@ class LibraryBrush {
       check(source, key, min, max);
     }
     final stamp = source['stamp'], ink = source['ink'];
+    if (source['bubble'] != null && (stamp != null || ink != null || source['engine'] != 'INK')) {
+      throw const FormatException('Bubble tips use a continuous round stroke.');
+    }
     if (stamp != null && ink != null ||
         (ink != null) != (source['version'] == 3))
       throw const FormatException('Conflicting brush engines.');
@@ -210,9 +217,11 @@ class LibraryBrush {
   }
 
   Map<String, dynamic> package() => {
-    ...(Map.of(source)..remove('stamp')..remove('ink')),
+    ...(Map.of(source)..remove('stamp')..remove('ink')..remove('bubble')),
     'version': _version,
     'engine': _engine,
+    if (style == TipStyle.bubble) 'bubble': true,
+    if (style == TipStyle.glass) 'bubble': 'ribbon',
     if (style == TipStyle.stamp)
       'stamp': {
         ..._options,
@@ -283,7 +292,8 @@ class LibraryBrush {
   bool get buildsUpInk => configurableInk && (inkBuildup || requiresInkBuildup);
   bool get usesInkParticles => configurableInk && (inkParticles || buildsUpInk);
   bool get usesStamps => dynamics != null || usesInkParticles;
-  bool get singleCoveragePaint => singleCoverageTip || (configurableInk && !buildsUpInk);
+  bool get glassStroke => style == TipStyle.bubble || style == TipStyle.glass;
+  bool get singleCoveragePaint => glassStroke || singleCoverageTip || (configurableInk && !buildsUpInk);
   double get edgeHardness => inkTexture == 'SOFT' ? .04 :
       soft || dynamics != null ? hardness : 1.0;
 
@@ -395,6 +405,8 @@ class LibraryBrush {
 
   Map<String, dynamic> preferences() => {
     'engine': _engine,
+    if (style == TipStyle.bubble) 'bubble': true,
+    if (style == TipStyle.glass) 'bubble': 'ribbon',
     'version': _version,
     if (style == TipStyle.stamp) 'stamp': package()['stamp'],
     if (style == TipStyle.ink) 'ink': package()['ink'],
@@ -435,6 +447,8 @@ class LibraryBrush {
         _ => 'INK',
       },
       'version': next == TipStyle.ink ? 3 : 2,
+      if (next == TipStyle.glass) 'bubble': 'ribbon',
+      if (next == TipStyle.bubble) 'bubble': true,
       if (next == TipStyle.ink) 'ink': <String, dynamic>{},
       if (next == TipStyle.stamp)
         'stamp': <String, dynamic>{'flow': .7, 'grainDepth': .6},

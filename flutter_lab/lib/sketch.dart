@@ -28,6 +28,7 @@ part 'shadow_pull.dart';
 part 'flood_fill.dart';
 part 'color_push.dart';
 part 'pixel_tip.dart';
+part 'bubble_tip.dart';
 part 'multi_layer_erase.dart';
 part 'lasso_fill.dart';
 part 'sketch_effects.dart';
@@ -1030,6 +1031,8 @@ class Sketch {
   int _artworkRevision = 0;
   int get artworkRevision => _artworkRevision;
   _TileState? _before;
+  Map<int, Uint16List>? _glassDepth;
+  List<Offset>? _bubbleOutline;
   Map<int, Uint8List>? _inkCoverage;
   Uint32List? _smudgePickup;
   (int, int, double, double, double, double, double)? _smudgeFootprint;
@@ -1938,6 +1941,14 @@ class Sketch {
       _pixelSegment(point, point);
       return;
     }
+    if (tool == DrawingTool.pen && brush?.glassStroke == true) {
+      if (brush!.style == TipStyle.bubble) {
+        _bubbleOutline = [point];
+      } else {
+        _bubbleSegment(brush, point, point, pressure, pressure);
+      }
+      return;
+    }
     if (activeBrush?.usesStamps == true) {
       _stampTravel = 0;
       _stampIndex = 0;
@@ -1966,6 +1977,15 @@ class Sketch {
     final distance = delta.distance;
     if (distance < .05) return;
     _captureInput(point, pressure, tilt, direction);
+    final bubble = activeBrush;
+    if (tool == DrawingTool.pen && bubble?.glassStroke == true) {
+      _bubbleOutline?.add(point);
+      _bubbleSegment(bubble!, previous, point, _pressure, pressure);
+      _last = point;
+      _pressure = pressure;
+      _tilt = tilt;
+      return;
+    }
     // Smudge samples its pickup in whole document pixels. Retain the previous
     // pickup point across fine input so a slow stroke eventually moves pigment.
     final maxSteps = tool == DrawingTool.smudge
@@ -3060,6 +3080,9 @@ class Sketch {
   }
 
   bool finish({PixelSelection? selectedBefore, PixelSelection? selectedAfter}) {
+    if (_capture == null) _closeBubble();
+    _glassDepth = null;
+    _bubbleOutline = null;
     _smudgePickup = null;
     _smudgeWeights = null;
     _smudgeFootprint = null;
@@ -3126,6 +3149,8 @@ class Sketch {
   }
 
   void cancel() {
+    _glassDepth = null;
+    _bubbleOutline = null;
     _smudgePickup = null;
     _smudgeWeights = null;
     _smudgeFootprint = null;

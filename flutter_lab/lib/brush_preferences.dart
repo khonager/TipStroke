@@ -656,7 +656,16 @@ class BrushPreferences {
       final saved = prefs['presets'] as Map<String, dynamic>? ?? {};
       for (final brush in result.brushes.followedBy(result.erasers)) {
         final values = saved[brush.id];
-        if (values is Map<String, dynamic>) brush.restore(values);
+        if (values is Map<String, dynamic>) {
+          // The original bundled Bubbles was a scatter stamp. Keep size and
+          // pressure tuning but don't reinstall the retired stamp on upgrade.
+          if (brush.style == TipStyle.bubble && result._experimental.contains(brush.id) &&
+              values['stamp'] is Map && prefs['bubbleOutline'] != true) {
+            brush.restore({...values, 'bubble': true}..remove('stamp'));
+          } else {
+            brush.restore(values);
+          }
+        }
         if (erasers[brush.id] case final Map<String, dynamic> values) {
           result._eraserTips[brush.id] = LibraryBrush.fromPackage(
             brush.package(),
@@ -813,6 +822,7 @@ class BrushPreferences {
 
   Future<void> save() {
     final snapshot = <String, dynamic>{
+      'bubbleOutline': true,
       'finger': finger,
       'gestures': gestures.toJson(),
       'tipAdjustments': tips.toJson(),

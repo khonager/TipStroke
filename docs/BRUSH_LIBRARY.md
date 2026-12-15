@@ -4,7 +4,7 @@
 
 Open **Library → Create tip** to start with a blank **Shape & grain** tip.
 Use **Duplicate and edit** to start from any non-pixel preset. **Stroke style**
-switches between Solid line, Ink, Shape & grain, Pencil and Airbrush.
+switches between Solid line, Ink, Shape & grain, Pencil, Airbrush, Bubble outline and Liquid glass.
 See [Brush engine](BRUSH_ENGINE.md) for examples. The test pad replays your
 strokes as you change settings. **Test brush performance** measures the current
 draft, including its size.
@@ -18,7 +18,7 @@ Pixel pencil, Pixel line and Dither retain their grid controls.
 
 ### Experimental
 
-Choose **Experimental** in the full library or quick chooser. These 27
+Choose **Experimental** in the full library or quick chooser. These 28
 presets are editable in Tip Studio. They also appear in All and leave
 custom slots, pins and user categories intact. If a user already has an
 Experimental category, the built-in section reads **Experimental (built-in)**.
@@ -37,7 +37,11 @@ editable shapes, grain and dynamics. They do not simulate fluids or emit light.
 
 - For water, paint a deep blue base and brush pale cyan **Water Light** across
   it. Tap **Rain Ripples** on the surface. Use **Sea Foam** at a wave crest
-  and scatter **Bubbles** below it.
+  and trace **Bubbles** below it. Lift to connect the last point to the first
+  and shade the enclosed area. Size controls the reflection band.
+- Draw **Liquid Glass** as an open path. Pressure changes the width of one
+  continuous ribbon. A tap with either glass brush places a round drop.
+  Try near-white over dark paint to see the directional reflections.
 - Draw **Fire** sideways in orange. Make a smaller yellow pass at the base,
   then add **Embers** and a low-opacity **Smoke** stroke above the flames.
 - Sweep **Driving Rain** across the sky, tap **Lightning** for individual

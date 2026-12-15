@@ -726,6 +726,7 @@ extension StrokeReveal on Sketch {
         scratch.strokeSpeed = p.speed;
         scratch.extend(p.point, p.pressure, p.tilt, p.direction);
       }
+      final outlineLength = scratch._bubbleOutline?.length;
       final last = samples[cursor - 1];
       final lastPressure = scratch._pressure,
           lastTilt = scratch._tilt,
@@ -741,6 +742,10 @@ extension StrokeReveal on Sketch {
           last.tilt,
           last.direction,
         );
+      }
+      if (i == end) scratch._closeBubble();
+      if (outlineLength != null && scratch._bubbleOutline != null) {
+        scratch._bubbleOutline!.length = outlineLength;
       }
       generated[frameId(i)] = Map.of(scratch._layers.first.tiles);
       scratch._swapTileMap(scratch._layers.first.tiles, scratch._before!);

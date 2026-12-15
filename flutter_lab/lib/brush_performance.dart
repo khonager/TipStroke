@@ -69,6 +69,8 @@ double measureBrush(BrushProbe probe) {
       } else {
         doc.extend(point, .2 + .8 * strength, 1.1 * strength, .4);
       }
+      // Closing and shading a traced bubble is part of its last frame.
+      if (i == 31 && probe.brush?.style == TipStyle.bubble) doc.finish();
       clock.stop();
       // Bound work between samples for very dense or oversized imports.
       if (budget.elapsedMilliseconds > 3000) return double.infinity;
@@ -77,7 +79,7 @@ double measureBrush(BrushProbe probe) {
         clock.reset();
       }
     }
-    doc.finish();
+    if (probe.brush?.style != TipStyle.bubble) doc.finish();
   }
   times.sort();
   return times[(times.length * .95).ceil() - 1] / 1000;

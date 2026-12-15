@@ -90,15 +90,6 @@ def clamp(v):
     return min(1, max(0, v))
 
 
-def bubble(x, y):
-    r = hypot(x, y)
-    if r > .91:
-        return 0
-    glint = hypot(x+.36, y+.47) < .13 or hypot(x+.12, y+.6) < .055
-    reflection = clamp(1-abs(r-.73)*11) * clamp(3*(x+y-.35))
-    return max(glint, reflection, .09 + .8*(r/.91)**9)
-
-
 def ripple(x, y):
     r = hypot(x, 3.4*y)
     return max(clamp(1-abs(r-.88)*10), .72*clamp(1-abs(r-.5)*9))
@@ -121,8 +112,8 @@ mark("Water Light", "Paint pale blue over deep water for a net of rippling refle
      84, .19, paper=water, grainScale=102, flow=.74, pressure=.65)
 mark("Rain Ripples", "Tap once for concentric ripples or skim across a pond.", 56, .68,
      shape=ripple, scatter=.32, sizeJitter=.44, opacityJitter=.4, flow=1)
-mark("Bubbles", "Translucent soap bubbles with a glint. Use a light color on a dark wash.",
-     38, .63, shape=bubble, count=2, scatter=.72, sizeJitter=.74, flow=1)
+tip("Bubbles", "Trace one outline. Lift to close and shade it. Try white on a dark background.",
+    44, stock["ink-v1"], bubble=True, pressureSizeStart=.64, speedTaper=0)
 mark("Sea Foam", "Trace the crest of a wave in white or pale turquoise.", 32, .28,
      shape=foam, rotationJitter=180, sizeJitter=.51, scatter=.35, flow=.9)
 mark("Driving Rain", "Sweep sideways to lay in slanted rain streaks.", 36, .34,
@@ -185,6 +176,9 @@ mark("Aurora", "Sweep a curtain of shifting light across a dark sky.", 78, .063,
 mark("Star Trail", "Draw a glowing trail with a soft halo and a bright center.", 25, .17,
      shape=lambda x, y: clamp(1-hypot(x, y))**3, hueJitter=.065,
      flow=.91, sizeJitter=.3, scatter=.1)
+
+tip("Liquid Glass", "Drag one glossy ribbon. Pressure changes its width. Tap for a round drop.",
+    58, stock["ink-v1"], bubble="ribbon", pressureSizeStart=.54, speedTaper=0)
 
 pack = dict(format="tipstroke-brush-pack", version=1, name="Experimental", brushes=tips)
 (assets / "Experimental.tipbrushpack").write_text(dumps(pack, separators=(",", ":")) + "\n")
