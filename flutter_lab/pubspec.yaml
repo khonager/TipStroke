@@ -26,6 +26,7 @@ flutter:
   assets:
     - assets/icons/
     - assets/brushes/android_presets.json
+    - assets/brushes/Experimental.tipbrushpack
     - assets/brushes/new_tip_templates.json
     - assets/fonts/Nunito-OFL.txt
   fonts:

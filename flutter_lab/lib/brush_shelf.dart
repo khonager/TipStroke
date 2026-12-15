@@ -834,6 +834,7 @@ class _BrushShelfState extends State<BrushShelf> {
       '/stars': 'Favorites',
       '/pins': 'Pinned',
       '/custom': 'Custom',
+      if (shelf.hasExperimental) BrushPreferences.experimentalSection: shelf.experimentalLabel,
       '/recent': 'Recent',
       '/most': 'Most used',
       for (final name in shelf.categories.keys)
@@ -1195,6 +1196,8 @@ class _BrushShelfState extends State<BrushShelf> {
                                   ('/stars', 'Favorites'),
                                   ('/pins', 'Pinned'),
                                   ('/custom', 'Custom'),
+                                  if (shelf.hasExperimental)
+                                    (BrushPreferences.experimentalSection, shelf.experimentalLabel),
                                   ('/recent', 'Recent'),
                                   ('/most', 'Most used'),
                                   ...shelf.categories.keys.map(

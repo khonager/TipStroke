@@ -23,6 +23,28 @@ class BrushPreferences {
   bool ownsDefault(LibraryBrush brush) => _ownedDefaults.contains(brush.id);
 
   final _libraryOrder = <String>[];
+  static const experimentalSection = '/experimental';
+  final _experimental = <String>{};
+
+  bool get hasExperimental => _experimental.isNotEmpty;
+  String get experimentalLabel => categories.keys.any(
+    (name) => name.toLowerCase() == 'experimental',
+  ) ? 'Experimental (built-in)' : 'Experimental';
+
+  static Future<Uint8List> _experimentalPack() async {
+    final data = await rootBundle.load('assets/brushes/Experimental.tipbrushpack');
+    return Uint8List.sublistView(data);
+  }
+
+  void _addExperimental(Uint8List bytes) {
+    final existing = brushes.map((b) => b.id).toSet();
+    for (final brush in decodeBrushFile(bytes).brushes) {
+      // Preserve older imported tips with matching IDs, including their tuning.
+      if (!existing.add(brush.id)) continue;
+      _experimental.add(brush.id);
+      brushes.add(brush);
+    }
+  }
 
   // Section keys are internal. User category names may also be "/pins" or "/share".
   static String categorySection(String name) => 'category:$name';
@@ -37,6 +59,7 @@ class BrushPreferences {
     final ids = switch (section) {
       null => all,
       '/custom' => all.where(custom.contains),
+      experimentalSection => all.where(_experimental.contains),
       '/pins' => _pins,
       '/stars' => favorites,
       final name => categories[categoryName(name) ?? name] ?? const <String>{},
@@ -51,14 +74,15 @@ class BrushPreferences {
     final ids = switch (section) {
       '/pins' => List.of(_pins),
       '/stars' => favorites.toList(),
-      null || '/custom' => brushesIn(null).map((b) => b.id).toList(),
+      null || '/custom' || experimentalSection => brushesIn(null).map((b) => b.id).toList(),
       final name =>
         categories[categoryName(name) ?? name]?.toList() ?? <String>[],
     };
     final from = ids.indexOf(source), to = ids.indexOf(target);
     if (from < 0 || to < 0 || from == to) return false;
     ids.insert(to, ids.removeAt(from));
-    if (section == '/pins' || section == null || section == '/custom') {
+    if (section == '/pins' || section == null || section == '/custom' ||
+        section == experimentalSection) {
       if (section == '/pins') {
         _pinHistory.insert(to, _pinHistory.removeAt(from));
       }
@@ -549,7 +573,10 @@ class BrushPreferences {
     final catalog = await rootBundle.loadString(
       'assets/brushes/android_presets.json',
     );
-    return BrushPreferences(file, LibraryBrush.parse(catalog)).._addPixelTools();
+    final pack = await _experimentalPack();
+    return BrushPreferences(file, LibraryBrush.parse(catalog))
+      .._addPixelTools()
+      .._addExperimental(pack);
   }
 
   void _addPixelTools() {
@@ -569,7 +596,7 @@ class BrushPreferences {
   }
 
   static (BrushPreferences, Map<String, dynamic>, Map<String, dynamic>)
-  _readSaved(File file, String catalog) {
+  _readSaved(File file, String catalog, Uint8List experimental) {
     final result = BrushPreferences(file, LibraryBrush.parse(catalog));
     Map<String, dynamic> savedGestures = {};
     Map<String, dynamic> prefs = {};
@@ -597,6 +624,7 @@ class BrushPreferences {
         result.custom.add(brush.id);
       }
       result._addPixelTools();
+      result._addExperimental(experimental);
       result._ownedDefaults.addAll(
         (prefs['ownedDefaults'] as List? ?? []).whereType<String>().where(
           result.custom.contains,
@@ -637,6 +665,7 @@ class BrushPreferences {
       }
     } else {
       result._addPixelTools();
+      result._addExperimental(experimental);
     }
     return (result, prefs, savedGestures);
   }
@@ -645,10 +674,11 @@ class BrushPreferences {
     final source = await rootBundle.loadString(
       'assets/brushes/android_presets.json',
     );
+    final experimental = await _experimentalPack();
     final file = File('${directory.path}/brushes.json');
     await _pendingWrites[file.absolute.path];
     final (result, prefs, savedGestures) = await Isolate.run(
-      () => _readSaved(file, source),
+      () => _readSaved(file, source, experimental),
     );
     result.activity = await StudioActivity.open(directory);
     final readTuning = prefs['checkedNativeTuning'] != true;
@@ -707,7 +737,7 @@ class BrushPreferences {
               for (final tip in result.brushes)
                 if (name == 'Manga'
                     ? tip.id.startsWith('manga-')
-                    : tip.configurableInk)
+                    : tip.configurableInk && !result._experimental.contains(tip.id))
                   tip.id,
             };
           }

@@ -16,6 +16,28 @@ the same edit to recover a style's texture, spacing and other specific settings.
 Duplicate a tip before saving if you want to keep two variants in the library.
 Pixel pencil, Pixel line and Dither retain their grid controls.
 
+### Experimental
+
+Choose **Experimental** in the full library or quick chooser. These 15
+presets are editable in Tip Studio. They also appear in All and leave
+custom slots, pins and user categories intact. If a user already has an
+Experimental category, the built-in section reads **Experimental (built-in)**.
+
+- Try Needle Flex, Graphite Block, Vellum, Poster Nib and Carbon Dust for
+  pressure, tilt and particle behavior.
+- Split Reed, Dry Rake, Sashiko, Fishbone and Echo Rings use custom stamp
+  shapes. Change spacing to separate the marks or overlap them.
+- Wave Screen and Diamond Mesh repeat a texture in document coordinates.
+  Lift the pen and start again to see the pattern stay aligned.
+- Try Stardust over a dark wash. Tea Leaves and Confetti vary the selected
+  hue, so choose a saturated color to see the effect.
+
+From `flutter_lab`, run `python3 tool/build_experimental_brushes.py` to
+regenerate the bundled pack. Run
+`flutter test tool/experimental_brushes_test.dart -r expanded` to measure
+the median of five CPU paint p95 runs per brush. Set `TIPSTROKE_SAMPLES`
+to a directory to also write one transparent stroke PNG per preset.
+
 ## Original Android editor
 
 Hold a dock swatch and choose **Library**. The library has All tips,
