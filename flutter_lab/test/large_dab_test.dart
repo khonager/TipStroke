@@ -33,6 +33,39 @@ void swipe(Sketch doc, double offset, {bool cancel = false}) {
 }
 
 void main() {
+  test('wide Pencil matches per-pixel grain over clear and painted tiles', () {
+    final pencil = LibraryBrush.parse(
+      File('assets/brushes/android_presets.json').readAsStringSync(),
+    ).singleWhere((brush) => brush.id == 'pencil-v1');
+    final fast = Sketch(width: 333, height: 227);
+    // A full-canvas selection forces the general pixel loop.
+    final reference = Sketch(width: 333, height: 227)
+      ..region = PixelSelection.rectangle(const Rect.fromLTWH(0, 0, 333, 227));
+    for (final (size, color, angle) in [
+      (380.0, 0x9835af29, -.7),
+      (1178.0, 0xff743126, .4),
+    ]) {
+      for (final doc in [fast, reference]) {
+        doc
+          ..tool = DrawingTool.pen
+          ..libraryBrush = pencil
+          ..size = size
+          ..color = color;
+        doc.start(const Offset(15.3, 60.8), .9, .25, angle);
+        doc.extend(const Offset(168.6, 125.1), .65, .95, angle);
+        doc.extend(const Offset(292.8, 205.5), 1, 1.1, angle);
+        doc.finish();
+      }
+      for (var y = 0; y < fast.height; y++) {
+        expect(
+          List.generate(fast.width, (x) => fast.read(x, y)),
+          List.generate(fast.width, (x) => reference.read(x, y)),
+          reason: 'row $y at size $size',
+        );
+      }
+    }
+  });
+
   test('legacy airbrush opacity builds between strokes and stays bounded within a stroke', () {
     final library = LibraryBrush.parse(File('assets/brushes/android_presets.json').readAsStringSync());
     for (final name in ['Airbrush', 'Hard airbrush']) {

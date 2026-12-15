@@ -2376,6 +2376,26 @@ class Sketch {
     final fullEdgeSquared = fullEdge > 0 && hardness >= 1 && !smudge
         ? fullEdge * fullEdge - 1e-12
         : 0.0;
+    // A hard Pencil interior varies only by paper tooth. Quantize once per
+    // tooth, using the same operation order as the general coverage path.
+    final pencilMask = libraryPencil && unrestricted && selection == null &&
+            tool == DrawingTool.pen && radius >= 24 && pixelSize == 1 &&
+            !square && !oval && !customShape && !softInk &&
+            grain == null && hardness == 1 && _strokeBase != null
+        ? _inkCoverage
+        : null;
+    Uint8List? pencilAmounts;
+    Uint32List? pencilColors;
+    if (pencilMask != null) {
+      pencilAmounts = Uint8List(256);
+      pencilColors = Uint32List(256);
+      for (var tooth = 0; tooth < 256; tooth++) {
+        final paper = graphiteValley + ((255 - graphiteValley) * tooth + 127) ~/ 255;
+        final amount = ((coverage * (paper / 255)).clamp(0, 1) * 255).round();
+        pencilAmounts[tooth] = amount;
+        pencilColors[tooth] = blend(0, pigment, amount / 255);
+      }
+    }
     // Intersect wide elliptical nibs with each scanline. Keep a one-pixel
     // margin so the existing per-pixel calculation still decides coverage.
     final clipEllipse = !square && radius >= 24;
@@ -2397,7 +2417,16 @@ class Sketch {
       }
       if (rowLeft >= rowRight) continue;
       var solidStart = rowRight, solidEnd = rowRight;
-      if (solidInk || partialInk) {
+      if (pencilMask != null) {
+        // Leave a pixel on either side for the antialiased rim.
+        final inside = fullEdgeSquared - Y * Y / yVariance;
+        if (inside > 0) {
+          final half = xScale * math.sqrt(inside);
+          final middle = center.dx - .5 + skew * Y;
+          solidStart = ((middle - half).ceil() + 1).clamp(rowLeft, rowRight);
+          solidEnd = (middle + half).floor().clamp(solidStart, rowRight);
+        }
+      } else if (solidInk || partialInk) {
         final inner = radius - 1;
         final squared = inner * inner - Y * Y;
         if (squared > 0) {
@@ -2415,6 +2444,12 @@ class Sketch {
       final pickupRow = (y - top) * pickupWidth - left;
       for (int span = rowLeft; span < rowRight;) {
         if (span == solidStart && span < solidEnd) {
+          if (pencilMask != null) {
+            _pencilSpan(tiles, pencilMask, y, span, solidEnd, paperRow,
+                sampleX, pigment, skipPainted, pencilAmounts!, pencilColors!);
+            span = solidEnd;
+            continue;
+          }
           if (alphaBlends != null) {
             _blendInkSpan(tiles, y, span, solidEnd, pigment, coverage, alphaBlends);
             span = solidEnd;
@@ -2585,6 +2620,44 @@ class Sketch {
     }
     if (solidInk) {
       _previousSolidDab = (center: center, inner: radius - 1, pigment: pigment);
+    }
+  }
+
+  void _pencilSpan(
+    Map<int, Uint32List> tiles,
+    Map<int, Uint8List> mask,
+    int y, int start, int end, int paperRow, int originX,
+    int pigment, bool skipPainted, Uint8List amounts, Uint32List colors,
+  ) {
+    final base = _strokeBase!;
+    for (var x = start; x < end;) {
+      final key = (y ~/ tileSize) * _stride + x ~/ tileSize;
+      final stop = math.min(end, x + tileSize - x % tileSize);
+      var offset = (y % tileSize) * tileSize + x % tileSize;
+      var tile = tiles[key];
+      // A recorded null means the tile was empty at pen-down.
+      final original = base.containsKey(key) ? base[key] : tile;
+      var painted = mask[key];
+      var changed = false;
+      for (; x < stop; x++, offset++) {
+        final old = tile?[offset] ?? 0;
+        if (skipPainted && old == pigment) continue;
+        final col = ((originX + x) * 50 + 25) ~/ 19 & 255;
+        final tooth = nativeGraphiteGrain[paperRow + col];
+        final amount = amounts[tooth];
+        if (amount <= (painted?[offset] ?? 0)) continue;
+        painted ??= mask[key] = Uint8List(tilePixels);
+        painted[offset] = amount;
+        final dst = original?[offset] ?? 0;
+        final value = dst == 0 ? colors[tooth] : blend(dst, pigment, amount / 255);
+        if (old == value) continue;
+        if (!changed) {
+          tile = _writableStrokeTile(tiles, key, tile);
+          changed = true;
+        }
+        tile![offset] = value;
+      }
+      if (changed) _touch(key);
     }
   }
 

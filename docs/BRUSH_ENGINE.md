@@ -1,5 +1,33 @@
 # Brush engine
 
+## Shared editor (Flutter)
+
+Android and iOS use the same sparse tile painter in `flutter_lab/lib/sketch.dart`.
+The two **Create tip** choices describe how to make a mark. Both feed that
+painter. The Jetpack name identifies a preset family in this editor.
+
+| Desired mark | Starting point | Built-in examples |
+| --- | --- | --- |
+| Continuous pressure line, or repeated solid, graphite or soft particles with adjustable buildup | Custom Ink tip | Jetpack Round, Stamp, Graphite and Soft |
+| Imported shape, repeating paper pattern, scatter or varying stamp orientation | Custom stamp tip | Manga tones and hatching, Calligraphy |
+| Upright point transitioning into broad side shading with paper tooth | Customize Pencil | Pencil |
+| Single-coverage soft shading or a tapered solid line | Customize the corresponding original tip | Airbrush, Hard airbrush, Ink |
+| Grid-aligned cells with no antialiasing | Pixel tools | Pixel pencil, Pixel line, Dither |
+
+Choose by the intended mark for both shipped and user-created brushes.
+Select optimizations by the actual settings and paint operation, never by
+preset ID. Preserve pressure, tilt, grain alignment and overlap behavior.
+Compare pixels against the general path before adopting a shortcut. A large
+brush should not silently lose detail to meet the frame budget.
+
+For wide, hard-edged Pencil dabs the painter computes coverage for each of
+the 256 paper values once per dab. Interior runs reuse those values and
+the corresponding colors over transparency. Over paint, the strongest
+coverage still blends against the original stroke tile. The rim, selections,
+erasers and constrained layers retain the general pixel calculation.
+
+## Native Android implementation
+
 `BrushPreset` is versioned serializable domain data; rendering is separate. The v2 schema contains an ID, name, engine type, base size, opacity, hardness, spacing, stabilization, pressure curves, and an optional speed taper. Texture assets, scatter, flow, dynamics, rotation, tip/grain references, and richer blend behavior can be added through schema migration.
 
 Current presets:
