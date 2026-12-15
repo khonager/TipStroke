@@ -2,7 +2,7 @@
 
 TipStroke is a local-first raster drawing app. Android, iPhone, iPad and native Linux use one Flutter gallery and editor. See the [migration build and device checks](docs/FLUTTER_LAB.md).
 
-[Open the current Flutter migration work board](docs/WORK_BOARD.md)
+[Work board](docs/WORK_BOARD.md) · [Editable strokes progress and next task](docs/EDITABLE_STROKES.md)
 
 [![Get it on Obtainium](https://img.shields.io/badge/Get_it_on-Obtainium-5c2d91?logo=android&logoColor=white)](https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https://github.com/khonager/TipStroke)
 

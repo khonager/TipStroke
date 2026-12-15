@@ -44,6 +44,8 @@ Update the relevant document in `docs/` whenever architecture, input behavior, b
 
 Keep the canonical board on `unstable` in `docs/WORK_BOARD.md` current when active milestones, release verification or blockers change. Bundle updates with the work.
 
+For editable stroke or material brush work, read `docs/EDITABLE_STROKES.md` on `unstable` before starting. Update the current milestone, evidence, open questions and next concrete task there with the work so another session can resume.
+
 ## Shared feature development
 
 - Use existing Kotlin document contracts when working on legacy interchange. Preserve each original native drawing when opening its editable Flutter copy.

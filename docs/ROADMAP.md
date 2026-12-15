@@ -10,6 +10,10 @@ a focused device check measured at most 4/255 residual alpha variation.
 Wet/final visual comparison and sustained-stroke device profiling remain pending. Keep Airbrush as the default soft brush and evaluate renderer
 consolidation only after visual and latency parity; see [Brush engine](BRUSH_ENGINE.md).
 
+## Brush research
+
+Follow the [editable strokes plan](EDITABLE_STROKES.md) for the Bubbles prototype, test evidence and open decisions.
+
 ## Multiplatform migration
 
 Continue the shared Flutter editor on Android and iOS, with the Android APK providing the Linux application. Use Kotlin and UIKit compatibility paths for original drawings and compare physical pen response on Android tablets and iPads. [Migration status](MULTIPLATFORM.md)
