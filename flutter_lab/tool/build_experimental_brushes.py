@@ -1,7 +1,7 @@
 """Rebuild the portable Experimental pack with the standard Tip Studio fields."""
 from base64 import b64encode
 from json import dumps, loads
-from math import cos, hypot, pi, sin, sqrt
+from math import atan2, cos, hypot, pi, sin, sqrt
 from pathlib import Path
 
 assets = Path(__file__).resolve().parents[1] / "assets" / "brushes"
@@ -84,6 +84,107 @@ mark("Confetti", "Small paper strips tumble through related hues. Start with a b
      shape=lambda x, y: abs(x) < .76 and abs(y) < .26,
      scatter=1.55, count=3, rotationJitter=180, sizeJitter=.51,
      hueJitter=.29, saturationJitter=.26, flow=.95)
+
+# Effects use opacity masks so artists can choose their own palette.
+def clamp(v):
+    return min(1, max(0, v))
+
+
+def bubble(x, y):
+    r = hypot(x, y)
+    if r > .91:
+        return 0
+    glint = hypot(x+.36, y+.47) < .13 or hypot(x+.12, y+.6) < .055
+    reflection = clamp(1-abs(r-.73)*11) * clamp(3*(x+y-.35))
+    return max(glint, reflection, .09 + .8*(r/.91)**9)
+
+
+def ripple(x, y):
+    r = hypot(x, 3.4*y)
+    return max(clamp(1-abs(r-.88)*10), .72*clamp(1-abs(r-.5)*9))
+
+
+def water(x, y):
+    # Periodic distortion keeps the highlights continuous across tile edges.
+    u = pi*x + .48*sin(2*pi*y) + .21*sin(pi*(2*x+y))
+    v = pi*y + .36*cos(2*pi*x) + .29*sin(pi*(x-y))
+    return clamp(1-abs(sin(2*u)+sin(2*v)+.55*cos(u-v))*2.5)**2
+
+
+def foam(x, y):
+    beads = [(-.42, .12, .28), (.14, -.28, .36), (.51, .29, .21),
+             (-.36, -.54, .12), (.04, .48, .16), (.68, -.42, .09)]
+    return max(clamp(1-abs(hypot(x-a, y-b)-r)*12) for a, b, r in beads)
+
+
+mark("Water Light", "Paint pale blue over deep water for a net of rippling reflections.",
+     84, .19, paper=water, grainScale=102, flow=.74, pressure=.65)
+mark("Rain Ripples", "Tap once for concentric ripples or skim across a pond.", 56, .68,
+     shape=ripple, scatter=.32, sizeJitter=.44, opacityJitter=.4, flow=1)
+mark("Bubbles", "Translucent soap bubbles with a glint. Use a light color on a dark wash.",
+     38, .63, shape=bubble, count=2, scatter=.72, sizeJitter=.74, flow=1)
+mark("Sea Foam", "Trace the crest of a wave in white or pale turquoise.", 32, .28,
+     shape=foam, rotationJitter=180, sizeJitter=.51, scatter=.35, flow=.9)
+mark("Driving Rain", "Sweep sideways to lay in slanted rain streaks.", 36, .34,
+     shape=lambda x, y: clamp(1-abs(x+.34*y)*14)*clamp((.9-abs(y))*5),
+     count=3, scatter=1.1, sizeJitter=.53, opacityJitter=.57, rotationJitter=4)
+
+
+def fire(x, y):
+    # Each tongue has a broad base and a curved, narrowing tip.
+    def tongue(center, top, width, lean):
+        t = (y-top)/(.77-top)
+        if not 0 < t < 1:
+            return 0
+        axis = center + lean*(1-t)*cos(6*t)
+        radius = width*t**.9*sqrt(1-t)
+        return clamp((1-abs(x-axis)/radius)*3)*(.5+.5*t)
+    return max(tongue(0, -.96, .91, .21), tongue(-.36, -.45, .62, -.16),
+               tongue(.4, -.31, .56, .15))
+
+
+def smoke(x, y):
+    warp = sin(6*x + 2*sin(4*y)) * cos(5*y - 3*x)
+    return clamp(1-hypot(x, y)*1.23 + .2*warp)**1.5
+
+
+mark("Fire", "Draw sideways in orange, then layer a thinner yellow stroke along the base.",
+     63, .22, shape=fire, sizeJitter=.53, rotationJitter=15, hueJitter=.06,
+     pressure=.62, flow=.94, scatter=.065)
+mark("Embers", "Scatter hot flecks above a flame using a bright amber color.", 14, .74,
+     shape=lambda x, y: clamp(1-hypot(x*3, y*1.25)**2),
+     rotationJitter=39, count=4, scatter=2, sizeJitter=.67, hueJitter=.08, flow=1)
+mark("Smoke", "Build translucent billows in several slow passes.", 66, .22,
+     shape=smoke, rotationJitter=180, sizeJitter=.38, scatter=.21,
+     opacityJitter=.46, flow=.41, pressure=.73)
+
+
+def snow(x, y):
+    # Fold six identical branches into one sector.
+    a = (atan2(y, x)+pi/6) % (pi/3) - pi/6
+    r = hypot(x, y)
+    u, v = r*cos(a), r*abs(sin(a))
+    return (u < .92 and v < .048 or
+            v < .205 and min(abs(u-v-.32), abs(u-v-.57)) < .056)
+
+
+def bolt(x, y):
+    # Two tapered halves meet at a jagged step.
+    if y < 0:
+        x, y = -x, -y
+    return y < .94 and abs(x - (.19-.64*y)) < .29*(1-y/.94)
+
+
+mark("Snowflakes", "Scatter six-point crystals at different sizes and angles.", 32, .65,
+     shape=snow, scatter=.92, rotationJitter=30, sizeJitter=.57, flow=1)
+mark("Lightning", "Stamp sharp zigzag bolts in a contrasting color.", 37, .88,
+     shape=bolt, scatter=.24, rotationJitter=12, sizeJitter=.38, flow=1)
+mark("Aurora", "Sweep a curtain of shifting light across a dark sky.", 78, .063,
+     shape=lambda x, y: clamp(1-abs(x)*4)*clamp(1-abs(y-.32)*(.88 if y < .32 else 4))**2,
+     hueJitter=.14, sizeJitter=.36, rotationJitter=6, pressure=.77, flow=.55)
+mark("Star Trail", "Draw a glowing trail with a soft halo and a bright center.", 25, .17,
+     shape=lambda x, y: clamp(1-hypot(x, y))**3, hueJitter=.065,
+     flow=.91, sizeJitter=.3, scatter=.1)
 
 pack = dict(format="tipstroke-brush-pack", version=1, name="Experimental", brushes=tips)
 (assets / "Experimental.tipbrushpack").write_text(dumps(pack, separators=(",", ":")) + "\n")

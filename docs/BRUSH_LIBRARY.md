@@ -18,7 +18,7 @@ Pixel pencil, Pixel line and Dither retain their grid controls.
 
 ### Experimental
 
-Choose **Experimental** in the full library or quick chooser. These 15
+Choose **Experimental** in the full library or quick chooser. These 27
 presets are editable in Tip Studio. They also appear in All and leave
 custom slots, pins and user categories intact. If a user already has an
 Experimental category, the built-in section reads **Experimental (built-in)**.
@@ -31,6 +31,18 @@ Experimental category, the built-in section reads **Experimental (built-in)**.
   Lift the pen and start again to see the pattern stay aligned.
 - Try Stardust over a dark wash. Tea Leaves and Confetti vary the selected
   hue, so choose a saturated color to see the effect.
+
+The effects brushes use your selected color. These are paint strokes with
+editable shapes, grain and dynamics. They do not simulate fluids or emit light.
+
+- For water, paint a deep blue base and brush pale cyan **Water Light** across
+  it. Tap **Rain Ripples** on the surface. Use **Sea Foam** at a wave crest
+  and scatter **Bubbles** below it.
+- Draw **Fire** sideways in orange. Make a smaller yellow pass at the base,
+  then add **Embers** and a low-opacity **Smoke** stroke above the flames.
+- Sweep **Driving Rain** across the sky, tap **Lightning** for individual
+  bolts or scatter **Snowflakes**. Try **Aurora** in green and **Star Trail**
+  in violet over a dark background.
 
 From `flutter_lab`, run `python3 tool/build_experimental_brushes.py` to
 regenerate the bundled pack. Run

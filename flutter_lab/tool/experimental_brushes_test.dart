@@ -25,7 +25,17 @@ void main() {
         ..tool = DrawingTool.pen
         ..libraryBrush = tip
         ..size = tip.size
-        ..color = 0xff1a509d;
+        ..color = switch (tip.name) {
+          'Fire' => 0xffff721d,
+          'Embers' => 0xffffaf42,
+          'Aurora' => 0xff50f6b2,
+          'Star Trail' => 0xffda9aff,
+          'Lightning' => 0xffffdb62,
+          'Smoke' => 0xffe6e1f4,
+          'Bubbles' || 'Sea Foam' || 'Snowflakes' => 0xffe1faff,
+          'Water Light' || 'Rain Ripples' || 'Driving Rain' => 0xff63ddff,
+          _ => 0xff1a509d,
+        };
       for (var i = 0; i <= 100; i++) {
         final t = i / 100, p = .15 + .85 * math.sin(math.pi * t);
         final point = Offset(42 + t * 336, 58 + 24 * math.sin(t * math.pi * 2));
