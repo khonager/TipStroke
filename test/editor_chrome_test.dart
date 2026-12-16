@@ -668,14 +668,19 @@ void main() {
       final opacityRect = tester.getRect(opacityTrack);
       expect(sizeTrack.hitTestable(), findsOneWidget);
       expect(opacityTrack.hitTestable(), findsOneWidget);
-      expect(sizeRect.size, opacityRect.size);
-      expect(sizeRect.right, opacityRect.left);
+      expect(sizeRect.width, opacityRect.width);
+      expect(sizeRect.height, closeTo(opacityRect.height, .001));
+
       expect(tester.getCenter(dockPen), penPosition);
       if (landscapePhone || (size.width >= 900 && size.width > size.height)) {
         expect(sizeRect.top, dock.top);
-        expect(sizeRect.bottom, dock.bottom);
+        expect(sizeRect.width, 44);
+        expect(sizeRect.left, opacityRect.left);
+        expect(sizeRect.bottom, closeTo(opacityRect.top - 1, .001));
+        expect(opacityRect.bottom, closeTo(dock.bottom, .001));
         expect(sizeRect.left, greaterThanOrEqualTo(tester.getRect(dockPen).right));
       } else {
+        expect(sizeRect.right, opacityRect.left);
         expect(sizeRect.left, dock.left);
         expect(opacityRect.right, dock.right);
         expect(sizeRect.bottom, lessThan(tester.getCenter(dockPen).dy));

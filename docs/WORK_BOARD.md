@@ -2,6 +2,8 @@
 
 **[Editable strokes → progress and next task](EDITABLE_STROKES.md)** · M4 now supports a rolling session of recent strokes. On the S25, use Canvas actions → Edit strokes, identify an earlier stroke with the eye control, and check overlap, editing latency, evictions and memory pressure. Keep session data out of project files.
 
+**Branching undo proposal (unimplemented)** · Keep ordinary Undo and Redo on the selected path. After undoing twice and drawing, hold Redo to preview either ending and switch without losing the other. Start with one alternate path in memory. Share the common edits, count both paths against the existing history limits and evict inactive branches first. Check switching across layer changes, selections and animation frames, including what autosave and the progress recording capture.
+
 **[Brush stress tests](BRUSH_ENGINE.md#brush-stress-tests)** · Recheck Stress v2.1 on the S25 in Android release mode. The supplied Android v2 report showed timeouts at 96 px for Manga, both airbrushes and Bubbles. Pixel Line at 32 px took 21.03 ms on the sweep. Focus next on dense Gaussian particle buildup, large tilted graphite and oversized glass marks. Check real pen latency, GPU load and sustained temperature before drawing conclusions about the phone.
 
 The Linux debug v2.1 run covered 52 factory brushes, 303 sizes across those brushes and 606 paths. 154 paths on 30 tips exceeded 750 ms. Another 39 paths produced no mark. All six Manga presets, Chisel and Pixel Line completed at every tested size. In an alternating comparison with `1b187dd9`, the 512 px Chisel sweep fell from 22.24 to 1.81 ms p95 and the 96 px Manga dots 50% sweep fell from 24.90 to 5.91 ms. Jetpack Soft at 96 px still needed about 150 ms in that uncapped sweep. These are local debug comparisons only.
@@ -65,7 +67,7 @@ Check the Recent and Average slot counts independently on a tablet and turn the 
 
 ## 0.1.2 release verification
 
-The compact tip dock exposed its brush samples as images on iPhone and iPad. The active tip now exposes the Brushes button and its name. Tap selects a tip and tapping the selected tip opens its replacement picker. Holding a tip or Eraser shows side-by-side dock sliders with the value in the selected control. Shared widget tests cover button semantics, tap and hold behavior, and placement across phone and tablet layouts. The release checks include drawing and reopening on both simulators, TestFlight processing, the signed Android APK and both Pantheon channels.
+The compact tip dock exposed its brush samples as images on iPhone and iPad. The active tip now exposes the Brushes button and its name. Tap selects a tip and tapping the selected tip opens its replacement picker. Holding a tip or Eraser shows sliders in a single row along the bottom or a single column on the side. Check that the open controls follow tip changes, including library replacements and eraser switches, and that the selected control shows the new value. Shared widget tests cover button semantics, tap and hold behavior, and placement across phone and tablet layouts. The release checks include drawing and reopening on both simulators, TestFlight processing, the signed Android APK and both Pantheon channels.
 
 ## Brush performance
 

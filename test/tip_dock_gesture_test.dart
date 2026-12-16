@@ -52,9 +52,14 @@ void main() {
     expect(doc.size,42);
     expect(doc.tipOpacity,.86);
     await choose('Smudge',glyph(StudioGlyph.smudge));
+    expect(strength,findsOneWidget);
     expect(doc.size,66);
     expect(doc.tipOpacity,.37);
     await choose('Bucket fill',find.byIcon(Icons.format_color_fill_outlined));
+    expect(strength, findsNothing);
+    await t.tap(find.byKey(const ValueKey('dock-eraser')));
+    await t.pumpAndSettle();
+    expect(find.byKey(const ValueKey('tip-Opacity')), findsOneWidget);
     await view.close();
   });
 
@@ -231,8 +236,17 @@ void main() {
     await t.binding.setSurfaceSize(const Size(1024, 768));
     await t.pump();
     final landscapeDock = t.getRect(find.byType(CanvasDock));
-    expect(t.getRect(size).height, landscapeDock.height);
-    expect(t.getRect(size).right, t.getRect(opacity).left);
+    expect(t.getRect(size).top, landscapeDock.top);
+    expect(t.getRect(opacity).bottom, landscapeDock.bottom);
+    expect(t.getRect(size).center.dx, t.getRect(opacity).center.dx);
+    expect(t.getRect(size).bottom, lessThanOrEqualTo(t.getRect(opacity).top));
+    await t.tap(brush);
+    await t.pump();
+    expect(size, findsOneWidget);
+    expect((doc.size, doc.tipOpacity), brushSettings);
+    await t.tap(eraser);
+    await t.pump();
+    expect((doc.size, doc.tipOpacity), eraserSettings);
     for (
       var i = 0;
       i < 80 &&
@@ -244,7 +258,7 @@ void main() {
     await t.tap(eraser);
     await t.pumpAndSettle();
     expect(t.widget<BrushShelf>(find.byType(BrushShelf)).erasing, isTrue);
-    expect(size, findsNothing);
+    expect(size, findsOneWidget);
     await view.close();
   });
 
@@ -263,6 +277,10 @@ void main() {
     await t.tap(ink);
     await t.pump();
     expect(doc.activeBrush?.id, 'ink-v1');
+    await t.longPress(ink);
+    await t.pump();
+    final size = find.byKey(const ValueKey('tip-Size'));
+    expect(size, findsOneWidget);
     final samples = [
       for (final swatch in [ink, pencil])
         find.descendant(of: swatch, matching: find.byType(RawImage)),
@@ -282,6 +300,7 @@ void main() {
     await t.tap(pencil);
     await t.pump();
     expect(doc.activeBrush?.id, 'pencil-v1');
+    expect(size, findsOneWidget);
     expect(find.byType(BrushShelf), findsNothing);
     expect(t.getSemantics(pencil), containsSemantics(isSelected: true));
     for (final (index, sample) in samples.indexed) {
@@ -320,6 +339,13 @@ void main() {
     expect(ink, findsOneWidget);
     expect(pencil, findsNothing);
     expect(tip('pixel-dither-v1'), findsOneWidget);
+    expect(size.hitTestable(), findsOneWidget);
+    await t.tap(size);
+    await t.pump();
+    expect(doc.size, 6);
+    await t.longPress(tip('pixel-dither-v1'));
+    await t.pump();
+    expect(size, findsNothing);
 
     await view.close();
   });

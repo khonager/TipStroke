@@ -239,7 +239,16 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
   Timer? _thumbnailWarmup;
   final _canvasContacts = <int>{};
 
-  Object? _adjustingTip;
+  bool _tipControlsOpen = false;
+
+  // Keep the user's choice while a tool without adjustments is active.
+  Object? get _adjustingTip {
+    if (!_tipControlsOpen || !ready) return null;
+    if (_drawingTipSelected) return _drawingTipId ?? 'current-tip';
+    if (_eraserSelected) return DrawingTool.eraser;
+    final tray = _activeTrayTool;
+    return tray != null && tray.adjustsTip ? tray : null;
+  }
   final _tipDrag = TipPanelDrag();
   final _tipValue = ValueNotifier<String?>(null);
   Timer? _hideTipPreview;
@@ -363,7 +372,6 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     _clearTipPreview();
     setState(() {
       colorAction = null;
-      _adjustingTip = null;
       doc.colorPushTip = false;
       change();
       if (_activeTrayTool != null) _lastTrayTool = _activeTrayTool;
@@ -661,7 +669,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
 
   void _closeTipControls() {
     _clearTipPreview();
-    if (_adjustingTip != null) setState(() => _adjustingTip = null);
+    if (_tipControlsOpen) setState(() => _tipControlsOpen = false);
   }
 
   Future<void> _holdTip(
@@ -675,7 +683,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       return;
     }
     if (!isSelected()) await select();
-    if (mounted && isSelected()) setState(() => _adjustingTip = tip);
+    if (mounted && isSelected()) setState(() => _tipControlsOpen = true);
   }
 
   void _moveTipAdjustment(Object tip, Offset position) {
@@ -1508,7 +1516,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     final active = _activeTrayTool;
     if (active != null && active.adjustsTip) {
       _clearTipPreview();
-      setState(() => _adjustingTip = active);
+      setState(() => _tipControlsOpen = true);
     } else if (doc.activeBrush != null) {
       await _tuneBrush();
     } else if (doc.tool != DrawingTool.select) {
@@ -1538,7 +1546,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       _finishTransform();
       setState(() {
         _lastTrayTool = TrayTool.values.byName(choice);
-        _adjustingTip = null;
+        _clearTipPreview();
         colorAction = null;
       });
     }
@@ -2126,7 +2134,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
             behavior: HitTestBehavior.opaque,
             onTap: () {
               if (selected) {
-                _closeTipControls();
+                _clearTipPreview();
                 _pickLibraryBrush(pin: index);
               } else {
                 select();
@@ -2256,7 +2264,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
         if (tool == DrawingTool.pen) {
           _pickLibraryBrush();
         } else if (tool == DrawingTool.eraser && _eraserSelected) {
-          _closeTipControls();
+          _clearTipPreview();
           _pickLibraryBrush(erasing: true);
         } else if (tool == DrawingTool.select && _transform != null) {
           _select(tool);

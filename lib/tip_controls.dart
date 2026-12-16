@@ -307,7 +307,7 @@ class _PrecisionControls extends StatelessWidget {
       },
       onFinished: onFinished,
     );
-    if (dockAxis != null) {
+    if (dockAxis == Axis.horizontal) {
       return Row(
         children: [
           Expanded(child: size),

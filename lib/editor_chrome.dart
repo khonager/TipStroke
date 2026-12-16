@@ -395,7 +395,7 @@ class CanvasDock extends StatelessWidget {
     this.corners = ChromeIsland.normal,
   });
 
-  static const adjustmentWidth = 88.0;
+  static const adjustmentWidth = 44.0;
   final Widget child;
   final Widget? adjustments, status;
   final bool vertical;

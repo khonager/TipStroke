@@ -137,6 +137,8 @@ With **Select**, drag a selected region to move paint on all selected paint laye
 
 ### Tools and Transform
 
+Hold a brush or Eraser to show its sliders. The bottom dock has one row. The side dock has one column with Size above Opacity or Strength. Switching tips, including through the library, keeps the controls open and loads the selected tip’s values. Tools without sliders hide the controls until you return. Hold the active tip again or tap the empty desk outside the paper to close them.
+
 Tap the Tools slot to open the tray. Its icon remembers the last tool. Hold it to repeat that tool or to show the inline controls for Smudge, Color push or Lasso fill. Smudge and Color push remember separate sizes and strengths. **Adjust tip** opens the same controls.
 
 The Smudge and Color push size previews sample the paint under the center of the viewport. They simulate one short rightward movement at full pressure using the live tool settings. On blank or uniform paint you may see only the outline. The eraser shows the underlying layers. At partial opacity, repeated dabs during one continuous eraser stroke are limited by the strongest coverage at each pixel. Lift and start a new stroke to erase more. Pixel erasers ignore the current drawing color.
