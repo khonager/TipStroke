@@ -106,8 +106,11 @@ jobs:
           print('Verified editable package integrity in Files')
           container = Path(sys.argv[1])
           assert not list(container.glob('Library/Caches/tipstroke-native-copy/*')), 'Imported copy still occupies the cache'
-          sketches = list(container.rglob('projects/*/sketch.bin'))
-          assert len(sketches) == 2, 'Expected a new drawing and a separate editable native copy'
+          projects = container / 'Library/Application Support/flutter-ink-lab/projects'
+          sketches = list(projects.glob('*/sketch.bin'))
+          if len(sketches) != 2:
+              found = sorted(str(path.relative_to(container)) for path in container.rglob('sketch.bin'))
+              raise AssertionError(f'Expected a new drawing and a separate editable native copy in the gallery, found {len(sketches)}. All sketch paths: {found}')
           ink_projects = set()
           for sketch in sketches:
               data = json.loads(sketch.read_text())
