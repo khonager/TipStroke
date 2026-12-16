@@ -55,7 +55,7 @@ editable shapes, grain and dynamics. They do not simulate fluids or emit light.
   bolts or scatter **Snowflakes**. Try **Aurora** in green and **Star Trail**
   in violet over a dark background.
 
-From `flutter_lab`, run `python3 tool/build_experimental_brushes.py` to
+From the repository root, run `python3 tool/build_experimental_brushes.py` to
 regenerate the bundled pack. Run
 `flutter test tool/experimental_brushes_test.dart -r expanded` to measure
 the median of five CPU paint p95 runs per brush. Set `TIPSTROKE_SAMPLES`

@@ -1,0 +1,24 @@
+platform :ios, '16.0'
+ENV['COCOAPODS_DISABLE_STATS'] = 'true'
+project 'Runner', 'Debug' => :debug, 'Profile' => :release, 'Release' => :release
+
+config = File.join(__dir__, 'Flutter', 'Generated.xcconfig')
+raise 'Run flutter pub get first' unless File.exist?(config)
+flutter_root = File.read(config)[/^FLUTTER_ROOT=(.+)$/, 1]
+raise 'Missing FLUTTER_ROOT in Generated.xcconfig' unless flutter_root
+require File.join(flutter_root.strip, 'packages', 'flutter_tools', 'bin', 'podhelper')
+
+flutter_ios_podfile_setup
+target 'Runner' do
+  use_frameworks!
+  flutter_install_all_ios_pods __dir__
+  target 'TipStrokeTests' do
+    inherit! :search_paths
+  end
+end
+
+post_install do |installer|
+  installer.pods_project.targets.each do |target|
+    flutter_additional_ios_build_settings(target)
+  end
+end

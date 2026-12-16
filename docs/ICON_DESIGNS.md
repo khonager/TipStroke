@@ -15,7 +15,7 @@ Nothing is uploaded automatically. Personal drafts and overrides stay in the app
 
 ## Prepare a release
 
-The creator decides which submitted PNGs to include and which design becomes official. Each build bundles the images and catalog in `flutter_lab/assets/icons/`. No server, submission endpoint or voting service is involved.
+The creator decides which submitted PNGs to include and which design becomes official. Each build bundles the images and catalog in `assets/icons/`. No server, submission endpoint or voting service is involved.
 
 1. Unzip any shared set. Review the PNGs and agree with the artist on public credit and permission to distribute the design.
 2. Run the following from the repository root for each PNG you want to include. Substitute the actual filename, title, public credit and round.

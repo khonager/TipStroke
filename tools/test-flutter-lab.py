@@ -173,7 +173,7 @@ with TemporaryDirectory() as directory:
     adb("shell", "restorecon", "-RF", prefs_path)
 
     # Use the original editor's on-disk brush format on the upgrade fixture.
-    packages = Path(__file__).resolve().parents[1] / "flutter_lab/assets/brushes/android_presets.json"
+    packages = Path(__file__).resolve().parents[1] / "assets/brushes/android_presets.json"
     tip = dict(json.loads(packages.read_text())[0], id="custom-upgrade-test", name="Postcard nib")
     library = Path(directory) / "brush-library.json"
     library.write_text(json.dumps([dict(tip, ownsDefault=True)]))
@@ -184,7 +184,7 @@ with TemporaryDirectory() as directory:
 
 # Place a known legacy document and recording in the old sandbox before the update.
 original = app_path + "/files/drawings/upgrade-fixture"
-fixture = Path(__file__).resolve().parents[1] / "flutter_lab/test/fixtures/recording/v1.tsr"
+fixture = Path(__file__).resolve().parents[1] / "test/fixtures/recording/v1.tsr"
 with TemporaryDirectory() as directory:
     manifest = Path(directory) / "manifest.json"
     manifest.write_text(json.dumps({"id": "upgrade-fixture", "schemaVersion": 14,

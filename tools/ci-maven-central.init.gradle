@@ -1,10 +1,10 @@
 // Hosted runners intermittently receive HTTP 429 on these pinned coordinates.
 // Use Google's Maven Central mirror first for these downloads in both the
 // Flutter SDK's included build and the host. Existing repositories remain fallbacks.
-// The generated Flutter settings apply the Android Kotlin plugin before
+// The Flutter settings apply the Android Kotlin plugin before
 // settingsEvaluated. Resolve its marker here, including Gradle's JAR probe.
 beforeSettings { settings ->
-    if (settings.settingsDir.name == '.android') {
+    if (settings.settingsDir.name == 'android') {
         settings.pluginManagement.repositories.maven {
             name = 'TipStrokeKotlinMarkerMirror'
             url = uri('https://maven-central.storage-download.googleapis.com/maven2/')

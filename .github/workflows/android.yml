@@ -31,18 +31,17 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - uses: ./.github/actions/build-flutter-aar
-        with:
-          variants: debug
+      - uses: ./.github/actions/setup-flutter
       - name: Test Flutter and legacy formats and verify the shared debug APK
         run: |
           ./tipstroke test
-          ./gradlew :drawing-android:lintDebug :core:compileCommonMainKotlinMetadata
-          ./gradlew :app:lintDebug :app:assembleDebug
-          python3 tools/check-flutter-apk.py --debug app/build/outputs/apk/debug/app-debug.apk
+          ./tipstroke legacy-test
+          legacy/gradlew -p legacy :drawing-android:lintDebug :core:compileCommonMainKotlinMetadata
+          flutter build apk --debug --no-pub
+          android/gradlew -p android :app:lintDebug
+          python3 tools/check-flutter-apk.py --debug build/app/outputs/flutter-apk/app-debug.apk
 
       - name: Export a layered attachment for the Android receiver
-        working-directory: flutter_lab
         run: |
           TIPSTROKE_ATTACHMENT_FIXTURE="$GITHUB_WORKSPACE/attachment.tipstroke" flutter test --no-pub test/gallery_transfer_test.dart
           sudo chmod a+rw /dev/kvm
@@ -59,6 +58,6 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: TipStroke-debug-${{ github.sha }}
-          path: app/build/outputs/apk/debug/app-debug.apk
+          path: build/app/outputs/flutter-apk/app-debug.apk
           if-no-files-found: error
           retention-days: 14

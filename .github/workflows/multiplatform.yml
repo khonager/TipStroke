@@ -38,7 +38,7 @@ jobs:
       - name: Verify generated Xcode project
         run: |
           python3 tools/generate-ios-project.py
-          git diff --exit-code -- ios/TipStroke.xcodeproj
+          git diff --exit-code -- ios/Runner.xcodeproj
       - name: Build integrated iOS app
         if: matrix.family == 'Build'
         run: ./tipstroke ios
@@ -61,5 +61,5 @@ jobs:
           else
             simulator_test=iosX64Test
           fi
-          ./gradlew -Ptipstroke.appleOnly=true ":core:$simulator_test" \
+          legacy/gradlew -p legacy -Ptipstroke.appleOnly=true ":core:$simulator_test" \
             :core:linkReleaseFrameworkIosArm64

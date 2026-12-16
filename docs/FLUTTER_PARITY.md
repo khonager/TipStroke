@@ -67,7 +67,7 @@ While placing a timed photo or video, the shared canvas uses the export composit
 
 The brush library uses one scrolling column on phones and adds columns for 320-pixel cards on wider screens. The wide cards show an 80-pixel stroke sample and support dragging across columns and scrolling at the edge. The fixed search button returns to the search field and opens the keyboard even after scrolling deep into the library. Each brush has a folder button for editing its group memberships. The picker stays open across changes, saves each toggle, and allows removing existing members from a full group.
 
-Use the native entry points when checking an interaction against the baseline. Android editor chrome starts in [CanvasScreen.kt](../app/src/main/kotlin/dev/tipstroke/app/CanvasScreen.kt), reusable menus and panels are in [shared-ui](../shared-ui/src/commonMain/kotlin/dev/tipstroke/ui), and stylus and rendering code is in [drawing-android](../drawing-android). Apple editor, layers, file exchange and platform services are in [ios/TipStroke](../ios/TipStroke). The shared tests live in [flutter_lab/test](../flutter_lab/test). The cloud release checks are described in [TESTING.md](TESTING.md) and [FLUTTER_LAB.md](FLUTTER_LAB.md).
+Compare against the [original Android renderer](../legacy/drawing-android) and [Apple project reader](../ios/Runner). The shared tests live in [test](../test). See [TESTING.md](TESTING.md) and [FLUTTER_LAB.md](FLUTTER_LAB.md) for release checks.
 
 The `.16` Android package passed the real Core version-picker upgrade from
 `.15`. Its signed Android test read the saved GIF from MediaStore. On iPhone

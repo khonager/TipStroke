@@ -2,7 +2,7 @@
 
 ## Shared editor (Flutter)
 
-Android and iOS use the same sparse tile painter in `flutter_lab/lib/sketch.dart`.
+Android and iOS use the same sparse tile painter in `lib/sketch.dart`.
 **Create tip** opens the same Tip Studio used to tune, duplicate and edit
 library brushes. The Jetpack name identifies a preset family in this editor.
 `LibraryBrush` resolves old package fields to a stroke style when loading.
@@ -53,7 +53,7 @@ Use **Library actions → Test default brushes** to compare releases on the same
 - Each size runs a variable-pressure and tilt curve plus a fast full-pressure sweep with reversals. Compute speed from the sampled path. Warm up, then time four passes with alternating colors over existing paint at 1× on 1,024 × 768. Each path measures 48 frames of two 120 Hz samples, including pen down, lift, stroke capture and history. Each path has its own 750 ms work budget checked between samples. Timeouts still allow larger sizes to run.
 - Expand a brush for p95 by path and peak frame time. The worst p95 controls the rating, with warnings at 8.33 and 16.67 ms and an additional spike warning for otherwise smooth results. Incomplete tests cannot earn Smooth. Copy report includes every size and path. Compare runs with similar thermal conditions, preferably on a cool device in release mode.
 - This measures CPU paint only. Check GPU composition, input latency, zoom, large layered canvases, sustained heat and actual 60/120 Hz stylus feel separately. A desktop debug result is only useful for investigation.
-- From `flutter_lab`, run `TIPSTROKE_CSV=/tmp/tips.csv flutter test tool/factory_stress_test.dart -r expanded` to capture a local sweep. Use a fresh output path.
+- From the repository root, run `TIPSTROKE_CSV=/tmp/tips.csv flutter test tool/factory_stress_test.dart -r expanded` to capture a local sweep. Use a fresh output path.
 
 ## Native Android implementation
 

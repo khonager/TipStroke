@@ -7,7 +7,7 @@ from pathlib import Path
 import re
 import struct
 
-ROOT = Path(__file__).resolve().parents[1] / "flutter_lab/assets/icons"
+ROOT = Path(__file__).resolve().parents[1] / "assets/icons"
 
 
 def main():

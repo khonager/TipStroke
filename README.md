@@ -8,6 +8,17 @@ TipStroke is a local-first raster drawing app. Android, iPhone, iPad and native 
 
 The current milestone is a local drawing library with editable layered canvases. Stylus input draws on the selected paint layer; configurable finger gestures can navigate, smudge, pick color, undo, redo, or do nothing. Image layers retain their original source pixels while scale, opacity, and a non-destructive erase mask remain editable. Rectangular selections can constrain drawing or erasing on either layer type.
 
+## Run from the repository root
+
+Use Flutter 3.50.1. On NixOS, enter `nix develop` first for Flutter, JDK 17 and Linux build dependencies.
+
+```sh
+flutter pub get
+flutter run
+```
+
+Use `flutter devices` and `flutter run -d <device-id>` to choose a target. Run `flutter test` for the shared suite. The entry point is [lib/main.dart](lib/main.dart). [Native compatibility sources](legacy/README.md) remain available for older drawings.
+
 ## Install
 
 To try the shared editor on Android, open **TipStroke → Development → Other versions → App versions** in Core and choose a Flutter version. On iPhone or iPad, existing testers can select the migration build in TestFlight.
@@ -33,7 +44,7 @@ and [stroke styles](docs/BRUSH_ENGINE.md) for examples.
 
 ## Linux
 
-Run `nix develop` and then `./tipstroke linux` for the native Flutter app. To launch with Flutter directly, run `flutter run -d linux` from `flutter_lab/`. Tablet pen buttons and express keys can be assigned in **Settings → Gestures and pen**.
+Run `nix develop` and then `./tipstroke linux` for the native Flutter app. To launch with Flutter directly, run `flutter run -d linux` at the repository root. Tablet pen buttons and express keys can be assigned in **Settings → Gestures and pen**.
 
 ### Pantheon
 
@@ -54,25 +65,26 @@ The GitHub Actions embedded-editor workflow runs the app on an iPhone simulator 
 
 ## Build
 
-Install Flutter 3.50.1 and JDK 17. For Android, set `ANDROID_HOME` or `ANDROID_SDK_ROOT`, or create a local `local.properties` containing `sdk.dir=/path/to/Android/Sdk`. Android uses NDK `28.2.13676358`. The [reference editor](docs/NATIVE_RETIREMENT.md) also uses CMake `3.22.1` for native eraser tests. Accept the SDK licenses so Gradle can install missing components.
+Install Flutter 3.50.1 and JDK 17. For Android, set `ANDROID_HOME` or `ANDROID_SDK_ROOT`, or create `android/local.properties` containing `sdk.dir=/path/to/Android/Sdk`. The [reference editor](docs/NATIVE_RETIREMENT.md) uses NDK `28.2.13676358` and CMake `3.22.1` for native eraser tests. Accept the SDK licenses so Gradle can install missing components.
 
 ```sh
 ./tipstroke build           # Android debug APK with the shared editor
 ./tipstroke install         # install it on a connected Android device
 ./tipstroke emulator-setup  # create the Android tablet emulator once
 ./tipstroke laptop          # build and run the APK in the emulator
-./tipstroke test            # shared Flutter and native tests
+./tipstroke test            # shared Flutter tests
+./tipstroke legacy-test     # isolated Kotlin compatibility tests
 ./tipstroke check           # tests, lint and Android build
 ./tipstroke brushes         # native brush comparisons on a connected device
 ./tipstroke ios             # macOS simulator build with the shared editor
 ./tipstroke ios-test        # macOS tests on iPhone and iPad simulators
 ```
 
-For a USB install, enable USB debugging and confirm the device appears in `adb devices`. Debug builds use `dev.tipstroke.app.debug` and have their own local gallery. The built APK is at `app/build/outputs/apk/debug/app-debug.apk`.
+For a USB install, enable USB debugging and confirm the device appears in `adb devices`. Debug builds use `dev.tipstroke.app.debug` and have their own local gallery. The built APK is at `build/app/outputs/flutter-apk/app-debug.apk`.
 
 The laptop launcher runs the same Android app in a resizable scrcpy window. Set `TIPSTROKE_EMULATOR_WINDOW=tablet` to use the emulator's own window. Pen pressure and tilt depend on what the host and emulator pass to Android.
 
-The iOS commands use Xcode, CocoaPods and the generated `ios/TipStrokeFlutter.xcworkspace` on macOS. [Shared-editor architecture](docs/MULTIPLATFORM.md)
+The iOS commands use Xcode, CocoaPods and `ios/Runner.xcworkspace` on macOS. [Shared-editor architecture](docs/MULTIPLATFORM.md)
 
 ### GitHub releases
 
@@ -80,7 +92,7 @@ Pull requests and pushes to `stable` are tested by GitHub Actions, with a debug 
 
 To publish a numbered stable release from `stable`:
 
-1. Update `versionName` in `app/build.gradle.kts`.
+1. Update the version before the `+` in `pubspec.yaml`.
 2. Create a signed Android keystore and add these GitHub Actions repository secrets: `TIPSTROKE_SIGNING_KEY` (the keystore encoded with `base64 -w 0`), `TIPSTROKE_KEYSTORE_PASSWORD`, `TIPSTROKE_KEY_ALIAS`, and `TIPSTROKE_KEY_PASSWORD`.
 3. Push a tag on `stable` matching the version name, such as `v0.1.0`.
 

@@ -2,7 +2,7 @@
 # Exercise the real Android VIEW receiver, including its display-name handling.
 set -euo pipefail
 app=dev.tipstroke.app.debug
-adb install -r app/build/outputs/apk/debug/app-debug.apk
+adb install -r build/app/outputs/flutter-apk/app-debug.apk
 adb shell run-as "$app" mkdir -p cache/share_plus
 adb shell -T "run-as $app sh -c 'cat > cache/share_plus/document.bin'" < attachment.tipstroke
 # sys.boot_completed can precede the launcher and pending boot broadcasts.

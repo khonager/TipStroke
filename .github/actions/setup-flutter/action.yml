@@ -1,0 +1,18 @@
+name: Set up TipStroke Flutter
+description: Install the pinned Flutter SDK and resolve root package dependencies.
+runs:
+  using: composite
+  steps:
+    - uses: subosito/flutter-action@v2
+      with:
+        flutter-version: 3.50.1
+        cache: true
+    - name: Prefer the mirror for rate-limited dependencies
+      shell: bash
+      run: |
+        directory="${GRADLE_USER_HOME:-$HOME/.gradle}/init.d"
+        mkdir -p "$directory"
+        cp tools/ci-maven-central.init.gradle "$directory/tipstroke-central.gradle"
+    - name: Resolve Flutter dependencies
+      shell: bash
+      run: flutter pub get

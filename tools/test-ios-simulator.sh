@@ -7,7 +7,7 @@ result=$3
 shift 3
 xcrun simctl boot "$device"
 xcrun simctl bootstatus "$device" -b
-build_args=(-workspace ios/TipStrokeFlutter.xcworkspace -scheme TipStroke -configuration Debug
+build_args=(-workspace ios/Runner.xcworkspace -scheme Runner -configuration Debug
   -destination "platform=iOS Simulator,id=$device" -parallel-testing-enabled NO
   -derivedDataPath "$derived"
   'OTHER_SWIFT_FLAGS=$(inherited) -D TIPSTROKE_FLUTTER_HOST' CODE_SIGNING_ALLOWED=NO)

@@ -6,7 +6,7 @@
 
 Draw pressure-sensitive Bubbles over ink. Open **Canvas actions → Edit strokes** and pick the ink by number, color, tip and diameter. Use the eye to temporarily hide it, check what was underneath, and show it again. Adjust width, color or opacity, then Cancel. Repeat and Apply. Check that the bubble remains on top and can still be relit. Verify Undo, Redo and a save made during preview. With just one mark the command is **Edit last stroke**.
 
-The [replay code](../flutter_lab/lib/last_stroke.dart) retains a rolling window of consecutive eligible gestures on the same layer and frame. The [panel](../flutter_lab/lib/last_stroke_panel.dart) starts at the latest mark. Apply or reset changes before selecting another. An incompatible committed edit, Undo, Redo, closing the editor or reopening ends the window. Changing the active brush preserves it. Keep the [character creator](CHARACTER_CREATOR.md) moving alongside this work.
+The [replay code](../lib/last_stroke.dart) retains a rolling window of consecutive eligible gestures on the same layer and frame. The [panel](../lib/last_stroke_panel.dart) starts at the latest mark. Apply or reset changes before selecting another. An incompatible committed edit, Undo, Redo, closing the editor or reopening ends the window. Changing the active brush preserves it. Keep the [character creator](CHARACTER_CREATOR.md) moving alongside this work.
 
 ## Milestones
 
@@ -44,9 +44,9 @@ The [replay code](../flutter_lab/lib/last_stroke.dart) retains a rolling window 
 
 ## Progress log
 
-- M4 · [Session tests](../flutter_lab/test/last_stroke_test.dart) compare editing underneath a translucent bubble against redrawing from scratch, including a later second adjustment, hiding a stroke, autosave, undo and redo. Verified eviction and replay across 150 overlapping taps. Reviewed the picker on dark and light artwork in portrait and landscape with enlarged text. Keep the session temporary. Opening older files requires no migration.
+- M4 · [Session tests](../test/last_stroke_test.dart) compare editing underneath a translucent bubble against redrawing from scratch, including a later second adjustment, hiding a stroke, autosave, undo and redo. Verified eviction and replay across 150 overlapping taps. Reviewed the picker on dark and light artwork in portrait and landscape with enlarged text. Keep the session temporary. Opening older files requires no migration.
 
-- [M1 and M2 tests](../flutter_lab/test/last_stroke_test.dart) · Exact replay for a tap and pressure curve crossing tiles over existing ink, changed live settings, and visible non-pixel library presets at 1.75×. Verified relighting, cancel, autosave isolation, consecutive edits, undo and redo. [Editor test](../flutter_lab/test/editor_chrome_test.dart) exercises stylus input through Apply. Reviewed the floating panel on dark and light artwork at 360, 684 and 820 logical pixels wide, including enlarged text. Physical-device performance is still open.
+- [M1 and M2 tests](../test/last_stroke_test.dart) · Exact replay for a tap and pressure curve crossing tiles over existing ink, changed live settings, and visible non-pixel library presets at 1.75×. Verified relighting, cancel, autosave isolation, consecutive edits, undo and redo. [Editor test](../test/editor_chrome_test.dart) exercises stylus input through Apply. Reviewed the floating panel on dark and light artwork at 360, 684 and 820 logical pixels wide, including enlarged text. Physical-device performance is still open.
 
 - `b68e59f7` · Shared drawing surface for SVG and paint, on-device brush sorting and hiding, continuous laser trail, and experimental Soap bubble tip. Committed bubble strokes are still raster pixels. The editable stroke milestones above are open.
 

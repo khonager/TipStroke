@@ -4,7 +4,7 @@ TipStroke is a local-first drawing app for Android and iOS. Optimize for “open
 
 ## Non-negotiables
 
-- The shared mobile editor in `flutter_lab` owns the gallery, input interpretation, brush engine, editable document and user-facing controls. Implement product changes and regressions here once for both hosts. Keep per-sample drawing out of widget rebuilds.
+- The shared mobile editor in `lib/` owns the gallery, input interpretation, brush engine, editable document and user-facing controls. Implement product changes and regressions here once for both hosts. Keep per-sample drawing out of widget rebuilds.
 - The Flutter gallery automatically migrates original Jetpack Ink and UIKit drawings. Keep their source files intact. Permanent paint lives in sparse raster tiles.
 - `:core` stays free of Android, Compose, Bitmap, MotionEvent, and Jetpack Ink types.
 - Raster tile sizes belong to each storage format (128 px in Flutter, 256 px in the native format). Never copy a full canvas/layer per stroke, redraw all tiles per sample, block the input thread on I/O, or keep unlimited history.
@@ -13,24 +13,27 @@ TipStroke is a local-first drawing app for Android and iOS. Optimize for “open
 
 ## Preserve the app design
 
-Use the current Flutter editor and gallery as the visual reference unless the user asks for a design change. Before adding a control, find the closest existing equivalent and reuse its component or theme. For on-canvas controls, start with `flutter_lab/lib/editor_chrome.dart` and use `ChromeIsland` for grouped overlays such as the page navigator. Match the shared surface opacity, border, corner radius, text and icon styles, and spacing. Use `tipStrokeTheme` for dialogs and menus.
+Use the current Flutter editor and gallery as the visual reference unless the user asks for a design change. Before adding a control, find the closest existing equivalent and reuse its component or theme. For on-canvas controls, start with `lib/editor_chrome.dart` and use `ChromeIsland` for grouped overlays such as the page navigator. Match the shared surface opacity, border, corner radius, text and icon styles, and spacing. Use `tipStrokeTheme` for dialogs and menus.
 
 Review new controls next to the existing ones on the rendered screen. Check contrast and opacity over both light and dark artwork, and check placement and accessibility on narrow and wide layouts and with large text. Keep the canvas dominant.
 
 ## Modules
 
-- `flutter_lab/`: shared Dart gallery, drawing surface, project storage, native interchange and device plugin adapters.
-- `:core`: Kotlin Multiplatform document/layer/brush models, transforms, tile math, drawing contracts, undo concepts (`commonMain` / `commonTest`; JVM and iOS targets).
-- `:drawing-android`: stylus routing, Jetpack Ink authoring, sparse Android bitmap tiles, compositing, gestures.
-- `:app` embeds the Flutter module and Android plugins.
-- `ios/` embeds the Flutter module and Apple plugins. The host links `TipStrokeCore.framework` for legacy project and replay compatibility. See [iOS builds](docs/IOS.md).
+- `lib/`, `test/` and `plugins/`: shared Dart gallery, drawing surface, project storage, native interchange and device plugin adapters.
+- `legacy/core/` (`:core`): Kotlin Multiplatform document/layer/brush models, transforms, tile math, drawing contracts, undo concepts (`commonMain` / `commonTest`; JVM and iOS targets).
+- `legacy/drawing-android/` (reference tests only): stylus routing, Jetpack Ink authoring, sparse Android bitmap tiles, compositing, gestures.
+- `android/app/` launches the Flutter app and compiles historical replay support.
+- `ios/Runner/` launches Flutter and the Apple plugins. The host links `TipStrokeCore.framework` for legacy project and replay compatibility. See [iOS builds](docs/IOS.md).
 
 ## Commands
 
 ```sh
+flutter pub get
+flutter run
 ./tipstroke build
 ./tipstroke install
 ./tipstroke test
+./tipstroke legacy-test
 ./tipstroke check
 ./tipstroke linux    # native Flutter Linux desktop
 ./tipstroke laptop   # Linux, using the Android build

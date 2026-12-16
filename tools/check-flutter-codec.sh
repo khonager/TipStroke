@@ -5,7 +5,7 @@ out=build/codec-check
 mkdir -p "$out"
 case "$1" in
     android)
-        apk=$(find flutter_lab/build -name 'app-debug.apk' -print -quit)
+        apk=build/app/outputs/flutter-apk/app-debug.apk
         [ -f "$apk" ]
         adb install -r "$apk"
         aapt=$(find "$ANDROID_HOME/build-tools" -name aapt | sort -V | tail -1)
@@ -50,7 +50,7 @@ PYTHON
         diagnostics() { adb logcat -d -s AndroidRuntime:E flutter:I MediaCodec:E > "$out/runtime.log"; }
         ;;
     ios)
-        app=$(find flutter_lab/build/ios/iphonesimulator -maxdepth 1 -name '*.app' -print -quit)
+        app=$(find build/ios/iphonesimulator -maxdepth 1 -name '*.app' -print -quit)
         [ -d "$app" ]
         pkg=$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")
         device=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; print(next(d["udid"] for group in json.load(sys.stdin)["devices"].values() for d in group if d["name"].startswith("iPhone") and d["isAvailable"]))')

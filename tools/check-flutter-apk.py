@@ -31,6 +31,7 @@ def check_apk(apk, debug=False):
     with zipfile.ZipFile(apk) as archive, tempfile.TemporaryDirectory() as work:
         required = {
             b"Lio/flutter/embedding/android/FlutterActivity;",
+            b"Ldev/tipstroke/app/MainActivity;",
             b"Ldev/tipstroke/media/StylusActivity;",
             b"Ldev/tipstroke/drawing/android/LegacyRecordingBridge;",
             b"Ldev/tipstroke/drawing/android/LocalDiagnostics;",
@@ -58,7 +59,7 @@ def check_apk(apk, debug=False):
             archive.getinfo("assets/flutter_assets/kernel_blob.bin")
             for abi in ("arm64-v8a", "x86_64"):
                 archive.getinfo(f"lib/{abi}/libflutter.so")
-            print(f"Embedded debug APK {apk.stat().st_size:,} bytes")
+            print(f"Flutter debug APK {apk.stat().st_size:,} bytes")
             return
         for abi in flutter_abis:
             archive.getinfo(f"lib/{abi}/libapp.so")

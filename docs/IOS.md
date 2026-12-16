@@ -126,7 +126,7 @@ build uses the workflow run number plus seven. Version 0.1.1 starts with run 2
 (build 9). A rerun appends its attempt number (for example, `9.2`). In App Store Connect, use the existing TipStroke
 record for `de.khonager.tipstroke`.
 
-Changes to `flutter_lab` and iOS sources on `unstable` publish the shared editor.
+Changes to the Flutter app and iOS sources on `unstable` publish the shared editor.
 The shared build checks the signed device binaries and
 reports Apple's processing state and linked tester groups. To reuse existing
 internal groups when a build has none, enter the previous build number in the
@@ -209,14 +209,14 @@ No Codemagic build or Apple submission is performed merely by adding these files
 
 ## Local macOS development
 
-Install Flutter 3.50.1, CocoaPods, JDK 17 and Xcode 27.0. The regular commands prepare the embedded Flutter workspace and use the **TipStroke** scheme.
+Install Flutter 3.50.1, CocoaPods, JDK 17 and Xcode 27.0. The root Flutter project uses the **Runner** scheme and builds the TipStroke app.
 
 ```sh
 ./tipstroke ios       # build for the simulator
 ./tipstroke ios-test  # run the iPhone and iPad simulator suites
 ```
 
-To debug from Xcode, run `tools/prepare-ios-flutter-host.sh`, open `ios/TipStrokeFlutter.xcworkspace` and choose a simulator or physical device. A physical installation needs a development team under Signing & Capabilities. The checked-in Xcode project supplies the target settings for the Flutter workspace. Apple-only Gradle tasks use `-Ptipstroke.appleOnly=true`.
+To debug from Xcode, run `tools/prepare-ios-flutter-host.sh`, open `ios/Runner.xcworkspace` and choose a simulator or physical device. A physical installation needs a development team under Signing & Capabilities. The checked-in Xcode project supplies the target settings for the Flutter workspace. Apple-only Gradle tasks use `-Ptipstroke.appleOnly=true`.
 
 The checked-in project is generated deterministically using
 `python3 tools/generate-ios-project.py`. Regenerate it after adding Swift files

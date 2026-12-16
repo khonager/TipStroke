@@ -5,14 +5,19 @@ on:
     branches: [unstable]
     paths:
       - 'ios/**'
-      - 'flutter_lab/**'
-      - 'core/**'
-      - 'gradle/**'
-      - 'gradle.properties'
-      - 'gradlew'
-      - '*.gradle.kts'
+      - 'pubspec.*'
+      - 'lib/**'
+      - 'plugins/**'
+      - 'assets/**'
+      - 'test/**'
+      - 'tool/**'
+      - 'legacy/core/**'
+      - 'legacy/gradle/**'
+      - 'legacy/gradle.properties'
+      - 'legacy/gradlew'
+      - 'legacy/*.gradle.kts'
       - 'tools/*ios*'
-      - 'app/src/main/res/**'
+      - 'android/app/src/main/res/**'
       - '.github/workflows/testflight.yml'
   workflow_dispatch:
     inputs:
@@ -90,7 +95,7 @@ jobs:
           tested=$(jq -r '.head_sha' <<<"$run")
           if [[ "$tested" != "$GITHUB_SHA" ]]; then
             git fetch --no-tags --depth=1 origin "$tested"
-            git diff --exit-code "$tested" HEAD -- . ':(exclude)ios/TipStrokeUITests/**' ':(exclude)flutter_lab/plugins/tipstroke_media/ios/**' ':(exclude).github/workflows/flutter-lab-ios.yml' ':(exclude).github/workflows/testflight.yml'
+            git diff --exit-code "$tested" HEAD -- . ':(exclude)ios/TipStrokeUITests/**' ':(exclude)plugins/tipstroke_media/ios/**' ':(exclude).github/workflows/flutter-lab-ios.yml' ':(exclude).github/workflows/testflight.yml'
           fi
           while true; do
             result=$(gh api "$endpoint/jobs" --jq '.jobs[] | select(.name == "build") | (.conclusion // .status)')
@@ -106,8 +111,8 @@ jobs:
     if: ${{ !cancelled() && (needs.verify.result == 'success' || needs.verify.result == 'skipped') }}
     runs-on: xcode-27
     env:
-      XCODE_PROJECT: ios/TipStrokeFlutter.xcodeproj
-      XCODE_CONTAINER: ios/TipStrokeFlutter.xcworkspace
+      XCODE_PROJECT: ios/Runner.xcodeproj
+      XCODE_CONTAINER: ios/Runner.xcworkspace
     steps:
       - uses: actions/checkout@v4
       - uses: maxim-lobanov/setup-xcode@v1
@@ -123,7 +128,7 @@ jobs:
         with:
           flutter-version: 3.50.1
           cache: true
-      - name: Prepare embedded Flutter workspace
+      - name: Prepare Flutter workspace
         run: tools/prepare-ios-flutter-host.sh
 
       - name: Check Apple credential availability
@@ -144,7 +149,7 @@ jobs:
       - name: Compile release for iPhone and iPad while signing is unavailable
         if: steps.credentials.outputs.ready != 'true'
         run: |
-          xcodebuild build -workspace "$XCODE_CONTAINER" -scheme TipStroke \
+          xcodebuild build -workspace "$XCODE_CONTAINER" -scheme Runner \
             -configuration Release -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO
           echo "::error::Device build succeeded. Configure the Apple secrets listed in docs/IOS.md and rerun this job to sign and upload."
           exit 1
@@ -172,13 +177,13 @@ jobs:
         run: |
           build=$((7 + GITHUB_RUN_NUMBER))
           if (( GITHUB_RUN_ATTEMPT > 1 )); then build="$build.$GITHUB_RUN_ATTEMPT"; fi
-          xcode-project build-ipa --workspace "$XCODE_CONTAINER" --scheme TipStroke \
+          xcode-project build-ipa --workspace "$XCODE_CONTAINER" --scheme Runner \
             --archive-xcargs "CURRENT_PROJECT_VERSION=$build"
 
       - name: Report Xcode archive and export errors
         if: failure() && steps.archive.outcome == 'failure'
         run: |
-          log="/tmp/xcodebuild_logs/TipStrokeFlutter.log"
+          log="/tmp/xcodebuild_logs/Runner.log"
           if [[ -f "$log" ]]; then
             grep -Ei 'error:|error distributing|exportArchive|No space left on device' "$log" | tail -25 || true
           fi

@@ -2,9 +2,11 @@
 
 ## Status on 16 December 2026
 
-The Android app builds without `:drawing-android`. Its eleven [compatibility files](../app/src/compat/kotlin/dev/tipstroke/drawing/android) cover local diagnostics and historical replay. The reference module also compiles those sources so its tests exercise the same implementation. Live recording, authoring, export service, canvas and native eraser remain in the reference module. The app still needs `:core` and Ink rendering. No original editor sources were discarded.
+The Android app builds without `:drawing-android`. Its eleven [compatibility files](../android/app/src/compat/kotlin/dev/tipstroke/drawing/android) cover local diagnostics and historical replay. The reference module also compiles those sources so its tests exercise the same implementation. Live recording, authoring, export service, canvas and native eraser remain in the reference module. The app compiles the common Kotlin sources from `legacy/core` and uses Ink rendering. No original editor sources were discarded.
 
-Both debug and unsigned release APKs passed the packaging check using existing Flutter AARs. The release dependency report excluded Ink authoring, input prediction and `:drawing-android`. Android lint, 274 Android unit tests and 90 core JVM tests passed. A fresh Flutter build, signed upgrade and physical device checks remain open. The local Dart 3.11.5 cannot resolve the pinned XML package and the Nix toolchain fetch timed out.
+The root Flutter app uses the Android Flutter Gradle plugin and the iOS Runner workspace. The separate `legacy/` Gradle project runs the native reference suites and builds the Apple framework. A minimal Dart entry point with the real Android host, media plugin and cached Flutter Gradle plugin passed debug assembly, lint and APK checks. The debug launcher is still `dev.tipstroke.app.MainActivity`.
+
+Before the root migration both debug and unsigned release APKs passed the packaging check using existing Flutter AARs. The release dependency report excluded Ink authoring, input prediction and `:drawing-android`. Android lint, 274 Android unit tests and 90 core JVM tests passed. A fresh Flutter build, signed upgrade and physical device checks remain open. The local Dart 3.11.5 cannot resolve the pinned XML package and the Nix toolchain fetch timed out.
 
 On iOS, staging now keeps the copied progress files even if building the optional Android replay fails. The damaged-index check in `ProjectExchangeTests.testStageEditableFlutterCopy` still needs Xcode verification.
 
@@ -36,7 +38,7 @@ Before extraction, 100 of the 200 Kotlin files were tests. The host now compiles
 ### 1. Capture the reference while both implementations are available
 
 - [ ] Start with the existing [native transfer workflow](../.github/workflows/flutter-native-project-import.yml). Save its partial tile, translucent pixel and stacked animation packages with expected decoded pixels and metadata in a shared fixture directory. Preserve the reverse check that the original reader can open a Flutter export.
-- [x] Move the frozen recording and PNG to [shared fixtures](../flutter_lab/test/fixtures/recording). Both match the originals byte for byte. Flutter and Android tests use the shared location.
+- [x] Move the frozen recording and PNG to [shared fixtures](../test/fixtures/recording). Both match the originals byte for byte. Flutter and Android tests use the shared location.
 - [ ] Add native-generated recordings for versions 2 and 3, portable fallback, mixed Apple/Android progress, and incomplete or damaged data.
 - [ ] Capture a UIKit library with stacks, photo masks, timed media and progress. Record original file hashes, IDs, layer and frame order, tile pixels, media bytes and replay checkpoints. Use synthetic drawings. Keep expected outputs independent of the replacement.
 - [ ] Preserve the preset JSON, graphite texture, custom brush pack and stamp coverage checks from `FlutterCatalogTest` and the brush reference workflow. Record how to regenerate and compare them. Keep a reproducible native reference build for device comparisons.
@@ -60,7 +62,7 @@ Before extraction, 100 of the 200 Kotlin files were tests. The host now compiles
 
 Use [all workflow rows](FLUTTER_PARITY.md#checks-for-each-workflow) as the checklist for every exclusion. Record the reference build, candidate commit, device, test or capture, observed differences and verdict per row. Mark untested behavior open. Compare preview, confirm, cancel, undo, redo and cold reopen. Matching two Flutter hosts alone cannot prove native parity.
 
-| User outcome | Starting checks in flutter_lab/test | Required comparison |
+| User outcome | Starting checks in test | Required comparison |
 | --- | --- | --- |
 | Open and keep old artwork | native_import, native_copy_paint, native_timeline_package, gallery_transfer | Direct upgrade and interrupted retry produce one editable copy. Preserve original bytes, existing edits, stack order, Trash and vault placement. Round-trip 256 px native tiles through 128 px Flutter tiles including edges and alpha. |
 | Draw with the same control | stylus_input, stylus_hover, recorded_brush_scene, brush_exchange | Physical S25 and Apple Pencil checks for latency, pressure, tilt, palm rejection, buttons, eraser, hover and quick strokes. Compare brush defaults and custom imports. |
@@ -76,4 +78,4 @@ Require untouched originals and exact lossless artwork fixture pixels. Treat rep
 - [ ] Rehearse a clean checkout with candidate directories absent. Check Gradle settings, `tipstroke`, APK checks, Android, brush, import and multiplatform workflows, `tools/build-ios-shared.sh`, `tools/generate-ios-project.py`, Codemagic and build docs. Verify no hidden fixture paths, generated assets or cached framework dependencies remain.
 - [ ] Publish the proposed deletion list for review in this document with evidence for each group, remaining compatibility dependencies and measured gains. Keep groups needed for required outcomes until they pass. Roll back by restoring the normal build graph and discarding trial artifacts. Never require users to convert or overwrite originals.
 
-**Next task** — Verify the damaged-index staging test on macOS and rebuild the Android Flutter AAR with the pinned SDK. On each host upgrade a known layered project with damaged optional history. Export full-size PNG, reopen the editable copy and repeat with animation. Confirm intact originals and report missing content. Test Flutter replay copying separately from playback.
+**Next task** — Verify the damaged-index staging test on macOS and build the full Android APK with the pinned SDK. On each host upgrade a known layered project with damaged optional history. Export full-size PNG, reopen the editable copy and repeat with animation. Confirm intact originals and report missing content. Test Flutter replay copying separately from playback.

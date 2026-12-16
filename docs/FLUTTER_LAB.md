@@ -57,13 +57,13 @@ Dart now handles the brush math on both platforms. Legacy Jetpack Ink preview pr
 
 ### Build the embedded iOS editor
 
-On macOS with Flutter 3.50.1, CocoaPods, JDK 17 and Xcode installed, run `./tipstroke ios` to build the embedded editor and `./tipstroke ios-test` to exercise it on the iPhone and iPad simulators. To run from Xcode, prepare the host with `tools/prepare-ios-flutter-host.sh`, then open `ios/TipStrokeFlutter.xcworkspace` and select the **TipStroke** scheme. The workspace links the engine, app assets and plugin registrant into the existing app bundle.
+On macOS with Flutter 3.50.1, CocoaPods, JDK 17 and Xcode installed, run `./tipstroke ios` to build the embedded editor and `./tipstroke ios-test` to exercise it on the iPhone and iPad simulators. To run from Xcode, prepare the host with `tools/prepare-ios-flutter-host.sh`, then open `ios/Runner.xcworkspace` and select the **Runner** scheme. The workspace links the engine, app assets and plugin registrant into the existing app bundle.
 
 The **Embedded Flutter editor on iPhone** workflow exercises the same native gallery entry on the simulator, creates a drawing, checks the ink after terminating and reopening the app, and examines the saved tile data. Its result bundle includes before-and-after screenshots.
 
 ## Measuring this migration
 
-Run `flutter test` from `flutter_lab` for the shared regression suite and `flutter test tool/incremental_save_benchmark_test.dart -r expanded` for the autosave workload. On an 8192² sparse canvas with 368 allocated tiles, 12 successive single-tile edits in one Linux run took 7.3 ms median and 14.5 ms maximum to save incrementally. The former full-image snapshot path took 99.7 ms median in the same run. This measures save time on a cloud CPU.
+Run `flutter test` from the repository root for the shared regression suite and `flutter test tool/incremental_save_benchmark_test.dart -r expanded` for the autosave workload. On an 8192² sparse canvas with 368 allocated tiles, 12 successive single-tile edits in one Linux run took 7.3 ms median and 14.5 ms maximum to save incrementally. The former full-image snapshot path took 99.7 ms median in the same run. This measures save time on a cloud CPU.
 
 At fit zoom, each screen pixel can cover many original ink pixels. The shared editor averages premultiplied color and alpha in each occupied tile before uploading its reduced texture. Zooming back in reads the original tile again. Gallery thumbnails and full-screen previews average the saved artwork over each output pixel. These views can show fine strokes between sample centers without allocating an 8192² display bitmap.
 
@@ -84,7 +84,7 @@ The cloud Flutter test applied 20 pointer updates over 120 document pixels. Each
 | Eraser | 179 | 4.5 |
 | Smudge | 208 | 70 |
 
-Run `flutter test tool/large_brush_benchmark_test.dart -r expanded` from `flutter_lab` to repeat the workload at 64, 256 and 512 px. These CPU-side debug timings exclude display refresh and stylus delivery. Pencil and Smudge still process individual pixels across the brush footprint.
+Run `flutter test tool/large_brush_benchmark_test.dart -r expanded` from the repository root to repeat the workload at 64, 256 and 512 px. These CPU-side debug timings exclude display refresh and stylus delivery. Pencil and Smudge still process individual pixels across the brush footprint.
 
 ## Signed Android comparison for 0.1.0-flutter.5
 
@@ -101,7 +101,7 @@ Both editors displayed the strokes again after redo through 4096². At 8192² th
 
 ## Capacity measurements for 0.1.0-flutter.3
 
-The Flutter engine trial replays real brush operations, rewinds and reapplies every retained edit, and compares the serialized document byte for byte after redoing and reopening it. Run `flutter test tool/capacity_benchmark_test.dart -r expanded` inside `flutter_lab`. The measurements below come from one Linux Flutter test process.
+The Flutter engine trial replays real brush operations, rewinds and reapplies every retained edit, and compares the serialized document byte for byte after redoing and reopening it. Run `flutter test tool/capacity_benchmark_test.dart -r expanded` inside the repository root. The measurements below come from one Linux Flutter test process.
 
 | Workload | Allocated layer tiles | Raw tile pixels | Save and reopen |
 | --- | ---: | ---: | --- |
@@ -147,7 +147,7 @@ Direct dragging inside a selection and Transform share the same cached preview a
 
 The preview uses a separate repaint boundary aligned to the editor camera, with two textures capped at 768 pixels on the longest edge. The moving pixels are composited above the stationary artwork during the gesture. Applying samples the original tiles at document resolution and preserves layer order.
 
-Run `flutter test tool/selection_drag_benchmark_test.dart -r expanded` from `flutter_lab` to time steady movement of a 512 × 512 selection. The benchmark measures pointer handling and the Flutter test frame after warmup. It excludes initial capture, final placement and physical display timing.
+Run `flutter test tool/selection_drag_benchmark_test.dart -r expanded` from the repository root to time steady movement of a 512 × 512 selection. The benchmark measures pointer handling and the Flutter test frame after warmup. It excludes initial capture, final placement and physical display timing.
 
 ## Vector drawings
 

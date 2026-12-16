@@ -3,10 +3,15 @@ on:
   push:
     branches: [unstable]
     paths:
-      - 'app/src/compat/**'
-      - 'gradle.properties'
-      - 'flutter_lab/**'
-      - 'drawing-android/src/**'
+      - 'android/app/src/compat/**'
+      - 'legacy/gradle.properties'
+      - 'pubspec.*'
+      - 'lib/**'
+      - 'plugins/**'
+      - 'assets/**'
+      - 'test/**'
+      - 'tool/**'
+      - 'legacy/drawing-android/src/**'
       - '.github/workflows/flutter-native-project-import.yml'
   workflow_dispatch:
 
@@ -30,9 +35,8 @@ jobs:
       - name: Generate layered project with the Android persistence engine
         env:
           TIPSTROKE_FLUTTER_FIXTURE_DIR: ${{ runner.temp }}/native-raster
-        run: ./gradlew --init-script tools/ci-maven-central.init.gradle :drawing-android:testDebugUnitTest --tests '*FlutterTransferFixtureTest.nativeProjectWithPartialTileAndTranslucentPixel' --tests '*ProcessRecordingTest.frozenV1RecordingKeepsItsOriginalPixels' --tests '*ProjectTransferTest.batchRoundTripPreservesProjectBytesAnimationAndStacksWithoutReplacingOriginals'
+        run: legacy/gradlew -p legacy --init-script "$PWD/tools/ci-maven-central.init.gradle" :drawing-android:testDebugUnitTest --tests '*FlutterTransferFixtureTest.nativeProjectWithPartialTileAndTranslucentPixel' --tests '*ProcessRecordingTest.frozenV1RecordingKeepsItsOriginalPixels' --tests '*ProjectTransferTest.batchRoundTripPreservesProjectBytesAnimationAndStacksWithoutReplacingOriginals'
       - name: Import, edit, and reopen the Flutter copy
-        working-directory: flutter_lab
         env:
           TIPSTROKE_FLUTTER_FIXTURE_DIR: ${{ runner.temp }}/native-raster
         run: flutter test test/native_import_test.dart
@@ -41,9 +45,8 @@ jobs:
         env:
           TIPSTROKE_NATIVE_RETURN_PACKAGE: ${{ runner.temp }}/returned.tipstroke
           TIPSTROKE_EDITED_PACKAGE: ${{ runner.temp }}/native-raster_edited.tipstroke
-        run: ./gradlew --init-script tools/ci-maven-central.init.gradle :drawing-android:testDebugUnitTest --tests '*FlutterTransferFixtureTest.readFlutterPackageInNativeEditor'
+        run: legacy/gradlew -p legacy --init-script "$PWD/tools/ci-maven-central.init.gradle" :drawing-android:testDebugUnitTest --tests '*FlutterTransferFixtureTest.readFlutterPackageInNativeEditor'
       - name: Replay the native re-export in Flutter
-        working-directory: flutter_lab
         env:
           TIPSTROKE_NATIVE_RETURN_PACKAGE: ${{ runner.temp }}/returned.tipstroke
         run: flutter test test/native_import_test.dart --plain-name 'Flutter reads its recording after Android imports and re-exports the project'

@@ -2,7 +2,9 @@
 
 ## Shared editor
 
-`flutter_lab` contains the mobile gallery, brush engine, editable document and drawing surface. Android and iOS embed it and supply system pickers, storage and media integration. Linux runs the Android APK. [Platform boundaries](MULTIPLATFORM.md)
+The repository root is a Flutter application. [lib/main.dart](../lib/main.dart) opens the gallery and editor. Run `flutter run` from the root with Flutter 3.50.1. The Linux runner uses GTK. Android and iOS supply stylus, storage, media and system integration through [plugins](../plugins).
+
+The Android app uses Flutter’s Gradle plugin directly. It compiles the historical replay reader, bounded diagnostics and common Kotlin sources from `legacy/core`. The original native editor and its C++ eraser are isolated in the separate legacy Gradle build. On iOS the Runner scheme builds the TipStroke product, registers plugins through CocoaPods and uses the legacy Apple framework for old documents. [Platform boundaries](MULTIPLATFORM.md)
 
 ## Historical native architecture
 
@@ -247,7 +249,7 @@ compatibility needs a lossless migration/import design before it can be enabled.
 
 ## Source directories
 
-Shared core/UI code and portable tests live under `src/commonMain/kotlin` and `src/commonTest/kotlin`. Android entry points still use `src/main/kotlin` and `src/test/kotlin`. The `core/bin/` and `desktop/bin/` directories are IDE-generated copies, ignored by Git and not Gradle source roots.
+Shared core/UI code and portable tests live under `src/commonMain/kotlin` and `src/commonTest/kotlin`. Android entry points still use `src/main/kotlin` and `src/test/kotlin`. The `legacy/core/bin/` and `desktop/bin/` directories are IDE-generated copies, ignored by Git and not Gradle source roots.
 
 ## Media canvases (Android)
 

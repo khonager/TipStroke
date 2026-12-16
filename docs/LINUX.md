@@ -9,7 +9,7 @@ nix develop
 ./tipstroke linux
 ```
 
-With Flutter 3.50.1 on your PATH, the equivalent commands are `cd flutter_lab` and `flutter run -d linux`. Use `flutter build linux --release` in the same directory for a release bundle. The build needs Clang, CMake, Ninja, pkg-config, GTK 3 and libportal development headers. Video import and MP4 export use FFmpeg and ffprobe on PATH. The desktop file picker and email attachments use the XDG desktop portal.
+With Flutter 3.50.1 on your PATH, run `flutter run -d linux` at the repository root. Use `flutter build linux --release` in the same directory for a release bundle. The build needs Clang, CMake, Ninja, pkg-config, GTK 3 and libportal development headers. Video import and MP4 export use FFmpeg and ffprobe on PATH. The desktop file picker and email attachments use the XDG desktop portal.
 
 The desktop editor stores drawings under the user's XDG data directory. Transfer drawings from mobile or Pantheon with editable `.tipstroke` exports. Linux vault access uses an app passcode. Keep a copy of that passcode, as the mobile notification-based reset is unavailable on desktop. Flutter drawing progress replays on Linux. For recordings from the original Android editor, use the mobile replay converter.
 
