@@ -23,6 +23,46 @@ void main() {
       ..color = 0xffef3020;
   }
 
+  testWidgets('lifting a stabilized finger outside removes the final desk dab', (
+    t,
+  ) async {
+    final view = CanvasSnapshot(t);
+    final doc = await open(view);
+    view.paper.widget.gestures.drag = FingerDrag.draw;
+    doc
+      ..nib = InkNib.stabilized
+      ..changeTipSize(36);
+    final history = doc.undoCount;
+    final before = await view.pixels();
+    final finger = await t.startGesture(view.screen(128, 80));
+    for (var i = 1; i <= 12; i++) {
+      await finger.moveTo(
+        view.screen(128, 80 + i * 10.0),
+        timeStamp: Duration(milliseconds: 16 * i),
+      );
+    }
+    await t.pump();
+    final preview = await view.pixels();
+    final sample = view.screen(128, 145);
+    final x = sample.dx.floor(), y = sample.dy.floor();
+    expect(preview(x, y), isNot(before(x, y)));
+    await finger.up();
+    await t.pump();
+    final after = await view.pixels();
+    final top = view.screen(128, 130).dy.ceil();
+    final bottom = view.screen(128, 225).dy.floor();
+    for (var row = top; row <= bottom; row++) {
+      for (var col = x - 60; col <= x + 60; col++) {
+        if (after(col, row) != before(col, row)) {
+          fail('Desk preview remained at ($col, $row) after finger lift');
+        }
+      }
+    }
+    expect(doc.read(128, 127), doc.color);
+    expect(doc.undoCount, history + 1);
+    await view.close();
+  });
+
   testWidgets('a single stroke runs across the desk and paper, then back', (
     t,
   ) async {

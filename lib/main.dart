@@ -5316,7 +5316,6 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
       _deskStroke.clear();
       _schedule();
     }
-    if (active == e.pointer) _deskStroke.clear();
     widget.vector?.end(e.pointer, logical(e.localPosition), cancel: cancel);
     pointers.remove(e.pointer);
     touchPointers.remove(e.pointer);
@@ -5428,6 +5427,9 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
             emptyErase = erasing && !changed;
           }
         }
+        // Queued samples and the final stabilized point can still emit
+        // off-page dabs during release. Clear them after the stroke finishes.
+        _deskStroke.clear();
         active = null;
         stylus = false;
         draft = null;
