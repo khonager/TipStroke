@@ -138,14 +138,14 @@ class ProgressRecording {
       'Recording reached its encoding queue limit.',
     }.contains(stopped);
     if (resume) {
-      await File('${directory.path}/stopped.txt').delete();
       stopped = null;
+      // Preserve every old step until the artist edits the drawing. This
+      // gives them time to choose unlimited recording after an import.
+      _queue(doc.snapshotForDisk(currentFrameOnly: true), resuming: true);
+      return;
     }
     if (stopped == null &&
-        (_ids.isEmpty ||
-            resume ||
-            _width != doc.width ||
-            _height != doc.height))
+        (_ids.isEmpty || _width != doc.width || _height != doc.height))
       capture(doc);
   }
 
@@ -234,7 +234,7 @@ class ProgressRecording {
     }
   }
 
-  void _queue(SketchDiskImage image) {
+  void _queue(SketchDiskImage image, {bool resuming = false}) {
     // Stroke snapshots share unchanged copy-on-write tile buffers. Charge a
     // buffer once until the last queued frame that references it is written.
     final buffers = Set<TypedData>.identity();
@@ -274,6 +274,11 @@ class ProgressRecording {
               _height = image.height;
               _ids.add(id);
               bytes += added;
+              if (resuming) {
+                // A failed or interrupted write must remain eligible to retry.
+                await File('${directory.path}/stopped.txt').delete();
+                return false;
+              }
               if (_unlimited ||
                   _ids.length <= 2 ||
                   (bytes <= budget && _ids.length <= actionLimit))
@@ -294,7 +299,7 @@ class ProgressRecording {
                 ? e.message
                 : 'Recording stopped because it could not be saved.';
             try {
-              await _persistReason();
+              if (!resuming) await _persistReason();
             } on FileSystemException {
               /* Artwork remains independently saved. */
             }

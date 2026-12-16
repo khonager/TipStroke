@@ -178,8 +178,14 @@ Automated coverage: `EditorPersistenceTest` verifies painted pixels and a positi
 
 ## Drawing-progress recording
 
-Run `flutter test test/progress_export_test.dart test/progress_replay_test.dart`
-for the shared recorder. On device, reopen a drawing stopped at its old limit,
+Run `flutter test test/replay_compatibility_test.dart test/progress_export_test.dart test/progress_replay_test.dart`
+for the shared recorder. The fixture `test/fixtures/replay-5f660d92.tipstroke`
+was exported by commit `5f660d92` with a three-step limit. It contains a blank
+step and two recorded pen marks. The third mark exists only in the artwork.
+Opening must preserve the three steps and append the current artwork before
+any sampling. The test continues drawing and transfers the project again.
+
+On device, reopen a drawing stopped at its old limit,
 check the last replay frame, then draw, smudge, erase and undo. Compare the
 last frame again after reopening and exporting. Toggle Unlimited recording
 in Replay drawing progress, reopen and check its size and saved setting.
