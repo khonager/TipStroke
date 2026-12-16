@@ -843,7 +843,23 @@ recording with 2,000 manifests and 2,000 tile files opened in 36 ms, down from
 
 The recorder also accounts for shared paint tiles once across pending frames.
 A new version of a tile is charged separately until the older frame finishes
-writing. The archive keeps its existing byte limit.
+writing. When adding a snapshot would exceed the 128 MiB queue estimate,
+one replaceable latest snapshot waits for the queue to drain. One oversized
+write is allowed. These copy-on-write references are separate from undo.
+
+The shared editor targets 32 MiB or 30,000 local steps per recording. A worker
+keeps the first and latest steps and doubles the spacing of intermediate
+checkpoints until the remaining edits fit with headroom. The endpoints can
+exceed the target. Shared blobs count once. The worker publishes the retained
+frame IDs in `retained.json` before removing discarded manifests and unused
+blobs. Later frames append in sequence. Editable export renumbers the steps
+contiguously for compatibility. Original imported replays stay separate.
+
+**Unlimited recording** is a local per-drawing setting in Replay drawing
+progress. It disables disk and step targets, while queue pressure can still
+combine rapid edits. Switching it off reapplies the targets on the next edit.
+Recordings stopped under the former limits resume with the current artwork
+when opened. Missed steps cannot be recovered.
 
 ## Dense Smudge with repeated and changing pen contact
 

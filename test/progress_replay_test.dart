@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ink_lab/progress_recording.dart';
@@ -12,6 +13,11 @@ class _Recording extends ProgressRecording {
   }
   @override
   Future<void> prepareOriginalPlayback() async {}
+  bool enabled = false;
+  @override
+  bool get unlimited => enabled;
+  @override
+  Future<void> setUnlimited(bool value) async => enabled = value;
   final frames = List.generate(3, (_) => Completer<Sketch>());
   @override
   int get count => frames.length;
@@ -20,6 +26,40 @@ class _Recording extends ProgressRecording {
 }
 
 void main() {
+  testWidgets('unlimited recording is reachable with large text on a phone', (
+    t,
+  ) async {
+    await t.binding.setSurfaceSize(const Size(360, 720));
+    addTearDown(() => t.binding.setSurfaceSize(null));
+    final recording = _Recording();
+    await t.pumpWidget(
+      MaterialApp(
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context)
+              .copyWith(textScaler: TextScaler.linear(1.4)),
+          child: child!,
+        ),
+        home: Builder(
+          builder: (context) => TextButton(
+            onPressed: () => showDrawingProgress(context, recording, 'Replay'),
+            child: const Text('Open'),
+          ),
+        ),
+      ),
+    );
+    await t.tap(find.text('Open'));
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 350));
+    final control = find.byType(Switch);
+    await t.ensureVisible(control);
+    await t.pump();
+    await t.tap(control);
+    await t.pump();
+    expect(recording.unlimited, isTrue);
+    expect(t.widget<Switch>(control).value, isTrue);
+    expect(t.takeException(), isNull);
+  });
+
   testWidgets(
     'scrubbing reports the displayed frame and keeps controls in place',
     (t) async {

@@ -1,5 +1,7 @@
 # TipStroke work board
 
+**Drawing progress · Continuous recording.** Replay drawing progress shows the recording size and a per-drawing Unlimited recording switch. The shared recorder keeps the first and newest checkpoints, samples intermediate steps as storage grows and combines pending changes under queue pressure. Older recordings stopped by limits resume at the current artwork. Tests cover repeated sampling, shared tiles, undo, packaging, reopening and large text. Next, check long smudge and eraser sessions on S25 and iPad, including storage growth, frame pacing during cleanup and the final exported frame.
+
 **[Editable strokes → progress and next task](EDITABLE_STROKES.md)** · M4 now supports a rolling session of recent strokes. On the S25, use Canvas actions → Edit strokes, identify an earlier stroke with the eye control, and check overlap, editing latency, evictions and memory pressure. Keep session data out of project files.
 
 **Gallery selection · Implemented.** Hold and release a drawing to begin selection. Duplicate and Trash share the toolbar with Select All and Export when space permits. [Gallery grid tests](../test/gallery_grid_test.dart) cover cancellation, returning after a drag, slight finger movement, stacking, reordering and both toolbar layouts. Check long presses near a scroll edge and large system text on device.

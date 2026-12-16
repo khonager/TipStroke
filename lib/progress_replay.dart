@@ -149,6 +149,23 @@ class _ReplayState extends State<_Replay> {
     }
   }
 
+  bool saving = false;
+  String? settingError;
+
+  Future<void> changeLimit(bool value) async {
+    setState(() {
+      saving = true;
+      settingError = null;
+    });
+    try {
+      await widget.recording.setUnlimited(value);
+    } on Exception {
+      settingError = 'Could not save this recording setting.';
+    } finally {
+      if (mounted) setState(() => saving = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final r = widget.recording, n = r.count;
@@ -222,6 +239,18 @@ class _ReplayState extends State<_Replay> {
                 ),
               ],
             ),
+            if (r.sampled)
+              const Text('Some middle steps were skipped to save space.'),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Unlimited recording'),
+              subtitle: Text(r.unlimited
+                  ? 'This drawing can use all available storage. Rapid edits may still be combined.'
+                  : 'After 32 MiB or 30,000 steps, keep the first and latest steps and thin out the middle.'),
+              value: r.unlimited,
+              onChanged: saving ? null : changeLimit,
+            ),
+            if (settingError != null) Text(settingError!),
           ],
         ),
       ),

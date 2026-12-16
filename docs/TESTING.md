@@ -178,6 +178,13 @@ Automated coverage: `EditorPersistenceTest` verifies painted pixels and a positi
 
 ## Drawing-progress recording
 
+Run `flutter test test/progress_export_test.dart test/progress_replay_test.dart`
+for the shared recorder. On device, reopen a drawing stopped at its old limit,
+check the last replay frame, then draw, smudge, erase and undo. Compare the
+last frame again after reopening and exporting. Toggle Unlimited recording
+in Replay drawing progress, reopen and check its size and saved setting.
+Disable it and make another edit to reapply sampling.
+
 Run `legacy/gradlew -p legacy :drawing-android:testDebugUnitTest --tests '*ProcessRecordingTest'` for exact raster replay across tile boundaries, Pencil segment replay, eraser transactions, undo branches, save/reopen/continue, seeking, layer changes, corrupt-file isolation, the storage cap, GIF output, complete settings round-trip, and frozen v1 fixtures. Native Ink and MP4 require `legacy/gradlew -p legacy :drawing-android:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=dev.tipstroke.drawing.android.ProcessRecordingInstrumentedTest` on Android. The native test checks exact final Ink pixels, compact sample storage, and an MP4 that the platform decoder can open.
 
 Manual first-version test:
@@ -186,7 +193,7 @@ Manual first-version test:
 2. Open **Export → Drawing progress**. Play, pause, restart, and scrub. Compare the end with the canvas. Return to drawing and verify the artwork/undo stack did not change.
 3. Save, leave, reopen, add more marks, and replay again. Earlier strokes must retain their original brush settings. Export MP4 and GIF and open both outside TipStroke.
 4. Open an old raster-only project: replay starts from its current artwork, not its lost past. Imported-image and animation projects show the unsupported-operation stop reason.
-5. Import a 32×32 image during recording, enlarge it past 16×, move/rotate it, erase and undo its mask, then paint on another layer. Replay and export must reach the current artwork, including after reopening. A legacy image-stopped recording must resume with an explicit current-artwork checkpoint and a gap notice. Canvas resizing still stops recording with a reason and preserves the earlier prefix. Stress large selections/undo to exercise the queue/archive limits.
+5. Import a 32×32 image during recording, enlarge it past 16×, move/rotate it, erase and undo its mask, then paint on another layer. Replay and export must reach the current artwork, including after reopening. A legacy image-stopped recording must resume with an explicit current-artwork checkpoint and a gap notice. In the shared editor, resizing keeps earlier steps and continues recording. Stress large selections/undo to exercise the queue/archive limits.
 6. Test rapid stylus input and long sessions on the physical tablet with recording enabled; watch frame pacing, memory, and heat. Native Ink exactness must be rechecked whenever its dependency changes.
 
 `AnimatedFillTest` covers circular wave shape and speed, transparent and flattened

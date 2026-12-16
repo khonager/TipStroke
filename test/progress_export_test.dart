@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' show Random;
 import 'dart:typed_data';
 
 import 'package:archive/archive.dart';
@@ -8,6 +9,7 @@ import 'package:image/image.dart' as img;
 import 'package:ink_lab/sketch.dart';
 import 'package:ink_lab/sketch_store.dart';
 import 'package:ink_lab/progress_recording.dart';
+import 'package:ink_lab/progress_package.dart';
 import 'package:ink_lab/motion_export.dart';
 import 'package:ink_lab/artwork_export.dart';
 import 'package:ink_lab/gallery_thumbnail.dart';
@@ -103,11 +105,15 @@ void main() {
       recorder.capture(doc);
       dab(doc, 0xff559933);
       recorder.capture(doc);
+      for (var i = 0; i < 20; i++) {
+        dab(doc, 0xff559900 + i);
+        recorder.capture(doc);
+      }
       await recorder.drained;
-      expect(recorder.stopped, contains('encoding queue'));
-      expect(recorder.count, 4);
+      expect(recorder.stopped, isNull);
+      expect(recorder.count, 5);
       expect((await recorder.frame(3)).read(8, 8), 0xff227733);
-      expect(doc.read(8, 8), 0xff559933);
+      expect((await recorder.frame(4)).read(8, 8), doc.read(8, 8));
     },
   );
   test(
@@ -158,20 +164,146 @@ void main() {
       expect(await damaged.readAsString(), '{"format":');
     },
   );
-  test('recording stops on budget and leaves artwork writable', () async {
+  test('tiny budgets retain endpoints and recover pruned undo pixels', () async {
     final doc = Sketch(width: 32, height: 32);
     final r = ProgressRecording(dir, budget: 5);
     await r.open(doc);
+    for (final c in [0xff112233, 0xffaabbcc]) {
+      dab(doc, c);
+      r.capture(doc);
+    }
     await r.drained;
-    expect(r.stopped, contains('storage limit'));
-    expect(r.count, 0);
-    expect(progressSource(r, 128, 128).fps, 12);
-    dab(doc, 0xff123456);
-    expect(doc.read(8, 8), 0xff123456);
+    expect(r.stopped, isNull);
+    expect(r.count, 2);
+    expect(await dir.list(recursive: true).where((e) => e.path.endsWith('.z')).length, 1);
+    doc.undo();
+    r.capture(doc);
+    await r.drained;
     final reopened = ProgressRecording(dir);
     await reopened.open(doc);
-    expect(reopened.stopped, contains('storage limit'));
+    expect(reopened.sampled, isTrue);
+    expect(reopened.bytes, r.bytes);
+    expect((await reopened.frame(0)).read(8, 8), 0);
+    expect((await reopened.frame(1)).read(8, 8), 0xff112233);
   });
+
+  test('repeated sampling spreads steps across time and packages contiguous frames', () async {
+    final doc = Sketch(width: 256, height: 32);
+    dab(doc, 0xffabcdef, x: 180);
+    final r = ProgressRecording(dir, actionLimit: 6);
+    await r.open(doc);
+    for (var i = 1; i <= 19; i++) {
+      dab(doc, 0xff000000 + i);
+      r.capture(doc);
+    }
+    await r.drained;
+    expect(r.stopped, isNull);
+    expect(r.count, inInclusiveRange(3, 6));
+    final project = Directory('${dir.path}/import');
+    await installPackagedProgress(dir, project);
+    final copy = ProgressRecording(Directory('${project.path}/sketch.bin.progress'));
+    await copy.open(doc);
+    expect(copy.count, r.count);
+    expect(copy.sampled, isFalse);
+    final colors = <int>[];
+    for (var i = 0; i < r.count; i++) {
+      final frame = await copy.frame(i);
+      expect(frame.read(180, 8), 0xffabcdef);
+      expect(frame.read(8, 8), (await r.frame(i)).read(8, 8));
+      colors.add(frame.read(8, 8) & 255);
+    }
+    expect(colors.first, 0);
+    expect(colors.last, 19);
+    expect(colors, contains(8));
+    expect(colors, orderedEquals(colors.toSet().toList()..sort()));
+  });
+
+  test('interrupted cleanup ignores leftovers but reports a lost retained frame', () async {
+    final doc = Sketch(width: 32, height: 32);
+    final r = ProgressRecording(dir, actionLimit: 2);
+    await r.open(doc);
+    dab(doc, 0xffabcdef);
+    r.capture(doc);
+    await r.drained;
+    final old = File('${dir.path}/frame-000001.json');
+    final obsolete = await old.readAsBytes();
+    dab(doc, 0xff123456);
+    r.capture(doc);
+    await r.drained;
+    expect(await old.exists(), isFalse);
+    await old.writeAsBytes(obsolete);
+    final reopened = ProgressRecording(dir);
+    await reopened.open(doc);
+    expect(reopened.count, 2);
+    expect((await reopened.frame(1)).read(8, 8), 0xff123456);
+    reopened.capture(doc);
+    await reopened.drained;
+    expect(reopened.count, 3);
+    await File('${dir.path}/frame-000002.json').delete();
+    final damaged = ProgressRecording(dir);
+    await damaged.open(doc);
+    expect(damaged.stopped, contains('missing'));
+    expect(await File('${dir.path}/frame-000003.json').exists(), isTrue);
+  });
+
+  test('large shared pixels leave room for intermediate steps', () async {
+    final doc = Sketch(width: 256, height: 128);
+    dab(doc, 0xffabcdef, x: 180);
+    final tile = doc.snapshotForDisk().layers.single.tiles.values.single;
+    final rng = Random(42);
+    for (var i = 0; i < tile.length; i++) {
+      tile[i] = 0xff000000 | rng.nextInt(1 << 24);
+    }
+    final start = ProgressRecording(Directory('${dir.path}-estimate'));
+    addTearDown(() => start.directory.delete(recursive: true));
+    await start.open(doc);
+    await start.drained;
+    final budget = start.bytes + 8000;
+    expect(start.bytes, greaterThan(budget * .75));
+    final r = ProgressRecording(dir, budget: budget);
+    await r.open(doc);
+    for (var i = 1; i <= 24; i++) {
+      dab(doc, 0xff000000 + i);
+      r.capture(doc);
+      await r.drained;
+      if (r.sampled) break;
+    }
+    expect(r.sampled, isTrue);
+    expect(r.count, greaterThan(2));
+    expect(r.bytes, lessThanOrEqualTo(budget));
+    expect((await r.frame(1)).read(180, 8), doc.read(180, 8));
+  });
+
+  test('legacy limits resume and unlimited recording persists per drawing', () async {
+    final doc = Sketch(width: 32, height: 32);
+    ProgressRecording recorder() => ProgressRecording(dir, budget: 5, actionLimit: 2);
+    final r = recorder();
+    await r.open(doc);
+    await r.drained;
+    await File('${dir.path}/stopped.txt').writeAsString('Recording reached its storage limit.');
+    dab(doc, 0xff112233);
+    final resumed = recorder();
+    await resumed.open(doc);
+    await resumed.drained;
+    expect(resumed.stopped, isNull);
+    expect((await resumed.frame(1)).read(8, 8), 0xff112233);
+    await resumed.setUnlimited(true);
+    final unlimited = recorder();
+    await unlimited.open(doc);
+    expect(unlimited.unlimited, isTrue);
+    for (var i = 0; i < 8; i++) {
+      dab(doc, 0xff223300 + i);
+      unlimited.capture(doc);
+    }
+    await unlimited.drained;
+    expect(unlimited.count, 10);
+    await unlimited.setUnlimited(false);
+    unlimited.capture(doc);
+    await unlimited.drained;
+    expect(unlimited.count, 2);
+    expect((await unlimited.frame(1)).read(8, 8), doc.read(8, 8));
+  });
+
   test('a play-once GIF omits the loop extension and retains both frames', () async {
     final doc = Sketch(width: 16, height: 16);
     dab(doc, 0xffff0000);

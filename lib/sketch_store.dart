@@ -492,15 +492,27 @@ class SketchStore {
   });
   Future<void> readVersion(Sketch doc, File manifest) =>
       _exclusive(() => _load(doc, manifest));
-  Future<int> saveCaptured(SketchDiskImage image, int remainingBytes) =>
-      _exclusive(() => _commit(image, remainingBytes: remainingBytes));
+  bool _prunedArchive = false;
+
+  Future<void> saveCaptured(
+    SketchDiskImage image,
+    Future<bool> Function(int added) publish,
+  ) => _exclusive(() async {
+    final added = await _commit(image, countBytes: true);
+    if (await publish(added)) {
+      // Undo can return an old buffer whose blob was removed by thinning.
+      // From here on only reuse names still known to be live.
+      _prunedArchive = true;
+      _previousBlobs.clear();
+    }
+  });
 
   Future<void> save(Sketch doc) {
     final image = doc.snapshotForDisk();
     return _exclusive(() => _commit(image));
   }
 
-  Future<int> _commit(SketchDiskImage image, {int? remainingBytes}) async {
+  Future<int> _commit(SketchDiskImage image, {bool countBytes = false}) async {
     var archiveBytes = 0;
     if (await _identity() != _base)
       throw StateError('This sketch was changed by another editor.');
@@ -517,7 +529,7 @@ class SketchStore {
     final references = <String>{};
     bool known(String? name) =>
         name != null &&
-        (retainVersions ||
+        ((retainVersions && !_prunedArchive) ||
             _currentBlobs.contains(name) ||
             _previousBlobs.contains(name));
     String fileForBytes(Uint8List bytes, String extension) {
@@ -595,13 +607,11 @@ class SketchStore {
         }),
         flush: true,
       );
-      if (remainingBytes != null) {
+      if (countBytes) {
         archiveBytes = await _staging.length();
         for (final name in [...fresh.values, ...verbatim.values]) {
           archiveBytes += await File('${_blobs.path}/$name').length();
         }
-        if (archiveBytes > remainingBytes)
-          throw const FormatException('Recording reached its storage limit.');
       }
       if (!retainVersions && await file.exists()) {
         final backup = await file.copy('${_previous.path}.tmp');

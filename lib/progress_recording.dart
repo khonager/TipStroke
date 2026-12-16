@@ -1,19 +1,21 @@
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
+
 import 'package:flutter/foundation.dart'
     show compute, defaultTargetPlatform, TargetPlatform;
 import 'package:flutter/services.dart' show MethodChannel;
+
 import 'sketch.dart';
+import 'progress_archive.dart';
 import 'apple_progress.dart';
 import 'android_progress.dart';
 import 'native_replay_files.dart';
 import 'sketch_store.dart';
 
 // Run the directory traversal and file size queries together off the UI isolate.
-({int frames, int bytes, String? issue, int? width, int? height})
+({List<int> ids, int bytes, String? issue, int? width, int? height})
 _recordingInventory(String path) {
-  final frameName = RegExp(r'^frame-(\d{6})\.json$');
   final root = Directory(path).uri;
   final indices = <int>{};
   var bytes = 0;
@@ -22,7 +24,7 @@ _recordingInventory(String path) {
   ).listSync(recursive: true, followLinks: false)) {
     if (entry is! File) continue;
     final name = entry.uri.pathSegments.last;
-    final match = frameName.firstMatch(name);
+    final match = progressFramePattern.firstMatch(name);
     if (match != null && entry.parent.uri == root) {
       indices.add(int.parse(match[1]!));
     } else if (!name.endsWith('.z') && !name.endsWith('.photo')) {
@@ -30,18 +32,14 @@ _recordingInventory(String path) {
     }
     bytes += entry.lengthSync();
   }
-  var frames = 0;
-  while (indices.contains(frames)) {
-    frames++;
-  }
+  final frames = progressFrames(Directory(path), indices);
+  final ids = frames.ids;
   int? width, height;
-  String? issue = frames == indices.length
-      ? null
-      : 'Recording stopped because a saved step is missing.';
-  if (frames > 0) {
-    final last = File(
-      '$path/frame-${(frames - 1).toString().padLeft(6, '0')}.json',
-    );
+  String? issue = frames.missing
+      ? 'Recording stopped because a saved step is missing.'
+      : null;
+  if (ids.isNotEmpty) {
+    final last = File('$path/${progressFrameName(ids.last)}');
     final input = last.openSync();
     try {
       // Width and height precede layer data in manifests written by SketchStore.
@@ -54,10 +52,8 @@ _recordingInventory(String path) {
         height = int.parse(dimensions[2]!);
       } else {
         final manifest = jsonDecode(last.readAsStringSync());
-        if (manifest case {
-          'width': final int w,
-          'height': final int h,
-        } when w > 0 && h > 0) {
+        if (manifest case {'width': final int w, 'height': final int h}
+            when w > 0 && h > 0) {
           width = w;
           height = h;
         } else {
@@ -65,19 +61,13 @@ _recordingInventory(String path) {
         }
       }
     } on FormatException {
-      frames--;
+      ids.removeLast();
       issue = 'Recording stopped because its last saved step is damaged.';
     } finally {
       input.closeSync();
     }
   }
-  return (
-    frames: frames,
-    bytes: bytes,
-    issue: issue,
-    width: width,
-    height: height,
-  );
+  return (ids: ids, bytes: bytes, issue: issue, width: width, height: height);
 }
 
 class ProgressRecording {
@@ -94,12 +84,7 @@ class ProgressRecording {
   final Directory directory;
   final SketchStore store;
   final int budget, queueBudget, actionLimit;
-  int _width = 0,
-      _height = 0,
-      _localCount = 0,
-      bytes = 0,
-      _queued = 0,
-      _pendingBytes = 0;
+  int _width = 0, _height = 0, bytes = 0, _queued = 0, _pendingBytes = 0;
   AppleProgress? _original;
   AndroidProgress? _android;
   AndroidProgress? androidSource(int index) =>
@@ -110,12 +95,33 @@ class ProgressRecording {
 
   String? originalIssue;
   int get replayBytes => bytes + (_original?.bytes ?? _android?.bytes ?? 0);
-  int get count => _localCount + (_original?.count ?? _android?.count ?? 0);
+  int get count => _ids.length + (_original?.count ?? _android?.count ?? 0);
   String? stopped;
   Future<void> _tail = Future.value();
-  Future<void> get drained => _tail;
-  File _frame(int i) =>
-      File('${directory.path}/frame-${i.toString().padLeft(6, '0')}.json');
+  Future<void> get drained async {
+    while (true) {
+      final pending = _tail;
+      await pending;
+      if (identical(pending, _tail)) return;
+    }
+  }
+
+  List<int> _ids = [];
+  bool get sampled => _ids.isNotEmpty && _ids.last + 1 > _ids.length;
+  File _frame(int id) => File('${directory.path}/${progressFrameName(id)}');
+  File get _setting => File('${directory.path}/unlimited');
+  bool _unlimited = false;
+  bool get unlimited => _unlimited;
+
+  Future<void> setUnlimited(bool value) async {
+    if (value == _unlimited) return;
+    if (value) {
+      await _setting.create(recursive: true);
+    } else if (await _setting.exists()) {
+      await _setting.delete();
+    }
+    _unlimited = value;
+  }
 
   Future<void> open(Sketch doc) async {
     await directory.create(recursive: true);
@@ -125,13 +131,22 @@ class ProgressRecording {
     await _openOriginal();
     final newIssue = await _readInventory();
     if (newIssue) await _persistReason();
-    final resumeResize = stopped == _resizeStop;
-    if (resumeResize) {
+    final resume = const {
+      _resizeStop,
+      'Recording reached its action limit.',
+      'Recording reached its storage limit.',
+      'Recording reached its encoding queue limit.',
+    }.contains(stopped);
+    if (resume) {
       await File('${directory.path}/stopped.txt').delete();
       stopped = null;
     }
-    if (stopped == null && (_localCount == 0 || resumeResize ||
-        _width != doc.width || _height != doc.height)) capture(doc);
+    if (stopped == null &&
+        (_ids.isEmpty ||
+            resume ||
+            _width != doc.width ||
+            _height != doc.height))
+      capture(doc);
   }
 
   /// Completed recording steps are independent of the writer’s current manifest.
@@ -150,7 +165,9 @@ class ProgressRecording {
       AppleProgress? original;
       String? issue;
       try {
-        original = await AppleProgress.open(Directory('${retained.path}/ios-progress'));
+        original = await AppleProgress.open(
+          Directory('${retained.path}/ios-progress'),
+        );
         if (original?.count == 0) original = null;
       } on FormatException {
         issue = 'Earlier drawing progress could not be opened.';
@@ -160,9 +177,8 @@ class ProgressRecording {
           defaultTargetPlatform == TargetPlatform.iOS &&
           (await File('${retained.path}/process.tsr').exists() ||
               await File('${retained.path}/process-portable.tsr').exists())) {
-        await const MethodChannel(
-          'dev.tipstroke/legacy-gallery',
-        ).invokeMethod<bool>('prepareAndroidReplay', project.path);
+        await const MethodChannel('dev.tipstroke/legacy-gallery')
+            .invokeMethod<bool>('prepareAndroidReplay', project.path);
         original = await AppleProgress.open(
           Directory('${project.path}/android-replay-cache-v1'),
         );
@@ -172,7 +188,9 @@ class ProgressRecording {
           defaultTargetPlatform == TargetPlatform.android) {
         _android = await AndroidProgress.open(retained);
       }
-      originalIssue = _android?.note ?? (original == null && _android == null ? issue : null);
+      originalIssue =
+          _android?.note ??
+          (original == null && _android == null ? issue : null);
       _original = original;
       if (_width == 0) {
         _width = original?.width ?? _android?.width ?? 0;
@@ -189,11 +207,12 @@ class ProgressRecording {
     final reason = File('${directory.path}/stopped.txt');
     if (await reason.exists()) stopped = await reason.readAsString();
     final inventory = await compute(_recordingInventory, directory.path);
-    _localCount = inventory.frames;
+    _ids = inventory.ids;
+    _unlimited = await _setting.exists();
     bytes = inventory.bytes;
     _width = inventory.width ?? _width;
     _height = inventory.height ?? _height;
-    if (inventory.issue == null || (stopped != null && stopped != _resizeStop)) return false;
+    if (inventory.issue == null || stopped == inventory.issue) return false;
     stopped = inventory.issue;
     return true;
   }
@@ -203,18 +222,19 @@ class ProgressRecording {
     await f.writeAsString(stopped!, flush: true);
   }
 
-  void _stop(String reason) {
-    stopped ??= reason;
-    _tail = _tail.then((_) => _persistReason()).catchError((Object _) {});
-  }
+  SketchDiskImage? _latest;
 
   void capture(Sketch doc) {
     if (stopped != null) return;
-    if (_localCount + _queued >= actionLimit) {
-      _stop('Recording reached its action limit.');
-      return;
-    }
     final image = doc.snapshotForDisk(currentFrameOnly: true);
+    if (_latest != null) {
+      _latest = image;
+    } else {
+      _queue(image);
+    }
+  }
+
+  void _queue(SketchDiskImage image) {
     // Stroke snapshots share unchanged copy-on-write tile buffers. Charge a
     // buffer once until the last queued frame that references it is written.
     final buffers = Set<TypedData>.identity();
@@ -230,8 +250,10 @@ class ProgressRecording {
       if (!_bufferOwners.containsKey(buffer))
         addedBytes += buffer.lengthInBytes;
     }
-    if (_pendingBytes + addedBytes > queueBudget) {
-      _stop('Recording reached its encoding queue limit.');
+    // Always allow one write. Under pressure keep just the latest pending
+    // checkpoint, including when unlimited disk recording is enabled.
+    if (_queued > 0 && _pendingBytes + addedBytes > queueBudget) {
+      _latest = image;
       return;
     }
     for (final buffer in buffers) {
@@ -243,14 +265,29 @@ class ProgressRecording {
         .then((_) async {
           if (_encodeFailed) return;
           try {
-            final added = await store.saveCaptured(image, budget - bytes);
-            final frame = _frame(_localCount);
-            final temp = await store.file.copy('${frame.path}.tmp');
-            await temp.rename(frame.path);
-            _width = image.width;
-            _height = image.height;
-            _localCount++;
-            bytes += added;
+            await store.saveCaptured(image, (added) async {
+              final id = _ids.isEmpty ? 0 : _ids.last + 1;
+              final frame = _frame(id);
+              final temp = await store.file.copy('${frame.path}.tmp');
+              await temp.rename(frame.path);
+              _width = image.width;
+              _height = image.height;
+              _ids.add(id);
+              bytes += added;
+              if (_unlimited ||
+                  _ids.length <= 2 ||
+                  (bytes <= budget && _ids.length <= actionLimit))
+                return false;
+              final cut = await compute(compactProgress, (
+                path: directory.path,
+                ids: _ids,
+                budget: budget,
+                limit: actionLimit,
+              ));
+              _ids = cut.ids;
+              bytes = cut.bytes;
+              return true;
+            });
           } catch (e) {
             _encodeFailed = true;
             stopped = e is FormatException
@@ -275,6 +312,11 @@ class ProgressRecording {
               _bufferOwners[buffer] = owners - 1;
             }
           }
+          if (_queued == 0 && _latest != null) {
+            final newest = _latest!;
+            _latest = null;
+            if (!_encodeFailed) _queue(newest);
+          }
         });
   }
 
@@ -295,7 +337,7 @@ class ProgressRecording {
     await SketchStore(
       store.file,
       retainVersions: true,
-    ).readVersion(doc, _frame(index - prefix));
+    ).readVersion(doc, _frame(_ids[index - prefix]));
     return doc;
   }
 }

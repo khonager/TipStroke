@@ -1,30 +1,35 @@
 import 'dart:convert';
 import 'dart:io';
+
 import 'package:flutter/foundation.dart' show compute;
+
 import 'sketch_store.dart';
+import 'progress_archive.dart';
 
 const packagedProgressFolder = 'flutter-progress-v1';
 
 /// Completed step manifests and the blobs they reference are immutable.
 Iterable<({String name, File file})> progressPackageFiles(Directory dir) sync* {
   if (!dir.existsSync()) return;
-  final frames =
-      dir
-          .listSync(followLinks: false)
-          .whereType<File>()
-          .where(
-            (f) => RegExp(
-              r'^frame-[0-9]{6}\.json$',
-            ).hasMatch(f.uri.pathSegments.last),
-          )
-          .toList()
-        ..sort((a, b) => a.path.compareTo(b.path));
+  final files = <int>{};
+  for (final f in dir.listSync(followLinks: false).whereType<File>()) {
+    final name = f.uri.pathSegments.last;
+    final match = progressFramePattern.firstMatch(name);
+    if (match == null) continue;
+    final id = int.parse(match[1]!);
+    if (name != progressFrameName(id))
+      throw const FormatException('Invalid step name.');
+    files.add(id);
+  }
+  final frames = progressFrames(dir, files);
+  if (frames.missing)
+    throw const FormatException('Missing drawing progress step.');
   final blobs = <String>{};
-  for (var i = 0; i < frames.length; i++) {
-    final frame = frames[i];
-    final name = 'frame-${i.toString().padLeft(6, '0')}.json';
-    if (frame.uri.pathSegments.last != name ||
-        frame.lengthSync() > 32 * 1024 * 1024) {
+  for (var i = 0; i < frames.ids.length; i++) {
+    final frame = File('${dir.path}/${progressFrameName(frames.ids[i])}');
+    // Packages retain the original contiguous format for older readers.
+    final name = progressFrameName(i);
+    if (frame.lengthSync() > 32 * 1024 * 1024) {
       throw const FormatException('Invalid drawing progress step.');
     }
     final manifest = jsonDecode(frame.readAsStringSync());
