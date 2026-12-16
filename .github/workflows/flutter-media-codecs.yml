@@ -60,15 +60,10 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - uses: subosito/flutter-action@v2
-        with:
-          flutter-version: 3.50.1
-          cache: true
       - uses: gradle/actions/setup-gradle@v4
+      - uses: ./.github/actions/setup-flutter
       - name: Build the codec round trip
-        run: |
-          flutter pub get
-          flutter build apk --debug --target=tool/media_codec_smoke.dart --dart-define=TIPSTROKE_EPISODE_EXPORT="$TIPSTROKE_EPISODE_EXPORT"
+        run: flutter build apk --debug --target=tool/media_codec_smoke.dart --dart-define=TIPSTROKE_EPISODE_EXPORT="$TIPSTROKE_EPISODE_EXPORT"
       - run: sudo chmod a+rw /dev/kvm
       - uses: reactivecircus/android-emulator-runner@v2
         with:

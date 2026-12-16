@@ -287,7 +287,10 @@ void main() {
       await waitForTextures();
       await tester.tap(find.byTooltip('Canvas actions'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Diagnostics'));
+      final diagnostics = find.text('Diagnostics');
+      await tester.ensureVisible(diagnostics);
+      await tester.pumpAndSettle();
+      await tester.tap(diagnostics);
       await tester.pumpAndSettle();
       final measurements = tester
           .widget<CanvasDiagnostics>(find.byType(CanvasDiagnostics))
