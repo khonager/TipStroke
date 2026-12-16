@@ -44,6 +44,8 @@ The [replay code](../lib/last_stroke.dart) retains a rolling window of consecuti
 
 ## Progress log
 
+- [Undo endings](FLUTTER_LAB.md#undo-endings) · Switching paths ends the editable gesture window just like Undo. The alternative paths share history edits and keep no extra gesture lists. Verified nested forks and reopening the selected pixels. Next, measure release memory and stroke latency with six alternatives and the full capture window. Check whether switching branches during long drawing sessions affects progress playback.
+
 - [Painter optimizations](BRUSH_ENGINE.md#fast-paths-for-overlapping-marks) · Verified replay, tile boundaries and pixel parity after accelerating opaque overlap, binary grain, pixel lines, soft and glass marks. Test session edits of earlier marks on the S25 with the new painter. Measure whether replay of a long series of large brush strokes remains responsive.
 
 - M4 · [Session tests](../test/last_stroke_test.dart) compare editing underneath a translucent bubble against redrawing from scratch, including a later second adjustment, hiding a stroke, autosave, undo and redo. Verified eviction and replay across 150 overlapping taps. Reviewed the picker on dark and light artwork in portrait and landscape with enlarged text. Keep the session temporary. Opening older files requires no migration.

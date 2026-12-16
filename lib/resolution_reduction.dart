@@ -89,8 +89,7 @@ extension ResolutionReduction on Sketch {
         ..addAll(e.value);
     }
     selection = null;
-    _undo.clear();
-    _redo.clear();
+    _clearHistory();
     _setGeometry(w, h);
     return true;
   }

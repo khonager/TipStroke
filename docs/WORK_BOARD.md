@@ -2,7 +2,11 @@
 
 **[Editable strokes → progress and next task](EDITABLE_STROKES.md)** · M4 now supports a rolling session of recent strokes. On the S25, use Canvas actions → Edit strokes, identify an earlier stroke with the eye control, and check overlap, editing latency, evictions and memory pressure. Keep session data out of project files.
 
-**Branching undo proposal (unimplemented)** · Keep ordinary Undo and Redo on the selected path. After undoing twice and drawing, hold Redo to preview either ending and switch without losing the other. Start with one alternate path in memory. Share the common edits, count both paths against the existing history limits and evict inactive branches first. Check switching across layer changes, selections and animation frames, including what autosave and the progress recording capture.
+**[Branching undo](FLUTTER_LAB.md#undo-endings) · Implemented, device check pending.** Undo twice, draw a different ending, then hold the marked Redo arrow and switch between paths. Up to six inactive paths share the page’s existing history budget. [Tests](../test/undo_branches_test.dart) cover forks, page navigation tokens, layer and frame changes, queued saves, eviction and pressure. On the S25 check peak and retained RAM, repeated switching, process recording, and latency at the first pen lift after Undo.
+
+In three alternating Linux debug comparisons with `c35f8458`, each version drew 3,600 measured 12 px Direct round strokes per run on 256 × 256 paper with editable stroke capture. Each batch drew 180 short strokes after six forks. Baseline p95 times were 2.58, 2.67 and 2.38 ms. With six alternatives they were 2.84, 2.80 and 2.27 ms. This times complete strokes including pen lift. Compare frame timing and GC on release hardware before claiming parity.
+
+**[Tip controls](FLUTTER_LAB.md#tools-and-transform) · Implemented.** Verify the transient tip name, size ticks and numeric readout with a physical stylus. Check saved size and opacity stops on both dock orientations, across tip switches and after restart. Validate the snap radius for fine adjustments.
 
 **[Brush stress tests](BRUSH_ENGINE.md#brush-stress-tests)** · Recheck Stress v2.1 on the S25 in Android release mode. The supplied Android v2 report showed timeouts at 96 px for Manga, both airbrushes and Bubbles. Pixel Line at 32 px took 21.03 ms on the sweep. Focus next on dense Gaussian particle buildup, large tilted graphite and oversized glass marks. Check real pen latency, GPU load and sustained temperature before drawing conclusions about the phone.
 

@@ -32,6 +32,7 @@ part 'pixel_tip.dart';
 part 'bubble_tip.dart';
 part 'soft_dab.dart';
 part 'last_stroke.dart';
+part 'undo_branches.dart';
 part 'multi_layer_erase.dart';
 part 'lasso_fill.dart';
 part 'sketch_effects.dart';
@@ -547,8 +548,7 @@ class Sketch {
     _backgroundColor = image.backgroundColor;
     _backgroundOpacity = image.backgroundOpacity;
     _active = image.active;
-    _undo.clear();
-    _redo.clear();
+    _clearHistory();
     _before = null;
     _selectionEdit = null;
     _last = null;
@@ -641,6 +641,7 @@ class Sketch {
   }
 
   void reportMemoryPressure() {
+    _forgetBranches();
     if (_previewOwner == null) _strokes = [];
     _pendingStroke = null;
     hasMemoryWarning = true;
@@ -1038,6 +1039,9 @@ class Sketch {
       activeLayerVisible && !_layers.skip(_active + 1).any((l) => l.visible);
   Iterable<Uint32List> get tiles => _layers[_active].existingTiles.values;
 
+  final _branches = <UndoBranch>[];
+  int _branchCount = 0, _branchWeight = 0;
+  _BranchPreview? _endingPreview;
   final _undo = <_Edit>[];
   final _redo = <_Edit>[];
   int _artworkRevision = 0;
@@ -1216,6 +1220,8 @@ class Sketch {
   String get _tipKey => tool == DrawingTool.smudge && colorPushTip
       ? 'colorPush'
       : tool == DrawingTool.pen ? 'pen.${nib.name}' : tool.name;
+  String get adjustmentId =>
+      '${tool.name}:${activePixelTip?.id ?? activeBrush?.id ?? _tipKey}';
   double get preferredSize => activePixelTip != null
       ? (tool == DrawingTool.eraser ? tips.sizes[_pixelEraserKey] : null) ??
             _pixelSize
@@ -1288,12 +1294,13 @@ class Sketch {
     // Leave photo and timeline projects disk-backed between visits. Their
     // decoders and source buffers have separate lifetimes from raster undo.
     if (frameCount > 1 || videoEdit != null || _layers.any((l)=>l.photo!=null)) return 1 << 30;
-    final history = undoTileWeight + _redo.fold<int>(0,(n,e)=>n+e.weight);
+    final history = historyWeight;
     final tiles = _layers.fold<int>(0,(n,l)=>n+l.existingTiles.length);
     return 256*1024 + (tiles+history)*tilePixels*4;
   }
   int get undoCount => _undo.length;
-  int get undoTileWeight => _undo.fold(0, (total, edit) => total + edit.weight);
+  int _undoWeight = 0;
+  int get undoTileWeight => _undoWeight;
   int get redoCount => _redo.length;
 
   static bool _validSize(int w, int h) =>
@@ -3166,13 +3173,10 @@ class Sketch {
       _live!.edits.add(edit);
       return;
     }
+    if (_redo.isNotEmpty) _parkEnding();
     _undo.add(edit);
-    _redo.clear();
-    final budget = undoBudgetTiles;
-    var weightInUse = undoTileWeight;
-    while (_undo.length > 1 && (_undo.length > 256 || weightInUse > budget)) {
-      weightInUse -= _undo.removeAt(0).weight;
-    }
+    _undoWeight += edit.weight;
+    _trimHistory();
   }
 
   void _swapTiles(_Layer layer, _TileState state) =>
@@ -3350,8 +3354,14 @@ class Sketch {
       return;
     }
     cancel();
+    if (canUndo && _redo.isEmpty) _endingPreview = _sampleEnding();
+    _undoStep();
+  }
+
+  void _undoStep() {
     if (canUndo) {
       final edit = _undo.removeLast();
+      _undoWeight -= edit.weight;
       edit.swap();
       _syncVideoCel();
       _mediaCoverage = null;
@@ -3370,10 +3380,12 @@ class Sketch {
     cancel();
     if (canRedo) {
       final edit = _redo.removeLast();
+      if (_redo.isEmpty) _endingPreview = null;
       edit.swap();
       _syncVideoCel();
       _mediaCoverage = null;
       _undo.add(edit);
+      _undoWeight += edit.weight;
       _strokes = [];
       _artworkRevision++;
       region = edit.selectedAfter;
@@ -4385,8 +4397,7 @@ class Sketch {
 
   void resetHistory() {
     cancel();
-    _undo.clear();
-    _redo.clear();
+    _clearHistory();
   }
 
   bool isLayerVisible(int index) => _layers[index].visible;
@@ -4749,8 +4760,7 @@ class Sketch {
       ..clear()
       ..addAll(layers);
     _active = active;
-    _undo.clear();
-    _redo.clear();
+    _clearHistory();
     _last = null;
     _before = null;
     _selectionEdit = null;

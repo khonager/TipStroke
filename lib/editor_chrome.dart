@@ -96,6 +96,7 @@ class CanvasHeader extends StatelessWidget {
     required this.exportMenu,
     required this.undo,
     required this.redo,
+    this.branches,
     required this.more,
     required this.layerName,
     this.openLayers,
@@ -144,7 +145,7 @@ class CanvasHeader extends StatelessWidget {
   }
 
   final String title, layerName;
-  final VoidCallback? exit, undo, redo;
+  final VoidCallback? exit, undo, redo, branches;
   final Widget Function(bool withLabel) exportMenu;
   final Widget more;
   final Widget? colors;
@@ -347,8 +348,14 @@ class CanvasHeader extends StatelessWidget {
                     ),
                     IconButton(
                       tooltip: 'Redo',
-                      onPressed: redo,
-                      icon: const UprightControl(child: TipIcon(Icons.redo)),
+                      onPressed: redo ?? branches,
+                      onLongPress: branches,
+                      icon: UprightControl(
+                        child: Badge(
+                          isLabelVisible: branches != null,
+                          child: const TipIcon(Icons.redo),
+                        ),
+                      ),
                     ),
                     if (width >= 760 && !compact)
                       SizedBox(

@@ -169,7 +169,7 @@ class _CanvasDiagnosticsState extends State<CanvasDiagnostics> {
   Widget build(BuildContext context) {
     final doc = widget.doc, counters = widget.measurements;
     const mib = 1024 * 1024;
-    final undo = doc.undoTileWeight * Sketch.tilePixels * 4 / mib;
+    final undo = doc.historyWeight * Sketch.tilePixels * 4 / mib;
     final report =
         '$paints canvas paints/s · $samples input samples/s\n'
         '$textures display tiles prepared/s\n'
@@ -177,7 +177,7 @@ class _CanvasDiagnosticsState extends State<CanvasDiagnostics> {
         '${doc.tool.name} · pressure ${counters.pressure.toStringAsFixed(2)}'
         ' · tilt ${counters.tilt.toStringAsFixed(2)} rad\n'
         '${doc.allocatedTileCount} paint tiles · ${doc.undoCount} undo edits\n'
-        'Undo estimate ${undo.toStringAsFixed(1)} MiB / ${(doc.undoBudgetTiles * Sketch.tilePixels * 4 / mib).round()} MiB budget · Process ${(memory / mib).toStringAsFixed(1)} MiB';
+        'History estimate ${undo.toStringAsFixed(1)} MiB / ${(doc.undoBudgetTiles * Sketch.tilePixels * 4 / mib).round()} MiB budget · Process ${(memory / mib).toStringAsFixed(1)} MiB';
     counters.report =
         'TipStroke · $device · ${doc.width} × ${doc.height} · Layers ${doc.layerCount} · Frames ${doc.frameCount}\n$report';
     return IgnorePointer(

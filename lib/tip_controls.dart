@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
 
 import 'package:flutter/material.dart';
+
 import 'tip_icon.dart';
 import 'display_rotation.dart';
 import 'editor_chrome.dart';
@@ -71,7 +72,15 @@ class TipPanelDrag {
       final point = box.globalToLocal(global);
       if (!(Offset.zero & box.size).contains(point)) continue;
       final slider = context.widget as _PrecisionSlider;
-      slider.change(_trackPosition(slider.axis, point, box.size));
+      final length = slider.axis == Axis.horizontal
+          ? box.size.width
+          : box.size.height;
+      slider.change(
+        slider.snap(
+          _trackPosition(slider.axis, point, box.size),
+          _trackTravel(length),
+        ),
+      );
       _finish = slider.onFinished;
       return;
     }
@@ -265,7 +274,20 @@ class _PrecisionControls extends StatelessWidget {
     final unit = _unit(context, doc);
     String sizeValue() => '${doc.size.round()} $unit';
     String opacityValue() => '${(doc.tipOpacity * 100).round()}%';
+    final sizeKey = 'size:$unit:${doc.adjustmentId}';
+    final opacityKey = 'opacity:${doc.adjustmentId}';
+    void toggle(String key, double value) {
+      doc.tips.toggle(key, value);
+      onChanged();
+      onFinished();
+    }
+
     final size = _PrecisionSlider(
+      marks: [
+        for (final v in doc.tips.marks(sizeKey))
+          if (v >= minSize && v <= maxSize) math.log(v / minSize) / sizeRange,
+      ],
+      toggle: () => toggle(sizeKey, doc.size.roundToDouble()),
       key: drag?.sizeKey,
       axis: dockAxis ?? Axis.vertical,
       label: 'Size',
@@ -292,6 +314,8 @@ class _PrecisionControls extends StatelessWidget {
       onFinished: onFinished,
     );
     final opacity = _PrecisionSlider(
+      marks: [for (final v in doc.tips.marks(opacityKey)) (v - .05) / .95],
+      toggle: () => toggle(opacityKey, (doc.tipOpacity * 100).round() / 100),
       key: drag?.opacityKey,
       axis: dockAxis ?? Axis.vertical,
       label: colorPush ? 'Strength' : 'Opacity',
@@ -333,6 +357,8 @@ class _PrecisionSlider extends StatefulWidget {
   const _PrecisionSlider({
     super.key,
     required this.axis,
+    required this.marks,
+    required this.toggle,
     required this.label,
     required this.preview,
     required this.endPreview,
@@ -343,6 +369,22 @@ class _PrecisionSlider extends StatefulWidget {
     required this.onFinished,
   });
   final Axis axis;
+  final List<double> marks;
+  final VoidCallback toggle;
+
+  double snap(double value, double travel) {
+    var nearest = value;
+    var limit = math.min(.05, 6 / travel);
+    for (final mark in marks) {
+      final distance = (mark - value).abs();
+      if (distance <= limit) {
+        nearest = mark;
+        limit = distance;
+      }
+    }
+    return nearest;
+  }
+
   final String label;
   final VoidCallback preview, endPreview;
   final double position;
@@ -410,12 +452,25 @@ class _PrecisionSliderState extends State<_PrecisionSlider> {
                         coarse * delta / travel +
                         (1 - coarse) * widget.fineDelta(position, delta / 6))
                     .clamp(0.0, 1.0);
-            widget.change(position);
+            // Keep the unsnapped position so small moves can escape a mark.
+            widget.change(
+              distance > 12 ? position : widget.snap(position, travel),
+            );
           },
           onPointerUp: (event) {
             if (pointer != event.pointer) return;
             if (!moved) {
-              widget.change(_trackPosition(widget.axis, down, size));
+              final along = horizontal ? down.dx : size.height - down.dy;
+              final across = horizontal ? down.dy : down.dx;
+              if ((along - _trackInset - position * travel).abs() <= 10 &&
+                  (across - breadth / 2).abs() <= 12) {
+                pointer = null;
+                widget.toggle();
+                return;
+              }
+              widget.change(
+                widget.snap(_trackPosition(widget.axis, down, size), travel),
+              );
             }
             widget.onFinished();
             pointer = null;
@@ -453,6 +508,25 @@ class _PrecisionSliderState extends State<_PrecisionSlider> {
                   ),
                 ),
               ),
+              for (final mark in widget.marks)
+                Positioned(
+                  left: horizontal
+                      ? _trackInset + travel * mark - 1.5
+                      : breadth / 2 - 15,
+                  bottom: horizontal
+                      ? breadth / 2 + 9
+                      : _trackInset + travel * mark - 1.5,
+                  child: Container(
+                    width: horizontal ? 3 : 6,
+                    height: horizontal ? 6 : 3,
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(2),
+                      color: (mark - widget.position).abs() < .0001
+                          ? _accent
+                          : _foreground,
+                    ),
+                  ),
+                ),
               // Route pointer input through the precision gesture above and
               // keep the Material slider's accessibility actions available.
               const Listener(behavior: HitTestBehavior.opaque),

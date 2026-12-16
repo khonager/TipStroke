@@ -46,6 +46,20 @@ class PageHistory {
     dest.add((id: id, step: step));
   }
 
+  // Keep the relative order of other pages and the shared prefix. Treat
+  // edits on the newly selected suffix as the most recent page edits.
+  void switched(String id, Sketch doc) {
+    final path = doc.undoSteps.toList();
+    final onPage = _undo.where((e) => e.id == id).map((e) => e.step).toSet();
+    final common = path.takeWhile(onPage.contains).toSet();
+    _undo.removeWhere((e) => e.id == id && !common.contains(e.step));
+    _redo.removeWhere((e) => e.id == id);
+    for (final step in path.skip(common.length)) {
+      _undo.add((id: id, step: step));
+    }
+    if (_undo.length > 128) _undo.removeRange(0, _undo.length - 128);
+  }
+
   void park(
     String id,
     Sketch doc,

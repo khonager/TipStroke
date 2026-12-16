@@ -460,3 +460,109 @@ class _StampPainter extends CustomPainter {
       tipRadius != old.tipRadius ||
       filter != old.filter;
 }
+
+/// Keep the actual imprint centered. The four short ticks still show the
+/// nominal diameter when the tip is nearly transparent or very soft.
+class TipAdjustmentPreview extends StatelessWidget {
+  const TipAdjustmentPreview({
+    super.key,
+    required this.doc,
+    required this.center,
+    required this.canvasScale,
+    required this.viewport,
+    required this.angle,
+  });
+  final Sketch doc;
+  final Offset center;
+  final double canvasScale, angle;
+  final Size viewport;
+  @override
+  Widget build(BuildContext context) {
+    final radius = doc.diameterAtScale(canvasScale) * canvasScale / 2;
+    final unit = doc.supportsScreenSize && doc.tips.useScreenSize
+        ? (Theme.of(context).platform == TargetPlatform.iOS ? 'pt' : 'dp')
+        : 'px';
+    return IgnorePointer(
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          TipAdjustmentStamp(
+            doc: doc,
+            center: center,
+            canvasScale: canvasScale,
+            viewport: viewport,
+            angle: angle,
+          ),
+          if (doc.tool == DrawingTool.pen || doc.tool == DrawingTool.pencil)
+            CustomPaint(painter: _SizeTicks(radius)),
+          Center(
+            child: Transform.translate(
+              offset: Offset(
+                0,
+                -(radius + 27).clamp(
+                  35.0,
+                  math.max(35.0, viewport.height * .28),
+                ).toDouble(),
+              ),
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: const Color(0xd9222228),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 4,
+                  ),
+                  child: Text(
+                    '${doc.size.round()} $unit  ·  ${(doc.tipOpacity * 100).round()}%',
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SizeTicks extends CustomPainter {
+  const _SizeTicks(this.radius);
+  final double radius;
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (radius > size.longestSide / 2) return;
+    final paint = Paint()..strokeCap = StrokeCap.round;
+    final start = math.max(4.0, radius + 2);
+    canvas.save();
+    canvas.translate(size.width / 2, size.height / 2);
+    for (var i = 0; i < 4; i++) {
+      final a = Offset(start, 0), b = Offset(start + 4, 0);
+      canvas.drawLine(
+        a,
+        b,
+        paint
+          ..strokeWidth = 3
+          ..color = const Color(0x99151515),
+      );
+      canvas.drawLine(
+        a,
+        b,
+        paint
+          ..strokeWidth = 1
+          ..color = Colors.white,
+      );
+      canvas.rotate(math.pi / 2);
+    }
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(_SizeTicks old) => radius != old.radius;
+}

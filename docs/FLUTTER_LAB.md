@@ -135,9 +135,19 @@ In **Canvas and layers**, tap a layer name to make it the sole active layer. Tap
 
 With **Select**, drag a selected region to move paint on all selected paint layers together. A selected image layer moves as a whole and keeps its original image, mask and transform. Lift to adjust the position, then tap **Place selection** to apply the entire move as one undo step. Cancel restores every participating layer. Copy, cut, erase and the transform editor also operate on multiple selected paint layers.
 
+### Undo endings
+
+On a paint page, undo a few edits and draw again. A dot on Redo means alternate endings are available. Hold Redo to choose one. Tapping Redo follows the current path or opens the chooser if there are no forward steps. Switching goes to the selected ending. Undo from there to reach any earlier step that is still in memory. Only the chosen state is saved as the current artwork. Closing the document or losing the page from the in-memory page cache drops the alternatives.
+
+The paths share unchanged edits and use the same tile swaps as Undo and Redo. At most six alternatives share the 256-edit limit and adaptive tile budget with the active path. The oldest alternative goes first. A memory warning releases all alternatives. Simple still drawings get a sample of at most 48 × 48 pixels when leaving an ending. Complex drawings with clipping, photos, video, multiple frames or more than 12 layers use a history icon. New drawing samples never generate thumbnails.
+
 ### Tools and Transform
 
 Hold a brush or Eraser to show its sliders. The bottom dock has one row. The side dock has one column with Size above Opacity or Strength. Switching tips, including through the library, keeps the controls open and loads the selected tip’s values. Tools without sliders hide the controls until you return. Hold the active tip again or tap the empty desk outside the paper to close them.
+
+Selecting a tip briefly shows its name. During adjustments the center stamp shows the current size and opacity. Short ticks mark the nominal brush diameter even when the imprint is faint.
+
+Tap a slider’s round thumb to save its current value. The small ticks are saved stops. Slide close to snap, then tap the thumb again to remove that stop. Drag farther away from the track for fine control without snapping. Each tip has up to eight stops per slider. Adding a ninth replaces the oldest. Erasers have separate stops and screen sizes are separate from canvas pixels. Stops are stored in local brush preferences.
 
 Tap the Tools slot to open the tray. Its icon remembers the last tool. Hold it to repeat that tool or to show the inline controls for Smudge, Color push or Lasso fill. Smudge and Color push remember separate sizes and strengths. **Adjust tip** opens the same controls.
 

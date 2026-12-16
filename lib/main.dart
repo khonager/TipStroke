@@ -50,6 +50,7 @@ import 'gesture_panel.dart';
 import 'brush_catalog.dart';
 import 'brush_preferences.dart';
 import 'tip_controls.dart';
+import 'branch_picker.dart';
 import 'tip_adjustment_stamp.dart';
 import 'tool_dock.dart';
 import 'laser_pointer.dart';
@@ -251,7 +252,8 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
   }
   final _tipDrag = TipPanelDrag();
   final _tipValue = ValueNotifier<String?>(null);
-  Timer? _hideTipPreview;
+  Timer? _hideTipPreview, _hideTipName;
+  final _tipName = ValueNotifier<String?>(null);
   static const _deskTapSlop = 8.0;
   PointerDownEvent? _emptyTap;
 
@@ -275,7 +277,10 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
   }
 
   void _beginCanvasContact(PointerEvent event) {
-    if (event is PointerDownEvent) _clearTipPreview();
+    if (event is PointerDownEvent) {
+      _clearTipPreview();
+      _clearTipName();
+    }
     if (animationPlaying &&
         !doc.liveRecording &&
         event is PointerDownEvent &&
@@ -381,6 +386,15 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       _beforeEraser = before;
     }
     if (_toolChoice != before) previousTool = before;
+    _clearTipName();
+    _tipName.value = _drawingTipSelected || _eraserSelected
+        ? doc.activePixelTip?.label ?? doc.activeBrush?.name ??
+            (_eraserSelected ? 'Round eraser' : doc.tool == DrawingTool.pencil
+                ? 'Sketch pencil' : penNibLabels[doc.nib])
+        : null;
+    if (_tipName.value != null) {
+      _hideTipName = Timer(const Duration(milliseconds: 900), () => _tipName.value = null);
+    }
   }
 
   void _emptyErase() {
@@ -499,6 +513,8 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     _drawingColors.dispose();
     _hideTipPreview?.cancel();
     _tipValue.dispose();
+    _hideTipName?.cancel();
+    _tipName.dispose();
     _clearFillHover();
     _pendingFill?.cancel();
     _editableFill?.cancel();
@@ -646,6 +662,12 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     }
   }
 
+  void _clearTipName() {
+    _hideTipName?.cancel();
+    _hideTipName = null;
+    _tipName.value = null;
+  }
+
   void _previewTipValue(String? value) {
     if (!mounted) return;
     _hideTipPreview?.cancel();
@@ -658,6 +680,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       }
     } else if (surface.currentState?.active == null &&
         drawingAction != DrawingAction.lassoFill) {
+      _clearTipName();
       _tipValue.value = value;
     }
   }
@@ -1777,6 +1800,18 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     }
   }
 
+  Future<void> _pickBranch() async {
+    if (!doc.hasBranches || doc.liveRecording || animationPlaying ||
+        _transform != null || _blockingFill || doc.hasFloatingMove ||
+        surface.currentState?.active != null || surface.currentState?.shadow != null) return;
+    final selected = await chooseEnding(context, doc);
+    if (!mounted || selected == null || !doc.switchBranch(selected)) return;
+    widget.pageHistory?.switched(widget.book!.currentId, doc);
+    _lastStep = doc.undoToken;
+    widget.book?.resolveColors(doc);
+    _changed();
+  }
+
   bool _hasPageHistory(bool redo) => widget.pageHistory?.target(widget.book!.currentId,doc,redo:redo)!=null;
   void _applyPageHistory(bool redo) {
     final book=widget.book!,history=widget.pageHistory!;
@@ -2510,6 +2545,26 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
               onPressed: () => setState(() => _controlsHidden = false),
             ),
           ),
+        if (!_controlsHidden && vector == null)
+          IgnorePointer(
+            child: Align(
+              alignment: const Alignment(0, -.62),
+              child: ValueListenableBuilder<String?>(
+                valueListenable: _tipName,
+                builder: (_, name, _) => name == null
+                    ? const SizedBox.shrink()
+                    : UprightControl(
+                        child: ChromeIsland(
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                            child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(color: Colors.white, fontSize: 14)),
+                          ),
+                        ),
+                      ),
+              ),
+            ),
+          ),
         if (_measurements case final counters?)
           Positioned(
             top: 8,
@@ -2649,6 +2704,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
                             surface.currentState?.shadow != null
                         ? () => _shortcut(PenShortcut.undo, Offset.zero)
                         : null,
+                    branches: doc.hasBranches ? _pickBranch : null,
                     redo: doc.canRedo || _hasPageHistory(true)
                         ? () => _shortcut(PenShortcut.redo, Offset.zero)
                         : null,
@@ -5405,7 +5461,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
               valueListenable: widget.tipValue,
               builder: (_, value, _) => value == null
                   ? const SizedBox.shrink()
-                  : TipAdjustmentStamp(
+                  : TipAdjustmentPreview(
                       doc: doc,
                       center: logical(area.center(Offset.zero)),
                       canvasScale: base * zoom,
