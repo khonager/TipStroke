@@ -184,7 +184,7 @@ with TemporaryDirectory() as directory:
 
 # Place a known legacy document and recording in the old sandbox before the update.
 original = app_path + "/files/drawings/upgrade-fixture"
-fixture = Path(__file__).resolve().parents[1] / "drawing-android/src/test/resources/recording/v1.tsr"
+fixture = Path(__file__).resolve().parents[1] / "flutter_lab/test/fixtures/recording/v1.tsr"
 with TemporaryDirectory() as directory:
     manifest = Path(directory) / "manifest.json"
     manifest.write_text(json.dumps({"id": "upgrade-fixture", "schemaVersion": 14,

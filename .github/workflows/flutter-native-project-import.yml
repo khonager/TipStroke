@@ -3,6 +3,8 @@ on:
   push:
     branches: [unstable]
     paths:
+      - 'app/src/compat/**'
+      - 'gradle.properties'
       - 'flutter_lab/**'
       - 'drawing-android/src/**'
       - '.github/workflows/flutter-native-project-import.yml'

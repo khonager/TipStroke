@@ -476,6 +476,17 @@ extension ProjectStore {
         } catch { try? FileManager.default.removeItem(at: output); throw error }
     }
 
+    private static func exportPortableReplay(_ replay: URL, base: URL, to tsr: URL) throws {
+        let fm = FileManager.default
+        guard fm.fileExists(atPath: tsr.path) else {
+            return try AndroidProcess.exportRecording(replay, to: tsr)
+        }
+        let migrated = replay.appendingPathComponent("android-prefix.json")
+        let anchor = fm.fileExists(atPath: migrated.path) ? migrated : base.appendingPathComponent("process-anchor.json")
+        let count = fm.fileExists(atPath: anchor.path) ? try PackageIO.json(anchor)["count"] as? Int ?? 0 : 0
+        try AndroidProcess.exportRecording(replay, to: tsr, original: tsr, after: count)
+    }
+
     private func exportDrawing(_ snapshot: DocumentSnapshot, base: URL, to target: URL) throws {
         let fm = FileManager.default, state = snapshot.record
         let original = base.appendingPathComponent("original")
@@ -609,14 +620,9 @@ extension ProjectStore {
         if fm.fileExists(atPath: replay.appendingPathComponent("index.json").path) {
             try fm.copyItem(at: replay, to: target.appendingPathComponent("ios-progress"))
             let tsr = target.appendingPathComponent("process.tsr")
-            if fm.fileExists(atPath: tsr.path) {
-                let migrated = replay.appendingPathComponent("android-prefix.json")
-                let anchor = fm.fileExists(atPath: migrated.path) ? migrated : base.appendingPathComponent("process-anchor.json")
-                let count = fm.fileExists(atPath: anchor.path) ? try PackageIO.json(anchor)["count"] as? Int ?? 0 : 0
-                // Conversion of an optional future or damaged replay must not block artwork transfer.
-                // Its original bytes still occupy the destination unless conversion completes atomically.
-                try? AndroidProcess.exportRecording(replay, to: tsr, original: tsr, after: count)
-            } else { try AndroidProcess.exportRecording(replay, to: tsr) }
+            // The original progress is already copied. A damaged recording or anchor
+            // must not prevent the saved artwork from reaching Flutter.
+            try? Self.exportPortableReplay(replay, base: base, to: tsr)
         }
         try PackageIO.write(manifest, at: target.appendingPathComponent("manifest.json"))
         try Self.writePNG(Self.thumbnail(snapshot), to: target.appendingPathComponent("thumbnail.png"))

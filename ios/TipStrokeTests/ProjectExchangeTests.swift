@@ -21,9 +21,21 @@ final class ProjectExchangeTests: XCTestCase {
         XCTAssertEqual(manifest["name"] as? String, "iOS test sketch")
         let layer = try XCTUnwrap((manifest["layers"] as? [[String: Any]])?.first?["id"] as? String)
         XCTAssertTrue(FileManager.default.fileExists(atPath: staged.appendingPathComponent("layers/\(layer)/tiles/0_0.png").path))
+        // Repeat with unreadable progress and no existing Android recording.
+        let replay = store.replayFolder(doc.record.id)
+        try FileManager.default.createDirectory(at: replay, withIntermediateDirectories: true)
+        let damaged = Data("invalid index".utf8)
+        try damaged.write(to: ReplayFiles.indexURL(replay))
         let next = try store.stageFlutterCopy(doc.record.id)
         defer { try? FileManager.default.removeItem(at: staged.deletingLastPathComponent().appendingPathComponent(next)) }
         XCTAssertNotEqual(next, stage)
+        let recovered = staged.deletingLastPathComponent().appendingPathComponent(next)
+        let tile = "layers/\(layer)/tiles/0_0.png"
+        XCTAssertEqual(try Data(contentsOf: recovered.appendingPathComponent(tile)),
+                       try Data(contentsOf: staged.appendingPathComponent(tile)))
+        XCTAssertEqual(try Data(contentsOf: recovered.appendingPathComponent("ios-progress/index.json")), damaged)
+        XCTAssertEqual(try Data(contentsOf: ReplayFiles.indexURL(replay)), damaged)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: recovered.appendingPathComponent("manifest.json").path))
         XCTAssertEqual(try store.metadata(doc.record.id).name, "iOS test sketch")
     }
 

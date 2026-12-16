@@ -10,7 +10,7 @@ import tempfile
 import zipfile
 
 
-def defines_class(dex, descriptor):
+def defined_classes(dex):
     # A name may be referenced in one DEX and defined in another. Follow the
     # class_defs → type_ids → string_ids tables to require a real definition.
     strings = struct.unpack_from("<I", dex, 60)[0]
@@ -23,29 +23,36 @@ def defines_class(dex, descriptor):
         # The modified UTF-8 bytes start after the unsigned LEB128 length.
         while dex[offset] & 0x80:
             offset += 1
-        if dex.startswith(descriptor + b"\0", offset + 1):
-            return True
-    return False
+        yield dex[offset + 1:dex.index(b"\0", offset)]
 
 
 def check_apk(apk, debug=False):
     flutter_abis = ("armeabi-v7a", "arm64-v8a", "x86_64")
     with zipfile.ZipFile(apk) as archive, tempfile.TemporaryDirectory() as work:
-        activities = {
+        required = {
             b"Lio/flutter/embedding/android/FlutterActivity;",
             b"Ldev/tipstroke/media/StylusActivity;",
+            b"Ldev/tipstroke/drawing/android/LegacyRecordingBridge;",
+            b"Ldev/tipstroke/drawing/android/LocalDiagnostics;",
+        }
+        excluded = {
+            b"Ldev/tipstroke/drawing/android/DrawingSurface;",
+            b"Ldev/tipstroke/drawing/android/RasterCanvasView;",
+            b"Ldev/tipstroke/drawing/android/ProcessRecorder;",
+            b"Ldev/tipstroke/drawing/android/ExportService;",
         }
         for name in archive.namelist():
             if re.fullmatch(r"classes(?:[0-9]+)?\.dex", name):
                 dex = archive.read(name)
-                activities = {item for item in activities if not defines_class(dex, item)}
-                if not activities:
-                    break
-        if activities:
-            missing = ", ".join(sorted(item.decode() for item in activities))
-            raise ValueError(f"The Android host is missing activity definitions: {missing}")
-        for abi in (*flutter_abis, "x86"):
-            archive.getinfo(f"lib/{abi}/libtipstroke_pixels.so")
+                for item in defined_classes(dex):
+                    required.discard(item)
+                    if item in excluded:
+                        raise ValueError(f"Original editor class in APK: {item.decode()}")
+            elif name.endswith("/libtipstroke_pixels.so"):
+                raise ValueError(f"Original editor eraser in APK: {name}")
+        if required:
+            missing = ", ".join(sorted(item.decode() for item in required))
+            raise ValueError(f"The Android host is missing class definitions: {missing}")
         archive.getinfo("assets/flutter_assets/assets/brushes/android_presets.json")
         if debug:
             archive.getinfo("assets/flutter_assets/kernel_blob.bin")

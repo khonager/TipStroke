@@ -23,7 +23,7 @@ if (releaseSigningValues.any { it != null } && releaseSigningValues.any { it == 
 android {
     namespace = "dev.tipstroke.app"
     compileSdk = 36
-    // Use the same llvm-strip installed to build TipStroke's native pixel library.
+    sourceSets["main"].java.srcDir("src/compat/kotlin")
     ndkVersion = "28.2.13676358"
     defaultConfig {
         applicationId = "dev.tipstroke.app"
@@ -76,6 +76,10 @@ configurations.matching { it.name.endsWith("CompileClasspath") }.configureEach {
 dependencies {
     add("debugRuntimeOnly", "dev.tipstroke.ink_lab:flutter_debug:1.0")
     add("releaseRuntimeOnly", "dev.tipstroke.ink_lab:flutter_release:1.0")
-    // Reads historical stroke recordings and the local diagnostics log.
-    implementation(project(":drawing-android"))
+    // Historical recordings need the frozen Ink renderer, never live authoring.
+    val inkVersion: String by project
+    implementation(project(":core"))
+    implementation("androidx.ink:ink-brush:$inkVersion")
+    implementation("androidx.ink:ink-strokes:$inkVersion")
+    implementation("androidx.ink:ink-rendering:$inkVersion")
 }

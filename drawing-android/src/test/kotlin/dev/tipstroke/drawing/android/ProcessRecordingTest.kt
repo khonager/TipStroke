@@ -276,9 +276,9 @@ class ProcessRecordingTest {
         } finally { file.delete() }
     }
     @Test fun nativeInkDependencyChangesRequireAnExplicitCompatibilityReview() {
-        val build=File("build.gradle.kts").readText()
+        val properties = java.util.Properties().apply { File("../gradle.properties").inputStream().use { load(it) } }
         assertTrue("Do not upgrade native Ink without verifying v1 recordings and providing a migration or compatibility strategy",
-            build.contains("val inkVersion = \"1.1.0-alpha08\""))
+            properties.getProperty("inkVersion") == "1.1.0-alpha08")
     }
     @Test fun storageCapPreservesAContiguousPrefix() {
         val stack=stack()

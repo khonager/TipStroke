@@ -10,6 +10,8 @@ Local Linux debug sweep with alternating colors covered 52 factory brushes, 303 
 
 **Migration status, 14 December 2026.** Android and iOS now launch the Flutter gallery directly. The upgrade migrates native drawings automatically. An Android API 35 in-place debug upgrade of a drawing created with the Kotlin editor preserved every painted pixel and the replay bytes. A cold restart showed one copy. The signed Android dev update was published. The iPhone simulator upgrade and cross-platform artwork checks passed. TestFlight processed build 86 for internal testers. The iPad UI check captured its blank reference before the paper appeared. Its screenshot check now waits for rendered paper.
 
+**[Native editor retirement](NATIVE_RETIREMENT.md), 16 December 2026.** Android now builds without the original editor module. Both APK checks, 364 Kotlin tests and Android lint passed with cached Flutter artifacts. Rebuild with the pinned Flutter SDK, run the iOS damaged-progress test and verify full-resolution export after real upgrades. Exact replay is optional. Keep the original sources for comparison.
+
 The native Linux runner opens the shared Flutter gallery. Desktop checks cover drawing persistence, tablet shortcut binding and MP4 encoding/decoding. Input from a physical XP-Pen remains to be verified. [Linux setup](LINUX.md)
 
 

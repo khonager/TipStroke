@@ -1,6 +1,9 @@
 plugins { id("com.android.library"); kotlin("android") }
 
 android {
+    // Reference tests compile the same compatibility sources as the shipping host.
+    sourceSets["main"].java.srcDir("../app/src/compat/kotlin")
+    sourceSets["test"].resources.srcDir("../flutter_lab/test/fixtures")
     namespace = "dev.tipstroke.drawing.android"
     compileSdk = 36
     ndkVersion = "28.2.13676358"
@@ -19,7 +22,7 @@ android {
 dependencies {
     api(project(":core"))
     implementation("androidx.core:core-ktx:1.17.0")
-    val inkVersion = "1.1.0-alpha08"
+    val inkVersion: String by project
     implementation("androidx.ink:ink-authoring:$inkVersion")
     implementation("androidx.ink:ink-brush:$inkVersion")
     implementation("androidx.ink:ink-strokes:$inkVersion")

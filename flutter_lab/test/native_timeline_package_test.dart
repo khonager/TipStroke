@@ -260,7 +260,7 @@ void main() {
       );
       final prefix = manifest.name.substring(0, manifest.name.lastIndexOf('/'));
       final tsr = await File(
-        '../drawing-android/src/test/resources/recording/v1.tsr',
+        'test/fixtures/recording/v1.tsr',
       ).readAsBytes();
       final history = {
         'process.tsr': tsr,

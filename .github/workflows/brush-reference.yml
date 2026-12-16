@@ -3,6 +3,8 @@ on:
   workflow_dispatch:
   pull_request:
     paths:
+      - 'app/src/compat/**'
+      - 'gradle.properties'
       - 'paint/**'
       - 'drawing-android/src/main/cpp/**'
       - 'drawing-android/src/main/kotlin/dev/tipstroke/drawing/android/*Brush*'

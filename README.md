@@ -54,7 +54,7 @@ The GitHub Actions embedded-editor workflow runs the app on an iPhone simulator 
 
 ## Build
 
-Install Flutter 3.50.1 and JDK 17. For Android, set `ANDROID_HOME` or `ANDROID_SDK_ROOT`, or create a local `local.properties` containing `sdk.dir=/path/to/Android/Sdk`. The native pixel library uses NDK `28.2.13676358` and CMake `3.22.1`. Accept the SDK licenses so Gradle can install missing components.
+Install Flutter 3.50.1 and JDK 17. For Android, set `ANDROID_HOME` or `ANDROID_SDK_ROOT`, or create a local `local.properties` containing `sdk.dir=/path/to/Android/Sdk`. Android uses NDK `28.2.13676358`. The [reference editor](docs/NATIVE_RETIREMENT.md) also uses CMake `3.22.1` for native eraser tests. Accept the SDK licenses so Gradle can install missing components.
 
 ```sh
 ./tipstroke build           # Android debug APK with the shared editor
