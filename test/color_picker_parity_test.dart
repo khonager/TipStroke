@@ -11,6 +11,7 @@ import 'package:ink_lab/main.dart';
 import 'package:ink_lab/sketch_store.dart';
 import 'package:ink_lab/sketch.dart';
 import 'support/canvas_snapshot.dart';
+import 'support/pending_io.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -412,18 +413,7 @@ void main() {
         isNotNull,
       );
       final restored = Sketch();
-      bool opened = false;
-      final reading = SketchStore(
-        file,
-      ).open(restored).then((_) => opened = true);
-      for (int i = 0; i < 80 && !opened; i++) {
-        await tester.runAsync(
-          () => Future<void>.delayed(const Duration(milliseconds: 20)),
-        );
-        await tester.pump();
-      }
-      expect(opened, true);
-      await reading;
+      await finishIO(tester, SketchStore(file).open(restored));
       expect(restored.read(0, 0), 0xff25232b);
       expect(restored.read(23, 23), 0xff25232b);
       await tester.tap(find.byTooltip('Undo'));
