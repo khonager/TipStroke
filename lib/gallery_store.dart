@@ -3,7 +3,7 @@ import 'dart:math';
 import 'dart:typed_data';
 
 import 'page_book.dart';
-import 'page_orientation.dart';
+import 'gallery_manifest.dart';
 import 'native_import.dart' show isNativeDrawingId;
 
 class GalleryProject {
@@ -12,12 +12,14 @@ class GalleryProject {
     this.name,
     this.modified, {
     this.aspectRatio = 1,
+    this.artworkRevision = '',
     this.book,
   });
   final Directory directory;
   final String name;
   final DateTime modified;
   final double aspectRatio;
+  final String artworkRevision;
   final PageBook? book;
   File get sketchFile => book?.artwork(book!.currentId) ?? File('${directory.path}/sketch.bin');
   String get id => directory.uri.pathSegments.where((s) => s.isNotEmpty).last;
@@ -70,6 +72,8 @@ class GalleryStore {
     return clean;
   }
 
+  Future<GalleryProject> refresh(GalleryProject project) => _read(project.directory);
+
   Future<GalleryProject> _read(Directory dir) async {
     final name = File('${dir.path}/name.txt');
     final title = await name.readAsString();
@@ -79,17 +83,19 @@ class GalleryStore {
     final timestamp = await manifest.exists()
         ? await manifest.lastModified()
         : await name.lastModified();
+    final info = await galleryManifest(manifest);
     final headerTime = book == null ? timestamp : await header.lastModified();
     return GalleryProject(
       dir,
       title,
       headerTime.isAfter(timestamp) ? headerTime : timestamp,
       book: book,
-      aspectRatio: await _aspect(manifest.parent, manifest),
+      artworkRevision: info.revision,
+      aspectRatio: info.ratio ?? await _legacyAspect(manifest.parent),
     );
   }
 
-  Future<double> _aspect(Directory dir, File manifest) async {
+  Future<double> _legacyAspect(Directory dir) async {
     // The preview already incorporates the orientation chosen in the editor.
     final png = File('${dir.path}/thumbnail.png');
     if (await png.exists()) {
@@ -107,29 +113,6 @@ class GalleryStore {
       } finally {
         await input.close();
       }
-    }
-    final source = await manifest.exists() ? manifest : File('${manifest.path}.previous');
-    if (!await source.exists()) return 1;
-    final input = await source.open();
-    try {
-      final prefix = String.fromCharCodes(await input.read(512));
-      final size = RegExp(r'"width":(\d+),"height":(\d+)').firstMatch(prefix);
-      if (size != null) {
-        final w = int.tryParse(size[1]!), h = int.tryParse(size[2]!);
-        if (w != null && h != null && w > 0 && h > 0) {
-          // SketchStore writes orientation after the potentially large layer and timeline arrays.
-          var footer = prefix;
-          if (prefix.length == 512) {
-            final length = await input.length();
-            await input.setPosition(max(0, length - 256));
-            footer = String.fromCharCodes(await input.read(256));
-          }
-          final rotated = PageOrientation.fromFooter(footer)?.isOdd ?? false;
-          return rotated ? h / w : w / h;
-        }
-      }
-    } finally {
-      await input.close();
     }
     return 1;
   }

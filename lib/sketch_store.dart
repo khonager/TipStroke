@@ -1,3 +1,4 @@
+import 'dart:async' show StreamController;
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
@@ -74,6 +75,9 @@ class SketchStore {
   File get _previous => File('${file.path}.previous');
   File get _staging => File('${file.path}.tmp');
   static final _validName = RegExp(r'^[0-9a-f]{24}-[0-9]+\.(?:z|photo)$');
+  // Notify visible gallery cards only after the manifest has been replaced.
+  static final _saved = StreamController<String>.broadcast();
+  static Stream<String> get saves => _saved.stream;
   static final _locks = <String, Future<void>>{};
   static const _batchSize = 32;
   final _stored = Expando<String>('committed tile file');
@@ -622,6 +626,7 @@ class SketchStore {
     fresh.forEach((pixels, name) => _stored[pixels] = name);
     verbatim.forEach((bytes, name) => _stored[bytes] = name);
     if (retainVersions) return archiveBytes;
+    if (_saved.hasListener) _saved.add(file.path);
     // Garbage collection follows the atomic commit and retains the previous generation.
     // A crash before or during cleanup cannot delete a referenced tile.
     try {

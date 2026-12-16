@@ -1,5 +1,5 @@
 import 'arrange.dart';
-import 'dart:io';
+import 'dart:typed_data';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'tip_icon.dart';
@@ -7,8 +7,7 @@ import 'display_rotation.dart';
 import 'page_book.dart';
 import 'editor_chrome.dart';
 import 'gallery_thumbnail.dart';
-import 'sketch.dart';
-import 'sketch_store.dart';
+import 'gallery_manifest.dart';
 
 typedef PageChoice = ({String action, int? index, List<int>? order});
 
@@ -16,23 +15,12 @@ typedef PageChoice = ({String action, int? index, List<int>? order});
 /// Service one card at a time and recheck visibility before decoding artwork.
 class _GalleryPreviews {
   Future<void> tail = Future.value();
-  Future<File?> refresh(PageBook book, String id, bool Function() visible) {
+  Future<Uint8List?> refresh(PageBook book, String id, bool Function() visible) {
     final work = tail.then((_) async {
       if (!visible()) return null;
-      final doc = Sketch(), file = book.artwork(id);
-      await SketchStore(file).readArtwork(doc);
-      if (!visible()) return null;
-      book.resolveColors(doc);
-      final revision=book.paletteRevision;
-      final bytes=await renderGalleryCover(doc,file.parent,144);
-      if (!visible() || book.paletteRevision!=revision) return null;
-      final out=File('${file.parent.path}/thumbnail.png');
-      final temp=File('${out.path}.preview-tmp');
-      await temp.writeAsBytes(bytes);
-      await temp.rename(out.path);
-      await File('${file.parent.path}/preview.palette').writeAsString(revision);
-      await FileImage(out).evict();
-      return out;
+      final revision = book.paletteRevision;
+      final bytes = await loadGalleryCover(book.artwork(id), book: book);
+      return visible() && book.paletteRevision == revision ? bytes : null;
     });
     tail=work.then<void>((_) {},onError:(Object _) {});
     return work;
@@ -49,7 +37,7 @@ class _Preview extends StatefulWidget {
 }
 
 class _PreviewState extends State<_Preview> {
-  late Future<File?> preview;
+  late Future<Uint8List?> preview;
   ScrollPosition? position;
   bool needsRefresh = false;
   bool get visible => mounted && position?.isScrollingNotifier.value == false;
@@ -69,17 +57,21 @@ class _PreviewState extends State<_Preview> {
   }
   @override
   void dispose(){position?.isScrollingNotifier.removeListener(_settled);super.dispose();}
-  Future<File?> _read() async {
+  Future<Uint8List?> _read() async {
     final book=widget.book, gallery=widget.gallery;
     final id=await book.idAt(widget.index);
-    final folder=book.folder(id);
-    final marker=File('${folder.path}/preview.palette'),file=File('${folder.path}/thumbnail.png');
-    if(await marker.exists() && await marker.readAsString()==book.paletteRevision && await file.exists()) {
-      needsRefresh=false;
-      return file;
+    final file = book.artwork(id);
+    final revision = (await galleryManifest(file)).revision;
+    final bytes = await cachedGalleryCover(file, revision, book.paletteRevision);
+    if (bytes != null) {
+      needsRefresh = false;
+      return bytes;
+    }
+    if (gallery == null) {
+      return mounted && revision.isNotEmpty ? await loadGalleryCover(file, book: book) : null;
     }
     needsRefresh=true;
-    if(gallery!=null && visible){
+    if(visible){
       final fresh=await gallery.refresh(book,id,()=>visible);
       if(fresh!=null)needsRefresh=false;
       return fresh;
@@ -88,7 +80,7 @@ class _PreviewState extends State<_Preview> {
   }
 
   @override
-  Widget build(BuildContext context) => FutureBuilder<File?>(
+  Widget build(BuildContext context) => FutureBuilder<Uint8List?>(
     future: preview,
     builder: (_, shot) {
       // The PNG already has this individual page's size and orientation.
@@ -103,7 +95,7 @@ class _PreviewState extends State<_Preview> {
       );
       return shot.data == null
           ? placeholder()
-          : Image.file(
+          : Image.memory(
               shot.data!,
               fit: BoxFit.contain,
               errorBuilder: (_, _, _) => placeholder(),

@@ -2,6 +2,8 @@
 
 **[Editable strokes → progress and next task](EDITABLE_STROKES.md)** · M4 now supports a rolling session of recent strokes. On the S25, use Canvas actions → Edit strokes, identify an earlier stroke with the eye control, and check overlap, editing latency, evictions and memory pressure. Keep session data out of project files.
 
+**Gallery previews · Automatic refresh implemented.** The thumbnail marker records the saved artwork revision, page palette and PNG checksum. Cache misses rebuild one drawing at a time from the saved artwork. Verify a cold start with a large gallery, a rotated drawing after autosave, small stack cards and linked page colors on device. [Regression tests](../test/gallery_refresh_test.dart) cover an open gallery, unchanged timestamps, palette edits, missing files and corrupted PNGs.
+
 **Pencil and edge drawing · Device verification pending.** Start on the desk, shade across a rotated corner, leave and return. Check a short tap still dismisses controls and one Undo removes all crossings. Test the transition around the calibrated angle with the S Pen. The temporary desk guide uses the selected diameter. A thin blue processing trail shows queued input during slow strokes. Verify catch-up and lift latency on large layered paintings.
 
 **Hold Undo · Implemented.** Verify tap, sustained hold, release, cancellation and stopping at empty history with a pen and finger. Check Redo and the branch picker after several repeated undos. Taps are instant. Holding visually retracts eligible recent strokes over 145 ms at the existing 180 ms cadence. Check tight loops, scattered marks, pen-up, interruption and reduced motion on release hardware.

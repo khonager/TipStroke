@@ -633,6 +633,8 @@ onion skins and may miss uncached tiles until the final refresh.
 
 Landscape phone size and opacity controls share a pair of vertical tracks along the tip rail. Portrait keeps paired horizontal tracks above the tips.
 
+Gallery cards update after saves and when returning to the app. Missing, damaged or stale thumbnails rebuild automatically as cards come into view. The gallery reads the saved page dimensions and orientation to size the card while the preview loads. Existing drawings may take a moment to refresh on first view after upgrading.
+
 In an open gallery preview, press and hold the artwork to replay the recorded drawing process once. TipStroke samples up to 48 steps, including the first and last, at a maximum of 256 pixels per side. The replay lasts up to six seconds and returns to the still or animation. Closing the preview releases the replay frames. No replay GIF is saved.
 
 Pinch inward anywhere in the gallery or spread across different drawings to resize cards. The gallery remembers the result. Select and Reorder keep the same card positions. As you drag, drawings resize and move between columns to fill the width while keeping their saved order. Pinch outward on a drawing to inspect it. Release below half the fitted preview size to return to the grid. At or above that threshold the artwork takes over the screen in place and accepts further zoom. Pinching below half size again or closing the preview returns to the same gallery position.

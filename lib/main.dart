@@ -80,6 +80,7 @@ import 'page_browser.dart';
 import 'page_exchange.dart';
 import 'gallery_vault.dart';
 import 'gallery_thumbnail.dart';
+import 'gallery_manifest.dart';
 import 'progress_recording.dart';
 import 'progress_replay.dart';
 import 'motion_export.dart';
@@ -1792,17 +1793,13 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     final project = widget.sketchFile;
     final book = widget.book;
     if (book != null && project != null && !_pagePreviewDirty) {
-      final marker = File('${project.parent.path}/preview.palette');
-      if (await marker.exists() && await marker.readAsString() == book.paletteRevision) return;
+      final info = await galleryManifest(project);
+      if (await cachedGalleryCover(project, info.revision, book.paletteRevision) != null) return;
     }
     if (ready && store != null && project != null) {
       try {
-        await saveGalleryThumbnail(doc, project);
-        if (widget.book case final book?) {
-          await File('${project.parent.path}/preview.palette').writeAsString(book.paletteRevision);
-          await FileImage(File('${project.parent.path}/thumbnail.png')).evict();
-          _pagePreviewDirty = false;
-        }
+        await saveGalleryThumbnail(doc, project, palette: book?.paletteRevision);
+        _pagePreviewDirty = false;
       } catch (error) {
         debugPrint('Saving gallery thumbnail failed: $error');
       }

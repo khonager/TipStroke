@@ -1,4 +1,4 @@
-import 'dart:async' show Timer;
+import 'dart:async' show StreamSubscription, Timer;
 import 'gallery_sort.dart';
 import 'year_review.dart';
 import 'file_drag.dart';
@@ -226,6 +226,7 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
   @override
   void dispose() {
     _expiryTimer?.cancel();
+    _saved.cancel();
     _lifecycle.dispose();
     _backHover?.cancel();
     widget.incomingProjects?.setMethodCallHandler(null);
@@ -247,6 +248,33 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
   String? error;
   Timer? _expiryTimer;
   late final AppLifecycleListener _lifecycle;
+  late final StreamSubscription<void> _saved;
+
+  // Returning from an editor already refreshes the list. Also handle saves
+  // from another open surface and changes made while the app was suspended.
+  Future<void> _refreshCovers([String? file]) async {
+    if (!mounted || !initialized || busy || reordering ||
+        ModalRoute.of(context)?.isCurrent == false) return;
+    final before = projects;
+    try {
+      final List<GalleryProject> next;
+      if (file == null) {
+        next = await store.list(trash: trash);
+      } else {
+        final index = before.indexWhere((p) => p.sketchFile.path == file);
+        if (index < 0) return;
+        final updated = await store.refresh(before[index]);
+        next = List.of(before)..[index] = updated;
+      }
+      if (!mounted || busy || reordering || !identical(before, projects)) return;
+      setState(() => projects = next);
+    } on FileSystemException catch (e) {
+      // A project may have moved while its metadata was being read.
+      debugPrint('Gallery refresh: $e');
+    } on FormatException catch (e) {
+      debugPrint('Gallery metadata: $e');
+    }
+  }
 
   void _scheduleExpiry() {
     _expiryTimer?.cancel();
@@ -276,7 +304,11 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
   @override
   void initState() {
     super.initState();
-    _lifecycle = AppLifecycleListener(onResume: _expireTrash);
+    _saved = SketchStore.saves.asyncMap(_refreshCovers).listen(null);
+    _lifecycle = AppLifecycleListener(onResume: () {
+      _expireTrash();
+      _refreshCovers();
+    });
     FileDrops.register(context, _receiveFiles);
     widget.incomingProjects?.setMethodCallHandler((call) async {
       if (call.method != 'available') return;

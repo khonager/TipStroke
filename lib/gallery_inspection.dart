@@ -30,7 +30,10 @@ ImageProvider galleryThumbnail(GalleryProject project, {int? maxEdge}) {
 /// The image cache keys on the saved revision. Legacy projects that predate
 /// gallery thumbnails render a small image lazily as they scroll into view.
 class _GridImage extends ImageProvider<_GridImage> {
-  const _GridImage(this.project);
+  _GridImage(this.project)
+      : file = project.sketchFile, palette = project.book?.paletteRevision;
+  final File file;
+  final String? palette;
   final GalleryProject project;
   @override
   Future<_GridImage> obtainKey(ImageConfiguration configuration) =>
@@ -39,33 +42,21 @@ class _GridImage extends ImageProvider<_GridImage> {
   ImageStreamCompleter loadImage(_GridImage key, ImageDecoderCallback decode) =>
       MultiFrameImageStreamCompleter(codec: _decode(decode), scale: 1);
   Future<ui.Codec> _decode(ImageDecoderCallback decode) async {
-    final folder = project.sketchFile.parent;
-    final file = File('${folder.path}/thumbnail.png');
-    final marker = File('${folder.path}/preview.palette');
-    final fresh =
-        project.book == null ||
-        (await marker.exists() &&
-            await marker.readAsString() == project.book!.paletteRevision);
-    final buffer =
-        fresh && await galleryAreaMarker(folder).exists() && await file.exists()
-        ? await ui.ImmutableBuffer.fromFilePath(file.path)
-        : await ui.ImmutableBuffer.fromUint8List(
-            await galleryArtworkFile(
-              project.sketchFile,
-              144,
-              book: project.book,
-            ),
-          );
+    final buffer = await ui.ImmutableBuffer.fromUint8List(
+      await loadGalleryCover(file, book: project.book),
+    );
     return decode(buffer);
   }
 
   @override
   bool operator ==(Object other) =>
       other is _GridImage &&
-      other.project.directory.path == project.directory.path &&
+      other.file.path == file.path &&
+      other.palette == palette &&
+      other.project.artworkRevision == project.artworkRevision &&
       other.project.modified == project.modified;
   @override
-  int get hashCode => Object.hash(project.directory.path, project.modified);
+  int get hashCode => Object.hash(file.path, palette, project.artworkRevision, project.modified);
 }
 
 Widget artworkImage(ImageProvider image, {BoxFit fit = BoxFit.contain}) =>
@@ -78,7 +69,7 @@ Widget artworkImage(ImageProvider image, {BoxFit fit = BoxFit.contain}) =>
 
 /// The editor can hide the timeline without changing the saved artwork.
 class InspectionCache {
-  (String, DateTime, bool?)? _source;
+  (String, DateTime, String, String?, bool?)? _source;
   Future<ImageProvider>? _image;
 
   Object? _pending;
@@ -97,7 +88,7 @@ class InspectionCache {
     final store = SketchStore(project.sketchFile);
     final preference = await store.readTimelinePreference();
     if (closed?.call() == true) return galleryThumbnail(project);
-    final key = (store.file.path, project.modified, preference);
+    final key = (store.file.path, project.modified, project.artworkRevision, project.book?.paletteRevision, preference);
     if (_source != key) {
       _source = key;
       final token = _pending = Object();
