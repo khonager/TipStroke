@@ -3287,7 +3287,6 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
     if (!mounted || active == null || !widget.doc.wetStroke) return;
     _processing.clear();
     widget.doc.replaceProvisionalStroke(samples, canvasScale: base * zoom);
-    _deskStroke.replace(widget.doc, samples, base * zoom);
     HapticFeedback.mediumImpact();
     _schedule();
   });
@@ -3298,7 +3297,6 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
     if (preview == null || !widget.doc.wetStroke) return;
     _processing.clear();
     widget.doc.replaceProvisionalStroke(preview, canvasScale: base * zoom);
-    _deskStroke.replace(widget.doc, preview, base * zoom);
     _schedule();
   }
 
@@ -5008,12 +5006,9 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
         _lastTilt,
         _lastDirection,
         canvasScale: base * zoom,
+        desk: _deskStroke,
       );
       final doc = widget.doc;
-      if (!_deskStroke.started && doc.wetStroke &&
-          (doc.tool == DrawingTool.pen || doc.tool == DrawingTool.pencil)) {
-        _deskStroke.begin(doc, p, base * zoom);
-      }
       if (widget.edgeAxis != null && doc.wetStroke) {
         final box = context.findRenderObject() as RenderBox;
         _contactViewport = box.localToGlobal(Offset.zero) & box.size;
@@ -5131,11 +5126,17 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
       // transaction, or prepare a new paint layer above an imported image.
       if (!doc.mediaDrawingActive || doc.revealArmed ||
           (initialPaintLayer != null && doc.layerPhoto(doc.activeLayer) != null)) {
-        if (!_deskStroke.started) {
-          _deskStroke.begin(doc, logical(start.localPosition), base * zoom);
-        }
-        if (!_deskStroke.crosses(canvasBounds, at)) {
-          _deskStroke.extend(doc, at);
+        final from = logical(start.localPosition);
+        if (!_deskStroke.crosses(canvasBounds, from, at)) {
+          final dt = (e.timeStamp - start.timeStamp).inMicroseconds;
+          final angles = penAngles(e);
+          doc.previewDeskSegment(_deskStroke, from, at,
+            scale: base * zoom,
+            speed: dt > 0 ? (at - from).distance * 1000000 / dt : 0,
+            fromPressure: pressure(start), pressure: pressure(e),
+            fromTilt: penAngles(start).tilt, tilt: angles.tilt,
+            direction: angles.direction - rotation,
+          );
           if (doc.activePixelTip != PixelTip.line) _deskDown = e;
           _schedule();
           return;
@@ -5209,7 +5210,6 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
         } else {
           doc.extend(p, _lastPressure, _lastTilt, _lastDirection);
         }
-        _deskStroke.extend(doc, doc.aids.hasRuler ? doc.wetEndpoint ?? p : p);
         if (shapeHold.tracking)
           shapeHold.sampleInput(_shapeSample(raw, e), e.position);
       }
@@ -5808,7 +5808,7 @@ class _CanvasPainter extends CustomPainter {
       );
     }
     canvas.restore();
-    deskStroke.paint(canvas, paper, doc, scale);
+    deskStroke.paint(canvas, paper, Color(doc.color), doc.tipOpacity);
     doc.aids.drawGuides(canvas, paper.size, scale);
     canvas.restore();
   }

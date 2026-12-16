@@ -2,7 +2,7 @@
 
 **Current stage** · M4 rolling session implemented, device validation pending. **Next task** · Measure the number of usable strokes, preview latency, and RAM on the S25 during a long mixed-brush drawing. M3 is deferred to keep project files small.
 
-**M4 input check** · Off-paper guides and the processing trail live only in the editor. The renderer captures filtered tilt and retains the original pressure, speed and bearing for queued samples. Edge tests cover undo as one stroke and cancellation. On the S25, draw a tilted Pencil stroke across the edge twice, recolor it in Edit strokes and check that shading and crossings stay aligned. Measure pen-up latency with pending paint.
+**M4 input check** · The desk preview now uses the live renderer’s brush footprints. Shape adjustments replace the preview, and editable stroke replay and saved drawings omit it. The renderer captures filtered tilt and retains the original pressure, speed and bearing for queued samples. Edge tests cover undo as one stroke and cancellation. On the S25, draw a tilted Pencil stroke across the edge twice, recolor it in Edit strokes and check that shading and crossings stay aligned. Measure pen-up latency with pending paint.
 
 ## Where to resume
 

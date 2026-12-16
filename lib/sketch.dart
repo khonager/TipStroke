@@ -15,6 +15,7 @@ import 'linked_paint.dart';
 export 'layer_filters.dart' show RasterFilter, FilterSettings, ColorizeInputs;
 export 'layer_blend.dart' show LayerBlendMode;
 import 'brush_catalog.dart';
+import 'desk_stroke.dart';
 import 'native_graphite_grain.g.dart';
 import 'brush_aids.dart';
 export 'brush_aids.dart';
@@ -1909,12 +1910,15 @@ class Sketch {
         channel(0);
   }
 
+  DeskStroke? _desk;
+
   void start(
     Offset point,
     double pressure,
     double tilt,
     double direction, {
     double canvasScale = 1,
+    DeskStroke? desk,
   }) {
     cancel();
     _strokeDiameter = diameterAtScale(canvasScale);
@@ -1937,6 +1941,7 @@ class Sketch {
     } else if (!_ensureWritableVideoCel()) {
       return;
     }
+    if (tool == DrawingTool.pen || tool == DrawingTool.pencil) _desk = desk;
     _previousSolidDab = null;
     _lastSpray = null;
     if (retainLastStroke && _canCaptureStroke) {
@@ -2187,6 +2192,33 @@ class Sketch {
   static double _pencilGrainCoverage(int grain, double pressure) =>
       grain < 40 ? .025 : (.08 + grain / 255 * .28) * (.3 + .7 * pressure);
 
+  // Before contact with an empty video cel, a reveal or an imported image,
+  // measure the same nib without starting a document transaction.
+  void previewDeskSegment(DeskStroke desk, Offset from, Offset to, {
+    required double scale, required double speed, required double fromPressure,
+    required double pressure, required double fromTilt, required double tilt,
+    required double direction,
+  }) {
+    final diameter = diameterAtScale(scale);
+    final pixel = activePixelTip;
+    if (pixel != null) {
+      if (pixel == PixelTip.line) desk.clear();
+      desk.band(documentSize, from, to, diameter / 2, diameter / 2, square: true);
+      return;
+    }
+    final brush = activeBrush;
+    final step = math.max(.65, brush?.continuousSpacing(diameter,
+        math.min(fromPressure, pressure)) ?? diameter * .11);
+    final steps = ((to - from).distance / step).ceil().clamp(1, 2048);
+    final guide = (desk: desk, diameter: diameter, speed: speed);
+    for (var i = 0; i <= steps; i++) {
+      final t = i / steps;
+      _drawDab(Offset.lerp(from, to, t)!, from,
+          lerpDouble(fromPressure, pressure, t)!, lerpDouble(fromTilt, tilt, t)!,
+          direction, copy: 0, guide: guide);
+    }
+  }
+
   void _drawDab(
     Offset center,
     Offset previous,
@@ -2194,11 +2226,13 @@ class Sketch {
     double tilt,
     double direction, {
     required int copy,
+    ({DeskStroke desk, double diameter, double speed})? guide,
     double sizeScale = 1,
     double stampAngle = 0,
     double stampOpacity = 1,
     int? strokeColor,
   }) {
+    final diameter = guide?.diameter ?? _strokeDiameter;
     final brush = activeBrush;
     final pencil = tool == DrawingTool.pencil || brush?.pencil == true;
     final fixed =
@@ -2212,8 +2246,8 @@ class Sketch {
         brush == null && tool == DrawingTool.pen && nib == InkNib.chisel;
     final shade = brush?.pencil == true ? brush!.shadeAt(tilt) : 0.0;
     final taper = brush?.widthAtSpeed(
-      strokeSpeed,
-      _strokeDiameter,
+      guide?.speed ?? strokeSpeed,
+      diameter,
       erasing: tool == DrawingTool.eraser,
     ) ?? 1.0;
     final widthFactor =
@@ -2232,14 +2266,14 @@ class Sketch {
           1 +
           .006 * math.sin(pencilCenter.dx * .071 + pencilCenter.dy * .113) +
           .003 * math.sin(pencilCenter.dx * .029 - pencilCenter.dy * .053);
-      radius = math.max(.5, _strokeDiameter * sizeScale * .18 * brush.pointSize)
+      radius = math.max(.5, diameter * sizeScale * .18 * brush.pointSize)
           * pressureSize * taper * variation / (2 * pixelSize);
     } else {
       final tiltScale = brush?.configurableInk == true
           ? 1 + brush!.tiltSize * (tilt / 1.2).clamp(0, 1) : 1.0;
       radius = math.max(
         .75,
-        _strokeDiameter * sizeScale * tiltScale * widthFactor * taper / 2,
+        diameter * sizeScale * tiltScale * widthFactor * taper / 2,
       ) / pixelSize;
     }
     // Tilt is measured from upright. Widen the short axis as well so a
@@ -2285,6 +2319,12 @@ class Sketch {
     final oval = brush?.shape == 'OVAL';
     final extentX = square ? wide * cs.abs() + minor * sn.abs() : wide;
     final extentY = square ? wide * sn.abs() + minor * cs.abs() : wide;
+    final desk = guide?.desk ?? _desk;
+    if (desk != null && (center.dx < extentX || center.dy < extentY ||
+        center.dx + extentX > width || center.dy + extentY > height)) {
+      desk.dab(center, wide, oval ? minor / 2 : minor, cs, sn, square, inkRounding);
+    }
+    if (guide != null) return;
     final left = math.max(0, (center.dx - extentX - 1).floor());
     final top = math.max(0, (center.dy - extentY - 1).floor());
     final right = math.min(
@@ -3301,6 +3341,7 @@ class Sketch {
   }
 
   bool finish({PixelSelection? selectedBefore, PixelSelection? selectedAfter}) {
+    _desk = null;
     if (_capture == null) _closeBubble();
     _glassDepth = null;
     _bubbleOutline = null;
@@ -3385,6 +3426,7 @@ class Sketch {
   }
 
   void cancel() {
+    _desk = null;
     _pendingStroke = null;
     _previewOwner = null;
     _glassDepth = null;

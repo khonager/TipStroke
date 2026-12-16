@@ -114,6 +114,7 @@ extension _BubbleStroke on Sketch {
     for (var copy = 0; copy < (shape == null ? aids.mirrorCopies : 1); copy++) {
       final a = copy == 0 ? from : aids.copyPoint(from, copy, documentSize);
       final b = copy == 0 ? to : aids.copyPoint(to, copy, documentSize);
+      _desk?.band(documentSize, a, b, r0, r1);
       final delta = b - a;
       final length2 = delta.distanceSquared;
       final dr = r1 - r0;

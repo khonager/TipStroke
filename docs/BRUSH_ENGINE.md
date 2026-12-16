@@ -39,6 +39,10 @@ erasers and constrained layers retain the general pixel calculation.
 
 The editor budgets 8 ms of freehand extension work before showing pending samples in a processing trail. It retains at most four pending samples, drains them after presentation and flushes on lift. Cancellation discards them. Pixel tools, rulers, erasing and live or reveal recording bypass the queue. CPU stress tests call the renderer directly.
 
+## Desk preview
+
+During a live stroke, the painter sends footprints that reach outside the page to a temporary path before clipping raster work. The guide reuses the computed axes, angle and stamp locations. Glass and pixel tools supply their swept segments. The editor keeps up to four chunks of 512 footprints with no off-page tiles. The guide approximates texture, transparency and soft falloff with solid shapes. When a video cel or image needs preparation, the initial approach uses geometry alone until the pen crosses the page.
+
 ## Fast paths for overlapping marks
 
 - Opaque built-in round and chisel tips fill the exposed scanline intervals. Keep the previous opaque interior only while pigment and geometry agree. The antialiased edge still uses the original nib equation.

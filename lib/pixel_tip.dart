@@ -40,7 +40,10 @@ extension PixelStroke on Sketch {
       _forEraseTargets(() => _pixelSegment(from, to, replace: replace));
       return;
     }
-    if (replace) _restorePixelLine();
+    if (replace) {
+      _restorePixelLine();
+      _desk?.clear();
+    }
     final diameter = _strokeDiameter.round().clamp(1, 32);
     final offset = (diameter - 1) ~/ 2;
     final erasing = tool == DrawingTool.eraser;
@@ -108,6 +111,12 @@ extension PixelStroke on Sketch {
           y = a.dy.floor(),
           endX = b.dx.floor(),
           endY = b.dy.floor();
+      if (_desk case final desk?) {
+        final r = diameter / 2;
+        final shift = r - offset;
+        desk.band(documentSize, Offset(x + shift, y + shift),
+            Offset(endX + shift, endY + shift), r, r, square: true);
+      }
       final dx = (endX - x).abs(), dy = (endY - y).abs();
       if (dx == 0 && dy == 0) {
         stamp(x, y);

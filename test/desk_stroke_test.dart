@@ -1,4 +1,8 @@
+import 'dart:io';
 import 'dart:ui';
+
+import 'package:flutter/gestures.dart';
+import 'package:ink_lab/brush_catalog.dart';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ink_lab/sketch.dart';
@@ -56,6 +60,77 @@ void main() {
     await view.close();
   });
 
+  testWidgets(
+    'rotated 33% Ink preview matches light and heavy pressure across both edges',
+    (t) async {
+      final view = CanvasSnapshot(t);
+      final doc = await open(view);
+      final ink =
+          LibraryBrush.parse(
+              File('assets/brushes/android_presets.json').readAsStringSync(),
+            ).singleWhere((brush) => brush.id == 'ink-v1')
+            ..minOpacity = 1
+            ..stabilization = 0;
+      doc
+        ..libraryBrush = ink
+        ..changeTipSize(96);
+      final paper = view.paper;
+      paper.zoom = .33 / paper.base;
+      paper.rotation = -.15;
+      await t.binding.setSurfaceSize(const Size(632, 1130));
+      await t.pump();
+      const kind = PointerDeviceKind.stylus;
+      const id = 15;
+      await t.sendEventToBinding(
+        PointerDownEvent(
+          pointer: id,
+          kind: kind,
+          position: view.screen(128, -150),
+          pressureMin: 0,
+          pressure: .2,
+        ),
+      );
+      var tick = 0;
+      for (final y in [-120, -80, -40, 0, 40, 88, 128, 168, 208, 248]) {
+        await t.sendEventToBinding(
+          PointerMoveEvent(
+            pointer: id,
+            kind: kind,
+            position: view.screen(128, y.toDouble()),
+            pressureMin: 0,
+            pressure: y <= 40 ? .2 : .8,
+            timeStamp: Duration(milliseconds: ++tick * 10),
+          ),
+        );
+      }
+      await t.pump();
+      final pixels = await view.pixels();
+      int width(double y) {
+        var count = 0;
+        for (int i = -24; i <= 24; i++) {
+          final p = view.screen(128 + i / .33, y);
+          final color = pixels(p.dx.floor(), p.dy.floor());
+          if ((color >> 24) - (color >> 16 & 255) > 90) count++;
+        }
+        return count;
+      }
+
+      expect(width(30), greaterThan(6));
+      expect(width(98), greaterThan(width(30) + 5));
+      expect(width(-60), closeTo(width(30), 2));
+      expect(width(188), closeTo(width(98), 2));
+      await t.sendEventToBinding(
+        PointerUpEvent(
+          pointer: id,
+          kind: kind,
+          position: view.screen(128, 248),
+        ),
+      );
+      await t.pump();
+      await view.close();
+    },
+  );
+
   testWidgets('desk taps, misses and cancelled crossings leave no ink', (
     t,
   ) async {
@@ -94,6 +169,9 @@ void main() {
     );
     doc.seekVideo(750000);
     expect(doc.mediaDrawingActive, isFalse);
+    doc
+      ..nib = InkNib.chisel
+      ..changeTipSize(24);
     final count = doc.frameCount, history = doc.undoCount;
     final pen = await t.startGesture(
       view.screen(70, -40),
@@ -101,6 +179,17 @@ void main() {
     );
     await pen.moveTo(view.screen(110, -40));
     await pen.moveTo(view.screen(140, -40));
+    await t.pump();
+    final pixels = await view.pixels();
+    int pixel(double y) {
+      final point = view.screen(105, y);
+      return pixels(point.dx.floor(), point.dy.floor());
+    }
+
+    // A rotated chisel has a narrower footprint than a round 24 px tip.
+    expect(pixel(-40), 0xef3020ff);
+    expect(pixel(-33), 0xef3020ff);
+    expect(pixel(-29), isNot(0xef3020ff));
     await pen.up();
     expect(doc.frameCount, count);
     expect(doc.undoCount, history);

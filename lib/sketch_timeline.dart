@@ -615,11 +615,13 @@ extension StrokeReveal on Sketch {
     if (!wetStroke || samples.isEmpty) return;
     final first = samples.first;
     strokeSpeed = first.speed;
+    _desk?.clear();
     start(
       first.point,
       first.pressure,
       first.tilt,
       first.direction,
+      desk: _desk,
       canvasScale: canvasScale,
     );
     for (final s in samples.skip(1)) {
