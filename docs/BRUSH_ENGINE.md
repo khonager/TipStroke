@@ -35,6 +35,14 @@ the corresponding colors over transparency. Over paint, the strongest
 coverage still blends against the original stroke tile. The rim, selections,
 erasers and constrained layers retain the general pixel calculation.
 
+## Fast paths for overlapping marks
+
+- Opaque built-in round and chisel tips fill the exposed scanline intervals. Keep the previous opaque interior only while pigment and geometry agree. The antialiased edge still uses the original nib equation.
+- A canvas-anchored, binary grain with a one-pixel sample grid and power-of-two repeat lets opaque round stamps skip the previous interior too. The factory Manga brushes qualify. Rotating, soft or partially transparent textures retain the general painter.
+- Opaque square pixel marks fill the union of the exact Bresenham stamps per row. Preserve integer tie handling, clipping and the original background of provisional lines. Dither, reference paint, restricted layers and translucent marks retain cell-by-cell handling.
+- For unrestricted soft circular paint, compare maximum-coverage dabs only where the new contact can improve coverage. Gaussian ink still accumulates every particle. Tilt grain uses the original grain and blend equations inside the ellipse. The glass painter fetches depth, background and writable tiles once per row fragment.
+- See [brush raster regressions](../test/brush_fast_paths_test.dart) for pixel checks against the previous painter and against a full-canvas selection that forces the general path.
+
 ## Release checks for a default brush
 
 Keep new tips in Experimental until they have a distinct use and a predictable
@@ -47,10 +55,11 @@ hosts before promoting a tip. Synthetic timing alone cannot establish that.
 
 ## Brush stress tests
 
-Use **Library actions → Test default brushes** to compare releases on the same device. **Test visible brushes** includes user tuning. Individual tests also use the tuning under review. All use fixed document diameters independent of the saved size. Stress v2 supersedes the older single-size benchmark.
+Use **Library actions → Test default brushes** to compare releases on the same device. **Test visible brushes** includes user tuning. Individual tests also use the tuning under review. All use fixed document diameters independent of the saved size. Stress v2.1 uses the same fixed workloads as v2 and distinguishes empty paths from measured paint.
 
 - Ordinary brushes use 16, 96, 512, 1,024, 4,096 and 65,536 px. The last two cover the slider maximum for the reference canvas and the Tip Studio ceiling. Pixel tools use 1, 8 and 32 px. Intermediate sizes matter because oversized dabs clip against the canvas and spacing can increase with diameter.
 - Each size runs a variable-pressure and tilt curve plus a fast full-pressure sweep with reversals. Compute speed from the sampled path. Warm up, then time four passes with alternating colors over existing paint at 1× on 1,024 × 768. Each path measures 48 frames of two 120 Hz samples, including pen down, lift, stroke capture and history. Each path has its own 750 ms work budget checked between samples. Timeouts still allow larger sizes to run.
+- A timeout indicates that the full path exceeded the cumulative work budget. The report gives the number of completed measurement frames out of 48, excluding warmup. The peak covers only observed frames and timed-out paths have no reported p95. Rank by number of timed-out paths first. A “no mark” entry means no measured pass changed a tile, which can happen when a large scattered stamp lands outside the canvas.
 - Expand a brush for p95 by path and peak frame time. The worst p95 controls the rating, with warnings at 8.33 and 16.67 ms and an additional spike warning for otherwise smooth results. Incomplete tests cannot earn Smooth. Copy report includes every size and path. Compare runs with similar thermal conditions, preferably on a cool device in release mode.
 - This measures CPU paint only. Check GPU composition, input latency, zoom, large layered canvases, sustained heat and actual 60/120 Hz stylus feel separately. A desktop debug result is only useful for investigation.
 - From the repository root, run `TIPSTROKE_CSV=/tmp/tips.csv flutter test tool/factory_stress_test.dart -r expanded` to capture a local sweep. Use a fresh output path.

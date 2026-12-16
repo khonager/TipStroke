@@ -2,9 +2,9 @@
 
 **[Editable strokes → progress and next task](EDITABLE_STROKES.md)** · M4 now supports a rolling session of recent strokes. On the S25, use Canvas actions → Edit strokes, identify an earlier stroke with the eye control, and check overlap, editing latency, evictions and memory pressure. Keep session data out of project files.
 
-**[Brush stress tests](BRUSH_ENGINE.md#brush-stress-tests)** · Run Test default brushes in an Android release build. Use the Stress v2 report to investigate the worst paths and peaks across fixed sizes. Prioritize visible lag at large widths and compare against real stylus input. The older single-size figures below use a different protocol.
+**[Brush stress tests](BRUSH_ENGINE.md#brush-stress-tests)** · Recheck Stress v2.1 on the S25 in Android release mode. The supplied Android v2 report showed timeouts at 96 px for Manga, both airbrushes and Bubbles. Pixel Line at 32 px took 21.03 ms on the sweep. Focus next on dense Gaussian particle buildup, large tilted graphite and oversized glass marks. Check real pen latency, GPU load and sustained temperature before drawing conclusions about the phone.
 
-Local Linux debug sweep with alternating colors covered 52 factory brushes, 303 brush-size combinations and 606 paths in 3 min 58 s. 37 brushes hit the 750 ms workload limit on at least one path. At 1,024 px 35 brushes timed out, compared with 11 at 65,536 px. Clipping and wider spacing can make the largest size cheaper. Recheck on release hardware before prioritizing individual tips.
+The Linux debug v2.1 run covered 52 factory brushes, 303 sizes across those brushes and 606 paths. 154 paths on 30 tips exceeded 750 ms. Another 39 paths produced no mark. All six Manga presets, Chisel and Pixel Line completed at every tested size. In an alternating comparison with `1b187dd9`, the 512 px Chisel sweep fell from 22.24 to 1.81 ms p95 and the 96 px Manga dots 50% sweep fell from 24.90 to 5.91 ms. Jetpack Soft at 96 px still needed about 150 ms in that uncapped sweep. These are local debug comparisons only.
 
 **[Character creator and music video](CHARACTER_CREATOR.md)** · Parallel priority. Start C1 with character-specific eyes, mouth and outfit swaps that stay aligned on a posed character. Prove audio sync and MP4 export for a recorded shot. Keep game sprites and live avatars as explicit targets.
 

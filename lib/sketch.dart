@@ -30,6 +30,7 @@ part 'flood_fill.dart';
 part 'color_push.dart';
 part 'pixel_tip.dart';
 part 'bubble_tip.dart';
+part 'soft_dab.dart';
 part 'last_stroke.dart';
 part 'multi_layer_erase.dart';
 part 'lasso_fill.dart';
@@ -1321,6 +1322,7 @@ class Sketch {
 
   void _touch(int key, {bool appearanceOnly = false}) {
     _previousSolidDab = null;
+    _lastSpray = null;
     final x = key % _stride, y = key ~/ _stride;
     if (x < columns && y < rows) {
       final index = y * columns + x;
@@ -1928,6 +1930,7 @@ class Sketch {
       return;
     }
     _previousSolidDab = null;
+    _lastSpray = null;
     if (retainLastStroke && _canCaptureStroke) {
       _pendingStroke = _Gesture(this, layer);
     }
@@ -2142,7 +2145,8 @@ class Sketch {
     }
   }
 
-  ({Offset center, double inner, int pigment})? _previousSolidDab;
+  ({Offset center, double inner, int pigment, bool chisel, StampGrainTile? pattern})? _previousSolidDab;
+  ({Offset center, double radius, double opacity, double hardness, int pigment})? _lastSpray;
   Uint16List? _graphiteAlphas;
   double _graphitePressure = -1;
   int _graphiteSourceAlpha = -1;
@@ -2274,7 +2278,7 @@ class Sketch {
     final flatPen =
         tool == DrawingTool.pen &&
         !shading &&
-        !chisel &&
+        (!chisel || opacity == 1) &&
         (opacity == 1 ? color >>> 24 == 255 : _strokeBase != null);
     final flatEraser =
         tool == DrawingTool.eraser && opacity == 1;
@@ -2283,7 +2287,7 @@ class Sketch {
         region == null &&
         unrestricted &&
         (flatPen || flatEraser)) {
-      _solidRoundDab(center, radius, sn, cs, left, top, right, bottom, opacity);
+      _solidNibDab(center, radius, sn, cs, left, top, right, bottom, opacity, chisel);
       return;
     }
     final ox = (previous.dx - center.dx).round(),
@@ -2372,6 +2376,16 @@ class Sketch {
     final pigment = erase ? 0 : strokeColor ?? color;
     final skipPainted = brush != null && tool == DrawingTool.pen &&
         unrestricted && pigment >>> 24 == 255;
+    if (skipPainted && selection == null &&
+        layer.linkedColor == null && !square && !oval && !customShape &&
+        !graphite && grain == null && cs == 1 && sn == 0 && stampOpacity == 1 &&
+        minor == radius && wide == radius && radius >= 4 &&
+        (softInk && _inkCoverage == null ||
+         brush.style == TipStyle.airbrush && !softInk && _inkCoverage != null)) {
+      _softDab(center, radius, baseOpacity, hardness, pigment, softInk,
+          left, top, right, bottom);
+      return;
+    }
     // A round, untextured Ink dab has constant coverage inside its rim.
     final solidLine = brush?.style == TipStyle.line;
     // A previous cleared disk can only be reused on the same erase target.
@@ -2382,7 +2396,15 @@ class Sketch {
         (brush.configurableInk || solidLine) && !graphite && !softInk &&
         !square && !oval && !customShape && grain == null && hardness == 1 &&
         minor == radius && wide == radius;
-    final solidInk = roundInk && baseOpacity == 1 && stampOpacity == 1;
+    // A fully opaque, binary grain fixed to the paper has an idempotent
+    // interior too. The antialiased edge still uses the normal stamp math.
+    final pattern = skipPainted && selection == null && !stampGrain &&
+            pixelSize == 1 && sampleX == 0 && sampleY == 0 &&
+            radius >= 6 && minor == radius && wide == radius &&
+            !square && !oval && !customShape && !graphite && !softInk &&
+            hardness == 1 && baseOpacity == 1 && stampOpacity == 1 &&
+            grain?.binaryGrid == true ? grain : null;
+    final solidInk = pattern != null || roundInk && baseOpacity == 1 && stampOpacity == 1;
     final partialInk = roundInk && solidLine && !solidInk;
     final coverage = baseOpacity * stampOpacity;
     // The common case is paint over transparency or over the same color.
@@ -2401,9 +2423,11 @@ class Sketch {
       }
       graphiteAlphas = _graphiteAlphas ??= Uint16List(65536);
     }
-    // A previous opaque disk of the same pigment cannot change again in
-    // this dab. Any intervening tile edit invalidates the remembered disk.
-    final previousSolid = solidInk && _previousSolidDab?.pigment == pigment
+    final graphiteSpan = graphiteAlphas != null && selection == null &&
+        pixelSize == 1 && sampleX == 0 && sampleY == 0 && tool != DrawingTool.eraser;
+    // Intervening tile edits invalidate the remembered opaque disk.
+    final previousSolid = solidInk && _previousSolidDab?.chisel == false &&
+        _previousSolidDab?.pattern == pattern && _previousSolidDab?.pigment == pigment
         ? _previousSolidDab : null;
     final fullEdge = 1 - .5 / radius;
     final fullEdgeSquared = fullEdge > 0 && hardness >= 1 && !smudge
@@ -2450,7 +2474,7 @@ class Sketch {
       }
       if (rowLeft >= rowRight) continue;
       var solidStart = rowRight, solidEnd = rowRight;
-      if (pencilMask != null) {
+      if (pencilMask != null || graphiteSpan) {
         // Leave a pixel on either side for the antialiased rim.
         final inside = fullEdgeSquared - Y * Y / yVariance;
         if (inside > 0) {
@@ -2477,6 +2501,12 @@ class Sketch {
       final pickupRow = (y - top) * pickupWidth - left;
       for (int span = rowLeft; span < rowRight;) {
         if (span == solidStart && span < solidEnd) {
+          if (graphiteSpan) {
+            _graphiteSpan(tiles, y, span, solidEnd, grainRow, pressure,
+                pigment, graphiteAlphas);
+            span = solidEnd;
+            continue;
+          }
           if (pencilMask != null) {
             _pencilSpan(tiles, pencilMask, y, span, solidEnd, paperRow,
                 sampleX, pigment, skipPainted, pencilAmounts!, pencilColors!);
@@ -2506,8 +2536,13 @@ class Sketch {
               skipTo = ((middle + half).floor() + 1).clamp(skipFrom, solidEnd);
             }
           }
-          if (span < skipFrom) _fillStrokeSpan(tiles, y, span, skipFrom, pigment, null, 1);
-          if (skipTo < solidEnd) _fillStrokeSpan(tiles, y, skipTo, solidEnd, pigment, null, 1);
+          if (pattern != null) {
+            if (span < skipFrom) _patternSpan(tiles, y, span, skipFrom, pigment, pattern);
+            if (skipTo < solidEnd) _patternSpan(tiles, y, skipTo, solidEnd, pigment, pattern);
+          } else {
+            if (span < skipFrom) _fillStrokeSpan(tiles, y, span, skipFrom, pigment, null, 1);
+            if (skipTo < solidEnd) _fillStrokeSpan(tiles, y, skipTo, solidEnd, pigment, null, 1);
+          }
           span = solidEnd;
           continue;
         }
@@ -2522,6 +2557,11 @@ class Sketch {
         // Read the pre-stroke tile once for a whole run of soft eraser pixels.
         final original = directErase && _strokeBase != null
             ? _strokeBase![key] ?? tile : null;
+        final coverageMask = _inkCoverage;
+        var painted = coverageMask?[key];
+        final base = _strokeBase;
+        final inkSource = coverageMask != null && base != null && base.containsKey(key)
+            ? base[key] : tile;
         var changed = false;
         for (int x = span; x < stop; x++) {
           if (selection != null && !selection.contains(x, y)) continue;
@@ -2619,13 +2659,14 @@ class Sketch {
               value = alpha == 0 ? 0 : (old & 0xffffff) | (alpha << 24);
             } else if (skipPainted && amount >= 1) {
               value = pigment;
-            } else if (_inkCoverage case final mask?) {
+            } else if (coverageMask != null) {
               final coverage = (amount.clamp(0, 1) * 255).round();
-              if (coverage == 0) continue;
-              final painted = mask[key] ??= Uint8List(tilePixels);
-              if (coverage <= painted[offset]) continue;
+              if (coverage <= (painted?[offset] ?? 0)) continue;
+              painted ??= coverageMask[key] = Uint8List(tilePixels);
               painted[offset] = coverage;
-              value = _inkOver(_beforePixel(x, y, old), pigment, coverage / 255);
+              final source = unrestricted && layer.linkedColor == null && base != null
+                  ? (inkSource?[offset] ?? 0) : _beforePixel(x, y, old);
+              value = _inkOver(source, pigment, coverage / 255);
             } else if (brush == null && opacity < 1) {
               final target = _inkOver(_beforePixel(x, y, old), color, opacity);
               value = _mixPixels(
@@ -2652,7 +2693,62 @@ class Sketch {
       }
     }
     if (solidInk) {
-      _previousSolidDab = (center: center, inner: radius - 1, pigment: pigment);
+      _previousSolidDab = (center: center, inner: radius - 1, pigment: pigment, chisel: false, pattern: pattern);
+    }
+  }
+
+  // Same grain and source-over as the tilted tip's edge, without doing
+  // the rotation and distance calculation on every interior pixel.
+  void _graphiteSpan(Map<int, Uint32List> tiles, int y, int x, int end,
+      int grainRow, double pressure, int pigment, Uint16List alphas) {
+    final tileRow = (y ~/ tileSize) * _stride;
+    while (x < end) {
+      final key = tileRow + x ~/ tileSize;
+      final stop = math.min(end, x + tileSize - x % tileSize);
+      var offset = (y % tileSize) * tileSize + x % tileSize;
+      final tile = tiles[key];
+      Uint32List? writable;
+      for (; x < stop; x++, offset++) {
+        final old = tile?[offset] ?? 0;
+        final grain = ((x * 73856093) ^ grainRow) & 255;
+        final int value;
+        if (old >>> 24 == 0 || ((old ^ pigment) & 0xffffff) == 0) {
+          final index = (grain << 8) | (old >>> 24);
+          var cached = alphas[index];
+          if (cached == 0) {
+            cached = (blend(old, pigment, _pencilGrainCoverage(grain, pressure)) >>> 24) + 1;
+            alphas[index] = cached;
+          }
+          value = ((cached - 1) << 24) | (pigment & 0xffffff);
+        } else {
+          value = blend(old, pigment, _pencilGrainCoverage(grain, pressure));
+        }
+        if (old == value) continue;
+        writable ??= _writableStrokeTile(tiles, key, tile);
+        writable[offset] = value;
+      }
+      if (writable != null) _touch(key);
+    }
+  }
+
+  void _patternSpan(Map<int, Uint32List> tiles, int y, int x, int end,
+      int pigment, StampGrainTile pattern) {
+    final wrap = pattern.width - 1;
+    final row = (y & wrap) * pattern.width;
+    final samples = pattern.samples;
+    final tileRow = (y ~/ tileSize) * _stride;
+    while (x < end) {
+      final key = tileRow + x ~/ tileSize;
+      final stop = math.min(end, x + tileSize - x % tileSize);
+      var offset = (y % tileSize) * tileSize + x % tileSize;
+      final tile = tiles[key];
+      Uint32List? writable;
+      for (; x < stop; x++, offset++) {
+        if (samples[row + (x & wrap)] == 0 || tile?[offset] == pigment) continue;
+        writable ??= _writableStrokeTile(tiles, key, tile);
+        writable[offset] = pigment;
+      }
+      if (writable != null) _touch(key);
     }
   }
 
@@ -2800,9 +2896,9 @@ class Sketch {
     return pixels;
   }
 
-  // The center of a hard round dab has uniform coverage. Fill those runs in
+  // The center of a hard round or chisel dab has uniform coverage. Fill those runs in
   // the existing tiles and use the original coverage calculation at the rim.
-  void _solidRoundDab(
+  void _solidNibDab(
     Offset center,
     double radius,
     double sn,
@@ -2812,6 +2908,7 @@ class Sketch {
     int right,
     int bottom,
     double opacity,
+    bool chisel,
   ) {
     final erase = tool == DrawingTool.eraser;
     final mask = erase ? _photoMask : null;
@@ -2820,24 +2917,54 @@ class Sketch {
     final base = opacity < 1 ? _strokeBase : null;
     final tiles = _paintingLayer.tiles;
     final inner = radius - 1, outer = radius + 1;
+    // The built-in chisel is a fixed-angle ellipse. Its intersection with
+    // each scanline is a shifted interval. Keep the rim calculation exact.
+    final aspect = chisel ? .32 : 1.0;
+    final minor = radius * aspect;
+    final variance = chisel ? sn * sn + aspect * aspect * cs * cs : 1.0;
+    final skew = chisel ? sn * cs * (1 - aspect * aspect) / variance : 0.0;
+    final scale = aspect / math.sqrt(variance);
+    final reusable = !erase && opacity == 1;
+    final prior = reusable && _previousSolidDab?.pigment == value &&
+            _previousSolidDab?.chisel == chisel && _previousSolidDab?.pattern == null ? _previousSolidDab : null;
     for (int y = top; y < bottom; y++) {
       final dy = y + .5 - center.dy;
-      final outerSquared = outer * outer - dy * dy;
+      final vertical = dy * dy / variance;
+      final middle = center.dx - .5 + skew * dy;
+      final outerSquared = outer * outer - vertical;
       if (outerSquared <= 0) continue;
-      final outerHalf = math.sqrt(outerSquared);
-      final from = math.max(left, (center.dx - .5 - outerHalf).ceil());
-      final to = math.min(right, (center.dx - .5 + outerHalf).floor() + 1);
+      final outerHalf = scale * math.sqrt(outerSquared);
+      final from = math.max(left, (middle - outerHalf).ceil());
+      final to = math.min(right, (middle + outerHalf).floor() + 1);
       if (from >= to) continue;
 
-      final innerSquared = inner * inner - dy * dy;
-      final innerHalf = innerSquared > 0 ? math.sqrt(innerSquared) : 0.0;
-      final solidFrom = (center.dx - .5 - innerHalf).ceil().clamp(from, to);
+      final innerSquared = inner * inner - vertical;
+      final innerHalf = innerSquared > 0 ? scale * math.sqrt(innerSquared) : 0.0;
+      final solidFrom = (middle - innerHalf).ceil().clamp(from, to);
       final solidTo = innerSquared > 0
-          ? ((center.dx - .5 + innerHalf).floor() + 1).clamp(solidFrom, to)
+          ? ((middle + innerHalf).floor() + 1).clamp(solidFrom, to)
           : solidFrom;
       mask?.coverSpan(y, solidFrom, solidTo);
       if (!maskOnly) {
-        _fillStrokeSpan(tiles, y, solidFrom, solidTo, value, base, opacity);
+        // Only the two exposed intervals need filling. The previous dab
+        // already made the overlap opaque, even at changing pressure.
+        var skipFrom = solidTo, skipTo = solidTo;
+        if (prior != null) {
+          final delta = y + .5 - prior.center.dy;
+          final remaining = prior.inner * prior.inner - delta * delta / variance;
+          if (remaining > 0) {
+            final half = scale * math.sqrt(remaining);
+            final mid = prior.center.dx - .5 + skew * delta;
+            skipFrom = (mid - half).ceil().clamp(solidFrom, solidTo);
+            skipTo = ((mid + half).floor() + 1).clamp(skipFrom, solidTo);
+          }
+        }
+        if (solidFrom < skipFrom) {
+          _fillStrokeSpan(tiles, y, solidFrom, skipFrom, value, base, opacity);
+        }
+        if (skipTo < solidTo) {
+          _fillStrokeSpan(tiles, y, skipTo, solidTo, value, base, opacity);
+        }
       }
 
       void paintRim(int start, int end) {
@@ -2856,7 +2983,7 @@ class Sketch {
             if (mask == null && base == null && old == value) continue;
             final dx = x + .5 - center.dx;
             final u = (dx * cs + dy * sn) / radius,
-                v = (dy * cs - dx * sn) / radius;
+                v = (dy * cs - dx * sn) / minor;
             final edge = ((1 - math.sqrt(u * u + v * v)) * radius + .5).clamp(
               0.0,
               1.0,
@@ -2887,6 +3014,9 @@ class Sketch {
 
       paintRim(from, solidFrom);
       paintRim(solidTo, to);
+    }
+    if (reusable) {
+      _previousSolidDab = (center: center, inner: inner, pigment: value, chisel: chisel, pattern: null);
     }
   }
 

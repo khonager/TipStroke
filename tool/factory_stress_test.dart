@@ -14,8 +14,14 @@ void main() {
     final path = Platform.environment['TIPSTROKE_CSV'];
     final output = path == null ? null : File(path).openWrite();
     if (output != null) addTearDown(output.close);
-    output?.writeln('Brush,ID,Diameter_px,Curve_p95_ms,Sweep_p95_ms,Peak_ms');
-    String time(double ms) => ms.isInfinite ? 'timeout' : ms.toStringAsFixed(3);
+    output?.writeln(
+      'Brush,ID,Diameter_px,Curve_p95_ms,Sweep_p95_ms,Peak_ms,Curve_frames,Sweep_frames',
+    );
+    String time(double ms) => ms.isNaN
+        ? 'no mark'
+        : ms.isInfinite
+        ? 'timeout'
+        : ms.toStringAsFixed(3);
     for (final probe in [
       BrushProbe.builtIn('Sketch pencil', null),
       for (final entry in penNibLabels.entries)
@@ -35,7 +41,9 @@ void main() {
           diameter,
           time(row.curve),
           time(row.sweep),
-          row.worst.isFinite ? time(row.peak) : '',
+          row.peak > 0 && row.worst >= 0 ? time(row.peak) : '',
+          row.curveFrames,
+          row.sweepFrames,
         ].join(',');
         print(values);
         output?.writeln(values);

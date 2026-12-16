@@ -46,6 +46,18 @@ extension PixelStroke on Sketch {
     final erasing = tool == DrawingTool.eraser;
     final dither = activePixelTip == PixelTip.dither && !erasing;
     final opacity = tipOpacity;
+    final layer = _paintingLayer;
+    final fill =
+        !erasing &&
+        !dither &&
+        opacity == 1 &&
+        color >>> 24 == 255 &&
+        region == null &&
+        !_inside &&
+        !layer.locked &&
+        !layer.alphaLocked &&
+        !hasReferenceLayer &&
+        layer.linkedColor == null;
     int? prevLeft, prevTop;
     void stamp(int cx, int cy) {
       final left = cx - offset,
@@ -109,6 +121,42 @@ extension PixelStroke on Sketch {
           hi = (horizontal ? width : height) - 1 + offset;
       final first = math.max(0, sign > 0 ? lo - start : start - hi),
           last = math.min(major, sign > 0 ? hi - start : start - lo);
+      if (first > last) continue;
+      if (fill) {
+        // A monotone Bresenham path covers one continuous interval per
+        // scanline. Only its first and last intersecting stamp matter.
+        final tiles = layer.tiles;
+        final rowStart = math.max(0, math.min(y, endY) - offset);
+        final rowEnd = math.min(height, math.max(y, endY) - offset + diameter);
+        final xSign = endX >= x ? 1 : -1;
+        final ySign = endY >= y ? 1 : -1;
+        int minorAt(int n) => (2 * n * minor + major - 1) ~/ (2 * major);
+        // First major-axis step whose rounded minor displacement is >= m.
+        int lower(int m) =>
+            m <= 0 ? 0 : ((2 * m - 1) * major) ~/ (2 * minor) + 1;
+        for (var row = rowStart; row < rowEnd; row++) {
+          final a = (row + offset - diameter + 1 - y) * ySign;
+          final b = (row + offset - y) * ySign;
+          final lo = math.max(0, math.min(a, b));
+          final hi = math.min(dy, math.max(a, b));
+          final start = horizontal ? lower(lo) : minorAt(lo);
+          final stop = horizontal
+              ? (hi == dy ? dx : lower(hi + 1) - 1)
+              : minorAt(hi);
+          final left = x + (xSign > 0 ? start : -stop) - offset;
+          final right = x + (xSign > 0 ? stop : -start) - offset + diameter;
+          _fillStrokeSpan(
+            tiles,
+            row,
+            math.max(0, left),
+            math.min(width, right),
+            color,
+            null,
+            1,
+          );
+        }
+        continue;
+      }
       for (int n = first; n <= last; n++) {
         final m = (2 * n * minor + major - 1) ~/ (2 * major);
         stamp(

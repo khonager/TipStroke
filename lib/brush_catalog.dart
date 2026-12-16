@@ -599,6 +599,11 @@ class StampGrainTile {
   final Uint8List samples;
   final int width, height;
   final double period;
+  // Power-of-two repeat lets integer document coordinates address the
+  // original mask exactly, including its off pixels.
+  late final bool binaryGrid = width == height && period == width &&
+      (width & (width - 1)) == 0 &&
+      samples.every((sample) => sample == 0 || sample == 255);
 
   double sample(double x, double y) {
     final col = (x / period * width).floor() % width;

@@ -44,6 +44,8 @@ The [replay code](../lib/last_stroke.dart) retains a rolling window of consecuti
 
 ## Progress log
 
+- [Painter optimizations](BRUSH_ENGINE.md#fast-paths-for-overlapping-marks) · Verified replay, tile boundaries and pixel parity after accelerating opaque overlap, binary grain, pixel lines, soft and glass marks. Test session edits of earlier marks on the S25 with the new painter. Measure whether replay of a long series of large brush strokes remains responsive.
+
 - M4 · [Session tests](../test/last_stroke_test.dart) compare editing underneath a translucent bubble against redrawing from scratch, including a later second adjustment, hiding a stroke, autosave, undo and redo. Verified eviction and replay across 150 overlapping taps. Reviewed the picker on dark and light artwork in portrait and landscape with enlarged text. Keep the session temporary. Opening older files requires no migration.
 
 - [M1 and M2 tests](../test/last_stroke_test.dart) · Exact replay for a tap and pressure curve crossing tiles over existing ink, changed live settings, and visible non-pixel library presets at 1.75×. Verified relighting, cancel, autosave isolation, consecutive edits, undo and redo. [Editor test](../test/editor_chrome_test.dart) exercises stylus input through Apply. Reviewed the floating panel on dark and light artwork at 360, 684 and 820 logical pixels wide, including enlarged text. Physical-device performance is still open.

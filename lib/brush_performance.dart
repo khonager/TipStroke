@@ -43,17 +43,29 @@ class BrushProbe {
 typedef BrushTrial = ({BrushProbe probe, int diameter});
 
 class BrushTiming {
-  const BrushTiming(this.curve, this.sweep, this.peak);
+  const BrushTiming(
+    this.curve,
+    this.sweep,
+    this.peak, {
+    this.curveFrames = 48,
+    this.sweepFrames = 48,
+  });
+  // Infinity means the work budget was exceeded. NaN means none of
+  // the measured passes changed any pixels, so no p95 is meaningful.
   final double curve, sweep, peak;
-  double get worst => math.max(curve, sweep);
-  String get limitingPath => sweep > curve ? 'sweep' : 'curve';
+  final int curveFrames, sweepFrames;
+  int get timeouts => (curve.isInfinite ? 1 : 0) + (sweep.isInfinite ? 1 : 0);
+  bool get empty => curve.isNaN || sweep.isNaN;
+  double get worst =>
+      math.max(curve.isNaN ? -1.0 : curve, sweep.isNaN ? -1.0 : sweep);
+  String get limitingPath => curve.isNaN || sweep > curve ? 'sweep' : 'curve';
 }
 
 // Run one size per worker so dismissing a batch stops between sizes. Bound
 // each path independently so a pathological sweep cannot skip the maximum.
 BrushTiming measureBrush(BrushTrial trial) {
   final probe = trial.probe;
-  var peak = 0;
+  var peak = 0, curveFrames = 0, sweepFrames = 0;
   double measurePath(bool sweep) {
     final doc = Sketch(width: 1024, height: 768)
       ..retainLastStroke = true
@@ -64,6 +76,7 @@ BrushTiming measureBrush(BrushTrial trial) {
       ..pixelTip = probe.pixel
       ..libraryBrush = probe.brush
       ..size = trial.diameter.toDouble();
+    var painted = false;
     final times = <int>[];
     final clock = Stopwatch();
     final budget = Stopwatch()..start();
@@ -95,7 +108,7 @@ BrushTiming measureBrush(BrushTrial trial) {
         } else {
           doc.extend(point, pressure, tilt, phase);
         }
-        if (i == count - 1) doc.finish();
+        if (i == count - 1 && doc.finish() && pass > 0) painted = true;
         clock.stop();
         if (i.isOdd) {
           if (pass > 0) {
@@ -104,14 +117,33 @@ BrushTiming measureBrush(BrushTrial trial) {
           }
           clock.reset();
         }
-        if (budget.elapsedMilliseconds > 750) return double.infinity;
+        if (budget.elapsedMilliseconds > 750) {
+          if (sweep) {
+            sweepFrames = times.length;
+          } else {
+            curveFrames = times.length;
+          }
+          return double.infinity;
+        }
       }
     }
+    if (sweep) {
+      sweepFrames = times.length;
+    } else {
+      curveFrames = times.length;
+    }
+    if (!painted) return double.nan;
     times.sort();
     return times[(times.length * .95).ceil() - 1] / 1000;
   }
 
   final curve = measurePath(false);
   final sweep = measurePath(true);
-  return BrushTiming(curve, sweep, peak / 1000);
+  return BrushTiming(
+    curve,
+    sweep,
+    peak / 1000,
+    curveFrames: curveFrames,
+    sweepFrames: sweepFrames,
+  );
 }

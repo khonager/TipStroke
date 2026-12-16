@@ -72,16 +72,26 @@ class _BrushPerformanceDialogState extends State<BrushPerformanceDialog> {
       .whereType<BrushTiming>()
       .fold<double>(-1, (v, r) => math.max(v, r.worst));
 
+  int timeouts(BrushProbe p) => results[p]!.values
+      .whereType<BrushTiming>()
+      .fold(0, (n, row) => n + row.timeouts);
+
   String summary(BrushProbe p) {
     final rows = results[p]!;
     final ms = score(p);
-    if (ms < 0) return 'Test failed';
+    final empty = rows.values.whereType<BrushTiming>().any((r) => r.empty);
+    if (ms < 0) return empty ? 'No mark on canvas' : 'Test failed';
+    if (ms.isInfinite) {
+      final count = timeouts(p);
+      final sizes = rows.keys.where(
+        (size) => rows[size]?.timeouts != 0 && rows[size] != null,
+      );
+      return 'Test exceeded 750 ms on $count ${count == 1 ? 'path' : 'paths'} · first at ${sizes.first} px';
+    }
     final size = rows.keys.firstWhere((size) => rows[size]?.worst == ms);
     final path = rows[size]!.limitingPath;
-    final rating = ms.isInfinite
-        ? 'Likely to lag · Test exceeded 750 ms'
-        : '${BrushRating.at(ms).label} · ${ms.toStringAsFixed(2)} ms';
-    final status = rows.containsValue(null)
+    final rating = '${BrushRating.at(ms).label} · ${ms.toStringAsFixed(2)} ms';
+    final status = rows.containsValue(null) || empty && ms < 1000 / 120
         ? 'Incomplete'
         : rows.length < p.sizes.length
         ? 'Testing'
@@ -101,30 +111,39 @@ class _BrushPerformanceDialogState extends State<BrushPerformanceDialog> {
   }
 
   String details(BrushProbe p) {
-    String time(double ms) =>
-        ms.isInfinite ? 'timeout' : '${ms.toStringAsFixed(2)} ms';
+    String time(double ms, int frames) => ms.isNaN
+        ? 'no mark'
+        : ms.isInfinite
+        ? 'timeout ($frames/48 frames)'
+        : '${ms.toStringAsFixed(2)} ms';
     return results[p]!.entries
         .map((entry) {
           final r = entry.value;
           return '${entry.key} px · ' +
               (r == null
                   ? 'Test failed'
-                  : 'curve ${time(r.curve)} · sweep ${time(r.sweep)}' +
-                        (r.worst.isFinite ? ' · peak ${time(r.peak)}' : ''));
+                  : 'curve ${time(r.curve, r.curveFrames)} · sweep ${time(r.sweep, r.sweepFrames)}' +
+                        (r.peak > 0 && r.worst >= 0
+                            ? ' · observed peak ${r.peak.toStringAsFixed(2)} ms'
+                            : ''));
         })
         .join('\n');
   }
 
   Widget breakdown(BrushProbe probe) {
     Widget cell(String value) => Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
+      padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 4),
       child: FittedBox(
         fit: BoxFit.scaleDown,
         alignment: Alignment.centerRight,
         child: Text(value),
       ),
     );
-    String time(double ms) => ms.isInfinite ? 'timeout' : ms.toStringAsFixed(2);
+    String time(double ms, int frames) => ms.isNaN
+        ? 'no mark'
+        : ms.isInfinite
+        ? 'limit $frames/48'
+        : ms.toStringAsFixed(2);
     return Column(
       children: [
         const Text('Paint time in milliseconds'),
@@ -141,9 +160,13 @@ class _BrushPerformanceDialogState extends State<BrushPerformanceDialog> {
                 children: [
                   cell(row.key.toString()),
                   if (row.value case final timing?) ...[
-                    cell(time(timing.curve)),
-                    cell(time(timing.sweep)),
-                    cell(timing.worst.isFinite ? time(timing.peak) : '—'),
+                    cell(time(timing.curve, timing.curveFrames)),
+                    cell(time(timing.sweep, timing.sweepFrames)),
+                    cell(
+                      timing.peak > 0 && timing.worst >= 0
+                          ? timing.peak.toStringAsFixed(2)
+                          : '—',
+                    ),
                   ] else ...[
                     cell('failed'),
                     cell('—'),
@@ -165,8 +188,8 @@ class _BrushPerformanceDialogState extends State<BrushPerformanceDialog> {
         : 'debug';
     final report = [
       'TipStroke • ${widget.scope} • ${defaultTargetPlatform.name} ($mode)',
-      'Stress v2 · CPU paint p95, 2 samples/frame at 60 Hz, 1024×768, 1× zoom',
-      'Worst size and path · 48 frames/path · 750 ms limit per path including warmup',
+      'Stress v2.1 · CPU paint p95, 2 samples/frame at 60 Hz, 1024×768, 1× zoom',
+      '48 frames/path · 750 ms per path including warmup · no mark means no changed pixels',
       for (final p in ordered)
         '${p.name} [${p.id}] — ${summary(p)}\n${details(p)}',
     ].join('\n');
@@ -178,8 +201,13 @@ class _BrushPerformanceDialogState extends State<BrushPerformanceDialog> {
     }
   }
 
-  List<BrushProbe> get ordered =>
-      results.keys.toList()..sort((a, b) => score(b).compareTo(score(a)));
+  List<BrushProbe> get ordered => results.keys.toList()
+    ..sort((a, b) {
+      final limits = timeouts(b).compareTo(timeouts(a));
+      if (limits != 0) return limits;
+      final cost = score(b).compareTo(score(a));
+      return cost != 0 ? cost : a.name.compareTo(b.name);
+    });
 
   @override
   Widget build(BuildContext context) {
@@ -249,7 +277,7 @@ class _BrushPerformanceDialogState extends State<BrushPerformanceDialog> {
                   ],
                   const SizedBox(height: 12),
                   Text(
-                    'Worst CPU paint p95 across sizes, including maximum. The curve varies pressure and tilt. The fast sweep uses full pressure. Orange starts at 8.3 ms and red at 16.7 ms at 60 Hz. GPU and display time are excluded.',
+                    'Limit shows how many frames finished in 750 ms. No mark means the brush changed no pixels. Timings show CPU paint p95 and observed peak. The curve varies pressure and tilt. The fast sweep uses full pressure. Orange starts at 8.3 ms and red at 16.7 ms at 60 Hz. GPU and display time are excluded.',
                     style: theme.textTheme.bodySmall,
                   ),
                 ],

@@ -148,6 +148,48 @@ void main() {
     expect(find.text('30.00'), findsOneWidget);
   });
 
+  test('oversized scattered stamps that miss the canvas have no p95', () async {
+    final factory = await BrushPreferences(File('unused'), []).factoryShelf();
+    final tip = factory.brushes.singleWhere(
+      (b) => b.id == 'experimental-embers-v1',
+    );
+    final timing = await compute(measureBrush, (
+      probe: BrushProbe.library(tip),
+      diameter: 65536,
+    ));
+    expect(timing.empty, isTrue);
+    expect(timing.worst, lessThan(0));
+  });
+
+  testWidgets(
+    'empty passes never earn Smooth and incomplete paths show counts',
+    (tester) async {
+      final probes = [
+        BrushProbe.builtIn('Blank', InkNib.direct),
+        BrushProbe.builtIn('Timed', InkNib.pressure),
+      ];
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: BrushPerformanceDialog(
+              probes,
+              'Factory defaults',
+              measure: (trial) async => trial.probe == probes.first
+                  ? const BrushTiming(double.nan, double.nan, .01)
+                  : const BrushTiming(double.infinity, 1, 39, curveFrames: 17),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('No mark on canvas'), findsOneWidget);
+      expect(find.textContaining('Smooth'), findsNothing);
+      await tester.tap(find.text('Timed'));
+      await tester.pumpAndSettle();
+      expect(find.text('limit 17/48'), findsWidgets);
+    },
+  );
+
   testWidgets('a batch sorts by cost and continues past failed tests', (
     tester,
   ) async {
