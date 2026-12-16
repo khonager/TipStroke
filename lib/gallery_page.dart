@@ -15,6 +15,7 @@ import 'gallery_vault.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/physics.dart';
 import 'tip_icon.dart';
+import 'studio_icon.dart';
 import 'package:flutter/gestures.dart' show DragStartBehavior, HitTestResult, kLongPressTimeout;
 import 'package:flutter/rendering.dart' show BoxHitTestEntry, RenderMetaData;
 import 'package:path_provider/path_provider.dart';
@@ -213,6 +214,7 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
   final inspectionCache = InspectionCache();
   EdgeDraggingAutoScroller? dragScroller;
   Offset? _dragPoint;
+  ({String id, Offset origin})? _heldDrawing;
   ({int start, Set<String> before, bool add})? _sweep;
   final _dropHighlight = ValueNotifier<({String id, bool group, bool after})?>(null);
   void _stopDragScroll() {
@@ -1068,7 +1070,8 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
     ));
   }
 
-  void _selectDrawings() => setState(() {
+  void _selectDrawings([String? initial]) => setState(() {
+    if (initial != null) selected.add(initial);
     selecting = true;
     _draftOrder = null;
   });
@@ -1127,6 +1130,23 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
     // The title and action icons are vertically centered in the app bar.
     final left = DisplayEdges.clearance(edges.radii.topLeft.x, edges.safe.top + 10);
     final right = DisplayEdges.clearance(edges.radii.topRight.x, edges.safe.top + 4, curve: 24);
+    final selectionTitle = '${selected.length} selected';
+    final titleGap = math.max(4.0, left - edges.safe.left);
+    final rightInset = math.max(right, edges.safe.right);
+    // Keep room for Back, four full touch targets and the scaled title.
+    final inlineSelection = selecting &&
+        width - edges.safe.left - rightInset - 2 * titleGap -
+            kToolbarHeight - 4 * kMinInteractiveDimension >=
+        TextPainter.computeWidth(
+          text: TextSpan(
+            text: selectionTitle,
+            style: Theme.of(context).appBarTheme.titleTextStyle ??
+                Theme.of(context).textTheme.titleLarge,
+          ),
+          textDirection: Directionality.of(context),
+          textScaler: MediaQuery.textScalerOf(context),
+          maxLines: 1,
+        );
     final compactHeader =
         width < 410 || MediaQuery.textScalerOf(context).scale(14) > 20;
     final byId = {for (final p in projects) p.id: p};
@@ -1147,12 +1167,12 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
       child: Scaffold(
         appBar: AppBar(
           centerTitle: false,
-          titleSpacing: math.max(4, left - edges.safe.left),
+          titleSpacing: titleGap,
           actionsPadding: right > edges.safe.right
               ? EdgeInsets.only(right: right - edges.safe.right) : null,
           title: Text(
             selecting
-                ? '${selected.length} selected'
+                ? selectionTitle
                 : reordering
                 ? 'Drag to reorder'
                 : trash
@@ -1276,22 +1296,36 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
                         layout: layout,
                       ),
               ),
-              PopupMenuButton<String>(
-                tooltip: 'Selection actions',
-                enabled: !busy && selected.isNotEmpty,
-                onSelected: (value) =>
-                    _changeSelection(duplicate: value == 'duplicate'),
-                itemBuilder: (_) => const [
-                  PopupMenuItem(
-                    value: 'duplicate',
-                    child: Text('Duplicate selected drawings'),
-                  ),
-                  PopupMenuItem(
-                    value: 'trash',
-                    child: Text('Move selected drawings to Trash'),
-                  ),
-                ],
-              ),
+              if (inlineSelection) ...[
+                IconButton(
+                  tooltip: 'Duplicate selected drawings',
+                  icon: const StudioIcon(StudioGlyph.duplicate),
+                  onPressed: busy || selected.isEmpty
+                      ? null : () => _changeSelection(duplicate: true),
+                ),
+                IconButton(
+                  tooltip: 'Move selected drawings to Trash',
+                  icon: const TipIcon(Icons.delete_outline),
+                  onPressed: busy || selected.isEmpty
+                      ? null : () => _changeSelection(duplicate: false),
+                ),
+              ] else
+                PopupMenuButton<String>(
+                  tooltip: 'Selection actions',
+                  enabled: !busy && selected.isNotEmpty,
+                  onSelected: (value) =>
+                      _changeSelection(duplicate: value == 'duplicate'),
+                  itemBuilder: (_) => const [
+                    PopupMenuItem(
+                      value: 'duplicate',
+                      child: Text('Duplicate selected drawings'),
+                    ),
+                    PopupMenuItem(
+                      value: 'trash',
+                      child: Text('Move selected drawings to Trash'),
+                    ),
+                  ],
+                ),
             ],
             if (initialized && !trash && !selecting && !reordering)
               PopupMenuButton<String>(

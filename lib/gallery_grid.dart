@@ -409,6 +409,7 @@ extension _GalleryGrid on _GalleryPageState {
                 );
               },
               onDragEnd: (_) {
+                if (_heldDrawing?.id == id) _heldDrawing = null;
                 if (mounted) _stopDragScroll();
               },
               onDraggableCanceled: (_, _) {
@@ -416,6 +417,9 @@ extension _GalleryGrid on _GalleryPageState {
               },
               dragAnchorStrategy: (_, context, position) {
                 final box = context.findRenderObject()! as RenderBox;
+                if (project != null && !reordering) {
+                  _heldDrawing = (id: id, origin: position);
+                }
                 dragSize = box.size;
                 grabPoint = box.globalToLocal(position);
                 // The grid uses the finger position to distinguish an edge drop
@@ -463,6 +467,12 @@ extension _GalleryGrid on _GalleryPageState {
         onWillAcceptWithDetails: (d) =>
             !busy && !trash && !selecting && (ids.contains(d.data) || d.data == _carried),
         onMove: (d) {
+          // A stationary hold near an edge must not start auto-scrolling.
+          final held = _heldDrawing;
+          if (held != null && held.id == d.data) {
+            if ((held.origin - d.offset).distance <= 8) return;
+            _heldDrawing = null;
+          }
           if (_carried == d.data && dragScroller == null) {
             dragScroller = EdgeDraggingAutoScroller(
               _gridScroll.position.context as ScrollableState,
@@ -472,12 +482,19 @@ extension _GalleryGrid on _GalleryPageState {
           _dragPoint = d.offset;
           _updateDragTarget(d.data);
         },
-        onLeave: (_) {
+        onLeave: (id) {
+          if (_heldDrawing?.id == id) _heldDrawing = null;
           _dragPoint = null;
           dragScroller?.stopAutoScroll();
           _dropHighlight.value = null;
         },
         onAcceptWithDetails: (d) {
+          if (_heldDrawing?.id == d.data && _selectionAt(d.offset) == d.data) {
+            _heldDrawing = null;
+            _stopDragScroll();
+            _selectDrawings(d.data);
+            return;
+          }
           // The card underneath a stationary finger can change as the grid scrolls.
           final target = _cardAt(d.offset, d.data);
           _stopDragScroll();

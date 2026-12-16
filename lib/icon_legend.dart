@@ -31,7 +31,7 @@ const legendIcons = <(String, ReplaceableIcon, String)>[
   (
     'Drawing',
     StudioIcon(StudioGlyph.duplicate),
-    'Duplicate a layer, frame or clip',
+    'Duplicate a drawing, layer, frame or clip',
   ),
   ('Drawing', TipIcon(Icons.select_all), 'Select artwork or gallery items'),
   ('Drawing', TipIcon(Icons.deselect), 'Clear selection'),
