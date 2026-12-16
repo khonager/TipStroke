@@ -3,6 +3,7 @@ import 'dart:ui';
 
 import 'package:flutter/gestures.dart';
 import 'package:ink_lab/brush_catalog.dart';
+import 'package:ink_lab/brush_exchange.dart';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ink_lab/sketch.dart';
@@ -22,6 +23,69 @@ void main() {
       ..changeTipSize(12)
       ..color = 0xffef3020;
   }
+
+  testWidgets('soft tips keep their opacity profile across the paper edge', (
+    t,
+  ) async {
+    final view = CanvasSnapshot(t);
+    final doc = await open(view);
+    final brushes = [
+      ...decodeBrushFile(
+        File('assets/brushes/Experimental.tipbrushpack').readAsBytesSync(),
+      ).brushes,
+      ...LibraryBrush.parse(
+        File('assets/brushes/android_presets.json').readAsStringSync(),
+      ),
+    ];
+    final paper = view.paper;
+    paper.zoom = 1 / paper.base;
+    await t.binding.setSurfaceSize(const Size(632, 1130));
+    await t.pump();
+    final before = await view.pixels();
+    for (final id in [
+      'experimental-vellum-v1',
+      'airbrush-v1',
+      'hard-airbrush-v1',
+      'jetpack-soft-v1',
+    ]) {
+      doc
+        ..libraryBrush = (brushes.singleWhere((b) => b.id == id)
+          ..stabilization = 0)
+        ..changeTipSize(80)
+        ..color = 0xffff0088;
+      final finger = await t.startGesture(view.screen(128, 112));
+      await finger.moveTo(view.screen(128, -120));
+      await t.pump();
+      final during = await view.pixels();
+      // Compare coverage independently of the light paper and dark desk.
+      double coverage(int dx, int y) {
+        final p = view.screen(128.0 + dx, y.toDouble());
+        final xx = p.dx.floor(), yy = p.dy.floor();
+        final bg = before(xx, yy), fg = during(xx, yy);
+        if (y < 0) return ((fg >>> 24) - (bg >>> 24)) / (255 - (bg >>> 24));
+        return 1 - ((fg >>> 16) & 255) / ((bg >>> 16) & 255);
+      }
+
+      expect(coverage(0, 60), greaterThan(.15), reason: id);
+      for (final dx in [0, 8, 16, 24, 32, 38, 42]) {
+        expect(
+          coverage(dx, -60),
+          closeTo(coverage(dx, 60), .035),
+          reason: '$id at $dx px from center',
+        );
+      }
+      await finger.up();
+      await t.pump();
+      final after = await view.pixels();
+      final p = view.screen(128, -60);
+      expect(
+        after(p.dx.floor(), p.dy.floor()),
+        before(p.dx.floor(), p.dy.floor()),
+      );
+      doc.undo();
+    }
+    await view.close();
+  });
 
   testWidgets('lifting a stabilized finger outside removes the final desk dab', (
     t,

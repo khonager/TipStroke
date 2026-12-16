@@ -3296,6 +3296,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
   bool syncImagesSupported = true;
   final paintRevision = ValueNotifier<int>(0);
   final filter = StrokeFilter();
+  final _pencilTilt = PencilTiltFilter();
   final chord = TouchChord();
   Timer? holdTimer;
   ({int pointer, PenShortcut action})? fingerDragShortcut;
@@ -4951,6 +4952,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
           shadow == null && e.kind != PointerDeviceKind.invertedStylus &&
           (widget.doc.tool == DrawingTool.pen || widget.doc.tool == DrawingTool.pencil)) {
         _deskDown = e;
+        _lastTilt = _contactTilt(penAngles(e).tilt, start: true);
         stylus = pen(e);
       }
       return;
@@ -4958,7 +4960,12 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
     _startContact(e, p);
   }
 
-  void _startContact(PointerEvent e, Offset p) {
+  double _contactTilt(double raw, {bool start = false}) {
+    if (widget.doc.activeBrush?.pencil != true) return raw;
+    return start ? _pencilTilt.start(raw) : _pencilTilt.sample(raw);
+  }
+
+  void _startContact(PointerEvent e, Offset p, {bool fromDesk = false}) {
     if (widget.onColorPoint != null) {
       pointers.remove(e.pointer);
       touchPointers.remove(e.pointer);
@@ -4978,7 +4985,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
     recordTilt(e, angles.tilt);
     filter.start(p, e.timeStamp);
     _lastPressure = pressure(e);
-    _lastTilt = angles.tilt;
+    if (!fromDesk) _lastTilt = _contactTilt(angles.tilt, start: true);
     _lastDirection = angles.direction - rotation;
     widget.doc.strokeSpeed = 0;
     if (temporaryOriginal == null && widget.drawingAction != null) {
@@ -5164,11 +5171,13 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
         if (!_deskStroke.crosses(canvasBounds, from, at)) {
           final dt = (e.timeStamp - start.timeStamp).inMicroseconds;
           final angles = penAngles(e);
+          final fromTilt = _lastTilt;
+          _lastTilt = _contactTilt(angles.tilt);
           doc.previewDeskSegment(_deskStroke, from, at,
             scale: base * zoom,
             speed: dt > 0 ? (at - from).distance * 1000000 / dt : 0,
             fromPressure: pressure(start), pressure: pressure(e),
-            fromTilt: penAngles(start).tilt, tilt: angles.tilt,
+            fromTilt: fromTilt, tilt: _lastTilt,
             direction: angles.direction - rotation,
           );
           if (doc.activePixelTip != PixelTip.line) _deskDown = e;
@@ -5177,7 +5186,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
         }
       }
       _deskDown = null;
-      _startContact(start, logical(start.localPosition));
+      _startContact(start, logical(start.localPosition), fromDesk: true);
       if (!doc.wetStroke) {
         _deskStroke.clear();
         _schedule();
@@ -5212,11 +5221,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
       return;
     }
     _lastPressure = pressure(e);
-    // Dampen small angle fluctuations around the calibrated switch. A
-    // deliberate change of grip still gets through on the very next sample.
-    final delta = angles.tilt - _lastTilt;
-    _lastTilt = widget.doc.activeBrush?.pencil == true && delta.abs() < .08
-        ? _lastTilt + delta * .4 : angles.tilt;
+    _lastTilt = _contactTilt(angles.tilt);
     _lastDirection = angles.direction - rotation;
     final p = filter.sample(raw, e.timeStamp, milliseconds: smoothMs);
     widget.doc.strokeSpeed = filter.speed;

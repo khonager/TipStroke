@@ -34,3 +34,26 @@ class StrokeFilter {
     return _point!;
   }
 }
+
+/// Only widen the pencil to an angle supported by three consecutive samples.
+/// A bad high reading can otherwise paint a wide, irreversible mark. Narrow
+/// immediately on return to the point, including at the start of a new stroke.
+class PencilTiltFilter {
+  double _older = 0, _previous = 0, _value = 0;
+
+  double start(double tilt) {
+    _older = _previous = _value = 0;
+    return sample(tilt);
+  }
+
+  double sample(double tilt) {
+    if (!tilt.isFinite || tilt < 0 || tilt > math.pi / 2) tilt = 0;
+    final confirmed = math.min(tilt, math.min(_previous, _older));
+    _older = _previous;
+    _previous = tilt;
+    final rise = confirmed - _value;
+    return _value = rise > 0 && rise < .08
+        ? _value + rise * .4
+        : confirmed;
+  }
+}

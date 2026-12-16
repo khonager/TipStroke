@@ -1,5 +1,16 @@
+import 'dart:collection';
+import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui';
+
+typedef _SoftFootprint = ({
+  Offset center,
+  Rect bounds,
+  double rx,
+  double ry,
+  double angle,
+  Paint paint,
+});
 
 /// Transient document-space footprints. The brush emits them before clipping
 /// to the page. A filled path keeps overlapping translucent dabs from building
@@ -14,7 +25,7 @@ class DeskStroke {
   static final _oval = Path()..addOval(const Rect.fromLTRB(-1, -1, 1, 1));
   static final _square = Path()..addRect(const Rect.fromLTRB(-1, -1, 1, 1));
 
-  bool get started => _chunks.isNotEmpty;
+  bool get started => _chunks.isNotEmpty || _soft.isNotEmpty;
 
   // A fast event can traverse the whole page between two exterior points.
   bool crosses(Rect paper, Offset from, Offset at) {
@@ -36,6 +47,8 @@ class DeskStroke {
 
   void clear() {
     _chunks.clear();
+    _soft.clear();
+    _profile = null;
     _count = 0;
   }
 
@@ -114,14 +127,112 @@ class DeskStroke {
     path.addPolygon([a + n * r0, b + n * r1, b - n * r1, a - n * r0], true);
   }
 
+  // Airbrushes keep the strongest coverage at each point. Soft ink instead
+  // accumulates pigment with every stamp. Keep both previews transient.
+  final _soft = Queue<_SoftFootprint>();
+  bool _maximum = false;
+  (double, bool, int, int?)? _profile;
+
+  void softDab(
+    Offset center,
+    double rx,
+    double ry,
+    double angle, {
+    required double hardness,
+    required bool gaussian,
+    required double amount,
+    required int? buildupInk,
+  }) {
+    _maximum = buildupInk == null;
+    final level = (255 * amount).round().clamp(0, 255);
+    if (level == 0 || rx <= 0 || ry <= 0) return;
+    final profile = (hardness, gaussian, level, buildupInk);
+    final Paint paint;
+    if (_profile == profile && _soft.isNotEmpty) {
+      paint = _soft.last.paint;
+    } else {
+      _profile = profile;
+      final colors = <Color>[];
+      final stops = <double>[];
+      final start = gaussian ? 0.0 : hardness;
+      if (start > 0) {
+        stops.add(0);
+        colors.add(Color.fromARGB(255, level, level, level));
+      }
+      const tail = .006737946999085467;
+      for (var i = 0; i <= 24; i++) {
+        final t = i / 24;
+        final d = start + (1 - start) * t;
+        final falloff = gaussian
+            ? (math.exp(-5 * d * d) - tail) / (1 - tail)
+            : (1 - t) * (1 - t);
+        final intensity = (level * falloff).round();
+        stops.add(d);
+        colors.add(
+          buildupInk == null
+              ? Color.fromARGB(255, intensity, intensity, intensity)
+              : Color(buildupInk)
+                    .withAlpha((intensity * (buildupInk >>> 24) / 255).round()),
+        );
+      }
+      paint = Paint()
+        ..blendMode = _maximum ? BlendMode.lighten : BlendMode.srcOver
+        ..shader = Gradient.radial(Offset.zero, 1, colors, stops);
+    }
+    if (_soft.length == 4 * _limit) _soft.removeFirst();
+    _soft.add((
+      center: center,
+      bounds: Rect.fromCircle(center: center, radius: math.max(rx, ry)),
+      rx: rx,
+      ry: ry,
+      angle: angle,
+      paint: paint,
+    ));
+  }
+
+  void _paintSoft(Canvas canvas, Color ink) {
+    final clip = canvas.getLocalClipBounds();
+    Rect bounds = Rect.zero;
+    for (final dab in _soft) {
+      final area = dab.bounds;
+      if (!area.overlaps(clip)) continue;
+      bounds = bounds.isEmpty ? area : bounds.expandToInclude(area);
+    }
+    if (bounds.isEmpty) return;
+    // Build low-flow particles on transparency just like a paint layer.
+    // For single coverage, combine opaque greys by maximum intensity
+    // and convert the red channel to alpha once when compositing.
+    final layer = Paint();
+    if (_maximum) {
+      layer.colorFilter = ColorFilter.matrix([
+        0, 0, 0, 0, ink.r * 255, // red
+        0, 0, 0, 0, ink.g * 255, // green
+        0, 0, 0, 0, ink.b * 255, // blue
+        ink.a, 0, 0, 0, 0, // alpha
+      ]);
+    }
+    canvas.saveLayer(bounds.intersect(clip), layer);
+    for (final dab in _soft) {
+      if (!dab.bounds.overlaps(clip)) continue;
+      canvas.save();
+      canvas.translate(dab.center.dx, dab.center.dy);
+      if (dab.angle != 0) canvas.rotate(dab.angle);
+      canvas.scale(dab.rx, dab.ry);
+      canvas.drawCircle(Offset.zero, 1, dab.paint);
+      canvas.restore();
+    }
+    canvas.restore();
+  }
+
   void paint(Canvas canvas, Rect paper, Color ink, double opacity) {
-    if (_chunks.isEmpty) return;
+    if (!started) return;
     canvas.save();
     canvas.clipRect(paper, clipOp: ClipOp.difference);
     // Keep near-black ink legible without adding a wider outline.
     final tint = ink.computeLuminance() < .05
         ? Color.lerp(ink, const Color(0xffffffff), .22)!
         : ink;
+    if (_soft.isNotEmpty) _paintSoft(canvas, ink);
     final pen = Paint()..color = tint.withValues(alpha: ink.a * opacity);
     for (final path in _chunks) {
       canvas.drawPath(path, pen);

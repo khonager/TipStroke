@@ -2326,7 +2326,17 @@ class Sketch {
     final desk = guide?.desk ?? _desk;
     if (desk != null && (center.dx < extentX || center.dy < extentY ||
         center.dx + extentX > width || center.dy + extentY > height)) {
-      desk.dab(center, wide, oval ? minor / 2 : minor, cs, sn, square, inkRounding);
+      final ry = oval ? minor / 2 : minor;
+      if (brush != null && !square && (softInk ||
+          brush.style == TipStyle.airbrush && brush.edgeHardness < 1)) {
+        desk.softDab(center, wide, ry, direction,
+          hardness: brush.edgeHardness, gaussian: softInk,
+          amount: baseOpacity * stampOpacity,
+          buildupInk: brush.singleCoveragePaint ? null : strokeColor ?? color,
+        );
+      } else {
+        desk.dab(center, wide, ry, cs, sn, square, inkRounding);
+      }
     }
     if (guide != null) return;
     final left = math.max(0, (center.dx - extentX - 1).floor());
