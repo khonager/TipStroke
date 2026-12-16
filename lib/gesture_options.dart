@@ -40,10 +40,15 @@ class GestureOptions {
   final tabletButtons = <String, PenShortcut>{};
   int holdMs = 420, fillAnimationMs = 500;
   // Keep the persisted duration compatible with existing and native settings.
-  static const _fastestFillMs = 250;
-  double get fillSpeed => _fastestFillMs / fillAnimationMs;
-  set fillSpeed(double speed) =>
-      fillAnimationMs = (_fastestFillMs / speed.clamp(.01, 1.0)).round();
+  // Keep the slow half reciprocal. Above the default, each step removes
+  // 10 ms until the reveal is fully disabled at the right endpoint.
+  double get fillSpeed => fillAnimationMs <= 500
+      ? 1 - fillAnimationMs / 1000
+      : 250 / fillAnimationMs;
+  set fillSpeed(double speed) {
+    final v = speed.clamp(.01, 1.0);
+    fillAnimationMs = (v >= .5 ? (1 - v) * 1000 : 250 / v).round();
+  }
 
   double smudge = .45;
   bool returnOnEmptyErase = true;
@@ -94,7 +99,7 @@ class GestureOptions {
     secondary = readEnum(PenShortcut.values, 'secondary', secondary);
     if (json['holdMs'] case final int v) holdMs = v.clamp(150, 1500);
     if (json['fillAnimationMs'] case final int v) {
-      fillAnimationMs = v.clamp(_fastestFillMs, _fastestFillMs * 100);
+      fillAnimationMs = v.clamp(0, 25000);
     }
     if (json['smudge'] case final num v) smudge = v.toDouble().clamp(0, 1);
     if (json['rotationLocked'] case final bool v) rotationLocked = v;

@@ -1,8 +1,20 @@
 # Character creator and music video
 
-**Priority** · Next major creative workflow alongside [editable strokes](EDITABLE_STROKES.md). **Status** · Design, no character project format yet.
+**Priority** · Next major creative workflow alongside [editable strokes](EDITABLE_STROKES.md). **Status** · First layer-based character creator available in the shared editor.
 
-## Start here · C1
+## Using the creator
+
+1. Open **Canvas actions → Character creator → New character**. Assign an existing paint layer as the head or start a new one.
+2. Tap **+** beside Eyes, Mouth, Hair, Torso or Outfit. Name a choice and draw on a new layer or assign an existing one. Draw the artwork where it belongs. Add a custom slot for other parts.
+3. Tap a choice to switch it on, or **None** to hide that slot. Give several layers the same slot and choice name to switch them together. Use Layers to stack a coat behind the torso and its collar in front. The slot menu lets you edit or detach a layer and position all variants together.
+4. **Pose head** moves Head, Eyes, Mouth and Hair. **Pose body** moves Torso and Outfit. **Pose all** includes custom slots. These use the regular Transform tool. Hidden choices move with the visible ones. Each pose or switch is one undo step.
+5. Copy a character and use **Pose all** to move the copy away from the original. The copy has independent choices and edits. The character picker follows the active part when reopened.
+
+[CharacterEditor](../lib/character.dart) stores an optional character, slot and choice name triple in layer metadata. Layer visibility and stack order remain authoritative. Names are local to the drawing. Existing layers count toward the normal 64-layer limit. Copies share committed raster buffers until edited and omit layer groups. Remove clips and references before copying. The [panel](../lib/character_panel.dart) uses the editor thumbnail cache. Posing uses current-frame raster transforms, including resampling and canvas clipping. Choice visibility applies across the timeline.
+
+[Regression tests](../test/character_test.dart) cover two characters, a rotated and scaled copy, an eye swap, a two-layer outfit, undo, redo, save and reopen. Check on a phone with actual line art next. The next design step is reusable source art with editable pivots, independent instance transforms and explicit propagation of art changes. Repeated raster transforms can soften the current artwork.
+
+## C1 target and remaining design
 
 Build a small, in-memory character on the main canvas. Draw a head, two eye sets, two mouth shapes and two shirts. Pick the head and choose **Eyes → Closed**. The eyes should blink in place. Swap the shirt while the character is tilted and scaled. Undo the outfit change and keep the blink. Do this with original test art, without manually realigning anything or duplicating the whole character.
 
@@ -15,7 +27,7 @@ Build a small, in-memory character on the main canvas. Draw a head, two eye sets
 
 | Stage | Artist outcome | Proof |
 | --- | --- | --- |
-| C1 · Next | Swap parts in place and undo on the canvas | Run the head, eyes, mouth and shirt demo above with two instances. Inspect seams, pivots, clipping and layering at high zoom. |
+| C1 · Layer workflow implemented, pivots pending | Swap parts in place and undo on the canvas | Run the head, eyes, mouth and shirt demo above with two instances. Inspect seams, pivots, clipping and layering at high zoom. |
 | C2 · Library | Save a character, expression and outfit, then reuse them in another project | Round-trip stable IDs, pivots and original art through local save and portable project export. Handle missing parts and edits to shared assets explicitly. |
 | C3 · Performance | Animate one character over a recorded shot | Keyframe position, rotation and scale. Hold each expression or mouth choice until the next key. Scrub in either direction and reopen on the same frame. |
 | C4 · Posing | Pose articulated limbs, pin a hand or foot, and reuse actions | Start with parented joints, limits and pose presets. Check deformation and inverse kinematics against hand-keyed poses before expanding. |

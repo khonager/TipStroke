@@ -74,6 +74,7 @@ import 'display_rotation.dart';
 import 'display_edges.dart';
 import 'editor_panel.dart';
 import 'last_stroke_panel.dart';
+import 'character_panel.dart';
 import 'page_book.dart';
 import 'page_history.dart';
 import 'page_browser.dart';
@@ -549,7 +550,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
   SelectionTransform? _transform;
 
   bool _implicitRegion = false;
-  void _startTransform({bool implicit = false}) {
+  void _startTransform({bool implicit = false, Set<String>? hiddenParts}) {
     if (_transform != null || !doc.canTransformSelection()) return;
     surface.currentState?.abort();
     setState(() {
@@ -557,7 +558,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       _selectionPanelOpen = true;
       _implicitRegion = implicit;
       _lastTrayTool = TrayTool.transform;
-      _transform = SelectionTransform(doc);
+      _transform = SelectionTransform(doc, hiddenParts: hiddenParts);
     });
   }
 
@@ -567,7 +568,12 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     _transform = null;
     final clearRegion = _implicitRegion && tool.current;
     final applied = !cancel && tool.apply(keepSelection: !clearRegion);
-    if (clearRegion) doc.region = null;
+    if (clearRegion) {
+      doc.region = null;
+      // A character pose temporarily selects multiple layers. Do not leave
+      // the next eraser stroke targeting the entire character.
+      if (tool.hiddenParts != null) doc.selectLayer(doc.activeLayer);
+    }
     tool.dispose();
     if (applied) {
       _changed();
@@ -1311,16 +1317,22 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       gap: fillGap,
       prepared: prepared,
     );
-    canvas?.fillFeedback.begin(
-      doc,
-      point,
-      ink,
-      canvas.images,
-      canvas.versions,
-      tileOpacity: canvas.displayedTileOpacity,
-      deferBackdrop: editable != null,
-      reducedMotion: MediaQuery.disableAnimationsOf(context),
-    );
+    final duration = MediaQuery.disableAnimationsOf(context)
+        ? 0
+        : (brushPrefs?.gestures ?? initialGestures).fillAnimationMs;
+    if (duration == 0) {
+      canvas?.fillFeedback.clear();
+    } else {
+      canvas?.fillFeedback.begin(
+        doc,
+        point,
+        ink,
+        canvas.images,
+        canvas.versions,
+        tileOpacity: canvas.displayedTileOpacity,
+        deferBackdrop: editable != null,
+      );
+    }
     var changed = false;
     setState(() {
       filling = true;
@@ -1329,7 +1341,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     try {
       changed = editable != null
           ? await editable.finish(
-              beforeCommit: () => canvas?.fillFeedback.captureBackdrop(
+              beforeCommit: duration == 0 ? null : () => canvas?.fillFeedback.captureBackdrop(
                 doc,
                 canvas.images,
                 canvas.versions,
@@ -1361,9 +1373,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
           canvas!.fillFeedback.finish(
             doc,
             changed,
-            MediaQuery.disableAnimationsOf(context)
-                ? 0
-                : (brushPrefs?.gestures ?? initialGestures).fillAnimationMs,
+            duration,
             reach: editable?.revealRadius,
           );
         setState(() {
@@ -1969,6 +1979,28 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
         await surface.currentState?.placeMove() != true)
       return;
     if (!mounted) return;
+    if (v == 'character') {
+      if (animationPlaying || doc.liveRecording) return;
+      surface.currentState?.abort();
+      setState(() => colorAction = null);
+      final hidden = await showEditorPanel<Set<String>>(
+        context,
+        anchor: _canvasActionsButton.currentContext,
+        size: const Size(344, 500),
+        builder: (_) => CharacterPanel(
+          doc: doc, cache: layerThumbnails,
+          changed: () {
+            if (!mounted) return;
+            surface.currentState?._schedule();
+            _changed();
+          },
+        ),
+      );
+      if (mounted && hidden != null) {
+        _startTransform(implicit: true, hiddenParts: hidden);
+      }
+      return;
+    }
     if (v == 'last-stroke') {
       final edit = doc.editLastStroke();
       if (edit == null) return;
@@ -2803,6 +2835,8 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
                       itemBuilder: (_) => [
                         if (doc.canEditLastStroke && !animationPlaying)
                           PopupMenuItem(value: 'last-stroke', child: Text(doc.editableStrokeCount > 1 ? 'Edit strokes' : 'Edit last stroke')),
+                        if (!widget.iconDraft && !animationPlaying && !doc.liveRecording)
+                          const PopupMenuItem(value: 'character', child: Text('Character creator')),
                         if (!widget.iconDraft)
                           const PopupMenuItem(value: 'legend', child: Text('Icon legend')),
                         if (screen.width < 360) ...[

@@ -88,9 +88,12 @@ Other layers are not boundary references. Image layers must be painted on a rast
 layer instead. Color alpha is respected; tip size and tip opacity do not apply.
 
 Settings → Fill animation controls the speed of the circular reveal. Drag right
-for 1× (250 ms) or left for 0.01× (25 seconds). The default 0.5× takes 500 ms.
-Speed affects only the reveal. Preparation starts immediately and the reveal
-duration stays independent of region size, canvas resolution and zoom. Pausing the dragged color over the canvas for
+for 1× (no animation) or left for 0.01× (25 seconds). The default 0.5× takes
+500 ms. Above 0.5× each step removes 10 ms. Existing durations are preserved,
+so the old 250 ms setting displays as 0.75×. At 1× and with Reduce Motion,
+the editor skips the bloom and reveal and shows the paint as soon as the
+calculation finishes. Animated fills ease into and out of the wave over at most
+70 ms per end. Speed only changes display timing. Pausing the dragged color over the canvas for
 125 ms starts one bounded preparation attempt; it pauses after approximately
 150 ms of work until release. Movement away or cancellation discards speculative
 work. A release in the same connected region reuses it, after revision and region

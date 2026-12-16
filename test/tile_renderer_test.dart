@@ -2,6 +2,7 @@ import 'dart:typed_data';
 import 'dart:ui' show Offset;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ink_lab/main.dart';
+import 'package:ink_lab/gesture_options.dart';
 import 'package:ink_lab/sketch.dart';
 import 'support/canvas_snapshot.dart';
 
@@ -338,4 +339,24 @@ void main() {
       expect((await view.pixels())(p.dx.floor(), p.dy.floor()), 0x242328ff);
     },
   );
+
+  testWidgets('1× commits without a preparation bloom or reveal', (t) async {
+    final view = CanvasSnapshot(t);
+    await view.open(Sketch(width: 128, height: 128));
+    final dynamic page = t.state(find.byType(DrawingPage));
+    final Sketch doc = page.doc;
+    final GestureOptions options =
+        page.brushPrefs?.gestures ?? page.initialGestures;
+    options.fillSpeed = 1;
+    page.colorAction = 'fill';
+    doc.color = 0xff552277;
+    final Future<void> pending = page.applyColorAction(const Offset(15, 15));
+    expect(view.paper.fillFeedback.preparing, isFalse);
+    await pending;
+    await t.pump();
+    expect(doc.read(80, 80), 0xff552277);
+    expect(view.paper.fillFeedback.animation.isAnimating, isFalse);
+    expect(view.paper.fillFeedback.revealedCircle, isNull);
+    await view.close();
+  });
 }

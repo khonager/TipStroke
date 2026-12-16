@@ -12,7 +12,7 @@ consolidation only after visual and latency parity; see [Brush engine](BRUSH_ENG
 
 ## Character creator and animation
 
-The [character creator plan](CHARACTER_CREATOR.md) is a parallel priority. Start with reusable, anchored eyes, mouth and clothing choices on the shared canvas. Use a short recorded music-video shot to test pose and expression keys, occlusion, synchronized music and export. Reuse those parts for game animation and live avatars. Audio export remains a blocker for a finished music video.
+The [character creator plan](CHARACTER_CREATOR.md) is a parallel priority. The shared canvas now supports character-specific layers, swaps, poses and copies. Next add editable attachment pivots and linked source artwork. Use a short recorded music-video shot to test pose and expression keys, occlusion, synchronized music and export. Reuse those parts for game animation and live avatars. Audio export remains a blocker for a finished music video.
 
 ## Brush research
 

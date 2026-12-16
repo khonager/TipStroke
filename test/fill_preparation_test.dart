@@ -39,7 +39,9 @@ void main() {
     feedback.finish(doc, true, 500, reach: fill.revealRadius);
     expect(feedback.revealedCircle!.width, closeTo(12, .01));
     await t.pump();
-    await t.pump(const Duration(milliseconds: 250));
+    await t.pump(const Duration(milliseconds: 16));
+    expect(feedback.revealedCircle!.width, inInclusiveRange(12.01, 12.6));
+    await t.pump(const Duration(milliseconds: 234));
     expect(
       feedback.revealedCircle!.width,
       closeTo(6 + fill.revealRadius!, .01),

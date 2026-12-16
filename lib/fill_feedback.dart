@@ -178,9 +178,16 @@ class FillFeedback {
     final origin = _origin;
     if (_trail != null || preparing || origin == null || _changes.isEmpty)
       return null;
+    // Round off the start and end without changing the midpoint or making
+    // long reveals crawl. The preparation bloom comes to rest at handoff.
+    final t = animation.value;
+    final ramp = math.min(.15, 70 / animation.duration!.inMilliseconds);
+    final edge = math.min(t, 1 - t);
+    final travel =
+        (edge < ramp ? edge * edge / (2 * ramp) : edge - ramp / 2) / (1 - ramp);
     return ui.Rect.fromCircle(
       center: origin,
-      radius: _bloom + (_radius - _bloom) * animation.value,
+      radius: _bloom + (_radius - _bloom) * (t < .5 ? travel : 1 - travel),
     );
   }
 

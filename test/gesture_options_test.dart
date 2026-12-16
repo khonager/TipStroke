@@ -45,7 +45,7 @@ void main() {
     await tester.tapAt(rect.centerRight - const Offset(2, 0));
     await tester.pumpAndSettle();
     expect(find.text('Fill animation 1×'), findsOneWidget);
-    expect(options.fillAnimationMs, 250);
+    expect(options.fillAnimationMs, 0);
   });
 
   test('fill speed defaults to half speed and round trips every step', () {
@@ -54,7 +54,10 @@ void main() {
     for (var step = 1; step <= 100; step++) {
       options.fillSpeed = step / 100;
       final restored = GestureOptions()..restore(options.toJson());
-      expect(restored.fillAnimationMs, (25000 / step).round());
+      expect(
+        restored.fillAnimationMs,
+        step >= 50 ? (100 - step) * 10 : (25000 / step).round(),
+      );
       expect((restored.fillSpeed * 100).round(), step);
     }
   });

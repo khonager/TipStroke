@@ -26,6 +26,7 @@ import 'canvas_resize.dart';
 import 'page_orientation.dart';
 import 'cel_tiles.dart';
 part 'selection_edits.dart';
+part 'character.dart';
 part 'shadow_pull.dart';
 part 'flood_fill.dart';
 part 'color_push.dart';
@@ -60,6 +61,7 @@ class _Layer {
   String name;
   String id = '';
   String? clipSourceId, groupId, filterSourceId;
+  CharacterPart? part;
   int? linkedColor;
   String? pageColorId;
 
@@ -110,6 +112,7 @@ class _Layer {
       'id': id,
       if (clipSourceId != null) 'clipSourceId': clipSourceId,
       if (groupId != null) 'groupId': groupId,
+      if (part case final p?) 'characterPart': [p.character, p.slot, p.choice],
       'visible':
           visible && (!rasterPreview || activePhoto?.coverageOnly != true),
       'opacity': opacity,
@@ -173,6 +176,7 @@ class _Layer {
     id = priorId as String? ?? '';
     clipSourceId = clip as String?;
     groupId = group as String?;
+    part = _readPart(values['characterPart']);
     final colors = values['colorizeMask'],
         effect = values['filter'],
         sourceId = values['filterSourceId'];
@@ -3685,6 +3689,7 @@ class Sketch {
   _Layer _copyLayer(_Layer source) {
     final copy = _Layer()
       ..restoreMetadata(source.metadata(), photoBytes: source.photo?.original);
+    copy.part = null;
     copy.locked = false;
     copy.reference = false;
     copy.name = '${source.name} copy';

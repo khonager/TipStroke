@@ -331,11 +331,20 @@ extension SelectionEdits on Sketch {
     _selectionEdit = null;
   }
 
-  void previewSelection(PixelTransform transform) {
+  void previewSelection(PixelTransform transform, {Set<String> hiddenParts = const {}}) {
     if (!transform.valid) return;
     _selectionEdit ??= _captureSelection(floating: false);
     final edit = _selectionEdit;
-    if (edit != null && !edit.floating) _previewTransform(edit, transform);
+    if (edit == null || edit.floating) return;
+    if (hiddenParts.isNotEmpty && edit.paintLayers.isNotEmpty) {
+      for (final l in _layers) {
+        if (hiddenParts.contains(l.id) && l.part != null && !l.visible &&
+            !l.locked && !l.alphaLocked && l.photo == null) {
+          edit.paintLayers.add(l);
+        }
+      }
+    }
+    _previewTransform(edit, transform);
   }
 
   void _previewTransform(_SelectionEdit edit, PixelTransform transform) {
