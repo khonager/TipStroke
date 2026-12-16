@@ -22,6 +22,7 @@ import 'package:path_provider/path_provider.dart';
 
 import 'package:flutter/services.dart' show MethodChannel, PlatformException, SystemNavigator;
 import 'gallery_store.dart';
+import 'sample_drawings.dart';
 import 'page_book.dart';
 import 'gallery_masonry.dart';
 import 'gallery_thumbnail.dart';
@@ -598,16 +599,7 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
   });
 
   Future<void> _saveClip(ImportedClip incoming, String name, {bool open = true}) async {
-    final ratio = math.min(
-      1.0,
-      Sketch.maxDimension / math.max(incoming.width, incoming.height),
-    );
-    final sketch = Sketch(
-      width: (incoming.width * ratio).round().clamp(16, Sketch.maxDimension),
-      height: (incoming.height * ratio).round().clamp(16, Sketch.maxDimension),
-    )..setVideoEdit(incoming.appendTo(null));
-    sketch.addMediaDrawing();
-    sketch.resetHistory();
+    final sketch = incoming.newDrawing();
     final project = await store.create(
       _importTitle(name, 'Media drawing'),
       initializeDrawing: (file) async {
@@ -1230,6 +1222,15 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
                       _perform(_createFromPhoto);
                     case 'clip':
                       _fromClip();
+                    case 'samples':
+                      _perform(() async {
+                        final sample = await chooseSampleDrawing(context);
+                        if (sample == null || !mounted) return;
+                        final project = await store.create(
+                          sample.title, initializeDrawing: sample.initialize,
+                        );
+                        await _openNew(project);
+                      });
                     case 'package':
                       _importPackage();
                   }
@@ -1249,6 +1250,14 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
                       contentPadding: EdgeInsets.zero,
                       leading: TipIcon(Icons.movie_outlined),
                       title: Text('GIF or video'),
+                    ),
+                  ),
+                  PopupMenuItem(
+                    value: 'samples',
+                    child: ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      leading: TipIcon(Icons.photo_library_outlined),
+                      title: Text('Sample drawings'),
                     ),
                   ),
                   PopupMenuItem(

@@ -125,6 +125,20 @@ class ImportedClip {
     );
   }
 
+  Sketch newDrawing() {
+    final ratio = math.min(
+      1.0,
+      Sketch.maxDimension / math.max(width, height),
+    );
+    final sketch = Sketch(
+      width: (width * ratio).round().clamp(16, Sketch.maxDimension),
+      height: (height * ratio).round().clamp(16, Sketch.maxDimension),
+    )..setVideoEdit(appendTo(null));
+    sketch.addMediaDrawing();
+    sketch.resetHistory();
+    return sketch;
+  }
+
   Future<File> copyInto(Directory project) async {
     final dir = await Directory(
       '${project.path}/media',

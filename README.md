@@ -25,6 +25,10 @@ To try the shared editor on Android, open **TipStroke → Development → Other 
 
 Tap **Get it on Obtainium** above on an Android device to add TipStroke from its [GitHub releases](https://github.com/khonager/TipStroke/releases). Obtainium will then install new signed APKs as releases are published. You can also download the latest APK directly from the releases page.
 
+## Try a sample
+
+Choose **Import → Sample drawings** in the gallery. Each tap opens a new, independent copy in the current stack or gallery. Try the 12-frame animation, edit the lighthouse SVG paths, turn the manga and comic pages, or paint on the 64 × 64 landscape. The image, GIF and video samples use the same editors as imported media. All eight are bundled with the app.
+
 ## Editing an existing drawing
 
 On the first launch after an update, TipStroke brings older drawings into the Flutter gallery automatically. Drawings keep their stack names and order. Existing editable copies keep their edits and their place in Drawings, Trash, or the vault. If a drawing cannot be read, the gallery shows the error and offers Retry. The original files stay on the device.
