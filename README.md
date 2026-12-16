@@ -27,7 +27,7 @@ Tap **Get it on Obtainium** above on an Android device to add TipStroke from its
 
 ## Try a sample
 
-Choose **Import → Sample drawings** in the gallery. Each tap opens a new, independent copy in the current stack or gallery. Try the 12-frame animation, edit the lighthouse SVG paths, turn the manga and comic pages, or paint on the 64 × 64 landscape. The image, GIF and video samples use the same editors as imported media. All eight are bundled with the app.
+Choose **Import → Sample drawings** to open an independent copy in the current stack or gallery. Try adjusting manga screentones, editing an SVG path, or animating a paper plane over real ISS footage. [Explore all eight projects and their layers](docs/SAMPLE_DRAWINGS.md).
 
 ## Editing an existing drawing
 
