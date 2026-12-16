@@ -312,6 +312,7 @@ class PreparedFill {
     gap,
     selection,
     layer.linkedColor,
+    collectEdges: !alphaLocked,
   );
   // Accumulate coarse coverage by scanline, once for each reached span.
   // An 8K drawing has the same 256-square upper bound as the native preview.
@@ -442,17 +443,20 @@ class PreparedFill {
   final pending = <int>[];
   bool _cancelled = false;
   Future<void>? _warming;
-  bool get complete => pending.isEmpty;
+  Iterator<void>? _cleanup;
+  bool get complete => pending.isEmpty && _cleanup == null;
   bool get cancelled => _cancelled;
 
   void cancel() {
     _cancelled = true;
+    _cleanup = null;
     pending.clear();
     _after.clear();
     _coverage = null;
     visited.clear();
     boundary.closed.clear();
     boundary._expandedEdges.clear();
+    boundary._repairSeeds.clear();
     source.clear();
   }
 
@@ -632,6 +636,20 @@ class PreparedFill {
       below = down;
       col++;
     }
+    // Only the two ends of a span have diagonal neighbors that weren't
+    // already checked directly above or below another pixel in this span.
+    for (final end in [first - 1, col]) {
+      if (end < 0 || end >= width) continue;
+      for (final dy in const [-1, 1]) {
+        final py = row + dy;
+        if (py < 0 || py >= height || selection?.contains(end, py) == false) {
+          continue;
+        }
+        final inside = end == col ? col - 1 : first;
+        if (boundary._blockedCorner(inside, row, end, py)) continue;
+        boundary.allows(end, py, _underpaint, diagonal: true);
+      }
+    }
     _markSpan(row, first, col);
   }
 
@@ -666,13 +684,21 @@ class PreparedFill {
     while (!complete && !_cancelled && (continueWork?.call() ?? true)) {
       final slice = Stopwatch()..start();
       do {
-        _line();
+        if (pending.isNotEmpty) {
+          _line();
+          if (pending.isEmpty && boundary._repairSeeds.isNotEmpty) {
+            _cleanup = _repairCorners().iterator;
+          }
+        } else if (!_cleanup!.moveNext()) {
+          _cleanup = null;
+        }
         if (hover &&
             ((_coverage?.lengthInBytes ?? 0) +
                     _after.length * Sketch.tilePixels * 4 +
                     (visited.length +
                             boundary.closedTileCount +
-                            boundary._expandedEdges.length) *
+                            boundary._expandedEdges.length +
+                            boundary._repairSeeds.length) *
                         (Sketch.tilePixels ~/ 8)) >=
                 8 * 1024 * 1024)
           return;
@@ -686,6 +712,83 @@ class PreparedFill {
         }
         await Future<void>.delayed(Duration.zero);
       }
+    }
+  }
+
+  // Check only the reached fringe. A taper can leave a small island of
+  // partial coverage or a thin dead end mistaken for a gap. Never use a
+  // repaired pixel as a flood seed or cross into an open region.
+  Iterable<void> _repairCorners() sync* {
+    const side = Sketch.tileSize;
+    final pocket = <int>{};
+    final queue = <int>[];
+    int alpha(int px, int py) {
+      final key = _key(px, py);
+      return ((_after[key] ?? source[key])?[_bit(px, py)] ?? 0) >>> 24;
+    }
+
+    void probe(int px, int py) {
+      if (px <= 0 ||
+          py <= 0 ||
+          px >= width - 1 ||
+          py >= height - 1 ||
+          alpha(px, py) == 255)
+        return;
+      pocket.clear();
+      queue
+        ..clear()
+        ..add(py * width + px);
+      var blanks = 0;
+      for (var i = 0; i < queue.length; i++) {
+        final point = queue[i], cx = point % width, cy = point ~/ width;
+        final a = alpha(cx, cy);
+        if (a == 255 || !pocket.add(point)) continue;
+        if (pocket.length > 48 ||
+            cx == 0 ||
+            cy == 0 ||
+            cx == width - 1 ||
+            cy == height - 1 ||
+            selection?.contains(cx, cy) == false)
+          return;
+        // Outside a gap mask only a pinhole qualifies, never a second room.
+        if (a == 0 && (gap == 0 || !boundary._isGap(cx, cy)) && ++blanks > 1)
+          return;
+        queue
+          ..add(point - 1)
+          ..add(point + 1)
+          ..add(point - width)
+          ..add(point + width);
+      }
+      for (final point in pocket) {
+        final cx = point % width, cy = point ~/ width;
+        final key = _key(cx, cy), bit = _bit(cx, cy);
+        _setPixel(key, bit, Sketch.blend(ink, source[key]?[bit] ?? 0, 1));
+        _markSpan(cy, cx, cx + 1);
+      }
+    }
+
+    var count = 0;
+    for (final entry in boundary._repairSeeds.entries) {
+      final left = entry.key % Sketch._stride * side;
+      final top = entry.key ~/ Sketch._stride * side;
+      for (var i = 0; i < entry.value.length; i++) {
+        var bits = entry.value[i];
+        while (bits != 0) {
+          final bit = i * 8 + bits.bitLength - 1;
+          bits ^= 1 << (bit % 8);
+          final px = left + bit % side, py = top + bit ~/ side;
+          if (alpha(px, py) < 255) {
+            probe(px, py);
+          } else {
+            probe(px - 1, py);
+            probe(px + 1, py);
+            probe(px, py - 1);
+            probe(px, py + 1);
+          }
+          if (++count % 64 == 0) yield null;
+        }
+      }
+      yield null;
     }
   }
 
@@ -726,10 +829,30 @@ class _FillBoundary {
     this.tolerance,
     this.gap,
     this.selection,
-    this.linkedColor,
-  );
+    this.linkedColor, {
+    this.collectEdges = false,
+  });
+  final bool collectEdges;
   final int? linkedColor;
   final PixelSelection? selection;
+  // One extra bit per pixel only on tiles touched by the soft fringe or a
+  // closed gap. Leave translucent fills and constrained layers unchanged.
+  final _repairSeeds = <int, Uint8List>{};
+  late final _repair =
+      target >>> 24 == 0 &&
+      ink >>> 24 == 255 &&
+      linkedColor == null &&
+      collectEdges;
+
+  void _markEdge(int key, int bit) {
+    if (!_repair) return;
+    final bits = _repairSeeds.putIfAbsent(
+      key,
+      () => Uint8List(Sketch.tilePixels ~/ 8),
+    );
+    bits[bit >> 3] |= 1 << (bit & 7);
+  }
+
   final _expandedEdges = <int, Uint8List>{};
   final Map<int, Uint32List> source;
   final int seedX, seedY, width, height, target, ink, tolerance, gap;
@@ -748,7 +871,12 @@ class _FillBoundary {
     return true;
   }
 
-  bool allows(int x, int y, void Function(int, int, int) underpaint) {
+  bool allows(
+    int x,
+    int y,
+    void Function(int, int, int) underpaint, {
+    bool diagonal = false,
+  }) {
     const side = Sketch.tileSize;
     final tx = x ~/ side, ty = y ~/ side, key = ty * Sketch._stride + tx;
     final bit = y % side * side + x % side;
@@ -763,6 +891,7 @@ class _FillBoundary {
         );
         if ((bits[bit >> 3] & (1 << (bit & 7))) == 0) {
           bits[bit >> 3] |= 1 << (bit & 7);
+          _markEdge(key, bit);
           _softNeighbors(x, y, underpaint);
         }
       }
@@ -770,7 +899,22 @@ class _FillBoundary {
     }
     // A deliberately tapped narrow channel remains paintable, even when it
     // would act as a closed break when filling from outside.
-    return gap == 0 || _isGap(x, y) == _seedInGap;
+    if (diagonal) return false;
+    if (gap == 0 || _isGap(x, y) == _seedInGap) return true;
+    if (!_seedInGap) _markEdge(key, bit);
+    return false;
+  }
+
+  // Never reach past a one-pixel diagonal of solid line art.
+  bool _blockedCorner(int x, int y, int sx, int sy) {
+    if (target >>> 24 != 0 || sx == x || sy == y) return false;
+    bool solid(int px, int py) {
+      const side = Sketch.tileSize;
+      final key = py ~/ side * Sketch._stride + px ~/ side;
+      return (source[key]?[py % side * side + px % side] ?? 0) >>> 24 == 255;
+    }
+
+    return solid(x, sy) && solid(sx, y);
   }
 
   // A soft edge may be two pixels wide. This pass only replaces classified
@@ -783,6 +927,7 @@ class _FillBoundary {
         sx++
       ) {
         if ((x == sx && y == sy) ||
+            _blockedCorner(x, y, sx, sy) ||
             (selection != null && !selection!.contains(sx, sy)))
           continue;
         final key =
@@ -792,7 +937,10 @@ class _FillBoundary {
         final pixel = linkedPaintPixel(source[key]?[bit] ?? 0, linkedColor);
         if (_matches(pixel)) continue;
         final replacement = _replaceEdge(sx, sy, pixel);
-        if (replacement != null) write(sx, sy, replacement);
+        if (replacement != null) {
+          _markEdge(key, bit);
+          write(sx, sy, replacement);
+        }
       }
     }
   }

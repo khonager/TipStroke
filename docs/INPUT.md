@@ -87,9 +87,10 @@ Fill targets the selected visible paint layer and respects the current selection
 Other layers are not boundary references. Image layers must be painted on a raster
 layer instead. Color alpha is respected; tip size and tip opacity do not apply.
 
-A circular wave reveals the prepared fill over the duration chosen in Settings →
-Fill animation → Duration (0.25–5 seconds, default 0.5 seconds). Shorter is faster;
-the duration stays independent of region size, canvas resolution, or zoom. Preparation happens on a worker. Pausing the dragged color over the canvas for
+Settings → Fill animation controls the speed of the circular reveal. Drag right
+for 1× (250 ms) or left for 0.01× (25 seconds). The default 0.5× takes 500 ms.
+Speed affects only the reveal. Preparation starts immediately and the reveal
+duration stays independent of region size, canvas resolution and zoom. Pausing the dragged color over the canvas for
 125 ms starts one bounded preparation attempt; it pauses after approximately
 150 ms of work until release. Movement away or cancellation discards speculative
 work. A release in the same connected region reuses it, after revision and region
@@ -98,7 +99,11 @@ checks. Merely hovering never changes artwork or history.
 In the shared Flutter editor a small bloom at the drop point gives feedback during preparation. Its visible radius carries into the full-resolution reveal. Large or detailed regions can still take time to calculate. Reduce Motion disables both effects. Cleanup reaches up to two softened pixels in all eight directions, including
 diagonal corners. Recoloring replaces the old color contribution in premultiplied
 RGBA, so translucent edges retain their coverage without an old-color rim. Solid
-outlines stay intact. This overlap never propagates through the boundary. Open lines still
+outlines stay intact. For opaque fills on clear pixels of ordinary unlocked
+paint layers, a final check follows the reached edges into enclosed pockets
+of up to 48 pixels. Outside the gap mask it accepts at most one fully blank
+pixel per pocket. This also runs with Close gaps off and never restarts the
+flood from a repaired pixel. Open lines still
 allow the wave to escape into the connected background, making leaks visible.
 A large spill is not discarded when it crosses the old 32 MiB preview limit.
 

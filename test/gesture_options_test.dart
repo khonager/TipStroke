@@ -1,12 +1,64 @@
 import 'dart:io';
+
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ink_lab/gesture_options.dart';
+import 'package:ink_lab/gesture_panel.dart';
+import 'package:ink_lab/tip_adjustments.dart';
 import 'package:ink_lab/main.dart';
 import 'package:ink_lab/sketch.dart';
 
 void main() {
+  testWidgets('fill slider increases from 0.01× to 1×', (tester) async {
+    final options = GestureOptions();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => TextButton(
+              onPressed: () =>
+                  showGestureSettings(context, options, TipAdjustments()),
+              child: const Text('Open'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Open'));
+    await tester.pumpAndSettle();
+    final slider = find.byWidgetPredicate(
+      (w) => w is Slider && w.divisions == 99,
+    );
+    await tester.scrollUntilVisible(
+      slider,
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Fill animation 0.5×'), findsOneWidget);
+    final rect = tester.getRect(slider);
+    await tester.tapAt(rect.centerLeft + const Offset(2, 0));
+    await tester.pumpAndSettle();
+    expect(find.text('Fill animation 0.01×'), findsOneWidget);
+    expect(options.fillAnimationMs, 25000);
+    await tester.tapAt(rect.centerRight - const Offset(2, 0));
+    await tester.pumpAndSettle();
+    expect(find.text('Fill animation 1×'), findsOneWidget);
+    expect(options.fillAnimationMs, 250);
+  });
+
+  test('fill speed defaults to half speed and round trips every step', () {
+    final options = GestureOptions();
+    expect(options.fillSpeed, .5);
+    for (var step = 1; step <= 100; step++) {
+      options.fillSpeed = step / 100;
+      final restored = GestureOptions()..restore(options.toJson());
+      expect(restored.fillAnimationMs, (25000 / step).round());
+      expect((restored.fillSpeed * 100).round(), step);
+    }
+  });
+
   test(
     'a pan, a slow hold and a cancelled contact cannot trigger a tap shortcut',
     () {
@@ -57,7 +109,7 @@ void main() {
       expect(restored.holdMs, 1500);
       expect(restored.fillAnimationMs, 1250);
       restored.restore({'fillAnimationMs': 99999});
-      expect(restored.fillAnimationMs, 5000);
+      expect(restored.fillAnimationMs, 25000);
     },
   );
   testWidgets(

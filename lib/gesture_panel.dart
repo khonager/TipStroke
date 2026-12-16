@@ -1,7 +1,9 @@
 import 'editor_panel.dart';
 import 'file_drag.dart';
+
 import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/material.dart';
+
 import 'tip_icon.dart';
 import 'gesture_options.dart';
 import 'tablet_buttons.dart';
@@ -9,6 +11,13 @@ import 'tip_adjustments.dart';
 import 'editor_log.dart';
 import 'export_destination.dart';
 import 'photo_import.dart';
+
+String _fillSpeedLabel(double speed) {
+  final hundredths = (speed * 100).round();
+  return hundredths == 100
+      ? '1'
+      : speed.toStringAsFixed(hundredths % 10 == 0 ? 1 : 2);
+}
 
 String _sizeUnitLabel(BuildContext context, bool screen) {
   if (!screen) return 'Canvas pixels (px)';
@@ -183,7 +192,9 @@ Future<void> showGestureSettings(
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
                 title: const Text('Return after an empty erase'),
-                subtitle: const Text('Switch back to your previous tool or tip when you tap empty space or erase nothing.'),
+                subtitle: const Text(
+                  'Switch back to your previous tool or tip when you tap empty space or erase nothing.',
+                ),
                 value: g.returnOnEmptyErase,
                 onChanged: (v) => setState(() => g.returnOnEmptyErase = v),
               ),
@@ -193,13 +204,13 @@ Future<void> showGestureSettings(
                 value: g.hover,
                 onChanged: (v) => setState(() => g.hover = v),
               ),
-              Text('Fill animation ${g.fillAnimationMs} ms'),
+              Text('Fill animation ${_fillSpeedLabel(g.fillSpeed)}×'),
               Slider(
-                min: 250,
-                max: 5000,
-                divisions: 19,
-                value: g.fillAnimationMs.toDouble(),
-                onChanged: (v) => setState(() => g.fillAnimationMs = v.round()),
+                min: .01,
+                divisions: 99,
+                value: g.fillSpeed,
+                semanticFormatterCallback: (v) => '${_fillSpeedLabel(v)} times',
+                onChanged: (v) => setState(() => g.fillSpeed = v),
               ),
               Text('Smudge strength ${(g.smudge * 100).round()}%'),
               Slider(

@@ -39,6 +39,12 @@ class GestureOptions {
       secondary = PenShortcut.undo;
   final tabletButtons = <String, PenShortcut>{};
   int holdMs = 420, fillAnimationMs = 500;
+  // Keep the persisted duration compatible with existing and native settings.
+  static const _fastestFillMs = 250;
+  double get fillSpeed => _fastestFillMs / fillAnimationMs;
+  set fillSpeed(double speed) =>
+      fillAnimationMs = (_fastestFillMs / speed.clamp(.01, 1.0)).round();
+
   double smudge = .45;
   bool returnOnEmptyErase = true;
   bool rejectPalm = true, hover = true, rotationLocked = false;
@@ -88,7 +94,7 @@ class GestureOptions {
     secondary = readEnum(PenShortcut.values, 'secondary', secondary);
     if (json['holdMs'] case final int v) holdMs = v.clamp(150, 1500);
     if (json['fillAnimationMs'] case final int v) {
-      fillAnimationMs = v.clamp(250, 5000);
+      fillAnimationMs = v.clamp(_fastestFillMs, _fastestFillMs * 100);
     }
     if (json['smudge'] case final num v) smudge = v.toDouble().clamp(0, 1);
     if (json['rotationLocked'] case final bool v) rotationLocked = v;
