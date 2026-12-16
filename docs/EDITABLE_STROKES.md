@@ -44,6 +44,8 @@ The [replay code](../lib/last_stroke.dart) retains a rolling window of consecuti
 
 ## Progress log
 
+- [Held Undo](../test/undo_button_test.dart) · Tapping is instant. Starting a hold takes a lightweight guide from up to 24 recent gestures, at most 49 points each. Undo swaps the actual tiles immediately. A 145 ms display mask follows a shrinking portion of the original path using the previous on-screen textures. The mask approximates the tip footprint and can miss scattered particles or tight bends. Dots, widths over 256 px, strokes affecting more than 32 tiles, replay adjustments and edits without matching history tokens skip the effect. Reduced motion also bypasses it. Rendered pixels confirm direction and exact restoration. Check frame timing and visible edges on device.
+
 - [Undo endings](FLUTTER_LAB.md#undo-endings) · Switching paths ends the editable gesture window just like Undo. The alternative paths share history edits and keep no extra gesture lists. Verified nested forks and reopening the selected pixels. Next, measure release memory and stroke latency with six alternatives and the full capture window. Check whether switching branches during long drawing sessions affects progress playback.
 
 - [Painter optimizations](BRUSH_ENGINE.md#fast-paths-for-overlapping-marks) · Verified replay, tile boundaries and pixel parity after accelerating opaque overlap, binary grain, pixel lines, soft and glass marks. Test session edits of earlier marks on the S25 with the new painter. Measure whether replay of a long series of large brush strokes remains responsive.

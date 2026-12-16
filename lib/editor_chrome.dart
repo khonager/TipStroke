@@ -98,6 +98,7 @@ class CanvasHeader extends StatelessWidget {
     required this.undo,
     required this.redo,
     this.branches,
+    this.startUndoHold,
     required this.more,
     required this.layerName,
     this.openLayers,
@@ -147,6 +148,7 @@ class CanvasHeader extends StatelessWidget {
 
   final String title, layerName;
   final VoidCallback? exit, undo, redo, branches;
+  final VoidCallback Function()? startUndoHold;
   final Widget Function(bool withLabel) exportMenu;
   final Widget more;
   final Widget? colors;
@@ -343,7 +345,7 @@ class CanvasHeader extends StatelessWidget {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     UndoButton(
-                      tooltip: 'Undo',
+                      startHold: startUndoHold,
                       onPressed: undo,
                       icon: const UprightControl(child: TipIcon(Icons.undo)),
                     ),

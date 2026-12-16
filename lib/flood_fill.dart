@@ -185,6 +185,7 @@ class EditableFill {
   final PreparedFill _initial;
   final int _x, _y;
   PreparedFill? _plan;
+  double? revealRadius;
   bool _cancelled = false;
 
   void cancel() {
@@ -231,6 +232,7 @@ class EditableFill {
         }
         if (plan == null) return false;
         final candidate = plan;
+        candidate._trackCoverage = onProgress != null;
         await candidate.finishPreparation(
           continueWork: () => matches(candidate),
           onProgress: onProgress,
@@ -238,6 +240,15 @@ class EditableFill {
         if (matches(candidate) && candidate.complete) {
           if ((candidate.x == _x && candidate.y == _y) ||
               candidate.containsSeed(_x, _y)) {
+            // The hover seed may differ from the final drop. Include the
+            // shift plus the two-pixel soft edge and pixel corner rounding.
+            if (candidate._reachSquared > 0) {
+              final dx = candidate.x - _x, dy = candidate.y - _y;
+              revealRadius =
+                  math.sqrt(candidate._reachSquared) +
+                  math.sqrt(dx * dx + dy * dy) +
+                  5;
+            }
             beforeCommit?.call();
             return candidate._commitInk(ink);
           }
@@ -308,9 +319,15 @@ class PreparedFill {
   late final _previewWidth = (width + _cell - 1) ~/ _cell;
   late final _previewHeight = (height + _cell - 1) ~/ _cell;
   Uint32List? _coverage;
+  int _reachSquared = 0;
+  bool _trackCoverage = true;
 
   void _markSpan(int row, int first, int end) {
     if (end <= first) return;
+    final dx = math.max((first - x).abs(), (end - 1 - x).abs());
+    final dy = row - y;
+    _reachSquared = math.max(_reachSquared, dx * dx + dy * dy);
+    if (!_trackCoverage) return;
     final coverage = _coverage ??= Uint32List(_previewWidth * _previewHeight);
     final offset = row ~/ _cell * _previewWidth;
     for (var x = first; x < end;) {
@@ -390,7 +407,8 @@ class PreparedFill {
         }
         for (var row = 0; row < side; row++) {
           for (var col = 0; col < side; col++) {
-            if (layer.paintPixel(tile[row * side + col]) != (row < h && col < w ? target : 0))
+            if (layer.paintPixel(tile[row * side + col]) !=
+                (row < h && col < w ? target : 0))
               return false;
           }
         }
@@ -500,14 +518,80 @@ class PreparedFill {
     }
   }
 
+  // Scan aligned runs in batches. A mixed run must take the pixel path so
+  // antialiased edges, narrow gaps and disconnected runs still get examined.
+  static const _run = 32;
+  late final bool _batch =
+      selection == null &&
+      !alphaLocked &&
+      layer.linkedColor == null &&
+      target != ink;
+
+  // Returns true for entirely open, false for already visited or off paper,
+  // and null if we need the ordinary boundary checks.
+  bool? _openRun(int px, int py) {
+    if (py < 0 || py >= height) return false;
+    final key = _key(px, py), bit = _bit(px, py);
+    final start = bit >> 3;
+    final bits = visited[key];
+    if (bits != null) {
+      final sum =
+          bits[start] + bits[start + 1] + bits[start + 2] + bits[start + 3];
+      if (sum == 4 * 255) return false;
+      if (sum != 0) return null;
+    }
+    final tile = source[key];
+    if (tile == null) {
+      if (target != 0) return null;
+    } else {
+      for (var i = bit; i < bit + _run; i++) {
+        if (tile[i] != target) return null;
+      }
+    }
+    if (gap != 0) {
+      if (boundary._seedInGap) return null;
+      final mask = boundary._gapMask(
+        px ~/ Sketch.tileSize,
+        py ~/ Sketch.tileSize,
+      );
+      if (mask != null &&
+          (mask[start] | mask[start + 1] | mask[start + 2] | mask[start + 3]) !=
+              0) {
+        return null;
+      }
+    }
+    return true;
+  }
+
+  void _writeRun(int px, int py) {
+    final key = _key(px, py), bit = _bit(px, py);
+    final bits = visited[key] ??= Uint8List(Sketch.tilePixels ~/ 8);
+    final start = bit >> 3;
+    bits[start] = bits[start + 1] = bits[start + 2] = bits[start + 3] = 255;
+    final tile = source[key];
+    final output = _after[key] ??= tile == null
+        ? Uint32List(Sketch.tilePixels)
+        : Uint32List.fromList(tile);
+    output.fillRange(bit, bit + _run, ink);
+  }
+
   void _line() {
     final point = pending.removeLast(), row = point ~/ width;
     var col = point % width;
     if (!_available(col, row)) return;
     int remaining = 512;
     while (_available(col - 1, row)) {
-      col--;
-      if (--remaining == 0) {
+      final step =
+          _batch &&
+              col >= _run &&
+              col % _run == 0 &&
+              remaining >= _run &&
+              _openRun(col - _run, row) == true
+          ? _run
+          : 1;
+      col -= step;
+      remaining -= step;
+      if (remaining == 0) {
         pending.add(row * width + col);
         return;
       }
@@ -516,6 +600,23 @@ class PreparedFill {
     remaining = 512;
     bool above = false, below = false;
     while (_available(col, row)) {
+      if (_batch &&
+          col % _run == 0 &&
+          col + _run <= width &&
+          remaining >= _run &&
+          _openRun(col, row) == true) {
+        final up = _openRun(col, row - 1), down = _openRun(col, row + 1);
+        if (up != null && down != null) {
+          _writeRun(col, row);
+          if (up && !above) pending.add((row - 1) * width + col);
+          if (down && !below) pending.add((row + 1) * width + col);
+          above = up;
+          below = down;
+          col += _run;
+          remaining -= _run;
+          continue;
+        }
+      }
       if (remaining-- == 0) {
         pending.add(row * width + col);
         break;
@@ -737,7 +838,10 @@ class _FillBoundary {
             sy ~/ Sketch.tileSize * Sketch._stride + sx ~/ Sketch.tileSize;
         final offset =
             sy % Sketch.tileSize * Sketch.tileSize + sx % Sketch.tileSize;
-        final neighbor = linkedPaintPixel(source[key]?[offset] ?? 0, linkedColor);
+        final neighbor = linkedPaintPixel(
+          source[key]?[offset] ?? 0,
+          linkedColor,
+        );
         if (!examined.add(neighbor)) continue;
         final boundary = _premultiplied(neighbor),
             distance = contrast(boundary);
@@ -776,12 +880,12 @@ class _FillBoundary {
   bool _isGap(int x, int y) {
     const side = Sketch.tileSize;
     final tx = x ~/ side, ty = y ~/ side, bit = y % side * side + x % side;
-    final mask = closed.putIfAbsent(
-      ty * Sketch._stride + tx,
-      () => _closeTile(tx, ty),
-    );
+    final mask = _gapMask(tx, ty);
     return ((mask?[bit >> 3] ?? 0) & (1 << (bit & 7))) != 0;
   }
+
+  Uint8List? _gapMask(int tx, int ty) =>
+      closed.putIfAbsent(ty * Sketch._stride + tx, () => _closeTile(tx, ty));
 
   Uint8List? _closeTile(int tx, int ty) {
     const side = Sketch.tileSize;
@@ -806,13 +910,51 @@ class _FillBoundary {
           var src = (y - oy) * side + x0 - ox,
               dst = (y - top) * extent + x0 - left;
           for (int x = x0; x < x1; x++) {
-            input[dst++] = _matches(linkedPaintPixel(tile[src++], linkedColor)) ? 0 : 1;
+            input[dst++] = _matches(linkedPaintPixel(tile[src++], linkedColor))
+                ? 0
+                : 1;
           }
         }
       }
     }
     if (input == null) return null;
     Uint8List? mask;
+    // At the default 1 px setting the square closing has a direct test:
+    // all four 2×2 windows containing this pixel must touch a barrier.
+    // Also close diagonal breaks with a continuation on either side.
+    if (gap == 1) {
+      final a = extent - 1, b = extent + 1;
+      for (var y = 0; y < side; y++) {
+        for (var x = 0; x < side; x++) {
+          final i = (y + halo) * extent + x + halo;
+          if (input[i] != 0) continue;
+          final nw = input[i - b],
+              ne = input[i - a],
+              sw = input[i + a],
+              se = input[i + b];
+          final diagonal =
+              (nw & se & (input[i - 2 * b] | input[i + 2 * b])) |
+              (ne & sw & (input[i - 2 * a] | input[i + 2 * a]));
+          if (diagonal == 0) {
+            final up = input[i - extent],
+                down = input[i + extent],
+                left = input[i - 1],
+                right = input[i + 1];
+            if (((nw | up | left) &
+                    (ne | up | right) &
+                    (sw | down | left) &
+                    (se | down | right)) ==
+                0)
+              continue;
+          }
+          final bit = y * side + x;
+          (mask ??= Uint8List(Sketch.tilePixels ~/ 8))[bit >> 3] |=
+              1 << (bit & 7);
+        }
+      }
+      if (mask != null) closedTileCount++;
+      return mask;
+    }
     // A diagonal one-pixel stroke is a valid four-connected fill barrier.
     // Square morphology alone can leave a missing pixel in a thin diagonal.
     // Require a continuation at one end to avoid bridging two sides of a

@@ -1,6 +1,8 @@
 import 'dart:math' as math;
 import 'dart:ui' as ui;
+
 import 'package:flutter/animation.dart';
+
 import 'sketch.dart';
 
 /// Retains handles to the displayed tiles before a fill, without copying pixels.
@@ -21,7 +23,8 @@ class FillFeedback {
   ui.Offset? _origin;
   ui.Color _ink = const ui.Color(0);
   bool preparing = false;
-  Map<int, ui.Path>? preparationMask;
+  double _bloom = 0;
+  bool _reducedMotion = false;
   double _radius = 0;
 
   void begin(
@@ -31,13 +34,17 @@ class FillFeedback {
     Map<int, ui.Image> images,
     Map<int, int> versions, {
     bool reducedMotion = false,
+    bool deferBackdrop = false,
     double Function(int)? tileOpacity,
   }) {
     clear();
     preparing = true;
     _origin = point;
     _ink = ui.Color(ink);
-    captureBackdrop(doc, images, versions, tileOpacity: tileOpacity);
+    _reducedMotion = reducedMotion;
+    if (!deferBackdrop) {
+      captureBackdrop(doc, images, versions, tileOpacity: tileOpacity);
+    }
     if (reducedMotion) {
       animation.value = 1;
     } else {
@@ -51,6 +58,7 @@ class FillFeedback {
     Map<int, ui.Image> images,
     Map<int, int> versions, {
     double Function(int)? tileOpacity,
+    Set<int>? only,
   }) {
     for (final image in _before.values) {
       image.image.dispose();
@@ -62,7 +70,8 @@ class FillFeedback {
         if ((versions[i] ?? 0) != doc.revisions[i]) i,
     };
     for (final entry in images.entries) {
-      if (!_unreadyTiles.contains(entry.key))
+      if ((only == null || only.contains(entry.key)) &&
+          !_unreadyTiles.contains(entry.key))
         _before[entry.key] = (
           image: entry.value.clone(),
           opacity: tileOpacity?.call(entry.key) ?? 1,
@@ -70,7 +79,7 @@ class FillFeedback {
     }
   }
 
-  void finish(Sketch doc, bool changed, int durationMs) {
+  void finish(Sketch doc, bool changed, int durationMs, {double? reach}) {
     final origin = _origin;
     if (!changed ||
         durationMs <= 0 ||
@@ -79,10 +88,11 @@ class FillFeedback {
       clear();
       return;
     }
-    preparationMask = null;
+
     preparing = false;
     for (int i = 0; i < doc.revisions.length; i++) {
-      if (_unreadyTiles.contains(i) ||
+      if ((_trail != null && !_before.containsKey(i)) ||
+          _unreadyTiles.contains(i) ||
           doc.revisions[i] == _originalRevisions[i])
         continue;
       _changes[i] = doc.revisions[i];
@@ -109,16 +119,68 @@ class FillFeedback {
       clear();
       return;
     }
+    if (reach != null) _radius = math.min(_radius, reach);
+    _bloom = math.min(_bloom, _radius);
     animation.duration = Duration(milliseconds: durationMs);
     animation.forward(from: 0);
   }
 
+  UndoTrail? _trail;
+  void endRetraction() {
+    if (_trail != null) animation.value = 1;
+  }
+
+  void retract(Sketch doc, UndoTrail trail, bool changed) {
+    _trail = trail;
+    _origin = trail.points.first;
+    finish(doc, changed, 145);
+  }
+
+  /// Keep the original display pixels along a progressively shorter prefix.
+  /// The document has already undone the full edit, including any overlaps.
+  ({ui.Path oldInk, ui.Path restored})? undoClip(ui.Rect paper) {
+    final trail = _trail;
+    if (trail == null || _changes.isEmpty) return null;
+    final points = trail.points;
+    // Follow distance rather than event count, even across a pause in input.
+    var remaining = (1 - animation.value) * trail.length;
+    final radius = trail.radius * math.min(1.0, (1 - animation.value) * 6);
+    final prefix = ui.Path();
+    var start = points.first;
+    prefix.addOval(ui.Rect.fromCircle(center: start, radius: radius));
+    for (var i = 1; i < points.length && remaining > 0; i++) {
+      final delta = points[i] - start;
+      final distance = delta.distance;
+      if (distance == 0) continue;
+      final end = remaining >= distance
+          ? points[i]
+          : start + delta * (remaining / distance);
+      remaining -= distance;
+      final normal = ui.Offset(delta.dy, -delta.dx) * (radius / distance);
+      prefix.addPolygon([
+        start + normal,
+        end + normal,
+        end - normal,
+        start - normal,
+      ], true);
+      prefix.addOval(ui.Rect.fromCircle(center: end, radius: radius));
+      start = end;
+    }
+    final rest = ui.Path.combine(
+      ui.PathOperation.difference,
+      ui.Path()..addRect(paper),
+      prefix,
+    );
+    return (oldInk: prefix, restored: rest);
+  }
+
   ui.Rect? get revealedCircle {
     final origin = _origin;
-    if (preparing || origin == null || _changes.isEmpty) return null;
+    if (_trail != null || preparing || origin == null || _changes.isEmpty)
+      return null;
     return ui.Rect.fromCircle(
       center: origin,
-      radius: _radius * animation.value,
+      radius: _bloom + (_radius - _bloom) * animation.value,
     );
   }
 
@@ -128,23 +190,16 @@ class FillFeedback {
   ({ui.Image image, double opacity})? beforeTile(int index) => _before[index];
 
   void drawPreparation(ui.Canvas canvas, double scale) {
-    if (preparing && _origin != null) {
-      if (preparationMask case final mask? when mask.isNotEmpty) {
-        final paint = ui.Paint()..isAntiAlias = false;
-        for (final entry in mask.entries) {
-          canvas.drawPath(
-            entry.value,
-            paint..color = _ink.withAlpha(entry.key),
-          );
-        }
-        return;
-      }
-      canvas.drawCircle(
-        _origin!,
-        (3 + 9 * animation.value) / scale,
-        ui.Paint()..color = _ink.withAlpha(60),
-      );
-    }
+    if (!preparing || _origin == null || _reducedMotion) return;
+    // Keep the drop local until connectivity is known. Carry the visible
+    // radius into the reveal instead of flashing a second scanline preview.
+    final t = animation.value;
+    _bloom = (3 + 9 * (1 - (1 - t) * (1 - t))) / scale;
+    canvas.drawCircle(
+      _origin!,
+      _bloom,
+      ui.Paint()..color = _ink.withAlpha((_ink.a * 68).round()),
+    );
   }
 
   void _discard() {
@@ -156,7 +211,8 @@ class FillFeedback {
     _originalRevisions = [];
     _unreadyTiles = {};
     _origin = null;
-    preparationMask = null;
+    _trail = null;
+    _bloom = 0;
     preparing = false;
     _radius = 0;
   }

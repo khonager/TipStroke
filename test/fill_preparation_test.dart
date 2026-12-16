@@ -1,11 +1,89 @@
 import 'dart:ui';
 import 'dart:io';
+
 import 'package:ink_lab/sketch_store.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ink_lab/fill_feedback.dart';
 import 'package:ink_lab/sketch.dart';
 
 void main() {
+  testWidgets('a small fill carries the drop into a region-sized reveal', (
+    t,
+  ) async {
+    final doc = Sketch(width: 256, height: 256)
+      ..selection = const Rect.fromLTWH(20, 20, 40, 40)
+      ..color = 0xff5566aa;
+    final feedback = FillFeedback(const TestVSync());
+    addTearDown(feedback.dispose);
+    feedback.begin(
+      doc,
+      const Offset(40, 40),
+      doc.color,
+      {},
+      {},
+      deferBackdrop: true,
+    );
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 120));
+    final recorder = PictureRecorder();
+    feedback.drawPreparation(Canvas(recorder), 2);
+    recorder.endRecording().dispose();
+    final fill = doc.beginEditableFill(40, 40)!;
+    final changed = await t.runAsync(
+      () => fill.finish(
+        beforeCommit: () => feedback.captureBackdrop(doc, {}, {}),
+      ),
+    );
+    expect(changed, isTrue);
+    expect(fill.revealRadius, inInclusiveRange(28, 34));
+    feedback.finish(doc, true, 500, reach: fill.revealRadius);
+    expect(feedback.revealedCircle!.width, closeTo(12, .01));
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 250));
+    expect(
+      feedback.revealedCircle!.width,
+      closeTo(6 + fill.revealRadius!, .01),
+    );
+    await t.pump(const Duration(milliseconds: 251));
+    expect(feedback.revealedCircle, isNull);
+  });
+  test(
+    'batched runs and pixel checks agree at gaps and partial tile edges',
+    () async {
+      for (final gap in [0, 1, 2, 4]) {
+        Sketch fixture(bool slow) {
+          final doc = Sketch(width: 385, height: 171)
+            ..tool = DrawingTool.pen
+            ..nib = InkNib.direct
+            ..size = 6
+            ..color = 0xff101010;
+          doc.start(const Offset(128, 0), 1, 0, 0);
+          doc.extend(const Offset(168, 171), 1, 0, 0);
+          doc.finish();
+          if (slow) doc.selection = const Rect.fromLTWH(0, 0, 385, 171);
+          doc.color = 0xff336677;
+          return doc;
+        }
+
+        final a = fixture(false), b = fixture(true);
+        for (final doc in [a, b]) {
+          expect(
+            await doc.beginEditableFill(381, 159, gap: gap)!.finish(),
+            isTrue,
+          );
+        }
+        expect(a.read(0, 0), 0);
+        expect(a.read(384, 170), a.color);
+        for (var y = 0; y < 171; y++) {
+          for (var x = 0; x < 385; x++) {
+            if (a.read(x, y) != b.read(x, y))
+              fail('mismatch at $x,$y gap $gap');
+          }
+        }
+      }
+    },
+  );
+
   test(
     '8K blank fill shares one paint tile and detaches only the edited tile',
     () async {

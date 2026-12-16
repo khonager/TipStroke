@@ -34,7 +34,7 @@ When an original drawing contains a photo, the migration keeps a usable selected
 
 You can try several positions when moving a selection. Lift and drag again to keep positioning it. Tap the canvas, tap **Select** again, choose a brush or use **Place selection** to finish. The entire move takes one undo step. **Cancel move** restores the drawing to the start of the move.
 
-Open **Tools → Bucket fill** to fill an enclosed area. **Gaps** sets the largest break to close in canvas pixels (1 px initially, up to 4 px). Choose **Off** to let color flow through every opening. Dragging the color swatch onto the drawing uses the same setting. When filling empty paint up to an anti-aliased stroke, the fill color extends beneath the touching translucent edge. The fill undoes in one step.
+Open **Tools → Bucket fill** to fill an enclosed area. **Gaps** sets the largest break to close in canvas pixels (1 px initially, up to 4 px). Choose **Off** to let color flow through every opening. Dragging the color swatch onto the drawing uses the same setting. When filling empty paint up to an anti-aliased stroke, the fill color extends beneath the touching translucent edge. The fill undoes in one step. The small drop at the tap point grows into the reveal once the connected region is ready. The configured animation duration stays the same.
 
 ## Comparing input on a tablet
 
@@ -137,7 +137,7 @@ With **Select**, drag a selected region to move paint on all selected paint laye
 
 ### Undo endings
 
-Tap Undo for one step. Hold it to start undoing after the long-press delay, then repeat about every 180 ms. Release to stop. A slow frame never queues extra steps. This also applies to the shared vector header and Undo clip edit. Hold Redo on a paint page to browse alternate endings.
+Tap Undo for one immediate step. On a paint page, holding Undo visually retracts recent eligible strokes from the pen lift back toward the start. Reduce Motion and unsupported edits use instant steps. Hold it to start undoing after the long-press delay, then repeat about every 180 ms. Release to stop. A slow frame never queues extra steps. This also applies to the shared vector header and Undo clip edit. Hold Redo on a paint page to browse alternate endings.
 
 On a paint page, undo a few edits and draw again. A dot on Redo means alternate endings are available. Hold Redo to choose one. Tapping Redo follows the current path or opens the chooser if there are no forward steps. Switching goes to the selected ending. Undo from there to reach any earlier step that is still in memory. Only the chosen state is saved as the current artwork. Closing the document or losing the page from the in-memory page cache drops the alternatives.
 

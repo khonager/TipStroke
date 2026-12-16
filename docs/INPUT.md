@@ -91,9 +91,7 @@ the duration stays independent of region size, canvas resolution, or zoom. Prepa
 work. A release in the same connected region reuses it, after revision and region
 checks. Merely hovering never changes artwork or history.
 
-Every actual drop starts a small outward bloom, followed by a faint loading silhouette of the region the worker has actually reached. It expands as the search progresses and follows discovered boundaries, with no spinning indicator or second flood search. The silhouette is a low-resolution hint; the final fill retains full-resolution edges.
-It disappears when the region reveal starts. Quick drops and large regions may
-still need preparation time, but no longer leave the drop visually unacknowledged. Cleanup reaches up to two softened pixels in all eight directions, including
+In the shared Flutter editor a small bloom at the drop point gives feedback during preparation. Its visible radius carries into the full-resolution reveal. Large or detailed regions can still take time to calculate. Reduce Motion disables both effects. Cleanup reaches up to two softened pixels in all eight directions, including
 diagonal corners. Recoloring replaces the old color contribution in premultiplied
 RGBA, so translucent edges retain their coverage without an old-color rim. Solid
 outlines stay intact. This overlap never propagates through the boundary. Open lines still

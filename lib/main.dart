@@ -280,6 +280,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     if (event is PointerDownEvent) {
       _clearTipPreview();
       _clearTipName();
+      surface.currentState?.fillFeedback.endRetraction();
     }
     if (animationPlaying &&
         !doc.liveRecording &&
@@ -583,6 +584,28 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
   SelectionShape selectionShape = SelectionShape.rectangle;
   SelectionOperation selectionOperation = SelectionOperation.replace;
   final initialGestures = GestureOptions();
+  VoidCallback _startUndoHold() {
+    void step() => _shortcut(PenShortcut.undo, Offset.zero);
+    if (MediaQuery.disableAnimationsOf(context) || filling) return step;
+    final trails = doc.undoTrails();
+    return () {
+      final canvas = surface.currentState;
+      final token = doc.undoToken;
+      final trail = trails.remove(token);
+      if (trail == null || canvas == null || filling || _transform != null ||
+          canvas.active != null || canvas.shadow != null || doc.hasFloatingMove) {
+        step();
+        return;
+      }
+      final feedback = canvas.fillFeedback;
+      feedback.clear();
+      feedback.captureBackdrop(doc, canvas.images, canvas.versions,
+          only: trail.tiles, tileOpacity: canvas.displayedTileOpacity);
+      step();
+      feedback.retract(doc, trail, identical(doc.redoToken, token));
+    };
+  }
+
   void _shortcut(PenShortcut action, Offset point) {
     if (_blockingFill || committingPhoto || _transformingPhoto) return;
     switch (action) {
@@ -593,6 +616,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
           doc.tool == DrawingTool.eraser ? lastDrawingTip : DrawingTool.eraser,
         );
       case PenShortcut.undo:
+        surface.currentState?.fillFeedback.endRetraction();
         if (_transform != null) { _finishTransform(cancel: true); return; }
         if (surface.currentState?.cancelMove() == true) return;
         if (surface.currentState?.cancelShadowPull() == true) return;
@@ -603,6 +627,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
           _changed();
         }
       case PenShortcut.redo:
+        surface.currentState?.fillFeedback.endRetraction();
         _finishTransform(cancel: true);
         if (widget.pageHistory != null) { _applyPageHistory(true); return; }
         if (doc.canRedo) {
@@ -1290,6 +1315,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       canvas.images,
       canvas.versions,
       tileOpacity: canvas.displayedTileOpacity,
+      deferBackdrop: editable != null,
       reducedMotion: MediaQuery.disableAnimationsOf(context),
     );
     var changed = false;
@@ -1300,11 +1326,6 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     try {
       changed = editable != null
           ? await editable.finish(
-              onProgress: (mask) {
-                if (canvas?.mounted != true) return;
-                canvas!.fillFeedback.preparationMask = mask;
-                canvas._schedule();
-              },
               beforeCommit: () => canvas?.fillFeedback.captureBackdrop(
                 doc,
                 canvas.images,
@@ -1340,6 +1361,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
             MediaQuery.disableAnimationsOf(context)
                 ? 0
                 : (brushPrefs?.gestures ?? initialGestures).fillAnimationMs,
+            reach: editable?.revealRadius,
           );
         setState(() {
           filling = false;
@@ -2704,6 +2726,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
                             surface.currentState?.shadow != null)
                         ? () => _shortcut(PenShortcut.undo, Offset.zero)
                         : null,
+                    startUndoHold: _startUndoHold,
                     branches: doc.hasBranches ? _pickBranch : null,
                     redo: doc.canRedo || _hasPageHistory(true)
                         ? () => _shortcut(PenShortcut.redo, Offset.zero)
@@ -3676,6 +3699,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
 
   @override
   void didHaveMemoryPressure() {
+    fillFeedback.endRetraction();
     widget.doc.reportMemoryPressure();
     texturePressureEpoch++;
     _releaseMediaSources();
@@ -5565,15 +5589,16 @@ class _CanvasPainter extends CustomPainter {
       final firstY = (visible.top / Sketch.tileSize).floor();
       final lastX = (visible.right / Sketch.tileSize).ceil();
       final lastY = (visible.bottom / Sketch.tileSize).ceil();
+      final undo = fillFeedback.undoClip(paper);
       final circle = fillFeedback.revealedCircle;
       final center = circle?.center ?? Offset.zero;
       final margin = 1 / (scale * devicePixelRatio);
       final radius = (circle?.width ?? 0) / 2;
       final inner = math.max(0.0, radius - margin), outer = radius + margin;
       final innerSquared = inner * inner, outerSquared = outer * outer;
-      final inside = circle == null ? null : (Path()..addOval(circle));
+      final inside = circle == null ? undo?.restored : (Path()..addOval(circle));
       final outside = circle == null
-          ? null
+          ? undo?.oldInk
           : (Path()
               ..fillType = PathFillType.evenOdd
               ..addRect(paper)
@@ -5594,7 +5619,7 @@ class _CanvasPainter extends CustomPainter {
             (x * Sketch.tileSize).toDouble(),
             (y * Sketch.tileSize).toDouble(),
           );
-          if (circle == null && rawLayer == null && isolated != null) {
+          if (inside == null && rawLayer == null && isolated != null) {
             final endpoints = opacityTexturesFor(index, step);
             if (endpoints != null) {
               ink.color = Colors.white;
@@ -5625,7 +5650,7 @@ class _CanvasPainter extends CustomPainter {
             final nearY = math.max(0.0, dy - halfTile);
             final farX = dx + halfTile, farY = dy + halfTile;
             final fullyInside = farX * farX + farY * farY < innerSquared;
-            final fullyOutside = nearX * nearX + nearY * nearY > outerSquared;
+            final fullyOutside = undo == null && nearX * nearX + nearY * nearY > outerSquared;
             final old = fillFeedback.beforeTile(index);
             if (!fullyInside && old != null) {
               if (!fullyOutside) {

@@ -8,10 +8,12 @@ class UndoButton extends StatefulWidget {
     super.key,
     required this.onPressed,
     required this.icon,
+    this.startHold,
     this.tooltip = 'Undo',
   });
 
   final VoidCallback? onPressed;
+  final VoidCallback Function()? startHold;
   final Widget icon;
   final String tooltip;
 
@@ -23,16 +25,18 @@ class _UndoButtonState extends State<UndoButton>
     with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   Ticker? _repeat;
   int? _pointer;
+  VoidCallback? _step;
   Duration _last = Duration.zero;
 
   void _start() {
     // Assistive technology may send a long press without a pointer-up.
     if (_pointer != null && _repeat?.isActive != true) {
+      _step = widget.startHold?.call();
       _last = Duration.zero;
       WidgetsBinding.instance.addObserver(this);
       (_repeat ??= createTicker(_tick)).start();
     }
-    widget.onPressed?.call();
+    (_step ?? widget.onPressed)?.call();
   }
 
   void _tick(Duration elapsed) {
@@ -42,10 +46,11 @@ class _UndoButtonState extends State<UndoButton>
       return;
     }
     _last = elapsed;
-    widget.onPressed!();
+    (_step ?? widget.onPressed)!();
   }
 
   void _stop() {
+    _step = null;
     _pointer = null;
     if (_repeat?.isActive == true) {
       _repeat!.stop();

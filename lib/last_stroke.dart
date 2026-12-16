@@ -74,12 +74,14 @@ class _Gesture {
     }
   }
 
+  Object? undoToken;
   late _TileState base;
   late int revision, populatedTiles;
   _Appearance appearance;
 
   void commit(Sketch doc, _TileState before) {
     clock.stop();
+    undoToken = doc.undoToken;
     base = before;
     populatedTiles = before.values.whereType<Uint32List>().length;
     revision = doc.artworkRevision;
@@ -361,10 +363,61 @@ class LastStrokeEdit {
     _source.appearance = _shown!;
     for (var i = index; i < count; i++) {
       _history[i].commit(_doc, _nextBases![i - index]);
+      // This edit can replace several strokes and is not one pen gesture.
+      _history[i].undoToken = null;
     }
     _doc._strokes = _history;
     _doc._trimStrokes();
     _closed = true;
     return true;
+  }
+}
+
+/// A short-lived guide for revealing the old pixels during a held Undo.
+/// No layer, texture, history edit or full gesture survives in the guide.
+typedef UndoTrail = ({
+  List<Offset> points,
+  double length,
+  double radius,
+  Set<int> tiles,
+});
+
+extension UndoTrails on Sketch {
+  Map<Object, UndoTrail> undoTrails() {
+    final result = <Object, UndoTrail>{};
+    if (!canEditLastStroke) return result;
+    for (final stroke in _strokes.reversed.take(24)) {
+      final token = stroke.undoToken;
+      if (token == null ||
+          stroke.length < 2 ||
+          stroke.base.length > 32 ||
+          stroke.diameter > 256)
+        continue;
+      final points = <Offset>[];
+      var length = 0.0;
+      final count = math.min(49, stroke.length);
+      for (var i = 0; i < count; i++) {
+        final index = i * (stroke.length - 1) ~/ (count - 1);
+        final data = stroke._samples[index ~/ _Gesture._block];
+        final offset = (index % _Gesture._block) * _Gesture._fields;
+        final point = Offset(data[offset], data[offset + 1]);
+        if (points.isNotEmpty) {
+          if (point == points.last) continue;
+          length += (point - points.last).distance;
+        }
+        points.add(point);
+      }
+      if (points.length < 2 || !length.isFinite) continue;
+      result[token] = (
+        points: points,
+        length: length,
+        radius: stroke.diameter * .6 + 2,
+        tiles: {
+          for (final key in stroke.base.keys)
+            key ~/ Sketch._stride * columns + key % Sketch._stride,
+        },
+      );
+    }
+    return result;
   }
 }
