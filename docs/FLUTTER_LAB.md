@@ -137,6 +137,8 @@ With **Select**, drag a selected region to move paint on all selected paint laye
 
 ### Undo endings
 
+Tap Undo for one step. Hold it to start undoing after the long-press delay, then repeat about every 180 ms. Release to stop. A slow frame never queues extra steps. This also applies to the shared vector header and Undo clip edit. Hold Redo on a paint page to browse alternate endings.
+
 On a paint page, undo a few edits and draw again. A dot on Redo means alternate endings are available. Hold Redo to choose one. Tapping Redo follows the current path or opens the chooser if there are no forward steps. Switching goes to the selected ending. Undo from there to reach any earlier step that is still in memory. Only the chosen state is saved as the current artwork. Closing the document or losing the page from the in-memory page cache drops the alternatives.
 
 The paths share unchanged edits and use the same tile swaps as Undo and Redo. At most six alternatives share the 256-edit limit and adaptive tile budget with the active path. The oldest alternative goes first. A memory warning releases all alternatives. Simple still drawings get a sample of at most 48 × 48 pixels when leaving an ending. Complex drawings with clipping, photos, video, multiple frames or more than 12 layers use a history icon. New drawing samples never generate thumbnails.

@@ -4,6 +4,7 @@ import 'dart:ui' show DisplayFeatureType, FontFeature;
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 import 'tip_icon.dart';
+import 'undo_button.dart';
 import 'display_rotation.dart';
 import 'display_edges.dart';
 
@@ -341,7 +342,7 @@ class CanvasHeader extends StatelessWidget {
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    IconButton(
+                    UndoButton(
                       tooltip: 'Undo',
                       onPressed: undo,
                       icon: const UprightControl(child: TipIcon(Icons.undo)),

@@ -7,6 +7,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'tip_icon.dart';
+import 'undo_button.dart';
 import 'package:flutter/scheduler.dart';
 import 'editor_panel.dart';
 import 'studio_icon.dart';
@@ -645,7 +646,7 @@ class _VideoPanelState extends State<_VideoPanel> with SingleTickerProviderState
         if (doc.canUndoVideoEdit || doc.canRedoVideoEdit)
           Row(
             children: [
-              IconButton(
+              UndoButton(
                 tooltip: 'Undo clip edit',
                 icon: const TipIcon(Icons.undo),
                 onPressed: !busy && doc.canUndoVideoEdit

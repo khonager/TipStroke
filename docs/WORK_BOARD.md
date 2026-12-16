@@ -2,6 +2,8 @@
 
 **[Editable strokes → progress and next task](EDITABLE_STROKES.md)** · M4 now supports a rolling session of recent strokes. On the S25, use Canvas actions → Edit strokes, identify an earlier stroke with the eye control, and check overlap, editing latency, evictions and memory pressure. Keep session data out of project files.
 
+**Hold Undo · Implemented.** Verify tap, sustained hold, release, cancellation and stopping at empty history with a pen and finger. Check Redo and the branch picker after several repeated undos. Undo restores each edit immediately. A short reverse animation for single taps on recent editable strokes remains a design option. Keep repeated undo responsive and respect reduced motion.
+
 **[Branching undo](FLUTTER_LAB.md#undo-endings) · Implemented, device check pending.** Undo twice, draw a different ending, then hold the marked Redo arrow and switch between paths. Up to six inactive paths share the page’s existing history budget. [Tests](../test/undo_branches_test.dart) cover forks, page navigation tokens, layer and frame changes, queued saves, eviction and pressure. On the S25 check peak and retained RAM, repeated switching, process recording, and latency at the first pen lift after Undo.
 
 In three alternating Linux debug comparisons with `c35f8458`, each version drew 3,600 measured 12 px Direct round strokes per run on 256 × 256 paper with editable stroke capture. Each batch drew 180 short strokes after six forks. Baseline p95 times were 2.58, 2.67 and 2.38 ms. With six alternatives they were 2.84, 2.80 and 2.27 ms. This times complete strokes including pen lift. Compare frame timing and GC on release hardware before claiming parity.

@@ -2698,10 +2698,10 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
                     zoomPercent: zoomPercent,
                     openLayers: (anchor) =>
                         _canvasAction('layers', anchor: anchor),
-                    undo:
-                        _transform != null || doc.canUndo || _hasPageHistory(false) ||
+                    undo: !turningPage && !exiting &&
+                        (_transform != null || doc.canUndo || _hasPageHistory(false) ||
                             doc.hasFloatingMove ||
-                            surface.currentState?.shadow != null
+                            surface.currentState?.shadow != null)
                         ? () => _shortcut(PenShortcut.undo, Offset.zero)
                         : null,
                     branches: doc.hasBranches ? _pickBranch : null,
