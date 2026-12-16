@@ -2,6 +2,10 @@
 
 ## Routing
 
+Drag with a pen, pencil, primary mouse button or a finger configured to Draw from the desk into the paper. Leave and re-enter as often as needed. A temporary guide follows the stroke outside the paper. It uses the selected diameter, color and opacity and omits brush textures. Lifting removes the guide and commits the painted parts together. A tap outside still dismisses controls. Selection, erasing, fill, navigation and color sampling keep their previous routing.
+
+When ordinary freehand painting runs behind, a fine blue trail connects the last painted point to pending pen input. It clears as the paint catches up. The trail is display-only and can update between paint operations. A single slow operation can still hold up a frame.
+
 - `TOOL_TYPE_STYLUS` draws and captures pressure, tilt, orientation, timestamps, button state, pointer ID, and cancellation.
 - `TOOL_TYPE_ERASER` uses the same tip engine with clear blending.
 - Stylus hover shows the current tip footprint in document pixels, including Pencil tilt and barrel orientation when the device reports them. **Tip preview while hovering** in Settings can disable it.

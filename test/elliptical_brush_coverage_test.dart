@@ -1,6 +1,5 @@
 import 'dart:io';
 import 'dart:math' as math;
-import 'dart:ui';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ink_lab/brush_catalog.dart';
@@ -36,13 +35,13 @@ void main() {
     final pencil = LibraryBrush.parse(
       File('assets/brushes/android_presets.json').readAsStringSync(),
     ).singleWhere((brush) => brush.name == 'Pencil');
-    // Full bounding-box scans with the native paper grain, without ellipse clipping.
+    // Full selection reference path without the Pencil span acceleration.
     final expected = {
-      0.0: 4208256678,
-      .4: 458728019,
-      1.57: 566454334,
-      2.19: 69438119,
-      -1.16: 2037786028,
+      0.0: 4037996734,
+      .4: 610879897,
+      1.57: 260105672,
+      2.19: 2228312292,
+      -1.16: 3861784289,
     };
     for (final angle in expected.keys) {
       final doc = Sketch(width: 333, height: 227)

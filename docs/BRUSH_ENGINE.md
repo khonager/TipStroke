@@ -29,11 +29,15 @@ preset ID. Preserve pressure, tilt, grain alignment and overlap behavior.
 Compare pixels against the general path before adopting a shortcut. A large
 brush should not silently lose detail to meet the frame budget.
 
-For wide, hard-edged Pencil dabs the painter computes coverage for each of
+Pencil uses the narrower contact at the two ends of each input segment to increase spacing during shading. Small changes in live tilt are filtered before capture. The upright point stays crisp. Tilting softens the rim and exposes more of the paper grain, especially at light pressure. Saved tilt calibration and gradual mode still control the transition.
+
+For wide Pencil dabs the painter computes coverage for each of
 the 256 paper values once per dab. Interior runs reuse those values and
-the corresponding colors over transparency. Over paint, the strongest
-coverage still blends against the original stroke tile. The rim, selections,
+the last exact color blend for each paper value and destination. Over paint, the strongest
+coverage still blends against the original stroke tile. Skip an overlapping interior only when its previous coverage and minimum grain opacity dominate the new dab. Clear the cached ellipse and full-sheet coverage at stroke end. The rim, selections,
 erasers and constrained layers retain the general pixel calculation.
+
+The editor budgets 8 ms of freehand extension work before showing pending samples in a processing trail. It retains at most four pending samples, drains them after presentation and flushes on lift. Cancellation discards them. Pixel tools, rulers, erasing and live or reveal recording bypass the queue. CPU stress tests call the renderer directly.
 
 ## Fast paths for overlapping marks
 
@@ -55,7 +59,7 @@ hosts before promoting a tip. Synthetic timing alone cannot establish that.
 
 ## Brush stress tests
 
-Use **Library actions → Test default brushes** to compare releases on the same device. **Test visible brushes** includes user tuning. Individual tests also use the tuning under review. All use fixed document diameters independent of the saved size. Stress v2.1 uses the same fixed workloads as v2 and distinguishes empty paths from measured paint.
+Use **Library actions → Test default brushes** to compare releases on the same device. **Test visible brushes** includes user tuning. Individual tests also use the tuning under review. All use fixed document diameters independent of the saved size. Stress v2.2 keeps the v2.1 curve and sweep. Pencil tips, Sketch pencil and Tilt shader also run **Side**, the fast sweep with 1.2 radians of tilt and pressure varying from 20% to 65%. Side counts toward the worst time and includes its own timeout and no-mark detection.
 
 - Ordinary brushes use 16, 96, 512, 1,024, 4,096 and 65,536 px. The last two cover the slider maximum for the reference canvas and the Tip Studio ceiling. Pixel tools use 1, 8 and 32 px. Intermediate sizes matter because oversized dabs clip against the canvas and spacing can increase with diameter.
 - Each size runs a variable-pressure and tilt curve plus a fast full-pressure sweep with reversals. Compute speed from the sampled path. Warm up, then time four passes with alternating colors over existing paint at 1× on 1,024 × 768. Each path measures 48 frames of two 120 Hz samples, including pen down, lift, stroke capture and history. Each path has its own 750 ms work budget checked between samples. Timeouts still allow larger sizes to run.

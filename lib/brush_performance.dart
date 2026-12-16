@@ -35,6 +35,8 @@ class BrushProbe {
   final String name, id;
   List<int> get sizes =>
       pixel != null ? const [1, 8, 32] : const [16, 96, 512, 1024, 4096, 65536];
+  bool get testSide => brush?.pencil == true || nib == InkNib.tiltShading ||
+      (brush == null && nib == null);
   final LibraryBrush? brush;
   final PixelTip? pixel;
   final InkNib? nib;
@@ -49,24 +51,34 @@ class BrushTiming {
     this.peak, {
     this.curveFrames = 48,
     this.sweepFrames = 48,
+    this.side,
+    this.sideFrames = 48,
   });
   // Infinity means the work budget was exceeded. NaN means none of
   // the measured passes changed any pixels, so no p95 is meaningful.
   final double curve, sweep, peak;
-  final int curveFrames, sweepFrames;
-  int get timeouts => (curve.isInfinite ? 1 : 0) + (sweep.isInfinite ? 1 : 0);
-  bool get empty => curve.isNaN || sweep.isNaN;
-  double get worst =>
-      math.max(curve.isNaN ? -1.0 : curve, sweep.isNaN ? -1.0 : sweep);
-  String get limitingPath => curve.isNaN || sweep > curve ? 'sweep' : 'curve';
+  final double? side;
+  final int curveFrames, sweepFrames, sideFrames;
+  Map<String, double> get paths => {
+    'curve': curve,
+    'sweep': sweep,
+    if (side != null) 'side': side!,
+  };
+  int get timeouts => paths.values.where((v) => v.isInfinite).length;
+  bool get empty => paths.values.any((v) => v.isNaN);
+  double get worst => paths.values.where((v) => !v.isNaN).fold(-1.0, math.max);
+  String get limitingPath {
+    final ms = worst;
+    return paths.keys.firstWhere((key) => paths[key] == ms, orElse: () => 'curve');
+  }
 }
 
 // Run one size per worker so dismissing a batch stops between sizes. Bound
 // each path independently so a pathological sweep cannot skip the maximum.
 BrushTiming measureBrush(BrushTrial trial) {
   final probe = trial.probe;
-  var peak = 0, curveFrames = 0, sweepFrames = 0;
-  double measurePath(bool sweep) {
+  var peak = 0, curveFrames = 0, sweepFrames = 0, sideFrames = 0;
+  double measurePath(bool sweep, {bool side = false}) {
     final doc = Sketch(width: 1024, height: 768)
       ..retainLastStroke = true
       ..tool = probe.brush == null && probe.nib == null
@@ -98,8 +110,8 @@ BrushTiming measureBrush(BrushTrial trial) {
                 384 + 190 * math.sin(phase * 2),
               )
             : Offset(320 + 384 * t, 384 + 64 * math.sin(phase));
-        final pressure = sweep ? 1.0 : .15 + .85 * strength;
-        final tilt = sweep ? 0.0 : 1.2 * strength;
+        final pressure = side ? .2 + .45 * strength : sweep ? 1.0 : .15 + .85 * strength;
+        final tilt = side ? 1.2 : sweep ? 0.0 : 1.2 * strength;
         doc.strokeSpeed = last == null ? 0 : (point - last).distance * 120;
         last = point;
         clock.start();
@@ -118,7 +130,9 @@ BrushTiming measureBrush(BrushTrial trial) {
           clock.reset();
         }
         if (budget.elapsedMilliseconds > 750) {
-          if (sweep) {
+          if (side) {
+            sideFrames = times.length;
+          } else if (sweep) {
             sweepFrames = times.length;
           } else {
             curveFrames = times.length;
@@ -127,7 +141,9 @@ BrushTiming measureBrush(BrushTrial trial) {
         }
       }
     }
-    if (sweep) {
+    if (side) {
+      sideFrames = times.length;
+    } else if (sweep) {
       sweepFrames = times.length;
     } else {
       curveFrames = times.length;
@@ -139,11 +155,14 @@ BrushTiming measureBrush(BrushTrial trial) {
 
   final curve = measurePath(false);
   final sweep = measurePath(true);
+  final side = probe.testSide ? measurePath(true, side: true) : null;
   return BrushTiming(
     curve,
     sweep,
     peak / 1000,
     curveFrames: curveFrames,
     sweepFrames: sweepFrames,
+    side: side,
+    sideFrames: sideFrames,
   );
 }

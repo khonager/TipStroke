@@ -123,6 +123,7 @@ class _BrushPerformanceDialogState extends State<BrushPerformanceDialog> {
               (r == null
                   ? 'Test failed'
                   : 'curve ${time(r.curve, r.curveFrames)} · sweep ${time(r.sweep, r.sweepFrames)}' +
+                        (r.side == null ? '' : ' · side ${time(r.side!, r.sideFrames)}') +
                         (r.peak > 0 && r.worst >= 0
                             ? ' · observed peak ${r.peak.toStringAsFixed(2)} ms'
                             : ''));
@@ -151,7 +152,7 @@ class _BrushPerformanceDialogState extends State<BrushPerformanceDialog> {
           children: [
             TableRow(
               children: [
-                for (final label in ['Size (px)', 'Curve', 'Sweep', 'Peak'])
+                for (final label in ['Size (px)', 'Curve', 'Sweep', if (probe.testSide) 'Side', 'Peak'])
                   cell(label),
               ],
             ),
@@ -162,6 +163,8 @@ class _BrushPerformanceDialogState extends State<BrushPerformanceDialog> {
                   if (row.value case final timing?) ...[
                     cell(time(timing.curve, timing.curveFrames)),
                     cell(time(timing.sweep, timing.sweepFrames)),
+                    if (probe.testSide)
+                      cell(timing.side == null ? '—' : time(timing.side!, timing.sideFrames)),
                     cell(
                       timing.peak > 0 && timing.worst >= 0
                           ? timing.peak.toStringAsFixed(2)
@@ -169,6 +172,7 @@ class _BrushPerformanceDialogState extends State<BrushPerformanceDialog> {
                     ),
                   ] else ...[
                     cell('failed'),
+                    if (probe.testSide) cell('—'),
                     cell('—'),
                     cell('—'),
                   ],
@@ -188,7 +192,7 @@ class _BrushPerformanceDialogState extends State<BrushPerformanceDialog> {
         : 'debug';
     final report = [
       'TipStroke • ${widget.scope} • ${defaultTargetPlatform.name} ($mode)',
-      'Stress v2.1 · CPU paint p95, 2 samples/frame at 60 Hz, 1024×768, 1× zoom',
+      'Stress v2.2 · CPU paint p95, 2 samples/frame at 60 Hz, 1024×768, 1× zoom',
       '48 frames/path · 750 ms per path including warmup · no mark means no changed pixels',
       for (final p in ordered)
         '${p.name} [${p.id}] — ${summary(p)}\n${details(p)}',

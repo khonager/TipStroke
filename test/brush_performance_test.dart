@@ -11,6 +11,15 @@ import 'package:ink_lab/brush_preferences.dart';
 import 'package:ink_lab/editor_chrome.dart';
 
 void main() {
+  test('tilted sweeps count toward worst time, missed marks and timeouts', () {
+    const slow = BrushTiming(1, 2, 32, side: 24);
+    expect(slow.limitingPath, 'side');
+    expect(slow.worst, 24);
+    expect(const BrushTiming(1, 2, 4, side: double.nan).empty, isTrue);
+    expect(const BrushTiming(1, double.infinity, 32, side: double.infinity).timeouts, 2);
+    expect(BrushProbe.builtIn('Shader', InkNib.tiltShading).testSide, isTrue);
+    expect(BrushProbe.builtIn('Round', InkNib.direct).testSide, isFalse);
+  });
   TestWidgetsFlutterBinding.ensureInitialized();
 
   test('warnings start at half and full frame budgets', () {
@@ -38,6 +47,7 @@ void main() {
           diameter: size,
         ));
         expect(result.worst, greaterThanOrEqualTo(0));
+        expect(result.side != null, probe.testSide);
       }
       expect(shelf.brushes.first.size, 50);
     },
@@ -67,7 +77,7 @@ void main() {
               [BrushProbe.builtIn('Sketch pencil', null)],
               'Factory defaults',
               measure: (trial) async =>
-                  BrushTiming(1, trial.diameter == 4096 ? 21.3 : 2, 24),
+                  BrushTiming(1, trial.diameter == 4096 ? 21.3 : 2, 24, side: 3),
             ),
           ),
         ),
@@ -80,6 +90,7 @@ void main() {
     await tester.pump();
     expect(copied, contains('Sketch pencil [sketch-pencil]'));
     expect(copied, contains('65536 px'));
+    expect(copied, contains('side 3.00 ms'));
     expect(copied, contains('peak 24.00 ms'));
   });
 

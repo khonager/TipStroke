@@ -15,7 +15,7 @@ void main() {
     final output = path == null ? null : File(path).openWrite();
     if (output != null) addTearDown(output.close);
     output?.writeln(
-      'Brush,ID,Diameter_px,Curve_p95_ms,Sweep_p95_ms,Peak_ms,Curve_frames,Sweep_frames',
+      'Brush,ID,Diameter_px,Curve_p95_ms,Sweep_p95_ms,Peak_ms,Curve_frames,Sweep_frames,Side_p95_ms,Side_frames',
     );
     String time(double ms) => ms.isNaN
         ? 'no mark'
@@ -44,6 +44,8 @@ void main() {
           row.peak > 0 && row.worst >= 0 ? time(row.peak) : '',
           row.curveFrames,
           row.sweepFrames,
+          row.side == null ? '' : time(row.side!),
+          row.side == null ? '' : row.sideFrames,
         ].join(',');
         print(values);
         output?.writeln(values);

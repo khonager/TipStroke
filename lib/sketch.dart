@@ -1065,6 +1065,7 @@ class Sketch {
   Offset? _pushPoint;
   Uint32List? _pushBuffer;
   Offset? _last;
+  Offset? get wetEndpoint => _last;
   double _pressure = 1;
   double _tilt = 0;
   DrawingTool tool = DrawingTool.pencil;
@@ -2044,11 +2045,25 @@ class Sketch {
       return;
     }
     final brush = activeBrush;
-    final spacing = math.max(
+    var spacing = math.max(
       .65,
       brush?.continuousSpacing(_strokeDiameter, math.min(pressure, _pressure)) ??
           _strokeDiameter * (tool == DrawingTool.smudge ? .16 : .11),
     );
+    if (brush != null && brush.pencil && tool == DrawingTool.pen) {
+      // The short axis limits spacing at any bearing. Use the narrower
+      // endpoint so lifting the barrel back to the point never skips ink.
+      final shade = brush.shadeAt(math.min(tilt, _tilt));
+      final side = shade * brush.shadeSize;
+      if (side > 0) {
+        final width = brush.widthAt(math.min(pressure, _pressure));
+        final release = math.sqrt(shade) * .95 * brush.shadeSize.clamp(0.0, 1.0);
+        final contact = _strokeDiameter * .18 * brush.pointSize *
+            (width + (1 - width) * release) * (1 + 5.5 * side) *
+            brush.widthAtSpeed(strokeSpeed, _strokeDiameter);
+        spacing = math.max(spacing, contact * .18);
+      }
+    }
     final steps = (distance / spacing).ceil().clamp(1, maxSteps);
     var source = previous;
     for (var i = 1; i <= steps; i++) {
@@ -2154,6 +2169,11 @@ class Sketch {
 
   ({Offset center, double inner, int pigment, bool chisel, StampGrainTile? pattern})? _previousSolidDab;
   ({Offset center, double radius, double opacity, double hardness, int pigment})? _lastSpray;
+  // A full-sheet side contact already covers every grain. Remember its
+  // maximum strength within this stroke only, including its grain profile.
+  ({int valley, double coverage})? _fullGraphite;
+  ({int valley, double coverage, Offset center, double inner, double variance,
+      double skew, double xScale})? _previousGraphite;
   Uint16List? _graphiteAlphas;
   double _graphitePressure = -1;
   int _graphiteSourceAlpha = -1;
@@ -2353,7 +2373,9 @@ class Sketch {
       _smudgeWeightsReady = false;
     }
     final selection = region;
-    final hardness = brush?.edgeHardness ?? 1.0;
+    final hardness = libraryPencil && tool == DrawingTool.pen
+        ? 1 - shade * math.min(.18, 5 / minor)
+        : brush?.edgeHardness ?? 1.0;
     final customShape = brush?.shape == 'BRISTLES' || brush?.shape == 'IMAGE';
     final baseGrain = brush?.stampGrain;
     final grain = pixelSize == 1
@@ -2374,8 +2396,10 @@ class Sketch {
     // A reduced eraser opacity limits the entire contact. Overlapping stamps
     // must use the pre-stroke alpha, including photo masks and library tips.
     final accumulateErase = opacity == 1 && brush?.singleCoverageTip != true;
+    // The point burnishes the tooth. Light side contact catches mostly
+    // the peaks, and firmer pressure gradually fills the valleys.
     final graphiteValley = libraryPencil
-        ? const [230, 190, 145, 100][(3 * shade * brush!.pencilGrain).round()]
+        ? (230 - shade * brush!.pencilGrain * (130 + 68 * (1 - pressure))).round().clamp(0, 255)
         : 0;
     final erase = tool == DrawingTool.eraser;
     final directErase = erase && unrestricted && layer.linkedColor == null;
@@ -2421,7 +2445,7 @@ class Sketch {
     // unrestricted dab, equal-colored pigment differs only in alpha. Cache
     // the exact blend for that grain and destination alpha during the stroke.
     Uint16List? graphiteAlphas;
-    if (graphite && brush == null && unrestricted && opacity == 1 && (pigment >>> 24) != 0 && radius >= 64) {
+    if (graphite && brush == null && unrestricted && opacity == 1 && (pigment >>> 24) != 0 && radius >= 12) {
       final alpha = pigment >>> 24;
       if (_graphitePressure != pressure || _graphiteSourceAlpha != alpha) {
         _graphiteAlphas?.fillRange(0, 65536, 0);
@@ -2437,22 +2461,31 @@ class Sketch {
         _previousSolidDab?.pattern == pattern && _previousSolidDab?.pigment == pigment
         ? _previousSolidDab : null;
     final fullEdge = 1 - .5 / radius;
-    final fullEdgeSquared = fullEdge > 0 && hardness >= 1 && !smudge
-        ? fullEdge * fullEdge - 1e-12
+    final innerEdge = libraryPencil ? math.min(fullEdge, hardness) : fullEdge;
+    final fullEdgeSquared = innerEdge > 0 && (hardness >= 1 || libraryPencil) && !smudge
+        ? innerEdge * innerEdge - 1e-12
         : 0.0;
     // A hard Pencil interior varies only by paper tooth. Quantize once per
     // tooth, using the same operation order as the general coverage path.
     final pencilMask = libraryPencil && unrestricted && selection == null &&
-            tool == DrawingTool.pen && radius >= 24 && pixelSize == 1 &&
+            tool == DrawingTool.pen && minor >= 12 && pixelSize == 1 &&
             !square && !oval && !customShape && !softInk &&
-            grain == null && hardness == 1 && _strokeBase != null
+            grain == null && layer.linkedColor == null && _strokeBase != null
         ? _inkCoverage
         : null;
     Uint8List? pencilAmounts;
     Uint32List? pencilColors;
     if (pencilMask != null) {
+      final full = _fullGraphite;
+      if (full != null && full.valley >= graphiteValley && full.coverage >= coverage) return;
+      final farX = math.max(center.dx.abs(), (width - center.dx).abs());
+      final farY = math.max(center.dy.abs(), (height - center.dy).abs());
+      if (farX * farX + farY * farY < minor * minor * fullEdgeSquared) {
+        _fullGraphite = (valley: graphiteValley, coverage: coverage);
+      }
       pencilAmounts = Uint8List(256);
-      pencilColors = Uint32List(256);
+      // Each tooth caches one exact (destination, result) pair for this dab.
+      pencilColors = Uint32List(512);
       for (var tooth = 0; tooth < 256; tooth++) {
         final paper = graphiteValley + ((255 - graphiteValley) * tooth + 127) ~/ 255;
         final amount = ((coverage * (paper / 255)).clamp(0, 1) * 255).round();
@@ -2462,11 +2495,19 @@ class Sketch {
     }
     // Intersect wide elliptical nibs with each scanline. Keep a one-pixel
     // margin so the existing per-pixel calculation still decides coverage.
-    final clipEllipse = !square && radius >= 24;
+    final clipEllipse = !square && (radius >= 24 || pencilMask != null || graphiteSpan);
     final wide2 = wide * wide, minor2 = minor * minor;
     final yVariance = wide2 * sn * sn + minor2 * cs * cs;
     final skew = clipEllipse ? sn * cs * (wide2 - minor2) / yVariance : 0.0;
     final xScale = clipEllipse ? wide * minor / math.sqrt(yVariance) : 0.0;
+    final prior = _previousGraphite;
+    final reuse = pencilMask != null && prior != null &&
+        prior.valley >= graphiteValley && prior.coverage >= coverage;
+    if (pencilMask != null) {
+      _previousGraphite = (valley: graphiteValley, coverage: coverage,
+          center: center, inner: fullEdgeSquared, variance: yVariance,
+          skew: skew, xScale: xScale);
+    }
     final outerEdge = 1 + .5 / radius;
     for (int y = top; y < bottom; y++) {
       final Y = y + .5 - center.dy;
@@ -2515,8 +2556,27 @@ class Sketch {
             continue;
           }
           if (pencilMask != null) {
-            _pencilSpan(tiles, pencilMask, y, span, solidEnd, paperRow,
-                sampleX, pigment, skipPainted, pencilAmounts!, pencilColors!);
+            // The stroke uses maximum coverage. A stronger, fully covered
+            // interior already owns the same paper grain in the overlap.
+            if (reuse) {
+              final dy = y + .5 - prior.center.dy;
+              final inside = prior.inner - dy * dy / prior.variance;
+              if (inside > 0) {
+                final half = prior.xScale * math.sqrt(inside);
+                final mid = prior.center.dx - .5 + prior.skew * dy;
+                final a = ((mid - half).ceil() + 1).clamp(span, solidEnd);
+                final b = (mid + half).floor().clamp(a, solidEnd);
+                if (a > span) {
+                  _pencilSpan(tiles, pencilMask, y, span, a, paperRow,
+                      sampleX, pigment, skipPainted, pencilAmounts!, pencilColors!);
+                }
+                span = b;
+              }
+            }
+            if (span < solidEnd) {
+              _pencilSpan(tiles, pencilMask, y, span, solidEnd, paperRow,
+                  sampleX, pigment, skipPainted, pencilAmounts!, pencilColors!);
+            }
             span = solidEnd;
             continue;
           }
@@ -2624,7 +2684,9 @@ class Sketch {
                 amount *= lengthSquared < 1 ? (math.exp(-5 * lengthSquared) - tail) / (1 - tail) : 0;
               } else if (d > hardness && hardness < 1) {
                 final feather = ((1 - d) / (1 - hardness)).clamp(0.0, 1.0);
-                amount *= feather * feather;
+                amount *= libraryPencil
+                    ? feather * feather * (3 - 2 * feather)
+                    : feather * feather;
               }
               final shapeCoverage = customShape ? brush.shapeAt(u, v)
                   : u.abs() > 1 || v.abs() > 1 ? 0.0 : 1.0;
@@ -2785,7 +2847,11 @@ class Sketch {
         painted ??= mask[key] = Uint8List(tilePixels);
         painted[offset] = amount;
         final dst = original?[offset] ?? 0;
-        final value = dst == 0 ? colors[tooth] : blend(dst, pigment, amount / 255);
+        if (colors[256 + tooth] != dst) {
+          colors[256 + tooth] = dst;
+          colors[tooth] = blend(dst, pigment, amount / 255);
+        }
+        final value = colors[tooth];
         if (old == value) continue;
         if (!changed) {
           tile = _writableStrokeTile(tiles, key, tile);
@@ -3244,6 +3310,8 @@ class Sketch {
     _smudgeWeightsReady = false;
     _inkCoverage = null;
     _graphiteAlphas = null;
+    _fullGraphite = null;
+    _previousGraphite = null;
     if (erasingPhoto) {
       cancel();
       return false;
@@ -3327,6 +3395,8 @@ class Sketch {
     _smudgeWeightsReady = false;
     _inkCoverage = null;
     _graphiteAlphas = null;
+    _fullGraphite = null;
+    _previousGraphite = null;
     _cancelSelectionPreview();
     _cancelMultiErase();
     if (_imageErase != null) {

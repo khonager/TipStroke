@@ -46,6 +46,8 @@ import 'stylus_input.dart';
 import 'tablet_buttons.dart';
 import 'linux_pen.dart';
 import 'stylus_hover.dart';
+import 'desk_stroke.dart';
+import 'processing_trail.dart';
 import 'gesture_panel.dart';
 import 'brush_catalog.dart';
 import 'brush_preferences.dart';
@@ -3286,7 +3288,9 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
 
   late final shapeHold = ShapeHold((samples) {
     if (!mounted || active == null || !widget.doc.wetStroke) return;
+    _processing.clear();
     widget.doc.replaceProvisionalStroke(samples, canvasScale: base * zoom);
+    _deskStroke.replace(widget.doc, samples, base * zoom);
     HapticFeedback.mediumImpact();
     _schedule();
   });
@@ -3295,7 +3299,9 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
   void renderShapeAt(Offset pointer) {
     final preview = shapeHold.adjust(pointer);
     if (preview == null || !widget.doc.wetStroke) return;
+    _processing.clear();
     widget.doc.replaceProvisionalStroke(preview, canvasScale: base * zoom);
+    _deskStroke.replace(widget.doc, preview, base * zoom);
     _schedule();
   }
 
@@ -4108,6 +4114,11 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
   @override
   void didUpdateWidget(_Paper old) {
     super.didUpdateWidget(old);
+    if (old.doc != widget.doc || generation != widget.doc.generation) {
+      _processing.clear();
+      _deskStroke.clear();
+      _deskDown = null;
+    }
     if (_movePreview?.current == false || old.doc != widget.doc) _releaseMovePreview();
     if (!_showBrushHover) _clearStylusHover();
     if (widget.doc.tool != DrawingTool.eraser && _eraserAnchor != null) _restEraser(null);
@@ -4506,6 +4517,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
     _eraserDelay?.cancel();
     _eraserRest.dispose();
     hoverPoint.dispose();
+    _processing.clear();
     _laser.dispose();
     fingerSample.dispose();
     fillFeedback.dispose();
@@ -4642,7 +4654,14 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
     return e.transformed(transform) as T;
   }
 
+  final _deskStroke = DeskStroke();
+  late final _processing = ProcessingTrail(_schedule);
+  PointerEvent? _deskDown;
+
   void abort() {
+    _deskDown = null;
+    _processing.clear();
+    _deskStroke.clear();
     widget.vector?.cancelStroke();
     _laserPointer = null;
     _laser.clear();
@@ -4897,14 +4916,20 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
       }
     }
     final p = logical(e.localPosition);
-    if (!widget.doc.hasFloatingMove &&
-        !Rect.fromLTWH(
-          0,
-          0,
-          widget.doc.width * 1.0,
-          widget.doc.height * 1.0,
-        ).contains(p))
+    if (!widget.doc.hasFloatingMove && !canvasBounds.contains(p)) {
+      // Preserve desk taps, including those within a wide tip of the edge.
+      if (widget.onColorPoint == null && widget.drawingAction == null &&
+          shadow == null && e.kind != PointerDeviceKind.invertedStylus &&
+          (widget.doc.tool == DrawingTool.pen || widget.doc.tool == DrawingTool.pencil)) {
+        _deskDown = e;
+        stylus = pen(e);
+      }
       return;
+    }
+    _startContact(e, p);
+  }
+
+  void _startContact(PointerEvent e, Offset p) {
     if (widget.onColorPoint != null) {
       pointers.remove(e.pointer);
       touchPointers.remove(e.pointer);
@@ -4988,6 +5013,10 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
         canvasScale: base * zoom,
       );
       final doc = widget.doc;
+      if (!_deskStroke.started && doc.wetStroke &&
+          (doc.tool == DrawingTool.pen || doc.tool == DrawingTool.pencil)) {
+        _deskStroke.begin(doc, p, base * zoom);
+      }
       if (widget.edgeAxis != null && doc.wetStroke) {
         final box = context.findRenderObject() as RenderBox;
         _contactViewport = box.localToGlobal(Offset.zero) & box.size;
@@ -5094,6 +5123,34 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
       tools.drag(e.pointer, logical(e.localPosition));
       return;
     }
+    final start = _deskDown;
+    if (start != null && start.pointer == e.pointer) {
+      final at = logical(e.localPosition);
+      if (!_deskStroke.started &&
+          (e.position - start.position).distance <= _DrawingPageState._deskTapSlop &&
+          !canvasBounds.contains(at)) return;
+      final doc = widget.doc;
+      // A desk-only gesture must not insert a video cel, arm a reveal
+      // transaction, or prepare a new paint layer above an imported image.
+      if (!doc.mediaDrawingActive || doc.revealArmed ||
+          (initialPaintLayer != null && doc.layerPhoto(doc.activeLayer) != null)) {
+        if (!_deskStroke.started) {
+          _deskStroke.begin(doc, logical(start.localPosition), base * zoom);
+        }
+        if (!_deskStroke.crosses(canvasBounds, at)) {
+          _deskStroke.extend(doc, at);
+          if (doc.activePixelTip != PixelTip.line) _deskDown = e;
+          _schedule();
+          return;
+        }
+      }
+      _deskDown = null;
+      _startContact(start, logical(start.localPosition));
+      if (!doc.wetStroke) {
+        _deskStroke.clear();
+        _schedule();
+      }
+    }
     if (active != e.pointer) return;
     _updateStrokeEdge(e.position);
     final angles = penAngles(e);
@@ -5123,7 +5180,11 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
       return;
     }
     _lastPressure = pressure(e);
-    _lastTilt = angles.tilt;
+    // Dampen small angle fluctuations around the calibrated switch. A
+    // deliberate change of grip still gets through on the very next sample.
+    final delta = angles.tilt - _lastTilt;
+    _lastTilt = widget.doc.activeBrush?.pencil == true && delta.abs() < .08
+        ? _lastTilt + delta * .4 : angles.tilt;
     _lastDirection = angles.direction - rotation;
     final p = filter.sample(raw, e.timeStamp, milliseconds: smoothMs);
     widget.doc.strokeSpeed = filter.speed;
@@ -5143,7 +5204,15 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
       if (shapeHold.fitted != null) {
         queueShapeAt(raw);
       } else {
-        widget.doc.extend(p, pressure(e), _lastTilt, _lastDirection);
+        final doc = widget.doc;
+        if ((doc.tool == DrawingTool.pen || doc.tool == DrawingTool.pencil) &&
+            !doc.liveRecording && !doc.revealArmed && !doc.aids.hasRuler &&
+            doc.activePixelTip == null && doc.wetStroke) {
+          _processing.add(doc, _shapeSample(p, e));
+        } else {
+          doc.extend(p, _lastPressure, _lastTilt, _lastDirection);
+        }
+        _deskStroke.extend(doc, doc.aids.hasRuler ? doc.wetEndpoint ?? p : p);
         if (shapeHold.tracking)
           shapeHold.sampleInput(_shapeSample(raw, e), e.position);
       }
@@ -5211,6 +5280,12 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
         widget.onEmptyErase();
       }
     }
+    if (_deskDown?.pointer == e.pointer) {
+      _deskDown = null;
+      _deskStroke.clear();
+      _schedule();
+    }
+    if (active == e.pointer) _deskStroke.clear();
     widget.vector?.end(e.pointer, logical(e.localPosition), cancel: cancel);
     pointers.remove(e.pointer);
     touchPointers.remove(e.pointer);
@@ -5256,6 +5331,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
     }
     if (active == e.pointer) {
       _finishStrokeEdge();
+      if (!cancel) _processing.finish();
       if (cancel) {
         abort();
       } else {
@@ -5409,6 +5485,8 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
                 size: area,
                 painter: widget.vector?.painter(origin, base * zoom, rotation) ?? _CanvasPainter(
                   widget.doc,
+                  _deskStroke,
+                  _processing,
                   mediaImage,
                   nativeVideo,
                   motionOverlay,
@@ -5501,8 +5579,12 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
 }
 
 class _CanvasPainter extends CustomPainter {
+  final DeskStroke deskStroke;
+  final ProcessingTrail processing;
   _CanvasPainter(
     this.doc,
+    this.deskStroke,
+    this.processing,
     this.mediaImage,
     this.nativeVideo,
     this.motionOverlay,
@@ -5707,6 +5789,7 @@ class _CanvasPainter extends CustomPainter {
       photo.drawArtwork(canvas, motion.image);
       if (isolate) canvas.restore();
     }
+    processing.paint(canvas, scale);
     fillFeedback.drawPreparation(canvas, scale);
     final path = selection;
     if (path != null) {
@@ -5728,6 +5811,7 @@ class _CanvasPainter extends CustomPainter {
       );
     }
     canvas.restore();
+    deskStroke.paint(canvas, paper, doc, scale);
     doc.aids.drawGuides(canvas, paper.size, scale);
     canvas.restore();
   }
