@@ -33,7 +33,6 @@ void main() {
     final doc = view.paper.widget.doc as Sketch;
     doc
       ..tool = DrawingTool.pen
-      ..nib = InkNib.direct
       ..color = 0xffc93722
       ..size = 50;
     final center = t.getCenter(find.byKey(const ValueKey('canvas-preview-artwork')));
@@ -44,13 +43,19 @@ void main() {
     }
     expect(await sample(), 0xffffffff);
     final stroke = await t.startGesture(view.screen(180, 256), kind: ui.PointerDeviceKind.stylus);
-    await stroke.moveTo(view.screen(320, 256));
+    // The default Round brush stabilizes by elapsed input time. A move at
+    // the same timestamp as pen-down would leave the nib at the start.
+    await stroke.moveTo(
+      view.screen(320, 256),
+      timeStamp: const Duration(milliseconds: 16),
+    );
     await t.pump();
     for (var i = 0; i < 6; i++) {
       await view.cycle();
       await t.pump(const Duration(milliseconds: 55));
     }
     expect(doc.wetStroke, isTrue);
+    expect(doc.read(256, 256), 0xffc93722);
     expect(await sample(), 0xc93722ff);
     expect(doc.snapshotForDisk().layers.first.tiles, isEmpty);
     await stroke.cancel();
