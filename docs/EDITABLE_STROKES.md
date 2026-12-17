@@ -6,6 +6,8 @@
 
 **M4 graphite verification** · Tilt shader and Sketch pencil now cache mixed pigment blends during a stroke. The recorded gesture format stays unchanged. The [side sweep benchmark](../tool/graphite_benchmark_test.dart) checks final pixels against `cf2521fa` with editable strokes enabled. Next, compare Stress v2.2 on S25, then recolor a tilted stroke over another pigment and check tile boundaries and Undo.
 
+**M4 soft brush check** · Airbrush, Hard airbrush, Vellum and Jetpack Soft keep the same [sweep checksums](../tool/spray_benchmark_test.dart) after the coverage optimization. On S25, change the width of a soft stroke across the 128 px diameter threshold, compare the edge and Undo, then measure editing latency.
+
 ## Where to resume
 
 Draw pressure-sensitive Bubbles over ink. Open **Canvas actions → Edit strokes** and pick the ink by number, color, tip and diameter. Use the eye to temporarily hide it, check what was underneath, and show it again. Adjust width, color or opacity, then Cancel. Repeat and Apply. Check that the bubble remains on top and can still be relit. Verify Undo, Redo and a save made during preview. With just one mark the command is **Edit last stroke**.

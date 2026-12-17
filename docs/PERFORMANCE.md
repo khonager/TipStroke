@@ -1336,3 +1336,31 @@ without the phone test's 750 ms timeout. All eight final checksums matched.
 At maximum size the same grain covers nearly the whole canvas repeatedly,
 which favors reuse. Moving partial coverage at 512 px remains expensive.
 Repeat Stress v2.2 in Android release mode on the S25 to measure device impact.
+
+## Soft brush sweeps over alternating colors
+
+The shared painter clips airbrush work that would round to zero for radii of
+64 px or larger. Inside the solid part of a wide tip it skips the square root.
+Jetpack Soft uses squared distance for Gaussian buildup and still computes
+the edge at full precision. Smaller airbrush contacts keep the original
+distance and blending calculation. A trial applying the changes at every
+radius increased p95 for both 96 px airbrushes.
+
+Run `flutter test tool/spray_benchmark_test.dart -r expanded` and add
+`--dart-define=REPEAT_96=true` to repeat the smaller size. Linux Flutter
+debug p95 in ms compared with `924982ac` follows. The test warms each brush,
+then draws four alternating passes on 1024 × 768 and times the last three
+at two points per frame. The 96 px result is the median of three p95s.
+The 512 px result is one full sweep trial without the phone timeout.
+The final checksums matched at both sizes for all four brushes.
+
+| Brush | 96 px before → after | 512 px before → after |
+| --- | --- | --- |
+| Jetpack Soft | 103.72 → 69.36 | 528.19 → 346.58 |
+| Airbrush | 12.86 → 14.82 | 81.40 → 65.74 |
+| Hard airbrush | 7.14 → 7.51 | 30.10 → 26.48 |
+| Vellum | 14.25 → 15.16 | 85.85 → 68.80 |
+
+Device impact remains open. Jetpack Soft still has to build up overlapping
+particles. Check the S25 release sweep at 96 px before considering any
+change to particle spacing or brush appearance.

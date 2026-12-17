@@ -31,7 +31,27 @@ extension _SoftDab on Sketch {
     final dy = clip ? center.dy - last.center.dy : 0.0;
     final half = (dx * dx + dy * dy) / 2;
     final maxAmount = (opacity * 255).round();
-    final outer = radius + .5;
+    // A feather fainter than half a coverage level rounds to zero. Clip
+    // those rows and columns conservatively before visiting any tiles.
+    if (!gaussian && maxAmount == 0) return;
+    // Small airbrush dabs have little empty rim to skip. Keep the simple
+    // distance calculation there, including the 96 px stress case.
+    final wide = radius >= 64;
+    final outer = wide && !gaussian && hardness < 1
+        ? math.min(
+            radius + .5,
+            radius * (1 - (1 - hardness) * math.sqrt(.5 / (opacity * 255))) + 1,
+          )
+        : radius + .5;
+    final full = 1 - .5 / radius;
+    // A Gaussian already uses squared distance. Other tips only need
+    // distance past their hard center or at the antialiased edge.
+    final inner = gaussian
+        ? full
+        : wide
+        ? math.min(full, hardness)
+        : 0.0;
+    final fullSquared = inner * inner - 1e-12;
     const tail = .006737946999085467;
     for (var y = top; y < bottom; y++) {
       final sy = y + .5 - center.dy;
@@ -77,14 +97,20 @@ extension _SoftDab on Sketch {
           final u = (x + .5 - center.dx) / radius;
           final squared = u * u + v2;
           if (gaussian && squared >= 1 || u.abs() > 1 || v.abs() > 1) continue;
-          final d = math.sqrt(squared);
-          final edge = ((1 - d) * radius + .5).clamp(0.0, 1.0);
-          if (edge <= 0) continue;
-          var amount = edge * opacity;
+          var d = 0.0;
+          var amount = opacity;
+          if (squared >= fullSquared) {
+            d = math.sqrt(squared);
+            final edge = ((1 - d) * radius + .5).clamp(0.0, 1.0);
+            if (edge <= 0) continue;
+            amount *= edge;
+          }
           int result;
           if (gaussian) {
             amount *= (math.exp(-5 * squared) - tail) / (1 - tail);
-            result = Sketch.blend(old, pigment, amount);
+            // The fast path requires opaque pigment. Gaussian coverage
+            // already includes the edge, so source alpha is the amount.
+            result = Sketch._sourceOver(old, pigment, math.min(1.0, amount));
           } else {
             if (hardness < 1 && d > hardness) {
               final feather = ((1 - d) / (1 - hardness)).clamp(0.0, 1.0);
