@@ -147,14 +147,17 @@ class UprightPanel extends StatelessWidget {
 
 /// Aligns the face of a button while its slot stays on the same part of the glass.
 class UprightControl extends StatelessWidget {
-  const UprightControl({super.key, required this.child});
+  const UprightControl({super.key, required this.child, this.rotateLayout = false});
+  final bool rotateLayout;
   final Widget child;
 
   @override
-  Widget build(BuildContext context) => Transform.rotate(
-    angle: EditorDisplay.turnsOf(context) * math.pi / 2,
-    child: child,
-  );
+  Widget build(BuildContext context) {
+    final turns = EditorDisplay.turnsOf(context);
+    return rotateLayout
+        ? RotatedBox(quarterTurns: turns, child: child)
+        : Transform.rotate(angle: turns * math.pi / 2, child: child);
+  }
 }
 
 MediaQueryData _turnMedia(MediaQueryData media, int turns) {

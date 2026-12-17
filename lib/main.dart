@@ -2185,6 +2185,8 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     final tablet = screen.shortestSide >= 600;
     final tabletRails = tablet && screen.width > screen.height && screen.width >= 900;
     final landscapeRails = !tablet && screen.width > screen.height;
+    final portraitTablet = tablet &&
+        (turns.isOdd ? screen.width > screen.height : screen.height > screen.width);
     final gestures = brushPrefs?.gestures ?? initialGestures;
     Widget pinnedButton(int? index, LibraryBrush? brush) {
       final id = brush?.id ?? _drawingTipId ?? 'current-tip';
@@ -2244,8 +2246,8 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
             onLongPressCancel: _tipDrag.finish,
             child: Container(
               // Keep the outline inside the clipped dock, including the first slot.
-              width: 42,
-              height: 40,
+              width: portraitTablet && !tabletRails ? 50 : 42,
+              height: portraitTablet && tabletRails ? 50 : 40,
               margin: const EdgeInsets.all(2),
               padding: const EdgeInsets.all(3),
               foregroundDecoration: BoxDecoration(
@@ -2256,7 +2258,10 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
               ),
               alignment: Alignment.center,
               child: ExcludeSemantics(
+                // A quarter turn swaps the rail's wide and narrow axes.
+                // Lay out the sample inside its turned slot before painting.
                 child: UprightControl(
+                  rotateLayout: portraitTablet,
                   child: TipDockReadout(
                     value: _tipValue,
                     selected: selected,

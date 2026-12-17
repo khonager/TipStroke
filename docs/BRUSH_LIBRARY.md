@@ -185,6 +185,8 @@ In the shared brush library, open a tip’s options and choose **Share tip** to 
 
 The shared Flutter editor starts with five pen shortcuts. An existing native dock retains its assigned tips, order and replacement history. Brush categories can be shown or hidden in the dock from the category menu. Tap a dock tip to equip it. Tap the selected tip to open its library. Choosing a replacement equips it and updates the slot. Hold a tip to equip it and show side-by-side Size and Opacity sliders along the dock. The current value briefly replaces the selected stroke sample during adjustment. Hold the same tip again or tap the workspace outside the paper to hide its sliders. Drawing leaves them pinned. Drag tips within Pinned to reorder the dock. Each slot remembers its previous tips independently from Favorites.
 
+On portrait tablets, tip slots span 54 logical pixels along the dock. The preview fits inside the rotated button, leaving a gap between adjacent marks. Phone and landscape slot sizes stay unchanged.
+
 A smaller window shows the leading swatches. The rest return in order when space permits.
 If you move a tip to another slot, its former slot restores its most recent available tip,
 then falls back to the first unused starter brush. New docks start with Ink, Pencil,
