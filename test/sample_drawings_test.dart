@@ -110,7 +110,10 @@ void main() {
     expect(await store.list(), isEmpty);
     await samples.load();
     expect(samples.opened.keys, [sample.id]);
+    const pending = 'thumbnail.png.123.tmp';
+    await File('${working.directory.path}/$pending').writeAsString('partial');
     final saved = await samples.saveCopy(sample);
+    expect(await File('${saved.directory.path}/$pending').exists(), isFalse);
     expect(saved.id, isNot(working.id));
     final retired = await working.directory.rename(
       '${cache.path}/sample-lake-v0',

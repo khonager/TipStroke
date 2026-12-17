@@ -250,6 +250,9 @@ class GalleryStore {
     await to.create(recursive: true);
     await for (final entry in from.list(followLinks: false)) {
       final name = entry.uri.pathSegments.where((p) => p.isNotEmpty).last;
+      // A gallery thumbnail may finish rendering and rename its staging file
+      // between this directory listing and the copy.
+      if (name.startsWith('thumbnail.png.') && name.endsWith('.tmp')) continue;
       if (name == 'opened' || name == 'created' || name == 'android-replay-cache-v1' || name.startsWith('.replay-') ||
           name == 'sketch.bin.timeline-visible' ||
           name == 'sketch.bin.timeline-visible.tmp')
