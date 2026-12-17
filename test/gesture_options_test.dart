@@ -10,6 +10,29 @@ import 'package:ink_lab/main.dart';
 import 'package:ink_lab/sketch.dart';
 
 void main() {
+  testWidgets('iPad offers Pencil overrides and preserves the system default', (t) async {
+    final options = GestureOptions();
+    await t.pumpWidget(MaterialApp(
+      home: Scaffold(body: Builder(builder: (context) => TextButton(
+        onPressed: () => showGestureSettings(context, options, TipAdjustments()),
+        child: const Text('Open'),
+      ))),
+    ));
+    await t.tap(find.text('Open'));
+    await t.pumpAndSettle();
+    final system = find.text('Use iPadOS Pencil actions');
+    await t.scrollUntilVisible(system, 160, scrollable: find.byType(Scrollable).first);
+    await t.pumpAndSettle();
+    expect(options.systemPencilActions, isTrue);
+    expect(find.text('Apple Pencil double-tap'), findsNothing);
+    await t.tap(system);
+    await t.pumpAndSettle();
+    expect(find.text('Apple Pencil double-tap'), findsOneWidget);
+    expect(find.text('Apple Pencil Pro squeeze'), findsOneWidget);
+    final restored = GestureOptions()..restore(options.toJson());
+    expect(restored.systemPencilActions, isFalse);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+
   testWidgets('fill slider increases from 0.01× to 1×', (tester) async {
     final options = GestureOptions();
     await tester.pumpWidget(

@@ -29,6 +29,7 @@ class GestureOptions {
   static const snapAngles = [5, 15, 30, 45, 90];
   bool focusedDrawing = defaultTargetPlatform != TargetPlatform.linux;
   bool imageSnapping = false;
+  bool systemPencilActions = true;
   int imageSnapAngle = 15;
   double imageSnapStrength = .5;
   FingerDrag drag = FingerDrag.draw;
@@ -64,6 +65,7 @@ class GestureOptions {
     'three': three.name,
     if (tabletButtons.isNotEmpty)
       'tabletButtons': tabletButtons.map((key, action) => MapEntry(key, action.name)),
+    'systemPencilActions': systemPencilActions,
     'primary': primary.name,
     'secondary': secondary.name,
     'holdMs': holdMs,
@@ -87,7 +89,9 @@ class GestureOptions {
     hold = readEnum(PenShortcut.values, 'hold', hold);
     two = readEnum(PenShortcut.values, 'two', two);
     three = readEnum(PenShortcut.values, 'three', three);
-    tabletButtons.clear();
+    if (json['systemPencilActions'] case final bool v) systemPencilActions = v;
+    // Legacy settings are applied as partial updates after the saved bindings.
+    if (json.containsKey('tabletButtons')) tabletButtons.clear();
     if (json['tabletButtons'] case final Map bindings) {
       for (final entry in bindings.entries) {
         final key = entry.key;

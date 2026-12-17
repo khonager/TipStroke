@@ -88,7 +88,7 @@ class _TabletButtonPromptState extends State<TabletButtonPrompt> {
         return KeyEventResult.handled;
       },
       child: const Text(
-        'Press an express key or the keyboard shortcut assigned to it by your tablet driver.',
+        'Press the pen or tablet button that sends a keyboard shortcut.',
       ),
     ),
     actions: [

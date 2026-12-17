@@ -336,22 +336,22 @@ private final class SharedEditorController: FlutterViewController, UIPencilInter
     }
 
     func pencilInteractionDidTap(_ interaction: UIPencilInteraction) {
-        sendShortcut(for: UIPencilInteraction.preferredTapAction)
+        sendShortcut("pencilTap", for: UIPencilInteraction.preferredTapAction)
     }
 
     @available(iOS 17.5, *)
     func pencilInteraction(_ interaction: UIPencilInteraction, didReceiveTap tap: UIPencilInteraction.Tap) {
-        sendShortcut(for: UIPencilInteraction.preferredTapAction)
+        sendShortcut("pencilTap", for: UIPencilInteraction.preferredTapAction)
     }
 
     @available(iOS 17.5, *)
     func pencilInteraction(_ interaction: UIPencilInteraction, didReceiveSqueeze squeeze: UIPencilInteraction.Squeeze) {
         if squeeze.phase == .ended {
-            sendShortcut(for: UIPencilInteraction.preferredSqueezeAction)
+            sendShortcut("pencilSqueeze", for: UIPencilInteraction.preferredSqueezeAction)
         }
     }
 
-    private func sendShortcut(for preference: UIPencilPreferredAction) {
+    private func sendShortcut(_ gesture: String, for preference: UIPencilPreferredAction) {
         guard pencil.isEnabled, presentedViewController == nil else { return }
         let command: String
         switch preference {
@@ -363,7 +363,7 @@ private final class SharedEditorController: FlutterViewController, UIPencilInter
             guard #available(iOS 17.5, *), preference == .showContextualPalette else { return }
             command = "tools"
         }
-        stylusCommands.invokeMethod("shortcut", arguments: command)
+        stylusCommands.invokeMethod(gesture, arguments: command)
     }
 }
 

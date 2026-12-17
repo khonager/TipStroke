@@ -20,9 +20,7 @@ import io.flutter.embedding.android.FlutterActivity;
 import io.flutter.embedding.engine.FlutterEngine;
 import io.flutter.plugin.common.MethodChannel;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.Map;
-import java.util.Set;
 
 /** Android key events expose device identity that Flutter's KeyEvent discards. */
 public class StylusActivity extends FlutterActivity {
@@ -37,9 +35,9 @@ public class StylusActivity extends FlutterActivity {
     private EventChannel rotationChannel;
     private OrientationEventListener orientationListener;
     private boolean editorActive;
+    private final StylusKeyPolicy penButtons = new StylusKeyPolicy();
     private int penDevice = -1;
     private long penTime = -1;
-    private final Set<Long> heldKeys = new HashSet<>();
 
     @Override public void configureFlutterEngine(@NonNull FlutterEngine engine) {
         super.configureFlutterEngine(engine);
@@ -78,7 +76,7 @@ public class StylusActivity extends FlutterActivity {
             switch (call.method) {
                 case "setEditorActive":
                     editorActive = Boolean.TRUE.equals(call.arguments);
-                    if (!editorActive) { penDevice = -1; penTime = -1; restoreRefreshRate(); }
+                    if (!editorActive) { penButtons.reset(); penDevice = -1; penTime = -1; restoreRefreshRate(); }
                     result.success(null);
                     break;
                 case "setDrawingFocus":
@@ -122,7 +120,7 @@ public class StylusActivity extends FlutterActivity {
         editorActive = false;
         setDrawingFocus(null);
         restoreRefreshRate();
-        heldKeys.clear();
+        penButtons.clearKeys();
         super.cleanUpFlutterEngine(engine);
     }
 
@@ -237,18 +235,21 @@ public class StylusActivity extends FlutterActivity {
         requestedRefreshRate = 0;
     }
 
-    private boolean rememberPen(MotionEvent event) {
-        if (!editorActive || event.getPointerCount() == 0) return false;
+    private void observePen(MotionEvent event) {
+        if (!editorActive || stylus == null || event.getPointerCount() == 0) return;
         int type = event.getToolType(event.getActionIndex());
-        if (type != MotionEvent.TOOL_TYPE_STYLUS && type != MotionEvent.TOOL_TYPE_ERASER) return false;
+        if (type != MotionEvent.TOOL_TYPE_STYLUS && type != MotionEvent.TOOL_TYPE_ERASER &&
+                !(type == MotionEvent.TOOL_TYPE_UNKNOWN && event.isFromSource(InputDevice.SOURCE_STYLUS))) return;
+        if (penDevice != event.getDeviceId()) penButtons.reset();
         penDevice = event.getDeviceId();
         penTime = event.getEventTime();
-        return true;
+        int fresh = penButtons.motionPresses(event.getActionMasked(), event.getButtonState(), event.getActionButton());
+        if ((fresh & 1) != 0) shortcut("motionPrimary", penTime);
+        if ((fresh & 2) != 0) shortcut("motionSecondary", penTime);
     }
 
     @Override public boolean dispatchTouchEvent(MotionEvent event) {
-        // Normal contact, pressure, tilt and motion button events stay in Flutter.
-        rememberPen(event);
+        observePen(event);
         if (editorActive) {
             int action = event.getActionMasked();
             if (action == MotionEvent.ACTION_DOWN) {
@@ -263,15 +264,7 @@ public class StylusActivity extends FlutterActivity {
     }
 
     @Override public boolean dispatchGenericMotionEvent(MotionEvent event) {
-        // The embedding converts hover/move but does not forward standalone
-        // ACTION_BUTTON_PRESS from a stationary pen.
-        if (rememberPen(event) && stylus != null && event.getActionMasked() == MotionEvent.ACTION_BUTTON_PRESS) {
-            int button = event.getActionButton();
-            if (button == MotionEvent.BUTTON_STYLUS_PRIMARY || button == MotionEvent.BUTTON_PRIMARY || button == MotionEvent.BUTTON_SECONDARY)
-                shortcut("motionPrimary", event.getEventTime());
-            else if (button == MotionEvent.BUTTON_STYLUS_SECONDARY || button == MotionEvent.BUTTON_TERTIARY)
-                shortcut("motionSecondary", event.getEventTime());
-        }
+        observePen(event);
         return super.dispatchGenericMotionEvent(event);
     }
 
@@ -285,13 +278,13 @@ public class StylusActivity extends FlutterActivity {
     @Override public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
         if (hasFocus && drawingFocus != null) setDrawingFocus(drawingFocus);
-        if (!hasFocus) { heldKeys.clear(); penDevice = -1; penTime = -1; restoreRefreshRate(); }
+        if (!hasFocus) { penButtons.clearKeys(); penButtons.reset(); penDevice = -1; penTime = -1; restoreRefreshRate(); }
     }
 
     @Override public boolean dispatchKeyEvent(KeyEvent event) {
         int code = event.getKeyCode();
         long key = ((long)event.getDeviceId() << 32) | (code & 0xffffffffL);
-        if (event.getAction() == KeyEvent.ACTION_UP && heldKeys.remove(key)) return true;
+        if (event.getAction() == KeyEvent.ACTION_UP && penButtons.releaseKey(key)) return true;
         if (!editorActive || stylus == null || event.getAction() != KeyEvent.ACTION_DOWN)
             return super.dispatchKeyEvent(event);
         boolean penPage = false;
@@ -303,11 +296,13 @@ public class StylusActivity extends FlutterActivity {
             boolean recentContact = penDevice >= 0 && penDevice == event.getDeviceId() &&
                 event.getEventTime() >= penTime && event.getEventTime() - penTime < 1500;
             penPage = StylusKeyPolicy.pageKeyFromPen(event.getSource(), sources, alphabetic, name,
-                Build.MANUFACTURER, recentContact);
+                Build.MANUFACTURER, recentContact, device == null || !device.isExternal());
         }
         String action = StylusKeyPolicy.shortcut(code, penPage);
         if (action == null) return super.dispatchKeyEvent(event);
-        if (heldKeys.add(key) && event.getRepeatCount() == 0) shortcut(action, event.getEventTime());
+        if (penButtons.pressKey(key, event.getDownTime(), event.getRepeatCount())) {
+            shortcut(action, event.getEventTime());
+        }
         return true;
     }
 

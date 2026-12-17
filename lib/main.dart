@@ -351,7 +351,10 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
   Rect? _strokeViewport;
   CanvasMeasurements? _measurements;
 
-  late final stylusHost = StylusHost(_hostShortcut);
+  late final stylusHost = StylusHost(
+    _hostShortcut,
+    useSystemPencilActions: () => (brushPrefs?.gestures ?? initialGestures).systemPencilActions,
+  );
   DrawingTool lastDrawingTip = DrawingTool.pen;
   String? get _drawingTipId => lastDrawingTip == DrawingTool.pencil
       ? null
@@ -3096,7 +3099,8 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       child: Focus(
         autofocus: true,
         skipTraversal: true,
-        onKeyEvent: defaultTargetPlatform == TargetPlatform.linux ? (_, event) {
+        onKeyEvent: defaultTargetPlatform == TargetPlatform.linux ||
+            defaultTargetPlatform == TargetPlatform.android ? (_, event) {
           if (event is KeyUpEvent ||
               FocusManager.instance.primaryFocus?.context?.findAncestorWidgetOfExactType<EditableText>() != null) {
             return KeyEventResult.ignored;

@@ -46,6 +46,12 @@ Before distributing, test on an actual iPhone and an iPad with compatible Pencil
 
 ## Xiaomi Pad 6 + Smart Pen manual checklist
 
+1. Open a drawing. Before bringing the pen near the screen, press the primary button twice and check eraser then tip. Draw a mark and undo with the secondary button.
+2. Repeat while hovering and in contact. Hold a button and check that one press fires once. Check again after switching apps and after dismissing a dialog.
+3. Check that external keyboard Page Up and Page Down keep working. If an unrecognized pen sends keyboard keys, use **Gestures and pen → Assign tablet button**, bind each and reopen the editor.
+
+On iPad, test the system Pencil double-tap action and one completed Pencil Pro squeeze. Cancel a squeeze and verify no action fires. Turn off **Use iPadOS Pencil actions**, assign two distinct actions, reopen and repeat. Check that settings overlays ignore pen actions.
+
 ## Linux laptop loop
 
 The supported laptop trial is `./tipstroke laptop`, which runs the current Android app in the emulator.

@@ -50,6 +50,7 @@ Future<void> showGestureSettings(
   context: context,
   builder: (context) => StatefulBuilder(
     builder: (context, setState) {
+      final apple = defaultTargetPlatform == TargetPlatform.iOS;
       Widget action(
         String title,
         PenShortcut current,
@@ -155,16 +156,28 @@ Future<void> showGestureSettings(
                 value: g.holdMs.toDouble(),
                 onChanged: (v) => setState(() => g.holdMs = v.round()),
               ),
-              action('Primary stylus button', g.primary, (v) => g.primary = v),
-              action(
-                'Secondary stylus button',
-                g.secondary,
-                (v) => g.secondary = v,
-              ),
-              if (defaultTargetPlatform == TargetPlatform.linux) ...[
+              if (apple)
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Use iPadOS Pencil actions'),
+                  subtitle: const Text('Turn off to assign actions here. Enable double-tap or squeeze in Apple Pencil settings first.'),
+                  value: g.systemPencilActions,
+                  onChanged: (v) => setState(() => g.systemPencilActions = v),
+                ),
+              if (!apple || !g.systemPencilActions) ...[
+                action(apple ? 'Apple Pencil double-tap' : 'Primary stylus button',
+                    g.primary, (v) => g.primary = v),
+                action(apple ? 'Apple Pencil Pro squeeze' : 'Secondary stylus button',
+                    g.secondary, (v) => g.secondary = v),
+              ],
+              if (defaultTargetPlatform == TargetPlatform.linux ||
+                  defaultTargetPlatform == TargetPlatform.android) ...[
                 ListTile(
                   contentPadding: EdgeInsets.zero,
                   title: const Text('Assign tablet button'),
+                  subtitle: defaultTargetPlatform == TargetPlatform.android
+                      ? const Text('For pens that send keyboard keys instead of standard pen buttons.')
+                      : null,
                   leading: const TipIcon(Icons.keyboard),
                   onTap: () async {
                     await addTabletButton(context, g);

@@ -51,12 +51,12 @@ void main() {
     messenger.setMockMethodCallHandler(StylusHost.channel, null);
     dir.deleteSync(recursive: true);
   });
-  Future<void> send(WidgetTester t, String value) async {
+  Future<void> send(WidgetTester t, String value, {String method = 'shortcut'}) async {
     await messenger.handlePlatformMessage(
       StylusHost.channel.name,
       const StandardMethodCodec().encodeMethodCall(
         MethodCall(
-          'shortcut',
+          method,
           [
                 'primary',
                 'secondary',
@@ -165,6 +165,41 @@ void main() {
       expect(focusChanges, [true, false, null]);
     },
   );
+
+  testWidgets('Apple Pencil follows system actions by default', (t) async {
+    final doc = await open(t);
+    await send(t, 'toggleEraser', method: 'pencilTap');
+    expect(doc.tool, DrawingTool.eraser);
+    await send(t, 'previousTool', method: 'pencilSqueeze');
+    expect(doc.tool, DrawingTool.pen);
+    await close(t);
+  });
+
+  testWidgets('custom Pencil and Android keyboard pen bindings survive migration', (t) async {
+    await t.runAsync(() => File('${dir.path}/brushes.json').writeAsString(
+      jsonEncode({
+        'gestures': {
+          'systemPencilActions': false,
+          'primary': 'none',
+          'secondary': 'eraser',
+          'tabletButtons': {LogicalKeyboardKey.pageUp.keyLabel: 'eraser'},
+        },
+      }),
+    ));
+    final doc = await open(t);
+    await send(t, 'toggleEraser', method: 'pencilTap');
+    expect(doc.tool, DrawingTool.pen);
+    await send(t, 'colors', method: 'pencilSqueeze');
+    expect(doc.tool, DrawingTool.eraser);
+    await t.sendKeyDownEvent(LogicalKeyboardKey.pageUp);
+    await t.pump();
+    expect(doc.tool, DrawingTool.pen);
+    await t.sendKeyRepeatEvent(LogicalKeyboardKey.pageUp);
+    await t.sendKeyUpEvent(LogicalKeyboardKey.pageUp);
+    await t.pump();
+    expect(doc.tool, DrawingTool.pen);
+    await close(t);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
   testWidgets('previous tool keeps a failed photo move available to retry', (
     t,

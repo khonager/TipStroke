@@ -5,7 +5,8 @@ import 'package:flutter/services.dart';
 class StylusHost {
   static const channel = MethodChannel('dev.tipstroke/stylus');
   static StylusHost? _owner;
-  StylusHost(this.onShortcut);
+  StylusHost(this.onShortcut, {this.useSystemPencilActions});
+  final bool Function()? useSystemPencilActions;
   final void Function(String, int?) onShortcut;
 
   void setActive(bool active) {
@@ -23,8 +24,15 @@ class StylusHost {
 
   static Future<void> _shortcut(MethodCall call) async {
     final owner = _owner;
-    if (call.method != 'shortcut' || owner == null) return;
+    if (owner == null) return;
     final data = call.arguments;
+    if (call.method == 'pencilTap' || call.method == 'pencilSqueeze') {
+      if (data is! String) return;
+      final button = call.method == 'pencilTap' ? 'primary' : 'secondary';
+      owner.onShortcut(owner.useSystemPencilActions?.call() == false ? button : data, null);
+      return;
+    }
+    if (call.method != 'shortcut') return;
     if (data is String) {
       owner.onShortcut(data, null);
     } else if (data is Map &&
