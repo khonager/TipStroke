@@ -121,6 +121,30 @@ void main() {
     await view.close();
   });
 
+  testWidgets('one-stroke eraser ignores cancellation and returns after erasing ink', (t) async {
+    final view = CanvasSnapshot(t);
+    await view.open(Sketch(width: 256, height: 256));
+    final doc = view.paper.widget.doc as Sketch;
+    final original = (doc.tool, doc.libraryBrush, doc.nib);
+    final center = t.getCenter(view.canvas);
+    await t.tapAt(center, kind: PointerDeviceKind.stylus);
+    await t.pump();
+    final eraser = find.byKey(const ValueKey('dock-eraser'));
+    await t.tap(eraser);
+    await t.pumpAndSettle();
+    view.paper.widget.gestures
+      ..oneStrokeEraser = true
+      ..returnOnEmptyErase = false;
+    await (await t.startGesture(center, kind: PointerDeviceKind.stylus)).cancel();
+    await t.pump();
+    expect(doc.tool, DrawingTool.eraser);
+    await t.tapAt(center, kind: PointerDeviceKind.stylus);
+    await t.pump();
+    expect(doc.undoCount, 2);
+    expect((doc.tool, doc.libraryBrush, doc.nib), original);
+    await view.close();
+  });
+
   testWidgets('only a completed empty erase returns to the previous tip', (t) async {
     final view = CanvasSnapshot(t);
     await view.open(Sketch(width: 256, height: 256));

@@ -118,7 +118,9 @@ void main() {
     'preferences retain gesture assignments and clamp out-of-range delays',
     () {
       expect(GestureOptions().returnOnEmptyErase, isTrue);
+      expect(GestureOptions().oneStrokeEraser, isFalse);
       final g = GestureOptions()
+        ..oneStrokeEraser = true
         ..returnOnEmptyErase = false
         ..drag = FingerDrag.navigate
         ..fillAnimationMs = 1250
@@ -131,6 +133,7 @@ void main() {
       expect(restored.two, PenShortcut.pick);
       expect(restored.secondary, PenShortcut.redo);
       expect(restored.rejectPalm, false);
+      expect(restored.oneStrokeEraser, isTrue);
       expect(restored.returnOnEmptyErase, isFalse);
       expect(restored.holdMs, 1500);
       expect(restored.fillAnimationMs, 1250);

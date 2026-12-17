@@ -333,7 +333,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
           (down.kind != PointerDeviceKind.touch ||
               paper.widget.gestures.drag != FingerDrag.disabled) &&
           event.timeStamp - down.timeStamp <= const Duration(milliseconds: 350)) {
-        _emptyErase();
+        _afterErase();
       }
     }
     final taps = _playbackTap.up(
@@ -415,8 +415,12 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     }
   }
 
-  void _emptyErase() {
-    if (!_eraserSelected || !(brushPrefs?.gestures ?? initialGestures).returnOnEmptyErase) return;
+  void _afterErase({bool? changed}) {
+    if (!_eraserSelected) return;
+    final g = brushPrefs?.gestures ?? initialGestures;
+    // A navigation tap has no stroke, even when it lands on blank paper.
+    if (!(changed != null && g.oneStrokeEraser) &&
+        !(changed != true && g.returnOnEmptyErase)) return;
     if (_beforeEraser case final choice?) _usePreviousTool(returning: choice);
   }
 
@@ -1214,8 +1218,9 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       if (changed) {
         brushPrefs?.activity.record(usage);
         _changed();
-      } else if (permanent && choice == _toolChoice) {
-        _emptyErase();
+      }
+      if (permanent && choice == _toolChoice) {
+        _afterErase(changed: changed);
       }
     } catch (error) {
       if (mounted)
@@ -2493,7 +2498,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
               setState(() {});
               _save();
             },
-            onEmptyErase: _emptyErase,
+            onEraseEnd: _afterErase,
             onPhotoErase: _finishPhotoErase,
             saveGestures: _saveBrushPreferences,
             clipPlayback: clipPlayback,
@@ -3164,7 +3169,7 @@ class _Paper extends StatefulWidget {
     required this.doc,
     required this.onChanged,
     required this.onOrientationChanged,
-    required this.onEmptyErase,
+    required this.onEraseEnd,
     required this.onPhotoErase,
     required this.canOnlyNavigate,
     required this.edgeAxis,
@@ -3214,7 +3219,8 @@ class _Paper extends StatefulWidget {
   final bool originalImageColors;
   final VoidCallback onSelection;
   final ValueChanged<Offset>? onColorPoint;
-  final VoidCallback onChanged, onOrientationChanged, onEmptyErase;
+  final VoidCallback onChanged, onOrientationChanged;
+  final void Function({bool? changed}) onEraseEnd;
   final ValueChanged<bool> onPhotoErase;
   final ValueChanged<bool> onPlacingPhotos;
   @override
@@ -5326,7 +5332,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
       if (canvasBounds.contains(p) && widget.doc.compositePixel(
             p.dx.floor(), p.dy.floor(), includeBackground: false,
           ) >>> 24 == 0) {
-        widget.onEmptyErase();
+        widget.onEraseEnd();
       }
     }
     if (_deskDown?.pointer == e.pointer) {
@@ -5383,7 +5389,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
       if (cancel) {
         abort();
       } else {
-        bool changed = false, emptyErase = false;
+        bool changed = false, eraseStroke = false;
         if (fillingLasso case final stroke?) {
           stroke.extend(logical(e.localPosition));
           changed = stroke.finish();
@@ -5442,7 +5448,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
             final erasing = temporaryOriginal == null &&
                 widget.doc.tool == DrawingTool.eraser && widget.doc.wetStroke;
             changed = widget.doc.finish();
-            emptyErase = erasing && !changed;
+            eraseStroke = erasing;
           }
         }
         // Queued samples and the final stabilized point can still emit
@@ -5454,7 +5460,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
         moving = false;
         anchor = null;
         if (changed) widget.onChanged();
-        if (emptyErase) widget.onEmptyErase();
+        if (eraseStroke) widget.onEraseEnd(changed: changed);
         _schedule();
       }
       setState(() {});

@@ -213,6 +213,13 @@ Future<void> showGestureSettings(
               ),
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
+                title: const Text('One-stroke eraser'),
+                subtitle: const Text('Return to the previous tool when you lift the pen or finger after one erase stroke.'),
+                value: g.oneStrokeEraser,
+                onChanged: (v) => setState(() => g.oneStrokeEraser = v),
+              ),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
                 title: const Text('Show pen hover'),
                 value: g.hover,
                 onChanged: (v) => setState(() => g.hover = v),
