@@ -1,5 +1,8 @@
 part of 'sketch.dart';
 
+/// Return true to cross this opening, false to seal it, or null to abort.
+typedef ReviewGap = Future<bool?> Function(PreparedFill fill, Rect opening);
+
 extension FloodFill on Sketch {
   String? get colorDropUnavailableReason {
     final layer = _layers[_active];
@@ -46,6 +49,76 @@ extension FloodFill on Sketch {
         : prepareFill(x, y, color, tolerance: tolerance, gap: gap);
     if (first != prepared) prepared?.cancel();
     return first == null ? null : EditableFill._(first, x, y);
+  }
+
+  /// Sample a bounded swatch with the actual tip. Keep brush settings,
+  /// stroke history and the current tool on the drawing untouched.
+  Future<bool> dropTip(
+    int x,
+    int y, {
+    bool erase = false,
+    ReviewGap? review,
+    LibraryBrush? brush,
+    PixelTip? pixel,
+    DrawingTool drawingTool = DrawingTool.pen,
+    int tolerance = 0,
+    int gap = 0,
+    void Function(PreparedFill)? onPreparing,
+  }) async {
+    if (erase && _layers[_active].alphaLocked) return false;
+    final ink = erase ? 0 : color;
+    final plan = prepareFill(x, y, ink, tolerance: tolerance, gap: gap);
+    if (plan == null || (erase && plan.target == 0)) return false;
+    onPreparing?.call(plan);
+    if (!erase) {
+      final swatch = Sketch(width: 192, height: 192)
+        ..tool = drawingTool
+        ..nib = nib
+        ..libraryBrush = brush
+        ..pixelTip = pixel
+        ..tips = tips
+        .._pixelSize = _pixelSize
+        .._pixelOpacity = _pixelOpacity
+        ..color = ink;
+      swatch.size = swatch.preferredSize.clamp(1, 64);
+      final pixelMode = swatch.activePixelTip != null;
+      // Use side shading so repeated pencil passes retain the paper grain.
+      final pencil = drawingTool == DrawingTool.pencil || brush?.pencil == true;
+      final pressure = pencil ? .55 : 1.0, tilt = pencil ? 1.1 : 0.0;
+      final spacing = math.max(
+        1,
+        (swatch.size * (pixelMode ? 1 : .58)).floor(),
+      );
+      final clock = Stopwatch()..start();
+      for (var row = 0; row < 192; row += spacing) {
+        final y = row + .5;
+        swatch.start(Offset(.5, y), pressure, tilt, 0);
+        for (var x = 8; x < 192; x += 8) {
+          swatch.extend(Offset(x + .5, y), pressure, tilt, 0);
+        }
+        swatch.finish();
+        if (clock.elapsedMilliseconds >= 5) {
+          await Future<void>.delayed(Duration.zero);
+          if (plan.cancelled) return false;
+          clock.reset();
+        }
+      }
+      // Reflect the center of the swatch at seams. Pixel patterns repeat
+      // directly so checkerboard parity is preserved across tile edges.
+      final texture = Uint32List(128 * 128);
+      for (var y = 0; y < 128; y++) {
+        for (var x = 0; x < 128; x++) {
+          texture[y * 128 + x] = swatch.read(x + 32, y + 32);
+        }
+      }
+      int sample(int n) =>
+          pixelMode || (n & 128) == 0 ? n & 127 : 127 - (n & 127);
+      plan._texture = (x, y) => texture[sample(y) * 128 + sample(x)];
+      if (plan.pending.isEmpty && !plan.cancelled)
+        plan.pending.add(y * width + x);
+    }
+    await plan.prepareDrop(review);
+    return plan._commitInk(ink);
   }
 
   /// Four-connected fill on the active paint layer. Yields periodically so even
@@ -300,6 +373,7 @@ class PreparedFill {
   final PixelSelection? selection;
   final Object tileRevision;
   final Map<int, Uint32List> source;
+  int Function(int, int)? _texture;
   late final boundary = _FillBoundary(
     source,
     x,
@@ -313,6 +387,7 @@ class PreparedFill {
     selection,
     layer.linkedColor,
     collectEdges: !alphaLocked,
+    texture: _texture,
   );
   // Accumulate coarse coverage by scanline, once for each reached span.
   // An 8K drawing has the same 256-square upper bound as the native preview.
@@ -388,9 +463,9 @@ class PreparedFill {
   late final bool _uniformCanvas = _isUniformCanvas();
 
   bool _isUniformCanvas() {
-    if (selection != null || alphaLocked || ink == 0 || ink == target)
-      return false;
+    if (selection != null || alphaLocked || ink == target) return false;
     if (source.isEmpty) return true;
+    if (_texture != null || ink == 0) return false;
     const side = Sketch.tileSize;
     if (source.length !=
         ((width + side - 1) ~/ side) * ((height + side - 1) ~/ side))
@@ -420,19 +495,36 @@ class PreparedFill {
   }
 
   void _prepareUniformCanvas() {
-    final shapes = <(int, int), Uint32List>{};
+    final texture = _texture;
+    final shapes = <(int, int, int, int), Uint32List>{};
     const edge = Sketch.tileSize;
     for (var y = 0; y < height; y += edge) {
       final h = math.min(edge, height - y);
       for (var x = 0; x < width; x += edge) {
         final w = math.min(edge, width - x);
-        _after[_key(x, y)] = shapes.putIfAbsent((w, h), () {
+        // On clear paper each reflected orientation shares one immutable
+        // buffer. Edits copy a touched tile just like ordinary solid fills.
+        final shape = (
+          w,
+          h,
+          texture == null ? 0 : x % 256,
+          texture == null ? 0 : y % 256,
+        );
+        final output = shapes.putIfAbsent(shape, () {
           final tile = Uint32List(Sketch.tilePixels);
           for (var row = 0; row < h; row++) {
-            tile.fillRange(row * edge, row * edge + w, ink);
+            if (texture == null) {
+              tile.fillRange(row * edge, row * edge + w, ink);
+            } else {
+              for (var col = 0; col < w; col++) {
+                tile[row * edge + col] = texture(x + col, y + row);
+              }
+            }
           }
+          if (texture != null && !tile.any((p) => p != 0)) return Uint32List(0);
           return tile.asUnmodifiableView();
         });
+        if (output.isNotEmpty) _after[_key(x, y)] = output;
       }
     }
     pending.clear();
@@ -526,6 +618,7 @@ class PreparedFill {
   // antialiased edges, narrow gaps and disconnected runs still get examined.
   static const _run = 32;
   late final bool _batch =
+      _texture == null &&
       selection == null &&
       !alphaLocked &&
       layer.linkedColor == null &&
@@ -628,7 +721,14 @@ class PreparedFill {
       final key = _key(col, row), bit = _bit(col, row);
       (visited[key] ??= Uint8List(Sketch.tilePixels ~/ 8))[bit >> 3] |=
           (1 << (bit & 7));
-      _setPixel(key, bit, ink);
+      final texture = _texture;
+      _setPixel(
+        key,
+        bit,
+        texture == null
+            ? ink
+            : Sketch.blend(source[key]?[bit] ?? 0, texture(col, row), 1),
+      );
       final up = _available(col, row - 1), down = _available(col, row + 1);
       if (up && !above) pending.add((row - 1) * width + col);
       if (down && !below) pending.add((row + 1) * width + col);
@@ -651,6 +751,77 @@ class PreparedFill {
       }
     }
     _markSpan(row, first, col);
+  }
+
+  bool reached(int x, int y) {
+    final bit = _bit(x, y);
+    return ((visited[_key(x, y)]?[bit >> 3] ?? 0) & (1 << (bit & 7))) != 0;
+  }
+
+  /// Stop at the same barriers as automatic gap closing. Only review a
+  /// connected opening if there is reachable, unfilled space beyond it.
+  /// Continuing the existing scan keeps all decisions in one transaction.
+  Future<void> prepareDrop(ReviewGap? review) async {
+    if (review == null || gap == 0 || cancelled) return finishPreparation();
+    final candidates = boundary._questions = <int>{};
+    final handled = <int>{};
+    await finishPreparation();
+    while (candidates.isNotEmpty && !cancelled) {
+      final seed = candidates.first;
+      candidates.remove(seed);
+      if (!handled.add(seed)) continue;
+      final queue = [seed];
+      var left = seed % width, right = left, top = seed ~/ width, bottom = top;
+      var beyond = false;
+      for (var i = 0; i < queue.length; i++) {
+        if (i > 0 && i % 2048 == 0) {
+          await Future<void>.delayed(Duration.zero);
+          if (cancelled) return;
+        }
+        final p = queue[i], x = p % width, y = p ~/ width;
+        left = math.min(left, x);
+        right = math.max(right, x);
+        top = math.min(top, y);
+        bottom = math.max(bottom, y);
+        for (final n in [
+          if (x > 0) p - 1,
+          if (x + 1 < width) p + 1,
+          if (y > 0) p - width,
+          if (y + 1 < height) p + width,
+        ]) {
+          final nx = n % width, ny = n ~/ width;
+          if (handled.contains(n) || selection?.contains(nx, ny) == false)
+            continue;
+          final value = source[_key(nx, ny)]?[_bit(nx, ny)] ?? 0;
+          if (!boundary._matches(layer.paintPixel(value))) continue;
+          if (boundary._isGap(nx, ny)) {
+            handled.add(n);
+            candidates.remove(n);
+            queue.add(n);
+          } else if (!reached(nx, ny)) {
+            beyond = true;
+          }
+        }
+      }
+      if (!beyond) continue;
+      final decision = await review(
+        this,
+        Rect.fromLTRB(
+          left.toDouble(),
+          top.toDouble(),
+          right + 1.0,
+          bottom + 1.0,
+        ),
+      );
+      if (decision == null || !matches(doc, ink, tolerance, gap)) {
+        cancel();
+        return;
+      }
+      if (!decision) continue;
+      boundary._pass.addAll(queue);
+      pending.add(seed);
+      await finishPreparation();
+    }
   }
 
   /// Bound speculative time and storage. Preserve progress when either limit is
@@ -762,7 +933,15 @@ class PreparedFill {
       for (final point in pocket) {
         final cx = point % width, cy = point ~/ width;
         final key = _key(cx, cy), bit = _bit(cx, cy);
-        _setPixel(key, bit, Sketch.blend(ink, source[key]?[bit] ?? 0, 1));
+        _setPixel(
+          key,
+          bit,
+          Sketch.blend(
+            _texture?.call(cx, cy) ?? ink,
+            source[key]?[bit] ?? 0,
+            1,
+          ),
+        );
         _markSpan(cy, cx, cx + 1);
       }
     }
@@ -831,8 +1010,12 @@ class _FillBoundary {
     this.selection,
     this.linkedColor, {
     this.collectEdges = false,
+    this.texture,
   });
+  Set<int>? _questions;
+  final _pass = <int>{};
   final bool collectEdges;
+  final int Function(int, int)? texture;
   final int? linkedColor;
   final PixelSelection? selection;
   // One extra bit per pixel only on tiles touched by the soft fringe or a
@@ -901,7 +1084,14 @@ class _FillBoundary {
     // would act as a closed break when filling from outside.
     if (diagonal) return false;
     if (gap == 0 || _isGap(x, y) == _seedInGap) return true;
-    if (!_seedInGap) _markEdge(key, bit);
+    if (!_seedInGap) {
+      if (_questions != null) {
+        final p = y * width + x;
+        if (_pass.contains(p)) return true;
+        _questions!.add(p);
+      }
+      _markEdge(key, bit);
+    }
     return false;
   }
 
@@ -962,7 +1152,9 @@ class _FillBoundary {
   int? _replaceEdge(int x, int y, int pixel) {
     if (target >>> 24 == 0) {
       final alpha = pixel >>> 24;
-      return alpha == 0 || alpha == 255 ? null : Sketch.blend(ink, pixel, 1);
+      return alpha == 0 || alpha == 255
+          ? null
+          : Sketch.blend(texture?.call(x, y) ?? ink, pixel, 1);
     }
     final edge = _premultiplied(pixel);
     double contrast(List<double> other) {
@@ -1018,7 +1210,10 @@ class _FillBoundary {
       }
     }
     if (region == 0) return null;
-    double replaced(int c) => edge[c] + region * (_incoming[c] - _original[c]);
+    final incoming = texture == null
+        ? _incoming
+        : _premultiplied(Sketch.blend(target, texture!(x, y), 1));
+    double replaced(int c) => edge[c] + region * (incoming[c] - _original[c]);
     final alpha = replaced(3).round().clamp(0, 255);
     if (alpha == 0) return 0;
     int channel(int c) => (replaced(c) * 255 / alpha).round().clamp(0, 255);

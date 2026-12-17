@@ -73,6 +73,7 @@ class ToolDock extends StatelessWidget {
     this.filling = false,
     this.transforming = false,
     this.eraserAnchor,
+    this.wrapEraser,
     this.toolsAnchor,
     this.compact = false,
     this.slotExtent = 48,
@@ -89,6 +90,7 @@ class ToolDock extends StatelessWidget {
   final TrayTool? shortcut;
   final bool filling, transforming;
   final Key? eraserAnchor, toolsAnchor;
+  final Widget Function(Widget)? wrapEraser;
   final bool compact, vertical, showBrushButton;
   final double slotExtent;
   @override
@@ -133,7 +135,9 @@ class ToolDock extends StatelessWidget {
       ])
         KeyedSubtree(
           key: tool == DrawingTool.eraser ? eraserAnchor : null,
-          child: toolButton(tool),
+          child: tool == DrawingTool.eraser && wrapEraser != null
+              ? wrapEraser!(toolButton(tool))
+              : toolButton(tool),
         ),
       KeyedSubtree(
         key: toolsAnchor,

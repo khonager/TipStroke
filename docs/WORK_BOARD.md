@@ -1,5 +1,7 @@
 # TipStroke work board
 
+**Fill · Tip and eraser drops** share the active-layer flood boundary with ColorDrop. Optional gap review follows connected openings and commits only after the final choice. [Tests](../test/tip_drop_test.dart) cover dock gestures, pencil texture, dither seams, mixed decisions, cancellation and undo. Next, check large textured drops and review dense line art with a pen on Android and iPad.
+
 **Pen hover · Tip controls** now pauses Android hover motion during finger gestures. Flutter tests cover changing pins and dragging Size under moving hover, plus switching pins and opening the sliders with pen buttons. Check simultaneous finger and pen input on a physical tablet, especially whether the OS delivers the initial finger contact.
 
 **Animation · Motion guides and frame selection** supports recording a path, moving selected paint on an editable layer, previewing drawing positions at the chosen rate and deleting multiple frames in one undo. [Motion tests](../test/motion_guides_test.dart) cover preview pixels, timing, video, held drawings, undo and persistence. [Timeline tests](../test/timeline_ui_test.dart) cover range selection and frame gestures. Next, check pen alignment and video synchronization at each speed on Android and iPad and profile large selections. Selection motion currently translates one paint layer. Rotation, scaling and multi-layer moves remain open.

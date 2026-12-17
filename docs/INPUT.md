@@ -94,6 +94,27 @@ Fill targets the selected visible paint layer and respects the current selection
 Other layers are not boundary references. Image layers must be painted on a raster
 layer instead. Color alpha is respected; tip size and tip opacity do not apply.
 
+Drag a tip from the dock toward the canvas to fill with that tip in the
+current color. Start across the strip to drag a tip or along it to scroll.
+Drag the eraser to clear the connected area on the active paint layer. These
+drops leave the equipped tool alone. Tip fills use a repeating sample rendered
+with the brush engine, with pencil side shading and a sample size capped at
+64 px. Dither keeps its checkerboard alignment. Selections and alpha lock
+apply, and eraser drops require unlocked alpha. Each drop undoes in one step.
+
+For uncertain outlines, choose **Tools → Bucket fill → Close outline gaps →
+Ask about gaps**. This uses the current gap width (1–4 document pixels).
+Choose a width first to change the detection range. The choice lasts in the
+current editor and also applies to color, tip and eraser drops. Choose a
+numeric automatic setting or **Off** to stop asking.
+
+The magnifier circles each reachable opening with unfilled space beyond it.
+Blue marks the area reached so far. Use **Locate on layer** for context.
+**Keep closed** treats the opening as a barrier for this fill only.
+**Fill through** continues into the next area and checks for further gaps.
+**Cancel fill** discards every decision. The review works on the active
+layer and does not draw permanent bridges. Wider breaks can still leak.
+
 Settings → Fill animation controls the speed of the circular reveal. Drag right
 for 1× (no animation) or left for 0.01× (25 seconds). The default 0.5× takes
 500 ms. Above 0.5× each step removes 10 ms. Existing durations are preserved,

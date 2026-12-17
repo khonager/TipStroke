@@ -1,0 +1,180 @@
+import 'dart:typed_data';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show rootBundle;
+import 'package:flutter_test/flutter_test.dart';
+import 'package:ink_lab/sketch.dart';
+
+import 'support/canvas_snapshot.dart';
+
+const ink = 0xffdd5522;
+Sketch rooms({int floor = 0}) {
+  final doc = Sketch(width: 48, height: 32)..color = ink;
+  final tile = Uint32List(Sketch.tilePixels);
+  for (var y = 0; y < 32; y++) {
+    for (var x = 0; x < 48; x++) {
+      tile[y * 128 + x] = (x == 16 && y != 9 || x == 32 && y != 20)
+          ? 0xff101010
+          : floor;
+    }
+  }
+  doc.addImportedTiles(0, {0: tile});
+  return doc;
+}
+
+void main() {
+  test('large textured drops share repeated tiles and undo cleanly', () async {
+    final doc = Sketch(width: 4096, height: 4096)..color = ink;
+    expect(await doc.dropTip(5, 5, pixel: PixelTip.dither), isTrue);
+    expect(doc.tiles.toSet().length, lessThanOrEqualTo(4));
+    expect(doc.read(4095, 4095), ink);
+    expect(doc.read(4094, 4095), 0);
+    doc.undo();
+    expect(doc.allocatedTileCount, 0);
+  });
+  setUp(() => rootBundle.evict('assets/brushes/android_presets.json'));
+  testWidgets('bucket asks about each reachable opening on a phone', (t) async {
+    final view = CanvasSnapshot(t);
+    await view.open(rooms());
+    final doc = view.paper.widget.doc as Sketch;
+    doc.color = ink;
+    await t.binding.setSurfaceSize(const Size(360, 780));
+    await t.pumpAndSettle();
+    for (final finder in [
+      find.byKey(const ValueKey('dock-tools')),
+      find.text('Bucket fill'),
+      find.byTooltip('Close outline gaps'),
+      find.textContaining('Ask about gaps'),
+    ]) {
+      await t.tap(finder);
+      await t.pumpAndSettle();
+    }
+    await t.tapAt(view.screen(7, 12));
+    await t.pumpAndSettle();
+    expect(find.text('Fill through this gap?'), findsOneWidget);
+    await t.tap(find.byTooltip('Locate on layer'));
+    await t.pumpAndSettle();
+    expect(find.byTooltip('Magnify gap'), findsOneWidget);
+    await t.tap(find.text('Fill through'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Keep closed'));
+    await t.pumpAndSettle();
+    expect(doc.read(24, 12), ink);
+    expect(doc.read(40, 12), 0);
+    expect(doc.undoCount, 1);
+    await view.close();
+  });
+
+  test('review openings in reachable order and commit one edit', () async {
+    final doc = rooms();
+    final plan = doc.prepareFill(3, 3, ink, gap: 1)!;
+    final seen = <Rect>[];
+    await plan.prepareDrop((fill, gap) async {
+      expect(doc.read(3, 3), 0);
+      seen.add(gap);
+      return seen.length == 1;
+    });
+    expect(seen, [
+      const Rect.fromLTWH(16, 9, 1, 1),
+      const Rect.fromLTWH(32, 20, 1, 1),
+    ]);
+    expect(plan.commit(), true);
+    expect(doc.read(16, 9), ink);
+    expect(doc.read(24, 12), ink);
+    expect(doc.read(40, 12), 0);
+    doc.undo();
+    expect(doc.read(3, 3), 0);
+    expect(doc.read(24, 12), 0);
+  });
+
+  test(
+    'cancel review discards earlier decisions and eraser respects boundaries',
+    () async {
+      final doc = rooms(floor: 0xff0088aa);
+      var n = 0;
+      expect(
+        await doc.dropTip(
+          2,
+          2,
+          erase: true,
+          gap: 1,
+          review: (_, __) async => ++n == 1 ? true : null,
+        ),
+        false,
+      );
+      expect(n, 2);
+      expect(doc.undoCount, 0);
+      expect(await doc.dropTip(2, 2, erase: true, gap: 1), true);
+      expect(doc.read(2, 2), 0);
+      expect(doc.read(16, 3), 0xff101010);
+      expect(doc.read(20, 3), 0xff0088aa);
+      expect(doc.color, ink);
+      doc.undo();
+      expect(doc.read(2, 2), 0xff0088aa);
+      doc.setAlphaLocked(0, true);
+      expect(await doc.dropTip(2, 2, erase: true), false);
+    },
+  );
+
+  test('dither spans tile seams, clips to selection and can undo', () async {
+    final doc = Sketch(width: 260, height: 20)
+      ..color = ink
+      ..selection = const Rect.fromLTWH(2, 1, 256, 10);
+    expect(await doc.dropTip(3, 3, pixel: PixelTip.dither), true);
+    for (var x = 0; x < 260; x++) {
+      expect(
+        doc.read(x, 2),
+        x >= 2 && x < 258 && x.isEven ? ink : 0,
+        reason: 'x=$x',
+      );
+    }
+    doc.undo();
+    expect(doc.allocatedTileCount, 0);
+  });
+
+  testWidgets('drag inactive pencil and eraser without equipping them', (
+    t,
+  ) async {
+    final view = CanvasSnapshot(t);
+    await view.open(Sketch(width: 128, height: 128));
+    final doc = view.paper.widget.doc as Sketch;
+    doc.color = ink;
+    final pencil = find.byKey(const ValueKey('tip-button-pencil-v1'));
+    for (var i = 0; i < 80 && pencil.hitTestable().evaluate().isEmpty; i++) {
+      await view.cycle();
+    }
+    if (doc.activeBrush?.id != 'ink-v1') {
+      await t.tap(find.byKey(const ValueKey('tip-button-ink-v1')));
+      await t.pumpAndSettle();
+    }
+    final before = (doc.tool, doc.activeBrush, doc.size);
+    Future<void> drop(Finder source) async {
+      final p = await t.startGesture(t.getCenter(source));
+      await p.moveBy(const Offset(0, -45));
+      await t.pump();
+      await p.moveTo(view.screen(64, 64));
+      await t.pump();
+      await p.up();
+      for (var i = 0; i < 40; i++) {
+        await t.pump(const Duration(milliseconds: 20));
+      }
+    }
+
+    await drop(pencil);
+    expect(doc.undoCount, 1);
+    expect(
+      {for (var x = 0; x < 100; x++) doc.read(x, 60)}.length,
+      greaterThan(2),
+    );
+    expect((doc.tool, doc.activeBrush, doc.size), before);
+    doc.undo();
+    doc.addImportedTiles(0, {
+      0: Uint32List(Sketch.tilePixels)..fillRange(0, Sketch.tilePixels, ink),
+    });
+    await t.pump();
+    await drop(find.byKey(const ValueKey('dock-eraser')));
+    expect(doc.read(60, 60), 0);
+    expect((doc.tool, doc.activeBrush, doc.size), before);
+    await view.close();
+  });
+}

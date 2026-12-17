@@ -1,5 +1,7 @@
 # Editable strokes
 
+**M4 · Tip drops** use a temporary brush sample for a single raster fill edit. The sample never enters the drawing’s editable stroke list. [Tests](../test/tip_drop_test.dart) cover pencil grain, shared texture buffers, pixel patterns, erasing and undo. Check the visibility of repetition on large areas with custom stamp tips on a tablet.
+
 **M4 live size** · Editable samples and sparse reveal changes retain mid-stroke diameter changes. Last-stroke and timeline tests exercise replay. Xiaomi hardware sizing works in contact. Next, check whether rapid repeated key presses retain the same taper after recoloring on device.
 
 **M4 material check · Fur and Fire.** Both use the shared brush snapshot and deterministic distance-based dabs. [Pixel tests](../test/plume_test.dart) cover exchange, tile crossings, sampling density and undo. [Xiaomi debug review](BRUSH_ENGINE.md#fur-and-fire) covers seven configurations. Next, recolor Fur underneath an unlocked Fire stroke and verify that curls and sparks stay aligned on Apply, Cancel and Undo. Measure long-stroke latency with a physical pen and compare the densest Velvet setting against Fox.

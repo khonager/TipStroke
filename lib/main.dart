@@ -1,4 +1,5 @@
 import 'file_drops.dart';
+import 'fill_gap_dialog.dart';
 import 'media_import.dart';
 import 'photo_import.dart';
 import 'dart:typed_data';
@@ -227,6 +228,8 @@ class DrawingPage extends StatefulWidget {
   @override
   State<DrawingPage> createState() => _DrawingPageState();
 }
+
+typedef _TipDrop = ({bool erase, LibraryBrush? brush, PixelTip? pixel, DrawingTool tool});
 
 class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
   late final parked = widget.book == null ? null : widget.pageHistory?.take(widget.book!.currentId);
@@ -1198,6 +1201,12 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
 
   String? colorAction;
   int tolerance = 0, fillGap = 1;
+  bool askAboutGaps = false;
+
+  Future<bool?> _reviewGap(PreparedFill plan, Rect opening) async {
+    if (!mounted || plan.cancelled) return null;
+    return reviewFillGap(context, plan, opening);
+  }
   bool filling = false, _blockingFill = false, committingPhoto = false;
   EditableFill? _editableFill;
 
@@ -1279,6 +1288,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
   }
 
   void _hoverColor(DragTargetDetails<int> drop) {
+    if (askAboutGaps) return;
     final point = _dropPoint(drop.offset);
     if (point == null) {
       _clearFillHover(resetAttempt: false);
@@ -1302,6 +1312,45 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       );
       _hoverFill?.warm();
     });
+  }
+
+  Future<void> _dropTip(DragTargetDetails<_TipDrop> drop) async {
+    final point = _dropPoint(drop.offset);
+    if (point == null || doc.hasFloatingMove || _transform != null ||
+        doc.guides.subject != null || doc.vectorFrames != null) return;
+    final tip = drop.data;
+    final reason = doc.colorDropUnavailableReason ??
+        (tip.erase && doc.isAlphaLocked(doc.activeLayer) ? 'Unlock alpha to erase this area.' : null);
+    if (reason != null) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(reason)));
+      return;
+    }
+    final ink = doc.color;
+    surface.currentState?.fillFeedback.clear();
+    setState(() {
+      colorAction = null;
+      filling = _blockingFill = true;
+    });
+    try {
+      final changed = await doc.dropTip(
+        point.dx.floor(), point.dy.floor(),
+        review: askAboutGaps ? _reviewGap : null,
+        erase: tip.erase, brush: tip.brush, pixel: tip.pixel, drawingTool: tip.tool,
+        tolerance: tolerance, gap: fillGap,
+        onPreparing: (plan) => _pendingFill = plan,
+      );
+      if (mounted && changed) {
+        if (!tip.erase) colors.record(ink);
+        _changed();
+      }
+    } catch (error) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not fill the area. $error')),
+      );
+    } finally {
+      _pendingFill = null;
+      if (mounted) setState(() => filling = _blockingFill = false);
+    }
   }
 
   void _dropColor(DragTargetDetails<int> drop) {
@@ -1334,7 +1383,11 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(reason)));
       return;
     }
-    final editable = _editableFill = doc.beginEditableFill(
+    final reviewed = askAboutGaps
+        ? doc.prepareFill(x, y, ink, tolerance: tolerance, gap: fillGap)
+        : null;
+    _pendingFill = reviewed;
+    final editable = _editableFill = askAboutGaps ? null : doc.beginEditableFill(
       x,
       y,
       tolerance: tolerance,
@@ -1363,22 +1416,29 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       _blockingFill = editable == null;
     });
     try {
-      changed = editable != null
-          ? await editable.finish(
-              beforeCommit: duration == 0 ? null : () => canvas?.fillFeedback.captureBackdrop(
-                doc,
-                canvas.images,
-                canvas.versions,
-                tileOpacity: canvas.displayedTileOpacity,
-              ),
-            )
-          : await doc.fillAt(
-              x,
-              y,
-              tolerance: tolerance,
-              gap: fillGap,
-              onPreparing: (plan) => _pendingFill = plan,
-            );
+      if (askAboutGaps) {
+        if (reviewed != null) {
+          await reviewed.prepareDrop(_reviewGap);
+          changed = reviewed.commit();
+        }
+      } else {
+        changed = editable != null
+            ? await editable.finish(
+                beforeCommit: duration == 0 ? null : () => canvas?.fillFeedback.captureBackdrop(
+                  doc,
+                  canvas.images,
+                  canvas.versions,
+                  tileOpacity: canvas.displayedTileOpacity,
+                ),
+              )
+            : await doc.fillAt(
+                x,
+                y,
+                tolerance: tolerance,
+                gap: fillGap,
+                onPreparing: (plan) => _pendingFill = plan,
+              );
+      }
       if (changed && mounted) {
         brushPrefs?.activity.record(['tool:Fill']);
         colors.record(ink);
@@ -2206,6 +2266,31 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     final portraitTablet = tablet &&
         (turns.isOdd ? screen.width > screen.height : screen.height > screen.width);
     final gestures = brushPrefs?.gestures ?? initialGestures;
+    Widget dropSource(Widget child, _TipDrop tip) => Draggable<_TipDrop>(
+      data: tip,
+      dragAnchorStrategy: pointerDragAnchorStrategy,
+      affinity: tip.erase ? null : landscapeRails || tabletRails ? Axis.horizontal : Axis.vertical,
+      maxSimultaneousDrags: 1,
+      feedback: FractionalTranslation(
+        translation: const Offset(-.5, -.5),
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: tip.erase ? canvasDesk : Color(doc.color),
+            shape: BoxShape.circle,
+            border: Border.all(color: Colors.white, width: 2),
+          ),
+          child: SizedBox.square(
+            dimension: 34,
+            child: Center(child: tip.erase
+                ? const ToolGlyph(DrawingTool.eraser)
+                : Icon(Icons.brush, size: 18,
+                    color: Color(doc.color).computeLuminance() > .45 ? canvasDesk : Colors.white)),
+          ),
+        ),
+      ),
+      child: child,
+    );
+
     Widget pinnedButton(int? index, LibraryBrush? brush) {
       final id = brush?.id ?? _drawingTipId ?? 'current-tip';
       final current = index == null || _drawingTipId == id;
@@ -2227,7 +2312,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
         }
       }
 
-      return Tooltip(
+      final button = Tooltip(
         key: ValueKey('slot-$id'),
         message: label,
         excludeFromSemantics: true,
@@ -2239,8 +2324,8 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
           identifier: current ? 'editor-current-tip' : null,
           label: label,
           hint: selected
-              ? 'Tap for tip library. Hold for size and opacity.'
-              : 'Tap to select. Hold for size and opacity.',
+              ? 'Tap for tip library. Hold for size and opacity. Drag onto canvas to fill.'
+              : 'Tap to select. Hold for size and opacity. Drag onto canvas to fill.',
           child: GestureDetector(
             key: ValueKey('tip-button-$id'),
             behavior: HitTestBehavior.opaque,
@@ -2301,6 +2386,10 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
           ),
         ),
       );
+      return dropSource(button, (
+        erase: false, brush: brush, pixel: pixel,
+        tool: brush == null ? lastDrawingTip : DrawingTool.pen,
+      ));
     }
 
     final currentBrush =
@@ -2355,6 +2444,9 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
         value: _tipValue,
       ),
       eraserAnchor: _eraserButton,
+      wrapEraser: (button) => dropSource(button, (
+        erase: true, brush: null, pixel: null, tool: DrawingTool.eraser,
+      )),
       toolsAnchor: _toolsButton,
       compact: true,
       slotExtent: tablet ? 48 : 44,
@@ -2554,7 +2646,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
             }),
           )
         : const Center(child: CircularProgressIndicator());
-    final paper = DragTarget<int>(
+    final colorTarget = DragTarget<int>(
       onMove: _hoverColor,
       onLeave: (_) => _clearFillHover(resetAttempt: false),
       onAcceptWithDetails: _dropColor,
@@ -2567,6 +2659,10 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
         onPointerPanZoomEnd: _endCanvasContact,
         child: drawingSurface,
       ),
+    );
+    final paper = DragTarget<_TipDrop>(
+      onAcceptWithDetails: _dropTip,
+      builder: (_, _, _) => colorTarget,
     );
     final displaySize = turns.isOdd ? screen.flipped : screen;
     final wideTimeline = displaySize.width > displaySize.height;
@@ -2967,12 +3063,19 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
                               if (colorAction == 'fill')
                                 PopupMenuButton<int>(
                                   tooltip: 'Close outline gaps',
-                                  initialValue: fillGap,
+                                  initialValue: askAboutGaps ? -1 : fillGap,
                                   onSelected: (gap) {
                                     _clearFillHover();
-                                    setState(() => fillGap = gap);
+                                    setState(() {
+                                      askAboutGaps = gap == -1;
+                                      fillGap = askAboutGaps ? math.max(1, fillGap) : gap;
+                                    });
                                   },
                                   itemBuilder: (_) => [
+                                    PopupMenuItem(
+                                      value: -1,
+                                      child: Text('Ask about gaps (up to ${math.max(1, fillGap)} px)'),
+                                    ),
                                     for (int gap = 0; gap <= 4; gap++)
                                       PopupMenuItem(
                                         value: gap,
@@ -2987,7 +3090,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
                                       vertical: 10,
                                     ),
                                     child: Text(
-                                      fillGap == 0 ? 'Gaps off' : 'Gaps $fillGap px',
+                                      askAboutGaps ? 'Ask · $fillGap px' : fillGap == 0 ? 'Gaps off' : 'Gaps $fillGap px',
                                     ),
                                   ),
                                 ),
