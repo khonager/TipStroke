@@ -725,9 +725,6 @@ class _BrushShelfState extends State<BrushShelf> {
         experiment: mode,
         reviewActions: (tip) => _quickTipActions(tip.brush!, review: true),
         tips: [
-          BrushProbe.builtIn('Sketch pencil', null),
-          for (final entry in penNibLabels.entries)
-            BrushProbe.builtIn(entry.value, entry.key),
           for (final b in shelf.brushes)
             BrushProbe.library(b, pixel: shelf.pixelTool(b)),
         ],
@@ -743,9 +740,6 @@ class _BrushShelfState extends State<BrushShelf> {
     final defaults = await shelf.factoryShelf();
     if (!mounted) return;
     await showBrushPerformance(context, [
-      BrushProbe.builtIn('Sketch pencil', null),
-      for (final entry in penNibLabels.entries)
-        BrushProbe.builtIn(entry.value, entry.key),
       for (final b in defaults.brushes)
         BrushProbe.library(b, pixel: defaults.pixelTool(b)),
     ], scope: 'Factory defaults');

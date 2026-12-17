@@ -4,7 +4,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ink_lab/main.dart';
-import 'package:ink_lab/sketch.dart' show InkNib;
+import 'package:ink_lab/brush_shelf.dart';
 import 'package:ink_lab/stroke_filter.dart';
 
 void main() {
@@ -71,22 +71,18 @@ void main() {
       expect(find.byKey(const ValueKey('drawing-surface')), findsOneWidget);
       await tester.tap(find.bySemanticsIdentifier('editor-current-tip'));
       await tester.pumpAndSettle();
-      for (final name in [
-        'Stabilized round',
-        'Pressure pen',
-        'Chisel',
-        'Tilt shader',
-      ]) {
-        expect(find.text(name), findsOneWidget);
+      expect(tester.widget<BrushShelf>(find.byType(BrushShelf)).builtIns, isEmpty);
+      for (final name in ['Sketch pencil', ...penNibLabels.values]) {
+        expect(find.text(name), findsNothing);
       }
-      await tester.tap(
-        find.byKey(const ValueKey<Object>(InkNib.tiltShading)),
-      );
+      await tester.tap(find.byKey(const ValueKey('pencil-v1')));
       await tester.pumpAndSettle();
       await tester.longPress(find.bySemanticsIdentifier('editor-current-tip'));
       await tester.pump();
+      expect(find.byKey(const ValueKey('tip-Size')), findsOneWidget);
+      expect(find.byKey(const ValueKey('tip-Opacity')), findsOneWidget);
       expect(find.text('Touch pen to measure tilt'), findsOneWidget);
-      expect(find.byTooltip('Brushes · Tilt shader'), findsOneWidget);
+      expect(find.byTooltip('Brushes · Pencil'), findsOneWidget);
       final p = tester.getCenter(find.byKey(const ValueKey('drawing-surface')));
       const kind = PointerDeviceKind.stylus;
       await tester.sendEventToBinding(

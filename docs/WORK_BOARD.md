@@ -8,17 +8,17 @@
 
 | Compare | Decision to test |
 | --- | --- |
-| Direct round, Stabilized round, Pressure pen, Round, Ink | Do stabilization, taper and pressure warrant separate defaults? |
-| Pencil, Sketch pencil, Tilt shader, Textured Graphite, Graphite Block | Compare grain and the point-to-side transition with a real pen. |
+| Round, Ink | Do stabilization, taper and pressure warrant separate defaults? |
+| Pencil, Textured Graphite, Graphite Block | Compare grain and the point-to-side transition with a real pen. |
 | Airbrush, Hard airbrush, Soft Spray, Vellum | Check repeated low-flow buildup against single-pass coverage. |
-| Chisel, Calligraphy, Poster Nib, Needle Flex | Compare nib angle and pressure response. |
+| Calligraphy, Poster Nib, Needle Flex | Compare nib angle and pressure response. |
 | Manga dots 10%, 30%, 50%, parallel shade, hatching, crosshatching | Try density and pattern selectors with fixed canvas registration. |
 | Glass, Liquid Glass, Bubbles | Assess how closely one finish can match each silhouette and highlight. |
 | Stardust, Confetti, Embers, Snowflakes, Tea Leaves, Driving Rain | Compare scatter and shape controls while keeping distinct artwork. |
 | Split Reed, Dry Rake, Sashiko, Fishbone, Wave Screen, Diamond Mesh | Review spacing, texture and direction controls before grouping. |
 | Rain Ripples, Echo Rings, Sea Foam | Compare ring spacing, dispersion and overlap. |
 
-Keep Pixel pencil, Pixel line and Dither distinct while their drawing rules differ. Use artist feedback for individual decisions. No formal promotion checklist. Once comparisons are complete, aim to bring Bubbles and Liquid Glass together as Glass configurations. Retired tips belong in a hidden, restorable Legacy collection. No retirements yet.
+Keep Pixel pencil, Pixel line and Dither distinct while their drawing rules differ. Use artist feedback for individual decisions. No formal promotion checklist. Once comparisons are complete, aim to bring Bubbles and Liquid Glass together as Glass configurations. Retired tips belong in a hidden, restorable Legacy collection. The six older drawing modes have been removed from the chooser, Brush Lab and factory benchmarks. Older strokes retain their original rendering.
 
 **Samples · Built-in gallery stack.** [Eight editable projects](SAMPLE_DRAWINGS.md) open on demand. [Gallery tests](../test/sample_drawings_test.dart) cover saving copies, replacement, deletion and restoration. On mobile, verify GIF and video playback and turn both books in their respective reading directions.
 
@@ -44,7 +44,7 @@ Keep Pixel pencil, Pixel line and Dither distinct while their drawing rules diff
 
 In three alternating Linux debug comparisons with `c35f8458`, each version drew 3,600 measured 12 px Direct round strokes per run on 256 × 256 paper with editable stroke capture. Each batch drew 180 short strokes after six forks. Baseline p95 times were 2.58, 2.67 and 2.38 ms. With six alternatives they were 2.84, 2.80 and 2.27 ms. This times complete strokes including pen lift. Compare frame timing and GC on release hardware before claiming parity.
 
-**[Tip controls](FLUTTER_LAB.md#tools-and-transform) · Implemented.** Verify the transient tip name, size ticks and numeric readout with a physical stylus. Check saved size and opacity stops on both dock orientations, across tip switches and after restart. Validate the snap radius for fine adjustments.
+**[Tip controls](FLUTTER_LAB.md#tools-and-transform) · Implemented.** Verify the transient tip name, unobstructed imprint and numeric readout with a physical stylus. Check saved size and opacity stops on both dock orientations, across tip switches and after restart. Validate the snap radius for fine adjustments.
 
 **Brush performance watchlist · S25 Stress v2.2 before soft-dab changes.** At 96 px, Tilt shader, Jetpack Soft, Jetpack Stamp, Aurora, Dry Rake and Split Reed each timed out on at least one path. Vellum reached 26.26 ms on the sweep. At 512 px and up, watch Airbrush, Hard airbrush, both built-in graphite tips, Pencil, Jetpack Graphite and the glass effects. Bubbles and Liquid Glass can time out during warm-up before a measured frame. Some oversized scattered tips leave no mark. Treat that as a coverage question, never a speed win. [Local soft-dab tests](PERFORMANCE.md#soft-brush-sweeps-over-alternating-colors) cover four tips. Next, rerun on S25 with the same settings. If Jetpack Soft still misses budget, compare its overlapping particles with a batched rendering prototype before changing brush appearance or retiring a preset.
 

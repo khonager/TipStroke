@@ -461,8 +461,7 @@ class _StampPainter extends CustomPainter {
       filter != old.filter;
 }
 
-/// Keep the actual imprint centered. The four short ticks still show the
-/// nominal diameter when the tip is nearly transparent or very soft.
+/// Center the actual imprint and show its size and opacity above it.
 class TipAdjustmentPreview extends StatelessWidget {
   const TipAdjustmentPreview({
     super.key,
@@ -493,8 +492,6 @@ class TipAdjustmentPreview extends StatelessWidget {
             viewport: viewport,
             angle: angle,
           ),
-          if (doc.tool == DrawingTool.pen || doc.tool == DrawingTool.pencil)
-            CustomPaint(painter: _SizeTicks(radius)),
           Center(
             child: Transform.translate(
               offset: Offset(
@@ -530,39 +527,4 @@ class TipAdjustmentPreview extends StatelessWidget {
       ),
     );
   }
-}
-
-class _SizeTicks extends CustomPainter {
-  const _SizeTicks(this.radius);
-  final double radius;
-  @override
-  void paint(Canvas canvas, Size size) {
-    if (radius > size.longestSide / 2) return;
-    final paint = Paint()..strokeCap = StrokeCap.round;
-    final start = math.max(4.0, radius + 2);
-    canvas.save();
-    canvas.translate(size.width / 2, size.height / 2);
-    for (var i = 0; i < 4; i++) {
-      final a = Offset(start, 0), b = Offset(start + 4, 0);
-      canvas.drawLine(
-        a,
-        b,
-        paint
-          ..strokeWidth = 3
-          ..color = const Color(0x99151515),
-      );
-      canvas.drawLine(
-        a,
-        b,
-        paint
-          ..strokeWidth = 1
-          ..color = Colors.white,
-      );
-      canvas.rotate(math.pi / 2);
-    }
-    canvas.restore();
-  }
-
-  @override
-  bool shouldRepaint(_SizeTicks old) => radius != old.radius;
 }

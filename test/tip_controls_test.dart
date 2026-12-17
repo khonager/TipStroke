@@ -136,6 +136,14 @@ void main() {
       final tip = find.bySemanticsIdentifier('editor-current-tip');
       Finder dockReadout(String value) =>
           find.descendant(of: tip, matching: find.text(value));
+      // Only the imprint paints over the canvas. No separate aiming marks.
+      expect(
+        find.descendant(
+          of: find.byType(TipAdjustmentPreview),
+          matching: find.byType(CustomPaint),
+        ),
+        findsOneWidget,
+      );
       final sizeReadout = '${doc.size.round()} px';
       expect(dockReadout(sizeReadout), findsOneWidget);
       expect(find.text(sizeReadout), findsOneWidget);

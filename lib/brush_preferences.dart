@@ -178,6 +178,22 @@ class BrushPreferences {
   String penNib = 'direct';
   final _eraserTips = <String, LibraryBrush>{};
   LibraryBrush? get penTip => brushes.where((b) => b.id == penId).firstOrNull;
+  // Old nib selections have no library ID. Use the closest editable tip
+  // without overwriting its settings or changing historical stroke data.
+  LibraryBrush? get editorPen {
+    if (penTip case final selected?) return selected;
+    final id = switch (penNib) {
+      'chisel' => 'calligraphy-v1',
+      'tiltShading' || 'pencil' => 'pencil-v1',
+      'pressure' => 'ink-v1',
+      _ => 'jetpack-round-v1',
+    };
+    return brushes.where((b) => b.id == id && !isHidden(b)).firstOrNull ??
+        pinnedTips.where((b) => pixelTool(b) == null).firstOrNull ??
+        brushes.where((b) => pixelTool(b) == null && !isHidden(b)).firstOrNull ??
+        brushes.where((b) => b.id == id).firstOrNull;
+  }
+
   // These are eraser-only. They never occupy a drawing pin or brush category.
   static const eraserSection = '/erasers';
   late final List<LibraryBrush> erasers = [

@@ -19,6 +19,28 @@ void main() {
       File('assets/brushes/android_presets.json').readAsStringSync(),
     );
   });
+  test('retired nib choices resolve to editable tips without retuning them', () {
+    final prefs = BrushPreferences(File('unused'), brushes);
+    final round = brush('jetpack-round-v1')..size = 47;
+    for (final (old, id) in [
+      ('direct', 'jetpack-round-v1'),
+      ('stabilized', 'jetpack-round-v1'),
+      ('pressure', 'ink-v1'),
+      ('chisel', 'calligraphy-v1'),
+      ('tiltShading', 'pencil-v1'),
+      ('pencil', 'pencil-v1'),
+    ]) {
+      prefs.penNib = old;
+      expect(prefs.editorPen, same(brush(id)));
+    }
+    prefs.penNib = 'direct';
+    prefs.setHidden(round, true);
+    expect(prefs.editorPen, same(brush('ink-v1')));
+    prefs.penId = 'airbrush-v1';
+    expect(prefs.editorPen, same(brush('airbrush-v1')));
+    expect(round.size, 47);
+  });
+
   test(
     'overlapping editor saves retain the last requested snapshot and recover from a failed write',
     () async {

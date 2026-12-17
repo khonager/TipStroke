@@ -26,9 +26,13 @@ the same edit to recover a style's texture, spacing and other specific settings.
 Duplicate a tip before saving if you want to keep two variants in the library.
 Pixel pencil, Pixel line and Dither retain their grid controls.
 
+### Drawing tips
+
+Round replaces Direct round and Stabilized round as the default. Use Tip Studio to adjust stabilization. Older saved nib choices use Ink for Pressure pen, Calligraphy for Chisel and Pencil for Tilt shader. Use Pencil for sketching and tilt shading. Existing library selections and their tuning take precedence. Historical stroke data and the dedicated icon editor can still use the original rendering modes.
+
 ### Sort and hide tips on this device
 
-In the quick chooser, select **All** and tap **Arrange drawing tips**. Drag the handles and confirm with the checkmark. The list includes built-in nibs and library tips. Filter with search before arranging to change only the matching slots. You can also hold and drag a tip directly in the chooser. Pinned tips, favorites and custom groups keep their own orders.
+In the quick chooser, select **All** and tap **Arrange drawing tips**. Drag the handles and confirm with the checkmark. Only library drawing tips appear in the chooser, Brush Lab and factory tests. Filter with search before arranging to change only the matching slots. You can also hold and drag a tip directly in the chooser. Pinned tips, favorites and custom groups keep their own orders.
 
 Open a tip’s **…** menu and choose **Hide tip**. Use **Hidden → … → Show tip** to bring it back with its settings, favorites, group memberships and pin intact. The current tool stays usable until you switch. Factory benchmarks still include every preset.
 

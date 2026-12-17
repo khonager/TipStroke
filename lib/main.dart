@@ -684,7 +684,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
         brushPrefs = result;
         doc.tips = result.tips;
         doc.eraserBrush = result.eraserTip;
-        doc.libraryBrush = result.penTip;
+        doc.libraryBrush = result.editorPen;
         doc.nib =
             InkNib.values.where((n) => n.name == result.penNib).firstOrNull ??
             InkNib.direct;
@@ -802,14 +802,10 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     } else if (erasing) {
       active = doc.activePixelTip == null ? doc.eraserBrush : null;
       builtIn = doc.activePixelTip ?? (active == null ? DrawingTool.eraser : null);
-    } else if (lastDrawingTip == DrawingTool.pencil) {
-      active = null;
-      builtIn = DrawingTool.pencil;
     } else if (pixel != null) {
       active = prefs.brushes.where((b) => prefs.pixelTool(b) == pixel).firstOrNull;
     } else {
       active = doc.libraryBrush;
-      if (active == null) builtIn = doc.nib;
     }
     Widget buildShelf(BuildContext _) => BrushShelf(
         color: erasing ? 0xffffffff : doc.color,
@@ -817,7 +813,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
         position: position,
         builtIns: erasing
             ? {DrawingTool.eraser: 'Round eraser', if (pixel != null) pixel: '${pixel.label} eraser'}
-            : {DrawingTool.pencil: 'Sketch pencil', ...penNibLabels},
+            : const {},
         selectedBuiltIn: builtIn,
         active: active,
         erasing: erasing,
@@ -840,7 +836,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     if (doc.activeBrush?.size != previousTipSize) doc.size = doc.preferredSize;
     final pen = doc.libraryBrush, eraser = doc.eraserBrush;
     if (pen != null && !prefs.brushes.any((b) => b.id == pen.id)) {
-      doc.libraryBrush = prefs.penTip;
+      doc.libraryBrush = prefs.editorPen;
       if (doc.tool == DrawingTool.pen) doc.size = doc.preferredSize;
     }
     if (eraser != null && !prefs.brushes.followedBy(prefs.erasers).any((b) => b.id == eraser.id)) {
@@ -853,26 +849,15 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     }
     if (chosen is LibraryBrush) {
       await equip(chosen);
-    } else if (chosen is InkNib || chosen is DrawingTool || chosen is PixelTip) {
+    } else if (erasing && (chosen == DrawingTool.eraser || chosen is PixelTip)) {
       if (doc.hasFloatingMove && await surface.currentState?.placeMove() != true) return;
       if (!mounted) return;
       _changeTool(() {
         drawingAction = null;
-        if (erasing) {
-          doc.usePixelEraser = chosen is PixelTip;
-          if (!doc.usePixelEraser) {
-            doc.eraserBrush = null;
-            prefs.eraserId = null;
-          }
-        } else {
-          doc.tool = lastDrawingTip = chosen is InkNib ? DrawingTool.pen : DrawingTool.pencil;
-          doc.pixelTip = null;
-          if (chosen is InkNib) {
-            doc.nib = chosen;
-            prefs.penNib = chosen.name;
-            doc.libraryBrush = null;
-            prefs.penId = null;
-          }
+        doc.usePixelEraser = chosen is PixelTip;
+        if (!doc.usePixelEraser) {
+          doc.eraserBrush = null;
+          prefs.eraserId = null;
         }
         doc.size = doc.preferredSize;
       });

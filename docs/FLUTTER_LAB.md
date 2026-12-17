@@ -38,9 +38,9 @@ Open **Tools → Bucket fill** to fill an enclosed area. **Gaps** sets the large
 
 ## Comparing input on a tablet
 
-1. Open the lab, select Pen, and use Direct round. Draw quick corners, small circles and abrupt stops. Repeat with Stabilized round using the same size, zoom, and speed. The fixed-width tip controls for nib shape and pressure when comparing smoothing.
-2. In the regular editor use Jetpack Round on a normal paint layer with Elastic line off. The native preview can use Android input prediction. Compare the distance from the nib to visible ink in motion and whether the stroke ends where you stopped. Slow-motion video with the pen and screen in the same shot can measure physical delay.
-3. In the lab choose Tilt shader. Hold pressure steady, shade upright, lower the pen toward the glass, then rotate the barrel's leaning direction. Watch the reported angle and mark width. On Android the regular editor's Pencil has a shading transition around 45 degrees. More canvas actions → Diagnostics displays its raw tilt in radians.
+1. Choose Round and set stabilization to zero in Tip Studio. Draw quick corners, small circles and abrupt stops. Repeat with stabilization increased using the same size, zoom, and speed. The fixed-width tip controls for nib shape and pressure when comparing smoothing.
+2. In the regular editor use Round on a normal paint layer with Elastic line off. The native preview can use Android input prediction. Compare the distance from the nib to visible ink in motion and whether the stroke ends where you stopped. Slow-motion video with the pen and screen in the same shot can measure physical delay.
+3. Choose Pencil and hold its tip to open adjustments. Hold pressure steady, shade upright, lower the pen toward the glass, then rotate the barrel's leaning direction. Watch the reported angle and mark width. On Android the regular editor's Pencil has a shading transition around 45 degrees. More canvas actions → Diagnostics displays its raw tilt in radians.
 4. Increase canvas size in the lab's **Canvas and layers** menu. Try more visible layers with marks on each one, a wide brush, repeated undo/redo, and a close/reopen. A large empty canvas uses very little tile memory. A large covered canvas, compositing multiple painted layers, and undoing a broad edit exercise different limits.
 
 On iPad, choose a shortcut for **Double Tap** or **Squeeze** in **Settings → Apple Pencil**. While a drawing is open, the shared editor can switch to the eraser or the previous tool, open Colors, show the current tip adjustments, or open Drawing tools. Double tap requires a compatible Pencil. Squeeze requires Apple Pencil Pro and iPadOS 17.5 or later. Choosing Off leaves the editor alone, and iPadOS handles Run Shortcut.
@@ -147,7 +147,7 @@ The paths share unchanged edits and use the same tile swaps as Undo and Redo. At
 
 Hold a brush or Eraser to show its sliders. The bottom dock has one row. The side dock has one column with Size above Opacity or Strength. Switching tips, including through the library, keeps the controls open and loads the selected tip’s values. Tools without sliders hide the controls until you return. Hold the active tip again or tap the empty desk outside the paper to close them.
 
-Selecting a tip briefly shows its name. During adjustments the center stamp shows the current size and opacity. Short ticks mark the nominal brush diameter even when the imprint is faint.
+Selecting a tip briefly shows its name. During adjustments the center stamp shows the current size and opacity. The imprint has no aiming marks.
 
 Tap a slider’s round thumb to save its current value. The small ticks are saved stops. Slide close to snap, then tap the thumb again to remove that stop. Drag farther away from the track for fine control without snapping. Each tip has up to eight stops per slider. Adding a ninth replaces the oldest. Erasers have separate stops and screen sizes are separate from canvas pixels. Stops are stored in local brush preferences.
 
