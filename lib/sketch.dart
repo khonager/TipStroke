@@ -1905,14 +1905,15 @@ class Sketch {
     if (da == 0 || ((src ^ dst) & 0x00ffffff) == 0) {
       return ((a * 255).round() << 24) | (src & 0x00ffffff);
     }
-    int channel(int shift) =>
-        ((((src >> shift) & 255) * sa + ((dst >> shift) & 255) * da) / a)
-            .round();
     return ((a * 255).round() << 24) |
-        (channel(16) << 16) |
-        (channel(8) << 8) |
-        channel(0);
+        (_overChannel(src >> 16, dst >> 16, sa, da, a) << 16) |
+        (_overChannel(src >> 8, dst >> 8, sa, da, a) << 8) |
+        _overChannel(src, dst, sa, da, a);
   }
+
+  @pragma('vm:prefer-inline')
+  static int _overChannel(int src, int dst, double sa, double da, double a) =>
+      (((src & 255) * sa + (dst & 255) * da) / a).round();
 
   DeskStroke? _desk;
 
@@ -2183,9 +2184,10 @@ class Sketch {
   ({int valley, double coverage})? _fullGraphite;
   ({int valley, double coverage, Offset center, double inner, double variance,
       double skew, double xScale})? _previousGraphite;
-  Uint16List? _graphiteAlphas;
+  Uint32List? _graphiteBlends;
+  Float64List? _graphiteStrength;
   double _graphitePressure = -1;
-  int _graphiteSourceAlpha = -1;
+  int _graphitePigment = -1;
 
   static double _roundedTipDistance(double u, double v, double rounding) {
     final x = u.abs() - (1 - rounding), y = v.abs() - (1 - rounding);
@@ -2495,21 +2497,27 @@ class Sketch {
     // The common case is paint over transparency or over the same color.
     // These 256 entries reproduce source-over exactly at every destination alpha.
     final alphaBlends = partialInk ? Uint32List(256) : null;
-    // Graphite grain is anchored to the document. On the interior of an
-    // unrestricted dab, equal-colored pigment differs only in alpha. Cache
-    // the exact blend for that grain and destination alpha during the stroke.
-    Uint16List? graphiteAlphas;
-    if (graphite && brush == null && unrestricted && opacity == 1 && (pigment >>> 24) != 0 && radius >= 12) {
-      final alpha = pigment >>> 24;
-      if (_graphitePressure != pressure || _graphiteSourceAlpha != alpha) {
-        _graphiteAlphas?.fillRange(0, 65536, 0);
+    // Each grain always has the same coverage at a given pressure. Keep
+    // exact destination/result pairs, including over other pigment colors.
+    final graphiteSpan = graphite && brush == null && unrestricted &&
+        selection == null && opacity == 1 && (pigment >>> 24) != 0 &&
+        radius >= 2 && pixelSize == 1 && sampleX == 0 && sampleY == 0 &&
+        tool != DrawingTool.eraser;
+    Uint32List? graphiteBlends;
+    Float64List? strengths;
+    if (graphiteSpan) {
+      strengths = _graphiteStrength ??= Float64List(256);
+      if (radius >= 12) graphiteBlends = _graphiteBlends ??= Uint32List(8192);
+      if (_graphitePressure != pressure || _graphitePigment != pigment) {
+        _graphiteBlends?.fillRange(4096, 8192, 0);
+        final alpha = (pigment >>> 24) / 255;
+        for (var i = 0; i < 256; i++) {
+          strengths[i] = alpha * _pencilGrainCoverage(i, pressure);
+        }
         _graphitePressure = pressure;
-        _graphiteSourceAlpha = alpha;
+        _graphitePigment = pigment;
       }
-      graphiteAlphas = _graphiteAlphas ??= Uint16List(65536);
     }
-    final graphiteSpan = graphiteAlphas != null && selection == null &&
-        pixelSize == 1 && sampleX == 0 && sampleY == 0 && tool != DrawingTool.eraser;
     // Intervening tile edits invalidate the remembered opaque disk.
     final previousSolid = solidInk && _previousSolidDab?.chisel == false &&
         _previousSolidDab?.pattern == pattern && _previousSolidDab?.pigment == pigment
@@ -2596,6 +2604,12 @@ class Sketch {
       }
       final documentY = sampleY + y * sampleStep;
       final grainRow = documentY * 19349663;
+      if (graphiteSpan) {
+        _graphiteSpan(tiles, y, rowLeft, rowRight, solidStart, solidEnd,
+            grainRow, pressure, pigment, graphiteBlends, strengths!,
+            center.dx, Y, cs, sn, wide, minor, radius);
+        continue;
+      }
       // Android draws the permanent Pencil grain at .38 document px per texel.
       final paperRow = libraryPencil
           ? ((documentY * 50 + 25) ~/ 19 & 255) * 256
@@ -2603,12 +2617,6 @@ class Sketch {
       final pickupRow = (y - top) * pickupWidth - left;
       for (int span = rowLeft; span < rowRight;) {
         if (span == solidStart && span < solidEnd) {
-          if (graphiteSpan) {
-            _graphiteSpan(tiles, y, span, solidEnd, grainRow, pressure,
-                pigment, graphiteAlphas);
-            span = solidEnd;
-            continue;
-          }
           if (pencilMask != null) {
             // The stroke uses maximum coverage. A stronger, fully covered
             // interior already owns the same paper grain in the overlap.
@@ -2715,18 +2723,7 @@ class Sketch {
               smudged ?? (unrestricted ? (tile?[offset] ?? 0) : read(x, y));
           final documentX = sampleX + x * sampleStep;
           int value;
-          if (graphiteAlphas != null && edge == 1 &&
-              ((old >>> 24) == 0 || ((old ^ pigment) & 0xffffff) == 0)) {
-            final grain = ((documentX * 73856093) ^ grainRow) & 255;
-            final index = (grain << 8) | (old >>> 24);
-            var cached = graphiteAlphas[index];
-            if (cached == 0) {
-              final coverage = _pencilGrainCoverage(grain, pressure);
-              cached = (blend(old, pigment, coverage) >>> 24) + 1;
-              graphiteAlphas[index] = cached;
-            }
-            value = ((cached - 1) << 24) | (pigment & 0xffffff);
-          } else if (picked != null) {
+          if (picked != null) {
             // Mix premultiplied colors so wet pigment can also be lifted off paper.
             final t = smudgeMix * edge * (1 - math.min(1.0, d * d));
             value = _mixPixels(old, picked, t);
@@ -2820,10 +2817,12 @@ class Sketch {
     }
   }
 
-  // Same grain and source-over as the tilted tip's edge, without doing
-  // the rotation and distance calculation on every interior pixel.
+  // Visit each tile row once, including both antialiased edges. Small
+  // contacts use direct blends to avoid clearing a table for a few pixels.
   void _graphiteSpan(Map<int, Uint32List> tiles, int y, int x, int end,
-      int grainRow, double pressure, int pigment, Uint16List alphas) {
+      int startFull, int endFull, int grainRow, double pressure, int pigment,
+      Uint32List? blends, Float64List strengths, double cx, double dy, double cs, double sn,
+      double wide, double minor, double radius) {
     final tileRow = (y ~/ tileSize) * _stride;
     while (x < end) {
       final key = tileRow + x ~/ tileSize;
@@ -2834,17 +2833,26 @@ class Sketch {
       for (; x < stop; x++, offset++) {
         final old = tile?[offset] ?? 0;
         final grain = ((x * 73856093) ^ grainRow) & 255;
-        final int value;
-        if (old >>> 24 == 0 || ((old ^ pigment) & 0xffffff) == 0) {
-          final index = (grain << 8) | (old >>> 24);
-          var cached = alphas[index];
-          if (cached == 0) {
-            cached = (blend(old, pigment, _pencilGrainCoverage(grain, pressure)) >>> 24) + 1;
-            alphas[index] = cached;
-          }
-          value = ((cached - 1) << 24) | (pigment & 0xffffff);
+        int value;
+        if (x < startFull || x >= endFull) {
+          final dx = x + .5 - cx;
+          final u = (dx * cs + dy * sn) / wide;
+          final v = (dy * cs - dx * sn) / minor;
+          final edge = (1 - math.sqrt(u * u + v * v)) * radius + .5;
+          if (edge <= 0) continue;
+          value = blend(old, pigment,
+              math.min(1.0, edge) * _pencilGrainCoverage(grain, pressure));
+        } else if (blends == null) {
+          value = _sourceOver(old, pigment, strengths[grain]);
         } else {
-          value = blend(old, pigment, _pencilGrainCoverage(grain, pressure));
+          // A collision only replaces an entry. Zero results are uncached.
+          final index = grain | (((old >>> 24) ^ old) & 15) << 8;
+          value = blends[index + 4096];
+          if (value == 0 || blends[index] != old) {
+            value = _sourceOver(old, pigment, strengths[grain]);
+            blends[index] = old;
+            blends[index + 4096] = value;
+          }
         }
         if (old == value) continue;
         writable ??= _writableStrokeTile(tiles, key, tile);
@@ -3364,7 +3372,9 @@ class Sketch {
     _smudgeFootprint = null;
     _smudgeWeightsReady = false;
     _inkCoverage = null;
-    _graphiteAlphas = null;
+    _graphiteBlends = null;
+    _graphiteStrength = null;
+    _graphitePressure = -1;
     _fullGraphite = null;
     _previousGraphite = null;
     if (erasingPhoto) {
@@ -3450,7 +3460,9 @@ class Sketch {
     _smudgeFootprint = null;
     _smudgeWeightsReady = false;
     _inkCoverage = null;
-    _graphiteAlphas = null;
+    _graphiteBlends = null;
+    _graphiteStrength = null;
+    _graphitePressure = -1;
     _fullGraphite = null;
     _previousGraphite = null;
     _cancelSelectionPreview();

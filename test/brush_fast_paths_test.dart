@@ -111,6 +111,41 @@ void main() {
       }
     },
   );
+  test('graphite blends follow pigment and contact changes across tiles', () {
+    for (final nib in [InkNib.tiltShading, null]) {
+      final fast = Sketch(width: 177, height: 151);
+      final reference = Sketch(width: 177, height: 151)
+        ..region = PixelSelection.rectangle(const Rect.fromLTWH(0, 0, 177, 151));
+      for (final doc in [fast, reference]) {
+        doc
+          ..tool = DrawingTool.pen
+          ..nib = InkNib.direct
+          ..color = 0x7f624751
+          ..size = 98
+          ..start(const Offset(120, 110), 1, 0, 0)
+          ..finish()
+          ..tool = nib == null ? DrawingTool.pencil : DrawingTool.pen
+          ..nib = nib ?? InkNib.pressure;
+        for (final size in [9.0, 48.0, 310.0]) {
+          doc
+            ..size = size
+            ..color = 0xb0123456
+            ..start(const Offset(121.5, 120.5), .95, 1.2, .7)
+            ..extend(const Offset(130.2, 132.4), .95, 1.2, .7)
+            ..color = 0xb0cc4433
+            ..extend(const Offset(118.2, 123.1), .95, 1.2, -.4)
+            ..extend(const Offset(156.4, 101.2), .1, .6, .3)
+            ..extend(const Offset(109.1, 87.6), .95, 1.2, .7)
+            ..finish();
+        }
+      }
+      for (var i = 0; i < fast.tileCount; i++) {
+        expect(fast.rawPaintTile(i, 0), reference.rawPaintTile(i, 0),
+            reason: '$nib tile $i');
+      }
+    }
+  });
+
   test('unrestricted overlapping dabs match the full selection path', () async {
     final factory = await BrushPreferences(File('none'), []).factoryShelf();
     for (final id in [

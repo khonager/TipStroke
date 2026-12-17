@@ -1309,3 +1309,30 @@ Linked-color paint uploads derive premultiplied texture samples directly from ti
 ### Eraser spans
 
 On unrestricted paint, erasers skip empty runs and update a touched tile once per changed scanline span. Solid round erasers clear the interior in runs and evaluate the antialiased edge separately. Photo masks record those runs even over transparent pixels. Reference layers, linked paint and constrained coverage retain their per-pixel rules.
+
+## Tilt shader and Sketch pencil on mixed colors
+
+The two built-in graphite tips reuse 256 source alpha values for constant
+pressure and pigment. For wider contacts, a 4,096-entry table also checks
+the entire destination pixel before reusing a blend. A collision recomputes
+the pixel. The stroke owns at most 34 KiB of lookup arrays, down from
+128 KiB for the previous wide-contact cache. Edge pixels still evaluate
+the rotated ellipse. The library Pencil has its own coverage model.
+
+Run `flutter test tool/graphite_benchmark_test.dart -r expanded`. This local
+Linux Flutter debug comparison against `cf2521fa` uses a 1024 × 768 canvas,
+a tilted sweep with changing pressure and alternating pigments, a separate
+16 px warm-up run for each tip and four measured passes of 12 frames each.
+Each frame includes two input samples. The benchmark completes every sweep
+without the phone test's 750 ms timeout. All eight final checksums matched.
+
+| Diameter | Tilt shader p95 before → after | Sketch pencil p95 before → after |
+| --- | --- | --- |
+| 16 px | 21.03 → 10.62 ms | 11.70 → 4.15 ms |
+| 96 px | 70.18 → 34.50 ms | 31.19 → 14.61 ms |
+| 512 px | 286.99 → 109.07 ms | 114.89 → 43.98 ms |
+| 65536 px | 165.22 → 15.87 ms | 150.06 → 21.41 ms |
+
+At maximum size the same grain covers nearly the whole canvas repeatedly,
+which favors reuse. Moving partial coverage at 512 px remains expensive.
+Repeat Stress v2.2 in Android release mode on the S25 to measure device impact.

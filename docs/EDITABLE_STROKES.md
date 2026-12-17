@@ -4,6 +4,8 @@
 
 **M4 input check** · The desk preview now uses the live renderer’s brush footprints. Shape adjustments replace the preview, and editable stroke replay and saved drawings omit it. The renderer captures the Pencil tilt confirmed over three readings and retains the original pressure, speed and bearing for queued samples. Replay uses that recorded tilt directly. Soft airbrush and ink previews use bounded temporary gradient dabs. Edge tests cover undo as one stroke and cancellation. On the S25, draw a tilted Pencil stroke across the edge twice, recolor it in Edit strokes and check that shading and crossings stay aligned. Measure pen-up latency with pending paint.
 
+**M4 graphite verification** · Tilt shader and Sketch pencil now cache mixed pigment blends during a stroke. The recorded gesture format stays unchanged. The [side sweep benchmark](../tool/graphite_benchmark_test.dart) checks final pixels against `cf2521fa` with editable strokes enabled. Next, compare Stress v2.2 on S25, then recolor a tilted stroke over another pigment and check tile boundaries and Undo.
+
 ## Where to resume
 
 Draw pressure-sensitive Bubbles over ink. Open **Canvas actions → Edit strokes** and pick the ink by number, color, tip and diameter. Use the eye to temporarily hide it, check what was underneath, and show it again. Adjust width, color or opacity, then Cancel. Repeat and Apply. Check that the bubble remains on top and can still be relit. Verify Undo, Redo and a save made during preview. With just one mark the command is **Edit last stroke**.
