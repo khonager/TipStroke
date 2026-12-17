@@ -35,23 +35,20 @@ Future<void> showLayersPanel(
               (window.width * .67).clamp(260.0, 312.0),
               math.min(560, window.height * (window.height > window.width ? .55 : .84)),
             ),
-            child: ChromeIsland(
-              key: const ValueKey('layers-palette'),
-              child: LayoutBuilder(builder: (_, bounds) => _LayerControls(
-                doc: doc,
-                thumbnails: thumbnails,
-                onPreview: onPreview,
-                onCanvasTransform: onCanvasTransform,
-                onCanvasFilter: onCanvasFilter,
-                onMediaTrack: onMediaTrack,
-                onMediaClip: onMediaClip,
-                onMediaTransform: onMediaTransform,
-                onChanged: onChanged,
-                visibleDocumentRect: visibleDocumentRect,
-                floating: true,
-                height: bounds.maxHeight,
-              )),
-            ),
+            child: LayoutBuilder(builder: (_, bounds) => _LayerControls(
+              doc: doc,
+              thumbnails: thumbnails,
+              onPreview: onPreview,
+              onCanvasTransform: onCanvasTransform,
+              onCanvasFilter: onCanvasFilter,
+              onMediaTrack: onMediaTrack,
+              onMediaClip: onMediaClip,
+              onMediaTransform: onMediaTransform,
+              onChanged: onChanged,
+              visibleDocumentRect: visibleDocumentRect,
+              floating: true,
+              height: bounds.maxHeight,
+            )),
           ),
         ],
       );
@@ -75,6 +72,21 @@ class _OpacityLabel extends StatelessWidget {
       Text('$prefix${(value * 100).round()}%', style: style),
     ],
   );
+}
+
+// Keep the real slider mounted and stationary, even inside a scrolled row.
+class _OpacityClip extends CustomClipper<RRect> {
+  _OpacityClip(this.track) : super(reclip: track);
+
+  final ValueNotifier<Rect?> track;
+
+  @override
+  RRect getClip(Size size) => track.value == null
+      ? RRect.fromRectAndRadius(Offset.zero & size, Radius.zero)
+      : RRect.fromRectAndRadius(track.value!, const Radius.circular(15));
+
+  @override
+  bool shouldReclip(_OpacityClip oldClipper) => track != oldClipper.track;
 }
 
 class _LayerControls extends StatefulWidget {
@@ -135,6 +147,7 @@ class _LayerControlsState extends State<_LayerControls>
   Offset _dragPoint = Offset.zero, _dragStart = Offset.zero;
   final draftOpacity = ValueNotifier<double?>(null);
   final _opacityFrame = _LayerPreviewFrame();
+  final _opacityTrack = ValueNotifier<Rect?>(null);
   String? opacityLayer;
   String? expandedLayer, editableName;
   bool importing = false;
@@ -168,6 +181,7 @@ class _LayerControlsState extends State<_LayerControls>
     clearOpacity();
     doc.releaseOpacityPreviewCache();
     draftOpacity.dispose();
+    _opacityTrack.dispose();
     scroll.dispose();
     super.dispose();
   }
@@ -458,6 +472,7 @@ class _LayerControlsState extends State<_LayerControls>
     if (opacityLayer == null) return;
     _opacityFrame.cancel();
     opacityLayer = null;
+    _opacityTrack.value = null;
     draftOpacity.value = null;
     if (doc.clearLayerAppearancePreview()) widget.onPreview?.call();
   }
@@ -1159,7 +1174,7 @@ class _LayerControlsState extends State<_LayerControls>
           const TextStyle(fontSize: 12, color: Color(0xffd5d3d5)),
           prefix: 'Opacity ',
         );
-        final slider = Semantics(
+        Widget buildSlider(BuildContext sliderContext) => Semantics(
           label: label,
           child: Listener(
             onPointerCancel: (_) => clearOpacity(),
@@ -1167,7 +1182,16 @@ class _LayerControlsState extends State<_LayerControls>
               value: opacity,
               activeColor: accent,
               inactiveColor: const Color(0xff49484e),
-              onChangeStart: (_) => opacityLayer = id,
+              onChangeStart: (_) {
+                opacityLayer = id;
+                if (!widget.floating) return;
+                final slider = sliderContext.findRenderObject() as RenderBox;
+                final origin = slider.localToGlobal(
+                  Offset.zero,
+                  ancestor: this.context.findRenderObject(),
+                );
+                _opacityTrack.value = origin & slider.size;
+              },
               onChanged: (v) {
                 if (opacityLayer != id ||
                     index >= doc.layerCount ||
@@ -1202,6 +1226,7 @@ class _LayerControlsState extends State<_LayerControls>
             ),
           ),
         );
+        final slider = Builder(builder: buildSlider);
         return Padding(
           padding: const EdgeInsets.fromLTRB(8, 3, 5, 0),
           child: LayoutBuilder(
@@ -1609,7 +1634,7 @@ class _LayerControlsState extends State<_LayerControls>
               footer,
             ],
           );
-    return Theme(
+    final panel = Theme(
       data: Theme.of(context).copyWith(
         brightness: Brightness.dark,
         iconButtonTheme: IconButtonThemeData(
@@ -1622,6 +1647,14 @@ class _LayerControlsState extends State<_LayerControls>
       child: PopScope(
         canPop: !importing,
         child: AbsorbPointer(absorbing: importing, child: contents),
+      ),
+    );
+    return ClipRRect(
+      clipper: _OpacityClip(_opacityTrack),
+      child: ChromeIsland(
+        key: const ValueKey('layers-palette'),
+        color: canvasControlSurface.withValues(alpha: 1),
+        child: panel,
       ),
     );
   }

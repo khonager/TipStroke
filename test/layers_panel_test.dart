@@ -693,6 +693,39 @@ void main() {
     },
   );
 
+  testWidgets('expanded opacity shows only the slider until cancellation', (t) async {
+    final doc = Sketch();
+    await openLayers(t, doc, const Size(390, 844), textScale: 1.4);
+    final palette = find.byKey(const ValueKey('layers-palette'));
+    final surface = find.descendant(of: palette, matching: find.byType(Material)).first;
+    expect(t.widget<Material>(surface).color!.a, 1);
+    await t.tap(find.byTooltip('Expand settings for Layer 1'));
+    await t.pumpAndSettle();
+
+    final slider = find.byType(Slider);
+    final close = find.byTooltip('Close layers').hitTestable();
+    final blend = find.byTooltip('Choose blend mode').hitTestable();
+    expect(close, findsOneWidget);
+    expect(blend, findsOneWidget);
+    final before = t.getRect(slider);
+    final gesture = await t.startGesture(before.center);
+    await gesture.moveBy(const Offset(-35, 0));
+    await t.pump();
+    expect(close, findsNothing);
+    expect(blend, findsNothing);
+    expect(find.textContaining('Opacity ').hitTestable(), findsNothing);
+    expect(slider.hitTestable(), findsOneWidget);
+    expect(t.getRect(slider), before);
+
+    await gesture.cancel();
+    await t.pumpAndSettle();
+    expect(close, findsOneWidget);
+    expect(blend, findsOneWidget);
+    expect(t.getRect(slider), before);
+    expect(t.widget<Slider>(slider).value, 1);
+    expect(doc.layerOpacity(0), 1);
+  });
+
   testWidgets(
     'the palette opens above a bottom anchor, scrolls to the primary layer and commits opacity once',
     (t) async {
@@ -731,6 +764,8 @@ void main() {
       expect(previews, 1);
       final percent = (t.widget<Slider>(slider).value * 100).round();
       expect(t.getRect(slider), trackBefore);
+      expect(slider.hitTestable(), findsOneWidget);
+      expect(find.byTooltip('Close layers').hitTestable(), findsNothing);
       expect(trackBoundary.debugAsymmetricPaintCount, greaterThan(0));
       expect(find.text('Opacity $percent%'), findsOneWidget);
       expect(find.text('$percent%'), findsOneWidget);
@@ -742,6 +777,7 @@ void main() {
       await gesture.moveBy(const Offset(14, 0));
       await gesture.up();
       await t.pumpAndSettle();
+      expect(find.byTooltip('Close layers').hitTestable(), findsOneWidget);
       expect(doc.layerOpacity(0), lessThan(1));
       expect(doc.undoCount, steps + 1);
       expect(
