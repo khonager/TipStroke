@@ -92,14 +92,14 @@ data class BrushPreset(
             pressureToSize = PressureCurve(.2f, 1f, 1f), pressureToOpacity = PressureCurve(1f, 1f, 1f),
             ink = InkBrush())
         val jetpackInk = listOf(
-            BlankInk.copy(id = BrushId("jetpack-round-v1"), displayName = "Jetpack Round"),
-            BlankInk.copy(id = BrushId("jetpack-stamp-v1"), displayName = "Jetpack Stamp",
+            BlankInk.copy(id = BrushId("jetpack-round-v1"), displayName = "Round"),
+            BlankInk.copy(id = BrushId("jetpack-stamp-v1"), displayName = "Stamp",
                 baseSizePx = 180f, spacing = .02f, stabilization = 0f, pressureToSize = PressureCurve(1f, 1f),
                 ink = InkBrush(particles = true, accumulate = true, flow = .5834822f, rotationDegrees = 10.057312f)),
-            BlankInk.copy(id = BrushId("jetpack-graphite-v1"), displayName = "Jetpack Graphite",
+            BlankInk.copy(id = BrushId("jetpack-graphite-v1"), displayName = "Textured Graphite",
                 baseSizePx = 24f, opacity = .8f, pressureToOpacity = PressureCurve(.15f, 1f, 1f),
                 ink = InkBrush(texture = InkTexture.GRAPHITE, aspectRatio = .5f, particles = true, flow = .15f, tiltSize = 1.5f)),
-            BlankInk.copy(id = BrushId("jetpack-soft-v1"), displayName = "Jetpack Soft",
+            BlankInk.copy(id = BrushId("jetpack-soft-v1"), displayName = "Soft Spray",
                 // Ink spaces particles in base-size units, even when pressure shrinks
                 // the tip to 20%. Keep overlap dense at that smallest default width.
                 // Quarter flow compensates for the fourfold particle density.
