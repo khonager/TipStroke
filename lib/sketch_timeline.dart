@@ -837,7 +837,7 @@ extension ImageMotion on Sketch {
     final layer = _layers[_active];
     if (layer.activePhoto == null ||
         layer.locked ||
-        !layer.visible ||
+        !layer.shown ||
         !mediaDrawingActive)
       return false;
     final startId = frameId(start), w = width, h = height, layerIndex = _active;

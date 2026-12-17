@@ -36,7 +36,7 @@ extension SelectionEdits on Sketch {
       _selectedLayers.every(
         (l) =>
             (mediaDrawingActive || l.backgroundTiles != null) &&
-            l.visible &&
+            l.shown &&
             !l.locked &&
             (l.photo != null
                 ? photoAtFrame(_layers.indexOf(l), selectedFrame) != null
@@ -114,7 +114,7 @@ extension SelectionEdits on Sketch {
       _selectedLayers.every(
         (l) =>
             (mediaDrawingActive || l.backgroundTiles != null) &&
-            l.visible &&
+            l.shown &&
             l.photo == null,
       ) &&
       layerCount + selectedLayerCount <= Sketch.maxLayers;

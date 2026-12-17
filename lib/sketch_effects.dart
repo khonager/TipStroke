@@ -6,7 +6,7 @@ extension SketchEffects on Sketch {
 
   bool canPreviewFilterOnCanvas(int index) {
     final layer = _layers[index];
-    if (!layer.visible || layer.opacity == 0) return false;
+    if (!layer.shown || layer.strength == 0) return false;
     final source = _filterSource(layer);
     // Even the widest motion kernel reaches at most two neighboring tiles on
     // either side. Keep the transient full-resolution replacement under 3 MiB.
@@ -31,14 +31,14 @@ extension SketchEffects on Sketch {
 
   bool canOverlayFilterPreview(int index) {
     final layer = _layers[index];
-    return layer.visible &&
-        layer.opacity > 0 &&
+    return layer.shown &&
+        layer.strength > 0 &&
         layer.blendMode == LayerBlendMode.normal &&
         layer.clipSourceId == null &&
         layer.activePhoto?.coverageOnly != true &&
         !_hasOnionNeighbors &&
         (mediaDrawingActive || layer.backgroundTiles != null) &&
-        !_layers.skip(index + 1).any((other) => other.visible);
+        !_layers.skip(index + 1).any((other) => other.shown);
   }
 
   Future<Map<int, Uint32List>?> renderFilterPreview(
@@ -135,8 +135,8 @@ extension SketchEffects on Sketch {
         activeColorizeOutput >= 0)
       return false;
     final line = _layers[_active];
-    final hints = _Layer(name: 'Colorize hints')..groupId = line.groupId;
-    final output = _Layer(name: 'Colorize mask')..groupId = line.groupId;
+    final hints = _Layer(name: 'Colorize hints')..group = line.group;
+    final output = _Layer(name: 'Colorize mask')..group = line.group;
     return _insertLayers(
       [output, hints],
       _active + 1,
@@ -245,7 +245,7 @@ extension SketchEffects on Sketch {
       return false;
     if (create) {
       final result = _Layer(name: '${source.name} · ${settings.kind.label}')
-        ..groupId = source.groupId
+        ..group = source.group
         ..opacity = source.opacity
         ..blendMode = source.blendMode
         ..clipSourceId = source.clipSourceId
@@ -343,7 +343,7 @@ extension SketchEffects on Sketch {
       }
       return _installGenerated(
         _Layer(name: 'Colorize')
-          ..groupId = a.groupId
+          ..group = a.group
           ..colorize = data,
         output,
         _layers.indexOf(a),

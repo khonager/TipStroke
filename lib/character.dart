@@ -126,7 +126,7 @@ extension CharacterEditor on Sketch {
           (l) => l.part?.character == part.character,
           orElse: () => _layers[_active],
         );
-    layer.groupId = anchor.groupId;
+    layer.group = anchor.group;
     return _insertLayers(
       [layer],
       _layers.indexOf(anchor) + 1,
@@ -162,7 +162,7 @@ extension CharacterEditor on Sketch {
       final copy = _Layer()
         ..restoreMetadata(source.metadata())
         ..id = ''
-        ..groupId = null
+        ..group = null
         ..part = (character: name, slot: p.slot, choice: p.choice);
       if (source.backgroundTiles case final tiles?)
         copy.backgroundTiles = CelTiles.snapshotOf(tiles);

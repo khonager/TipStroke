@@ -3,7 +3,7 @@ part of 'sketch.dart';
 extension FloodFill on Sketch {
   String? get colorDropUnavailableReason {
     final layer = _layers[_active];
-    if (layer.photo != null || !layer.visible || layer.opacity <= 0) {
+    if (layer.photo != null || !layer.shown || layer.strength <= 0) {
       return 'Choose a visible paint layer to fill.';
     }
     if (layer.locked) return 'Unlock the layer to fill it.';

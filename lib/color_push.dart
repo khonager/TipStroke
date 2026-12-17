@@ -5,9 +5,9 @@ extension ColorPushStroke on Sketch {
     cancel();
     final layer = _layers[_active];
     if (!point.isFinite ||
-        !layer.visible ||
+        !layer.shown ||
         layer.locked ||
-        layer.opacity <= 0 ||
+        layer.strength <= 0 ||
         layer.activePhoto != null ||
         !_hasActiveCel)
       return false;

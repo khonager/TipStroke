@@ -1602,7 +1602,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
   Future<void> _editCanvasFilter(String id) async {
     final layer = doc.indexOfLayerId(id);
     if (layer < 0 || !mounted) return;
-    final opacity = doc.layerOpacity(layer);
+    final opacity = doc.effectiveLayerOpacity(layer);
     final applied = await editFilter(
       context, doc, layer,
       repaintCanvas: () => surface.currentState?._schedule(),
@@ -4261,7 +4261,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
           () => motionOverlay = (
             pose: pose,
             image: source,
-            opacity: doc.layerOpacity(layer),
+            opacity: doc.effectiveLayerOpacity(layer),
           ),
         );
       } else {
@@ -4321,7 +4321,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
     final layer = rawVersions[index]?.$1;
     if (layer == null || layer >= widget.doc.layerCount) return 1;
     final isolated = widget.doc.isolatedPaint;
-    return isolated?.index == layer ? isolated!.opacity : widget.doc.layerOpacity(layer);
+    return isolated?.index == layer ? isolated!.opacity : widget.doc.effectiveLayerOpacity(layer);
   }
 
   // During a single paint, repeated tile buffers have identical pixels. Cloned
@@ -4507,7 +4507,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
       if (image == null) continue;
       final layer = rawVersions[index]?.$1;
       ink.color = Colors.white.withValues(alpha: layer == null || layer >= doc.layerCount
-          ? 1 : doc.layerOpacity(layer));
+          ? 1 : doc.effectiveLayerOpacity(layer));
       canvas.drawImageRect(image, Rect.fromLTWH(0, 0, image.width.toDouble(),
           image.height.toDouble()), rect, ink);
     }
@@ -5731,7 +5731,7 @@ class _CanvasPainter extends CustomPainter {
           final previousLayer = rawImageLayer(index);
           ink.color = previousLayer == null ? Colors.white
               : previousLayer == isolated?.index ? rawTint
-              : previousLayer < doc.layerCount ? Colors.white.withValues(alpha: doc.layerOpacity(previousLayer))
+              : previousLayer < doc.layerCount ? Colors.white.withValues(alpha: doc.effectiveLayerOpacity(previousLayer))
               : Colors.white;
           final revealing =
               inside != null && outside != null && fillFeedback.affects(index, revision);

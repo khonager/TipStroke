@@ -5,9 +5,15 @@ typedef LayerDropRow = ({
   String? group,
   Rect? bounds,
   Rect? thumbnail,
+  Rect? heading,
 });
 
-typedef LayerDropTarget = ({String id, bool above, double? lineY});
+typedef LayerDropTarget = ({
+  String id,
+  bool above,
+  double? lineY,
+  Rect? highlight,
+});
 
 /// Rows are in visual order (frontmost first). The thumbnail column groups
 /// and its gaps have no drop target.
@@ -23,6 +29,25 @@ LayerDropTarget? locateLayerDrop(
   double? thumbnailRight;
   for (final row in rows) {
     final thumb = row.thumbnail;
+    if (row.group != null && row.group != group) {
+      // Keep the outside edges available for reordering around the group.
+      final heading = row.heading;
+      if (heading != null && heading.contains(point)) {
+        return (id: row.id, above: true, lineY: null, highlight: heading);
+      }
+      final bounds = row.bounds;
+      if (bounds != null && thumb != null) {
+        final middle = Rect.fromLTRB(
+          bounds.left,
+          thumb.top,
+          bounds.right,
+          thumb.bottom,
+        );
+        if (middle.contains(point)) {
+          return (id: row.id, above: true, lineY: null, highlight: middle);
+        }
+      }
+    }
     if (thumb == null) continue;
     if (thumbnailRight == null || thumb.right > thumbnailRight) {
       thumbnailRight = thumb.right;
@@ -33,7 +58,7 @@ LayerDropTarget? locateLayerDrop(
       if (row.id != source &&
           (group == null || group != row.group) &&
           row.thumbnail?.contains(point) == true) {
-        return (id: row.id, above: true, lineY: null);
+        return (id: row.id, above: true, lineY: null, highlight: row.thumbnail);
       }
     }
     return null;
@@ -62,5 +87,10 @@ LayerDropTarget? locateLayerDrop(
     return null;
   }
   final above = boundary <= from;
-  return (id: rows[above ? boundary : boundary - 1].id, above: above, lineY: y);
+  return (
+    id: rows[above ? boundary : boundary - 1].id,
+    above: above,
+    lineY: y,
+    highlight: null,
+  );
 }

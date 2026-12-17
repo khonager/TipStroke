@@ -74,7 +74,7 @@ extension ReplacePaint on Sketch {
     final key = y ~/ Sketch.tileSize * Sketch._stride + x ~/ Sketch.tileSize;
     for (var i = layerCount - 1; i >= 0; i--) {
       final layer = _layers[i];
-      if (!layers.contains(i) || !layer.visible || layer.opacity == 0) continue;
+      if (!layers.contains(i) || !layer.shown || layer.strength == 0) continue;
       final tile = _framePreviewTile(layer, frameId(frame), key);
       final pixel =
           tile?[(y % Sketch.tileSize) * Sketch.tileSize +

@@ -38,8 +38,8 @@ Future<({String name, Sketch sketch, String? notice})> importEditableNativeCopy(
       reference != null && (newCopy || photos.contains(reference));
   bool writable(int i) =>
       doc.layerPhoto(i) == null &&
-      doc.isLayerVisible(i) &&
-      doc.layerOpacity(i) > 0 &&
+      doc.isLayerShown(i) &&
+      doc.effectiveLayerOpacity(i) > 0 &&
       !doc.isLayerLocked(i) &&
       !doc.isAlphaLocked(i) &&
       (!doc.isReferenceLayer(i) || releaseReference) &&
@@ -53,8 +53,8 @@ Future<({String name, Sketch sketch, String? notice})> importEditableNativeCopy(
     // target, paint should be visible over the image as well as over bare paper.
     final topImage = photos.lastWhere(
       (i) =>
-          doc.isLayerVisible(i) &&
-          doc.layerOpacity(i) > 0 &&
+          doc.isLayerShown(i) &&
+          doc.effectiveLayerOpacity(i) > 0 &&
           doc.photoAtFrame(i, doc.selectedFrame) != null,
       orElse: () => -1,
     );

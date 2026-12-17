@@ -132,6 +132,7 @@ class _LayerControlsState extends State<_LayerControls>
     initialScrollOffset: _layerTop(doc.activeLayer),
   );
   final _rowKeys = <String, GlobalKey>{},
+      _headingKeys = <String, GlobalKey>{},
       _thumbnailKeys = <String, GlobalKey>{};
   ScrollableState? _dragScroll;
   EdgeDraggingAutoScroller? _mediaScroll;
@@ -149,7 +150,7 @@ class _LayerControlsState extends State<_LayerControls>
   final _opacityFrame = _LayerPreviewFrame();
   final _opacityTrack = ValueNotifier<Rect?>(null);
   String? opacityLayer;
-  String? expandedLayer, editableName;
+  String? expandedLayer, expandedGroup, editableName;
   bool importing = false;
   String? importError;
 
@@ -217,6 +218,7 @@ class _LayerControlsState extends State<_LayerControls>
         id: doc.layerId(i),
         group: doc.layerGroup(i),
         bounds: _bounds(_rowKeys[doc.layerId(i)]?.currentContext),
+        heading: _bounds(_headingKeys[doc.layerId(i)]?.currentContext),
         thumbnail: _bounds(_thumbnailKeys[doc.layerId(i)]?.currentContext),
       ),
   ];
@@ -364,6 +366,7 @@ class _LayerControlsState extends State<_LayerControls>
         : locateLayerDrop(_dropRows(), id, point, viewport);
     _clearDrag();
     if (id == null || target == null) return;
+    expandedGroup = null;
     update(
       doc.dropLayer(
         _findLayer(id),
@@ -401,12 +404,7 @@ class _LayerControlsState extends State<_LayerControls>
     final origin = box.localToGlobal(Offset.zero);
     final local = _dragPoint - origin;
     final line = target?.lineY;
-    final thumb = line != null || target == null
-        ? null
-        : rows
-              .firstWhere((row) => row.id == target.id)
-              .thumbnail
-              ?.shift(-origin);
+    final highlight = target?.highlight?.shift(-origin);
     return IgnorePointer(
       child: Stack(
         children: [
@@ -419,10 +417,10 @@ class _LayerControlsState extends State<_LayerControls>
               height: 2,
               child: const ColoredBox(color: dropColor),
             ),
-          if (thumb != null)
+          if (highlight != null)
             Positioned.fromRect(
               key: const ValueKey('layer-group-target'),
-              rect: thumb,
+              rect: highlight,
               child: DecoratedBox(
                 decoration: BoxDecoration(
                   border: Border.all(color: dropColor, width: 2),
@@ -479,6 +477,10 @@ class _LayerControlsState extends State<_LayerControls>
 
   void update(bool changed) {
     if (!changed) return;
+    if (expandedGroup != null &&
+        !List.generate(doc.layerCount, doc.layerGroup).contains(expandedGroup)) {
+      expandedGroup = null;
+    }
     widget.onChanged();
     if (mounted) setState(() {});
   }
@@ -563,21 +565,24 @@ class _LayerControlsState extends State<_LayerControls>
     final open = expand && expandedLayer != id;
     clearOpacity();
     setState(() {
+      expandedGroup = null;
       expandedLayer = open ? id : null;
       editableName = id;
     });
     update(doc.selectLayer(index));
-    if (open) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        final row = _rowKeys[id]?.currentContext;
-        if (mounted && row != null && expandedLayer == id) {
-          Scrollable.ensureVisible(
-            row,
-            alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
-          );
-        }
-      });
-    }
+    if (open) _revealSettings(id);
+  }
+
+  void _revealSettings(String id) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final row = _rowKeys[id]?.currentContext;
+      if (mounted && row != null) {
+        Scrollable.ensureVisible(
+          row,
+          alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
+        );
+      }
+    });
   }
 
   Widget actionIcon(
@@ -605,7 +610,9 @@ class _LayerControlsState extends State<_LayerControls>
   );
 
   Widget _groupHeading(int index) {
-    final group = doc.layerGroup(index);
+    final group = doc.layerGroup(index)!;
+    final visible = doc.isGroupVisible(index);
+    final open = expandedGroup == group;
     var count = 0, selected = true;
     for (int i = 0; i < doc.layerCount; i++) {
       if (doc.layerGroup(i) != group) continue;
@@ -613,6 +620,7 @@ class _LayerControlsState extends State<_LayerControls>
       if (!doc.isLayerSelected(i)) selected = false;
     }
     return SizedBox(
+      key: _headingKeys.putIfAbsent(doc.layerId(index), GlobalKey.new),
       height: groupHeadingHeight,
       child: Row(
         children: [
@@ -631,19 +639,45 @@ class _LayerControlsState extends State<_LayerControls>
                     selected ? Icons.check : Icons.folder_outlined,
                     size: 16,
                   ),
-                  label: Text(
-                    'Group · $count layers',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+                  label: LayoutBuilder(
+                    builder: (context, bounds) => Text(
+                      bounds.maxWidth < MediaQuery.textScalerOf(context).scale(112)
+                          ? 'Group ($count)'
+                          : 'Group · $count layers',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
                   ),
                 ),
               ),
             ),
           ),
           actionIcon(
+            'Group opacity',
+            Text(
+              '${(doc.groupOpacity(index) * 100).round()}%',
+              style: TextStyle(fontSize: 11, color: open ? accent : null),
+            ),
+            () {
+              setState(() {
+                expandedGroup = open ? null : group;
+                expandedLayer = null;
+              });
+              if (!open) _revealSettings(doc.layerId(index));
+            },
+          ),
+          actionIcon(
+            visible ? 'Hide group' : 'Show group',
+            TipIcon(visible ? Icons.visibility_outlined : Icons.visibility_off_outlined),
+            () => update(doc.setGroupAppearance(index, visible: !visible)),
+          ),
+          actionIcon(
             'Ungroup',
             const TipIcon(Icons.layers_clear_outlined),
-            () => update(doc.ungroup(index)),
+            () {
+              expandedGroup = null;
+              update(doc.ungroup(index));
+            },
           ),
         ],
       ),
@@ -657,7 +691,11 @@ class _LayerControlsState extends State<_LayerControls>
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (_startsGroup(i)) _groupHeading(i),
+        if (_startsGroup(i)) ...[
+          _groupHeading(i),
+          if (expandedGroup == doc.layerGroup(i))
+            _opacitySlider(i, label: 'Group opacity', group: true),
+        ],
         SizedBox(
           height: rowHeight,
           child: _LayerDragGesture(
@@ -1162,14 +1200,17 @@ class _LayerControlsState extends State<_LayerControls>
     ],
   );
 
-  Widget _opacitySlider(int index, {required String label}) {
-    final id = doc.layerId(index);
+  Widget _opacitySlider(int index, {required String label, bool group = false}) {
+    final layerId = doc.layerId(index);
+    final groupId = group ? doc.layerGroup(index) : null;
+    final id = group ? 'group:$groupId' : layerId;
+    bool valid() => index < doc.layerCount && doc.layerId(index) == layerId &&
+        (!group || doc.layerGroup(index) == groupId);
     final controls = ValueListenableBuilder<double?>(
       valueListenable: draftOpacity,
       builder: (context, draft, _) {
-        final opacity = opacityLayer == id
-            ? draft ?? doc.layerOpacity(index)
-            : doc.layerOpacity(index);
+        final saved = group ? doc.groupOpacity(index) : doc.layerOpacity(index);
+        final opacity = opacityLayer == id ? draft ?? saved : saved;
         final percentage = _OpacityLabel(
           opacity,
           const TextStyle(fontSize: 12, color: Color(0xffd5d3d5)),
@@ -1194,34 +1235,26 @@ class _LayerControlsState extends State<_LayerControls>
                 _opacityTrack.value = origin & slider.size;
               },
               onChanged: (v) {
-                if (opacityLayer != id ||
-                    index >= doc.layerCount ||
-                    doc.layerId(index) != id)
-                  return;
+                if (opacityLayer != id || !valid()) return;
                 draftOpacity.value = v;
                 _opacityFrame.schedule(() {
                   final draft = draftOpacity.value;
-                  if (opacityLayer != id ||
-                      index >= doc.layerCount ||
-                      doc.layerId(index) != id ||
-                      draft == null) {
-                    return;
+                  if (opacityLayer != id || !valid() || draft == null) return;
+                  if (group) {
+                    doc.previewGroupOpacity(index, draft);
+                  } else {
+                    doc.previewLayerAppearance(index, draft, doc.layerBlendMode(index));
                   }
-                  doc.previewLayerAppearance(
-                    index,
-                    draft,
-                    doc.layerBlendMode(index),
-                  );
                   widget.onPreview?.call();
                 });
               },
               onChangeEnd: (v) {
                 final target = opacityLayer;
                 clearOpacity();
-                if (target == id &&
-                    index < doc.layerCount &&
-                    doc.layerId(index) == id) {
-                  update(doc.setLayerOpacity(index, v));
+                if (target == id && valid()) {
+                  update(group
+                      ? doc.setGroupAppearance(index, opacity: v)
+                      : doc.setLayerOpacity(index, v));
                 }
               },
             ),
@@ -1275,11 +1308,22 @@ class _LayerControlsState extends State<_LayerControls>
             )
           : Theme.of(context).textTheme.titleMedium,
     );
+    void groupSelection() {
+      expandedGroup = expandedLayer = null;
+      update(doc.groupSelectedLayers());
+      revealActive();
+    }
     final header = Padding(
       padding: EdgeInsets.fromLTRB(floating ? 14 : 0, 3, floating ? 4 : 0, 0),
       child: Row(
         children: [
           Expanded(child: title),
+          if (!floating && doc.canGroupSelection)
+            actionIcon(
+              'Group selected layers',
+              const TipIcon(Icons.create_new_folder_outlined),
+              groupSelection,
+            ),
           if (doc.selectedLayerCount > 1)
             actionIcon(
               'Duplicate ${doc.selectedLayerCount} selected layers',
@@ -1366,7 +1410,7 @@ class _LayerControlsState extends State<_LayerControls>
       mainAxisSize: MainAxisSize.min,
       children: [
         const Divider(height: 1, color: Color(0xff3d3c41)),
-        if (expandedLayer != doc.layerId(active))
+        if (expandedLayer != doc.layerId(active) && expandedGroup == null)
           _opacitySlider(active, label: 'Active layer opacity'),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 7),
@@ -1377,7 +1421,19 @@ class _LayerControlsState extends State<_LayerControls>
                 const TipIcon(Icons.reorder),
                 doc.layerCount > 1 ? _arrangeLayers : null,
               ),
-              const Spacer(),
+              if (doc.canGroupSelection)
+                Expanded(
+                  child: Tooltip(
+                    message: 'Group selected layers',
+                    child: TextButton.icon(
+                      onPressed: groupSelection,
+                      icon: const TipIcon(Icons.create_new_folder_outlined),
+                      label: const FittedBox(fit: BoxFit.scaleDown, child: Text('Group')),
+                    ),
+                  ),
+                )
+              else
+                const Spacer(),
               actionIcon(
                 'Active layer settings',
                 const TipIcon(Icons.tune),

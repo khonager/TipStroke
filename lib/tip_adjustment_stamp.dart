@@ -247,7 +247,7 @@ Future<void> _revealUnderInk(
   final layer = doc.activeLayer;
   final blocked =
       doc.isLayerLocked(layer) ||
-      !doc.isLayerVisible(layer) ||
+      !doc.isLayerShown(layer) ||
       doc.layerPhoto(layer) != null;
   for (var y = 0; y < height; y++) {
     final sy = (center.dy + (y + .5 - height / 2) * request.step).floor();

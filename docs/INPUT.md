@@ -22,7 +22,7 @@ When ordinary freehand painting runs behind, a fine blue trail connects the last
 - In the shared editor, quickly pinch inward with two fingers and release to fit the canvas to its saved orientation. When rotation ends, the nearest 90° turn becomes that page’s default. A slight tilt stays in the current view until Fit or reopen. Rotate back to change the default again. The ordinary pinch still zooms continuously while both fingers are down. A slow pinch, a substantial rebound, a third finger, or a canceled gesture leaves the manual camera position in place.
 - Use **Select** to outline an area. Drag inside it to move pixels, or tap **Modify** to change the boundary. Choosing a tip keeps the selection active for painting and erasing. On an image layer the selection constrains erasing, while moving the image moves it as a whole.
 - Selecting a layer keeps the layer list compact. Its chevron expands settings below the row, with icon actions and inline opacity/image-scale sliders. Tap the chevron again or select another layer to collapse. Back/Front buttons are removed; long-press drag reorders layers.
-- In the Layers panel, hold a layer row to drag it. Rows stay in place until release. Over the name/control side, a blue line marks the nearest legal gap and a label says which layer or group it is above/below. The thumbnail column is reserved for grouping: a preview highlights and the label says Group with/Add to group; gaps in that column do nothing. The panel scrolls when a dragged layer nears its top or bottom edge, gradually speeding up toward the edge. A right swipe still adds a layer to the multi-layer selection.
+- In the Layers panel, hold a layer row to drag it. Rows stay in place until release. Over the name/control side, a blue line marks the nearest legal gap and a label says which layer or group it is above/below. Drop on a thumbnail to group two layers. To join an existing group, drop on its heading, a member thumbnail or the middle of a member row. A blue outline marks the target. The panel scrolls when a dragged layer nears its top or bottom edge, gradually speeding up toward the edge. A right swipe still adds a layer to the multi-layer selection.
 - In the shared editor, erasing with multiple layers selected previews the erase on all eligible layers. Lifting commits the paint and editable photo masks in one undo step. Cancel restores the original tiles. Hidden, locked and transparency-locked layers are skipped. Image masks retain their original source pixels.
 - **Canvas actions → Canvas preview** shows the full drawing independently of the canvas zoom. Drag the window to move it, pull a corner to resize it, and drag the window past either side to tuck it. The tucked handle looks like a bead of liquid paint. Tap to restore or pull it inward 36 logical pixels. A shorter pull settles back against the edge. The 44 × 48 touch target stays fixed during the stretch. To remove the preview, drag it to the trash target or choose **Hide canvas preview**.
 - **Canvas actions → Hide controls** keeps the drawing active and expands the workspace. Tap **Show drawing controls** or press Android Back to restore the controls.
@@ -130,7 +130,9 @@ Drawing-progress recording stores an image transform only when the last finger r
 
 Layer dragging uses pointer positions in the stationary list container and a small floating name label. Rows and thumbnails stay fixed while targeting (except during edge scrolling), so a target cannot slide away beneath the pointer. The insertion guide follows the pointer rather than the grabbed row edge. Cancelling a drag leaves the order unchanged.
 
-Tap a group heading to select every member; swipe individual rows right to add or remove layers from the selection. Erasing applies each native segment to all selected paint layers and selected image masks, respecting the marquee in each target’s coordinates. Cancelling restores every target. A completed multi-layer erase is one bounded undo operation on the primary layer.
+Swipe rows right or tap thumbnails to change the selection. With multiple layers selected, tap **Group** to gather them at the highest selected layer in their existing order. Tap the folder to select all members. The group eye hides or shows the whole group without changing individual visibility. Tap the percentage to adjust group opacity. It multiplies each member’s own opacity, including layers added later. Dragging shows just the slider and releasing creates one undo step. Ungrouping removes the group settings and restores each member’s own appearance.
+
+Erasing applies each native segment to all selected paint layers and selected image masks, respecting the marquee in each target’s coordinates. Cancelling restores every target. A completed multi-layer erase is one bounded undo operation on the primary layer.
 
 ### Layer panel drag lifecycle and space
 
@@ -161,7 +163,7 @@ Phone landscape uses narrow side rails rather than top toolbars. Floating adjust
 
 The orange row outline follows the actual primary layer selection during a drag.
 The source row stays visible but dimmed. A blue insertion guide with a dot appears
-only on the name/control side; grouping highlights only the target preview.
+only on the name/control side; grouping outlines the target heading, row or thumbnail.
 The header announces the pending action, and a compact floating name label leaves
 the thumbnail targets visible. Crossing gaps in the thumbnail column never
 creates an insertion guide or reorders on release.
@@ -467,7 +469,7 @@ Layer names are editable directly in the layer row, including while settings are
 collapsed. Done or leaving the field commits a nonblank name as one rename.
 Expanded settings show blend/opacity and image scale without a repeated name.
 The Layers popup uses the same translucent background as the canvas controls.
-Dragging either layer opacity slider leaves only the slider and its translucent
+Dragging a layer or group opacity slider leaves only the slider and its translucent
 background visible over the live canvas. Release to commit the change
 or cancel to restore the previous opacity. Both bring back the full popup.
 Image placement uses the scale slider, canvas transform, fit and original-size

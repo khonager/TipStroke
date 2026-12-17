@@ -96,7 +96,7 @@ class _PhotoMotionState extends State<_PhotoMotion>
     ),
     [
       for (var i = 0; i < widget.doc.layerCount; i++)
-        if (i != widget.doc.activeLayer && widget.doc.isLayerVisible(i))
+        if (i != widget.doc.activeLayer && widget.doc.isLayerShown(i))
           if (widget.doc.photoAtFrame(i, start) case final photo?) photo,
     ],
   );

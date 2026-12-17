@@ -6,7 +6,7 @@ export 'video_edit.dart';
 import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui';
-import 'package:flutter/foundation.dart' show listEquals;
+import 'package:flutter/foundation.dart' show listEquals, mapEquals;
 import 'photo_layer.dart';
 import 'photo_mask_projection.dart';
 import 'layer_blend.dart';
@@ -56,12 +56,23 @@ enum DrawingTool { pencil, pen, eraser, smudge, select }
 
 enum InkNib { pressure, direct, chisel, stabilized, tiltShading }
 
+class _LayerGroup {
+  _LayerGroup(this.id, {this.visible = true, this.opacity = 1});
+  final String id;
+  bool visible;
+  double opacity;
+}
+
 class _Layer {
   _Layer({this.name = ''});
   final thumbnailIdentity = Object();
   String name;
   String id = '';
-  String? clipSourceId, groupId, filterSourceId;
+  String? clipSourceId, filterSourceId;
+  _LayerGroup? group;
+  String? get groupId => group?.id;
+  bool get shown => visible && (group?.visible ?? true);
+  double get strength => opacity * (group?.opacity ?? 1);
   CharacterPart? part;
   int? linkedColor;
   String? pageColorId;
@@ -114,9 +125,16 @@ class _Layer {
       if (clipSourceId != null) 'clipSourceId': clipSourceId,
       if (groupId != null) 'groupId': groupId,
       if (part case final p?) 'characterPart': [p.character, p.slot, p.choice],
-      'visible':
-          visible && (!rasterPreview || activePhoto?.coverageOnly != true),
-      'opacity': opacity,
+      // Keep the effective appearance readable by existing raster consumers.
+      'visible': shown && (!rasterPreview || activePhoto?.coverageOnly != true),
+      'opacity': strength,
+      if (!rasterPreview && group != null && (!group!.visible || group!.opacity != 1))
+        'groupAppearance': {
+          'visible': group!.visible,
+          'opacity': group!.opacity,
+          'memberVisible': visible,
+          'memberOpacity': opacity,
+        },
       'blendMode': blendMode.storage,
       'alphaLocked': alphaLocked,
       'locked': locked,
@@ -176,7 +194,7 @@ class _Layer {
     pageColorId = values['pageColorId'] as String?;
     id = priorId as String? ?? '';
     clipSourceId = clip as String?;
-    groupId = group as String?;
+    if (group is String) this.group = _LayerGroup(group);
     part = _readPart(values['characterPart']);
     final colors = values['colorizeMask'],
         effect = values['filter'],
@@ -201,6 +219,24 @@ class _Layer {
     name = title;
     visible = shown;
     opacity = strength.toDouble();
+    final appearance = values['groupAppearance'];
+    if (appearance != null && this.group != null) {
+      if (appearance is! Map ||
+          appearance['visible'] is! bool || appearance['memberVisible'] is! bool ||
+          appearance['opacity'] is! num || appearance['memberOpacity'] is! num) {
+        throw const FormatException('Invalid group appearance');
+      }
+      final scale = (appearance['opacity'] as num).toDouble();
+      final member = (appearance['memberOpacity'] as num).toDouble();
+      if (!scale.isFinite || scale < 0 || scale > 1 ||
+          !member.isFinite || member < 0 || member > 1) {
+        throw const FormatException('Invalid group opacity');
+      }
+      this.group!.visible = appearance['visible'] as bool;
+      this.group!.opacity = scale;
+      visible = appearance['memberVisible'] as bool;
+      opacity = member;
+    }
     blendMode = LayerBlendMode.fromStorage(mode);
     alphaLocked = lock;
     locked = values['locked'] as bool? ?? false;
@@ -409,6 +445,10 @@ class Sketch {
         maskBytes: maskBytes,
         rasterPreview: currentFrameOnly,
       );
+      if (showAppearancePreview && (_groupPreview != null || _dropAppearance.isNotEmpty)) {
+        metadata['opacity'] = _displayOpacity(layer);
+        metadata['visible'] = _displayVisible(layer) && layer.activePhoto?.coverageOnly != true;
+      }
       final preview = showAppearancePreview ? _layerPreview : null;
       if (preview != null && identical(preview.layer, layer)) {
         metadata['opacity'] = preview.opacity;
@@ -416,7 +456,7 @@ class Sketch {
       }
       if (otherFrame) {
         final photo = layer.photoPoses[previewFrameId] ?? layer.photo;
-        metadata['visible'] = layer.visible && photo?.coverageOnly != true;
+        metadata['visible'] = layer.shown && photo?.coverageOnly != true;
       }
       // Retain hidden clipping sources. Other invisible paint cannot contribute
       // to a display preview, including an inactive cel still on compressed tiles.
@@ -754,11 +794,11 @@ class Sketch {
       ((color >>> 24) * opacity).round() << 24 | (color & 0xffffff);
   // Normal source-over layers can be drawn directly onto the paper by the renderer.
   bool get needsBackgroundInTiles =>
-      _layers.any((l) => l.visible && l.blendMode != LayerBlendMode.normal);
+      _layers.any((l) => l.shown && l.blendMode != LayerBlendMode.normal);
 
   ({_Layer layer, double opacity, LayerBlendMode mode})? _layerPreview;
   bool get previewingLayerOpacity =>
-      _layerPreview != null && _layerPreview!.opacity != _layerPreview!.layer.opacity;
+      _groupPreview != null || _layerPreview != null && _layerPreview!.opacity != _layerPreview!.layer.strength;
 
   bool get _hasOnionNeighbors => _onionPreview && _onionOpacity > 0 &&
       ((_onionBefore > 0 && _selectedFrame > 0) ||
@@ -772,9 +812,9 @@ class Sketch {
         displayNeedsBackgroundInTiles) return null;
     final layer = preview?.layer ?? _layers[_active];
     if (_layers.length > 1 && layer.existingTiles.isEmpty) return null;
-    if (!layer.visible || layer.photo != null || layer.clipSourceId != null ||
+    if (!_displayVisible(layer) || layer.photo != null || layer.clipSourceId != null ||
         layer.blendMode != LayerBlendMode.normal) return null;
-    return (index: _layers.indexOf(layer), opacity: preview?.opacity ?? layer.opacity);
+    return (index: _layers.indexOf(layer), opacity: preview?.opacity ?? _displayOpacity(layer));
   }
 
   bool isIsolatedPaintTile(int index, int layerIndex) {
@@ -783,7 +823,7 @@ class Sketch {
     if (!_layers[layerIndex].existingTiles.containsKey(key)) return false;
     for (var i = 0; i < _layers.length; i++) {
       final other = _layers[i];
-      if (i != layerIndex && other.visible && other.opacity > 0 && other.existingTiles.containsKey(key)) {
+      if (i != layerIndex && _displayVisible(other) && _displayOpacity(other) > 0 && other.existingTiles.containsKey(key)) {
         return false;
       }
     }
@@ -800,10 +840,10 @@ class Sketch {
   }
 
   bool canInterpolateLayerOpacity(int index) =>
-      _validLayer(index) && _layers.length >= 2 && _layers[index].visible &&
+      _validLayer(index) && _layers.length >= 2 && _layers[index].shown &&
       _canCacheOpacity && _paperPreview == null && previewBase == null &&
       effectiveBackground >>> 24 == 255 &&
-      !_layers.any((layer) => layer.visible && (layer.activePhoto != null ||
+      !_layers.any((layer) => layer.shown && (layer.activePhoto != null ||
           layer.clipSourceId != null || layer.blendMode != LayerBlendMode.normal));
 
   (Uint32List, Uint32List)? opacityEndpoints(int index, int layerIndex) {
@@ -834,11 +874,11 @@ class Sketch {
   bool get displayNeedsBackgroundInTiles {
     if (previewMediaAbove.isNotEmpty) return true;
     final preview = _layerPreview;
-    if (preview == null) return needsBackgroundInTiles;
+    if (preview == null && _dropAppearance.isEmpty) return needsBackgroundInTiles;
     return _layers.any(
       (layer) =>
-          layer.visible &&
-          (identical(layer, preview.layer) ? preview.mode : layer.blendMode) !=
+          _displayVisible(layer) &&
+          (preview != null && identical(layer, preview.layer) ? preview.mode : layer.blendMode) !=
               LayerBlendMode.normal,
     );
   }
@@ -857,11 +897,36 @@ class Sketch {
 
   void _touchDisplay() => _layers.forEach(_touchLayerAppearance);
 
+  (_LayerGroup, double)? _groupPreview;
+
+  void previewGroupOpacity(int index, double opacity) {
+    if (!_validLayer(index) || !opacity.isFinite) return;
+    final group = _layers[index].group;
+    if (group == null) return;
+    if (_layerPreview != null || (_groupPreview != null && _groupPreview!.$1 != group)) {
+      clearLayerAppearancePreview();
+    }
+    _groupPreview = (group, opacity.clamp(0.0, 1.0));
+    for (final layer in _layers) {
+      if (layer.group == group) _touchLayerAppearance(layer);
+    }
+  }
+
+  bool _displayVisible(_Layer layer) => _dropAppearance[layer]?.visible ?? layer.shown;
+
+  double _displayOpacity(_Layer layer) {
+    final preview = _groupPreview;
+    return preview != null && layer.group == preview.$1
+        ? layer.opacity * preview.$2
+        : _dropAppearance[layer]?.opacity ?? layer.strength;
+  }
+
   void previewLayerAppearance(int i, double opacity, LayerBlendMode mode) {
     if (!_validLayer(i) || !opacity.isFinite) return;
     final layer = _layers[i];
+    if (_groupPreview != null) clearLayerAppearancePreview();
     final previous = _layerPreview;
-    final next = (layer: layer, opacity: opacity.clamp(0.0, 1.0), mode: mode);
+    final next = (layer: layer, opacity: opacity.clamp(0.0, 1.0) * (layer.group?.opacity ?? 1), mode: mode);
     if (previous == next) return;
     _lastOpacityBlend = null;
     if (!identical(_opacityPrefixLayer, layer)) {
@@ -885,6 +950,11 @@ class Sketch {
   }
 
   bool clearLayerAppearancePreview() {
+    if (_groupPreview != null) {
+      _groupPreview = null;
+      _touchDisplay();
+      return true;
+    }
     final previous = _layerPreview;
     if (previous == null) return false;
     final usedBackdrop = displayNeedsBackgroundInTiles;
@@ -920,7 +990,7 @@ class Sketch {
       return null;
     }
     final layer = _layers[layerIndex];
-    return layer.visible && layer.blendMode == LayerBlendMode.normal
+    return layer.shown && layer.blendMode == LayerBlendMode.normal
         ? layer
         : null;
   }
@@ -942,8 +1012,8 @@ class Sketch {
     final target = layer.existingTiles;
     final neighbors = [
       for (final other in (includeForeground ? _layers : _layers.take(layerIndex)))
-        if (!identical(other, layer) && other.visible &&
-            other.opacity > 0 &&
+        if (!identical(other, layer) && other.shown &&
+            other.strength > 0 &&
             other.activePhoto?.coverageOnly != true)
           other.existingTiles,
     ];
@@ -1042,9 +1112,9 @@ class Sketch {
   int get layerCount => _layers.length;
   int get allocatedTileCount =>
       _layers.fold(0, (n, layer) => n + layer.existingTiles.length);
-  bool get activeLayerVisible => _layers[_active].visible;
+  bool get activeLayerVisible => _layers[_active].shown;
   bool get activeLayerOnTop =>
-      activeLayerVisible && !_layers.skip(_active + 1).any((l) => l.visible);
+      activeLayerVisible && !_layers.skip(_active + 1).any((l) => l.shown);
   Iterable<Uint32List> get tiles => _layers[_active].existingTiles.values;
 
   final _branches = <UndoBranch>[];
@@ -1414,7 +1484,7 @@ class Sketch {
     double? opacityOverride,
     LayerBlendMode? modeOverride,
   }) {
-    var opacity = opacityOverride ?? layer.opacity;
+    var opacity = opacityOverride ?? layer.strength;
     if (masks != null) {
       for (final mask in masks) {
         opacity *= (mask[offset] >>> 24) / 255;
@@ -1428,7 +1498,7 @@ class Sketch {
 
   bool _canPreviewErase(int i) {
     final layer = _layers[i];
-    return isLayerSelected(i) && layer.visible && layer.opacity > 0 &&
+    return isLayerSelected(i) && layer.shown && layer.strength > 0 &&
         !layer.locked && !layer.alphaLocked && !layer.reference &&
         (layer.photo == null || !hasReferenceLayer);
   }
@@ -1477,9 +1547,9 @@ class Sketch {
           (isLayerSelected(i) && (!photosOnlySelection || photo != null)) != selectedLayers) continue;
       var opacity = originalImageColors && photo != null
           ? 1.0
-          : layer.opacity;
+          : layer.strength;
       if ((!mediaDrawingActive && layer.backgroundTiles == null) ||
-          !layer.visible ||
+          !layer.shown ||
           opacity <= 0 ||
           photo?.coverageOnly == true)
         continue;
@@ -1668,10 +1738,12 @@ class Sketch {
       final preview = identical(layer, layerPreview?.layer)
           ? layerPreview
           : null;
-      final opacity = index == opacityOverride?.$1 ? opacityOverride!.$2 : preview?.opacity ?? layer.opacity;
+      final opacity = index == opacityOverride?.$1
+          ? opacityOverride!.$2
+          : preview?.opacity ?? (showAppearancePreview ? _displayOpacity(layer) : layer.strength);
       final mode = preview?.mode ?? layer.blendMode;
       if ((!mediaDrawingActive && layer.backgroundTiles == null) ||
-          !layer.visible ||
+          !(showAppearancePreview ? _displayVisible(layer) : layer.shown) ||
           opacity <= 0 ||
           layer.activePhoto?.coverageOnly == true)
         continue;
@@ -3656,7 +3728,7 @@ class Sketch {
     void Function(bool added)? onToggle,
     int extraHistoryTiles = 0,
   }) {
-    layer.groupId = _layers[_active].groupId;
+    layer.group = _layers[_active].group;
     return _insertLayers(
       [layer],
       _active + 1,
@@ -3722,7 +3794,7 @@ class Sketch {
       copies.add(copy);
       ids[source.id] = copy.id;
     }
-    final groupIds = <String, String>{},
+    final groupIds = <String, _LayerGroup>{},
         occupied = _layers.map((l) => l.groupId).toSet();
     for (final copy in copies) {
       copy.clipSourceId = ids[copy.clipSourceId] ?? copy.clipSourceId;
@@ -3735,14 +3807,15 @@ class Sketch {
         });
       }
       final group = copy.groupId;
+      if (copies.length == 1) copy.group = originals.single.group;
       if (group != null && copies.length > 1) {
         if (originals.where((l) => l.groupId == group).length < 2) {
-          copy.groupId = null;
+          copy.group = null;
         } else {
-          copy.groupId = groupIds.putIfAbsent(group, () {
+          copy.group = groupIds.putIfAbsent(group, () {
             var n = 1;
             while (!occupied.add('group-$n')) n++;
-            return 'group-$n';
+            return _LayerGroup('group-$n', visible: copy.group!.visible, opacity: copy.group!.opacity);
           });
         }
       }
@@ -3806,7 +3879,7 @@ class Sketch {
         for (final l in clipped) {
           l.clipSourceId = null;
         }
-        if (group.length == 1) group.single.groupId = null;
+        if (group.length == 1) group.single.group = null;
         _active = deleted == prior
             ? math.min(index, layerCount - 1)
             : _layers.indexOf(prior);
@@ -3819,7 +3892,7 @@ class Sketch {
         for (final l in clipped) {
           l.clipSourceId = deleted.id;
         }
-        if (group.length == 1) group.single.groupId = deleted.groupId;
+        if (group.length == 1) group.single.group = deleted.group;
         _active = _layers.indexOf(prior);
         _additionalLayers.addAll(previousSelection.where((l) => l != prior));
       }
@@ -3868,10 +3941,13 @@ class Sketch {
       throw const FormatException('Merge exceeds the undo budget.');
     }
 
+    // When the group survives, its multiplier still applies to the merged layer.
+    final retainGroup = lower.group != null &&
+        _layers.any((l) => l != lower && l != upper && l.group == lower.group);
     final flattened = _Layer(name: lower.name)
       ..id = lower.id
       ..frameId = lower.frameId
-      ..groupId = lower.groupId
+      ..group = lower.group
       ..visible = lower.visible || upper.visible
       ..alphaLocked = lower.alphaLocked
       ..reference = lower.reference || upper.reference;
@@ -3879,9 +3955,11 @@ class Sketch {
       final output = Uint32List(tilePixels);
       for (final layer in sources) {
         final tile = layer.tiles[key];
+        final local = retainGroup && layer.group == lower.group;
+        final opacity = local ? layer.opacity : layer.strength;
         if (tile == null ||
-            !layer.visible ||
-            layer.opacity <= 0 ||
+            !(local ? layer.visible : layer.shown) ||
+            opacity <= 0 ||
             layer.activePhoto?.coverageOnly == true) {
           continue;
         }
@@ -3898,6 +3976,7 @@ class Sketch {
               source,
               pixel,
               masks,
+              opacityOverride: opacity,
             );
           }
         }
@@ -3934,7 +4013,7 @@ class Sketch {
         for (final layer in filters) {
           layer.filterSourceId = flattened.id;
         }
-        singleton?.groupId = null;
+        singleton?.group = null;
         _active = index - 1;
       } else {
         _layers.replaceRange(index - 1, index, sources);
@@ -3944,7 +4023,7 @@ class Sketch {
         for (final layer in filters) {
           layer.filterSourceId = upper.id;
         }
-        singleton?.groupId = group;
+        singleton?.group = upper.group;
         _active = _layers.indexOf(prior);
         _additionalLayers.addAll(
           previousSelection.where((layer) => layer != prior),
@@ -3985,21 +4064,38 @@ class Sketch {
 
   List<_Layer>? _dropPreviewOrder;
   _Layer? _dropPreviewSource;
+  var _dropAppearance = <_Layer, ({bool visible, double opacity})>{};
 
   bool previewLayerDrop(int from, int to, {required bool above, required bool group}) {
     final plan = _planLayerDrop(from, to, above: above, group: group);
     if (plan == null) return clearLayerDropPreview();
     final order = plan.$1;
-    if (listEquals(_dropPreviewOrder ?? _layers, order)) return false;
+    // Joining a group can change appearance even without a change of order.
+    // Leaving a pair can also dissolve the remaining member's group.
+    final appearance = <_Layer, ({bool visible, double opacity})>{};
+    for (final layer in order) {
+      final id = plan.$2[layer];
+      if (id == layer.groupId) continue;
+      final destination = id == null ? null : _layers[to].group;
+      final visible = layer.visible && (destination?.visible ?? true);
+      final opacity = layer.opacity * (destination?.opacity ?? 1);
+      if (visible != layer.shown || opacity != layer.strength) {
+        appearance[layer] = (visible: visible, opacity: opacity);
+      }
+    }
+    if (listEquals(_dropPreviewOrder ?? _layers, order) &&
+        mapEquals(_dropAppearance, appearance)) return false;
     _dropPreviewSource = _layers[from];
     _dropPreviewOrder = order;
-    _invalidateLayerDrop();
+    _invalidateLayerDrop(appearance);
     return true;
   }
 
-  void _invalidateLayerDrop() {
+  void _invalidateLayerDrop(Map<_Layer, ({bool visible, double opacity})> next) {
+    final changed = _dropAppearance.isNotEmpty || next.isNotEmpty;
+    _dropAppearance = next;
     // A media overlay can extend beyond the paint of the row it follows.
-    if (previewMediaAbove.isNotEmpty) {
+    if (changed || previewMediaAbove.isNotEmpty) {
       _touchDisplay();
     } else {
       _touchLayerAppearance(_dropPreviewSource!, preview: true);
@@ -4009,7 +4105,7 @@ class Sketch {
   bool clearLayerDropPreview() {
     if (_dropPreviewOrder == null) return false;
     _dropPreviewOrder = null;
-    _invalidateLayerDrop();
+    _invalidateLayerDrop({});
     _dropPreviewSource = null;
     return true;
   }
@@ -4093,7 +4189,26 @@ class Sketch {
     return _reorder(order, {for (final l in _layers) l: l.groupId});
   }
 
+  // Resolve IDs once so undo restores the original group and its controls.
+  void Function() _groupSwap(Map<_Layer, String?> ids) {
+    final groups = {for (final l in _layers) if (l.group != null) l.groupId!: l.group!};
+    final changes = <_Layer, _LayerGroup?>{};
+    ids.forEach((layer, id) {
+      if (id != layer.groupId) {
+        changes[layer] = id == null ? null : groups.putIfAbsent(id, () => _LayerGroup(id));
+      }
+    });
+    return () {
+      for (final layer in changes.keys) {
+        final previous = layer.group;
+        layer.group = changes[layer];
+        changes[layer] = previous;
+      }
+    };
+  }
+
   bool _reorder(List<_Layer> order, Map<_Layer, String?> groups) {
+    final swapGroups = _groupSwap(groups);
     cancel();
     selection = null;
     void swap() {
@@ -4102,12 +4217,8 @@ class Sketch {
         ..clear()
         ..addAll(order);
       order = oldOrder;
-      for (final l in _layers) {
-        final previous = l.groupId;
-        l.groupId = groups[l];
-        groups[l] = previous;
-        l.tiles.keys.forEach(_touch);
-      }
+      swapGroups();
+      _touchDisplay();
       _active = _layers.indexOf(selected);
     }
 
@@ -4125,7 +4236,10 @@ class Sketch {
   }
 
   static void _prepareLayerLinks(List<_Layer> layers) {
+    final groups = <String, _LayerGroup>{};
     for (final layer in layers) {
+      final group = layer.group;
+      if (group != null) layer.group = groups.putIfAbsent(group.id, () => group);
       if (layer.id.isEmpty) layer.id = _unusedLayerId(layers);
     }
     final byId = {for (final layer in layers) layer.id: layer};
@@ -4181,7 +4295,63 @@ class Sketch {
   }
 
   bool setLayerGroup(int i, String? id) =>
-      _changeLayer<String?>(i, id, (l) => l.groupId, (l, v) => l.groupId = v);
+      _validLayer(i) && layerGroup(i) != id && _swapGroups({_layers[i]: id});
+
+  bool get canGroupSelection {
+    if (_additionalLayers.isEmpty) return false;
+    final selected = _selectedLayers;
+    if (selected.length < 2) return false;
+    final group = selected.first.group;
+    return group == null || selected.any((l) => l.group != group) ||
+        _layers.any((l) => l.group == group && !selected.contains(l));
+  }
+
+  bool groupSelectedLayers() {
+    if (!canGroupSelection) return false;
+    final selected = _selectedLayers;
+    final rest = _layers.where((l) => !selected.contains(l)).toList();
+    // Gather at the top selected row without splitting a remaining group.
+    var at = _layers.indexOf(selected.last) + 1 - selected.length;
+    final anchor = selected.last.group;
+    while (anchor != null && at < rest.length && rest[at].group == anchor) {
+      at++;
+    }
+    final id = _unusedGroupId();
+    final groups = {for (final l in rest) l: l.groupId};
+    for (final l in rest) {
+      if (l.group != null && !rest.any((other) => other != l && other.group == l.group)) {
+        groups[l] = null;
+      }
+    }
+    for (final l in selected) {
+      groups[l] = id;
+    }
+    return _reorder(rest..insertAll(at, selected), groups);
+  }
+
+  bool isGroupVisible(int index) => _layers[index].group?.visible ?? true;
+  double groupOpacity(int index) => _layers[index].group?.opacity ?? 1;
+  double effectiveLayerOpacity(int index) => _layers[index].strength;
+
+  bool setGroupAppearance(int index, {bool? visible, double? opacity}) {
+    if (!_validLayer(index) || opacity?.isFinite == false) return false;
+    final group = _layers[index].group;
+    if (group == null) return false;
+    var next = (visible ?? group.visible, opacity?.clamp(0.0, 1.0) ?? group.opacity);
+    if (next == (group.visible, group.opacity)) return false;
+    cancel();
+    void swap() {
+      final previous = (group.visible, group.opacity);
+      group.visible = next.$1;
+      group.opacity = next.$2;
+      next = previous;
+      _touchDisplay();
+    }
+    swap();
+    _remember(1, swap);
+    return true;
+  }
+
   bool groupWithBelow(int i) {
     if (i <= 0 || !_validLayer(i)) return false;
     final below = _layers[i - 1], target = _layers[i];
@@ -4207,12 +4377,10 @@ class Sketch {
 
   bool _swapGroups(Map<_Layer, String?> changes) {
     cancel();
+    final swapGroups = _groupSwap(changes);
     void swap() {
-      for (final layer in changes.keys) {
-        final old = layer.groupId;
-        layer.groupId = changes[layer];
-        changes[layer] = old;
-      }
+      swapGroups();
+      _touchDisplay();
     }
 
     swap();
@@ -4399,8 +4567,8 @@ class Sketch {
     }
     bool writable(_Layer layer) =>
         layer.photo == null &&
-        layer.visible &&
-        layer.opacity > 0 &&
+        layer.shown &&
+        layer.strength > 0 &&
         !layer.locked &&
         !layer.alphaLocked &&
         !layer.reference &&
@@ -4417,10 +4585,10 @@ class Sketch {
         'to draw above this photo.',
       );
     }
-    final paint = existing ?? (_newPaintLayer()..groupId = anchor.groupId);
+    final paint = existing ?? (_newPaintLayer()..group = anchor.group);
     final layer = _Layer(name: name)
       ..frameId = frame
-      ..groupId = anchor.groupId
+      ..group = anchor.group
       ..photo = photo
       ..photoPoses[frame] = photo;
     for (final entry in rendered.entries) {
@@ -4592,6 +4760,7 @@ class Sketch {
   }
 
   bool isLayerVisible(int index) => _layers[index].visible;
+  bool isLayerShown(int index) => _layers[index].shown;
 
   bool setLayerVisible(int index, bool visible) {
     if (index < 0 || index >= layerCount || _layers[index].visible == visible)

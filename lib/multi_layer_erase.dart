@@ -15,8 +15,8 @@ extension _MultiLayerErase on Sketch {
     final targets = <_EraseTarget>[];
     for (final layer in _selectedLayers) {
       if ((!mediaDrawingActive && layer.backgroundTiles == null) ||
-          !layer.visible ||
-          layer.opacity <= 0 ||
+          !layer.shown ||
+          layer.strength <= 0 ||
           layer.locked ||
           layer.alphaLocked ||
           layer.reference) {
