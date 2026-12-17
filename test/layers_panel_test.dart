@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ink_lab/document_settings.dart';
+import 'package:ink_lab/editor_chrome.dart' show canvasControlSurface;
 import 'package:ink_lab/layer_thumbnail.dart';
 import 'package:ink_lab/sketch.dart';
 import 'package:ink_lab/photo_import.dart';
@@ -698,7 +699,7 @@ void main() {
     await openLayers(t, doc, const Size(390, 844), textScale: 1.4);
     final palette = find.byKey(const ValueKey('layers-palette'));
     final surface = find.descendant(of: palette, matching: find.byType(Material)).first;
-    expect(t.widget<Material>(surface).color!.a, 1);
+    expect(t.widget<Material>(surface).color, canvasControlSurface);
     await t.tap(find.byTooltip('Expand settings for Layer 1'));
     await t.pumpAndSettle();
 
@@ -716,6 +717,9 @@ void main() {
     expect(find.textContaining('Opacity ').hitTestable(), findsNothing);
     expect(slider.hitTestable(), findsOneWidget);
     expect(t.getRect(slider), before);
+    final settings = find.ancestor(of: slider, matching: find.byType(Material)).first;
+    expect(t.widget<Material>(settings).color, Colors.transparent);
+    expect(t.widget<Material>(surface).color, canvasControlSurface);
 
     await gesture.cancel();
     await t.pumpAndSettle();

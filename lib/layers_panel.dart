@@ -854,7 +854,8 @@ class _LayerControlsState extends State<_LayerControls>
       padding: EdgeInsets.fromLTRB(doc.layerGroup(i) != null ? 16 : 6, 2, 6, 4),
       child: Material(
         borderRadius: BorderRadius.circular(15),
-        color: const Color(0xff292a2e),
+        // The floating panel already supplies the translucent slider background.
+        color: widget.floating ? Colors.transparent : const Color(0xff292a2e),
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
           child: Column(
@@ -1653,7 +1654,6 @@ class _LayerControlsState extends State<_LayerControls>
       clipper: _OpacityClip(_opacityTrack),
       child: ChromeIsland(
         key: const ValueKey('layers-palette'),
-        color: canvasControlSurface.withValues(alpha: 1),
         child: panel,
       ),
     );
