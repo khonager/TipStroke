@@ -25,10 +25,14 @@ class BrushLab extends StatefulWidget {
     required this.soft,
     required this.tips,
     this.initial,
+    this.experiment,
+    this.reviewActions,
   });
   final BrushProbe soft;
   final List<BrushProbe> tips;
   final String? initial;
+  final LabMode? experiment;
+  final Widget Function(BrushProbe tip)? reviewActions;
   @override
   State<BrushLab> createState() => _BrushLabState();
 }
@@ -46,10 +50,24 @@ class _BrushLabState extends State<BrushLab> {
     choices[1],
   ];
   final images = List<ui.Image?>.filled(2, null);
-  final points = labCurve();
+  // Store only input. Switching back rebuilds the preview without retaining
+  // a separate texture or document for every experiment.
+  late LabMode? solo = widget.experiment;
+  final _gestures = <LabMode?, List<LabPoint>>{
+    null: labCurve(),
+    for (final mode in LabMode.values) mode: [],
+  };
+  final _paths = <LabMode?, String>{null: 'Curve'};
+  List<LabPoint> get points => _gestures[solo]!;
+  String get path => _paths[solo] ?? 'Gesture';
+  set path(String value) => _paths[solo] = value;
+  void _switch(LabMode? next) {
+    solo = next;
+    _restart();
+  }
+
   double split = .5;
   bool dark = false;
-  String path = 'Curve';
   int size = 96;
   int? pointer;
   int generation = 0, painted = 0;
@@ -89,7 +107,8 @@ class _BrushLabState extends State<BrushLab> {
     if (working || points.isEmpty) return;
     working = true;
     final version = generation;
-    final pair = selected.toList();
+    final pair = solo == null ? selected.toList() : [choices[solo!.index]];
+    final source = points;
     final input = points.toList();
     final ink = dark ? 0xfff0d7b4 : 0xff152647;
     final snapshots = [0, 0];
@@ -106,11 +125,11 @@ class _BrushLabState extends State<BrushLab> {
         if (n == input.length) {
           if (pointer == null) break;
           await Future<void>.delayed(const Duration(milliseconds: 12));
-          input.addAll(points.skip(input.length));
+          input.addAll(source.skip(input.length));
           continue;
         }
         final end = math.min(input.length, n + 2);
-        for (int i = 0; i < 2; i++) {
+        for (int i = 0; i < pair.length; i++) {
           final watch = Stopwatch()..start();
           await pads[i].paint(input.getRange(n, end));
           times[i].add(watch.elapsedMicroseconds);
@@ -119,7 +138,7 @@ class _BrushLabState extends State<BrushLab> {
         if (!mounted || version != generation) return;
         painted = n;
         if (n == input.length || n % 12 == 0) {
-          for (int i = 0; i < 2; i++) {
+          for (int i = 0; i < pair.length; i++) {
             final timer = Stopwatch()..start();
             final next = await pads[i].snapshot();
             snapshots[i] = timer.elapsedMicroseconds;
@@ -133,19 +152,19 @@ class _BrushLabState extends State<BrushLab> {
           setState(() {});
         }
         await Future<void>.delayed(Duration.zero);
-        input.addAll(points.skip(input.length));
+        input.addAll(source.skip(input.length));
       }
       if (!mounted || version != generation) return;
       final bytes = <Uint8List>[];
       final notes = <String>[];
-      for (int i = 0; i < 2; i++) {
+      for (int i = 0; i < pair.length; i++) {
         final watch = Stopwatch()..start();
         bytes.add((await images[i]!.toByteData())!.buffer.asUint8List());
         if (!mounted || version != generation) return;
         final t = times[i]..sort();
         final p95 = t[(t.length * .95).ceil() - 1] / 1000;
         final label = pair[i].tip == widget.soft
-            ? 'Jetpack Soft · ' + pair[i].mode.label
+            ? 'Soft Spray · ' + pair[i].mode.label
             : pair[i].label;
         final snapshot = (snapshots[i] / 1000).toStringAsFixed(2);
         final peak = (t.last / 1000).toStringAsFixed(2);
@@ -158,6 +177,10 @@ class _BrushLabState extends State<BrushLab> {
               read.toStringAsFixed(2) +
               ' ms',
         );
+      }
+      if (pair.length == 1) {
+        setState(() => report = notes.single);
+        return;
       }
       int different = 0, peak = 0;
       for (int i = 0; i < bytes.first.length; i += 4) {
@@ -238,7 +261,7 @@ class _BrushLabState extends State<BrushLab> {
 
   @override
   Widget build(BuildContext context) {
-    final pixel = selected.any((v) => v.tip.pixel != null);
+    final pixel = solo == null && selected.any((v) => v.tip.pixel != null);
     final paper = dark ? 'dark' : 'light';
     final header =
         'Brush Lab · $path · $paper · 384×240 · $size px · $painted samples';
@@ -246,6 +269,15 @@ class _BrushLabState extends State<BrushLab> {
       appBar: AppBar(
         title: const Text('Brush Lab'),
         actions: [
+          IconButton(
+            tooltip: 'Clear',
+            icon: const TipIcon(Icons.clear),
+            onPressed: () {
+              path = 'Gesture';
+              points.clear();
+              _restart();
+            },
+          ),
           IconButton(
             tooltip: 'Switch paper and ink',
             icon: TipIcon(dark ? Icons.light_mode : Icons.dark_mode),
@@ -272,13 +304,40 @@ class _BrushLabState extends State<BrushLab> {
             child: ListView(
               padding: const EdgeInsets.all(16),
               children: [
-                Row(
+                Wrap(
+                  spacing: 6,
                   children: [
-                    Expanded(child: _selector(0)),
-                    const SizedBox(width: 16),
-                    Expanded(child: _selector(1)),
+                    ChoiceChip(
+                      label: const Text('A/B'),
+                      showCheckmark: false,
+                      selected: solo == null,
+                      onSelected: (_) => _switch(null),
+                    ),
+                    for (final mode in LabMode.values)
+                      ChoiceChip(
+                        label: Text(mode.label),
+                        showCheckmark: false,
+                        selected: solo == mode,
+                        onSelected: (_) => _switch(mode),
+                      ),
                   ],
                 ),
+                if (solo != null)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 8),
+                    child: Text(
+                      'Soft Spray · ' + solo!.label,
+                      style: Theme.of(context).textTheme.titleMedium,
+                    ),
+                  )
+                else
+                  Row(
+                    children: [
+                      Expanded(child: _selector(0)),
+                      const SizedBox(width: 16),
+                      Expanded(child: _selector(1)),
+                    ],
+                  ),
                 LayoutBuilder(
                   builder: (context, box) {
                     final scale = box.maxWidth / labWidth;
@@ -296,60 +355,71 @@ class _BrushLabState extends State<BrushLab> {
                             color: dark
                                 ? const Color(0xff17191f)
                                 : Colors.white,
-                            child: Stack(
-                              fit: StackFit.expand,
-                              children: [
-                                RawImage(image: images[1], fit: BoxFit.fill),
-                                ClipRect(
-                                  clipper: _Wipe(split),
-                                  child: ColoredBox(
-                                    color: dark
-                                        ? const Color(0xff17191f)
-                                        : Colors.white,
-                                    child: RawImage(
-                                      image: images[0],
-                                      fit: BoxFit.fill,
-                                    ),
+                            child: solo != null
+                                ? RawImage(
+                                    image: images.first,
+                                    fit: BoxFit.fill,
+                                  )
+                                : Stack(
+                                    fit: StackFit.expand,
+                                    children: [
+                                      RawImage(
+                                        image: images[1],
+                                        fit: BoxFit.fill,
+                                      ),
+                                      ClipRect(
+                                        clipper: _Wipe(split),
+                                        child: ColoredBox(
+                                          color: dark
+                                              ? const Color(0xff17191f)
+                                              : Colors.white,
+                                          child: RawImage(
+                                            image: images[0],
+                                            fit: BoxFit.fill,
+                                          ),
+                                        ),
+                                      ),
+                                      Positioned(
+                                        left: box.maxWidth * split,
+                                        top: 0,
+                                        bottom: 0,
+                                        width: 1,
+                                        child: ColoredBox(
+                                          color: Theme.of(context)
+                                              .colorScheme
+                                              .primary,
+                                        ),
+                                      ),
+                                    ],
                                   ),
-                                ),
-                                Positioned(
-                                  left: box.maxWidth * split,
-                                  top: 0,
-                                  bottom: 0,
-                                  width: 1,
-                                  child: ColoredBox(
-                                    color: Theme.of(context)
-                                        .colorScheme
-                                        .primary,
-                                  ),
-                                ),
-                              ],
-                            ),
                           ),
                         ),
                       ),
                     );
                   },
                 ),
-                Row(
-                  children: [
-                    const Text('A'),
-                    Expanded(
-                      child: Slider(
-                        value: split,
-                        onChanged: (v) => setState(() => split = v),
+                if (solo == null)
+                  Row(
+                    children: [
+                      const Text('A'),
+                      Expanded(
+                        child: Slider(
+                          value: split,
+                          onChanged: (v) => setState(() => split = v),
+                        ),
                       ),
-                    ),
-                    const Text('B'),
-                  ],
-                ),
-                if (selected.any((c) => c.tip == widget.soft))
+                      const Text('B'),
+                    ],
+                  ),
+                if (solo == null && selected.any((c) => c.tip == widget.soft))
                   Text(
-                    'Jetpack Soft · factory settings',
+                    'Soft Spray · factory settings',
                     style: Theme.of(context).textTheme.titleSmall,
                   ),
                 Text(
-                  'Draw one stroke or replay the pressure and tilt curve. Slide between A and B to compare.',
+                  solo != null
+                      ? 'Draw here to try this version alone. Each version remembers its last stroke while the lab is open.'
+                      : 'Draw once, then slide between A and B.',
                 ),
                 Wrap(
                   spacing: 6,
@@ -386,17 +456,18 @@ class _BrushLabState extends State<BrushLab> {
                       onPressed: points.isEmpty ? null : _restart,
                       child: const Text('Replay'),
                     ),
-                    TextButton(
-                      onPressed: () {
-                        points.clear();
-                        _restart();
-                      },
-                      child: const Text('Clear'),
-                    ),
                   ],
                 ),
                 if (working) const LinearProgressIndicator(),
                 if (report.isNotEmpty) Text(report),
+                if (solo == null && widget.reviewActions != null)
+                  for (final tip in selected.map((c) => c.tip).toSet())
+                    if (tip != widget.soft && tip.brush != null)
+                      ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: Text(tip.name),
+                        trailing: widget.reviewActions!(tip),
+                      ),
                 const SizedBox(height: 10),
                 Text(
                   '$header\nUp to two samples per batch. Paint includes shader passes. Final readback is separate. Use Curve or Sweep for repeatable timing. Each RGBA pad is 360 KiB. Shader acceleration depends on device.',

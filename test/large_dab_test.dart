@@ -150,7 +150,7 @@ void main() {
     final library = LibraryBrush.parse(
       File('assets/brushes/android_presets.json').readAsStringSync(),
     );
-    final round = library.singleWhere((brush) => brush.name == 'Jetpack Round');
+    final round = library.singleWhere((brush) => brush.id == 'jetpack-round-v1');
     final unrestricted = Sketch(width: 267, height: 199);
     final reference = Sketch(width: 267, height: 199)
       ..selection = const Rect.fromLTWH(0, 0, 267, 199);

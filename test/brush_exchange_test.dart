@@ -184,7 +184,7 @@ void main() {
     await tester.enterText(find.byType(TextField), 'Jetpack Round');
     await tester.pump();
     expect(find.byType(ListTile), findsOneWidget);
-    expect(find.widgetWithText(ListTile, 'Jetpack Round'), findsOneWidget);
+    expect(find.widgetWithText(ListTile, 'Round'), findsOneWidget);
     await tester.tap(find.text('Library'));
     await tester.pump();
     expect(find.byTooltip('Create tip'), findsOneWidget);

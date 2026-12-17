@@ -28,7 +28,7 @@ void main() {
         ),
       ),
     );
-    await tester.tap(find.text('Clear'));
+    await tester.tap(find.byTooltip('Clear'));
     await tester.pump();
     expect(
       tester
@@ -44,6 +44,37 @@ void main() {
     await tester.drag(find.byType(Slider), const Offset(100, 0));
     await tester.pump();
     expect(tester.widget<Slider>(find.byType(Slider)).value, greaterThan(.5));
+    await tester.tap(find.text('Original'));
+    await tester.pump();
+    expect(find.byType(Slider), findsNothing);
+    expect(find.text('Soft Spray · Original'), findsOneWidget);
+    await tester.ensureVisible(find.text('Sweep'));
+    await tester.pump();
+    await tester.tap(find.text('Sweep'));
+    await tester.pump();
+    tester
+        .state<ScrollableState>(find.byType(Scrollable).first)
+        .position
+        .jumpTo(0);
+    await tester.pump();
+    await tester.tap(find.text('CPU coverage'));
+    await tester.pump();
+    expect(find.text('Soft Spray · CPU coverage'), findsOneWidget);
+    TextButton replay() =>
+        tester.widget<TextButton>(find.widgetWithText(TextButton, 'Replay'));
+    expect(replay().onPressed, isNull);
+    await tester.tap(find.text('Original'));
+    await tester.pump();
+    expect(replay().onPressed, isNotNull);
+    await tester.tap(find.text('Shader'));
+    await tester.pump();
+    expect(find.text('Soft Spray · Shader'), findsOneWidget);
+    expect(replay().onPressed, isNull);
+    await tester.tap(find.text('A/B'));
+    await tester.pump();
+    expect(find.byType(Slider), findsOneWidget);
+    await tester.ensureVisible(find.text('Sweep'));
+    await tester.pump();
     await tester.tap(find.text('Sweep'));
     await tester.pump();
     await tester.pumpWidget(const SizedBox());

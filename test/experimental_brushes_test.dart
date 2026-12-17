@@ -81,7 +81,10 @@ void main() {
     await tester.tap(chip);
     await tester.pumpAndSettle();
     expect(find.text('Needle Flex'), findsOneWidget);
-    expect(find.text('Jetpack Round'), findsNothing);
+    expect(find.text('Round'), findsNothing);
+    for (final name in ['Original', 'CPU coverage', 'Shader']) {
+      expect(find.text('Soft Spray · $name'), findsOneWidget);
+    }
     await tester.pumpWidget(const SizedBox.shrink());
   });
 }

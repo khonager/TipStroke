@@ -1,14 +1,16 @@
 # TipStroke work board
 
-**[Brush Lab](BRUSH_ENGINE.md#brush-lab) · S25 comparison ready.** Open Library → Library actions → Brush Lab. Compare factory Jetpack Soft Original against CPU coverage and Shader. Repeat Curve and Sweep at 16, 96, 512 and maximum size, try a light pressure stroke on both papers and copy each result. Watch for banding, mismatched edges and first-use stalls. Production painting stays on the current path. Before adoption, measure sustained frame pacing at 60 and 120 Hz, memory, full layer compositing, pen-up, undo and replay on S25, Mi Pad and iPad.
+**[Brush Lab](BRUSH_ENGINE.md#brush-lab) · S25 comparison ready.** Open Library → Experimental to try the three separate Soft Spray experiments in Brush Lab. Each remembers one independent stroke. Use Library actions → Brush Lab for a shared A/B stroke. The lab remains a permanent tool. Compare factory Soft Spray Original against CPU coverage and Shader. Repeat Curve and Sweep at 16, 96, 512 and maximum size, try a light pressure stroke on both papers and copy each result. Watch for banding, mismatched edges and first-use stalls. Production painting stays on the current path. Before adoption, measure sustained frame pacing at 60 and 120 Hz, memory, full layer compositing, pen-up, undo and replay on S25, Mi Pad and iPad.
+
+**Rendering direction.** Allow very small numerical differences where the appearance matches. Target 120 Hz on capable hardware and 60 Hz elsewhere. Start with conservative device-adaptive graphics memory budgets when scaling beyond the fixed test pad. Use lower-resolution previews only as an imperceptible last resort. Keep the shader opt-in until verified. Next, profile sustained presentation, pen-up, actual memory and undo integration on hardware.
 
 **Tip Studio · Configurations and Glass.** Compare existing brushes and saved variations before changing defaults. All presets remain available. Try Glass, Bubbles and Liquid Glass in Experimental. [Studio instructions](BRUSH_LIBRARY.md#configurations) cover saving and pinning. Next, review the candidate families below with users. Preserve IDs, custom copies, saved pins and replay compatibility if any eventually move into a restorable legacy group.
 
 | Compare | Decision to test |
 | --- | --- |
-| Direct round, Stabilized round, Pressure pen, Jetpack Round, Ink | Do stabilization, taper and pressure warrant separate defaults? |
-| Pencil, Sketch pencil, Tilt shader, Jetpack Graphite, Graphite Block | Compare grain and the point-to-side transition with a real pen. |
-| Airbrush, Hard airbrush, Jetpack Soft, Vellum | Check repeated low-flow buildup against single-pass coverage. |
+| Direct round, Stabilized round, Pressure pen, Round, Ink | Do stabilization, taper and pressure warrant separate defaults? |
+| Pencil, Sketch pencil, Tilt shader, Textured Graphite, Graphite Block | Compare grain and the point-to-side transition with a real pen. |
+| Airbrush, Hard airbrush, Soft Spray, Vellum | Check repeated low-flow buildup against single-pass coverage. |
 | Chisel, Calligraphy, Poster Nib, Needle Flex | Compare nib angle and pressure response. |
 | Manga dots 10%, 30%, 50%, parallel shade, hatching, crosshatching | Try density and pattern selectors with fixed canvas registration. |
 | Glass, Liquid Glass, Bubbles | Assess how closely one finish can match each silhouette and highlight. |
@@ -16,7 +18,7 @@
 | Split Reed, Dry Rake, Sashiko, Fishbone, Wave Screen, Diamond Mesh | Review spacing, texture and direction controls before grouping. |
 | Rain Ripples, Echo Rings, Sea Foam | Compare ring spacing, dispersion and overlap. |
 
-Keep Pixel pencil, Pixel line and Dither distinct while their drawing rules differ. Any promoted default needs a distinct purpose, controlled pressure and tilt, consistent edges across tiles and the desk, reliable undo and acceptable performance on real devices.
+Keep Pixel pencil, Pixel line and Dither distinct while their drawing rules differ. Use artist feedback for individual decisions. No formal promotion checklist. Once comparisons are complete, aim to bring Bubbles and Liquid Glass together as Glass configurations. Retired tips belong in a hidden, restorable Legacy collection. No retirements yet.
 
 **Samples · Built-in gallery stack.** [Eight editable projects](SAMPLE_DRAWINGS.md) open on demand. [Gallery tests](../test/sample_drawings_test.dart) cover saving copies, replacement, deletion and restoration. On mobile, verify GIF and video playback and turn both books in their respective reading directions.
 

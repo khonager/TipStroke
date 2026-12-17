@@ -2,9 +2,9 @@
 
 ## Brush Lab
 
-The permanent comparison pad runs two choices against one gesture (up to 256 samples), a 48-sample curve or a 48-sample sweep. Both canned paths ramp pressure and tilt. A new gesture replaces the old one. The pad is 384 × 240, with a 360 KiB RGBA image per side. Snapshots, readbacks, renderer tiles, shader intermediates and temporary buffers add memory. Closing releases the images and invalidates pending work. There is no project history or disk cache for Lab input.
+The permanent lab runs one of three independent Soft Spray experiments or compares two choices against one gesture (up to 256 samples), a 48-sample curve or a 48-sample sweep. Both canned paths ramp pressure and tilt. A new gesture replaces the last gesture for that experiment or A/B. Only the active mode renders. Switching back reconstructs the mark from its input. The pad is 384 × 240, with a 360 KiB RGBA image per side. Snapshots, readbacks, renderer tiles, shader intermediates and temporary buffers add memory. Closing releases the images and invalidates pending work. There is no project history or disk cache for Lab input.
 
-All library tips use Sketch. Only factory Jetpack Soft can redirect its generated particles to the two experiments. CPU coverage stores a 90 KiB alpha plane, factors the Gaussian into horizontal and vertical weights and skips contributions below half a byte. The Flutter fragment shader processes up to 16 ordered dabs per pass, sampling the previous image and rounding alpha after each dab. Both paths assume a transparent, single-color target. The regular editor still needs its tiled CPU data for device-independent blending, selections, undo, replay and exports. GPU work can parallelize independent pixels, but transfers and synchronization can erase the gain.
+All library tips use Sketch. Only factory Soft Spray (previously Jetpack Soft) can redirect its generated particles to the two experiments. CPU coverage stores a 90 KiB alpha plane, factors the Gaussian into horizontal and vertical weights and skips contributions below half a byte. The Flutter fragment shader processes up to 16 ordered dabs per pass, sampling the previous image and rounding alpha after each dab. Both paths assume a transparent, single-color target. The regular editor still needs its tiled CPU data for device-independent blending, selections, undo, replay and exports. GPU work can parallelize independent pixels, but transfers and synchronization can erase the gain.
 
 The report measures elapsed paint time per batch of up to two points including stroke completion, last snapshot time and final pixel readback separately. Preparation, UI presentation and actual input latency are outside the paint timer. Shader timing includes offscreen image creation and depends on the Flutter backend. Repeat warmed tests using the canned paths. Do not compare these numbers directly to Stress v2.2. The diff counts pixels with any changed premultiplied RGBA channel and reports the largest channel delta. [Local pixel tests](../test/brush_lab_test.dart) on the curve at 16, 96, 512 and 65536 px matched the original CPU output byte for byte with CPU coverage. The test shader differed by at most one level on this host. Device evidence is pending.
 
@@ -65,10 +65,9 @@ During a live stroke, the painter sends footprints that reach outside the page t
 - For unrestricted soft circular paint, compare maximum-coverage dabs only where the new contact can improve coverage. Gaussian ink still accumulates every particle. Tilt grain uses the original grain and blend equations inside the ellipse. The glass painter fetches depth, background and writable tiles once per row fragment.
 - See [brush raster regressions](../test/brush_fast_paths_test.dart) for pixel checks against the previous painter and against a full-canvas selection that forces the general path.
 
-## Release checks for a default brush
+## Optional brush review ideas
 
-Keep new tips in Experimental until they have a distinct use and a predictable
-response. Inspect taps, slow curves, rapid turns, pressure transitions,
+Use these suggestions when comparing candidates in Experimental. Inspect taps, slow curves, rapid turns, pressure transitions,
 retracing and pen lift against light, dark and painted backgrounds. Check
 tile seams at high zoom, previews against committed strokes, undo, recording
 and a brush-file round trip. Measure frame and lift costs at representative

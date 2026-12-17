@@ -55,10 +55,10 @@ void main() {
     }
   });
 
-  test('wide Jetpack Round across tile boundaries', () {
+  test('wide Round across tile boundaries', () {
     final brush = LibraryBrush.parse(
       File('assets/brushes/android_presets.json').readAsStringSync(),
-    ).singleWhere((tip) => tip.name == 'Jetpack Round');
+    ).singleWhere((tip) => tip.id == 'jetpack-round-v1');
     for (final diameter in [256, 512, 1032]) {
       final times = <int>[];
       for (var pass = 0; pass <= 6; pass++) {
@@ -71,7 +71,7 @@ void main() {
         if (pass > 0) times.add(elapsed);
       }
       times.sort();
-      print('${diameter}px Jetpack Round, 20 moves: ${times[times.length ~/ 2]} µs');
+      print('${diameter}px Round, 20 moves: ${times[times.length ~/ 2]} µs');
     }
   });
 

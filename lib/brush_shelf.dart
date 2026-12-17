@@ -1,4 +1,5 @@
 import 'brush_lab.dart';
+import 'brush_lab_render.dart';
 import 'studio_activity.dart';
 import 'arrange.dart';
 import 'dart:typed_data';
@@ -171,7 +172,15 @@ class _BrushShelfState extends State<BrushShelf> {
         : author;
   }
 
+  static const _formerNames = {
+    'jetpack-round-v1': 'jetpack round',
+    'jetpack-soft-v1': 'jetpack soft',
+    'jetpack-stamp-v1': 'jetpack stamp',
+    'jetpack-graphite-v1': 'jetpack graphite',
+  };
+
   bool matches(LibraryBrush brush, String query) =>
+      (_formerNames[brush.id]?.contains(query) ?? false) ||
       brush.name.toLowerCase().contains(query) ||
       authorOf(brush).toLowerCase().contains(query);
 
@@ -705,7 +714,7 @@ class _BrushShelfState extends State<BrushShelf> {
 
   late bool quick = widget.position != null || widget.forPin || widget.erasing;
 
-  Future<void> openLab([LibraryBrush? initial]) async {
+  Future<void> openLab([LibraryBrush? initial, LabMode? mode]) async {
     final defaults = await shelf.factoryShelf();
     if (!mounted) return;
     final soft = defaults.brushes.firstWhere((b) => b.id == 'jetpack-soft-v1');
@@ -713,6 +722,8 @@ class _BrushShelfState extends State<BrushShelf> {
       builder: (_) => BrushLab(
         soft: BrushProbe.library(soft, title: 'Soft · Original'),
         initial: initial?.id,
+        experiment: mode,
+        reviewActions: (tip) => _quickTipActions(tip.brush!, review: true),
         tips: [
           BrushProbe.builtIn('Sketch pencil', null),
           for (final entry in penNibLabels.entries)
@@ -763,8 +774,7 @@ class _BrushShelfState extends State<BrushShelf> {
     });
   }
 
-  Widget _quickTipActions(LibraryBrush brush) {
-    final favorite = shelf.favorites.contains(brush.id);
+  Widget _quickTipActions(LibraryBrush brush, {bool review = false}) {
     final pins = shelf.pinnedTips;
     final index = pins.indexWhere((tip) => tip.id == brush.id);
     return PopupMenuButton<String>(
@@ -800,18 +810,18 @@ class _BrushShelfState extends State<BrushShelf> {
         });
       },
       itemBuilder: (_) => [
-        labItem,
+        if (!review) labItem,
         performanceItem,
         _visibilityItem(brush),
         PopupMenuItem(
           value: 'favorite',
           enabled: !favoritesFull(brush),
-          child: Text(favorite ? 'Remove from favorites' : 'Add to favorites'),
+          child: Text(shelf.favorites.contains(brush.id) ? 'Remove from favorites' : 'Add to favorites'),
         ),
         if (index >= 0 && pins.length > 1)
           const PopupMenuItem(value: 'arrange', child: Text('Arrange pinned tips')),
         const PopupMenuItem(value: 'groups', child: Text('Edit groups')),
-        if (shelf.custom.contains(brush.id))
+        if (!review && shelf.custom.contains(brush.id))
           const PopupMenuItem(value: 'rename', child: Text('Rename tip')),
       ],
     );
@@ -838,7 +848,8 @@ class _BrushShelfState extends State<BrushShelf> {
     final rows = <Widget>[];
     for (final key in group == '/recent' ? keys.take(12) : keys) {
       final (tip, name) = tips[key]!;
-      if (!name.toLowerCase().contains(query)) continue;
+      if (!name.toLowerCase().contains(query) &&
+          !(tip is LibraryBrush && matches(tip, query))) continue;
       final n = counts[key]!;
       rows.add(
         ListTile(
@@ -1332,6 +1343,20 @@ class _BrushShelfState extends State<BrushShelf> {
                             setState(() => query = value.trim().toLowerCase()),
                       ),
                     ),
+                    if (group == BrushPreferences.experimentalSection &&
+                        !widget.erasing && query.isEmpty)
+                      SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        padding: const EdgeInsets.symmetric(horizontal: 16),
+                        child: Row(spacing: 8, children: [
+                          for (final mode in LabMode.values)
+                            ActionChip(
+                              label: Text('Soft Spray · ${mode.label}'),
+                              tooltip: 'Try independently in Brush Lab',
+                              onPressed: busy ? null : () => openLab(null, mode),
+                            ),
+                        ]),
+                      ),
                     if (_hidden)
                       for (final entry in widget.builtIns.entries)
                         if (shelf.isHidden(entry.key) && entry.value.toLowerCase().contains(query))

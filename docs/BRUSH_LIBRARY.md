@@ -6,7 +6,9 @@ In Tip Studio, swipe the configuration row and tap a recipe. The test pad replay
 
 Pencil, Airbrush, shape and grain, line and ink tips have starting recipes. Experimental → Glass offers Clear glass, Soap, Water, Chrome, Gel, Blood, Sweat, Urine and Semen. Tinted finishes can switch to the current ink. Change body opacity, rim, highlights, reflection width, lighting and curvature independently.
 
-Open Brush Lab from Library actions or a tip's options. Pick two tips and drag the A/B slider to inspect the same stroke. Soft · Original, Soft · CPU and Soft · Shader use factory Jetpack Soft. The regular Jetpack Soft entry uses your own tuning. The paper button switches ink and background together. Copy the report to keep results before changing the comparison.
+**Library → Experimental** has three Soft Spray experiments. Original runs the tiled painter, CPU coverage accumulates opacity in a separate plane, and Shader runs the fragment program. Each opens a separate practice pad inside Brush Lab. Switch versions to draw independently. Each keeps its last gesture until you leave. The editing canvas still uses the original renderer.
+
+Open Brush Lab from Library actions or a tip's options. Select A/B for shared input. The menus below the results for library tips let you favorite, hide and organize them. Use custom groups to mark similar or unsuitable tips. Pick two tips and drag the A/B slider to inspect the same stroke. Soft · Original, Soft · CPU and Soft · Shader use factory Jetpack Soft. The regular Soft Spray entry uses your own tuning. The paper button switches ink and background together. Copy the report to keep results before changing the comparison.
 
 ## Tip Studio in the shared editor
 
@@ -144,10 +146,9 @@ assets here are TipStroke's own.
 
 ## Jetpack Ink comparison tips
 
-The **Jetpack Ink** category contains Jetpack Round, Jetpack Stamp, Jetpack
-Graphite, and Jetpack Soft, plus saved Ink definitions. Existing custom tips and
-Pencil/Ink/Airbrush are retained. These comparison tips require **Android 14+**;
-older devices can manage their files but cannot select them for drawing.
+The **Jetpack Ink** category contains Round, Stamp, Textured Graphite and Soft Spray,
+plus saved Ink definitions. The shared renderer uses the original IDs. Search also
+recognizes Jetpack Round, Jetpack Stamp, Jetpack Graphite and Jetpack Soft.
 
 **Create tip → Jetpack Ink tip** opens Ink Studio with About, Tip, Stroke, and
 Dynamics sections. Controls cover solid/graphite/soft texture, aspect, roundness,
@@ -159,7 +160,7 @@ clears the pad; Sample draws a pressure/tilt test. Save, customize, duplicate,
 favorite, import, and export use the same local library as other tips.
 
 These are comparison brushes, not automatic conversions of existing tips.
-Jetpack Soft is an accumulating textured spray, with a different appearance from
+Soft Spray is an accumulating textured spray, with a different appearance from
 the original Airbrush's single blurred silhouette. Erasing retains the existing
 raster eraser. Imported image sources, scatter, and color jitter remain in the
 Custom tip creator. iOS integration is deferred; no cross-platform input path is
