@@ -1,5 +1,23 @@
 # TipStroke work board
 
+**[Brush Lab](BRUSH_ENGINE.md#brush-lab) · S25 comparison ready.** Open Library → Library actions → Brush Lab. Compare factory Jetpack Soft Original against CPU coverage and Shader. Repeat Curve and Sweep at 16, 96, 512 and maximum size, try a light pressure stroke on both papers and copy each result. Watch for banding, mismatched edges and first-use stalls. Production painting stays on the current path. Before adoption, measure sustained frame pacing at 60 and 120 Hz, memory, full layer compositing, pen-up, undo and replay on S25, Mi Pad and iPad.
+
+**Tip Studio · Configurations and Glass.** Compare existing brushes and saved variations before changing defaults. All presets remain available. Try Glass, Bubbles and Liquid Glass in Experimental. [Studio instructions](BRUSH_LIBRARY.md#configurations) cover saving and pinning. Next, review the candidate families below with users. Preserve IDs, custom copies, saved pins and replay compatibility if any eventually move into a restorable legacy group.
+
+| Compare | Decision to test |
+| --- | --- |
+| Direct round, Stabilized round, Pressure pen, Jetpack Round, Ink | Do stabilization, taper and pressure warrant separate defaults? |
+| Pencil, Sketch pencil, Tilt shader, Jetpack Graphite, Graphite Block | Compare grain and the point-to-side transition with a real pen. |
+| Airbrush, Hard airbrush, Jetpack Soft, Vellum | Check repeated low-flow buildup against single-pass coverage. |
+| Chisel, Calligraphy, Poster Nib, Needle Flex | Compare nib angle and pressure response. |
+| Manga dots 10%, 30%, 50%, parallel shade, hatching, crosshatching | Try density and pattern selectors with fixed canvas registration. |
+| Glass, Liquid Glass, Bubbles | Assess how closely one finish can match each silhouette and highlight. |
+| Stardust, Confetti, Embers, Snowflakes, Tea Leaves, Driving Rain | Compare scatter and shape controls while keeping distinct artwork. |
+| Split Reed, Dry Rake, Sashiko, Fishbone, Wave Screen, Diamond Mesh | Review spacing, texture and direction controls before grouping. |
+| Rain Ripples, Echo Rings, Sea Foam | Compare ring spacing, dispersion and overlap. |
+
+Keep Pixel pencil, Pixel line and Dither distinct while their drawing rules differ. Any promoted default needs a distinct purpose, controlled pressure and tilt, consistent edges across tiles and the desk, reliable undo and acceptable performance on real devices.
+
 **Samples · Built-in gallery stack.** [Eight editable projects](SAMPLE_DRAWINGS.md) open on demand. [Gallery tests](../test/sample_drawings_test.dart) cover saving copies, replacement, deletion and restoration. On mobile, verify GIF and video playback and turn both books in their respective reading directions.
 
 **Pen buttons · Hardware verification pending.** Android now recognizes separate built-in Mi Pad page keys and legacy stylus motion bits. Other key-emitting pens can use Assign tablet button. Apple Pencil double-tap and completed Pencil Pro squeeze follow iPadOS by default, with optional local overrides. Run the [pen checklist](TESTING.md#xiaomi-pad-6--smart-pen-manual-checklist) on the Mi Pad and iPad.

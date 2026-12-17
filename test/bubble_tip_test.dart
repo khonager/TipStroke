@@ -1,5 +1,6 @@
 import 'dart:io';
 import 'dart:ui';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ink_lab/brush_exchange.dart';
 import 'package:ink_lab/brush_catalog.dart';
@@ -12,7 +13,11 @@ Sketch canvas(TipStyle style) {
   return Sketch(width: 256, height: 196)
     ..tool = DrawingTool.pen
     ..libraryBrush = (tips.singleWhere(
-      (b) => b.style == (style == TipStyle.bubble ? TipStyle.soap : style),
+      (b) =>
+          b.id ==
+          (style == TipStyle.glass
+              ? 'experimental-liquid-glass-v1'
+              : 'experimental-bubbles-v1'),
     )..changeStyle(style))
     ..color = 0xffffffff
     ..size = 54;

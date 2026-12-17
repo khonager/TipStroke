@@ -1,3 +1,4 @@
+import 'glass_finish.dart';
 import 'dart:convert';
 import 'dart:math' as math;
 import 'dart:typed_data';
@@ -44,6 +45,8 @@ class LibraryBrush {
   late int _version;
   late Map<String, dynamic> _options;
 
+  GlassFinish? finish;
+
   void _setTip(Map<String, dynamic> data) {
     _engine = data['engine'] as String;
     _version = data['version'] as int;
@@ -54,6 +57,8 @@ class LibraryBrush {
         : data['bubble'] == true ? TipStyle.bubble
         : _engine == 'PENCIL' ? TipStyle.pencil
         : _engine == 'AIRBRUSH' ? TipStyle.airbrush : TipStyle.line;
+    finish = style == TipStyle.glass && data['material'] is Map
+        ? GlassFinish.read(data['material']) : null;
     _grainCoverage = null;
     _shapeCoverage = null;
     final stamp = data['stamp'] as Map<String, dynamic>? ?? {};
@@ -219,12 +224,13 @@ class LibraryBrush {
   }
 
   Map<String, dynamic> package() => {
-    ...(Map.of(source)..remove('stamp')..remove('ink')..remove('bubble')),
+    ...(Map.of(source)..remove('stamp')..remove('ink')..remove('bubble')..remove('material')),
     'version': _version,
     'engine': _engine,
     if (style == TipStyle.soap) 'bubble': 'soap',
     if (style == TipStyle.bubble) 'bubble': true,
     if (style == TipStyle.glass) 'bubble': 'ribbon',
+    if (finish != null) 'material': finish!.fields,
     if (style == TipStyle.stamp)
       'stamp': {
         ..._options,
@@ -411,6 +417,7 @@ class LibraryBrush {
     if (style == TipStyle.soap) 'bubble': 'soap',
     if (style == TipStyle.bubble) 'bubble': true,
     if (style == TipStyle.glass) 'bubble': 'ribbon',
+    if (finish != null) 'material': finish!.fields,
     'version': _version,
     if (style == TipStyle.stamp) 'stamp': package()['stamp'],
     if (style == TipStyle.ink) 'ink': package()['ink'],

@@ -1,3 +1,4 @@
+import 'brush_lab.dart';
 import 'studio_activity.dart';
 import 'arrange.dart';
 import 'dart:typed_data';
@@ -297,6 +298,7 @@ class _BrushShelfState extends State<BrushShelf> {
       () {},
       editMetadata: true,
       color: widget.color,
+      library: duplicate ? null : shelf,
       canReplaceDefault: !duplicate && shelf.ownsDefault(brush),
     );
     if (!accepted || !mounted) return;
@@ -703,6 +705,29 @@ class _BrushShelfState extends State<BrushShelf> {
 
   late bool quick = widget.position != null || widget.forPin || widget.erasing;
 
+  Future<void> openLab([LibraryBrush? initial]) async {
+    final defaults = await shelf.factoryShelf();
+    if (!mounted) return;
+    final soft = defaults.brushes.firstWhere((b) => b.id == 'jetpack-soft-v1');
+    await Navigator.of(context).push(MaterialPageRoute<void>(
+      builder: (_) => BrushLab(
+        soft: BrushProbe.library(soft, title: 'Soft · Original'),
+        initial: initial?.id,
+        tips: [
+          BrushProbe.builtIn('Sketch pencil', null),
+          for (final entry in penNibLabels.entries)
+            BrushProbe.builtIn(entry.value, entry.key),
+          for (final b in shelf.brushes)
+            BrushProbe.library(b, pixel: shelf.pixelTool(b)),
+        ],
+      ),
+    ));
+  }
+
+  static const labItem = PopupMenuItem<String>(
+    value: 'lab', child: Text('Brush Lab'),
+  );
+
   Future<void> testDefaults() async {
     final defaults = await shelf.factoryShelf();
     if (!mounted) return;
@@ -752,6 +777,10 @@ class _BrushShelfState extends State<BrushShelf> {
           arrangePins();
           return;
         }
+        if (choice == 'lab') {
+          openLab(brush);
+          return;
+        }
         if (choice == 'performance') {
           testBrush(brush);
           return;
@@ -771,6 +800,7 @@ class _BrushShelfState extends State<BrushShelf> {
         });
       },
       itemBuilder: (_) => [
+        labItem,
         performanceItem,
         _visibilityItem(brush),
         PopupMenuItem(
@@ -1121,7 +1151,7 @@ class _BrushShelfState extends State<BrushShelf> {
                 PopupMenuButton<String>(
                   enabled: !busy,
                   tooltip: 'Library actions',
-                  onSelected: (key) => key == 'defaults'
+                  onSelected: (key) => key == 'lab' ? openLab() : key == 'defaults'
                       ? testDefaults()
                       : key == 'visible'
                       ? showBrushPerformance(context, [
@@ -1143,6 +1173,7 @@ class _BrushShelfState extends State<BrushShelf> {
                         }
                       }),
                   itemBuilder: (_) => [
+                    labItem,
                     const PopupMenuItem(
                       value: 'defaults',
                       child: Text('Test default brushes'),
@@ -1389,6 +1420,8 @@ class _BrushShelfState extends State<BrushShelf> {
                               ? _toggleVisibility(b)
                               : value == '/arrange'
                               ? arrangePins()
+                              : value == 'lab'
+                              ? openLab(b)
                               : value == 'performance'
                               ? testBrush(b)
                               : action(() async {
@@ -1402,6 +1435,7 @@ class _BrushShelfState extends State<BrushShelf> {
                                 }
                               }),
                           itemBuilder: (_) => [
+                            labItem,
                             performanceItem,
                             _visibilityItem(b),
                             if (shelf.custom.contains(b.id))

@@ -1,3 +1,5 @@
+import 'brush_preferences.dart';
+import 'brush_configurations.dart';
 import 'editor_panel.dart';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
@@ -18,12 +20,43 @@ Future<bool> tuneLibraryBrush(
   void Function(bool) setFinger,
   VoidCallback changed, {
   int color = defaultSpecimenColor,
+  BrushPreferences? library,
   bool editMetadata = false,
   bool canReplaceDefault = false,
 }) async {
   final previous = brush.preferences(), previousFinger = finger;
   final drafts = <TipStyle, Map<String, dynamic>>{};
   int revision = 0;
+  bool animate = false;
+  String? active;
+  String? variation;
+  Future<void> saveVariation(BuildContext context) async {
+    var name = '';
+    final result = await showDialog<String>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, refresh) => AlertDialog(
+          title: const Text('Save as new tip'),
+          content: TextField(
+            autofocus: true, maxLength: 60,
+            decoration: const InputDecoration(labelText: 'Variation name'),
+            onChanged: (v) => refresh(() => name = v.trim()),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+            FilledButton(
+              onPressed: name.isEmpty ? null : () => Navigator.pop(context, name),
+              child: const Text('Save copy'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (result != null && context.mounted) {
+      variation = result;
+      Navigator.pop(context, true);
+    }
+  }
   bool replaceDefault = false;
   double? hoverTilt;
   var title = brush.name;
@@ -33,8 +66,11 @@ Future<bool> tuneLibraryBrush(
     context: context,
     builder: (context) => StatefulBuilder(
       builder: (context, setState) {
-        void update(VoidCallback change) {
+        final recipes = configurations(brush);
+        void update(VoidCallback change, {String? recipe}) {
           setState(() {
+            animate = recipe != null;
+            active = recipe;
             change();
             revision++;
           });
@@ -51,40 +87,46 @@ Future<bool> tuneLibraryBrush(
           bool logarithmic = false,
           String? unit,
           int digits = 1,
-        }) => Column(
-          children: [
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Text(name),
-                Text(
-                  pixels
-                      ? '${value.round()} px'
-                      : unit != null
-                      ? '${value.toStringAsFixed(digits)}$unit'
-                      : '${(value * 100).round()}%',
-                ),
-              ],
-            ),
-            Slider(
-              min: logarithmic ? 0 : low,
-              max: logarithmic ? 1 : high,
-              value: logarithmic
-                  ? math.log(value.clamp(low, high) / low) /
-                        math.log(high / low)
-                  : value.clamp(low, high),
-              semanticFormatterCallback: logarithmic
-                  ? (v) => '${(low * math.pow(high / low, v)).round()} pixels'
-                  : null,
-              onChanged: (v) => update(
-                () => change(
-                  logarithmic
-                      ? (low * math.pow(high / low, v)).roundToDouble()
-                      : v,
+        }) => TweenAnimationBuilder<double>(
+          key: ValueKey(name),
+          duration: Duration(milliseconds: animate ? 360 : 0),
+          curve: Curves.easeInOut,
+          tween: Tween<double>(end: value),
+          builder: (_, value, _) => Column(
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text(name),
+                  Text(
+                    pixels
+                        ? '${value.round()} px'
+                        : unit != null
+                        ? '${value.toStringAsFixed(digits)}$unit'
+                        : '${(value * 100).round()}%',
+                  ),
+                ],
+              ),
+              Slider(
+                min: logarithmic ? 0 : low,
+                max: logarithmic ? 1 : high,
+                value: logarithmic
+                    ? math.log(value.clamp(low, high) / low) /
+                          math.log(high / low)
+                    : value.clamp(low, high),
+                semanticFormatterCallback: logarithmic
+                    ? (v) => '${(low * math.pow(high / low, v)).round()} pixels'
+                    : null,
+                onChanged: (v) => update(
+                  () => change(
+                    logarithmic
+                        ? (low * math.pow(high / low, v)).roundToDouble()
+                        : v,
+                  ),
                 ),
               ),
-            ),
-          ],
+            ],
+          ),
         );
         Widget pressureResponse(
           String label,
@@ -216,6 +258,54 @@ Future<bool> tuneLibraryBrush(
                           brush.name,
                           style: Theme.of(context).textTheme.titleLarge,
                         ),
+                      if (recipes.isNotEmpty || library != null) ...[
+                        Row(children: [
+                          const Expanded(child: Text('Configurations')),
+                          if (library != null)
+                            TextButton(
+                              onPressed: library.custom.length >= 200
+                                  ? null : () => saveVariation(context),
+                              child: const Text('Save as new tip'),
+                            ),
+                        ]),
+                        SingleChildScrollView(
+                          scrollDirection: Axis.horizontal,
+                          child: Row(spacing: 6, children: [
+                            for (final entry in recipes.entries)
+                              ChoiceChip(
+                                label: Text(entry.key),
+                                selected: active == entry.key,
+                                onSelected: (_) => update(
+                                  () => brush.restore({...brush.preferences(), ...entry.value}),
+                                  recipe: entry.key,
+                                ),
+                              ),
+                            ActionChip(label: const Text('Original'),
+                              onPressed: () => update(() => brush.restore(previous), recipe: 'Original')),
+                            if (library != null)
+                              for (final b in library.brushes)
+                                if (b != brush && library.custom.contains(b.id) && b.style == brush.style)
+                                  ChoiceChip(
+                                    label: Text(b.name), selected: active == b.id,
+                                    onSelected: (_) => update(() => brush.restore(b.preferences()), recipe: b.id),
+                                  ),
+                          ]),
+                        ),
+                      ],
+                      if (brush.finish case final f?) ...[
+                        slider('Body opacity', f.body, 0, 1, (v) => f.body = v),
+                        slider('Rim', f.rim, 0, 1, (v) => f.rim = v),
+                        slider('Highlight', f.shine, 0, 1, (v) => f.shine = v),
+                        slider('Reflection width', f.width, 0, 1, (v) => f.width = v),
+                        slider('Light angle', f.angle, 0, 360, (v) => f.angle = v, unit: '°', digits: 0),
+                        slider('Curvature', f.curve, 0, 1, (v) => f.curve = v),
+                        if (f.tint != null)
+                          TextButton.icon(
+                            icon: TipIcon(Icons.circle, color: Color(f.tint!)),
+                            label: const Text('Use current ink instead'),
+                            onPressed: () => update(() => f.tint = null),
+                          ),
+                      ],
                       slider(
                         'Size',
                         brush.size,
@@ -592,6 +682,12 @@ Future<bool> tuneLibraryBrush(
       },
     ),
   );
+  if (variation != null && done == true) {
+    library!.create(variation!, brush);
+    brush.restore(previous);
+    changed();
+    return true;
+  }
   if (done != true) {
     brush.restore(previous);
     setFinger(previousFinger);

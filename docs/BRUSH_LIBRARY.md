@@ -1,5 +1,13 @@
 # Tip creation, selection, and sharing
 
+## Configurations
+
+In Tip Studio, swipe the configuration row and tap a recipe. The test pad replays with the new settings while visible sliders animate to their values. Adjust a slider to customize, select Original to return to the opening settings or Cancel to discard edits. Done applies to the current tip. Save as new tip keeps the original and creates an independent copy in Custom that you can pin and share. Other custom tips of the same stroke style appear after Original and apply their full settings.
+
+Pencil, Airbrush, shape and grain, line and ink tips have starting recipes. Experimental → Glass offers Clear glass, Soap, Water, Chrome, Gel, Blood, Sweat, Urine and Semen. Tinted finishes can switch to the current ink. Change body opacity, rim, highlights, reflection width, lighting and curvature independently.
+
+Open Brush Lab from Library actions or a tip's options. Pick two tips and drag the A/B slider to inspect the same stroke. Soft · Original, Soft · CPU and Soft · Shader use factory Jetpack Soft. The regular Jetpack Soft entry uses your own tuning. The paper button switches ink and background together. Copy the report to keep results before changing the comparison.
+
 ## Tip Studio in the shared editor
 
 Open **Library → Create tip** to start with a blank **Shape & grain** tip.

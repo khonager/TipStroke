@@ -25,6 +25,8 @@ dev_dependencies:
   flutter_test:
     sdk: flutter
 flutter:
+  shaders:
+    - shaders/soft_lab.frag
   config:
     enable-swift-package-manager: false
   uses-material-design: true

@@ -925,6 +925,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
         });
       },
       color: doc.tool == DrawingTool.eraser ? 0xffffffff : doc.color,
+      library: brushPrefs,
       canReplaceDefault: doc.tool != DrawingTool.eraser && brushPrefs!.ownsDefault(brush),
     );
     await _saveBrushPreferences();

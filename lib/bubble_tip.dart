@@ -92,9 +92,14 @@ extension _BubbleStroke on Sketch {
     final r0 = radius(p0), r1 = radius(p1);
     final padding = math.max(r0, r1) + .5;
     final selection = region;
-    final pigment = color;
+    final finish = brush.finish;
+    final pigment = finish?.tint ?? color;
     final soap = brush.style == TipStyle.soap;
-    final c = math.cos(_lightRotation), s = math.sin(_lightRotation);
+    final rotation = _lightRotation + (finish?.angle ?? 0) * math.pi / 180;
+    final c = math.cos(rotation), s = math.sin(rotation);
+    final dark = finish == null ? pigment : Sketch.blend(pigment, 0xff081025, .6);
+    final centerLight = .48 + .39 * (finish?.curve ?? 0);
+    final falloff = 1 / (.035 + .36 * (finish?.width ?? 0));
     final lightX = .86 * c - .51 * s, lightY = .86 * s + .51 * c;
     // A cool outer edge and a white reflection stay visible over both white
     // and black paper. Keep the chosen color in the translucent film.
@@ -211,7 +216,17 @@ extension _BubbleStroke on Sketch {
                 ? (original?[index] ?? 0)
                 : _beforePixel(x, y, read(x, y));
             final int result;
-            if (soap) {
+            if (finish != null) {
+              final border = (1 - (radial - .945).abs() * 10).clamp(0.0, 1.0);
+              final stripe = (1 - (radial - centerLight).abs() * falloff).clamp(0.0, 1.0);
+              final glint = (1 - (radial - .83).abs() * falloff * 1.8).clamp(0.0, 1.0);
+              final shade = finish.rim * border;
+              final body = _inkOver(old, shade == 0 ? pigment : Sketch.blend(pigment, dark, shade),
+                  edge * opacity * (finish.body + (1 - finish.body) * shade));
+              final light = stripe * stripe * keyLight + glint * backLight;
+              result = light == 0 ? body : _inkOver(body, 0xffffffff,
+                  light * finish.shine * edge * opacity);
+            } else if (soap) {
               final border = (1 - (radial - .953).abs() * 12).clamp(0.0, 1.0);
               final reflection = (1 - (radial - .77).abs() * 6).clamp(0.0, 1.0);
               final glint = (1 - (radial - .86).abs() * 13).clamp(0.0, 1.0);

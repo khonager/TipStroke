@@ -180,5 +180,9 @@ mark("Star Trail", "Draw a glowing trail with a soft halo and a bright center.",
 tip("Liquid Glass", "Drag one glossy ribbon. Pressure changes its width. Tap for a round drop.",
     58, stock["ink-v1"], bubble="ribbon", pressureSizeStart=.54, speedTaper=0)
 
+tip("Glass", "Shape glossy drops and ribbons. Tune the film, rim and reflections in Tip Studio.",
+    58, stock["ink-v1"], bubble="ribbon", pressureSizeStart=.54, speedTaper=0,
+    material=dict(body=.06, rim=.68, shine=.94, width=.32, angle=0, curve=.52))
+
 pack = dict(format="tipstroke-brush-pack", version=1, name="Experimental", brushes=tips)
 (assets / "Experimental.tipbrushpack").write_text(dumps(pack, separators=(",", ":")) + "\n")

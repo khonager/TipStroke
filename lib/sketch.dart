@@ -274,6 +274,8 @@ class SketchDiskImage {
 }
 
 class Sketch {
+  // Only the isolated factory Jetpack Soft comparison pad redirects particles.
+  void Function(Offset, double, double)? labSoftDab;
   // SVG frames are authoritative in a vector project. The raster layer is
   // a replaceable cover for the gallery and older still-image consumers.
   List<String>? vectorFrames;
@@ -2322,6 +2324,10 @@ class Sketch {
     final inkRounding = brush?.inkRounding ?? 1.0;
     final square = brush?.shape == 'SQUARE' || brush?.shape == 'IMAGE' || inkRounding < 1;
     final softInk = brush?.inkTexture == 'SOFT';
+    if (softInk && labSoftDab != null) {
+      labSoftDab!(center, radius, baseOpacity * stampOpacity);
+      return;
+    }
     final oval = brush?.shape == 'OVAL';
     final extentX = square ? wide * cs.abs() + minor * sn.abs() : wide;
     final extentY = square ? wide * sn.abs() + minor * cs.abs() : wide;
