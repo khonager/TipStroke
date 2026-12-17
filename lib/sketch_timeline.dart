@@ -480,7 +480,7 @@ extension SketchTimeline on Sketch {
 
   bool get hasAnimationTimeline {
     final frame = _frames.first;
-    return _explicitTimeline ||
+    return _explicitTimeline || guides.takes.isNotEmpty ||
         frameCount > 1 ||
         _videoEdit != null ||
         frame.id != 'frame-1' ||
@@ -497,6 +497,7 @@ extension SketchTimeline on Sketch {
 
   Map<String, dynamic> get _timelineMetadata => {
     if (_explicitTimeline) 'animationEnabled': true,
+    if (guides.takes.isNotEmpty) 'motionGuides': [for (final take in guides.takes) take.json],
     if (_videoEdit != null) 'videoEdit': _videoEdit!.json,
     if (_videoEdit != null) 'videoPositionUs': _videoPositionUs,
     'fps': _fps,
@@ -518,6 +519,11 @@ extension SketchTimeline on Sketch {
 
   void _restoreTimeline(Map<String, dynamic>? data) {
     _mediaCoverage = null;
+    guides.reset();
+    guides._takes = List.unmodifiable([
+      for (final take in data?['motionGuides'] as List? ?? const [])
+        GuideTake.read(take as Map<String, dynamic>),
+    ]);
     _explicitTimeline = data?['animationEnabled'] == true;
     final rawVideo = data?['videoEdit'];
     _videoEdit = rawVideo == null

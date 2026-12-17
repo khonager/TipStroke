@@ -6,7 +6,7 @@ export 'video_edit.dart';
 import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui';
-import 'package:flutter/foundation.dart' show listEquals, mapEquals;
+import 'package:flutter/foundation.dart' show ChangeNotifier, listEquals, mapEquals;
 import 'photo_layer.dart';
 import 'photo_mask_projection.dart';
 import 'layer_blend.dart';
@@ -42,6 +42,7 @@ part 'sketch_effects.dart';
 part 'replace_color.dart';
 
 part 'sketch_timeline.dart';
+part 'motion_guides.dart';
 part 'resolution_reduction.dart';
 
 int? _readLinkedColor(Object? value) {
@@ -335,6 +336,7 @@ class Sketch {
   bool _onionPreview = false;
   bool _explicitTimeline = false;
   _RevealCapture? _capture;
+  final guides = MotionGuides();
   _LiveRecording? _live;
   final _frames = [_Frame('frame-1')];
   List<int>? _frameEndTicks;

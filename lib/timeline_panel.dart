@@ -14,6 +14,8 @@ import 'frame_thumbnail.dart';
 import 'media_import.dart';
 import 'sketch.dart';
 
+part 'motion_panel.dart';
+
 class _FrameChipId extends ValueKey<String> {
   const _FrameChipId(super.value);
 }
@@ -47,7 +49,13 @@ class TimelinePanelState extends State<TimelinePanel>
     with SingleTickerProviderStateMixin {
   late final Ticker ticker = createTicker(onTick);
   int startTick = 0, videoStart = 0;
-  bool expanded = false, scrubber = true;
+  bool expanded = false, scrubber = true, motion = false;
+  final _motionKey = GlobalKey<_MotionPanelState>();
+
+  void finishMotion() {
+    final panel = _motionKey.currentState;
+    if (panel != null && panel.running) panel.stop();
+  }
   double? scrubTick;
   final _playhead = ValueNotifier<int?>(null);
   int get _currentTick {
@@ -313,6 +321,8 @@ class TimelinePanelState extends State<TimelinePanel>
   }
 
   void pausePlayback() {
+    if (doc.guides.recording) return;
+    finishMotion();
     if (running && !doc.liveRecording) stop();
   }
 
@@ -321,6 +331,7 @@ class TimelinePanelState extends State<TimelinePanel>
     _loadingFrame = null;
     _nextDecode = null;
     ticker.stop();
+    doc.guides.seek(null);
     _revealFrame(doc.selectedFrame);
     doc.stopLiveRecording();
     widget.playing(false);
@@ -342,6 +353,7 @@ class TimelinePanelState extends State<TimelinePanel>
     }
     final tick = startTick + elapsed.inMicroseconds * doc.fps ~/ 1000000;
     _playhead.value = tick;
+    if (doc.guides.takes.isNotEmpty) doc.guides.seek(doc.playbackPosition(tick) * 1000000 ~/ doc.fps);
     showFrame(doc.frameAtPlaybackTick(tick), widget.preview,
       playback: true, last: doc.playbackMode == PlaybackMode.once && tick >= doc.totalTicks);
   }
@@ -377,6 +389,24 @@ class TimelinePanelState extends State<TimelinePanel>
 
   @override
   Widget build(BuildContext context) {
+    void openMotion() {
+      if (running) stop();
+      _frameRequest = null;
+      _loadingFrame = null;
+      _nextDecode = null;
+      setState(() => motion = true);
+    }
+    if (motion) {
+      return _MotionPanel(
+        key: _motionKey,
+        doc: doc, change: widget.change, playing: widget.playing, preview: widget.preview,
+        close: () {
+          _playhead.value = null;
+          setState(() => motion = false);
+          widget.preview();
+        },
+      );
+    }
     Widget action(String label, Widget icon, bool Function() callback) =>
         IconButton(
           tooltip: label,
@@ -585,12 +615,14 @@ class TimelinePanelState extends State<TimelinePanel>
       tooltip: 'Timeline options',
       icon: const UprightControl(child: TipIcon(Icons.more_vert)),
       onSelected: (choice) {
+        if (choice == 'motion') openMotion();
         if (choice == 'scrub') setState(() => scrubber = !scrubber);
         if (choice == 'edit') widget.editClips?.call(anchor);
         if (choice == 'expand') setState(() => expanded = true);
         if (choice == 'close') widget.close?.call();
       },
       itemBuilder: (_) => [
+        if (!running) const PopupMenuItem(value: 'motion', child: Text('Motion guides')),
         if (coverage == null && doc.totalTicks > 1) PopupMenuItem(
           value: 'scrub',
           child: Text(scrubber ? 'Hide scrubber' : 'Show scrubber'),
@@ -639,6 +671,14 @@ class TimelinePanelState extends State<TimelinePanel>
             children: [
               expandButton,
               playButton,
+              IconButton(
+                tooltip: doc.liveRecording ? 'Stop live drawing' : 'Motion guides',
+                onPressed: running ? (doc.liveRecording ? stop : null) : openMotion,
+                icon: UprightControl(child: TipIcon(
+                  doc.liveRecording ? Icons.stop_circle_outlined : Icons.fiber_manual_record_outlined,
+                  color: const Color(0xffff8270),
+                )),
+              ),
               if (coverage != null)
                 for (final forward in [false, true])
                   IconButton(
@@ -692,29 +732,19 @@ class TimelinePanelState extends State<TimelinePanel>
                       },
                 icon: const UprightControl(child: TipIcon(Icons.delete_outline)),
               ),
-              IconButton(
-                tooltip: doc.liveRecording
-                    ? 'Stop live drawing'
-                    : 'Record live drawing',
-                onPressed: running
-                    ? (doc.liveRecording ? stop : null)
-                    : () {
-                        if (!doc.startLiveRecording()) return;
-                        widget.playing(true);
-                        ticker.start();
-                        widget.change();
-                      },
-                icon: UprightControl(child: TipIcon(
-                  doc.liveRecording
-                      ? Icons.stop_circle_outlined
-                      : Icons.fiber_manual_record_outlined,
-                )),
-              ),
               PopupMenuButton<String>(
                 tooltip: 'Frame actions',
                 icon: const UprightControl(child: TipIcon(Icons.more_vert)),
                 enabled: !running,
                 onSelected: (action) async {
+                  if (action == 'liveInk') {
+                    if (doc.startLiveRecording()) {
+                      widget.playing(true);
+                      ticker.start();
+                      widget.change();
+                    }
+                    return;
+                  }
                   if (action == 'copyCel' || action == 'moveCel') {
                     if (doc.copyCelToLayer(move: action == 'moveCel'))
                       widget.change();
@@ -798,6 +828,13 @@ class TimelinePanelState extends State<TimelinePanel>
                     checked: doc.isTimelineBackground(doc.activeLayer),
                     child: const Text('Show layer on all frames'),
                   ),
+                  if (doc.videoEdit == null && doc.layerPhoto(doc.activeLayer) == null)
+                    PopupMenuItem(
+                      value: 'liveInk',
+                      enabled: doc.layerCount < Sketch.maxLayers &&
+                          (doc.tool == DrawingTool.pen || doc.tool == DrawingTool.pencil),
+                      child: const Text('Record permanent ink at project FPS'),
+                    ),
                   if (doc.revealArmed)
                     const PopupMenuItem(
                       value: 'cancel',

@@ -19,6 +19,7 @@ class ClipPlayback extends ChangeNotifier {
   VideoPlayerController? get active => _ready ? _player : null;
   ClipPose? get activePose => _ready ? _pose : null;
 
+  double _speed = 1;
   bool _playing = false;
   bool get playing => _playing;
 
@@ -58,7 +59,9 @@ class ClipPlayback extends ChangeNotifier {
         File('${project.path}/media/${asset.fileName}');
     _pose = clip.poseAt(sample.localUs);
     final source = (path: file.path, clip: clip.id);
-    if (_source != source) {
+    if (_source != source || _speed != doc.guides.speed) {
+      if (_speed != doc.guides.speed) _replace(null);
+      _speed = doc.guides.speed;
       _replace(source);
       final player = VideoPlayerController.file(
         file,
@@ -89,6 +92,7 @@ class ClipPlayback extends ChangeNotifier {
       await player.initialize();
       if (!identical(_player, player)) return;
       await player.setVolume(0);
+      if (_speed != 1 && identical(_player, player)) await player.setPlaybackSpeed(_speed);
       if (!identical(_player, player)) return;
       await player.seekTo(Duration(microseconds: _requestedUs));
       if (!identical(_player, player)) return;

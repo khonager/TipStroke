@@ -293,3 +293,9 @@ Future legacy upgrades and individual project package imports preserve a valid n
 ## Media and drawing timing
 
 A video edit may contain gapsUs, a map from sequence clip ID to the empty time before that clip in microseconds. Missing entries mean contiguous playback. An incoming crossfade and a positive gap are mutually exclusive. Overlay starts stay absolute. The optional drawingEndUs keeps the timeline and exports long enough for drawing frames after the final clip. Both fields travel in editable projects and the working sketch. Earlier versions that ignore these fields may close gaps or truncate playback.
+
+### Motion guides in shared editor projects
+
+The optional timeline field `motionGuides` holds ordered takes. Each stores the source duration, placement (`at`), trim interval (`begin` inclusive and `end` exclusive), color, opacity, visibility, display style and samples. Times are integer microseconds. A sample is `[sourceTime, x, y, startsStroke]` in document coordinates. Interpolation stops at pen lifts. Trimming and repositioning preserve the source samples. Current contact, review cursor and uncommitted edits are transient.
+
+Generated drawings use existing frame IDs for existing boundaries, new IDs for inserted boundaries and shared cel data when splitting held artwork. Video drawings use media timestamps. Ordinary drawings use project ticks and exposures. Guides are editor overlays and never enter raster composition or frame exports.

@@ -297,6 +297,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       surface.currentState?.fillFeedback.endRetraction();
     }
     if (animationPlaying &&
+        !doc.guides.recording &&
         !doc.liveRecording &&
         event is PointerDownEvent &&
         event.buttons == kPrimaryButton) {
@@ -1396,6 +1397,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
   Future<void> _toggleTimeline() async {
     surface.currentState?.abort();
     final visible = !timelineVisible;
+    _timelineKey.currentState?.finishMotion();
     if (doc.stopLiveRecording()) _changed();
     setState(() {
       timelinePreference = visible;
@@ -1824,6 +1826,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     if (defaultTargetPlatform != TargetPlatform.linux) return ui.AppExitResponse.exit;
     if (_blockingFill || committingPhoto) return ui.AppExitResponse.cancel;
     surface.currentState?.finishPenContact();
+    _timelineKey.currentState?.finishMotion();
     if (doc.stopLiveRecording()) _changed();
     try {
       await _saveBeforeExit();
@@ -1908,6 +1911,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     setState(() => turningPage = true);
     try {
       surface.currentState?.finishPenContact();
+      _timelineKey.currentState?.finishMotion();
       if (doc.stopLiveRecording()) _changed();
       await _saveBeforeExit();
       final paper = surface.currentState, cameras = widget.pageCameras;
@@ -1933,6 +1937,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
   Future<void> _exitEditor() async {
     if (surface.currentState?.cancelMove() == true) return;
     surface.currentState?.finishPenContact();
+    _timelineKey.currentState?.finishMotion();
     if (doc.stopLiveRecording()) _changed();
     if (exiting || _blockingFill || committingPhoto) return;
     _editableFill?.cancel();
@@ -5480,17 +5485,23 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
       final doc = widget.doc;
       final texturePose = widget.clipPlayback.activePose;
       final nativeVideo = texture != null && texturePose != null;
+      final recording = doc.guides.recording;
+      void guide(PointerEvent e, {bool start = false, bool end = false}) {
+        final point = logical(e.localPosition);
+        if (start && !canvasBounds.contains(point)) return;
+        doc.guides.contact(e.pointer, point, start: start, end: end);
+      }
       return Listener(
         key: const ValueKey('drawing-surface'),
         behavior: HitTestBehavior.opaque,
         onPointerHover: widget.transform == null ? _hoverStylus : null,
-        onPointerDown: widget.transform == null ? down : (e) =>
+        onPointerDown: recording ? (e) => guide(e, start: true) : widget.transform == null ? down : (e) =>
             widget.transform!.down(e.pointer, logical(e.localPosition), base * zoom),
-        onPointerMove: widget.transform == null ? drag : (e) =>
+        onPointerMove: recording ? (e) => guide(e) : widget.transform == null ? drag : (e) =>
             widget.transform!.move(e.pointer, logical(e.localPosition)),
-        onPointerCancel: widget.transform == null ? (e) => end(e, cancel: true) :
+        onPointerCancel: recording ? (e) => guide(e, end: true) : widget.transform == null ? (e) => end(e, cancel: true) :
             (e) => widget.transform!.end(e.pointer, cancel: true),
-        onPointerUp: widget.transform == null ? end : (e) => widget.transform!.end(e.pointer),
+        onPointerUp: recording ? (e) => guide(e, end: true) : widget.transform == null ? end : (e) => widget.transform!.end(e.pointer),
         onPointerSignal: _scrollCamera,
         onPointerPanZoomStart: _trackpadStart,
         onPointerPanZoomUpdate: _trackpadUpdate,
@@ -5541,6 +5552,14 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
                 ),
               ),
             ),
+            if (recording || doc.guides.takes.isNotEmpty)
+              IgnorePointer(
+                child: RepaintBoundary(
+                  child: CustomPaint(
+                    painter: _GuidePainter(doc, origin, rotation, base * zoom),
+                  ),
+                ),
+              ),
             if (widget.transform ?? _movePreview case final tool?)
               RepaintBoundary(
                 child: CustomPaint(
@@ -5590,6 +5609,28 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
       );
     },
   );
+}
+
+class _GuidePainter extends CustomPainter {
+  _GuidePainter(this.doc, this.origin, this.rotation, this.scale)
+      : super(repaint: doc.guides);
+  final Sketch doc;
+  final Offset origin;
+  final double rotation, scale;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.save();
+    canvas.translate(origin.dx, origin.dy);
+    canvas.rotate(rotation);
+    canvas.scale(scale);
+    canvas.clipRect(Offset.zero & doc.documentSize);
+    doc.guides.paint(canvas, doc.guideTime, scale);
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(_GuidePainter oldDelegate) => true;
 }
 
 class _CanvasPainter extends CustomPainter {
