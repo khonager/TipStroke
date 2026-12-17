@@ -254,6 +254,8 @@ Android project archives can include `process-portable.tsr`. It carries the same
 
 The iOS exporter includes its native journal in `ios-progress/` and, when it fits the Android recording limits, exports visual steps in the Android recording format. After importing an iOS recording, the Android recorder can start a new native recording from the current drawing.
 
+**Drawing progress duration** · In the replay or gallery export, choose Playback → Custom duration for 1–3,600 whole seconds per drawing. The exporter maps the ordered steps onto 30 frames per second, sampling both endpoints for shorter clips and holding frames for longer clips. GIF delays use cumulative centisecond rounding. MP4 and numbered PNG sequences use the same frame totals. The saved steps have no reliable wall-clock timeline. This export option adds no recording work or metadata.
+
 Flutter editable packages can include `flutter-progress-v1/` in each drawing. It contains completed `frame-NNNNNN.json` steps, referenced tile and photo files under `current.tiles/`, and an optional `stopped.txt`. A blob referenced by several frames is stored once. On import Flutter rebuilds the writable checkpoint from the last completed frame, so the owner can continue recording. Original Apple and Android recordings keep their existing paths.
 
 

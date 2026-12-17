@@ -36,16 +36,24 @@ typedef ClipSource = ({
   bool Function(int, int)? sameRenderedFrame,
 });
 
-enum ProgressExportSpeed {
-  quarter('0.25×', 3),
-  half('0.5×', 6),
-  normal('1×', ProgressRecording.framesPerSecond),
-  doubleSpeed('2×', 24),
-  quadruple('4×', 48);
+class ProgressExportSpeed {
+  static const quarter = ProgressExportSpeed._('0.25×', 3);
+  static const half = ProgressExportSpeed._('0.5×', 6);
+  static const normal = ProgressExportSpeed._('1×', ProgressRecording.framesPerSecond);
+  static const doubleSpeed = ProgressExportSpeed._('2×', 24);
+  static const quadruple = ProgressExportSpeed._('4×', 48);
+  static const values = [quarter, half, normal, doubleSpeed, quadruple];
+  static const maxSeconds = 3600;
 
-  const ProgressExportSpeed(this.label, this.fps);
+  const ProgressExportSpeed._(this.label, this.fps) : seconds = null;
+  const ProgressExportSpeed.custom(int duration)
+      : assert(duration > 0 && duration <= maxSeconds),
+        label = 'Custom duration',
+        fps = 30,
+        seconds = duration;
   final String label;
   final int fps;
+  final int? seconds;
 }
 
 class ProgressSpeedPicker extends StatelessWidget {
@@ -59,25 +67,80 @@ class ProgressSpeedPicker extends StatelessWidget {
   final ValueChanged<ProgressExportSpeed>? onChanged;
   final int? steps;
 
+  Future<void> _custom(BuildContext context) async {
+    final form = GlobalKey<FormState>();
+    var input = (value.seconds ?? 30).toString();
+    final seconds = await showDialog<int>(
+      context: context,
+      builder: (context) {
+        void apply() {
+          if (form.currentState!.validate()) Navigator.pop(context, int.parse(input));
+        }
+        return AlertDialog(
+          scrollable: true,
+          title: const Text('Custom duration'),
+          content: Form(
+            key: form,
+            child: TextFormField(
+              autofocus: true,
+              initialValue: input,
+              selectAllOnFocus: true,
+              keyboardType: TextInputType.number,
+              decoration: InputDecoration(
+                labelText: steps == null ? 'Seconds per drawing' : 'Seconds',
+              ),
+              onChanged: (v) => input = v.trim(),
+              onFieldSubmitted: (_) => apply(),
+              validator: (_) {
+                final n = int.tryParse(input, radix: 10);
+                return n == null || n < 1 || n > ProgressExportSpeed.maxSeconds
+                    ? 'Enter 1–3600 whole seconds'
+                    : null;
+              },
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+            FilledButton(onPressed: apply, child: const Text('Apply')),
+          ],
+        );
+      },
+    );
+    if (context.mounted && seconds != null) {
+      onChanged?.call(ProgressExportSpeed.custom(seconds));
+    }
+  }
+
   @override
   Widget build(BuildContext context) => Column(
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
-      const Text('Playback speed'),
-      DropdownButton<ProgressExportSpeed>(
+      const Text('Playback'),
+      DropdownButton<int>(
         isExpanded: true,
-        value: value,
+        value: value.seconds == null ? value.fps : 0,
         items: [
           for (final speed in ProgressExportSpeed.values)
             DropdownMenuItem(
-              value: speed,
+              value: speed.fps,
               child: Text('${speed.label} · ${speed.fps} steps/s'),
             ),
+          DropdownMenuItem(
+            value: 0,
+            child: Text(value.seconds == null ? 'Custom duration…' : 'Custom · ${value.seconds} s'),
+          ),
         ],
-        onChanged: onChanged == null ? null : (speed) => onChanged!(speed!),
+        onChanged: onChanged == null ? null : (fps) {
+          if (fps == 0) {
+            _custom(context);
+          } else {
+            onChanged!(ProgressExportSpeed.values.firstWhere((v) => v.fps == fps));
+          }
+        },
       ),
-      if (steps != null)
+      if (steps != null && value.seconds == null)
         Text('Duration · ${(steps! / value.fps).toStringAsFixed(2)} s'),
+      if (value.seconds != null && steps == null) const Text('Per drawing'),
     ],
   );
 }
@@ -337,17 +400,26 @@ ClipSource progressSource(
   int height, {
   ProgressExportSpeed speed = ProgressExportSpeed.normal,
   int turns = 0,
-}) => _oriented((
-  playbackMode: PlaybackMode.loop,
-  count: progress.count,
-  renderVideo: (index, w, h) => renderProgressFrame(progress, index, w, h),
-  sameRenderedFrame: null,
-  fps: speed.fps,
-  width: width,
-  height: height,
-  frame: progress.frame,
-  ticks: (_) => 1,
-), turns);
+}) {
+  final steps = progress.count;
+  final total = speed.seconds == null ? steps : speed.seconds! * speed.fps;
+  final count = math.min(steps, total);
+  // Sample both endpoints when compressing, or distribute held ticks using
+  // cumulative boundaries so rounding never changes the requested runtime.
+  int step(int i) => count <= 1 ? i : (i * (steps - 1) / (count - 1)).round();
+  int boundary(int i) => (i * total / count).round();
+  return _oriented((
+    playbackMode: PlaybackMode.loop,
+    count: count,
+    renderVideo: (i, w, h) => renderProgressFrame(progress, step(i), w, h),
+    sameRenderedFrame: null,
+    fps: speed.fps,
+    width: width,
+    height: height,
+    frame: (i) => progress.frame(step(i)),
+    ticks: (i) => boundary(i + 1) - boundary(i),
+  ), turns);
+}
 
 /// Keep the entire historical sheet visible inside the final replay frame.
 Future<Uint8List> renderProgressFrame(

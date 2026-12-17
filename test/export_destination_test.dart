@@ -229,6 +229,18 @@ void main() {
     await t.tap(find.text('4× · 48 steps/s').last);
     await t.pumpAndSettle();
     expect(find.text('Duration · 0.04 s'), findsOneWidget);
+    await t.tap(find.text('4× · 48 steps/s'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Custom duration…').last);
+    await t.pumpAndSettle();
+    await t.enterText(find.byType(TextFormField).last, '0');
+    await t.tap(find.text('Apply'));
+    await t.pumpAndSettle();
+    expect(find.text('Enter 1–3600 whole seconds'), findsOneWidget);
+    await t.enterText(find.byType(TextFormField).last, '5');
+    await t.tap(find.text('Apply'));
+    await t.pumpAndSettle();
+    expect(find.text('Custom · 5 s'), findsOneWidget);
   });
   testWidgets('motion export offers proportional sizes and the current frame', (
     t,

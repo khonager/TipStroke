@@ -1,5 +1,9 @@
 # TipStroke work board
 
+**Drawing progress · Custom duration** covers replay and gallery exports. Tests decode a 30-second GIF, inspect a 5-second PNG sequence and check both endpoints of compressed recordings. Local FFmpeg exports measured 5.000 and 30.000 seconds. Mobile codec checks now include a five-second export.
+
+**Gestures and pen · One-stroke eraser** is optional. Tests cover restoring the previous tip, cancellation and keeping the preference across sessions.
+
 **Tip Studio · [Fur and Fire](BRUSH_LIBRARY.md#fur-and-fire).** Seven configurations share two editable styles in Experimental. All groups similar factory variants, with individual entries retained in search and saved groups. Reviewed [light and dark strokes](fur-fire-tablet.webp) and narrow and wide Studio controls on Xiaomi 23043RP34G through ADB. Next, check pressure, large sizes and session edits with a physical pen on Android and iPad before promotion.
 
 **Tip Studio · Factory templates.** Create tip → Start from brush now covers the full factory shelf and custom tips. Pixel is an editable style. Blood, Sweat, Urine and Semen moved to the separate [Fluids pack](BRUSH_LIBRARY.md#optional-packs). The factory Glass tip has five finishes. Tests cover upgrades and repeat imports. Next, verify file picking and sharing on iOS.

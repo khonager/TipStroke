@@ -33,6 +33,36 @@ void main() {
         dir = await Directory.systemTemp.createTemp('tipstroke-capture'),
   );
   tearDown(() => dir.delete(recursive: true));
+  test('custom progress holds steps or samples both endpoints to exact time', () async {
+    final doc = Sketch(width: 16, height: 16);
+    final recording = ProgressRecording(dir);
+    await recording.open(doc);
+    for (var i = 1; i <= 6; i++) {
+      dab(doc, 0xff000000 + i);
+      recording.capture(doc);
+    }
+    await recording.drained;
+    ClipSource clip(int seconds) => progressSource(recording, 16, 16,
+        speed: ProgressExportSpeed.custom(seconds));
+    final gif = img.decodeGif(await encodeClip(clip(30), ClipFormat.gif, 0))!;
+    expect(gif.frames.fold<int>(0, (ms, f) => ms + f.frameDuration), 30000);
+    final zip = ZipDecoder().decodeBytes(await encodeClip(clip(5), ClipFormat.sequence, 0));
+    final timing = jsonDecode(utf8.decode(zip.findFile('timing.json')!.content));
+    expect(timing['durationUs'], 5000000);
+    expect(timing['frameCount'], 150);
+    expect(zip.findFile('frame-000150.png'), isNotNull);
+    for (var i = 7; i <= 34; i++) {
+      dab(doc, 0xff000000 + i);
+      recording.capture(doc);
+    }
+    await recording.drained;
+    final short = clip(1);
+    expect(short.count, 30);
+    expect((await short.frame(0)).read(8, 8), 0);
+    expect((await short.frame(29)).read(8, 8), 0xff000022);
+    expect(List.generate(short.count, short.ticks), everyElement(1));
+  });
+
   test(
     'progress preserves queued strokes, undone marks, redo, and reopen with shared chunks',
     () async {
