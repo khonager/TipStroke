@@ -75,7 +75,7 @@ void main() {
       await t.ensureVisible(find.text('Cancel'));
       await t.tap(find.text('Cancel'));
       await t.pumpAndSettle();
-      expect(find.text('Raster adjustment'), findsNothing);
+      expect(find.text('Blur & bloom'), findsNothing);
     },
   );
   test(
@@ -120,7 +120,7 @@ void main() {
       await t.ensureVisible(find.byTooltip('Options for Layer 1'));
       await t.tap(find.byTooltip('Options for Layer 1'));
       await t.pumpAndSettle();
-      await t.tap(find.text('Raster adjustment'));
+      await t.tap(find.text('Blur & bloom'));
       await t.pumpAndSettle();
       expect(find.byKey(const ValueKey('layers-palette')), findsNothing);
       for (var i = 0; i < 100 && canvas.paper.filterOverlay == null; i++) {
@@ -190,10 +190,19 @@ void main() {
       final history = doc.undoCount;
       await t.tap(find.byKey(const ValueKey('dock-tools')));
       await t.pumpAndSettle();
-      await t.ensureVisible(find.text('Blur & bloom'));
+      expect(find.text('Blur & bloom'), findsNothing);
+      await t.binding.handlePopRoute();
+      await t.pumpAndSettle();
+      await t.tap(find.byTooltip('Layers'));
+      await t.pumpAndSettle();
+      await t.tap(find.byTooltip('Expand settings for Layer 2'));
+      await t.pumpAndSettle();
+      await t.ensureVisible(find.byTooltip('Options for Layer 2'));
+      await t.tap(find.byTooltip('Options for Layer 2'));
+      await t.pumpAndSettle();
       await t.tap(find.text('Blur & bloom'));
       await t.pumpAndSettle();
-      expect(find.text('Raster adjustment'), findsOneWidget);
+      expect(find.text('Blur & bloom'), findsOneWidget);
       int mixed = 0xff0000ff;
       for (var tries = 0; tries < 12 && mixed == 0xff0000ff; tries++) {
         final pixels = await canvas.pixels();

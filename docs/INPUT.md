@@ -559,7 +559,7 @@ Elastic line and do not constrain lasso fill, Color push, or Smudge.
 
 ### Blur and bloom
 
-Drawing tools → Blur & bloom adjusts a visible paint or imported image layer. Drag the
+Layers → Layer options → Blur & bloom adjusts a visible paint or imported image layer. Drag the
 bottom slider to see the effect on the canvas. Motion has a separate orientation
 slider and a reach of up to 128 document pixels. Gaussian, Perspective and Bloom
 reach up to 32 pixels. Slider feedback uses a bounded copy of the original layer.

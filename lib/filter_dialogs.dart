@@ -124,7 +124,7 @@ class _FilterState extends State<_FilterEditor> {
                 maxWidth: math.min(328, area.width - 16),
                 maxHeight: sidePanel ? area.height : area.height * .5,
               ),
-        title: const Text('Raster adjustment'),
+        title: const Text('Blur & bloom'),
         titlePadding: widget.onCanvas
             ? const EdgeInsets.fromLTRB(16, 8, 16, 0)
             : null,

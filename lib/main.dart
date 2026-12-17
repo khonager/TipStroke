@@ -1642,10 +1642,6 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       }
       return;
     }
-    if (choice == 'filter') {
-      await _editCanvasFilter(doc.layerId(doc.activeLayer));
-      return;
-    }
     if (choice == 'adjust') {
       await _adjustTip();
       return;

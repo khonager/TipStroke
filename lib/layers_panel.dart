@@ -1087,7 +1087,7 @@ class _LayerControlsState extends State<_LayerControls>
       }
     },
     itemBuilder: (_) => [
-      const PopupMenuItem(value: 'filter', child: Text('Raster adjustment')),
+      const PopupMenuItem(value: 'filter', child: Text('Blur & bloom')),
       const PopupMenuItem(
         value: 'colorize',
         child: Text('Colorize from hints'),

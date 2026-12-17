@@ -251,7 +251,7 @@ The editor shows tool and control names on pointer dwell.
 - **Select → Selection actions → Shadow pull**: select, arm, drag, release. A
   current-color shadow is composited behind paint on the same layer. Preview can
   be cancelled; opaque paint on that layer naturally hides the shadow.
-- **Drawing tools → Blur & bloom**: Gaussian, Motion, Perspective and Bloom with relevant
+- **Layers → Layer options → Blur & bloom**: Gaussian, Motion, Perspective and Bloom with relevant
   radius/angle/center/threshold/intensity controls. Worker-owned tile halos reuse
   core filter math. The bottom slider updates the canvas live. The checkmark commits one undoable edit and the X discards the preview.
 - **Drawing tools → Colorize mask**: creates saved editable hints above line art and
