@@ -318,6 +318,7 @@ class _BrushShelfState extends State<BrushShelf> {
       editMetadata: true,
       color: widget.color,
       library: duplicate ? null : shelf,
+      templates: duplicate ? shelf : null,
       canReplaceDefault: !duplicate && shelf.ownsDefault(brush),
     );
     if (!accepted || !mounted) return;
@@ -869,7 +870,7 @@ class _BrushShelfState extends State<BrushShelf> {
                         revision: _sampleRevisions[b] ?? 0,
                         color: widget.color,
                         height: 28,
-                        sample: _shelfSample,
+                        sample: b.pixelMode == null ? _shelfSample : null,
                       ),
               InkNib nib => PenNibSample(nib),
               PixelTip p => _pixelPreview(p),
@@ -1068,7 +1069,7 @@ class _BrushShelfState extends State<BrushShelf> {
                                               _sampleRevisions[brush] ?? 0,
                                           color: widget.color,
                                           height: 28,
-                                          sample: _shelfSample,
+                                          sample: brush.pixelMode == null ? _shelfSample : null,
                                         )
                                       : _pixelPreview(pixel),
                                 ),
@@ -1198,8 +1199,7 @@ class _BrushShelfState extends State<BrushShelf> {
                       value: 'visible',
                       child: const Text('Test visible brushes'),
                     ),
-                    PopupMenuItem(
-                      enabled: shelf.pixelTool(current) == null,
+                    const PopupMenuItem(
                       value: 'new',
                       child: Text('Create from selected brush'),
                     ),
@@ -1396,7 +1396,7 @@ class _BrushShelfState extends State<BrushShelf> {
                           revision: _sampleRevisions[b] ?? 0,
                           color: widget.color,
                           height: wide ? 80 : 28,
-                          sample: _shelfSample,
+                          sample: b.pixelMode == null ? _shelfSample : null,
                         );
                   final tile = ListTile(
                     key: ValueKey(b.id),
@@ -1472,21 +1472,18 @@ class _BrushShelfState extends State<BrushShelf> {
                                 value: '/edit',
                                 child: Text('Edit tip'),
                               ),
-                            if (pixel == null)
-                              const PopupMenuItem(
-                                value: '/new',
-                                child: Text('Duplicate and edit'),
-                              ),
-                            if (pixel == null)
-                              const PopupMenuItem(
-                                value: '/share',
-                                child: Text('Share tip'),
-                              ),
-                            if (pixel == null)
-                              const PopupMenuItem(
-                                value: '/export',
-                                child: Text('Export tip'),
-                              ),
+                            const PopupMenuItem(
+                              value: '/new',
+                              child: Text('Duplicate and edit'),
+                            ),
+                            const PopupMenuItem(
+                              value: '/share',
+                              child: Text('Share tip'),
+                            ),
+                            const PopupMenuItem(
+                              value: '/export',
+                              child: Text('Export tip'),
+                            ),
                             if (shelf.custom.contains(b.id))
                               const PopupMenuItem(
                                 value: '/delete',

@@ -663,6 +663,9 @@ class BrushPreferences {
           ...ink.source,
           'id': tip.id,
           'name': tip.label,
+          'pixelMode': tip.name,
+          'opacity': 1.0,
+          'stabilization': 0.0,
           'size': 1.0,
         }),
       );
@@ -735,6 +738,7 @@ class BrushPreferences {
       final erasers = prefs['eraserTips'] as Map<String, dynamic>? ?? {};
       final saved = prefs['presets'] as Map<String, dynamic>? ?? {};
       for (final brush in result.brushes.followedBy(result.erasers)) {
+        if (result.pixelTool(brush) != null) continue;
         final values = saved[brush.id];
         if (values is Map<String, dynamic>) {
           // Upgrade only retired factory variants. A custom outline or a

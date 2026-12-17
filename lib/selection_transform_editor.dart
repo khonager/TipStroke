@@ -48,7 +48,8 @@ class SelectionTransform extends ChangeNotifier {
   double sx = 1, sy = 1, degrees = 0, radius = .25;
   bool flipX = false, flipY = false;
   late bool smooth =
-      doc.pixelTip == null && (doc.width > 128 || doc.height > 128);
+      doc.pixelTip == null && doc.libraryBrush?.pixelMode == null &&
+      (doc.width > 128 || doc.height > 128);
   int divisions = 4;
   bool get changed =>
       offset != Offset.zero ||

@@ -33,7 +33,8 @@ void main() {
       for (final next in TipStyle.values) {
         brush.changeStyle(next);
         expect(brush.style, next);
-        expect(brush.size, original['size']);
+        expect(brush.size, next == TipStyle.pixel
+            ? (original['size'] as double).round().clamp(1, 32) : original['size']);
         final saved = LibraryBrush.fromPackage(original)
           ..restore(jsonDecode(jsonEncode(brush.preferences())));
         expect(saved.style, next);

@@ -19,6 +19,7 @@ class _TextureCoverage {
 
 /// The mark a tip makes. Package versions are only used for interchange.
 enum TipStyle {
+  pixel('Pixel', 'Snap to the pixel grid. Choose a freehand, straight or dithered stroke.'),
   line('Solid line', 'Draw a clean, pressure-sensitive line.'),
   ink('Ink', 'Use a continuous nib or build up separate particles.'),
   stamp('Shape & grain', 'Paint with a texture, custom image or scattered marks.'),
@@ -39,6 +40,9 @@ class LibraryBrush {
   }
   // Keep the active mark separate from the reset preset. Old packages and
   // new tips enter the same painter with the same resolved properties.
+  static const pixelModes = ['pencil', 'line', 'dither'];
+  String? _pixelMode;
+  String? get pixelMode => _pixelMode;
   late TipStyle _style;
   TipStyle get style => _style;
   late String _engine;
@@ -50,7 +54,9 @@ class LibraryBrush {
   void _setTip(Map<String, dynamic> data) {
     _engine = data['engine'] as String;
     _version = data['version'] as int;
-    _style = data['stamp'] != null ? TipStyle.stamp
+    _pixelMode = pixelModes.contains(data['pixelMode']) ? data['pixelMode'] as String : null;
+    _style = _pixelMode != null ? TipStyle.pixel
+        : data['stamp'] != null ? TipStyle.stamp
         : data['ink'] != null ? TipStyle.ink
         : data['bubble'] == 'soap' ? TipStyle.soap
         : data['bubble'] == 'ribbon' ? TipStyle.glass
@@ -144,6 +150,11 @@ class LibraryBrush {
       check(source, key, min, max);
     }
     final stamp = source['stamp'], ink = source['ink'];
+    if (source['pixelMode'] != null &&
+        (!pixelModes.contains(source['pixelMode']) || stamp != null || ink != null ||
+            source['bubble'] != null || source['engine'] != 'INK')) {
+      throw const FormatException('Invalid pixel tip.');
+    }
     if (source['bubble'] != null && (stamp != null || ink != null || source['engine'] != 'INK')) {
       throw const FormatException('Bubble tips use a continuous round stroke.');
     }
@@ -224,9 +235,10 @@ class LibraryBrush {
   }
 
   Map<String, dynamic> package() => {
-    ...(Map.of(source)..remove('stamp')..remove('ink')..remove('bubble')..remove('material')),
+    ...(Map.of(source)..remove('stamp')..remove('ink')..remove('bubble')..remove('material')..remove('pixelMode')),
     'version': _version,
     'engine': _engine,
+    if (pixelMode != null) 'pixelMode': pixelMode,
     if (style == TipStyle.soap) 'bubble': 'soap',
     if (style == TipStyle.bubble) 'bubble': true,
     if (style == TipStyle.glass) 'bubble': 'ribbon',
@@ -394,7 +406,7 @@ class LibraryBrush {
     _setTip(source);
     pointSize = number('pointSize');
     pencilGrain = number('grain');
-    size = number('size');
+    size = _validSize(number('size'));
     opacity = number('opacity');
     hardness = number('hardness');
     spacing = number('spacing');
@@ -414,6 +426,7 @@ class LibraryBrush {
 
   Map<String, dynamic> preferences() => {
     'engine': _engine,
+    if (pixelMode != null) 'pixelMode': pixelMode,
     if (style == TipStyle.soap) 'bubble': 'soap',
     if (style == TipStyle.bubble) 'bubble': true,
     if (style == TipStyle.glass) 'bubble': 'ribbon',
@@ -447,10 +460,14 @@ class LibraryBrush {
       ..addAll(current);
   }
 
+  double _validSize(double value) => pixelMode == null
+      ? value : value.roundToDouble().clamp(1, 32);
+
   // Size, pressure and other common controls follow the artist between
   // styles. Only the active style is written to a portable brush file.
   void changeStyle(TipStyle next, {Map<String, dynamic>? draft}) {
     if (next == style) return;
+    final wasPixel = pixelMode != null;
     _setTip(draft ?? {
       'engine': switch (next) {
         TipStyle.pencil => 'PENCIL',
@@ -458,6 +475,8 @@ class LibraryBrush {
         _ => 'INK',
       },
       'version': next == TipStyle.ink ? 3 : 2,
+      if (next == TipStyle.pixel) 'pixelMode': 'pencil',
+      if (next == TipStyle.glass) 'material': <String, dynamic>{},
       if (next == TipStyle.soap) 'bubble': 'soap',
       if (next == TipStyle.glass) 'bubble': 'ribbon',
       if (next == TipStyle.bubble) 'bubble': true,
@@ -465,6 +484,7 @@ class LibraryBrush {
       if (next == TipStyle.stamp)
         'stamp': <String, dynamic>{'flow': .7, 'grainDepth': .6},
     });
+    size = _validSize(wasPixel ? (draft?['size'] as double? ?? size) : size);
     hardness = draft?['hardness'] as double? ??
         (next == TipStyle.airbrush ? .06 : 1.0);
     spacing = draft?['spacing'] as double? ?? switch (next) {
@@ -490,7 +510,7 @@ class LibraryBrush {
 
     pointSize = value('pointSize', pointSize, .5, 2);
     pencilGrain = value('grain', pencilGrain, 0, 1);
-    size = value('size', size, 1, 65536);
+    size = _validSize(value('size', size, 1, 65536));
     hardness = value('hardness', hardness, 0, 1);
     opacity = value('opacity', opacity, .05, 1);
     spacing = value('spacing', spacing, .001, 2);

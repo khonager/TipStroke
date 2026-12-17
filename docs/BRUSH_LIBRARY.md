@@ -4,7 +4,7 @@
 
 In Tip Studio, swipe the configuration row and tap a recipe. The test pad replays with the new settings while visible sliders animate to their values. Adjust a slider to customize, select Original to return to the opening settings or Cancel to discard edits. Done applies to the current tip. Save as new tip keeps the original and creates an independent copy in Custom that you can pin and share. Other custom tips of the same stroke style appear after Original and apply their full settings.
 
-Pencil, Airbrush, shape and grain, line and ink tips have starting recipes. Experimental → Glass offers Clear glass, Soap, Water, Chrome, Gel, Blood, Sweat, Urine and Semen. Tinted finishes can switch to the current ink. Change body opacity, rim, highlights, reflection width, lighting and curvature independently.
+Pencil, Airbrush, shape and grain, line and ink tips have starting recipes. Experimental → Glass offers Clear glass, Soap, Water, Chrome, Gel, Blood, Sweat, Urine and Semen. Blood, Sweat, Urine and Semen also appear directly in **Library → Experimental**. Search by name, pin them or duplicate them independently. **Lock current ink as tint** saves your drawing color in the finish. **Use current ink instead** makes the finish follow your color changes. Change body opacity, rim, highlights, reflection width, lighting and curvature independently.
 
 **Library → Experimental** has three Soft Spray experiments. Original runs the tiled painter, CPU coverage accumulates opacity in a separate plane, and Shader runs the fragment program. Each opens a separate practice pad inside Brush Lab. Switch versions to draw independently. Each keeps its last gesture until you leave. The editing canvas still uses the original renderer.
 
@@ -13,8 +13,8 @@ Open Brush Lab from Library actions or a tip's options. Select A/B for shared in
 ## Tip Studio in the shared editor
 
 Open **Library → Create tip** to start with a blank **Shape & grain** tip.
-Use **Duplicate and edit** to start from any non-pixel preset. **Stroke style**
-switches between Solid line, Ink, Shape & grain, Pencil, Airbrush, Soap bubble, Bubble outline and Liquid glass.
+Tap **Start from brush** to search factory defaults and custom brushes by name. This replaces the draft settings while keeping the new tip’s name and description. Use **Duplicate and edit** in the library to start from a tuned preset. **Stroke style**
+switches between Pixel, Solid line, Ink, Shape & grain, Pencil, Airbrush, Soap bubble, Bubble outline and Liquid glass.
 See [Brush engine](BRUSH_ENGINE.md) for examples. The test pad replays your
 strokes as you change settings. **Test brush performance** measures the current
 draft, including its size.
@@ -24,7 +24,7 @@ the same edit to recover a style's texture, spacing and other specific settings.
 **Done** saves the active style. **Cancel** restores the previous tip.
 **Reset brush** clears the session drafts and restores the tip's default.
 Duplicate a tip before saving if you want to keep two variants in the library.
-Pixel pencil, Pixel line and Dither retain their grid controls.
+Choose **Pixel** and select Pixel pencil, Pixel line or Dither under Configurations. Each custom copy has its own 1–32 px size, opacity and stabilization. The three built-in pixel tools still share dock settings.
 
 ### Drawing tips
 
@@ -96,7 +96,7 @@ The import icon beside the library filters opens a tip or pack. Importing a name
 
 Pixel pencil, Pixel line and Dither are available in the drawing brush library. They use the pixel renderer and can be favorited, categorized, reordered and assigned to dock slots. Previously saved native slot and category references resolve by their original tip IDs.
 
-For pixel brushes and pixel erasers, **Tools → Adjust tip** opens the same dock sliders as holding the tip. Repeating the command keeps that pair open.
+For built-in pixel brushes and pixel erasers, **Tools → Adjust tip** opens the same dock sliders as holding the tip. Repeating the command keeps that pair open.
 
 The dock and chooser show pixel-rendered samples that reflect shared pixel size and opacity. The library uses the current ink color. The small swatches compress 1–32 px into six thicknesses so each path stays legible. Dither shows three adjoining strokes to reveal its checkerboard. Use the center stamp for actual size at the current zoom.
 

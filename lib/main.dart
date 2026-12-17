@@ -398,7 +398,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     if (_toolChoice != before) previousTool = before;
     _clearTipName();
     _tipName.value = _drawingTipSelected || _eraserSelected
-        ? doc.activePixelTip?.label ?? doc.activeBrush?.name ??
+        ? doc.activeBrush?.name ?? doc.activePixelTip?.label ??
             (_eraserSelected ? 'Round eraser' : doc.tool == DrawingTool.pencil
                 ? 'Sketch pencil' : penNibLabels[doc.nib])
         : null;
@@ -802,8 +802,8 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     if (pin != null) {
       active = prefs.pinnedTips[pin];
     } else if (erasing) {
-      active = doc.activePixelTip == null ? doc.eraserBrush : null;
-      builtIn = doc.activePixelTip ?? (active == null ? DrawingTool.eraser : null);
+      active = doc.activeBrush;
+      builtIn = active == null ? doc.activePixelTip ?? DrawingTool.eraser : null;
     } else if (pixel != null) {
       active = prefs.brushes.where((b) => prefs.pixelTool(b) == pixel).firstOrNull;
     } else {
@@ -1174,8 +1174,8 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     if (drawingAction case final action?) return ['tool:${action.label}'];
     final erasing = doc.tool == DrawingTool.eraser;
     final Object? tip = switch (doc.tool) {
-      DrawingTool.pen => doc.activePixelTip ?? doc.libraryBrush ?? doc.nib,
-      DrawingTool.eraser => doc.activePixelTip ?? doc.eraserBrush ?? DrawingTool.eraser,
+      DrawingTool.pen => doc.activeBrush ?? doc.activePixelTip ?? doc.nib,
+      DrawingTool.eraser => doc.activeBrush ?? doc.activePixelTip ?? DrawingTool.eraser,
       DrawingTool.pencil => DrawingTool.pencil,
       _ => null,
     };
@@ -1564,7 +1564,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
   Future<void> _adjustTip() async {
     _finishTransform();
     final active = _activeTrayTool;
-    // Pixel tips and the default eraser have no Studio definition. Reuse
+    // Built-in pixel tips and the default eraser use shared settings. Reuse
     // the same inline controls as a long press, including when already open.
     final inlineTip = _tipDockAvailable &&
         (_drawingTipSelected || _eraserSelected) && doc.activeBrush == null;

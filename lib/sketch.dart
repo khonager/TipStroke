@@ -1079,10 +1079,11 @@ class Sketch {
   InkNib nib = InkNib.pressure;
   PixelTip? pixelTip;
   bool usePixelEraser = true;
+  // Built-ins share dock settings. Studio tips keep their own identity and values.
+  bool get _sharedPixel => pixelTip != null &&
+      (tool == DrawingTool.pen || tool == DrawingTool.eraser && usePixelEraser);
   PixelTip? get activePixelTip =>
-      tool == DrawingTool.pen || tool == DrawingTool.eraser && usePixelEraser
-      ? pixelTip
-      : null;
+      _sharedPixel ? pixelTip : PixelTip.forBrush(activeBrush);
   double _pixelSize = 1, _pixelOpacity = 1;
   // Pixel tips share drawing settings. Preview the values that selecting
   // a tip would use, even while the eraser or another tool is active.
@@ -1106,7 +1107,7 @@ class Sketch {
   }
 
   LibraryBrush? libraryBrush, eraserBrush;
-  LibraryBrush? get activeBrush => activePixelTip != null
+  LibraryBrush? get activeBrush => _sharedPixel
       ? null
       : tool == DrawingTool.pen
       ? libraryBrush
@@ -1241,8 +1242,8 @@ class Sketch {
       ? 'colorPush'
       : tool == DrawingTool.pen ? 'pen.${nib.name}' : tool.name;
   String get adjustmentId =>
-      '${tool.name}:${activePixelTip?.id ?? activeBrush?.id ?? _tipKey}';
-  double get preferredSize => activePixelTip != null
+      '${tool.name}:${activeBrush?.id ?? activePixelTip?.id ?? _tipKey}';
+  double get preferredSize => _sharedPixel
       ? (tool == DrawingTool.eraser ? tips.sizes[_pixelEraserKey] : null) ??
             _pixelSize
       : activeBrush?.size ??
@@ -1253,8 +1254,9 @@ class Sketch {
               _ => 10,
             };
   void changeTipSize(double value) {
-    if (activePixelTip != null) {
-      size = value.roundToDouble().clamp(1, 32);
+    if (activePixelTip != null) value = value.roundToDouble().clamp(1, 32);
+    if (_sharedPixel) {
+      size = value;
       if (tool == DrawingTool.eraser) {
         tips.sizes[_pixelEraserKey] = size;
       } else {
@@ -1270,12 +1272,12 @@ class Sketch {
     }
   }
 
-  double get tipOpacity => activePixelTip != null
+  double get tipOpacity => _sharedPixel
       ? (tool == DrawingTool.eraser ? tips.opacities[_pixelEraserKey] : null) ??
             _pixelOpacity
       : activeBrush?.opacity ?? tips.opacities[_tipKey] ?? 1;
   set tipOpacity(double value) {
-    if (activePixelTip != null) {
+    if (_sharedPixel) {
       if (tool == DrawingTool.eraser) {
         tips.opacities[_pixelEraserKey] = value.clamp(0, 1);
       } else {

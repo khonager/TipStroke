@@ -25,6 +25,8 @@ Changing the style leaves the reset preset intact until the owner explicitly
 replaces that default. Brush exchange writes only the selected style in its
 compatible package version.
 
+The Pixel style stores `pixelMode` (pencil, line or dither) on an INK package. The built-in IDs retain their shared dock controls. User IDs dispatch to the same grid renderer with per-brush settings. Older readers that ignore this field may draw custom pixel tips as ordinary ink. [Template tests](../test/studio_templates_test.dart) compare sample pixels and saved settings for every factory brush.
+
 | Desired mark | Starting point | Built-in examples |
 | --- | --- | --- |
 | Continuous pressure line, or repeated solid, graphite or soft particles with adjustable buildup | Ink | Jetpack Round, Stamp, Graphite and Soft |
@@ -35,7 +37,7 @@ compatible package version.
 | Round translucent tip with reflected highlights and a tinted rim | Soap bubble | Bubbles |
 | Closed glossy contour shaded at lift | Bubble outline | Custom tips |
 | Continuous pressure-sensitive glass ribbon | Liquid glass | Liquid Glass |
-| Grid-aligned cells with no antialiasing | Pixel tools | Pixel pencil, Pixel line, Dither |
+| Grid-aligned cells with no antialiasing | Pixel | Pixel pencil, Pixel line, Dither |
 
 Choose by the intended mark for both shipped and user-created brushes.
 Select optimizations by the actual settings and paint operation, never by

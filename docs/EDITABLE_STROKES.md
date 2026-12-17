@@ -1,6 +1,6 @@
 # Editable strokes
 
-**Material experiment alongside M4** · Experimental Glass uses the existing ribbon stroke and optional finish fields in the brush snapshot. [Tests](../test/brush_configurations_test.dart) verify distinct marks, sharing and persistence. Brush Lab compares isolated render targets only. Next, check on S25 whether highlights stay anchored through moving, rotating and undoing a recorded Glass stroke, and whether the shader's readback cost leaves room for editable strokes. Keep the existing M4 session budget and canvas renderer until verified.
+**Material experiment alongside M4** · Experimental Glass and the Blood, Sweat, Urine and Semen tips use the existing ribbon stroke and optional finish fields in the brush snapshot. [Tests](../test/brush_configurations_test.dart) verify distinct marks, sharing and persistence. Brush Lab compares isolated render targets only. Next, check on S25 whether highlights stay anchored through moving, rotating and undoing a recorded Glass stroke, and whether the shader's readback cost leaves room for editable strokes. Keep the existing M4 session budget and canvas renderer until verified.
 
 **Current stage** · M4 rolling session implemented, device validation pending. **Next task** · Measure the number of usable strokes, preview latency, and RAM on the S25 during a long mixed-brush drawing. M3 is deferred to keep project files small.
 

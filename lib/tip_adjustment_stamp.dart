@@ -141,7 +141,7 @@ Uint8List _rasterize(_StampInput input) {
         ..tool = tool
         ..colorPushTip = push
         ..smudgeStrength = smudgeStrength
-        ..pixelTip = pixel
+        ..pixelTip = brush == null ? pixel : null
         ..libraryBrush = erase ? null : brush
         ..eraserBrush = erase ? brush : null
         ..nib = nib

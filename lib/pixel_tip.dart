@@ -8,6 +8,11 @@ enum PixelTip {
   const PixelTip(this.id, this.label);
   final String id;
   final String label;
+
+  static PixelTip? forBrush(LibraryBrush? brush) {
+    final mode = brush?.pixelMode;
+    return mode == null ? null : PixelTip.values.byName(mode);
+  }
 }
 
 extension PixelStroke on Sketch {

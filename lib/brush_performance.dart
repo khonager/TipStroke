@@ -33,8 +33,9 @@ class BrushProbe {
       id = nib?.name ?? 'sketch-pencil';
 
   final String name, id;
+  bool get isPixel => pixel != null || brush?.pixelMode != null;
   List<int> get sizes =>
-      pixel != null ? const [1, 8, 32] : const [16, 96, 512, 1024, 4096, 65536];
+      isPixel ? const [1, 8, 32] : const [16, 96, 512, 1024, 4096, 65536];
   bool get testSide => brush?.pencil == true || nib == InkNib.tiltShading ||
       (brush == null && nib == null);
   final LibraryBrush? brush;

@@ -4,6 +4,13 @@ import 'glass_finish.dart';
 // A recipe changes just the controls relevant to that family. Preserve the
 // artist's textures and dynamics when switching between recipes.
 Map<String, Map<String, dynamic>> configurations(LibraryBrush brush) {
+  if (brush.style == TipStyle.pixel) {
+    return {
+      'Pixel pencil': {'pixelMode': 'pencil'},
+      'Pixel line': {'pixelMode': 'line'},
+      'Dither': {'pixelMode': 'dither'},
+    };
+  }
   if (brush.style == TipStyle.glass) {
     final finishes = {
       'Clear glass': GlassFinish(.06, .68, .94, .32, 0, .52),

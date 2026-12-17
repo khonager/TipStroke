@@ -180,6 +180,17 @@ mark("Star Trail", "Draw a glowing trail with a soft halo and a bright center.",
 tip("Liquid Glass", "Drag one glossy ribbon. Pressure changes its width. Tap for a round drop.",
     58, stock["ink-v1"], bubble="ribbon", pressureSizeStart=.54, speedTaper=0)
 
+for name, description, body, rim, shine, width, angle, curve, tint in [
+    ("Blood", "Deep red drops and glossy trails.", .91, .82, .78, .26, 16, .6, 0xff950d25),
+    ("Sweat", "Clear beads with a fine, cool trickle.", .035, .38, .98, .46, 344, .67, 0xff65879d),
+    ("Urine", "Translucent golden liquid.", .34, .48, .7, .5, 20, .62, 0xffe6ae27),
+    ("Semen", "Milky trails with broad reflections.", .78, .32, .96, .58, 355, .28, 0xffebe6d9),
+]:
+    tip(name, description, 58, stock["ink-v1"], bubble="ribbon",
+        pressureSizeStart=.1 if name == "Sweat" else .54, speedTaper=0,
+        material=dict(body=body, rim=rim, shine=shine, width=width, angle=angle,
+                      curve=curve, tint=tint))
+
 tip("Glass", "Shape glossy drops and ribbons. Tune the film, rim and reflections in Tip Studio.",
     58, stock["ink-v1"], bubble="ribbon", pressureSizeStart=.54, speedTaper=0,
     material=dict(body=.06, rim=.68, shine=.94, width=.32, angle=0, curve=.52))

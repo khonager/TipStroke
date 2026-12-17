@@ -1,5 +1,7 @@
 # TipStroke work board
 
+**Tip Studio · Factory templates.** Create tip → Start from brush now covers the full factory shelf and custom tips. Pixel is an editable style. Blood, Sweat, Urine and Semen are searchable Experimental tips and Glass recipes. Next, compare their highlights on light and dark canvases on device.
+
 **[Brush Lab](BRUSH_ENGINE.md#brush-lab) · S25 comparison ready.** Open Library → Experimental to try the three separate Soft Spray experiments in Brush Lab. Each remembers one independent stroke. Use Library actions → Brush Lab for a shared A/B stroke. The lab remains a permanent tool. Compare factory Soft Spray Original against CPU coverage and Shader. Repeat Curve and Sweep at 16, 96, 512 and maximum size, try a light pressure stroke on both papers and copy each result. Watch for banding, mismatched edges and first-use stalls. Production painting stays on the current path. Before adoption, measure sustained frame pacing at 60 and 120 Hz, memory, full layer compositing, pen-up, undo and replay on S25, Mi Pad and iPad.
 
 **Rendering direction.** Allow very small numerical differences where the appearance matches. Target 120 Hz on capable hardware and 60 Hz elsewhere. Start with conservative device-adaptive graphics memory budgets when scaling beyond the fixed test pad. Use lower-resolution previews only as an imperceptible last resort. Keep the shader opt-in until verified. Next, profile sustained presentation, pen-up, actual memory and undo integration on hardware.

@@ -254,14 +254,14 @@ class _BrushLabState extends State<BrushLab> {
     onChanged: (c) {
       if (c == null) return;
       selected[index] = c;
-      if (selected.any((v) => v.tip.pixel != null)) size = math.min(size, 32);
+      if (selected.any((v) => v.tip.isPixel)) size = math.min(size, 32);
       _restart();
     },
   );
 
   @override
   Widget build(BuildContext context) {
-    final pixel = solo == null && selected.any((v) => v.tip.pixel != null);
+    final pixel = solo == null && selected.any((v) => v.tip.isPixel);
     final paper = dark ? 'dark' : 'light';
     final header =
         'Brush Lab · $path · $paper · 384×240 · $size px · $painted samples';

@@ -10,6 +10,7 @@ import 'package:image/image.dart' as img;
 import 'brush_catalog.dart';
 import 'gallery_resample.dart';
 import 'sketch.dart';
+import 'pixel_tip_preview.dart';
 import 'stroke_filter.dart';
 
 const defaultSpecimenColor = 0xfff0eeea;
@@ -145,12 +146,14 @@ class _BrushSpecimenState extends State<BrushSpecimen> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.brush != widget.brush ||
         oldWidget.revision != widget.revision ||
-        oldWidget.color != widget.color) {
+        oldWidget.color != widget.color ||
+        (oldWidget.sample == null) != (widget.sample == null)) {
       _schedule();
     }
   }
 
   void _schedule() {
+    if (widget.brush.pixelMode != null && widget.sample == null) return;
     pending = true;
     if (drawing) return;
     drawing = true;
@@ -193,17 +196,28 @@ class _BrushSpecimenState extends State<BrushSpecimen> {
   }
 
   @override
-  Widget build(BuildContext context) => Semantics(
-    label: widget.brush.pencil
-        ? 'Pressure and tilt preview'
-        : 'Pressure preview',
-    image: true,
-    child: SpecimenFrame(
-      height: widget.height,
-      color: widget.color,
-      child: Center(child: RawImage(image: image, fit: BoxFit.contain)),
-    ),
-  );
+  Widget build(BuildContext context) {
+    final brush = widget.brush;
+    if (widget.sample == null && brush.pixelMode != null) {
+      return PixelTipPreview(
+        PixelTip.forBrush(brush)!,
+        settings: (size: brush.size, opacity: brush.opacity),
+        color: widget.color,
+        height: widget.height,
+      );
+    }
+    return Semantics(
+      label: widget.brush.pencil
+          ? 'Pressure and tilt preview'
+          : 'Pressure preview',
+      image: true,
+      child: SpecimenFrame(
+        height: widget.height,
+        color: widget.color,
+        child: Center(child: RawImage(image: image, fit: BoxFit.contain)),
+      ),
+    );
+  }
 }
 
 class SpecimenFrame extends StatelessWidget {

@@ -1,4 +1,5 @@
 import 'brush_preferences.dart';
+import 'brush_template_picker.dart';
 import 'brush_configurations.dart';
 import 'editor_panel.dart';
 import 'dart:math' as math;
@@ -21,6 +22,7 @@ Future<bool> tuneLibraryBrush(
   VoidCallback changed, {
   int color = defaultSpecimenColor,
   BrushPreferences? library,
+  BrushPreferences? templates,
   bool editMetadata = false,
   bool canReplaceDefault = false,
 }) async {
@@ -66,6 +68,7 @@ Future<bool> tuneLibraryBrush(
     context: context,
     builder: (context) => StatefulBuilder(
       builder: (context, setState) {
+        final pixel = brush.style == TipStyle.pixel;
         final recipes = configurations(brush);
         void update(VoidCallback change, {String? recipe}) {
           setState(() {
@@ -195,6 +198,19 @@ Future<bool> tuneLibraryBrush(
                     padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
                     children: [
                       Text('Tip Studio', style: Theme.of(context).textTheme.titleLarge),
+                      if (templates != null)
+                        OutlinedButton.icon(
+                          icon: const TipIcon(Icons.content_copy),
+                          label: const Text('Start from brush'),
+                          onPressed: () async {
+                            final source = await pickBrushTemplate(context, templates);
+                            if (source == null || !context.mounted) return;
+                            update(() {
+                              drafts.clear();
+                              brush.restore(source.preferences());
+                            }, recipe: source.id);
+                          },
+                        ),
                       DropdownButtonFormField<TipStyle>(
                         key: ValueKey(brush.style),
                         initialValue: brush.style,
@@ -274,7 +290,7 @@ Future<bool> tuneLibraryBrush(
                             for (final entry in recipes.entries)
                               ChoiceChip(
                                 label: Text(entry.key),
-                                selected: active == entry.key,
+                                selected: pixel ? brush.pixelMode == entry.value['pixelMode'] : active == entry.key,
                                 onSelected: (_) => update(
                                   () => brush.restore({...brush.preferences(), ...entry.value}),
                                   recipe: entry.key,
@@ -299,6 +315,12 @@ Future<bool> tuneLibraryBrush(
                         slider('Reflection width', f.width, 0, 1, (v) => f.width = v),
                         slider('Light angle', f.angle, 0, 360, (v) => f.angle = v, unit: '°', digits: 0),
                         slider('Curvature', f.curve, 0, 1, (v) => f.curve = v),
+                        if (f.tint != (color | 0xff000000))
+                          TextButton.icon(
+                            icon: TipIcon(Icons.circle, color: Color(color)),
+                            label: const Text('Lock current ink as tint'),
+                            onPressed: () => update(() => f.tint = color | 0xff000000),
+                          ),
                         if (f.tint != null)
                           TextButton.icon(
                             icon: TipIcon(Icons.circle, color: Color(f.tint!)),
@@ -309,8 +331,8 @@ Future<bool> tuneLibraryBrush(
                       slider(
                         'Size',
                         brush.size,
-                        2,
-                        65536,
+                        pixel ? 1 : 2,
+                        pixel ? 32 : 65536,
                         (v) => brush.size = v,
                         pixels: true,
                         logarithmic: true,
@@ -341,29 +363,38 @@ Future<bool> tuneLibraryBrush(
                         }),
                       ),
                       slider(
-                        'Light-pressure size',
-                        brush.minWidth,
-                        .01,
+                        'Stabilization',
+                        brush.stabilization,
+                        0,
                         1,
-                        (v) => brush.minWidth = v,
+                        (v) => brush.stabilization = v,
                       ),
-                      slider(
-                        'Light-pressure opacity',
-                        brush.minOpacity,
-                        .01,
-                        1,
-                        (v) => brush.minOpacity = v,
-                      ),
-                      pressureResponse(
-                        'Size response exponent',
-                        brush.widthExponent,
-                        (v) => brush.widthExponent = v,
-                      ),
-                      pressureResponse(
-                        'Opacity response exponent',
-                        brush.opacityExponent,
-                        (v) => brush.opacityExponent = v,
-                      ),
+                      if (!pixel) ...[
+                        slider(
+                          'Light-pressure size',
+                          brush.minWidth,
+                          .01,
+                          1,
+                          (v) => brush.minWidth = v,
+                        ),
+                        slider(
+                          'Light-pressure opacity',
+                          brush.minOpacity,
+                          .01,
+                          1,
+                          (v) => brush.minOpacity = v,
+                        ),
+                        pressureResponse(
+                          'Size response exponent',
+                          brush.widthExponent,
+                          (v) => brush.widthExponent = v,
+                        ),
+                        pressureResponse(
+                          'Opacity response exponent',
+                          brush.opacityExponent,
+                          (v) => brush.opacityExponent = v,
+                        ),
+                      ],
                       if (brush.pencil) ...[
                         slider(
                           'Point size',
@@ -457,7 +488,7 @@ Future<bool> tuneLibraryBrush(
                           (v) => brush.shadeOpacity = v,
                         ),
                       ],
-                      if (!brush.glassStroke)
+                      if (!pixel && !brush.glassStroke)
                       slider(
                         'Spacing',
                         brush.spacing,
@@ -465,14 +496,7 @@ Future<bool> tuneLibraryBrush(
                         2,
                         (v) => brush.spacing = v,
                       ),
-                      slider(
-                        'Stabilization',
-                        brush.stabilization,
-                        0,
-                        1,
-                        (v) => brush.stabilization = v,
-                      ),
-                      slider(
+                      if (!pixel) slider(
                         'Speed taper',
                         brush.speedTaper,
                         0,
