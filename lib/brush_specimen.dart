@@ -198,20 +198,37 @@ class _BrushSpecimenState extends State<BrushSpecimen> {
         ? 'Pressure and tilt preview'
         : 'Pressure preview',
     image: true,
-    child: SizedBox(
+    child: SpecimenFrame(
       height: widget.height,
-      width: double.infinity,
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: Color(widget.color).computeLuminance() < .18
-              ? const Color(0xffe6e5e3)
-              : const Color(0xff29282e),
-          borderRadius: BorderRadius.circular(9),
-        ),
-        child: Center(
-          child: RawImage(image: image, fit: BoxFit.contain),
-        ),
+      color: widget.color,
+      child: Center(child: RawImage(image: image, fit: BoxFit.contain)),
+    ),
+  );
+}
+
+class SpecimenFrame extends StatelessWidget {
+  const SpecimenFrame({
+    super.key,
+    required this.height,
+    required this.color,
+    required this.child,
+  });
+  final double height;
+  final int color;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    height: height,
+    width: double.infinity,
+    child: DecoratedBox(
+      decoration: BoxDecoration(
+        color: Color(color).computeLuminance() < .18
+            ? const Color(0xffe6e5e3)
+            : const Color(0xff29282e),
+        borderRadius: BorderRadius.circular(9),
       ),
+      child: child,
     ),
   );
 }

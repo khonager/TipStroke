@@ -1084,6 +1084,18 @@ class Sketch {
       ? pixelTip
       : null;
   double _pixelSize = 1, _pixelOpacity = 1;
+  // Pixel tips share drawing settings. Preview the values that selecting
+  // a tip would use, even while the eraser or another tool is active.
+  ({double size, double opacity}) pixelPreviewSettings({bool erasing = false}) {
+    if (erasing) {
+      return (
+        size: tips.sizes[_pixelEraserKey] ?? _pixelSize,
+        opacity: tips.opacities[_pixelEraserKey] ?? _pixelOpacity,
+      );
+    }
+    return (size: _pixelSize, opacity: pixelTip == null ? 1.0 : _pixelOpacity);
+  }
+
   Offset? _pixelAnchor;
   void choosePixelTip(PixelTip tip) {
     if (pixelTip == null) _pixelOpacity = 1;

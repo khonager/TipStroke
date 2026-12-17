@@ -45,6 +45,7 @@ class BrushShelf extends StatefulWidget {
     this.forPin = false,
     this.centered = false,
     this.color = defaultSpecimenColor,
+    this.pixelSettings = (size: 1.0, opacity: 1.0),
     this.initialCategory,
     this.position,
     this.builtIns = const {},
@@ -55,6 +56,7 @@ class BrushShelf extends StatefulWidget {
   final Map<Object, String> builtIns;
   final Object? selectedBuiltIn;
   final int color;
+  final ({double size, double opacity}) pixelSettings;
   final bool erasing;
   final bool forPin;
   final bool centered;
@@ -171,6 +173,14 @@ class _BrushShelfState extends State<BrushShelf> {
         ? 'TipStroke'
         : author;
   }
+
+  Widget _pixelPreview(PixelTip tip, {double height = 28}) => PixelTipPreview(
+    tip,
+    settings: widget.pixelSettings,
+    color: widget.color,
+    height: height,
+    erasing: widget.erasing,
+  );
 
   static const _formerNames = {
     'jetpack-round-v1': 'jetpack round',
@@ -853,7 +863,7 @@ class _BrushShelfState extends State<BrushShelf> {
             child: switch (tip) {
               LibraryBrush b =>
                 shelf.pixelTool(b) != null
-                    ? Center(child: PixelTipPreview(shelf.pixelTool(b)!))
+                    ? _pixelPreview(shelf.pixelTool(b)!)
                     : BrushSpecimen(
                         brush: b,
                         revision: _sampleRevisions[b] ?? 0,
@@ -862,7 +872,7 @@ class _BrushShelfState extends State<BrushShelf> {
                         sample: _shelfSample,
                       ),
               InkNib nib => PenNibSample(nib),
-              PixelTip p => Center(child: PixelTipPreview(p)),
+              PixelTip p => _pixelPreview(p),
               DrawingTool.pencil => const TipIcon(Icons.edit_outlined),
               _ => const TipIcon(Icons.circle_outlined),
             },
@@ -1024,7 +1034,7 @@ class _BrushShelfState extends State<BrushShelf> {
                                     width: 42,
                                     child: switch (entry.key) {
                                       final InkNib nib => PenNibSample(nib),
-                                      final PixelTip tip => Center(child: PixelTipPreview(tip)),
+                                      final PixelTip tip => _pixelPreview(tip),
                                       DrawingTool.pencil => const TipIcon(Icons.edit_outlined),
                                       _ => const TipIcon(Icons.circle_outlined),
                                     },
@@ -1060,7 +1070,7 @@ class _BrushShelfState extends State<BrushShelf> {
                                           height: 28,
                                           sample: _shelfSample,
                                         )
-                                      : Center(child: PixelTipPreview(pixel)),
+                                      : _pixelPreview(pixel),
                                 ),
                                 title: Text(
                                   brush.name,
@@ -1380,7 +1390,7 @@ class _BrushShelfState extends State<BrushShelf> {
                   final author = authorOf(b);
                   final pixel = shelf.pixelTool(b);
                   final specimen = pixel != null
-                      ? Center(child: PixelTipPreview(pixel))
+                      ? _pixelPreview(pixel, height: wide ? 80 : 28)
                       : BrushSpecimen(
                           brush: b,
                           revision: _sampleRevisions[b] ?? 0,

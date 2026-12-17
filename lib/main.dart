@@ -810,6 +810,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     Widget buildShelf(BuildContext _) => BrushShelf(
         color: erasing ? 0xffffffff : doc.color,
         library: prefs,
+        pixelSettings: doc.pixelPreviewSettings(erasing: erasing),
         position: position,
         builtIns: erasing
             ? {DrawingTool.eraser: 'Round eraser', if (pixel != null) pixel: '${pixel.label} eraser'}
@@ -2251,7 +2252,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
                     value: _tipValue,
                     selected: selected,
                     child: pixel != null
-                        ? PixelTipPreview(pixel)
+                        ? PixelTipPreview(pixel, settings: doc.pixelPreviewSettings())
                         : brush == null
                         ? PenNibSample(doc.nib)
                         : BrushSpecimen(

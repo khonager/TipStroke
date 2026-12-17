@@ -96,6 +96,8 @@ The import icon beside the library filters opens a tip or pack. Importing a name
 
 Pixel pencil, Pixel line and Dither are available in the drawing brush library. They use the pixel renderer and can be favorited, categorized, reordered and assigned to dock slots. Previously saved native slot and category references resolve by their original tip IDs.
 
+The dock and chooser show pixel-rendered samples that reflect shared pixel size and opacity. The library uses the current ink color. The small swatches compress 1–32 px into six thicknesses so each path stays legible. Dither shows three adjoining strokes to reveal its checkerboard. Use the center stamp for actual size at the current zoom.
+
 You can find stock brushes by searching for their author, TipStroke. Imported tips retain their supplied author.
 
 Saving a created or edited tip equips it for drawing and keeps the library open. Opening the library from a dock slot also assigns the saved tip to that slot.
