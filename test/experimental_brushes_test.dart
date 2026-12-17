@@ -18,7 +18,15 @@ void main() {
       addTearDown(() => path.deleteSync(recursive: true));
       final prefs = await BrushPreferences.load(path);
       final tips = prefs.brushesIn(section);
-      expect(tips, hasLength(33));
+      final bundled = decodeBrushFile(
+        await File('assets/brushes/Experimental.tipbrushpack').readAsBytes(),
+      );
+      expect(tips.map((b) => b.id), bundled.brushes.map((b) => b.id));
+      final names = tips.map((b) => b.name);
+      expect(names, containsAll(['Fur', 'Fire']));
+      for (final name in ['Blood', 'Sweat', 'Urine', 'Semen']) {
+        expect(names, isNot(contains(name)));
+      }
       expect(
         tips.map((b) => b.style).toSet(),
         TipStyle.values.toSet()..removeAll([TipStyle.bubble, TipStyle.pixel]),

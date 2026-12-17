@@ -271,7 +271,7 @@ void main() {
 
     await tester.tap(find.byTooltip('Show drawing controls'));
     await tester.pumpAndSettle();
-    for (final tip in ['ink-v1', 'pencil-v1', 'airbrush-v1', 'hard-airbrush-v1']) {
+    for (final tip in ['ink-v1', 'pencil-v1', 'airbrush-v1', 'jetpack-stamp-v1']) {
       expect(find.byKey(ValueKey('tip-button-$tip')).hitTestable(), findsOneWidget);
     }
 
@@ -664,6 +664,10 @@ void main() {
       final dock = tester.getRect(find.byType(CanvasDock));
       final sizeTrack = find.byKey(const ValueKey('tip-Size'));
       final opacityTrack = find.byKey(const ValueKey('tip-Opacity'));
+      final adjust = find.byKey(const ValueKey('tip-adjust'));
+      expect(adjust.hitTestable(), findsOneWidget);
+      final button = tester.getRect(adjust);
+      expect(button.size, const Size.square(44));
       final sizeRect = tester.getRect(sizeTrack);
       final opacityRect = tester.getRect(opacityTrack);
       expect(sizeTrack.hitTestable(), findsOneWidget);
@@ -676,11 +680,13 @@ void main() {
         expect(sizeRect.top, dock.top);
         expect(sizeRect.width, 44);
         expect(sizeRect.left, opacityRect.left);
-        expect(sizeRect.bottom, closeTo(opacityRect.top - 1, .001));
+        expect(sizeRect.bottom, closeTo(button.top, .001));
+        expect(button.bottom, closeTo(opacityRect.top, .001));
         expect(opacityRect.bottom, closeTo(dock.bottom, .001));
         expect(sizeRect.left, greaterThanOrEqualTo(tester.getRect(dockPen).right));
       } else {
-        expect(sizeRect.right, opacityRect.left);
+        expect(sizeRect.right, button.left);
+        expect(button.right, opacityRect.left);
         expect(sizeRect.left, dock.left);
         expect(opacityRect.right, dock.right);
         expect(sizeRect.bottom, lessThan(tester.getCenter(dockPen).dy));
