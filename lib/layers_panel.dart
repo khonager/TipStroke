@@ -128,6 +128,9 @@ class _LayerControlsState extends State<_LayerControls>
   double rowHeight = 58;
   static const groupHeadingHeight = 44.0;
   Sketch get doc => widget.doc;
+  LayerThumbnailCache? _localThumbnails;
+  LayerThumbnailCache get thumbnails =>
+      widget.thumbnails ?? (_localThumbnails ??= LayerThumbnailCache());
   late final scroll = ScrollController(
     initialScrollOffset: _layerTop(doc.activeLayer),
   );
@@ -183,6 +186,7 @@ class _LayerControlsState extends State<_LayerControls>
     doc.releaseOpacityPreviewCache();
     draftOpacity.dispose();
     _opacityTrack.dispose();
+    _localThumbnails?.dispose();
     scroll.dispose();
     super.dispose();
   }
@@ -772,7 +776,7 @@ class _LayerControlsState extends State<_LayerControls>
                                 doc: doc,
                                 index: i,
                                 size: layerThumbnailSize,
-                                cache: widget.thumbnails,
+                                cache: thumbnails,
                               ),
                             ),
                             if (linkedColor != null)
@@ -1420,6 +1424,15 @@ class _LayerControlsState extends State<_LayerControls>
                 'Arrange layers',
                 const TipIcon(Icons.reorder),
                 doc.layerCount > 1 ? _arrangeLayers : null,
+              ),
+              actionIcon(
+                'Layer previews',
+                const TipIcon(Icons.photo_library_outlined),
+                () => showDialog<void>(
+                  context: context,
+                  barrierColor: Colors.black87,
+                  builder: (_) => LayerPreviewDialog(doc: doc, cache: thumbnails),
+                ),
               ),
               if (doc.canGroupSelection)
                 Expanded(

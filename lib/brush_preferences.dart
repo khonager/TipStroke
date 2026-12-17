@@ -7,6 +7,7 @@ import 'dart:math';
 import 'dart:typed_data';
 import 'brush_exchange.dart';
 import 'gesture_options.dart';
+import 'layer_preview_options.dart';
 import 'tip_adjustments.dart';
 import 'package:flutter/services.dart';
 import 'brush_catalog.dart';
@@ -173,6 +174,7 @@ class BrushPreferences {
   );
 
   final gestures = GestureOptions();
+  LayerPreviewOptions layerPreviews = defaultLayerPreviews;
   final tips = TipAdjustments();
   String? penId, eraserId;
   String penNib = 'direct';
@@ -735,6 +737,13 @@ class BrushPreferences {
         savedGestures.addAll(saved);
         result.gestures.restore(saved);
       }
+      if (prefs['layerPreviews'] case final Map<String, dynamic> saved) {
+        result.layerPreviews = (
+          background: LayerPreviewBackground.values.asNameMap()[saved['background']] ??
+              defaultLayerPreviews.background,
+          artworkOnly: saved['artworkOnly'] == true,
+        );
+      }
       if (prefs['tipAdjustments'] case final Map<String, dynamic> saved) {
         result.tips.restore(saved);
       }
@@ -961,6 +970,10 @@ class BrushPreferences {
       'soapBubble': true,
       'finger': finger,
       'gestures': gestures.toJson(),
+      'layerPreviews': {
+        'background': layerPreviews.background.name,
+        'artworkOnly': layerPreviews.artworkOnly,
+      },
       'tipAdjustments': tips.toJson(),
       'penId': penId,
       'eraserId': eraserId,

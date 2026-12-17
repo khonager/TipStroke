@@ -17,6 +17,7 @@ import 'canvas_resize_panel.dart';
 import 'canvas_resize.dart';
 import 'photo_import.dart';
 import 'layer_thumbnail.dart';
+import 'layer_preview_dialog.dart';
 import 'layer_drop.dart';
 import 'hsv_surface.dart';
 import 'color_tools.dart';

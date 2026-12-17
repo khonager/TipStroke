@@ -1,5 +1,7 @@
 # TipStroke work board
 
+**Layers · Preview preferences** adds five backgrounds and a choice of whole canvas or artwork bounds. [Thumbnail tests](../test/layer_thumbnail_test.dart) cover rendered colors, sparse ink, rotation, cache reuse and saved preferences. [Panel tests](../test/layers_panel_test.dart) cover narrow layout and undo history. Check thumbnail contrast and scrolling on Android and iPad with densely painted layers.
+
 **Fill · Tip and eraser drops** share the active-layer flood boundary with ColorDrop. Optional gap review follows connected openings and commits only after the final choice. [Tests](../test/tip_drop_test.dart) cover dock gestures, pencil texture, dither seams, mixed decisions, cancellation and undo. Next, check large textured drops and review dense line art with a pen on Android and iPad.
 
 **Pen hover · Tip controls** now pauses Android hover motion during finger gestures. Flutter tests cover changing pins and dragging Size under moving hover, plus switching pins and opening the sliders with pen buttons. Check simultaneous finger and pen input on a physical tablet, especially whether the OS delivers the initial finger contact.

@@ -1,7 +1,12 @@
+import 'dart:io';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
+
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ink_lab/brush_preferences.dart';
+import 'package:ink_lab/layer_preview_options.dart';
 import 'package:ink_lab/layer_thumbnail.dart';
 import 'package:ink_lab/sketch.dart';
 
@@ -16,6 +21,7 @@ class _CountingSketch extends Sketch {
 }
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
   Future<void> waitForImage(WidgetTester t, {ui.Image? previous}) async {
     for (var i = 0; i < 80; i++) {
       await t.pump(const Duration(milliseconds: 16));
@@ -35,6 +41,141 @@ void main() {
     final offset = (y * image.width + x) * 4;
     return bytes!.buffer.asUint8List(bytes.offsetInBytes + offset, 4).toList();
   }
+
+  test(
+    'layer preview choices survive reopening the editor preferences',
+    () async {
+      final directory = Directory.systemTemp.createTempSync('layer-previews');
+      addTearDown(() => directory.deleteSync(recursive: true));
+      final prefs = await BrushPreferences.load(directory);
+      expect(prefs.layerPreviews, defaultLayerPreviews);
+      prefs.layerPreviews = (
+        background: LayerPreviewBackground.none,
+        artworkOnly: true,
+      );
+      await prefs.save();
+      expect(
+        (await BrushPreferences.load(directory)).layerPreviews,
+        prefs.layerPreviews,
+      );
+    },
+  );
+
+  testWidgets(
+    'artwork framing finds faint ink across tiles, clips padding and follows rotation',
+    (t) async {
+      final cache = LayerThumbnailCache();
+      addTearDown(cache.dispose);
+      final doc = Sketch(width: 132, height: 130)
+        ..galleryRotationQuarterTurns = 1;
+      doc.addImportedTiles(0, {
+        0: Uint32List(Sketch.tilePixels)
+          ..[0] = 0x00ffffff
+          ..[126 * 128 + 124] = 0x01ff0000,
+        3: Uint32List(Sketch.tilePixels)
+          ..[128 + 3] = 0xff00ff00
+          ..[128 + 4] = 0xff0000ff
+          ..[256] = 0xff0000ff,
+      });
+      Future<void> show() => t.pumpWidget(
+        MaterialApp(
+          home: Center(
+            child: LayerArtworkThumbnail(
+              doc: doc,
+              index: 0,
+              size: 40,
+              cache: cache,
+            ),
+          ),
+        ),
+      );
+      await show();
+      await waitForImage(t);
+      final image = find.byType(RawImage);
+      final whole = t.widget<RawImage>(image).image!;
+      cache.options.value = (
+        background: LayerPreviewBackground.black,
+        artworkOnly: true,
+      );
+      await waitForImage(t, previous: whole);
+      final cropped = t.widget<RawImage>(image).image!;
+      expect((cropped.width, cropped.height), (8, 4));
+      expect(t.getSize(find.byType(LayerPreviewBackdrop)), const Size(20, 40));
+      expect(await rgba(t, cropped, 0, 0), [255, 0, 0, 1]);
+      expect(await rgba(t, cropped, 7, 3), [0, 255, 0, 255]);
+      cache.options.value = defaultLayerPreviews;
+      await t.pump();
+      expect(t.widget<RawImage>(image).image, same(whole));
+      cache.options.value = (
+        background: LayerPreviewBackground.canvas,
+        artworkOnly: true,
+      );
+      doc.addFrame();
+      await show();
+      expect(image, findsNothing);
+      expect(
+        t.getSize(find.byType(LayerPreviewBackdrop)).aspectRatio,
+        closeTo(130 / 132, .001),
+      );
+      doc.addImportedTiles(0, {
+        1: Uint32List(Sketch.tilePixels)..[1] = 0xffffffff,
+      });
+      await show();
+      await waitForImage(t);
+      final dot = t.widget<RawImage>(image).image!;
+      expect((dot.width, dot.height), (1, 1));
+    },
+  );
+
+  testWidgets(
+    'changing preview backgrounds paints behind the same cached image',
+    (t) async {
+      final doc = _CountingSketch()..setBackground(0xff336699, 1);
+      doc.addImportedTiles(0, {
+        0: Uint32List(Sketch.tilePixels)..[0] = 0xffff0000,
+      });
+      final cache = LayerThumbnailCache();
+      addTearDown(cache.dispose);
+      final key = GlobalKey();
+      await t.pumpWidget(
+        MaterialApp(
+          home: Center(
+            child: RepaintBoundary(
+              key: key,
+              child: LayerArtworkThumbnail(
+                doc: doc,
+                index: 0,
+                size: 40,
+                cache: cache,
+              ),
+            ),
+          ),
+        ),
+      );
+      await waitForImage(t);
+      final ink = t.widget<RawImage>(find.byType(RawImage)).image!;
+      for (final (background, expected) in [
+        (LayerPreviewBackground.canvas, [51, 102, 153, 255]),
+        (LayerPreviewBackground.none, [0, 0, 0, 0]),
+        (LayerPreviewBackground.black, [0, 0, 0, 255]),
+        (LayerPreviewBackground.white, [255, 255, 255, 255]),
+        (LayerPreviewBackground.checkerboard, [199, 199, 199, 255]),
+      ]) {
+        cache.options.value = (background: background, artworkOnly: false);
+        await t.pump();
+        final boundary = t.renderObject<RenderRepaintBoundary>(find.byKey(key));
+        final image = (await t.runAsync(() => boundary.toImage()))!;
+        expect(await rgba(t, image, 17, 17), expected, reason: background.name);
+        if (background == LayerPreviewBackground.checkerboard) {
+          expect(await rgba(t, image, 21, 17), [238, 238, 238, 255]);
+        }
+        image.dispose();
+        expect(t.widget<RawImage>(find.byType(RawImage)).image, same(ink));
+      }
+      expect(doc.snapshots, 1);
+      expect(doc.effectiveBackground, 0xff336699);
+    },
+  );
 
   testWidgets(
     'hidden thumbnail scans yield to pen input and visible rows can still finish',

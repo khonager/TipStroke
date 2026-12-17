@@ -708,6 +708,8 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
   }
 
   Future<void> _readBrushPreferences() async {
+    final previews = layerThumbnails.options;
+    final initial = previews.value;
     try {
       final support =
           widget.brushDirectory ??
@@ -730,6 +732,17 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
         finger = result.finger;
         doc.smudgeStrength = result.gestures.smudge;
       });
+      // Layers can open while the library is still loading.
+      void savePreviews() {
+        result.layerPreviews = previews.value;
+        _saveBrushPreferences();
+      }
+      if (previews.value == initial) {
+        previews.value = result.layerPreviews;
+      } else {
+        savePreviews();
+      }
+      previews.addListener(savePreviews);
       stylusHost.setDrawingFocus(result.gestures.focusedDrawing);
     } catch (e) {
       if (mounted) setState(() => error = 'Brush library could not be opened.');

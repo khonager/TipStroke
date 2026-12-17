@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ink_lab/document_settings.dart';
 import 'package:ink_lab/editor_chrome.dart' show canvasControlSurface;
+import 'package:ink_lab/layer_preview_options.dart';
 import 'package:ink_lab/layer_thumbnail.dart';
 import 'package:ink_lab/sketch.dart';
 import 'package:ink_lab/photo_import.dart';
@@ -70,6 +71,41 @@ Future<void> openLayers(
 }
 
 void main() {
+  testWidgets('preview choices update all rows without editing the drawing', (t) async {
+    final cache = LayerThumbnailCache();
+    addTearDown(cache.dispose);
+    final doc = Sketch()..addLayer();
+    final history = doc.undoCount;
+    var edits = 0;
+    await openLayers(t, doc, const Size(320, 640), textScale: 1.5,
+        thumbnails: cache, change: () => edits++);
+
+    Future<void> tap(Finder target) async {
+      await t.ensureVisible(target);
+      await t.pumpAndSettle();
+      await t.tap(target);
+      await t.pumpAndSettle();
+    }
+
+    await tap(find.byTooltip('Layer previews'));
+    await tap(find.text('Artwork only'));
+    for (final background in LayerPreviewBackground.values) {
+      await tap(find.text(background.label));
+      expect(cache.options.value, (background: background, artworkOnly: true));
+    }
+    await tap(find.byTooltip('Close'));
+    final previews = t.widgetList<LayerPreviewBackdrop>(find.byType(LayerPreviewBackdrop));
+    expect(previews.length, 2);
+    expect(previews.map((w) => w.background), everyElement(LayerPreviewBackground.white));
+    await tap(find.byTooltip('Layer previews'));
+    await tap(find.text('Whole canvas'));
+    await tap(find.text('Canvas color'));
+    await tap(find.byTooltip('Close'));
+    expect(cache.options.value, defaultLayerPreviews);
+    expect(edits, 0);
+    expect(doc.undoCount, history);
+  });
+
   testWidgets('photo options confirm conversion to a paint layer', (t) async {
     final doc = (await t.runAsync(() => photoDrawingBytes(
       img.encodePng(img.Image(width: 32, height: 32)), 'Ocean',
@@ -119,6 +155,7 @@ void main() {
     final doc = Sketch(width: 8192, height: 8192);
     final cache = LayerThumbnailCache();
     addTearDown(cache.dispose);
+    cache.options.value = (background: LayerPreviewBackground.black, artworkOnly: true);
     // Every tile position is painted. A layer shares its solid tile so this
     // exercises the full document geometry without allocating 4 GiB of paint.
     for (var layer = 0; layer < 16; layer++) {

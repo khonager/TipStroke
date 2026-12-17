@@ -2,9 +2,12 @@ import 'dart:collection';
 import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
+
 import 'package:flutter/widgets.dart';
 import 'package:flutter/scheduler.dart';
+
 import 'gallery_resample.dart' show ThumbnailBins;
+import 'layer_preview_options.dart';
 import 'sketch.dart';
 
 const layerThumbnailSize = 39.0;
@@ -15,13 +18,14 @@ typedef _ThumbnailKey = ({
   bool covered,
   int width,
   int height,
-  int w,
-  int h,
+  int edge,
+  bool artworkOnly,
 });
 
 /// Owned by an open drawing so rebuilding or dismissing a panel reuses its
 /// output. Keep weak references to tile buffers so old previews cannot pin cels.
 class LayerThumbnailCache {
+  final options = ValueNotifier<LayerPreviewOptions>(defaultLayerPreviews);
   final _entries = LinkedHashMap<_ThumbnailKey, _LayerPreview>();
   bool _disposed = false;
   bool _backgroundPaused = false;
@@ -35,10 +39,7 @@ class LayerThumbnailCache {
   }
 
   _LayerPreview _prepare(Sketch doc, int index, double size, double ratio) {
-    final side = math.max(doc.width, doc.height);
     final edge = (size * ratio).round().clamp(1, 128);
-    final w = (doc.width * edge / side).round().clamp(1, doc.width);
-    final h = (doc.height * edge / side).round().clamp(1, doc.height);
     final identity = doc.layerThumbnailIdentity(index);
     final key = (
       layer: identity.layer,
@@ -46,8 +47,8 @@ class LayerThumbnailCache {
       covered: identity.covered,
       width: doc.width,
       height: doc.height,
-      w: w,
-      h: h,
+      edge: edge,
+      artworkOnly: options.value.artworkOnly,
     );
     final entry = _entries.remove(key) ?? _LayerPreview(key);
     _entries[key] = entry;
@@ -95,6 +96,7 @@ class LayerThumbnailCache {
 
   void dispose() {
     _disposed = true;
+    options.dispose();
     for (final entry in _entries.values) {
       entry.dispose();
     }
@@ -106,6 +108,7 @@ class _LayerPreview extends ValueNotifier<ui.Image?> {
   _LayerPreview(this.key) : super(null);
   final _ThumbnailKey key;
   int users = 0;
+  double? aspectRatio;
   Map<int, WeakReference<Uint32List>> _sources = {};
   _LayerSampler? _sampler;
 
@@ -129,15 +132,17 @@ class _LayerPreview extends ValueNotifier<ui.Image?> {
     if (tiles.isEmpty) {
       _sampler = null;
       final previous = value;
+      aspectRatio = null;
       value = null;
       previous?.dispose();
       return;
     }
-    final sampler = _LayerSampler(tiles, key.width, key.height, key.w, key.h);
+    final sampler = _LayerSampler(tiles, key);
     _sampler = sampler;
     sampler.start((result) {
       _sampler = null;
       final previous = value;
+      aspectRatio = sampler.width / sampler.height;
       value = result;
       previous?.dispose();
     });
@@ -201,12 +206,19 @@ class _LayerArtworkThumbnailState extends State<LayerArtworkThumbnail> {
           )
         : null;
     if (_entry case final previous?) _attachedCache!._detach(previous);
-    _attachedCache = cache;
+    if (_attachedCache != cache) {
+      _attachedCache?.options.removeListener(_optionsChanged);
+      cache.options.addListener(_optionsChanged);
+      _attachedCache = cache;
+    }
     _entry = next;
   }
 
+  void _optionsChanged() => setState(() => _refresh());
+
   @override
   void dispose() {
+    _attachedCache?.options.removeListener(_optionsChanged);
     if (_entry case final entry?) _attachedCache!._detach(entry);
     _localCache?.dispose();
     super.dispose();
@@ -216,36 +228,76 @@ class _LayerArtworkThumbnailState extends State<LayerArtworkThumbnail> {
   Widget build(BuildContext context) => SizedBox.square(
     dimension: widget.size,
     child: Center(
-      child: AspectRatio(
-        aspectRatio: widget.doc.pageWidth / widget.doc.pageHeight,
-        child: CustomPaint(
-          painter: const _Checkerboard(),
-          child: _entry == null
-              ? null
-              : ValueListenableBuilder<ui.Image?>(
-                  valueListenable: _entry!,
-                  builder: (context, image, child) => image == null
-                      ? const SizedBox()
-                      : RotatedBox(
-                          quarterTurns: widget.doc.galleryRotationQuarterTurns,
-                          child: RawImage(
-                            image: image,
-                            color: switch (widget.doc.layerLinkedColor(
-                              widget.index,
-                            )) {
-                              final color? => Color(color),
-                              null => null,
-                            },
-                            colorBlendMode: BlendMode.srcIn,
-                            fit: BoxFit.fill,
-                            filterQuality: FilterQuality.low,
-                          ),
-                        ),
-                ),
-        ),
-      ),
+      child: _entry == null
+          ? _preview(null)
+          : ValueListenableBuilder<ui.Image?>(
+              valueListenable: _entry!,
+              builder: (_, image, _) => _preview(image),
+            ),
     ),
   );
+
+  Widget _preview(ui.Image? image) {
+    final doc = widget.doc;
+    final turns = doc.galleryRotationQuarterTurns;
+    final aspect = _entry?.aspectRatio ?? doc.width / doc.height;
+    return AspectRatio(
+      aspectRatio: turns.isOdd ? 1 / aspect : aspect,
+      child: LayerPreviewBackdrop(
+        background: _attachedCache!.options.value.background,
+        canvasColor: Color(doc.effectiveBackground),
+        child: image == null
+            ? const SizedBox()
+            : RotatedBox(
+                quarterTurns: turns,
+                child: RawImage(
+                  image: image,
+                  color: switch (doc.layerLinkedColor(widget.index)) {
+                    final color? => Color(color),
+                    null => null,
+                  },
+                  colorBlendMode: BlendMode.srcIn,
+                  fit: BoxFit.fill,
+                  filterQuality: FilterQuality.low,
+                ),
+              ),
+      ),
+    );
+  }
+}
+
+class LayerPreviewBackdrop extends StatelessWidget {
+  const LayerPreviewBackdrop({
+    super.key,
+    required this.background,
+    required this.canvasColor,
+    required this.child,
+  });
+
+  final LayerPreviewBackground background;
+  final Color canvasColor;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => switch (background) {
+    LayerPreviewBackground.none => child,
+    LayerPreviewBackground.checkerboard => CustomPaint(
+      painter: const _Checkerboard(),
+      child: child,
+    ),
+    LayerPreviewBackground.canvas => ColoredBox(
+      color: canvasColor,
+      child: child,
+    ),
+    LayerPreviewBackground.black => ColoredBox(
+      color: const Color(0xff000000),
+      child: child,
+    ),
+    LayerPreviewBackground.white => ColoredBox(
+      color: const Color(0xffffffff),
+      child: child,
+    ),
+  };
 }
 
 class _Checkerboard extends CustomPainter {
@@ -280,22 +332,56 @@ class _Checkerboard extends CustomPainter {
 /// All visible layer rows share a short per-frame budget; opening a 64-layer
 /// document never starts 64 competing image scans. Only allocated tiles are read.
 class _LayerSampler {
-  _LayerSampler(
-    Map<int, Uint32List> tiles,
-    this.width,
-    this.height,
-    this.w,
-    this.h,
-  ) : entries = tiles.entries.iterator,
-      xbins = ThumbnailBins(width, w),
-      ybins = ThumbnailBins(height, h),
-      sums = Int64List(w * h * 4),
-      peaks = Uint8List(w * h);
-  final int width, height, w, h;
-  final Iterator<MapEntry<int, Uint32List>> entries;
-  final ThumbnailBins xbins, ybins;
-  final Int64List sums;
-  final Uint8List peaks;
+  _LayerSampler(this.tiles, this.key)
+    : entries = tiles.entries.iterator,
+      findingBounds = key.artworkOnly {
+    if (!findingBounds) _prepareBins();
+  }
+
+  final _ThumbnailKey key;
+  final Map<int, Uint32List> tiles;
+  Iterator<MapEntry<int, Uint32List>> entries;
+  bool findingBounds;
+  int minX = 0, minY = 0, maxX = -1, maxY = -1;
+  late final int width, height, w, h;
+  late final ThumbnailBins xbins, ybins;
+  late final Int64List sums;
+  late final Uint8List peaks;
+
+  void _prepareBins() {
+    width = maxX < 0 ? key.width : maxX - minX + 1;
+    height = maxY < 0 ? key.height : maxY - minY + 1;
+    final scale = math.min(1.0, key.edge / math.max(width, height));
+    w = math.max(1, (width * scale).round());
+    h = math.max(1, (height * scale).round());
+    xbins = ThumbnailBins(width, w);
+    ybins = ThumbnailBins(height, h);
+    sums = Int64List(w * h * 4);
+    peaks = Uint8List(w * h);
+  }
+
+  // Inspect the outermost ink on each row within the same frame budget as
+  // sampling. Fully enclosed spans cannot enlarge the bounds.
+  void _includeRow(Uint32List pixels, int left, int y, int count) {
+    if (y >= minY && y <= maxY && left >= minX && left + count - 1 <= maxX) {
+      return;
+    }
+    final offset = row * Sketch.tileSize;
+    var start = 0;
+    while (start < count && pixels[offset + start] >>> 24 == 0) {
+      start++;
+    }
+    if (start == count) return;
+    var end = count - 1;
+    while (end > start && pixels[offset + end] >>> 24 == 0) {
+      end--;
+    }
+    minX = maxX < 0 ? left + start : math.min(minX, left + start);
+    minY = maxY < 0 ? y : math.min(minY, y);
+    maxX = math.max(maxX, left + end);
+    maxY = math.max(maxY, y);
+  }
+
   late final void Function(ui.Image) onImage;
   bool cancelled = false;
   int row = Sketch.tileSize;
@@ -348,19 +434,47 @@ class _LayerSampler {
     const tile = Sketch.tileSize;
     if (row >= tile) {
       if (!entries.moveNext()) {
+        if (findingBounds) {
+          findingBounds = false;
+          _prepareBins();
+          entries = tiles.entries.iterator;
+          return true;
+        }
         _sampled = true;
         _finish();
         return false;
       }
       row = 0;
     }
-    final entry = entries.current, cols = (width + tile - 1) ~/ tile;
-    final left = entry.key % cols * tile, top = entry.key ~/ cols * tile;
-    final rows = math.min(tile, height - top),
-        colsHere = math.min(tile, width - left);
-    final end = math.min(row + 8, rows);
+    final entry = entries.current, cols = (key.width + tile - 1) ~/ tile;
+    final tileX = entry.key % cols * tile, tileY = entry.key ~/ cols * tile;
     final pixels = entry.value;
+    if (findingBounds) {
+      final rows = math.min(tile, key.height - tileY);
+      final columns = math.min(tile, key.width - tileX);
+      if (tileX >= minX &&
+          tileX + columns - 1 <= maxX &&
+          tileY >= minY &&
+          tileY + rows - 1 <= maxY) {
+        row = tile;
+        return true;
+      }
+      final end = math.min(row + 8, rows);
+      for (; row < end; row++) {
+        _includeRow(pixels, tileX, tileY + row, columns);
+      }
+      if (row >= rows) row = tile;
+      return true;
+    }
+    final left = tileX - minX, top = tileY - minY;
+    final firstX = math.max(0, -left), lastX = math.min(tile, width - left);
+    final rows = math.min(tile, height - top);
     if (row == 0) {
+      row = math.max(0, -top);
+      if (row >= rows || firstX >= lastX) {
+        row = tile;
+        return true;
+      }
       if (!identical(pixels, previousTile)) {
         previousTile = pixels;
         checkedUniform = false;
@@ -371,14 +485,21 @@ class _LayerSampler {
         if (pixels.every((p) => p == first)) uniformColor = first;
       }
       if (uniformColor case final color?) {
-        _accumulateFlat(color, left, top, colsHere, rows);
+        _accumulateFlat(
+          color,
+          left + firstX,
+          top + row,
+          lastX - firstX,
+          rows - row,
+        );
         row = tile;
         return true;
       }
     }
+    final end = math.min(row + 8, rows);
     for (; row < end; row++) {
       final outRow = ybins.indices[top + row] * w;
-      for (var x = 0; x < colsHere; x++) {
+      for (var x = firstX; x < lastX; x++) {
         final pixel = pixels[row * tile + x], a = pixel >>> 24;
         if (a == 0) continue;
         final bin = outRow + xbins.indices[left + x], i = bin * 4;
