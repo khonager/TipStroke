@@ -225,22 +225,31 @@ void main() {
     await view.close();
   });
 
-  testWidgets('eraser hover shows a temporary stamp only after pausing', (t) async {
+  testWidgets('eraser hover stays an outline after lifting the pen and pausing', (t) async {
     final view = CanvasSnapshot(t);
     await view.open(Sketch(width: 128, height: 128));
+    final center = t.getCenter(view.canvas);
+    final pen = await t.startGesture(center, kind: PointerDeviceKind.stylus);
+    await pen.up();
+    await t.pump();
     await t.tap(find.byKey(const ValueKey('dock-eraser')));
     await t.pumpAndSettle();
-    final center = t.getCenter(view.canvas);
-    final pen = await t.createGesture(kind: PointerDeviceKind.stylus);
-    await pen.addPointer(location: center);
+    final doc = view.paper.widget.doc as Sketch;
+    await pen.down(center);
+    await pen.up();
+    await t.pump();
+    expect(doc.tool, DrawingTool.eraser);
+    final revision = doc.artworkRevision;
     await pen.moveTo(center + const Offset(12, 0));
     await t.pump();
+    expect(view.paper.hoverPoint.value, isNotNull);
+    await t.pump(const Duration(milliseconds: 500));
     expect(find.byType(TipAdjustmentStamp), findsNothing);
-    await t.pump(const Duration(milliseconds: 130));
-    expect(find.byType(TipAdjustmentStamp), findsOneWidget);
+    expect(view.paper.hoverPoint.value, isNotNull);
+    expect(doc.artworkRevision, revision);
     await pen.removePointer();
     await t.pump();
-    expect(find.byType(TipAdjustmentStamp), findsNothing);
+    expect(view.paper.hoverPoint.value, isNull);
     await view.close();
   });
 

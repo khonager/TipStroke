@@ -692,6 +692,8 @@ In the shared editor, tap a pinned swatch to equip it or a visible brush group t
 
 Hold the current tip to open the rail. **Adjust tip** sits between Size and Opacity. Size changes affect the next samples of a wet stroke. Android volume keys also step through sizes while the rail is open and the pen is hovering or drawing. The non-alphabetic Xiaomi Smart Pen Keyboard sends Page Up and Page Down for its two buttons.
 
+Eraser hover shows only the size outline, including when the pen pauses after lift. The erase sample belongs to explicit tip adjustment.
+
 Size sits above opacity in a vertical rail up to 56 logical pixels wide. During adjustment or hover, the canvas tip preview shows the active size or percentage at a fixed position just below the preview center. The rounded digits use the inverse RGB of the selected ink at full opacity, with a contrasting shadow. Both tracks stay visible when the rail has room. In tighter layouts, **Adjust tip** opens the same stacked tracks against the edge.
 
 The preview renders a fresh dab at the selected size and current canvas zoom. For screentones such as Manga dots, size changes the painted area while the pattern keeps its spacing in canvas pixels.

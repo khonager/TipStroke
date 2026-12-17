@@ -16,7 +16,6 @@ class TipAdjustmentStamp extends StatefulWidget {
     super.key,
     required this.doc,
     Offset? center,
-    this.showRim = true,
     required this.canvasScale,
     required Size viewport,
     required this.angle,
@@ -24,7 +23,6 @@ class TipAdjustmentStamp extends StatefulWidget {
        _request = _requestFor(doc, canvasScale, viewport, angle);
   final Sketch doc;
   final Offset center;
-  final bool showRim;
   final double canvasScale, angle;
   final _StampRequest _request;
 
@@ -387,9 +385,8 @@ class _TipAdjustmentStampState extends State<TipAdjustmentStamp> {
                   current.image,
                   scale,
                   widget.angle,
-                  widget.showRim &&
-                          (widget._request.tool == DrawingTool.eraser ||
-                              widget._request.tool == DrawingTool.smudge)
+                  widget._request.tool == DrawingTool.eraser ||
+                          widget._request.tool == DrawingTool.smudge
                       ? widget._request.diameter * widget.canvasScale / 2
                       : null,
                   current.pixel ||
