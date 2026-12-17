@@ -72,9 +72,9 @@ class GalleryStore {
     return clean;
   }
 
-  Future<GalleryProject> refresh(GalleryProject project) => _read(project.directory);
+  Future<GalleryProject> refresh(GalleryProject project) => readProject(project.directory);
 
-  Future<GalleryProject> _read(Directory dir) async {
+  Future<GalleryProject> readProject(Directory dir) async {
     final name = File('${dir.path}/name.txt');
     final title = await name.readAsString();
     final header = File('${dir.path}/pages.json');
@@ -126,7 +126,7 @@ class GalleryStore {
     final results = <GalleryProject>[];
     final batch = <Directory>[];
     Future<GalleryProject?> summary(Directory dir) async =>
-        await File('${dir.path}/name.txt').exists() ? await _read(dir) : null;
+        await File('${dir.path}/name.txt').exists() ? await readProject(dir) : null;
     Future<void> collect() async {
       results.addAll(
         (await Future.wait(batch.map(summary))).whereType<GalleryProject>(),
@@ -168,7 +168,7 @@ class GalleryStore {
   }) async {
     final id = nativeCopyId(sourceId);
     final folder = Directory('${(trash ? _trash : _projects).path}/$id');
-    return await folder.exists() ? _read(folder) : null;
+    return await folder.exists() ? readProject(folder) : null;
   }
 
   Future<Set<String>> copiedNativeIds() async {
@@ -240,7 +240,7 @@ class GalleryStore {
       final drawing = File('${temporary.path}/sketch.bin');
       if (await drawing.exists()) await created.setLastModified(await drawing.lastModified());
       final ready = await temporary.rename('${_projects.path}/$id');
-      return await _read(ready);
+      return await readProject(ready);
     } finally {
       if (await temporary.exists()) await temporary.delete(recursive: true);
     }
@@ -290,7 +290,7 @@ class GalleryStore {
     if (await Directory(path).exists()) {
       throw const FormatException('A drawing with this ID already exists.');
     }
-    return _read(await p.directory.rename(path));
+    return readProject(await p.directory.rename(path));
   }
 
   Directory get _discardedCopies => Directory('${root.path}/discarded-copies');
@@ -358,6 +358,6 @@ class GalleryStore {
     }
     final moved = await p.directory.rename(path);
     if (!toTrash && await _timestamp(moved).exists()) await _timestamp(moved).delete();
-    return _read(moved);
+    return readProject(moved);
   }
 }

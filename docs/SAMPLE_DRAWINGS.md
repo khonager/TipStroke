@@ -1,6 +1,8 @@
 # Sample drawings
 
-Open **Import → Sample drawings** in the gallery. Each choice creates an independent copy in the current stack or gallery. Existing copies keep their edits across app updates.
+Open **Samples** in Drawings and tap a project to edit it. TipStroke creates working files only when you open a sample. Your edits stay there until the sample is replaced or removed. Choose **Save a copy** from its menu to keep an independent project in Drawings. Copies from earlier versions also remain yours.
+
+**Delete Samples** removes the stack and its working files, including edits. It stays hidden across updates. The compressed originals remain part of the installed app so you can use **Gallery options → Restore Samples** offline. Restoring brings back the current collection without deleted edits.
 
 | Drawing | Try this |
 | --- | --- |
@@ -21,6 +23,10 @@ The [sample builder](../tool/build_samples_test.dart) uses TipStroke's factory t
 
 The video and still are from NASA's ISS High Definition Earth Viewing camera, [Earth Views from the International Space Station](https://images.nasa.gov/details/Earth%20Views%20from%20the%20International%20Space%20Station), April 30, 2019. The video is a silent excerpt from 00:14 to 00:21. The photo is a frame at 02:14. Both were scaled to 768 × 432. The drawing overlays are TipStroke additions.
 
+## Refresh the collection
+
+For each replacement, update the artwork and cover and increment only that drawing’s revision in [SampleDrawing](../lib/sample_drawings.dart). Keep revisions stable for unchanged drawings. To retire a project, remove its entry and assets. At launch TipStroke discards working files for retired revisions and preserves saved copies.
+
 ## Rebuild
 
 On Linux with Flutter 3.50.1, ffmpeg and ffprobe available, run the following from the repository root.
@@ -31,4 +37,4 @@ flutter test tool/build_samples_test.dart
 flutter test test/sample_drawings_test.dart
 ```
 
-The builder overwrites the seven packaged projects and their picker previews. Full-size previews go to build/. Project and media IDs are newly generated with each export. Inspect the previews before committing regenerated assets.
+The builder overwrites the seven packaged projects and their gallery covers. Full-size previews go to build/. Project and media IDs are newly generated with each export. Inspect the previews before committing regenerated assets.

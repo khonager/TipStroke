@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show rootBundle;
 
+import 'gallery_store.dart';
 import 'native_import.dart';
 import 'native_package_picker.dart';
 import 'page_book.dart';
@@ -14,20 +15,28 @@ import 'vector_editor.dart';
 const _assets = 'assets/samples/';
 
 enum SampleDrawing {
-  wisp('Will-o’-the-wisp', 'Animation · 12 frames'),
-  beacon('Night watch', 'SVG · Editable paths'),
-  moon('Paper moon', 'Manga · Right to left'),
-  garden('Moon garden', 'Comic · Left to right'),
-  lake('Still water', 'Pixel art · 64 × 64'),
-  chart('Star chart', 'Photo · NASA / ISS'),
-  tide('High tide', 'GIF · Bubbles'),
-  orbit('In orbit', 'Video · NASA / ISS');
+  wisp('Will-o’-the-wisp', 'Animation · 12 frames', 1),
+  beacon('Night watch', 'SVG · Editable paths', 1),
+  moon('Paper moon', 'Manga · Right to left', 1),
+  garden('Moon garden', 'Comic · Left to right', 1),
+  lake('Still water', 'Pixel art · 64 × 64', 1),
+  chart('Star chart', 'Photo · NASA / ISS', 1),
+  tide('High tide', 'GIF · Bubbles', 1),
+  orbit('In orbit', 'Video · NASA / ISS', 1);
 
-  const SampleDrawing(this.title, this.description);
+  const SampleDrawing(this.title, this.description, this.revision);
   final String title, description;
-  String get cover => 'covers/$name.png';
+  // Bump only the changed sample when publishing new artwork.
+  final int revision;
+  String get id => 'sample-$name-v$revision';
+  AssetImage get cover => AssetImage('${_assets}covers/$name.png');
+  double get ratio => switch (this) {
+    moon || garden => 512 / 704,
+    chart || orbit => 16 / 9,
+    _ => 1,
+  };
 
-  // GalleryStore stages a fresh project for each pick, including media files.
+  // Unpack media into the same staging directory as the editable project.
   Future<void> initialize(File file) async {
     if (this == beacon) {
       final frame = VectorFrame.parse(
@@ -59,29 +68,76 @@ enum SampleDrawing {
   }
 }
 
-Future<SampleDrawing?> chooseSampleDrawing(BuildContext context) =>
-    showDialog<SampleDrawing>(
-      context: context,
-      builder: (context) => SimpleDialog(
-        title: const Text('Sample drawings'),
-        children: [
-          for (final sample in SampleDrawing.values)
-            ListTile(
-              leading: ClipRRect(
-                borderRadius: BorderRadius.circular(6),
-                child: Image.asset(
-                  '$_assets${sample.cover}',
-                  width: 48,
-                  height: 48,
-                  cacheWidth: 128,
-                  fit: BoxFit.cover,
-                  filterQuality: FilterQuality.none,
-                ),
-              ),
-              title: Text(sample.title),
-              subtitle: Text(sample.description),
-              onTap: () => Navigator.pop(context, sample),
-            ),
-        ],
-      ),
+/// Working copies live beside projects so the editor still finds the shared
+/// brush library. They never enter user ordering, selection, Trash or vault.
+class SampleLibrary {
+  SampleLibrary(this.store);
+  final GalleryStore store;
+  static const stackId = 'builtin-samples';
+  final entries = {
+    for (final sample in SampleDrawing.values) sample.id: sample,
+  };
+  final opened = <String, GalleryProject>{};
+  Directory get _root => Directory('${store.root.path}/samples');
+  File get _removed => File('${store.root.path}/samples.removed');
+  bool visible = false;
+
+  Future<void> load() async {
+    visible = !await _removed.exists();
+    opened.clear();
+    if (!await _root.exists()) return;
+    if (!visible) {
+      await _root.delete(recursive: true);
+      return;
+    }
+    await for (final entry in _root.list(followLinks: false)) {
+      if (entry is! Directory) continue;
+      final id = entry.uri.pathSegments.lastWhere((s) => s.isNotEmpty);
+      if (entries.containsKey(id)) {
+        try {
+          opened[id] = await store.readProject(entry);
+        } on Exception catch (error) {
+          debugPrint('Could not read sample $id: $error');
+        }
+      } else if (id.startsWith('.creating-') || id.startsWith('sample-')) {
+        await entry.delete(recursive: true);
+      }
+    }
+  }
+
+  Future<GalleryProject> open(SampleDrawing sample) async {
+    final target = Directory('${_root.path}/${sample.id}');
+    if (!await target.exists()) {
+      await _root.create(recursive: true);
+      final staging = await _root.createTemp('.creating-');
+      try {
+        await sample.initialize(File('${staging.path}/sketch.bin'));
+        await File('${staging.path}/name.txt').writeAsString(sample.title);
+        await staging.rename(target.path);
+      } finally {
+        if (await staging.exists()) await staging.delete(recursive: true);
+      }
+    }
+    return opened[sample.id] = await store.readProject(target);
+  }
+
+  Future<GalleryProject> saveCopy(SampleDrawing sample) async {
+    if (await Directory('${_root.path}/${sample.id}').exists()) {
+      return store.duplicate(await open(sample));
+    }
+    return store.create(
+      '${sample.title} copy',
+      initializeDrawing: sample.initialize,
     );
+  }
+
+  Future<void> remove() async {
+    await _removed.create();
+    await load();
+  }
+
+  Future<void> restore() async {
+    if (await _removed.exists()) await _removed.delete();
+    await load();
+  }
+}

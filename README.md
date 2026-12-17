@@ -27,7 +27,7 @@ Tap **Get it on Obtainium** above on an Android device to add TipStroke from its
 
 ## Try a sample
 
-Choose **Import → Sample drawings** to open an independent copy in the current stack or gallery. Try adjusting manga screentones, editing an SVG path, or animating a paper plane over real ISS footage. [Explore all eight projects and their layers](docs/SAMPLE_DRAWINGS.md).
+Open the **Samples** stack in Drawings to try [all eight editable projects](docs/SAMPLE_DRAWINGS.md). Adjust manga screentones, edit an SVG path, or animate a paper plane over real ISS footage. Samples can change with app updates. Choose **Save a copy** from a drawing’s menu to keep it and your edits.
 
 ## Editing an existing drawing
 

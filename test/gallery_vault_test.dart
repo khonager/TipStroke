@@ -113,7 +113,9 @@ void main() {
       expect(options, findsOneWidget);
       allow = true;
       await move();
-      await waitFor(() => find.text('No drawings yet').evaluate().isNotEmpty);
+      await waitFor(
+        () => options.evaluate().isEmpty && find.text('Samples').evaluate().isNotEmpty,
+      );
       allow = false;
       await pull();
       await waitFor(

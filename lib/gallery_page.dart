@@ -65,6 +65,43 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
   late Directory support;
   late GalleryStore store;
   late GalleryLayout layout;
+  late SampleLibrary samples;
+  bool get inSamples => stack == SampleLibrary.stackId;
+  bool get showSamples => initialized && !trash && !selecting &&
+      !reordering && stack == null && samples.visible;
+
+  Future<void> _openSample(SampleDrawing sample) => _perform(() async {
+    final project = await samples.open(sample);
+    await _open(project);
+    await galleryThumbnail(project).evict();
+    samples.opened[sample.id] = await store.refresh(project);
+  }, reloadGallery: false);
+
+  Future<void> _saveSample(SampleDrawing sample) => _perform(() async {
+    final copy = await samples.saveCopy(sample);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text('Saved “${copy.name}” in Drawings.')),
+    );
+  });
+
+  Future<void> _deleteSamples() => _perform(() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Delete Samples?'),
+        content: const Text('This removes the stack and permanently deletes its working files and edits. Copies saved in Drawings are safe.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+          TextButton(onPressed: () => Navigator.pop(context, true), child: const Text('Delete')),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    await samples.remove();
+    stack = null;
+  }, reloadGallery: false);
+
   final _index = GalleryIndex();
 
   List<String> _sorted(String? parent, Map<String, GalleryProject> byId) =>
@@ -336,10 +373,15 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
           widget.supportDirectory ?? await getApplicationSupportDirectory();
       store = GalleryStore(Directory('${support.path}/flutter-ink-lab'));
       await store.initialize();
+      samples = SampleLibrary(store);
+      try {
+        await samples.load();
+      } on FileSystemException catch (e) {
+        debugPrint('Could not load Samples: $e');
+      }
       layout = GalleryLayout(store.root);
       await layout.load();
       await _forgetRemoved();
-      initialized = true;
       migrationFailed = false;
       try {
         await _migrateDrawings();
@@ -349,6 +391,7 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
       }
       projects = await store.list();
       await _index.prepare(projects, layout.view);
+      initialized = true;
       final id = nativeDrawingIdFromRoute(widget.initialRoute);
       if (id != null && mounted) {
         if (Platform.isIOS) {
@@ -552,7 +595,7 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
   }
 
   Future<void> _receiveFiles(List<DroppedFile> files) async {
-    if (!initialized || busy || trash || selecting || reordering) {
+    if (!initialized || busy || trash || selecting || reordering || inSamples) {
       throw const FormatException('Return to Drawings to import files.');
     }
     await _perform(() async {
@@ -1146,6 +1189,8 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
         ? <String>[]
         : trash
         ? byId.keys.toList()
+        : inSamples
+        ? samples.entries.keys.toList()
         : _draftOrder ?? _sorted(stack, byId);
     final visibleDrawings = stack == null ? byId.keys : ids;
     final allSelected =
@@ -1169,6 +1214,8 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
                 ? 'Drag to reorder'
                 : trash
                 ? 'Trash'
+                : inSamples
+                ? 'Samples'
                 : stack != null
                 ? layout.stacks[stack] ?? 'Drawings'
                 : 'Drawings',
@@ -1188,6 +1235,12 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
                 ))
               : null,
           actions: [
+            if (inSamples)
+              IconButton(
+                tooltip: 'Delete Samples',
+                onPressed: busy ? null : _deleteSamples,
+                icon: const TipIcon(Icons.delete_outline),
+              ),
             if (initialized && trash)
               TextButton(
                 onPressed: busy || projects.isEmpty ? null : _emptyTrash,
@@ -1199,7 +1252,7 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
                 onPressed: busy ? null : _saveOrder,
                 icon: const TipIcon(Icons.check),
               ),
-            if (initialized && !trash && !selecting && !reordering)
+            if (initialized && !trash && !selecting && !reordering && !inSamples)
               compactHeader
                   ? IconButton.filled(
                       onPressed: busy ? null : _new,
@@ -1211,7 +1264,7 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
                       icon: const TipIcon(Icons.add),
                       label: const Text('New drawing'),
                     ),
-            if (initialized && !trash && !selecting && !reordering)
+            if (initialized && !trash && !selecting && !reordering && !inSamples)
               PopupMenuButton<String>(
                 tooltip: 'Import',
                 icon: const TipIcon(Icons.move_to_inbox_outlined),
@@ -1222,15 +1275,6 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
                       _perform(_createFromPhoto);
                     case 'clip':
                       _fromClip();
-                    case 'samples':
-                      _perform(() async {
-                        final sample = await chooseSampleDrawing(context);
-                        if (sample == null || !mounted) return;
-                        final project = await store.create(
-                          sample.title, initializeDrawing: sample.initialize,
-                        );
-                        await _openNew(project);
-                      });
                     case 'package':
                       _importPackage();
                   }
@@ -1250,14 +1294,6 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
                       contentPadding: EdgeInsets.zero,
                       leading: TipIcon(Icons.movie_outlined),
                       title: Text('GIF or video'),
-                    ),
-                  ),
-                  PopupMenuItem(
-                    value: 'samples',
-                    child: ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      leading: TipIcon(Icons.photo_library_outlined),
-                      title: Text('Sample drawings'),
                     ),
                   ),
                   PopupMenuItem(
@@ -1336,7 +1372,7 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
                   ],
                 ),
             ],
-            if (initialized && !trash && !selecting && !reordering)
+            if (initialized && !trash && !selecting && !reordering && !inSamples)
               PopupMenuButton<String>(
                 tooltip: 'Gallery options',
                 enabled: !busy,
@@ -1347,6 +1383,8 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
                     _selectDrawings();
                   } else if (s == 'icons') {
                     widget.openIcons?.call(context);
+                  } else if (s == 'restoreSamples') {
+                    _perform(samples.restore, reloadGallery: false);
                   } else if (s == 'review') {
                     _perform(() => showYearReview(context, store, projects), reloadGallery: false);
                   } else if (s == 'sort') {
@@ -1375,6 +1413,8 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
                   ),
                   if (widget.openIcons != null)
                     const PopupMenuItem(value: 'icons', child: Text('Icon legend')),
+                  if (stack == null && !samples.visible)
+                    const PopupMenuItem(value: 'restoreSamples', child: Text('Restore Samples')),
                   if (stack == null)
                     const PopupMenuItem(value: 'review', child: Text('Year in review')),
                   const PopupMenuItem(value: 'trash', child: Text('Trash')),
@@ -1411,6 +1451,11 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
                     ),
                   ],
                 ),
+              if (inSamples)
+                const Padding(
+                  padding: EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                  child: Text('Samples can change with app updates. Choose Save a copy from a drawing’s menu to keep it and your edits.'),
+                ),
               if (trash && projects.isNotEmpty)
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
@@ -1418,7 +1463,7 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
                       style: Theme.of(context).textTheme.bodySmall),
                 ),
               Expanded(
-                child: ids.isEmpty
+                child: ids.isEmpty && !showSamples
                     ? Center(
                         child: busy || !initialized ? const SizedBox.shrink()
                           : trash ? const Text('Trash is empty')

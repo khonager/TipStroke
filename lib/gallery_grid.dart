@@ -1,7 +1,8 @@
 part of 'gallery_page.dart';
 
 class _GalleryCardId extends ValueKey<String> {
-  const _GalleryCardId(super.value);
+  const _GalleryCardId(super.value, {this.end = false});
+  final bool end;
 }
 
 extension _GalleryGrid on _GalleryPageState {
@@ -62,6 +63,7 @@ extension _GalleryGrid on _GalleryPageState {
     for (final entry in hit.path.whereType<BoxHitTestEntry>()) {
       if (entry.target case final RenderMetaData box) {
         if (box.metaData case final _GalleryCardId key) {
+          if (key.end) return (id: key.value, group: false, after: true);
           final p = entry.localPosition, size = box.size;
           final group = Rect.fromLTRB(
             size.width * .22,
@@ -109,8 +111,9 @@ extension _GalleryGrid on _GalleryPageState {
       final headers = <int, GalleryCategory>{};
       final cells = <String>[];
       GalleryCategory? last;
-      for (final id in ids) {
-        if (!trash && layout.view.grouped && last != _index.category(id)) {
+      final displayed = showSamples ? [...ids, SampleLibrary.stackId] : ids;
+      for (final id in displayed) {
+        if (!trash && !inSamples && layout.view.grouped && last != _index.category(id)) {
           last = _index.category(id);
           headers[cells.length] = last;
           cells.add('');
@@ -143,10 +146,17 @@ extension _GalleryGrid on _GalleryPageState {
         preferredWidth: layout.cardWidth,
         scaledCaption: MediaQuery.textScalerOf(context).scale(36),
         headers: headers.keys.toSet(),
-        artworkRatios: cells.map((id) => byId[id]?.aspectRatio ?? piles[id]?.first.aspectRatio ?? 1.4),
+        requireCaption: inSamples,
+        artworkRatios: cells.map((id) {
+          if (id == SampleLibrary.stackId) return SampleDrawing.values.first.ratio;
+          if (inSamples) return samples.opened[id]?.aspectRatio ?? samples.entries[id]!.ratio;
+          return byId[id]?.aspectRatio ?? piles[id]?.first.aspectRatio ?? 1.4;
+        }),
         previewSize: _previewSizeDraft ?? (trash
             ? layout.trashPreviewSize
-            : stack == null ? layout.previewSize : layout.stackPreviewSizes[stack]),
+            : stack == null
+                ? layout.previewSize ?? (showSamples && ids.isEmpty ? 0.0 : null)
+                : layout.stackPreviewSizes[stack]),
       );
       final showCaption = masonry.caption > 0;
       final pixelWidth = masonry.widestCard * View.of(context).devicePixelRatio;
@@ -173,8 +183,10 @@ extension _GalleryGrid on _GalleryPageState {
             );
           }
           final id = cells[index],
+              sampleStack = id == SampleLibrary.stackId,
+              sample = inSamples ? samples.entries[id] : null,
               project = byId[id],
-              name = project?.name ?? layout.stacks[id]!;
+              name = sampleStack ? 'Samples' : sample?.title ?? project?.name ?? layout.stacks[id]!;
           final members = piles[id] ?? const <GalleryProject>[];
           final group = project != null
               ? [id]
@@ -187,7 +199,9 @@ extension _GalleryGrid on _GalleryPageState {
               toggle();
               return;
             }
-            if (project == null) {
+            if (sample != null) {
+              _openSample(sample);
+            } else if (project == null) {
               _openStack(id, masonry.tileBounds(index, Scrollable.of(context).position.pixels), masonry.caption);
             } else {
               _perform(() async {
@@ -197,7 +211,11 @@ extension _GalleryGrid on _GalleryPageState {
             }
           }
 
-          final opts = project == null
+          final opts = sampleStack
+              ? [('remove', 'Delete Samples')]
+              : sample != null
+              ? [('save', 'Save a copy')]
+              : project == null
               ? [('rename', 'Rename stack'), ('unstack', 'Unstack')]
               : [
                   ('export', 'Export'),
@@ -214,7 +232,11 @@ extension _GalleryGrid on _GalleryPageState {
           final thumbnailEdge = !showCaption && pixelEdge <= 64
               ? (pixelEdge <= 32 ? 32 : 64)
               : null;
-          if (project != null && !selecting && !trash && !reordering) {
+          if (sample != null) {
+            final opened = samples.opened[id];
+            face = artworkImage(opened == null ? sample.cover : galleryThumbnail(opened),
+                fit: BoxFit.cover);
+          } else if (project != null && !selecting && !trash && !reordering) {
             face = PinchArtwork(
               key: ValueKey('thumbnail-$id'),
               project: project,
@@ -229,7 +251,8 @@ extension _GalleryGrid on _GalleryPageState {
               fit: BoxFit.cover,
             );
           } else {
-            face = _StackCover(members, thumbnailEdge, _stackMotion, masonry, index);
+            face = _StackCover(members, thumbnailEdge, _stackMotion, masonry, index,
+                samples: sampleStack ? samples : null);
           }
           if (trash && project != null && !showCaption) {
             // Keep the entire thumbnail tappable when the restore row is hidden.
@@ -279,7 +302,7 @@ extension _GalleryGrid on _GalleryPageState {
                                 button: true,
                                 enabled: !busy,
                                 selected: selecting ? checked : null,
-                                label: selecting ? 'Select $name' : 'Open stack $name',
+                                label: selecting ? 'Select $name' : sample != null ? 'Open $name' : 'Open stack $name',
                                 onTap: busy ? null : open,
                                 excludeSemantics: true,
                                 child: InkWell(onTap: busy ? null : open, child: face),
@@ -305,7 +328,11 @@ extension _GalleryGrid on _GalleryPageState {
                                   overflow: TextOverflow.ellipsis,
                                 ),
                                 Text(
-                                  project == null
+                                  sampleStack
+                                      ? '${samples.entries.length} drawings'
+                                      : sample != null
+                                      ? sample.description
+                                      : project == null
                                       ? '${members.length} drawings'
                                       : MaterialLocalizations.of(
                                           context,
@@ -339,7 +366,11 @@ extension _GalleryGrid on _GalleryPageState {
                           tooltip: 'Options for $name',
                           enabled: !busy,
                           onSelected: (v) {
-                            if (project == null) {
+                            if (sampleStack) {
+                              _deleteSamples();
+                            } else if (sample != null) {
+                              _saveSample(sample);
+                            } else if (project == null) {
                               _stackAction(id, v);
                             } else {
                               _action(project, v);
@@ -382,6 +413,13 @@ extension _GalleryGrid on _GalleryPageState {
               },
             );
           }
+          // A drag to the pinned last card still moves a drawing to the end
+          // of the user's list. Samples can never receive a personal drawing.
+          if (sampleStack && ids.isNotEmpty && layout.view == manualView) {
+            return MetaData(metaData: _GalleryCardId(ids.last, end: true),
+                behavior: HitTestBehavior.opaque, child: card);
+          }
+          if (sampleStack || sample != null) return card;
           if (selecting && !trash && !busy && project != null) {
             card = FileDrag(project: project, child: card);
           }
@@ -540,7 +578,7 @@ extension _GalleryGrid on _GalleryPageState {
                 },
               ),
             NotificationListener<ScrollUpdateNotification>(
-              onNotification: piles.isEmpty ? null : _scrollStacks,
+              onNotification: piles.isEmpty && !showSamples ? null : _scrollStacks,
               child: pinch,
             ),
           ]),
@@ -558,9 +596,12 @@ class _StackCover extends StatelessWidget {
     this.thumbnailEdge,
     this.motion,
     this.grid,
-    this.index,
-  );
+    this.index, {
+    this.samples,
+  });
 
+  final SampleLibrary? samples;
+  int get count => samples?.entries.length ?? members.length;
   final List<GalleryProject> members;
   final int? thumbnailEdge;
   final Animation<double> motion;
@@ -568,7 +609,7 @@ class _StackCover extends StatelessWidget {
   final int index;
 
   Widget sheet(int i) => DecoratedBox(
-    key: ValueKey('stack-sheet-$i'),
+    key: ValueKey(samples == null ? 'stack-sheet-$i' : 'sample-sheet-$i'),
     decoration: const BoxDecoration(
       color: Color(0xff292b30),
       boxShadow: [
@@ -580,7 +621,9 @@ class _StackCover extends StatelessWidget {
       decoration: BoxDecoration(
         color: const [null, Color(0x29000000), Color(0x48000000)][i],
       ),
-      child: i < members.length
+      child: samples != null && i < count
+          ? artworkImage(SampleDrawing.values[i].cover, fit: BoxFit.cover)
+          : i < members.length
           ? artworkImage(
               galleryThumbnail(members[i], maxEdge: thumbnailEdge),
               fit: BoxFit.cover,
@@ -595,7 +638,9 @@ class _StackCover extends StatelessWidget {
       final size = bounds.biggest;
       final w = size.width, h = size.height;
       Widget back(int i) {
-        final ratio = i < members.length
+        final ratio = samples != null && i < count
+            ? SampleDrawing.values[i].ratio
+            : i < members.length
             ? members[i].aspectRatio.clamp(.5, 3.2)
             : w / h;
         final width = math.min(.87 * w, (h + .42 * w) * ratio);
@@ -612,7 +657,7 @@ class _StackCover extends StatelessWidget {
             child: sheet(i),
             builder: (_, child) {
               final lag =
-                  stackDeflection(members.length, motion.value) *
+                  stackDeflection(count, motion.value) *
                   (i == 1 ? .7 : 1);
               return Transform.translate(
                 offset: Offset(side * lag * w * .025, lag * w * .14),
@@ -636,7 +681,7 @@ class _StackCover extends StatelessWidget {
             child: Stack(
               clipBehavior: Clip.none,
               children: [
-                for (int i = members.length.clamp(2, 3) - 1; i >= 1; i--)
+                for (int i = count.clamp(2, 3) - 1; i >= 1; i--)
                   back(i),
               ],
             ),

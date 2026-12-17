@@ -12,7 +12,7 @@ import 'package:ink_lab/vector_art.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  testWidgets('Pick a sample on a narrow phone', (t) async {
+  testWidgets('Open, keep and delete samples on a narrow phone', (t) async {
     await t.binding.setSurfaceSize(const Size(340, 620));
     addTearDown(() => t.binding.setSurfaceSize(null));
     final root = Directory.systemTemp.createTempSync('sample-gallery');
@@ -21,7 +21,8 @@ void main() {
       MaterialApp(
         home: GalleryPage(
           supportDirectory: root,
-          editor: (project) => Scaffold(body: Text('Editing ${project.name}')),
+          editor: (project) =>
+              Scaffold(appBar: AppBar(), body: Text('Editing ${project.name}')),
         ),
       ),
     );
@@ -50,18 +51,88 @@ void main() {
     );
     await t.pump();
     await t.pump(const Duration(milliseconds: 400));
-    await t.tap(find.byTooltip('Import'));
-    await t.pump();
-    await t.pump(const Duration(milliseconds: 400));
-    await t.tap(find.text('Sample drawings'));
-    await t.pump();
-    await t.pump(const Duration(milliseconds: 400));
+    expect(find.text('Samples'), findsOneWidget);
+    await t.tap(find.text('Samples'));
+    await t.pumpAndSettle();
+    expect(find.byTooltip('Import'), findsNothing);
     await t.tap(find.text(SampleDrawing.wisp.title));
     await t.pump();
     await t.pump(const Duration(milliseconds: 400));
     await waitFor(find.text('Editing ${SampleDrawing.wisp.title}'));
     await t.pump();
     await t.pump(const Duration(milliseconds: 400));
+    await t.pageBack();
+    final ready = find.byWidgetPredicate(
+      (w) =>
+          w is IconButton &&
+          w.tooltip == 'Delete Samples' &&
+          w.onPressed != null,
+    );
+    await waitFor(ready);
+    await t.pumpAndSettle();
+    await t.tap(find.byTooltip('Options for ${SampleDrawing.wisp.title}'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Save a copy'));
+    await waitFor(find.textContaining('Saved “'));
+    await waitFor(ready);
+    await t.pumpAndSettle();
+    await t.tap(find.byTooltip('Delete Samples'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Delete'));
+    await waitFor(find.text('${SampleDrawing.wisp.title} copy'));
+    expect(find.text('Samples'), findsNothing);
+    await t.pumpAndSettle();
+    await t.tap(find.byTooltip('Gallery options'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Restore Samples'));
+    await waitFor(find.text('Samples'));
+    expect(find.text('${SampleDrawing.wisp.title} copy'), findsOneWidget);
+    await t.pumpWidget(const SizedBox());
+  });
+
+  test('Samples are lazy, versioned and separate from saved edits', () async {
+    final root = await Directory.systemTemp.createTemp('sample-lifecycle');
+    addTearDown(() => root.delete(recursive: true));
+    final store = GalleryStore(root);
+    await store.initialize();
+    final samples = SampleLibrary(store);
+    await samples.load();
+    final cache = Directory('${root.path}/samples');
+    expect(samples.visible, isTrue);
+    expect(await cache.exists(), isFalse);
+    const sample = SampleDrawing.lake;
+    final working = await samples.open(sample);
+    final file = SketchStore(working.sketchFile);
+    final drawing = Sketch();
+    await file.open(drawing);
+    drawing.renameLayer(0, 'My sunset');
+    await file.save(drawing);
+    expect(await store.list(), isEmpty);
+    await samples.load();
+    expect(samples.opened.keys, [sample.id]);
+    final saved = await samples.saveCopy(sample);
+    expect(saved.id, isNot(working.id));
+    final retired = await working.directory.rename(
+      '${cache.path}/sample-lake-v0',
+    );
+    await samples.load();
+    expect(await retired.exists(), isFalse);
+    final fresh = await samples.open(sample);
+    final updated = Sketch();
+    await SketchStore(fresh.sketchFile).open(updated);
+    expect(updated.layerName(0), 'Sunset');
+    await samples.remove();
+    expect(await cache.exists(), isFalse);
+    final next = SampleLibrary(store);
+    await next.load();
+    expect(next.visible, isFalse);
+    expect((await store.list()).single.id, saved.id);
+    final kept = Sketch();
+    await SketchStore(saved.sketchFile).open(kept);
+    expect(kept.layerName(0), 'My sunset');
+    await next.restore();
+    expect(next.visible, isTrue);
+    expect(await cache.exists(), isFalse);
   });
   for (final sample in SampleDrawing.values) {
     test('Reopen ${sample.title} from the gallery', () async {
@@ -69,7 +140,13 @@ void main() {
       addTearDown(() => root.delete(recursive: true));
       final store = GalleryStore(root);
       await store.initialize();
-      await store.create(sample.title, initializeDrawing: sample.initialize);
+      final library = SampleLibrary(store);
+      await library.load();
+      if (sample == SampleDrawing.moon || sample == SampleDrawing.orbit) {
+        await library.open(sample);
+      }
+      await library.saveCopy(sample);
+      await library.remove();
       final project = (await store.list()).single;
       final doc = Sketch();
       await SketchStore(project.sketchFile).open(doc);
