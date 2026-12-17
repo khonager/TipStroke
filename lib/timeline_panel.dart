@@ -103,6 +103,20 @@ class TimelinePanelState extends State<TimelinePanel>
   }
   static const _chipWidth = 48.0, _chipGap = 4.0, _stripPadding = 8.0;
   final _frameStrip = ScrollController();
+  (double, int)? _stripLayout;
+
+  // Rotation and expanding the timeline can both change the width available
+  // for frames. Follow the active frame after layout, never during a free scroll.
+  bool _onStripMetrics(ScrollMetricsNotification event) {
+    final layout = (event.metrics.viewportDimension, doc.frameCount);
+    if (_stripLayout != layout) {
+      _stripLayout = layout;
+      if (draggedFrame == null && doc.mediaDrawingActive) {
+        _revealFrame(doc.selectedFrame);
+      }
+    }
+    return false;
+  }
 
   void _revealFrame(int index) {
     if (!_frameStrip.hasClients) return;
@@ -715,7 +729,10 @@ class TimelinePanelState extends State<TimelinePanel>
           }
           if (from >= 0 && to >= 0 && doc.moveFrame(from, to)) widget.change();
         },
-        builder: (_, _, _) => frameList,
+        builder: (_, _, _) => NotificationListener<ScrollMetricsNotification>(
+          onNotification: _onStripMetrics,
+          child: frameList,
+        ),
       ),
     );
     final playButton = IconButton(

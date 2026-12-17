@@ -1,5 +1,7 @@
 # TipStroke work board
 
+**Animation · Portrait tablets** now reserve separate space for the timeline, tip dock and selection controls. [Tablet tests](../test/tablet_timeline_test.dart) cover both physical turns, portrait windows, safe insets, enlarged text, frame selection, scrubbing and Motion guides. Verify the layout with a pen on a landscape-locked Android tablet and an iPad.
+
 **Layers · Preview preferences** adds five backgrounds and a choice of whole canvas or artwork bounds. [Thumbnail tests](../test/layer_thumbnail_test.dart) cover rendered colors, sparse ink, rotation, cache reuse and saved preferences. [Panel tests](../test/layers_panel_test.dart) cover narrow layout and undo history. Check thumbnail contrast and scrolling on Android and iPad with densely painted layers.
 
 **Fill · Tip and eraser drops** share the active-layer flood boundary with ColorDrop. Optional gap review follows connected openings and commits only after the final choice. [Tests](../test/tip_drop_test.dart) cover dock gestures, pencil texture, dither seams, mixed decisions, cancellation and undo. Next, check large textured drops and review dense line art with a pen on Android and iPad.

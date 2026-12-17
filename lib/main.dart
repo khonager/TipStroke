@@ -2274,10 +2274,12 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
   Widget _buildEditor(BuildContext context, Size screen, [VectorToolsState? vector]) {
     final turns = EditorDisplay.turnsOf(context);
     final tablet = screen.shortestSide >= 600;
-    final tabletRails = tablet && screen.width > screen.height && screen.width >= 900;
+    final displaySize = turns.isOdd ? screen.flipped : screen;
+    final portraitTablet = tablet && displaySize.height > displaySize.width;
+    // A compact tablet turned upright still has room for a horizontal dock.
+    final tabletRails = tablet && screen.width > screen.height &&
+        (screen.width >= 900 || portraitTablet);
     final landscapeRails = !tablet && screen.width > screen.height;
-    final portraitTablet = tablet &&
-        (turns.isOdd ? screen.width > screen.height : screen.height > screen.width);
     final gestures = brushPrefs?.gestures ?? initialGestures;
     Widget dropSource(Widget child, _TipDrop tip) => Draggable<_TipDrop>(
       data: tip,
@@ -2677,7 +2679,6 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       onAcceptWithDetails: _dropTip,
       builder: (_, _, _) => colorTarget,
     );
-    final displaySize = turns.isOdd ? screen.flipped : screen;
     final wideTimeline = displaySize.width > displaySize.height;
     final timeline = TimelinePanel(
       landscape: wideTimeline,
@@ -2703,15 +2704,18 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
         });
       },
     );
-    // The host can stay in portrait even when the phone turns sideways.
-    // Place the timeline between the stationary rails on the new bottom edge.
+    // The host window stays fixed. On a turned tablet the physical bottom
+    // is a side of the host, shared with the tool dock or selection panel.
+    final aboveFooter = portraitTablet && turns == 0;
     final timelineDock = Offstage(
       offstage: _controlsHidden || _strokeViewport != null,
       child: _drawingChrome(UprightPanel(
         child: Align(
           alignment: Alignment.bottomCenter,
           heightFactor: 1,
-          child: timeline,
+          child: portraitTablet
+              ? Padding(padding: const EdgeInsets.all(6), child: timeline)
+              : timeline,
         ),
       )),
     );
@@ -2725,7 +2729,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
             changes: _previewRevision,
             onRemove: () => setState(() => _previewOpen = false),
           ),
-        if (timelineVisible && turns.isOdd) timelineDock,
+        if (timelineVisible && turns.isOdd && !tabletRails) timelineDock,
         if (_controlsHidden)
           Positioned(
             top: 8,
@@ -2775,8 +2779,10 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
             quarterTurns: turns,
             child: ConstrainedBox(
               constraints: BoxConstraints(
-                maxWidth: turns.isOdd ? 192 : 384,
-                maxHeight: turns.isOdd ? 320 : screen.height * .4,
+                maxWidth: turns.isOdd && !tabletRails ? 192 : 384,
+                maxHeight: turns.isOdd
+                    ? tabletRails ? math.min(320, screen.width * .3) : 320
+                    : screen.height * .4,
               ),
               child: SingleChildScrollView(
                 primary: false,
@@ -3121,7 +3127,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
                 if (widget.book case final book? when !_controlsHidden && _strokeViewport == null)
                   PageControls(book: book, desk: _pages, turn: _turnPage, manage: _managePages, add: ()=>_changePage(()=>book.edit('add'))),
                 if (error != null && _strokeViewport == null) Text(error!),
-                if (timelineVisible && turns.isEven) timelineDock,
+                if (timelineVisible && turns.isEven && !aboveFooter) timelineDock,
                 if (landscapeRails && !_controlsHidden)
                   Expanded(
                     child: LandscapeCanvasWorkspace(
@@ -3138,67 +3144,24 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
                       deselect: deselect,
                     ),
                   )
-                else ...[
+                else if (tabletRails)
                   Expanded(
-                    child: Stack(
-                      fit: StackFit.expand,
-                      children: [
-                        canvasOverlays,
-                        if (!_controlsHidden && !_transformingPhoto && tabletRails) ...[
-                          Align(
-                            alignment: Alignment.centerLeft,
-                            child: Padding(
-                              padding: const EdgeInsets.only(left: 8),
-                              child: ConstrainedBox(
-                                constraints: BoxConstraints(
-                                  maxWidth: 72 + (tipControls == null
-                                      ? 0
-                                      : CanvasDock.adjustmentWidth),
-                                ),
-                                child: CanvasDock(
-                                  vertical: true,
-                                  adjustments: tipControls,
-                                  status: tiltStatus,
-                                  child: ConstrainedBox(
-                                    constraints: const BoxConstraints(maxWidth: 72),
-                                    child: Column(mainAxisSize: MainAxisSize.min, children: [
-                                      if (shortcuts.isNotEmpty)
-                                        Flexible(
-                                          child: brushShortcuts,
-                                        ),
-                                      Flexible(
-                                        child: ConstrainedBox(
-                                          constraints: const BoxConstraints(maxHeight: 380),
-                                          child: tools,
-                                        ),
-                                      ),
-                                    ]),
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
-                          if (selection != null || deselect != null)
-                            Align(
-                              alignment: Alignment.bottomRight,
-                              child: Padding(
-                                padding: const EdgeInsets.fromLTRB(4, 0, 4, 7),
-                                child: ConstrainedBox(
-                                  constraints: const BoxConstraints(maxWidth: 340),
-                                  child: ChromeIsland(child: SingleChildScrollView(
-                                    child: Column(mainAxisSize: MainAxisSize.min, children: [
-                                      if (selection != null) selection,
-                                      if (deselect != null) deselect,
-                                    ]),
-                                  )),
-                                ),
-                              ),
-                            ),
-                        ],
-                      ],
+                    child: TabletCanvasWorkspace(
+                      canvas: canvasOverlays,
+                      timeline: timelineVisible && turns.isOdd ? timelineDock : null,
+                      showTools: !_controlsHidden && !_transformingPhoto,
+                      brush: brushShortcuts,
+                      tools: tools,
+                      adjustments: tipControls,
+                      adjustmentStatus: tiltStatus,
+                      selection: selection,
+                      deselect: deselect,
                     ),
-                  ),
-                  if (!tabletRails && !_controlsHidden && _strokeViewport == null)
+                  )
+                else ...[
+                  Expanded(child: canvasOverlays),
+                  if (timelineVisible && aboveFooter) timelineDock,
+                  if (!_controlsHidden && _strokeViewport == null)
                     _drawingChrome(CanvasFooter(
                       edges: edges,
                       tools: tools,

@@ -207,19 +207,21 @@ class CanvasHeader extends StatelessWidget {
                   ],
                 ),
               ),
-              if (width >= 760) ...[
+              if (width >= 760 && turns.isEven) ...[
                 const SizedBox(width: 14),
                 Expanded(
                   child: IgnorePointer(
-                    child: Text(
-                      title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: _text,
-                        fontSize: 14,
-                        fontWeight: FontWeight.w600,
-                        shadows: [Shadow(blurRadius: 3, color: Colors.black)],
+                    child: UprightControl(
+                      child: Text(
+                        title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: _text,
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                          shadows: [Shadow(blurRadius: 3, color: Colors.black)],
+                        ),
                       ),
                     ),
                   ),
@@ -511,6 +513,94 @@ class CanvasFooter extends StatelessWidget {
       );
     },
   );
+}
+
+/// Keep the rails on their physical edges. In portrait, lay out the timeline
+/// inward from the measured dock, including any open sliders or selection.
+class TabletCanvasWorkspace extends StatelessWidget {
+  const TabletCanvasWorkspace({
+    super.key,
+    required this.canvas,
+    required this.timeline,
+    required this.showTools,
+    required this.brush,
+    required this.tools,
+    this.adjustments,
+    this.adjustmentStatus,
+    this.selection,
+    this.deselect,
+  });
+
+  final Widget canvas, brush, tools;
+  final Widget? timeline, adjustments, adjustmentStatus, selection, deselect;
+  final bool showTools;
+
+  @override
+  Widget build(BuildContext context) {
+    final turns = EditorDisplay.turnsOf(context);
+    const rail = 72.0;
+    return Row(
+      textDirection: TextDirection.ltr,
+      children: [
+        if (showTools)
+          Padding(
+            padding: const EdgeInsets.only(left: 8),
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                maxWidth: rail + (adjustments == null ? 0 : CanvasDock.adjustmentWidth),
+              ),
+              child: CanvasDock(
+                vertical: true,
+                adjustments: adjustments,
+                status: adjustmentStatus == null
+                    ? null
+                    : UprightControl(
+                        rotateLayout: true,
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(
+                            maxWidth: rail + CanvasDock.adjustmentWidth,
+                          ),
+                          child: adjustmentStatus!,
+                        ),
+                      ),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: rail),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Flexible(child: brush),
+                      tools,
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        if (turns == 1 && timeline != null) timeline!,
+        Expanded(child: canvas),
+        if (turns == 3 && timeline != null) timeline!,
+        if (showTools && (selection != null || deselect != null))
+          Align(
+            alignment: Alignment.bottomRight,
+            widthFactor: 1,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(4, 0, 4, 7),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 340),
+                child: ChromeIsland(
+                  child: SingleChildScrollView(
+                    child: Column(mainAxisSize: MainAxisSize.min, children: [
+                      if (selection != null) selection!,
+                      if (deselect != null) deselect!,
+                    ]),
+                  ),
+                ),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
 }
 
 /// The gutters on a short landscape phone hold the tools without covering the
