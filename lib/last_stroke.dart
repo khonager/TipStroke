@@ -35,7 +35,7 @@ class _Gesture {
   final clock = Stopwatch()..start();
   // Keep the original double precision without retaining a record and
   // an Offset per stylus event. Grow in small blocks without recopying.
-  static const _block = 32, _fields = 7;
+  static const _block = 32, _fields = 8;
   final _samples = <Float64List>[];
   int length = 0;
 
@@ -45,6 +45,7 @@ class _Gesture {
     double tilt,
     double direction,
     double speed,
+    double width,
   ) {
     final offset = (length % _block) * _fields;
     if (offset == 0) _samples.add(Float64List(_block * _fields));
@@ -56,8 +57,11 @@ class _Gesture {
     data[offset + 4] = direction;
     data[offset + 5] = speed;
     data[offset + 6] = clock.elapsedMicroseconds.toDouble();
+    data[offset + 7] = width;
     length++;
   }
+
+  double widthAt(int i) => _samples[i ~/ _block][(i % _block) * _fields + 7];
 
   Iterable<RevealPoint> get points sync* {
     for (var i = 0; i < length; i++) {
@@ -301,7 +305,8 @@ class LastStrokeEdit {
         if (brush != null)
           painter.libraryBrush = LibraryBrush.fromPackage(brush);
         painter.tipOpacity = settings.opacity;
-        for (final sample in gesture.points) {
+        final ratio = settings.width / gesture.diameter;
+        for (final (index, sample) in gesture.points.indexed) {
           painter.strokeSpeed = sample.speed;
           if (painter._before == null) {
             painter.start(
@@ -311,6 +316,7 @@ class LastStrokeEdit {
               sample.direction,
             );
           } else {
+            painter._resizeStroke(gesture.widthAt(index) * ratio);
             painter.extend(
               sample.point,
               sample.pressure,
@@ -324,6 +330,7 @@ class LastStrokeEdit {
             slice.reset();
           }
         }
+        painter._finishTuft();
         painter._closeBubble();
         final base = painter._before;
         if (base == null) return false;

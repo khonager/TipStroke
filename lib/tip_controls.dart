@@ -61,6 +61,17 @@ class TipDockReadout extends StatelessWidget {
 
 /// Routes a continuous press-and-slide from the dock to the mounted sliders.
 class TipPanelDrag {
+  TipPanelDrag({this.onAdjust, this.beforeResize});
+  final VoidCallback? onAdjust, beforeResize;
+
+  void stepSize(bool larger) {
+    final slider = sizeKey.currentContext?.widget as _PrecisionSlider?;
+    if (slider == null) return;
+    final step = slider.fineDelta(slider.position, larger ? 1 : -1);
+    final jump = math.max(step.abs(), .012);
+    slider.change((slider.position + (larger ? jump : -jump)).clamp(0, 1));
+  }
+
   final sizeKey = GlobalKey(), opacityKey = GlobalKey();
   VoidCallback? _finish;
 
@@ -307,6 +318,7 @@ class _PrecisionControls extends StatelessWidget {
               sizeRange -
           position,
       change: (v) {
+        drag?.beforeResize?.call();
         doc.changeTipSize(sizeAt(v));
         onPreview(sizeValue());
         onChanged();
@@ -331,10 +343,22 @@ class _PrecisionControls extends StatelessWidget {
       },
       onFinished: onFinished,
     );
+    final adjust = drag?.onAdjust;
+    final separator = adjust == null ? null : SizedBox.square(
+      dimension: 44,
+      child: IconButton(
+        key: const ValueKey('tip-adjust'),
+        tooltip: 'Adjust tip',
+        color: _foreground,
+        onPressed: adjust,
+        icon: const UprightControl(child: TipIcon(Icons.tune, size: 20)),
+      ),
+    );
     if (dockAxis == Axis.horizontal) {
       return Row(
         children: [
           Expanded(child: size),
+          if (separator != null) separator,
           Expanded(child: opacity),
         ],
       );
@@ -342,7 +366,7 @@ class _PrecisionControls extends StatelessWidget {
     return Column(
       children: [
         Expanded(child: size),
-        Container(
+        separator ?? Container(
           height: 1,
           margin: const EdgeInsets.symmetric(horizontal: 6),
           color: _edge,

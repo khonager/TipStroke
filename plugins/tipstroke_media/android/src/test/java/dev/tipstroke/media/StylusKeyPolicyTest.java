@@ -20,6 +20,16 @@ public class StylusKeyPolicyTest {
         assertNull(StylusKeyPolicy.shortcut(KeyEvent.KEYCODE_A, true));
     }
 
+    @Test public void smartPenKeyboardOnMiPadIsNotTheTypingKeyboard() {
+        boolean pen = StylusKeyPolicy.pageKeyFromPen(KEY, KEY, false,
+            "Xiaomi Smart Pen Keyboard", "Xiaomi", false, false);
+        assertEquals("primary", StylusKeyPolicy.shortcut(KeyEvent.KEYCODE_PAGE_UP, pen));
+        assertEquals("secondary", StylusKeyPolicy.shortcut(KeyEvent.KEYCODE_PAGE_DOWN, pen));
+        assertNull(StylusKeyPolicy.shortcut(KeyEvent.KEYCODE_DPAD_UP, pen));
+        assertFalse(StylusKeyPolicy.pageKeyFromPen(KEY, KEY, true,
+            "Xiaomi Keyboard", "Xiaomi", true, false));
+    }
+
     @Test public void keyboardsKeepTheirPageKeysEvenOnXiaomiTablets() {
         assertFalse(StylusKeyPolicy.pageKeyFromPen(KEY, KEY, true, "Smart keyboard", "Xiaomi", true, false));
         assertFalse(StylusKeyPolicy.pageKeyFromPen(KEY, KEY | PEN, true, "Keyboard", "Xiaomi", false, false));
@@ -43,6 +53,21 @@ public class StylusKeyPolicyTest {
         assertFalse(StylusKeyPolicy.pageKeyFromPen(KEY, KEY, true, "Internal keyboard", "Xiaomi", false, true));
         assertFalse(StylusKeyPolicy.pageKeyFromPen(KEY, KEY, false, "gpio-keys", "generic", false, true));
         assertTrue(StylusKeyPolicy.pageKeyFromPen(KEY, KEY, true, "Active Pen", "generic", false, false));
+    }
+
+    @Test public void volumeNeedsBothTheOpenRailAndAPenAtKeyDown() {
+        StylusKeyPolicy policy = new StylusKeyPolicy();
+        int up = KeyEvent.KEYCODE_VOLUME_UP, down = KeyEvent.KEYCODE_VOLUME_DOWN;
+        assertNull(policy.volumeKey(up, KeyEvent.ACTION_DOWN, 0, false));
+        assertNull(policy.volumeKey(up, KeyEvent.ACTION_DOWN, 1, true));
+        assertNull(policy.volumeKey(up, KeyEvent.ACTION_UP, 0, true));
+        assertEquals("sizeUp", policy.volumeKey(up, KeyEvent.ACTION_DOWN, 0, true));
+        assertEquals("sizeUp", policy.volumeKey(up, KeyEvent.ACTION_DOWN, 1, true));
+        assertEquals("", policy.volumeKey(up, KeyEvent.ACTION_DOWN, 2, false));
+        assertEquals("sizeFinished", policy.volumeKey(up, KeyEvent.ACTION_UP, 0, false));
+        assertEquals("sizeDown", policy.volumeKey(down, KeyEvent.ACTION_DOWN, 0, true));
+        policy.clearKeys();
+        assertNull(policy.volumeKey(down, KeyEvent.ACTION_UP, 0, true));
     }
 
     @Test public void missingKeyUpDoesNotDisableTheNextPress() {

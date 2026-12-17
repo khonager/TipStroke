@@ -16,6 +16,22 @@ void dot(Sketch s, int x, int color) {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  test('stroke reveal keeps in-contact diameter changes', () {
+    final doc = Sketch(width: 256, height: 128)
+      ..tool = DrawingTool.pen
+      ..size = 4;
+    doc.addFrame();
+    doc.selectFrame(0);
+    doc.armStrokeReveal(1, RecordingTiming.fitRange);
+    doc.start(const Offset(20,64), 1, 0, 0);
+    doc.extend(const Offset(90,64), 1, 0, 0);
+    doc.changeTipSize(40);
+    doc.extend(const Offset(210,64), 1, 0, 0);
+    expect(doc.finish(), isTrue);
+    doc.selectFrame(1);
+    expect(doc.read(40,74), 0);
+    expect(doc.read(180,74), doc.color);
+  });
   test('deleting a large solid cel preserves the preceding undo history', () async {
     final doc = Sketch(width: 8192, height: 8192);
     doc.addFrame();

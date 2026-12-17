@@ -1228,7 +1228,15 @@ class Sketch {
     return true;
   }
   double size = 10;
-  double _strokeDiameter = 10;
+  double _strokeDiameter = 10, _strokeScale = 1;
+
+  void _resizeStroke(double diameter) {
+    if (diameter == _strokeDiameter) return;
+    final oldStep = _spacedStroke ? _stampSpacing : null;
+    _strokeDiameter = diameter;
+    if (oldStep != null) _untilStamp *= _stampSpacing / oldStep;
+  }
+
   bool get supportsScreenSize =>
       tool == DrawingTool.pen ||
       tool == DrawingTool.pencil ||
@@ -1259,8 +1267,9 @@ class Sketch {
             };
   void changeTipSize(double value) {
     if (activePixelTip != null) value = value.roundToDouble().clamp(1, 32);
+    size = value;
+    if (wetStroke) _resizeStroke(diameterAtScale(_strokeScale));
     if (_sharedPixel) {
-      size = value;
       if (tool == DrawingTool.eraser) {
         tips.sizes[_pixelEraserKey] = size;
       } else {
@@ -1268,7 +1277,6 @@ class Sketch {
       }
       return;
     }
-    size = value;
     if (activeBrush case final brush?) {
       brush.size = value;
     } else {
@@ -1946,6 +1954,7 @@ class Sketch {
     DeskStroke? desk,
   }) {
     cancel();
+    _strokeScale = canvasScale;
     _strokeDiameter = diameterAtScale(canvasScale);
     final layer = _layers[_active];
     final multiple = tool == DrawingTool.eraser && selectedLayerCount > 1;
@@ -3395,11 +3404,15 @@ class Sketch {
     return before[key]?[(y % tileSize) * tileSize + x % tileSize] ?? 0;
   }
 
-  bool finish({PixelSelection? selectedBefore, PixelSelection? selectedAfter}) {
+  void _finishTuft() {
     if (_pendingTuft && _last != null && _before != null) {
       _emitStamp(_last!, _pressure, _tilt, -math.pi / 2, 0);
     }
     _pendingTuft = false;
+  }
+
+  bool finish({PixelSelection? selectedBefore, PixelSelection? selectedAfter}) {
+    _finishTuft();
     _desk = null;
     if (_capture == null) _closeBubble();
     _glassDepth = null;
@@ -3436,7 +3449,8 @@ class Sketch {
         capture.start,
         capture.end,
         capture.timing,
-        diameter: _strokeDiameter,
+        diameter: capture.diameters[0],
+        diameters: capture.diameters,
       );
     }
     _last = null;

@@ -151,7 +151,7 @@ Selecting a tip briefly shows its name. During adjustments the center stamp show
 
 Tap a slider’s round thumb to save its current value. The small ticks are saved stops. Slide close to snap, then tap the thumb again to remove that stop. Drag farther away from the track for fine control without snapping. Each tip has up to eight stops per slider. Adding a ninth replaces the oldest. Erasers have separate stops and screen sizes are separate from canvas pixels. Stops are stored in local brush preferences.
 
-Tap the Tools slot to open the tray. Its icon remembers the last tool. Hold it to repeat that tool or to show the inline controls for Smudge, Color push or Lasso fill. Smudge and Color push remember separate sizes and strengths. **Adjust tip** opens the same controls.
+Tap the Tools slot to open the tray. Its icon remembers the last tool. Hold it to repeat that tool or to show the inline controls for Smudge, Color push or Lasso fill. Smudge and Color push remember separate sizes and strengths. Find **Adjust tip** between the Size and Opacity sliders.
 
 The Smudge and Color push size previews sample the paint under the center of the viewport. They simulate one short rightward movement at full pressure using the live tool settings. On blank or uniform paint you may see only the outline. The eraser shows the underlying layers. At partial opacity, repeated dabs during one continuous eraser stroke are limited by the strongest coverage at each pixel. Lift and start a new stroke to erase more. Pixel erasers ignore the current drawing color.
 

@@ -600,6 +600,8 @@ class _RevealCapture {
   final RecordingTiming timing;
   final watch = Stopwatch();
   final points = <RevealPoint>[];
+  final diameters = <int, double>{};
+  double? lastDiameter;
 }
 
 extension StrokeReveal on Sketch {
@@ -662,16 +664,22 @@ extension StrokeReveal on Sketch {
       if (gesture.length >= 8192) {
         _pendingStroke = null;
       } else {
-        gesture.add(point, pressure, tilt, direction, strokeSpeed);
+        gesture.add(point, pressure, tilt, direction, strokeSpeed, _strokeDiameter);
       }
     }
     final capture = _capture;
     if (capture == null) return;
     if (first) {
       capture.points.clear();
+      capture.diameters.clear();
+      capture.lastDiameter = null;
       capture.watch
         ..reset()
         ..start();
+    }
+    if (capture.lastDiameter != _strokeDiameter) {
+      capture.diameters[capture.points.length] = _strokeDiameter;
+      capture.lastDiameter = _strokeDiameter;
     }
     capture.points.add((
       point: point,
@@ -689,6 +697,7 @@ extension StrokeReveal on Sketch {
     int end,
     RecordingTiming timing, {
     double? diameter,
+    Map<int, double>? diameters,
   }) {
     if (samples.isEmpty ||
         start < 0 ||
@@ -732,6 +741,7 @@ extension StrokeReveal on Sketch {
               : math.min(duration, (i - start + 1) * 1000000 ~/ fps));
       scratch._before = {};
       while (cursor < samples.length && samples[cursor].micros <= cutoff) {
+        if (diameters?[cursor] case final d?) scratch._resizeStroke(d);
         final p = samples[cursor++];
         scratch.strokeSpeed = p.speed;
         scratch.extend(p.point, p.pressure, p.tilt, p.direction);
@@ -753,7 +763,10 @@ extension StrokeReveal on Sketch {
           last.direction,
         );
       }
-      if (i == end) scratch._closeBubble();
+      if (i == end) {
+        scratch._finishTuft();
+        scratch._closeBubble();
+      }
       if (outlineLength != null && scratch._bubbleOutline != null) {
         scratch._bubbleOutline!.length = outlineLength;
       }

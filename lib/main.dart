@@ -256,7 +256,15 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     final tray = _activeTrayTool;
     return tray != null && tray.adjustsTip ? tray : null;
   }
-  final _tipDrag = TipPanelDrag();
+  late final _tipDrag = TipPanelDrag(
+    onAdjust: () {
+      final paper = surface.currentState;
+      if (paper?.active != null) return;
+      _clearTipPreview();
+      _adjustTip(fromRail: true);
+    },
+    beforeResize: () => surface.currentState?.prepareResize(),
+  );
   final _tipValue = ValueNotifier<String?>(null);
   Timer? _hideTipPreview, _hideTipName;
   final _tipName = ValueNotifier<String?>(null);
@@ -481,6 +489,11 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       case 'tools':
         paper.finishPenContact();
         _openDrawingTools();
+      case 'sizeUp':
+      case 'sizeDown':
+        _tipDrag.stepSize(shortcut == 'sizeUp');
+      case 'sizeFinished':
+        _finishTipAdjustment();
       case 'adjustTip':
         paper.finishPenContact();
         _adjustTip();
@@ -717,8 +730,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
           _clearTipPreview,
         );
       }
-    } else if (surface.currentState?.active == null &&
-        drawingAction != DrawingAction.lassoFill) {
+    } else if (drawingAction != DrawingAction.lassoFill) {
       _clearTipName();
       _tipValue.value = value;
     }
@@ -1561,14 +1573,14 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     if (mounted && choice != null) await _chooseDrawingTool(choice);
   }
 
-  Future<void> _adjustTip() async {
+  Future<void> _adjustTip({bool fromRail = false}) async {
     _finishTransform();
     final active = _activeTrayTool;
     // Built-in pixel tips and the default eraser use shared settings. Reuse
     // the same inline controls as a long press, including when already open.
     final inlineTip = _tipDockAvailable &&
         (_drawingTipSelected || _eraserSelected) && doc.activeBrush == null;
-    if (inlineTip || active?.adjustsTip == true) {
+    if (!fromRail && (inlineTip || active?.adjustsTip == true)) {
       _clearTipPreview();
       setState(() => _tipControlsOpen = true);
     } else if (doc.activeBrush != null) {
@@ -1596,14 +1608,12 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
 
   Future<void> _chooseDrawingTool(String choice) async {
     surface.currentState?.abort();
-    if (choice != 'adjust') {
-      _finishTransform();
-      setState(() {
-        _lastTrayTool = TrayTool.values.byName(choice);
-        _clearTipPreview();
-        colorAction = null;
-      });
-    }
+    _finishTransform();
+    setState(() {
+      _lastTrayTool = TrayTool.values.byName(choice);
+      _clearTipPreview();
+      colorAction = null;
+    });
     if (choice == 'transform') {
       if (doc.layerPhoto(doc.activeLayer) != null) {
         await _transformPhotoLayer(doc.layerId(doc.activeLayer));
@@ -1640,10 +1650,6 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
         surface.currentState?._schedule();
         _changed();
       }
-      return;
-    }
-    if (choice == 'adjust') {
-      await _adjustTip();
       return;
     }
     if (choice == 'fill') {
@@ -2390,6 +2396,9 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
             onChanged: _tipAdjusted,
             onFinished: _finishTipAdjustment,
           );
+    if (defaultTargetPlatform == TargetPlatform.android) {
+      stylusHost.setSizeRailVisible(tipControls != null);
+    }
     final tiltStatus = tipControls != null &&
             (doc.activeBrush?.pencil == true ||
                 (doc.tool == DrawingTool.pen &&
@@ -3447,6 +3456,13 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
   final presses = StylusPresses();
   Offset? lastPenPoint;
   PointerEvent? lastPenEvent;
+
+  void prepareResize() {
+    if (!widget.doc.wetStroke) return;
+    // Finish old samples before changing the diameter. Do not lift the pen.
+    _processing.finish();
+    clearShape();
+  }
 
   void finishPenContact() {
     final e = lastPenEvent;
@@ -5596,7 +5612,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
             ),
             ValueListenableBuilder<String?>(
               valueListenable: widget.tipValue,
-              builder: (_, value, _) => value == null
+              builder: (_, value, _) => value == null || active != null || hoverPoint.value != null
                   ? const SizedBox.shrink()
                   : TipAdjustmentPreview(
                       doc: doc,

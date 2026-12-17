@@ -34,7 +34,7 @@ public class StylusActivity extends FlutterActivity {
 
     private EventChannel rotationChannel;
     private OrientationEventListener orientationListener;
-    private boolean editorActive;
+    private boolean editorActive, sizeRailVisible, penInRange;
     private final StylusKeyPolicy penButtons = new StylusKeyPolicy();
     private int penDevice = -1;
     private long penTime = -1;
@@ -74,9 +74,13 @@ public class StylusActivity extends FlutterActivity {
         stylus = new MethodChannel(engine.getDartExecutor().getBinaryMessenger(), "dev.tipstroke/stylus");
         stylus.setMethodCallHandler((call, result) -> {
             switch (call.method) {
+                case "setSizeRailVisible":
+                    sizeRailVisible = Boolean.TRUE.equals(call.arguments);
+                    result.success(null);
+                    break;
                 case "setEditorActive":
                     editorActive = Boolean.TRUE.equals(call.arguments);
-                    if (!editorActive) { penButtons.reset(); penDevice = -1; penTime = -1; restoreRefreshRate(); }
+                    if (!editorActive) { sizeRailVisible = penInRange = false; penButtons.reset(); penDevice = -1; penTime = -1; restoreRefreshRate(); }
                     result.success(null);
                     break;
                 case "setDrawingFocus":
@@ -240,6 +244,21 @@ public class StylusActivity extends FlutterActivity {
         int type = event.getToolType(event.getActionIndex());
         if (type != MotionEvent.TOOL_TYPE_STYLUS && type != MotionEvent.TOOL_TYPE_ERASER &&
                 !(type == MotionEvent.TOOL_TYPE_UNKNOWN && event.isFromSource(InputDevice.SOURCE_STYLUS))) return;
+        switch (event.getActionMasked()) {
+            case MotionEvent.ACTION_HOVER_ENTER:
+            case MotionEvent.ACTION_HOVER_MOVE:
+            case MotionEvent.ACTION_DOWN:
+            case MotionEvent.ACTION_POINTER_DOWN:
+            case MotionEvent.ACTION_MOVE:
+                penInRange = true;
+                break;
+            case MotionEvent.ACTION_HOVER_EXIT:
+            case MotionEvent.ACTION_CANCEL:
+            case MotionEvent.ACTION_POINTER_UP:
+            case MotionEvent.ACTION_UP:
+                penInRange = false;
+                break;
+        }
         if (penDevice != event.getDeviceId()) penButtons.reset();
         penDevice = event.getDeviceId();
         penTime = event.getEventTime();
@@ -278,12 +297,19 @@ public class StylusActivity extends FlutterActivity {
     @Override public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
         if (hasFocus && drawingFocus != null) setDrawingFocus(drawingFocus);
-        if (!hasFocus) { penButtons.clearKeys(); penButtons.reset(); penDevice = -1; penTime = -1; restoreRefreshRate(); }
+        if (!hasFocus) { penInRange = false; penButtons.clearKeys(); penButtons.reset(); penDevice = -1; penTime = -1; restoreRefreshRate(); }
     }
 
     @Override public boolean dispatchKeyEvent(KeyEvent event) {
         int code = event.getKeyCode();
         long key = ((long)event.getDeviceId() << 32) | (code & 0xffffffffL);
+        if (code == KeyEvent.KEYCODE_VOLUME_UP || code == KeyEvent.KEYCODE_VOLUME_DOWN) {
+            String resize = penButtons.volumeKey(code, event.getAction(), event.getRepeatCount(),
+                editorActive && sizeRailVisible && penInRange && stylus != null);
+            if (resize == null) return super.dispatchKeyEvent(event);
+            if (!resize.isEmpty() && editorActive && stylus != null) shortcut(resize, event.getEventTime());
+            return true;
+        }
         if (event.getAction() == KeyEvent.ACTION_UP && penButtons.releaseKey(key)) return true;
         if (!editorActive || stylus == null || event.getAction() != KeyEvent.ACTION_DOWN)
             return super.dispatchKeyEvent(event);

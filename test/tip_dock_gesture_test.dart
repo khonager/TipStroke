@@ -14,35 +14,60 @@ import 'support/canvas_snapshot.dart';
 
 void main() {
   setUp(() => rootBundle.evict('assets/brushes/android_presets.json'));
-  testWidgets('Adjust tip reuses the pixel dock for drawing and erasing', (t) async {
+  testWidgets('Adjust tip separates sliders and opens Studio outside Tools', (t) async {
     final view = CanvasSnapshot(t);
-    await view.open(Sketch(width: 32, height: 32));
-    final doc = view.paper.widget.doc as Sketch;
-    final size = find.byKey(const ValueKey('tip-Size'));
-    final opacity = find.byKey(const ValueKey('tip-Opacity'));
-
-    Future<void> adjust() async {
-      await t.tap(find.byKey(const ValueKey('dock-tools')));
-      await t.pumpAndSettle();
-      await t.tap(find.text('Adjust tip'));
-      await t.pumpAndSettle();
-      for (final slider in [size, opacity]) {
-        expect(slider, findsOneWidget);
-        expect(find.ancestor(of: slider, matching: find.byType(CanvasDock)), findsOneWidget);
-      }
-    }
-
-    expect(doc.activePixelTip, PixelTip.pencil);
-    expect(size, findsNothing);
-    await adjust();
-    final original = t.element(size);
-    await adjust();
-    expect(t.element(size), same(original));
-    await t.tap(find.byKey(const ValueKey('dock-eraser')));
+    await view.open(Sketch(width: 256, height: 256));
+    await t.tap(find.byKey(const ValueKey('dock-tools')));
     await t.pumpAndSettle();
-    expect(doc.activePixelTip, PixelTip.pencil);
-    expect(doc.tool, DrawingTool.eraser);
-    await adjust();
+    expect(find.text('Adjust tip'), findsNothing);
+    await t.tapAt(const Offset(2, 2));
+    await t.pumpAndSettle();
+    await t.longPress(find.byKey(const ValueKey('tip-button-ink-v1')));
+    await t.pumpAndSettle();
+    final adjust = find.byKey(const ValueKey('tip-adjust'));
+    expect(find.ancestor(of: adjust, matching: find.byType(CanvasDock)), findsOneWidget);
+    await t.tap(adjust);
+    await t.pumpAndSettle();
+    expect(find.text('Tip Studio'), findsOneWidget);
+    await t.tap(find.text('Cancel'));
+    await t.pumpAndSettle();
+    expect(adjust, findsOneWidget);
+    await view.close();
+  });
+
+  testWidgets('a finger on Size can resize hover and a wet pen without lifting it', (t) async {
+    final view = CanvasSnapshot(t);
+    await view.open(Sketch(width: 256, height: 256));
+    final doc = view.paper.widget.doc as Sketch;
+    await t.binding.setSurfaceSize(const Size(360,780));
+    await t.pump();
+    await t.longPress(find.byKey(const ValueKey('tip-button-ink-v1')));
+    await t.pumpAndSettle();
+    final rail = t.getRect(find.byKey(const ValueKey('tip-Size')));
+    final pen = await t.createGesture(pointer: 31, kind: PointerDeviceKind.stylus);
+    await pen.addPointer(location: view.screen(42,128));
+    await pen.moveTo(view.screen(44,128));
+    await t.pump();
+    final hover = view.paper.hoverPoint.value;
+    expect(hover, isNotNull);
+    await t.tapAt(rail.centerLeft + Offset(rail.width*.24,0));
+    await t.pump();
+    final small = doc.size;
+    expect(view.paper.hoverPoint.value, hover);
+    await pen.down(view.screen(44,128));
+    await pen.moveTo(view.screen(90,128), timeStamp: const Duration(milliseconds: 80));
+    await t.pump();
+    await t.tapAt(rail.centerLeft + Offset(rail.width*.46,0));
+    await t.pump();
+    expect(doc.size, greaterThan(small));
+    expect(doc.wetStroke, isTrue);
+    await pen.moveTo(view.screen(199,128), timeStamp: const Duration(milliseconds: 160));
+    await pen.up();
+    await t.pump();
+    expect(doc.undoCount,1);
+    expect(doc.read(56,138),0);
+    expect(doc.read(175,138),isNot(0));
+    await pen.removePointer();
     await view.close();
   });
 
@@ -62,7 +87,8 @@ void main() {
     Finder glyph(StudioGlyph kind) => find.byWidgetPredicate((w) => w is StudioIcon && w.glyph == kind);
     await choose('Smudge',glyph(StudioGlyph.smudge));
     expect(doc.tool,DrawingTool.smudge);
-    await choose('Adjust tip',glyph(StudioGlyph.smudge));
+    await t.longPress(tools);
+    await t.pumpAndSettle();
     expect(strength,findsOneWidget);
     expect(find.byKey(const ValueKey('tip-Size')),findsOneWidget);
     expect(find.byType(BottomSheet),findsNothing);
@@ -231,7 +257,9 @@ void main() {
     await t.pump();
     expect(doc.tool, DrawingTool.eraser);
     expect(t.getRect(eraser), eraserBounds);
-    expect(t.getRect(size).right, t.getRect(opacity).left);
+    final adjust = t.getRect(find.byKey(const ValueKey('tip-adjust')));
+    expect(t.getRect(size).right, adjust.left);
+    expect(adjust.right, t.getRect(opacity).left);
     expect(find.byType(BrushShelf), findsNothing);
     final oldSize = doc.size;
     await held.moveTo(t.getCenter(size));
@@ -417,7 +445,9 @@ void main() {
     expect(sizeTrack.top, dock.top);
     expect(sizeTrack.left, dock.left);
     expect(track.right, dock.right);
-    expect(sizeTrack.right, track.left);
+    final adjust = t.getRect(find.byKey(const ValueKey('tip-adjust')));
+    expect(sizeTrack.right, adjust.left);
+    expect(adjust.right, track.left);
     expect(sizeTrack.size, track.size);
     expect(find.text('Size'), findsNothing);
     expect(find.text('Opacity'), findsNothing);

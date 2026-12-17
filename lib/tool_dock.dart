@@ -24,7 +24,6 @@ enum TrayTool {
   fill('Bucket fill', TipIcon(Icons.format_color_fill_outlined)),
   colorize('Colorize mask', StudioIcon(StudioGlyph.mask)),
   smudge('Smudge', StudioIcon(StudioGlyph.smudge)),
-  adjust('Adjust tip', TipIcon(Icons.tune)),
   hand('Hand', TipIcon(Icons.pan_tool_outlined)),
   laser('Laser pointer', StudioIcon(StudioGlyph.laser)),
   lassoFill('Lasso fill', LassoFillGlyph()),

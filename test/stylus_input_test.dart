@@ -166,6 +166,29 @@ void main() {
     },
   );
 
+  testWidgets('size keys use the mounted rail without interrupting ink', (t) async {
+    final doc = await open(t);
+    final initial = doc.size;
+    await send(t, 'sizeUp');
+    expect(doc.size, initial);
+    await t.longPress(find.bySemanticsIdentifier('editor-current-tip'));
+    await t.pumpAndSettle();
+    final center = t.getCenter(find.byKey(const ValueKey('drawing-surface')));
+    final pen = await t.startGesture(center, kind: PointerDeviceKind.stylus);
+    await send(t, 'sizeUp');
+    expect(doc.size, greaterThan(initial));
+    expect(doc.wetStroke, isTrue);
+    final enlarged = doc.size;
+    await send(t, 'sizeDown');
+    expect(doc.size, lessThan(enlarged));
+    await send(t, 'sizeFinished');
+    await pen.moveTo(center + const Offset(45, 0));
+    await pen.up();
+    await t.pump();
+    expect(doc.undoCount, 1);
+    await close(t);
+  });
+
   testWidgets('Apple Pencil follows system actions by default', (t) async {
     final doc = await open(t);
     await send(t, 'toggleEraser', method: 'pencilTap');

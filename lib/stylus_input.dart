@@ -18,8 +18,20 @@ class StylusHost {
       // A late platform event while a dialog is open must be discarded.
       // Removing the handler could buffer it and replay it on the next editor.
       _owner = null;
+      _sizeRail = false;
     }
     _enable(active);
+  }
+
+  bool _sizeRail = false;
+  Future<void> setSizeRailVisible(bool visible) async {
+    if (!identical(_owner, this) || visible == _sizeRail) return;
+    _sizeRail = visible;
+    try {
+      await channel.invokeMethod<void>('setSizeRailVisible', visible);
+    } on MissingPluginException {
+      // Only the Android host routes volume keys for this rail.
+    }
   }
 
   static Future<void> _shortcut(MethodCall call) async {

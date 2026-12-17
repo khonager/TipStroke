@@ -37,6 +37,28 @@ Sketch painted({bool tap = false, double width = 54, double ink = 11}) {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  test('live size changes preserve scale, replay, and a single undo', () async {
+    final doc = Sketch(width: 256, height: 128)
+      ..tool = DrawingTool.pen
+      ..retainLastStroke = true
+      ..size = 8;
+    doc.tips.useScreenSize = true;
+    doc.start(const Offset(16, 64), 1, 0, 0, canvasScale: 2);
+    doc.extend(const Offset(90, 64), 1, 0, 0);
+    doc.changeTipSize(64);
+    doc.extend(const Offset(225, 64), 1, 0, 0);
+    doc.finish();
+    expect(doc.read(36, 74), 0);
+    expect(doc.read(170, 74), isNot(0));
+    expect(doc.read(170, 84), 0);
+    final original = pixels(doc);
+    final edit = doc.editLastStroke()!;
+    expect(await edit.preview(), isTrue);
+    expect(pixels(doc), original);
+    edit.cancel();
+    doc.undo();
+    expect(pixels(doc), everyElement(0));
+  });
   test(
     'visible factory brush gestures replay exactly at screen-relative size',
     () async {

@@ -25,6 +25,9 @@ final class StylusKeyPolicy {
         String deviceName = name.toLowerCase(Locale.ROOT);
         boolean namedPen = deviceName.contains("stylus") || deviceName.contains("smartpen") ||
             deviceName.contains("smart pen") || deviceName.matches(".*(?:^|[^a-z])pen(?:[0-9]|[^a-z]|$).*");
+        // Mi Pad exposes the two barrel keys on a separate Bluetooth HID
+        // device. It has no stylus source and never receives pen motion.
+        if (!alphabetic && deviceName.equals("xiaomi smart pen keyboard")) return true;
         if (deviceName.contains("keyboard")) return false;
         if (namedPen) return true;
         if (alphabetic) return false;
@@ -53,7 +56,25 @@ final class StylusKeyPolicy {
     }
 
     boolean releaseKey(long key) { return heldKeys.remove(key) != null; }
-    void clearKeys() { heldKeys.clear(); }
+    void clearKeys() { heldKeys.clear(); volumeKeys = 0; }
+
+    // Only claim a sequence that started over the size rail's active canvas.
+    // Keep consuming its repeats and release if the pen leaves first.
+    private int volumeKeys;
+    String volumeKey(int code, int action, int repeat, boolean enabled) {
+        int bit = code == KeyEvent.KEYCODE_VOLUME_UP ? 1 : 2;
+        if (action == KeyEvent.ACTION_DOWN && repeat == 0) {
+            if (enabled) volumeKeys |= bit;
+            else volumeKeys &= ~bit;
+        }
+        if ((volumeKeys & bit) == 0) return null;
+        if (action == KeyEvent.ACTION_UP) {
+            volumeKeys &= ~bit;
+            return "sizeFinished";
+        }
+        if (!enabled || action != KeyEvent.ACTION_DOWN) return "";
+        return bit == 1 ? "sizeUp" : "sizeDown";
+    }
 
     private int held;
     int motionPresses(int action, int state, int button) {
