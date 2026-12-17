@@ -9,7 +9,7 @@
 | Compare | Decision to test |
 | --- | --- |
 | Round, Ink | Do stabilization, taper and pressure warrant separate defaults? |
-| Pencil, Textured Graphite, Graphite Block | Compare grain and the point-to-side transition with a real pen. |
+| Pencil, Textured Graphite, Graphite Block | Textured Graphite (formerly Jetpack Graphite) was the preferred writing sample. Use it as the visual reference when comparing grain and the point-to-side transition. |
 | Airbrush, Hard airbrush, Soft Spray, Vellum | Check repeated low-flow buildup against single-pass coverage. |
 | Calligraphy, Poster Nib, Needle Flex | Compare nib angle and pressure response. |
 | Manga dots 10%, 30%, 50%, parallel shade, hatching, crosshatching | Try density and pattern selectors with fixed canvas registration. |

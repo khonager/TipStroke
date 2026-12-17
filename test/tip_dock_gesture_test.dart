@@ -14,6 +14,38 @@ import 'support/canvas_snapshot.dart';
 
 void main() {
   setUp(() => rootBundle.evict('assets/brushes/android_presets.json'));
+  testWidgets('Adjust tip reuses the pixel dock for drawing and erasing', (t) async {
+    final view = CanvasSnapshot(t);
+    await view.open(Sketch(width: 32, height: 32));
+    final doc = view.paper.widget.doc as Sketch;
+    final size = find.byKey(const ValueKey('tip-Size'));
+    final opacity = find.byKey(const ValueKey('tip-Opacity'));
+
+    Future<void> adjust() async {
+      await t.tap(find.byKey(const ValueKey('dock-tools')));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Adjust tip'));
+      await t.pumpAndSettle();
+      for (final slider in [size, opacity]) {
+        expect(slider, findsOneWidget);
+        expect(find.ancestor(of: slider, matching: find.byType(CanvasDock)), findsOneWidget);
+      }
+    }
+
+    expect(doc.activePixelTip, PixelTip.pencil);
+    expect(size, findsNothing);
+    await adjust();
+    final original = t.element(size);
+    await adjust();
+    expect(t.element(size), same(original));
+    await t.tap(find.byKey(const ValueKey('dock-eraser')));
+    await t.pumpAndSettle();
+    expect(doc.activePixelTip, PixelTip.pencil);
+    expect(doc.tool, DrawingTool.eraser);
+    await adjust();
+    await view.close();
+  });
+
   testWidgets('Smudge and Color push remember their tips and share the dock controls', (t) async {
     final view = CanvasSnapshot(t);
     await view.open(Sketch(width:256,height:256));

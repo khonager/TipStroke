@@ -245,6 +245,8 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
   final _canvasContacts = <int>{};
 
   bool _tipControlsOpen = false;
+  bool get _tipDockAvailable =>
+      ready && !_controlsHidden && !_transformingPhoto && _strokeViewport == null;
 
   // Keep the user's choice while a tool without adjustments is active.
   Object? get _adjustingTip {
@@ -1562,7 +1564,11 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
   Future<void> _adjustTip() async {
     _finishTransform();
     final active = _activeTrayTool;
-    if (active != null && active.adjustsTip) {
+    // Pixel tips and the default eraser have no Studio definition. Reuse
+    // the same inline controls as a long press, including when already open.
+    final inlineTip = _tipDockAvailable &&
+        (_drawingTipSelected || _eraserSelected) && doc.activeBrush == null;
+    if (inlineTip || active?.adjustsTip == true) {
       _clearTipPreview();
       setState(() => _tipControlsOpen = true);
     } else if (doc.activeBrush != null) {
@@ -2377,8 +2383,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
         onSelected: _selectInk,
       ),
     );
-    final tipControls = _adjustingTip == null || _controlsHidden ||
-            _transformingPhoto || _strokeViewport != null
+    final tipControls = _adjustingTip == null || !_tipDockAvailable
         ? null
         : TipControls(
             doc: doc,
