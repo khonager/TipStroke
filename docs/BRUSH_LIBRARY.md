@@ -1,10 +1,25 @@
 # Tip creation, selection, and sharing
 
+## Fur and Fire
+
+Find **Fur** and **Fire** in Experimental, or choose either stroke style in Create tip. [Compare the tablet strokes](fur-fire-tablet.webp) on light and dark paper. The final row shows the older Fire stamp.
+
+- Start with **Fox** and stroke in the direction the hair grows. Press to widen the coat. Layer **Velvet** for dense short fur, **Silk** for long guard hairs or **Wool** for curls. Tune length, density, curl, thickness and tone variation. A tap leaves an upright tuft.
+- Draw the base of **Bonfire** across the page. Fire rises toward the top of the document. **Blue gas** burns low and **Wildfire** reaches higher. Change height, density, turbulence, width and sparks. Select **Use current ink instead** to follow your drawing color. Lock it to keep a custom flame tint.
+
+The **All** view groups related factory tips under Pencil, Ink, Airbrush, Calligraphy, Manga dots, Manga hatching, Glass and Fire. Open the main tip and swipe through Configurations to load a variant's factory settings. These can change the stroke style. Search by the original name for an independently tuned version. Saved pins, favorites, custom groups and custom tips remain independent. New docks use Stamp in the former Hard airbrush slot.
+
+## Optional packs
+
+[Fluids.tipbrushpack](../packs/Fluids.tipbrushpack) adds Blood, Sweat, Urine and Semen. Save the file to your device and choose **Library actions → Import tip or pack**. The tips appear in **Fluids** and **Custom**. They also work as custom Glass configurations. Edit, share or delete them individually. Importing the original pack again fills in missing tips and keeps existing tuning.
+
+Previous versions bundled these tips. An upgrade keeps tips you pinned, selected, favorited or grouped, including pin history, as custom tips. Other saved tuning returns when you import the pack. Existing drawings and custom copies stay intact.
+
 ## Configurations
 
 In Tip Studio, swipe the configuration row and tap a recipe. The test pad replays with the new settings while visible sliders animate to their values. Adjust a slider to customize, select Original to return to the opening settings or Cancel to discard edits. Done applies to the current tip. Save as new tip keeps the original and creates an independent copy in Custom that you can pin and share. Other custom tips of the same stroke style appear after Original and apply their full settings.
 
-Pencil, Airbrush, shape and grain, line and ink tips have starting recipes. Experimental → Glass offers Clear glass, Soap, Water, Chrome, Gel, Blood, Sweat, Urine and Semen. Blood, Sweat, Urine and Semen also appear directly in **Library → Experimental**. Search by name, pin them or duplicate them independently. **Lock current ink as tint** saves your drawing color in the finish. **Use current ink instead** makes the finish follow your color changes. Change body opacity, rim, highlights, reflection width, lighting and curvature independently.
+Pencil, Airbrush, shape and grain, line and ink tips have starting recipes. Experimental → Glass offers Clear glass, Soap, Water, Chrome and Gel. **Lock current ink as tint** saves your drawing color in the finish. **Use current ink instead** makes the finish follow your color changes. Change body opacity, rim, highlights, reflection width, lighting and curvature independently.
 
 **Library → Experimental** has three Soft Spray experiments. Original runs the tiled painter, CPU coverage accumulates opacity in a separate plane, and Shader runs the fragment program. Each opens a separate practice pad inside Brush Lab. Switch versions to draw independently. Each keeps its last gesture until you leave. The editing canvas still uses the original renderer.
 
@@ -14,7 +29,7 @@ Open Brush Lab from Library actions or a tip's options. Select A/B for shared in
 
 Open **Library → Create tip** to start with a blank **Shape & grain** tip.
 Tap **Start from brush** to search factory defaults and custom brushes by name. This replaces the draft settings while keeping the new tip’s name and description. Use **Duplicate and edit** in the library to start from a tuned preset. **Stroke style**
-switches between Pixel, Solid line, Ink, Shape & grain, Pencil, Airbrush, Soap bubble, Bubble outline and Liquid glass.
+switches between Pixel, Solid line, Ink, Shape & grain, Pencil, Airbrush, Fur, Fire, Soap bubble, Bubble outline and Liquid glass.
 See [Brush engine](BRUSH_ENGINE.md) for examples. The test pad replays your
 strokes as you change settings. **Test brush performance** measures the current
 draft, including its size.

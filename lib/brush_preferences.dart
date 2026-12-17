@@ -155,7 +155,7 @@ class BrushPreferences {
     'ink-v1',
     'pencil-v1',
     'airbrush-v1',
-    'hard-airbrush-v1',
+    'jetpack-stamp-v1',
     'calligraphy-v1',
   ];
   final _pins = List<String>.of(starterPins);
@@ -453,6 +453,47 @@ class BrushPreferences {
       ..addAll(ordered);
   }
 
+  // Older saves contain settings for every factory brush, even unused ones.
+  // Keep the four retired IDs available for migration without bundling the pack.
+  static const _retiredFluids = {
+    'experimental-blood-v1': 'Blood',
+    'experimental-sweat-v1': 'Sweat',
+    'experimental-urine-v1': 'Urine',
+    'experimental-semen-v1': 'Semen',
+  };
+  final _inactivePresets = <String, Map<String, dynamic>>{};
+
+  void _restoreRetiredTips(Map<String, dynamic> prefs) {
+    final presets = prefs['presets'];
+    if (presets is! Map) return;
+    final retained = {
+      prefs['penId'], prefs['eraserId'],
+      ...?prefs['pins'] as List?,
+      ...?prefs['favorites'] as List?,
+      for (final group in (prefs['categories'] as Map? ?? {}).values)
+        if (group is List) ...group,
+      for (final history in prefs['pinHistory'] as List? ?? [])
+        if (history is List) ...history,
+    };
+    for (final entry in _retiredFluids.entries) {
+      final id = entry.key;
+      final values = presets[id];
+      if (values is! Map<String, dynamic> || custom.contains(id)) continue;
+      if (!retained.contains(id)) {
+        // Reapply tuning only if the artist imports the optional pack later.
+        _inactivePresets[id] = values;
+        continue;
+      }
+      final glass = brushes.firstWhere((b) => b.id == 'experimental-glass-v1');
+      final tip = LibraryBrush.fromPackage({
+        ...glass.source, 'name': entry.value, 'id': id, 'description': '',
+      })..restore(values);
+      tip.saveDefault();
+      brushes.add(tip);
+      custom.add(id);
+    }
+  }
+
   List<LibraryBrush> importFile(Uint8List bytes) =>
       installPack(decodeBrushFile(bytes));
 
@@ -462,7 +503,9 @@ class BrushPreferences {
     final members = <LibraryBrush>[];
     for (final brush in incoming.brushes) {
       final previous = existing[brush.id];
-      if (previous != null && pixelTool(previous) != null) {
+      if (previous != null && (pixelTool(previous) != null ||
+          (incoming.group == 'Fluids' && _retiredFluids[brush.id] == brush.name &&
+           previous.name == brush.name))) {
         members.add(previous);
       } else {
         final copy = previous == null
@@ -483,6 +526,11 @@ class BrushPreferences {
         );
       }
       category(group);
+    }
+    for (final tip in installed) {
+      if (_inactivePresets.remove(tip.id) case final settings?) {
+        tip.restore(settings);
+      }
     }
     brushes.addAll(installed);
     custom.addAll(installed.map((brush) => brush.id));
@@ -691,7 +739,9 @@ class BrushPreferences {
         result.tips.restore(saved);
       }
       final entries = prefs['custom'] as List? ?? [];
-      if (entries.length > 200)
+      // An upgrade may retain pinned tips alongside an already full library.
+      if (entries.length > 200 + _retiredFluids.length ||
+          entries.where((e) => e is! Map || !_retiredFluids.containsKey(e['id'])).length > 200)
         throw const FormatException('Too many saved tips.');
       for (final item in entries.cast<Map<String, dynamic>>()) {
         final brush = LibraryBrush.fromPackage(item);
@@ -719,6 +769,7 @@ class BrushPreferences {
       result.favorites.addAll(
         (prefs['favorites'] as List? ?? []).whereType<String>(),
       );
+      result._restoreRetiredTips(prefs);
       result._restorePins(prefs['pins'], prefs['pinHistory']);
       for (final entry
           in (prefs['categories'] as Map<String, dynamic>? ?? {}).entries) {
@@ -934,7 +985,10 @@ class BrushPreferences {
       'categories': {
         for (final e in categories.entries) e.key: e.value.toList(),
       },
-      'presets': {for (final brush in brushes) brush.id: brush.preferences()},
+      'presets': {
+        ..._inactivePresets,
+        for (final brush in brushes) brush.id: brush.preferences(),
+      },
     };
     final path = file.absolute.path;
     final previous = _pendingWrites[path] ?? Future<void>.value();

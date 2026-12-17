@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -58,17 +59,90 @@ void main() {
     },
   );
 
-  test('searchable fluid tips match their Glass recipes', () {
-    final tips = shelf.brushesIn(BrushPreferences.experimentalSection);
-    final glass = tips.singleWhere((b) => b.name == 'Glass');
-    for (final name in ['Blood', 'Sweat', 'Urine', 'Semen']) {
-      final tip = tips.singleWhere((b) => b.name == name);
-      expect(tip.preferences(), {
-        ...glass.preferences(),
-        ...configurations(glass)[name]!,
-      }, reason: name);
-    }
-  });
+  final packBytes = File('packs/Fluids.tipbrushpack').readAsBytesSync();
+  const names = ['Blood', 'Sweat', 'Urine', 'Semen'];
+
+  test(
+    'Fluids are opt-in, editable, and independent of the factory shelf',
+    () async {
+      final glass = shelf.brushes.singleWhere((b) => b.name == 'Glass');
+      expect(configurations(glass).keys, [
+        'Clear glass',
+        'Soap',
+        'Water',
+        'Chrome',
+        'Gel',
+      ]);
+      expect(shelf.brushes.where((b) => names.contains(b.name)), isEmpty);
+      final tips = shelf.importFile(packBytes);
+      expect(tips.map((b) => b.name), names);
+      expect(
+        tips.every(
+          (b) => b.style == TipStyle.glass && shelf.custom.contains(b.id),
+        ),
+        isTrue,
+      );
+      expect(shelf.categories['Fluids'], tips.map((b) => b.id).toSet());
+      expect(
+        (await shelf.factoryShelf()).brushes.where(
+          (b) => names.contains(b.name),
+        ),
+        isEmpty,
+      );
+      tips.first.finish!.shine = .33;
+      await shelf.save();
+      final restored = await BrushPreferences.load(dir);
+      expect(restored.importFile(packBytes).first.finish!.shine, .33);
+      expect(restored.custom, hasLength(4));
+      for (final tip in tips) {
+        expect(restored.deleteCustom(tip.id), isTrue);
+      }
+      await restored.save();
+      expect(
+        (await BrushPreferences.load(dir)).brushes
+            .where((b) => names.contains(b.name)),
+        isEmpty,
+      );
+    },
+  );
+
+  test(
+    'upgrade keeps intentional choices and restores dormant tuning on import',
+    () async {
+      final tips = decodeBrushFile(packBytes).brushes;
+      tips[0].size = 29;
+      tips[1].size = 33;
+      final copy = shelf.create('My drop', tips.last);
+      await shelf.save();
+      final saved = jsonDecode(shelf.file.readAsStringSync());
+      for (final b in tips) {
+        saved['presets'][b.id] = b.preferences();
+      }
+      saved['pins'][0] = tips.first.id;
+      saved['favorites'].add(tips.last.id);
+      shelf.file.writeAsStringSync(jsonEncode(saved));
+      final upgraded = await BrushPreferences.load(dir);
+      expect(upgraded.pinnedTips.first.id, tips.first.id);
+      expect(upgraded.pinnedTips.first.size, 29);
+      expect(
+        upgraded.brushesIn('/stars').map((b) => b.id),
+        contains(tips.last.id),
+      );
+      expect(upgraded.custom, contains(copy.id));
+      expect(
+        upgraded.brushes.where((b) => names.contains(b.name)),
+        hasLength(2),
+      );
+      await upgraded.save();
+      final reopened = await BrushPreferences.load(dir);
+      expect(reopened.importFile(packBytes)[1].size, 33);
+      expect(
+        reopened.brushes.where((b) => names.contains(b.name)),
+        hasLength(4),
+      );
+      expect(reopened.custom, hasLength(5));
+    },
+  );
 
   test(
     'independent pixel tips match built-in pixels and keep their own settings',

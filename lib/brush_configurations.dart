@@ -1,9 +1,20 @@
+import 'plume.dart';
 import 'brush_catalog.dart';
 import 'glass_finish.dart';
 
 // A recipe changes just the controls relevant to that family. Preserve the
 // artist's textures and dynamics when switching between recipes.
 Map<String, Map<String, dynamic>> configurations(LibraryBrush brush) {
+  if (brush.plume case final p?) {
+    final variants = p.fire ? Plume.fireRecipes : Plume.furRecipes;
+    return {
+      for (final entry in variants.entries)
+        entry.key: {
+          'plume': entry.value.fields,
+          'spacing': p.fire ? .16 : (.22 * entry.value.length).clamp(.085, .24),
+        },
+    };
+  }
   if (brush.style == TipStyle.pixel) {
     return {
       'Pixel pencil': {'pixelMode': 'pencil'},
@@ -18,17 +29,10 @@ Map<String, Map<String, dynamic>> configurations(LibraryBrush brush) {
       'Water': GlassFinish(.13, .5, .92, .4, 14, .32, 0xff3789be),
       'Chrome': GlassFinish(.99, 1, 1, .92, 52, .1, 0xff697583),
       'Gel': GlassFinish(.55, .53, .85, .67, 25, .48),
-      'Blood': GlassFinish(.91, .82, .78, .26, 16, .6, 0xff950d25),
-      'Sweat': GlassFinish(.035, .38, .98, .46, 344, .67, 0xff65879d),
-      'Urine': GlassFinish(.34, .48, .7, .5, 20, .62, 0xffe6ae27),
-      'Semen': GlassFinish(.78, .32, .96, .58, 355, .28, 0xffebe6d9),
     };
     return {
       for (final entry in finishes.entries)
-        entry.key: {
-          'material': entry.value.fields,
-          'minWidth': entry.key == 'Sweat' ? .1 : .54,
-        },
+        entry.key: {'material': entry.value.fields, 'minWidth': .54},
     };
   }
   if (brush.pencil)
@@ -90,4 +94,41 @@ Map<String, Map<String, dynamic>> configurations(LibraryBrush brush) {
       'stabilization': .5,
     },
   };
+}
+
+// Presentation only. Keep the individual IDs available for search, pins,
+// saved tuning, exchange and historical playback.
+const tipFamilies = {
+  'pencil-v1': [
+    'jetpack-graphite-v1',
+    'experimental-graphite-block-v1',
+    'experimental-carbon-dust-v1',
+  ],
+  'ink-v1': ['jetpack-round-v1', 'experimental-needle-flex-v1'],
+  'airbrush-v1': [
+    'hard-airbrush-v1',
+    'jetpack-soft-v1',
+    'experimental-vellum-v1',
+  ],
+  'calligraphy-v1': [
+    'experimental-poster-nib-v1',
+    'experimental-split-reed-v1',
+  ],
+  'manga-dots-10-v1': ['manga-dots-30-v1', 'manga-dots-50-v1'],
+  'manga-hatch-v1': ['manga-crosshatch-v1', 'manga-lines-v1'],
+  'experimental-glass-v1': ['experimental-liquid-glass-v1'],
+  'experimental-fire-v2': ['experimental-fire-v1', 'experimental-embers-v1'],
+};
+
+List<LibraryBrush> familyShelf(List<LibraryBrush> tips, Set<String> custom) {
+  final ids = tips.map((b) => b.id).toSet();
+  final grouped = {
+    for (final family in tipFamilies.entries)
+      if (ids.contains(family.key) && !custom.contains(family.key))
+        ...family.value,
+  };
+  return [
+    for (final b in tips)
+      if (!grouped.contains(b.id) || custom.contains(b.id)) b,
+  ];
 }

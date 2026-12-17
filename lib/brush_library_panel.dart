@@ -27,6 +27,15 @@ Future<bool> tuneLibraryBrush(
   bool canReplaceDefault = false,
 }) async {
   final previous = brush.preferences(), previousFinger = finger;
+  final shelf = library ?? templates;
+  final variants = tipFamilies[brush.id];
+  final family = <String, Map<String, dynamic>>{
+    if (shelf != null && variants != null && !shelf.custom.contains(brush.id))
+      for (final tip in shelf.brushes)
+        if ((tip.id == brush.id || variants.contains(tip.id)) &&
+            !shelf.custom.contains(tip.id) && !shelf.isHidden(tip))
+          tip.name: LibraryBrush.fromPackage(tip.source).preferences(),
+  };
   final drafts = <TipStyle, Map<String, dynamic>>{};
   int revision = 0;
   bool animate = false;
@@ -274,7 +283,7 @@ Future<bool> tuneLibraryBrush(
                           brush.name,
                           style: Theme.of(context).textTheme.titleLarge,
                         ),
-                      if (recipes.isNotEmpty || library != null) ...[
+                      if (recipes.isNotEmpty || family.isNotEmpty || library != null) ...[
                         Row(children: [
                           const Expanded(child: Text('Configurations')),
                           if (library != null)
@@ -296,6 +305,16 @@ Future<bool> tuneLibraryBrush(
                                   recipe: entry.key,
                                 ),
                               ),
+                            for (final entry in family.entries)
+                              if (!recipes.containsKey(entry.key))
+                                ChoiceChip(
+                                  label: Text(entry.key),
+                                  selected: active == entry.key,
+                                  onSelected: (_) => update(
+                                    () => brush.restore(entry.value),
+                                    recipe: entry.key,
+                                  ),
+                                ),
                             ActionChip(label: const Text('Original'),
                               onPressed: () => update(() => brush.restore(previous), recipe: 'Original')),
                             if (library != null)
@@ -307,6 +326,19 @@ Future<bool> tuneLibraryBrush(
                                   ),
                           ]),
                         ),
+                      ],
+                      if (brush.plume case final p?) ...[
+                        slider(p.fire ? 'Flame height' : 'Hair length', p.length, .2, 2, (v) => p.length = v),
+                        slider('Density', p.density, 0, 1, (v) => p.density = v),
+                        slider(p.fire ? 'Turbulence' : 'Curl', p.bend, 0, 1, (v) => p.bend = v),
+                        slider(p.fire ? 'Flame width' : 'Strand thickness', p.width, 0, 1, (v) => p.width = v),
+                        slider(p.fire ? 'Sparks' : 'Tone variation', p.variation, 0, 1, (v) => p.variation = v),
+                        if (p.fire)
+                          TextButton.icon(
+                            icon: TipIcon(Icons.circle, color: Color(p.tint ?? color)),
+                            label: Text(p.tint == null ? 'Lock current flame color' : 'Use current ink instead'),
+                            onPressed: () => update(() => p.tint = p.tint == null ? color | 0xff000000 : null),
+                          ),
                       ],
                       if (brush.finish case final f?) ...[
                         slider('Body opacity', f.body, 0, 1, (v) => f.body = v),

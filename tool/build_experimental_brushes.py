@@ -1,4 +1,4 @@
-"""Rebuild the portable Experimental pack with the standard Tip Studio fields."""
+"""Rebuild the bundled Experimental and optional Fluids packs with the standard Tip Studio fields."""
 from base64 import b64encode
 from json import dumps, loads
 from math import atan2, cos, hypot, pi, sin, sqrt
@@ -38,6 +38,19 @@ def mark(name, description, size, spacing, *, shape=None, paper=None,
     preset["stamp"] = settings
     return preset
 
+
+# Keep the original stamp ID available for previously saved Fire settings.
+line = {key: value for key, value in stamp.items() if key != "stamp"}
+for name, description, spacing, plume in [
+    ("Fur", "Follow the coat with overlapping tufts.", .22,
+     dict(length=.95, density=.8, bend=.42, width=.48, variation=.56, kind="fur")),
+    ("Fire", "Drag across the base to build a glowing flame.", .16,
+     dict(length=1.12, density=.66, bend=.54, width=.67, variation=.68,
+          kind="fire", tint=0xffff5110)),
+]:
+    preset = tip(name, description, 76, line, spacing=spacing, stabilization=.18,
+                 pressureSizeStart=.28, pressureOpacityStart=.38, plume=plume)
+    preset["id"] = f"experimental-{name.lower()}-v2"
 
 tip("Needle Flex", "Press into a hairline for a sudden broad downstroke.", 24,
     stock["ink-v1"], pressureSizeStart=.02, pressureSizeExponent=1.85, speedTaper=.12)
@@ -139,9 +152,10 @@ def smoke(x, y):
     return clamp(1-hypot(x, y)*1.23 + .2*warp)**1.5
 
 
-mark("Fire", "Draw sideways in orange, then layer a thinner yellow stroke along the base.",
+legacy_fire = mark("Fire", "Draw sideways in orange, then layer a thinner yellow stroke along the base.",
      63, .22, shape=fire, sizeJitter=.53, rotationJitter=15, hueJitter=.06,
      pressure=.62, flow=.94, scatter=.065)
+legacy_fire["name"] = "Fire stamp"
 mark("Embers", "Scatter hot flecks above a flame using a bright amber color.", 14, .74,
      shape=lambda x, y: clamp(1-hypot(x*3, y*1.25)**2),
      rotationJitter=39, count=4, scatter=2, sizeJitter=.67, hueJitter=.08, flow=1)
@@ -180,6 +194,15 @@ mark("Star Trail", "Draw a glowing trail with a soft halo and a bright center.",
 tip("Liquid Glass", "Drag one glossy ribbon. Pressure changes its width. Tap for a round drop.",
     58, stock["ink-v1"], bubble="ribbon", pressureSizeStart=.54, speedTaper=0)
 
+tip("Glass", "Shape glossy drops and ribbons. Tune the film, rim and reflections in Tip Studio.",
+    58, stock["ink-v1"], bubble="ribbon", pressureSizeStart=.54, speedTaper=0,
+    material=dict(body=.06, rim=.68, shine=.94, width=.32, angle=0, curve=.52))
+
+pack = dict(format="tipstroke-brush-pack", version=1, name="Experimental", brushes=tips)
+(assets / "Experimental.tipbrushpack").write_text(dumps(pack, separators=(",", ":")) + "\n")
+
+# This file is distributed separately and is not a Flutter asset.
+tips = []
 for name, description, body, rim, shine, width, angle, curve, tint in [
     ("Blood", "Deep red drops and glossy trails.", .91, .82, .78, .26, 16, .6, 0xff950d25),
     ("Sweat", "Clear beads with a fine, cool trickle.", .035, .38, .98, .46, 344, .67, 0xff65879d),
@@ -191,9 +214,7 @@ for name, description, body, rim, shine, width, angle, curve, tint in [
         material=dict(body=body, rim=rim, shine=shine, width=width, angle=angle,
                       curve=curve, tint=tint))
 
-tip("Glass", "Shape glossy drops and ribbons. Tune the film, rim and reflections in Tip Studio.",
-    58, stock["ink-v1"], bubble="ribbon", pressureSizeStart=.54, speedTaper=0,
-    material=dict(body=.06, rim=.68, shine=.94, width=.32, angle=0, curve=.52))
-
-pack = dict(format="tipstroke-brush-pack", version=1, name="Experimental", brushes=tips)
-(assets / "Experimental.tipbrushpack").write_text(dumps(pack, separators=(",", ":")) + "\n")
+optional = assets.parents[1] / "packs"
+optional.mkdir(exist_ok=True)
+pack = dict(format="tipstroke-brush-pack", version=1, name="Fluids", brushes=tips)
+(optional / "Fluids.tipbrushpack").write_text(dumps(pack, separators=(",", ":")) + "\n")

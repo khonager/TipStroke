@@ -29,10 +29,14 @@ Uint8List _sampleBrushPixels((Map<String, dynamic>, int) input) {
     ..libraryBrush = brush
     ..color = input.$2
     ..size = (brush.size * .72).clamp(2, 34);
+  if (brush.style == TipStyle.fire) {
+    doc.size = math.min(doc.size, 36 / brush.plume!.length);
+  }
   Offset sample(double t) => brush.style == TipStyle.bubble
       ? Offset(108 + 86 * math.cos(2 * math.pi * t),
           30 + 22 * math.sin(2 * math.pi * t) + 5 * math.sin(4 * math.pi * t))
-      : Offset(17 + 182 * t, 30 + 7 * math.sin(t * math.pi * 2));
+      : Offset(17 + (brush.style == TipStyle.fur ? 162 : 182) * t,
+          (brush.style == TipStyle.fire ? 44 : 30) + 7 * math.sin(t * math.pi * 2));
   doc.start(sample(0), .20, 0, 0);
   final steps = brush.style == TipStyle.bubble ? 64 : 18;
   for (var index = 1; index <= steps; index++) {

@@ -1,3 +1,4 @@
+import 'brush_configurations.dart';
 import 'brush_lab.dart';
 import 'brush_lab_render.dart';
 import 'studio_activity.dart';
@@ -1110,7 +1111,8 @@ class _BrushShelfState extends State<BrushShelf> {
         ? all.where((brush) => shelf.pixelTool(brush) == null).toList()
         : all;
     final visible = query.isEmpty
-        ? members
+        ? (group == null || group == BrushPreferences.experimentalSection
+            ? familyShelf(members, shelf.custom) : members)
         : members.where((brush) => matches(brush, query)).toList();
     final content = quick ? _tipChooser(visible) : _fullShelf(all, visible);
     if (!widget.centered) return content;

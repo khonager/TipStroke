@@ -1,3 +1,4 @@
+import 'plume.dart';
 import 'glass_finish.dart';
 import 'dart:convert';
 import 'dart:math' as math;
@@ -24,6 +25,8 @@ enum TipStyle {
   ink('Ink', 'Use a continuous nib or build up separate particles.'),
   stamp('Shape & grain', 'Paint with a texture, custom image or scattered marks.'),
   pencil('Pencil', 'Tilt from a fine point to broad graphite shading.'),
+  fur('Fur', 'Stroke in the direction of the coat. Layer short strokes for depth.'),
+  fire('Fire', 'Draw the base of a flame. Pressure controls its height.'),
   soap('Soap bubble', 'Tap for a bubble. Drag to stretch it, press to inflate it.'),
   bubble('Bubble outline', 'Trace the perimeter. Lift to join the ends and shade the inside.'),
   glass('Liquid glass', 'Tap for a sphere or drag to stretch one glossy ribbon.'),
@@ -50,12 +53,15 @@ class LibraryBrush {
   late Map<String, dynamic> _options;
 
   GlassFinish? finish;
+  Plume? plume;
 
   void _setTip(Map<String, dynamic> data) {
     _engine = data['engine'] as String;
     _version = data['version'] as int;
     _pixelMode = pixelModes.contains(data['pixelMode']) ? data['pixelMode'] as String : null;
-    _style = _pixelMode != null ? TipStyle.pixel
+    plume = data['plume'] == null ? null : Plume.read(data['plume']);
+    _style = plume != null ? (plume!.fire ? TipStyle.fire : TipStyle.fur)
+        : _pixelMode != null ? TipStyle.pixel
         : data['stamp'] != null ? TipStyle.stamp
         : data['ink'] != null ? TipStyle.ink
         : data['bubble'] == 'soap' ? TipStyle.soap
@@ -150,6 +156,10 @@ class LibraryBrush {
       check(source, key, min, max);
     }
     final stamp = source['stamp'], ink = source['ink'];
+    if (source['plume'] != null && (stamp != null || ink != null ||
+        source['pixelMode'] != null || source['bubble'] != null || source['engine'] != 'INK')) {
+      throw const FormatException('Conflicting plume controls.');
+    }
     if (source['pixelMode'] != null &&
         (!pixelModes.contains(source['pixelMode']) || stamp != null || ink != null ||
             source['bubble'] != null || source['engine'] != 'INK')) {
@@ -235,13 +245,14 @@ class LibraryBrush {
   }
 
   Map<String, dynamic> package() => {
-    ...(Map.of(source)..remove('stamp')..remove('ink')..remove('bubble')..remove('material')..remove('pixelMode')),
+    ...(Map.of(source)..remove('stamp')..remove('ink')..remove('bubble')..remove('material')..remove('pixelMode')..remove('plume')),
     'version': _version,
     'engine': _engine,
     if (pixelMode != null) 'pixelMode': pixelMode,
     if (style == TipStyle.soap) 'bubble': 'soap',
     if (style == TipStyle.bubble) 'bubble': true,
     if (style == TipStyle.glass) 'bubble': 'ribbon',
+    if (plume != null) 'plume': plume!.fields,
     if (finish != null) 'material': finish!.fields,
     if (style == TipStyle.stamp)
       'stamp': {
@@ -430,6 +441,7 @@ class LibraryBrush {
     if (style == TipStyle.soap) 'bubble': 'soap',
     if (style == TipStyle.bubble) 'bubble': true,
     if (style == TipStyle.glass) 'bubble': 'ribbon',
+    if (plume != null) 'plume': plume!.fields,
     if (finish != null) 'material': finish!.fields,
     'version': _version,
     if (style == TipStyle.stamp) 'stamp': package()['stamp'],
@@ -475,6 +487,8 @@ class LibraryBrush {
         _ => 'INK',
       },
       'version': next == TipStyle.ink ? 3 : 2,
+      if (next == TipStyle.fur) 'plume': Plume.furRecipes['Fox']!.fields,
+      if (next == TipStyle.fire) 'plume': Plume.fireRecipes['Bonfire']!.fields,
       if (next == TipStyle.pixel) 'pixelMode': 'pencil',
       if (next == TipStyle.glass) 'material': <String, dynamic>{},
       if (next == TipStyle.soap) 'bubble': 'soap',
@@ -488,6 +502,8 @@ class LibraryBrush {
     hardness = draft?['hardness'] as double? ??
         (next == TipStyle.airbrush ? .06 : 1.0);
     spacing = draft?['spacing'] as double? ?? switch (next) {
+      TipStyle.fur => .22,
+      TipStyle.fire => .16,
       TipStyle.stamp => .15,
       TipStyle.pencil => .09,
       TipStyle.airbrush => .08,

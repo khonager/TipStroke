@@ -32,6 +32,7 @@ part 'flood_fill.dart';
 part 'color_push.dart';
 part 'pixel_tip.dart';
 part 'bubble_tip.dart';
+part 'plume_tip.dart';
 part 'soft_dab.dart';
 part 'last_stroke.dart';
 part 'undo_branches.dart';
@@ -1140,6 +1141,9 @@ class Sketch {
   double strokeSpeed = 0;
   double _stampTravel = 0, _untilStamp = 0;
   int _stampIndex = 0;
+  bool _pendingTuft = false;
+  bool get _spacedStroke => activeBrush?.usesStamps == true ||
+      (tool == DrawingTool.pen && activeBrush?.plume != null);
   double get _stampSpacing => math.max(
     math.min(1.0, _strokeDiameter * .25),
     _strokeDiameter * activeBrush!.spacing.clamp(.02, 2),
@@ -2006,11 +2010,12 @@ class Sketch {
       }
       return;
     }
-    if (activeBrush?.usesStamps == true) {
+    if (_spacedStroke) {
       _stampTravel = 0;
       _stampIndex = 0;
       _untilStamp = _stampSpacing;
-      _emitStamp(point, pressure, tilt, 0, 0);
+      _pendingTuft = tool == DrawingTool.pen && brush?.style == TipStyle.fur;
+      if (!_pendingTuft) _emitStamp(point, pressure, tilt, 0, 0);
     } else if (tool != DrawingTool.smudge) {
       _dab(point, point, pressure, tilt, direction);
     }
@@ -2049,7 +2054,11 @@ class Sketch {
         ? math.max(delta.dx.abs(), delta.dy.abs()).floor().clamp(0, 2048)
         : 2048;
     if (maxSteps == 0) return;
-    if (activeBrush?.usesStamps == true) {
+    if (_spacedStroke) {
+      if (_pendingTuft) {
+        _pendingTuft = false;
+        _emitStamp(previous, _pressure, _tilt, delta.direction, 0);
+      }
       final increment = math.max(_stampSpacing, distance / 8192);
       var travelled = _untilStamp;
       while (travelled <= distance) {
@@ -2117,6 +2126,10 @@ class Sketch {
     double travel,
   ) {
     final brush = activeBrush!;
+    if (tool == DrawingTool.pen && brush.plume != null) {
+      _plumeDab(brush, point, pressure, bearing, _stampIndex++);
+      return;
+    }
     final motion = brush.dynamics;
     if (motion == null) {
       _dab(point, point, pressure, tilt, bearing);
@@ -3383,6 +3396,10 @@ class Sketch {
   }
 
   bool finish({PixelSelection? selectedBefore, PixelSelection? selectedAfter}) {
+    if (_pendingTuft && _last != null && _before != null) {
+      _emitStamp(_last!, _pressure, _tilt, -math.pi / 2, 0);
+    }
+    _pendingTuft = false;
     _desk = null;
     if (_capture == null) _closeBubble();
     _glassDepth = null;
@@ -3470,6 +3487,7 @@ class Sketch {
   }
 
   void cancel() {
+    _pendingTuft = false;
     _desk = null;
     _pendingStroke = null;
     _previewOwner = null;

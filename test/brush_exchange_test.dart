@@ -735,7 +735,7 @@ void main() {
         addTearDown(tester.view.resetDevicePixelRatio);
         final dir = Directory.systemTemp.createTempSync('brush-order');
         addTearDown(() => dir.deleteSync(recursive: true));
-        final items = stock.take(4).toList();
+        final items = stock.where((b) => b.id != 'hard-airbrush-v1').take(4).toList();
         final prefs = BrushPreferences(File('${dir.path}/brushes.json'), items);
         await tester.pumpWidget(
           MaterialApp(

@@ -34,7 +34,8 @@ void main() {
         expect(doc.finish(), isTrue);
         marks.add(Object.hashAll(doc.tiles.expand((t) => t)));
       }
-      expect(marks, hasLength(9));
+      expect(marks, hasLength(5));
+      tip.restore({...original, ...configurations(tip)['Water']!});
       final custom = prefs.create('My drop', tip);
       tip.reset();
       expect(tip.preferences(), original);
@@ -53,6 +54,47 @@ void main() {
       );
     },
   );
+  testWidgets(
+    'Pencil can borrow a graphite style and return without changing its sibling',
+    (tester) async {
+      final stock = LibraryBrush.parse(
+        File('assets/brushes/android_presets.json').readAsStringSync(),
+      );
+      final prefs = BrushPreferences(File('unused'), stock);
+      final pencil = stock.singleWhere((b) => b.id == 'pencil-v1');
+      final graphite = stock.singleWhere((b) => b.id == 'jetpack-graphite-v1');
+      final factory = graphite.preferences();
+      graphite.size = 123;
+      final original = pencil.preferences();
+      await tester.pumpWidget(const MaterialApp(home: Scaffold()));
+      final done = tuneLibraryBrush(
+        tester.element(find.byType(Scaffold)),
+        pencil,
+        true,
+        (_) {},
+        () {},
+        library: prefs,
+      );
+      await tester.pumpAndSettle();
+      final variant = find.widgetWithText(ChoiceChip, graphite.name);
+      await tester.ensureVisible(variant);
+      await tester.pumpAndSettle();
+      await tester.tap(variant);
+      await tester.pumpAndSettle();
+      expect(pencil.preferences(), factory);
+      expect(graphite.size, 123);
+      final base = find.widgetWithText(ChoiceChip, pencil.name);
+      await tester.ensureVisible(base);
+      await tester.pumpAndSettle();
+      await tester.tap(base);
+      await tester.pumpAndSettle();
+      expect(pencil.preferences(), original);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(await done, false);
+    },
+  );
+
   testWidgets('Pencil recipe animates size and saves independently', (
     tester,
   ) async {

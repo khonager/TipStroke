@@ -1,5 +1,13 @@
 # Brush engine
 
+## Fur and Fire
+
+The optional INK package field `plume` holds the kind, relative length, density, bend, width, variation and optional opaque tint. Older readers may fall back to ordinary ink. The original Fire stamp retains its own ID. [Tip Studio](BRUSH_LIBRARY.md#fur-and-fire) exposes both styles and their settings. The painter uses the same brush snapshot for custom tips, samples and replay.
+
+[Plume strokes](../lib/plume_tip.dart) sample at fixed distances and seed variation by dab index. Fur waits for the first segment to orient its roots. A soft undercoat and groups of fine, tapered hairs share curvature. Fire layers rising curves with a hot center, translucent outer edge and scattered sparks. Each sweep clips scanlines to the page and reuses a writable tile until a boundary. Selections and restricted layers use ordinary pixel writes. [Tests](../test/plume_test.dart) compare both paths across sparse and dense input, package exchange, taps, cancellation and undo.
+
+Run `flutter run -t tool/plume_review.dart` for the manual [tablet comparison](fur-fire-tablet.webp). Tap a row to inspect the controls. The 98 px curve uses 97 simulated samples. On Xiaomi 23043RP34G, Android 14 debug, single whole-curve CPU times in milliseconds were Velvet 146, Fox 58, Silk 57, Wool 64, Bonfire 48, Blue gas 30, Wildfire 33 and old Fire 319. Velvet ran first without warmup. These exclude presentation and do not predict stylus latency. Check large sizes, tight turns and real pressure on release hardware.
+
 ## Brush Lab
 
 The permanent lab runs one of three independent Soft Spray experiments or compares two choices against one gesture (up to 256 samples), a 48-sample curve or a 48-sample sweep. Both canned paths ramp pressure and tilt. A new gesture replaces the last gesture for that experiment or A/B. Only the active mode renders. Switching back reconstructs the mark from its input. The pad is 384 × 240, with a 360 KiB RGBA image per side. Snapshots, readbacks, renderer tiles, shader intermediates and temporary buffers add memory. Closing releases the images and invalidates pending work. There is no project history or disk cache for Lab input.
@@ -12,7 +20,7 @@ A local Flutter debug run at 96 px measured paint p95 of 15.46 ms original and 2
 
 ## Glass finish
 
-An optional material map on a ribbon stores body opacity, rim, shine, reflection width, light angle in degrees, curvature and optional opaque tint. Without a tint the renderer uses current ink. The ribbon depth mask evaluates the nearest segment against the original pixels, avoiding internal caps. Older ribbons and soap bubbles keep their shading paths. [Round-trip tests](../test/brush_configurations_test.dart) cover nine finishes, copying and reopening.
+An optional material map on a ribbon stores body opacity, rim, shine, reflection width, light angle in degrees, curvature and optional opaque tint. Without a tint the renderer uses current ink. The ribbon depth mask evaluates the nearest segment against the original pixels, avoiding internal caps. Older ribbons and soap bubbles keep their shading paths. [Round-trip tests](../test/brush_configurations_test.dart) cover five bundled finishes, copying and reopening. The [optional Fluids pack](BRUSH_LIBRARY.md#optional-packs) uses the same fields. Run `python3 tool/build_experimental_brushes.py` to rebuild both files. Only Experimental is a Flutter asset.
 
 ## Shared editor (Flutter)
 

@@ -1,6 +1,8 @@
 # TipStroke work board
 
-**Tip Studio · Factory templates.** Create tip → Start from brush now covers the full factory shelf and custom tips. Pixel is an editable style. Blood, Sweat, Urine and Semen are searchable Experimental tips and Glass recipes. Next, compare their highlights on light and dark canvases on device.
+**Tip Studio · [Fur and Fire](BRUSH_LIBRARY.md#fur-and-fire).** Seven configurations share two editable styles in Experimental. All groups similar factory variants, with individual entries retained in search and saved groups. Reviewed [light and dark strokes](fur-fire-tablet.webp) and narrow and wide Studio controls on Xiaomi 23043RP34G through ADB. Next, check pressure, large sizes and session edits with a physical pen on Android and iPad before promotion.
+
+**Tip Studio · Factory templates.** Create tip → Start from brush now covers the full factory shelf and custom tips. Pixel is an editable style. Blood, Sweat, Urine and Semen moved to the separate [Fluids pack](BRUSH_LIBRARY.md#optional-packs). The factory Glass tip has five finishes. Tests cover upgrades and repeat imports. Next, verify file picking and sharing on iOS.
 
 **[Brush Lab](BRUSH_ENGINE.md#brush-lab) · S25 comparison ready.** Open Library → Experimental to try the three separate Soft Spray experiments in Brush Lab. Each remembers one independent stroke. Use Library actions → Brush Lab for a shared A/B stroke. The lab remains a permanent tool. Compare factory Soft Spray Original against CPU coverage and Shader. Repeat Curve and Sweep at 16, 96, 512 and maximum size, try a light pressure stroke on both papers and copy each result. Watch for banding, mismatched edges and first-use stalls. Production painting stays on the current path. Before adoption, measure sustained frame pacing at 60 and 120 Hz, memory, full layer compositing, pen-up, undo and replay on S25, Mi Pad and iPad.
 
