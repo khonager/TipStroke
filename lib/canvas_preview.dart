@@ -44,6 +44,7 @@ class CanvasPreviewState extends State<CanvasPreview>
   bool _moving = false;
   bool _overTrash = false;
   bool? _dropEdge;
+  double _pull = 0;
 
   final _stroke = ValueNotifier<ui.Picture?>(null);
   Timer? _throttle;
@@ -221,6 +222,7 @@ class CanvasPreviewState extends State<CanvasPreview>
     final edge = cancelled ? null : _dropEdge;
     setState(() {
       _drag = null;
+      _pull = 0;
       _moving = _overTrash = false;
       _dropEdge = null;
       if (edge != null) _rightEdge = edge;
@@ -348,7 +350,12 @@ class CanvasPreviewState extends State<CanvasPreview>
                   }
                   final edge = drag.edge;
                   if (_rightEdge != null) {
-                    if ((edge == true ? -delta.dx : delta.dx) < 6) return;
+                    final inward = edge == true ? -delta.dx : delta.dx;
+                    if (inward < 36) {
+                      final pull = (inward / 36).clamp(0.0, 1.0);
+                      if (pull != _pull) setState(() => _pull = pull);
+                      return;
+                    }
                     _restore();
                   }
                   final finger =
@@ -384,19 +391,13 @@ class CanvasPreviewState extends State<CanvasPreview>
                     children: [...previous, ?current],
                   ),
                   child: tucked
-                      ? Align(
-                          alignment: _rightEdge == true
-                              ? Alignment.centerRight
-                              : Alignment.centerLeft,
-                          child: const SizedBox(
-                            width: 11,
-                            height: 28,
-                            child: DecoratedBox(
-                              decoration: ShapeDecoration(
-                                color: Color(0xff66676d),
-                                shape: StadiumBorder(),
-                              ),
-                            ),
+                      ? TweenAnimationBuilder<double>(
+                          key: const ValueKey('canvas-preview-paint'),
+                          duration: duration,
+                          tween: Tween(begin: 1, end: _pull),
+                          curve: Curves.easeOutBack,
+                          builder: (_, pull, _) => CustomPaint(
+                            painter: _EdgePaint(_rightEdge!, pull),
                           ),
                         )
                       : Material(
@@ -430,6 +431,57 @@ class CanvasPreviewState extends State<CanvasPreview>
       );
     },
   );
+}
+
+/// The contact line stays on the glass as the rounded end pulls away.
+/// Only the existing dock transition and direct pointer input move the paint.
+class _EdgePaint extends CustomPainter {
+  const _EdgePaint(this.right, this.pull);
+  final bool right;
+  final double pull;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.save();
+    canvas.clipRect(Offset.zero & size);
+    canvas.translate(right ? size.width : 0, size.height / 2);
+    if (right) canvas.scale(-1, 1);
+    final x = 12 + 23 * pull;
+    final y = 2 + 2 * pull;
+    final neck = 6 - 4 * pull;
+    final mid = 3 + 13 * pull;
+    final paint = Path()
+      ..moveTo(-1, -24)
+      ..cubicTo(3, -21, 0, y - neck, mid, y - neck)
+      ..cubicTo(mid + x * .16, y - neck, x - 6, y - 7, x - 5, y - 7)
+      ..cubicTo(x - 1, y - 7, x, y - 4, x, y)
+      ..cubicTo(x, y + 5, x - 2, y + 7, x - 6, y + 7)
+      ..cubicTo(x - 7, y + 7, mid + x * .12, y + neck, mid, y + neck)
+      ..cubicTo(1, y + neck, 4, 22, -1, 24)
+      ..close();
+    canvas.drawShadow(paint, const Color(0xbb090b11), 2, false);
+    canvas.drawPath(paint, Paint()..shader = ui.Gradient.radial(
+      Offset(x * .7, y - 3), x * .65 + 4,
+      const [Color(0xff93959f), Color(0xff656771), Color(0xff363841)],
+      const [0, .54, 1],
+    ));
+    canvas.drawPath(paint, Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = .8
+      ..color = const Color(0x99dddfe7));
+    canvas.drawPath(
+      Path()..moveTo(x - 5, y - 5)..quadraticBezierTo(x - 2, y - 5, x - 2, y - 1),
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeCap = StrokeCap.round
+        ..strokeWidth = 1.3
+        ..color = const Color(0xcfffffff),
+    );
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(_EdgePaint old) => old.right != right || old.pull != pull;
 }
 
 class _PreviewDrag {

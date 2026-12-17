@@ -172,6 +172,37 @@ void main() {
     expect(doc.undoCount, 0);
   });
 
+  testWidgets('liquid handle stretches on either edge, settles and pulls free', (t) async {
+    final doc = Sketch(width: 128, height: 128);
+    final changes = ValueNotifier(0);
+    addTearDown(changes.dispose);
+    await t.pumpWidget(MaterialApp(home: Scaffold(body:
+      CanvasPreview(doc: doc, changes: changes, onRemove: () => fail('removed')),
+    )));
+    final window = find.byKey(const ValueKey('canvas-preview-window'));
+    final bead = find.byKey(const ValueKey('canvas-preview-paint'));
+    for (final sign in [-1.0, 1.0]) {
+      await t.drag(window, Offset(sign * 820, 0));
+      await t.pumpAndSettle();
+      expect(bead, findsOneWidget);
+      expect(t.getSize(window), const Size(44, 48));
+      expect(t.getCenter(window).dx, sign < 0 ? 22 : 778);
+      final pull = await t.startGesture(t.getCenter(window));
+      await pull.moveBy(Offset(-sign * 25, 0));
+      await t.pump();
+      expect(bead, findsOneWidget);
+      await pull.cancel();
+      await t.pumpAndSettle();
+      expect(bead, findsOneWidget);
+      expect(t.binding.hasScheduledFrame, isFalse);
+      await t.drag(window, Offset(-sign * 100, 0));
+      await t.pumpAndSettle();
+      expect(bead, findsNothing);
+      expect(t.getSize(window).width, 180);
+    }
+    expect(doc.undoCount, 0);
+  });
+
   testWidgets('canvas preview updates on artwork changes', (tester) async {
     final doc = _CountingSketch();
     final changes = ValueNotifier(0);
