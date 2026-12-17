@@ -643,6 +643,20 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     switch (action) {
       case PenShortcut.none:
         return;
+      case PenShortcut.nextTip:
+        final pins = brushPrefs?.pinnedTips;
+        if (pins == null || pins.isEmpty || doc.hasFloatingMove) return;
+        final current = _drawingTipSelected
+            ? pins.indexWhere((tip) => tip.id == _drawingTipId)
+            : -1;
+        _equipBrush(pins[(current + 1) % pins.length], erasing: false);
+      case PenShortcut.tipControls:
+        if (!_tipDockAvailable) return;
+        if (_adjustingTip != null) {
+          _closeTipControls();
+        } else if (_drawingTipSelected || _eraserSelected || _activeTrayTool?.adjustsTip == true) {
+          setState(() => _tipControlsOpen = true);
+        }
       case PenShortcut.eraser:
         _select(
           doc.tool == DrawingTool.eraser ? lastDrawingTip : DrawingTool.eraser,
@@ -3469,12 +3483,14 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
         : widget.gestures.secondary;
     if (action == PenShortcut.none) return false;
     if (presses.accept(primary: primary, via: via, timeMs: timeMs)) {
-      if (action == PenShortcut.eraser) finishPenContact();
-      abort();
+      if (action == PenShortcut.eraser || action == PenShortcut.nextTip) {
+        finishPenContact();
+      }
+      if (action != PenShortcut.tipControls) abort();
       final point = lastPenPoint ?? const Offset(-1, -1);
       widget.onShortcut(action, point);
     }
-    return action != PenShortcut.eraser;
+    return action != PenShortcut.eraser && action != PenShortcut.tipControls;
   }
 
   bool barrelAction(PointerEvent e) {

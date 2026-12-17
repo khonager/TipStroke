@@ -166,6 +166,43 @@ void main() {
     },
   );
 
+  testWidgets('hover shortcuts switch pins and resize without finger input', (t) async {
+    await t.runAsync(() async {
+      final prefs = await BrushPreferences.load(dir);
+      prefs.gestures
+        ..primary = PenShortcut.nextTip
+        ..secondary = PenShortcut.tipControls;
+      await prefs.save();
+    });
+    final doc = await open(t);
+    final dynamic editor = t.state(find.byType(DrawingPage));
+    final pins = (editor.brushPrefs as BrushPreferences).pinnedTips;
+    final paper = editor.surface.currentState;
+    final center = t.getCenter(find.byKey(const ValueKey('drawing-surface')));
+    final pen = await t.createGesture(pointer: 31, kind: PointerDeviceKind.stylus);
+    await pen.addPointer(location: center);
+    await pen.moveTo(center + const Offset(2, 0));
+    await t.pump();
+    final hover = paper.hoverPoint.value;
+    expect(hover, isNotNull);
+    await send(t, 'secondary');
+    final rail = find.byKey(const ValueKey('tip-Size'));
+    expect(rail, findsOneWidget);
+    final index = pins.indexWhere((tip) => tip.id == doc.activeBrush?.id);
+    await send(t, 'primary');
+    expect(doc.activeBrush?.id, pins[(index + 1) % pins.length].id);
+    final before = doc.size;
+    await send(t, 'sizeUp');
+    expect(doc.size, greaterThan(before));
+    await send(t, 'sizeFinished');
+    await send(t, 'secondary');
+    expect(rail, findsNothing);
+    expect(paper.hoverPoint.value, hover);
+    expect(doc.undoCount, 0);
+    await pen.removePointer();
+    await close(t);
+  });
+
   testWidgets('size keys use the mounted rail without interrupting ink', (t) async {
     final doc = await open(t);
     final initial = doc.size;

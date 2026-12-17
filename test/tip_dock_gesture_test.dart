@@ -35,6 +35,45 @@ void main() {
     await view.close();
   });
 
+  testWidgets('moving pen hover leaves pinned tips and size drag available', (t) async {
+    final view = CanvasSnapshot(t);
+    await view.open(Sketch(width: 256, height: 256));
+    final doc = view.paper.widget.doc as Sketch;
+    final pencil = find.byKey(const ValueKey('tip-button-pencil-v1'));
+    for (var i = 0; i < 80 && pencil.hitTestable().evaluate().isEmpty; i++) {
+      await view.cycle();
+    }
+    await t.longPress(find.byKey(const ValueKey('tip-button-ink-v1')));
+    await t.pumpAndSettle();
+    final pen = await t.createGesture(pointer: 31, kind: PointerDeviceKind.stylus);
+    await pen.addPointer(location: view.screen(42, 128));
+    await pen.moveTo(view.screen(44, 128));
+    await t.pump();
+    expect(view.paper.hoverPoint.value, isNotNull);
+    final tap = await t.startGesture(t.getCenter(pencil));
+    await pen.moveTo(view.screen(54, 128));
+    await t.pump();
+    await tap.up();
+    await t.pumpAndSettle();
+    expect(doc.activeBrush?.id, 'pencil-v1');
+    final before = doc.size;
+    final rail = t.getRect(find.byKey(const ValueKey('tip-Size')));
+    final finger = await t.startGesture(rail.center);
+    for (var i = 0; i < 4; i++) {
+      await pen.moveTo(view.screen(64 + i * 5.0, 128));
+      await finger.moveBy(const Offset(6, 0));
+      await t.pump();
+    }
+    expect(doc.size, greaterThan(before));
+    await finger.up();
+    await pen.moveTo(view.screen(94, 128));
+    await t.pump();
+    expect(view.paper.hoverPoint.value.dx, closeTo(94, .01));
+    expect(doc.undoCount, 0);
+    await pen.removePointer();
+    await view.close();
+  });
+
   testWidgets('a finger on Size can resize hover and a wet pen without lifting it', (t) async {
     final view = CanvasSnapshot(t);
     await view.open(Sketch(width: 256, height: 256));

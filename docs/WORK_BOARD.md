@@ -1,5 +1,7 @@
 # TipStroke work board
 
+**Pen hover · Tip controls** now pauses Android hover motion during finger gestures. Flutter tests cover changing pins and dragging Size under moving hover, plus switching pins and opening the sliders with pen buttons. Check simultaneous finger and pen input on a physical tablet, especially whether the OS delivers the initial finger contact.
+
 **Animation · Motion guides** records timed marks independently of project FPS. The first version supports video timing, slow capture, multiple passes, trim, split, placement, style and drawing generation. [Tests](../test/motion_guides_test.dart) cover the editor, gallery round trips, time sampling, holds and undo. Next, check pen alignment and video synchronization at each speed on Android and iPad. Moving a selected paint region along a recorded path remains future work.
 
 **Drawing progress · Custom duration** covers replay and gallery exports. Tests decode a 30-second GIF, inspect a 5-second PNG sequence and check both endpoints of compressed recordings. Local FFmpeg exports measured 5.000 and 30.000 seconds. Mobile codec checks now include a five-second export.

@@ -677,6 +677,17 @@ outline uses a dark outer stroke and a light inner stroke at fixed display-pixel
 widths. Leaving the paper or lowering the pen clears it. Selection, Lasso fill
 and navigation-only modes suppress the brush cursor.
 
+On Android, a finger gesture temporarily holds the hover cursor in place.
+Tap a pinned tip or drag Size with a finger while the pen stays above the
+drawing. The outline can resize in place and follows the next pen movement
+after the last finger lifts. Pen contact and button changes still go through.
+
+Some tablets suppress finger touches before the app receives them. In
+**Gestures and pen**, assign **Next pinned tip** to one pen button and
+**Show / hide tip sliders** to the other. With the sliders open, the Android
+volume keys adjust Size while the pen is in range. Existing button assignments
+stay unchanged until you choose new ones.
+
 During a Smudge drag, the shared editor uses the most recent position, pressure
 and bearing received for the next display frame. The brush still interpolates
 between those positions in document space. Lifting the pen applies the release

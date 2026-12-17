@@ -19,7 +19,9 @@ enum PenShortcut {
   undo('Undo'),
   redo('Redo'),
   pick('Pick color'),
-  eraser('Switch tip / eraser');
+  eraser('Switch tip / eraser'),
+  nextTip('Next pinned tip'),
+  tipControls('Show / hide tip sliders');
 
   const PenShortcut(this.label);
   final String label;

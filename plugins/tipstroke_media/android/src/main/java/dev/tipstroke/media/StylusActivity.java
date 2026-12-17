@@ -36,6 +36,8 @@ public class StylusActivity extends FlutterActivity {
     private OrientationEventListener orientationListener;
     private boolean editorActive, sizeRailVisible, penInRange;
     private final StylusKeyPolicy penButtons = new StylusKeyPolicy();
+    private boolean fingerDown;
+    private int lastHoverButtons;
     private int penDevice = -1;
     private long penTime = -1;
 
@@ -80,7 +82,7 @@ public class StylusActivity extends FlutterActivity {
                     break;
                 case "setEditorActive":
                     editorActive = Boolean.TRUE.equals(call.arguments);
-                    if (!editorActive) { sizeRailVisible = penInRange = false; penButtons.reset(); penDevice = -1; penTime = -1; restoreRefreshRate(); }
+                    if (!editorActive) { sizeRailVisible = penInRange = fingerDown = false; penButtons.reset(); penDevice = -1; penTime = -1; restoreRefreshRate(); }
                     result.success(null);
                     break;
                 case "setDrawingFocus":
@@ -121,7 +123,7 @@ public class StylusActivity extends FlutterActivity {
         rotationChannel = null;
         if (stylus != null) stylus.setMethodCallHandler(null);
         stylus = null;
-        editorActive = false;
+        editorActive = fingerDown = false;
         setDrawingFocus(null);
         restoreRefreshRate();
         penButtons.clearKeys();
@@ -267,10 +269,21 @@ public class StylusActivity extends FlutterActivity {
         if ((fresh & 2) != 0) shortcut("motionSecondary", penTime);
     }
 
+    private static boolean hasFingerContact(MotionEvent event) {
+        int action = event.getActionMasked();
+        if (action == MotionEvent.ACTION_CANCEL || action == MotionEvent.ACTION_UP) return false;
+        for (int i = 0; i < event.getPointerCount(); i++) {
+            if (action == MotionEvent.ACTION_POINTER_UP && i == event.getActionIndex()) continue;
+            if (event.getToolType(i) == MotionEvent.TOOL_TYPE_FINGER) return true;
+        }
+        return false;
+    }
+
     @Override public boolean dispatchTouchEvent(MotionEvent event) {
         observePen(event);
         if (editorActive) {
             int action = event.getActionMasked();
+            if (action != MotionEvent.ACTION_MOVE) fingerDown = hasFingerContact(event);
             if (action == MotionEvent.ACTION_DOWN) {
                 requestInteractiveRefreshRate();
             } else if ((action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL)
@@ -284,6 +297,17 @@ public class StylusActivity extends FlutterActivity {
 
     @Override public boolean dispatchGenericMotionEvent(MotionEvent event) {
         observePen(event);
+        // Keep the preview at its last position during a finger gesture. Let
+        // Flutter process the touch stream without interleaved pen motion,
+        // but always deliver button transitions, hover exit and pen contact.
+        if (editorActive && event.getActionMasked() == MotionEvent.ACTION_HOVER_MOVE) {
+            int tool = event.getToolType(0);
+            if (tool == MotionEvent.TOOL_TYPE_STYLUS || tool == MotionEvent.TOOL_TYPE_ERASER) {
+                int buttons = event.getButtonState();
+                if (fingerDown && buttons == lastHoverButtons) return true;
+                lastHoverButtons = buttons;
+            }
+        }
         return super.dispatchGenericMotionEvent(event);
     }
 
@@ -297,7 +321,7 @@ public class StylusActivity extends FlutterActivity {
     @Override public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
         if (hasFocus && drawingFocus != null) setDrawingFocus(drawingFocus);
-        if (!hasFocus) { penInRange = false; penButtons.clearKeys(); penButtons.reset(); penDevice = -1; penTime = -1; restoreRefreshRate(); }
+        if (!hasFocus) { penInRange = fingerDown = false; penButtons.clearKeys(); penButtons.reset(); penDevice = -1; penTime = -1; restoreRefreshRate(); }
     }
 
     @Override public boolean dispatchKeyEvent(KeyEvent event) {
