@@ -43,6 +43,7 @@ part 'replace_color.dart';
 
 part 'sketch_timeline.dart';
 part 'motion_guides.dart';
+part 'motion_selection.dart';
 part 'resolution_reduction.dart';
 
 int? _readLinkedColor(Object? value) {
@@ -810,7 +811,7 @@ class Sketch {
   /// The stored pixels and export compositor continue to use straight ARGB.
   ({int index, double opacity})? get isolatedPaint {
     final preview = _layerPreview;
-    if (_hasOnionNeighbors || _videoEdit != null || _motionLayer != null ||
+    if (guides.subject != null || _hasOnionNeighbors || _videoEdit != null || _motionLayer != null ||
         displayNeedsBackgroundInTiles) return null;
     final layer = preview?.layer ?? _layers[_active];
     if (_layers.length > 1 && layer.existingTiles.isEmpty) return null;
@@ -1591,10 +1592,16 @@ class Sketch {
   _Layer? _motionLayer;
   Map<int, Uint32List>? _motionTiles;
 
-  Uint32List? _displayTile(_Layer layer, int key, bool preview) =>
-      preview && identical(layer, _motionLayer)
-      ? _motionTiles![key]
-      : layer.existingTiles[key];
+  Uint32List? _displayTile(_Layer layer, int key, bool preview) {
+    if (preview && identical(layer, _motionLayer)) return _motionTiles![key];
+    final subject = guides.subject;
+    if (preview && subject != null && subject._image != null &&
+        layer == subject.layer && layer.frameId == subject.frame &&
+        subject.pixels.remaining.containsKey(key)) {
+      return subject.pixels.remaining[key];
+    }
+    return layer.existingTiles[key];
+  }
 
   bool clearPhotoPreview(String layerId) {
     final layer = _motionLayer;

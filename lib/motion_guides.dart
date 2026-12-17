@@ -27,6 +27,7 @@ class GuideTake {
   int get until => at + length;
 
   GuideTake edit({
+    List<GuideSample>? samples,
     int? at,
     int? begin,
     int? end,
@@ -34,7 +35,7 @@ class GuideTake {
     bool? visible,
     double? opacity,
   }) => GuideTake(
-    samples: samples,
+    samples: samples ?? this.samples,
     duration: duration,
     at: at ?? this.at,
     begin: begin ?? this.begin,
@@ -128,6 +129,81 @@ class GuideTake {
     return Offset.lerp(a.point, b.point, (t - a.us) / (b.us - a.us));
   }
 
+  /// Two symmetric passes reduce hand jitter without dragging the guide
+  /// behind the pen. Weight by time to preserve uniform velocity even when
+  /// the OS delivers uneven batches. Never average across a pen lift.
+  GuideTake smooth() {
+    var points = samples;
+    for (var pass = 0; pass < 2; pass++) {
+      final result = points.toList();
+      for (var i = 1; i < points.length - 1; i++) {
+        final a = points[i - 1], b = points[i], c = points[i + 1];
+        if (b.start || c.start || c.us == a.us) continue;
+        final line = Offset.lerp(
+          a.point,
+          c.point,
+          (b.us - a.us) / (c.us - a.us),
+        )!;
+        result[i] = (
+          us: b.us,
+          point: Offset.lerp(b.point, line, .5)!,
+          start: false,
+        );
+      }
+      points = result;
+    }
+    return edit(samples: List.unmodifiable(points));
+  }
+
+  /// Show the spacing between successive drawings when checking a take.
+  /// A pen lift breaks the path, even if it falls between drawing times.
+  void paintSpacing(Canvas canvas, List<int> times, double scale) {
+    if (!visible || opacity == 0) return;
+    final pen = Paint()
+      ..color = Color(color).withValues(alpha: opacity * .55)
+      ..strokeWidth = 1.5 / scale
+      ..style = PaintingStyle.stroke;
+    final path = Path();
+    var connected = false;
+    final first = position(at);
+    if (first != null) {
+      path.moveTo(first.dx, first.dy);
+      connected = true;
+    }
+    for (
+      var i = _after(begin);
+      i < samples.length && samples[i].us < end;
+      i++
+    ) {
+      final s = samples[i];
+      if (!connected || s.start) {
+        canvas.drawCircle(s.point, 2 / scale, pen);
+        path.moveTo(s.point.dx, s.point.dy);
+      } else {
+        path.lineTo(s.point.dx, s.point.dy);
+      }
+      connected = true;
+    }
+    final last = position(until - 1);
+    if (connected && last != null) path.lineTo(last.dx, last.dy);
+    canvas.drawPath(path, pen);
+    pen.style = PaintingStyle.fill;
+    for (final time in times) {
+      final p = position(time);
+      if (p == null) continue;
+      canvas.drawCircle(
+        p,
+        3.5 / scale,
+        pen..color = const Color(0xff242529).withValues(alpha: opacity),
+      );
+      canvas.drawCircle(
+        p,
+        2.5 / scale,
+        pen..color = Color(color).withValues(alpha: opacity),
+      );
+    }
+  }
+
   void paint(Canvas canvas, int time, double scale) {
     if (!visible || opacity == 0) return;
     final point = position(time);
@@ -179,7 +255,28 @@ class MotionGuides extends ChangeNotifier {
   List<GuideTake> _takes = const [];
   List<GuideTake> get takes => _takes;
   GuideTake? draft, editing;
+  MotionSelection? subject;
+  GuideTake? following;
+  void _refresh() => notifyListeners();
+
+  void clearSubject() {
+    subject?.dispose();
+    subject = null;
+    following = null;
+  }
+
+  bool _muted = false;
+  bool get muted => _muted;
+
+  void mute(bool value) {
+    if (_muted == value) return;
+    _muted = value;
+    notifyListeners();
+  }
+
   int? cursor, previewSample;
+  GuideTake? spacingTake;
+  List<int> spacingTimes = const [];
   int? _pointer;
   int _at = 0, _color = 0;
   List<GuideSample>? _samples;
@@ -197,6 +294,8 @@ class MotionGuides extends ChangeNotifier {
 
   void seek(int? us) {
     previewSample = null;
+    spacingTake = null;
+    spacingTimes = const [];
     cursor = us;
     notifyListeners();
   }
@@ -211,53 +310,74 @@ class MotionGuides extends ChangeNotifier {
     if (samples == null || !point.isFinite || full) return;
     if (start && _pointer == null) _pointer = pointer;
     if (_pointer != pointer) return;
-    if (start || samples.isEmpty || samples.last.point != point) {
+    if (start ||
+        samples.isEmpty ||
+        samples.last.point != point ||
+        (end && samples.last.us != elapsed)) {
       samples.add((us: elapsed, point: point, start: start));
       notifyListeners();
     }
     if (end) _pointer = null;
   }
 
-  GuideTake? finish() {
+  GuideTake? finish({bool trimIdle = false, bool syncVideo = false}) {
     final samples = _samples;
     final duration = elapsed.clamp(1, maxUs);
     _samples = null;
     _pointer = null;
     if (samples == null || samples.isEmpty) return null;
+    // Keep the entire source so the trim handles can restore a pause.
+    // Leave a short hold for a tap and preserve the original video sync.
+    final first = trimIdle ? math.min(samples.first.us, duration - 1) : 0;
+    final last = trimIdle
+        ? math.min(duration, math.max(first + 166667, samples.last.us))
+        : duration;
     return GuideTake(
       samples: List.unmodifiable(samples),
       duration: duration,
-      at: _at,
-      begin: 0,
-      end: duration,
+      at: syncVideo ? _at + first : _at,
+      begin: first,
+      end: last,
       color: _color,
     );
   }
 
   void reset() {
+    clearSubject();
+    _muted = false;
     _samples = null;
     _pointer = null;
     editing = draft = null;
     cursor = previewSample = null;
+    spacingTake = null;
+    spacingTimes = const [];
     speed = 1;
   }
 
   void paint(Canvas canvas, int now, double scale) {
+    if (_muted) return;
     final time = previewSample ?? cursor ?? now;
-    for (final take in _takes) {
-      (take == editing ? draft ?? take : take).paint(canvas, time, scale);
-    }
     final samples = _samples;
-    if (samples != null && samples.isNotEmpty) {
-      GuideTake(
-        samples: samples,
-        duration: elapsed + 1,
-        at: _at,
-        begin: 0,
-        end: elapsed + 1,
-        color: _color,
-      ).paint(canvas, time, scale);
+    final live = samples == null || samples.isEmpty
+        ? null
+        : GuideTake(
+            samples: samples,
+            duration: elapsed + 1,
+            at: _at,
+            begin: 0,
+            end: elapsed + 1,
+            color: _color,
+          );
+    subject?._paint(canvas, recording ? live : following, time);
+    for (final take in _takes) {
+      if (take == editing && recording) continue;
+      final shown = take == editing ? draft ?? take : take;
+      if (shown == spacingTake) shown.paintSpacing(canvas, spacingTimes, scale);
+      if (subject == null || shown != following || recording) {
+        shown.paint(canvas, time, scale);
+      }
     }
+    if (subject == null) live?.paint(canvas, time, scale);
   }
 }
 
@@ -323,10 +443,55 @@ extension GuideTimeline on Sketch {
     ];
   }
 
+  // Ordinary projects use ticks, video projects use absolute microseconds.
+  // Preview and generation must make exactly the same rounding decisions.
+  ({List<int> starts, int end}) _guideRange(GuideTake take, int rate) {
+    final video = videoEdit;
+    if (video == null) {
+      final starts = guideTicks(take, rate);
+      final end = starts.removeLast();
+      return (starts: starts, end: end);
+    }
+    final count = guideCount(take, rate);
+    final end = math.min(take.until, video.durationUs);
+    final starts = <int>[];
+    for (var i = 0; i < count; i++) {
+      final us = take.at + take.length * i ~/ count;
+      if (us >= end) break;
+      starts.add(us);
+    }
+    return (starts: starts, end: end);
+  }
+
+  /// Include artwork already inside the cut, excluding the boundary that
+  /// resumes the old hold after it.
+  List<int> guideDrawingTimes(GuideTake take, int rate) {
+    final range = _guideRange(take, rate);
+    if (range.starts.isEmpty) return const [];
+    final times = range.starts.toSet();
+    for (var i = 0; i < frameCount; i++) {
+      final t = videoEdit == null ? tickAtFrame(i) : frameSourceTimeUs(i) ?? 0;
+      if (t >= range.starts.first && t < range.end) times.add(t);
+    }
+    final sorted = times.toList()..sort();
+    return videoEdit == null
+        ? [for (final tick in sorted) tick * 1000000 ~/ fps]
+        : sorted;
+  }
+
   /// Split existing holds with shared, copy-on-write artwork. Never remove a
   /// drawing, reset the project fps, or bake the reference marks into export.
-  bool makeGuideFrames(GuideTake take, int rate) {
-    final ticks = guideTicks(take, rate);
+  bool makeGuideFrames(GuideTake take, int rate) =>
+      _makeGuideFrames(take, rate);
+
+  bool _makeGuideFrames(
+    GuideTake take,
+    int rate, {
+    MotionSelection? subject,
+    Map<int, Map<int, Uint32List>>? motion,
+  }) {
+    final range = _guideRange(take, rate);
+    if (range.starts.isEmpty) return false;
     final video = videoEdit;
     final media = video != null;
     if (!media && !_hasUntimedSequence) return false;
@@ -336,15 +501,8 @@ extension GuideTimeline on Sketch {
     for (var i = 0; i < frameCount; i++) {
       starts[media ? frameSourceTimeUs(i) ?? 0 : tickAtFrame(i)] = _frames[i];
     }
-    final times = <int>{...starts.keys};
-    final count = ticks.length - 1;
-    final startTime = media ? take.at : ticks.first;
-    final last = media ? math.min(video.durationUs, take.until) : ticks.last;
-    if (last <= startTime) return false;
-    for (var i = 0; i < count; i++) {
-      final time = media ? take.at + take.length * i ~/ count : ticks[i];
-      if (time < last) times.add(time);
-    }
+    final times = <int>{...starts.keys, ...range.starts};
+    final startTime = range.starts.first, last = range.end;
     // A guide ending inside a held drawing must not shorten that drawing
     // or let the last new drawing run past the trimmed guide.
     if (media && last < video.durationUs && drawingFrameAtUs(last) >= 0) {
@@ -369,6 +527,23 @@ extension GuideTimeline on Sketch {
     final poses = <(_Layer, String), PhotoLayer>{};
     final changed = <_Frame, (int, int?)>{};
     final budget = undoBudgetTiles * Sketch.tilePixels * 4;
+    final priorLayer = _layers[_active];
+    final sourceLayer = subject?.layer;
+    final originalGuides = guides.takes;
+    final hidden = subject == null
+        ? originalGuides
+        : List<GuideTake>.unmodifiable([
+            for (final g in originalGuides)
+              g == take ? g.edit(visible: false) : g,
+          ]);
+    final moving = subject == null
+        ? null
+        : (_Layer(name: 'Motion · ${subject.layer.name}')
+            ..id = Sketch._unusedLayerId(_layers)
+            ..group = subject.layer.group
+            ..opacity = subject.layer.opacity
+            ..blendMode = subject.layer.blendMode);
+    final cuts = <String, _TileState>{};
     var references = 0;
     for (var i = 0; i < ordered.length; i++) {
       final t = ordered[i];
@@ -405,6 +580,17 @@ extension GuideTimeline on Sketch {
           }
         }
       }
+      if (moving != null && subject != null && t >= startTime && t < last) {
+        final time = media ? t : t * 1000000 ~/ fps;
+        final cel = motion![time];
+        if (cel == null) return false;
+        if (cel.isNotEmpty) moving.cels[frame.id] = cel;
+        // Only lift the original from its own cel and any pieces of its
+        // hold split by this edit. Other drawings may have unrelated paint.
+        if (source >= 0 && frameId(source) == subject.frame) {
+          cuts[frame.id] = Map.of(subject.pixels.remaining);
+        }
+      }
       next.add(frame);
       if (!media) {
         final hold = boundary - t;
@@ -420,13 +606,25 @@ extension GuideTimeline on Sketch {
           changed[frame] = (frame.exposure, duration);
       }
     }
-    if (next.length == previous.length && changed.isEmpty) return false;
+    if (moving == null && next.length == previous.length && changed.isEmpty)
+      return false;
     cancel();
     final target = ordered.indexOf(startTime);
     if (target < 0) return false;
     var applied = false;
+    void cut() {
+      for (final entry in cuts.entries) {
+        _swapTileMap(sourceLayer!.cels[entry.key]!, entry.value);
+      }
+    }
+
     void swap() {
       _touchDisplay();
+      if (applied && moving != null) {
+        cut();
+        _layers.remove(moving);
+        _active = _layers.indexOf(priorLayer);
+      }
       if (_onionPreview) _invalidateNeighbors();
       for (final f in changed.keys) {
         final old = (f.exposure, f.durationUs);
@@ -448,6 +646,16 @@ extension GuideTimeline on Sketch {
           key.$1.photoPoses[key.$2] = pose;
         }
       });
+      if (moving != null) {
+        guides._takes = applied ? originalGuides : hidden;
+        _additionalLayers.clear();
+        if (!applied) {
+          cut();
+          _active = _layers.indexOf(sourceLayer!) + 1;
+          _layers.insert(_active, moving);
+        }
+        region = null;
+      }
       _frames
         ..clear()
         ..addAll(applied ? previous : next);
@@ -472,7 +680,16 @@ extension GuideTimeline on Sketch {
     }
 
     swap();
-    _remember(Sketch._sharedCelHistoryWeight(copies.values) + 1, swap);
+    _remember(
+      Sketch._sharedCelHistoryWeight(copies.values) +
+          1 +
+          (moving == null
+              ? 0
+              : _retainedCelWeight(moving.cels.values) +
+                    subject!.pixels.picked.length),
+      swap,
+      selectedBefore: subject?.region,
+    );
     return true;
   }
 }

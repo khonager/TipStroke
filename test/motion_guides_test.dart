@@ -27,6 +27,243 @@ GuideTake capture(Sketch doc, {int start = 0, int duration = 2000000}) {
 }
 
 void main() {
+  test(
+    'selected paint moves across tile boundaries and undoes as one edit',
+    () async {
+      final doc = Sketch(width: 256, height: 128)
+        ..setFps(12)
+        ..setExposure(12);
+      doc.addImportedTiles(0, {
+        0: Uint32List(Sketch.tilePixels)
+          ..[120] = 0xff115511
+          ..[20] = 0xffff1133,
+      });
+      doc.selection = const Rect.fromLTWH(116, 0, 10, 5);
+      expect(doc.captureMotionSelection(), isTrue);
+      final track = doc.guides
+        ..begin(0, 0xffff3030)
+        ..contact(1, const Offset(121, 2), start: true)
+        ..seek(1000000)
+        ..contact(1, const Offset(181, 2), end: true);
+      final take = track.finish()!;
+      doc.changeGuide(null, take);
+      final count = doc.undoCount;
+      expect(await track.subject!.apply(take, 4), isTrue);
+      track.reset();
+      expect(doc.undoCount, count + 1);
+      expect(track.takes.single.visible, isFalse);
+      expect(doc.frameCount, 4);
+      expect(doc.layerCount, 2);
+      expect(doc.layerPixel(1, 120, 0), 0xff115511);
+      for (var i = 0; i < 4; i++) {
+        doc.selectFrame(i);
+        expect(doc.layerPixel(0, 120, 0), 0);
+        expect(doc.layerPixel(0, 20, 0), 0xffff1133);
+        expect(doc.layerPixel(1, 120 + 20 * i, 0), 0xff115511);
+      }
+      final reopened = Sketch()..restoreFromDisk(doc.snapshotForDisk());
+      expect(reopened.layerPixel(1, 180, 0), 0xff115511);
+      doc.undo();
+      expect(doc.layerCount, 1);
+      expect(track.takes.single.visible, isTrue);
+      expect(doc.frameCount, 1);
+      expect(doc.frameExposure(0), 12);
+      expect(doc.layerPixel(0, 120, 0), 0xff115511);
+      expect(doc.selection, const Rect.fromLTWH(116, 0, 10, 5));
+      doc.redo();
+      doc.selectFrame(3);
+      expect(doc.layerPixel(1, 180, 0), 0xff115511);
+      expect(doc.layerPixel(0, 120, 0), 0);
+    },
+  );
+
+  testWidgets('record a drag, preview the selected drawing and apply it', (
+    t,
+  ) async {
+    final view = CanvasSnapshot(t);
+    final seed = Sketch(width: 256, height: 256)..setFps(24);
+    final box = Uint32List(Sketch.tilePixels);
+    for (var y = 55; y < 74; y++) {
+      box.fillRange(y * 128 + 55, y * 128 + 74, 0xff112233);
+    }
+    seed.addImportedTiles(0, {0: box});
+    await view.open(seed);
+    final doc = view.paper.widget.doc as Sketch;
+    doc.selection = const Rect.fromLTWH(54, 54, 20, 20);
+    await t.binding.setSurfaceSize(const Size(360, 780));
+    await t.pump();
+    Future<void> tap(String tooltip) async {
+      await t.tap(find.byTooltip(tooltip));
+      await t.pumpAndSettle();
+    }
+
+    await tap('Expand timeline');
+    await tap('Motion guides');
+    await t.tap(find.text('Move selection'));
+    await t.pumpAndSettle();
+    expect(doc.guides.subject, isNotNull);
+    await t.tap(find.byTooltip('Record motion guide'));
+    await t.pump();
+    final stroke = await t.startGesture(view.screen(64, 64));
+    await t.pump(const Duration(seconds: 1));
+    await stroke.moveTo(view.screen(164, 64));
+    await stroke.up();
+    await tap('Stop guide recording');
+    expect(doc.frameCount, 1);
+    expect(doc.layerPixel(0, 64, 64), 0xff112233);
+    await tap('Next guide drawing');
+    final pixels = await view.pixels();
+    int pixel(double x) {
+      final point = view.screen(x, 70);
+      return pixels(point.dx.round(), point.dy.round());
+    }
+
+    expect(
+      pixel(64),
+      0xffffffff,
+      reason: 'preview must hide the stationary original',
+    );
+    expect(pixel(84), 0x112233ff);
+    await t.tap(find.text('Apply'));
+    await t.pumpAndSettle();
+    expect(doc.layerCount, 2);
+    expect(doc.frameCount, 6);
+    doc.selectFrame(5);
+    expect(doc.layerPixel(1, 164, 64), 0xff112233);
+    await view.close();
+  });
+
+  test(
+    'selection motion keeps video timing and restores the rest of a hold',
+    () async {
+      final asset = VideoAsset('film', 'Scene', 'video', 'scene.mp4', 3000000);
+      final doc = Sketch(width: 128, height: 128)
+        ..setFps(24)
+        ..setVideoEdit(
+          VideoEdit(
+            {'film': asset},
+            [VideoClip('part', 'film', 'Scene', 0, 3000000)],
+          ),
+        )
+        ..setFrameMediaTiming(0, sourceTimeUs: 0, durationUs: 2500000)
+        ..addImportedTiles(0, {
+          0: Uint32List(Sketch.tilePixels)..[2 * 128 + 1] = 0xff225588,
+        })
+        ..seekVideo(500000)
+        ..selection = const Rect.fromLTWH(0, 0, 5, 5);
+      expect(doc.captureMotionSelection(), isTrue);
+      final take = capture(doc, start: 500000);
+      expect(await doc.guides.subject!.apply(take, 4), isTrue);
+      doc.guides.reset();
+      doc.seekVideo(250000);
+      expect(doc.layerPixel(0, 1, 2), 0xff225588);
+      expect(doc.layerPixel(1, 1, 2), 0);
+      doc.seekVideo(1000000);
+      expect(doc.layerPixel(0, 1, 2), 0);
+      expect(doc.layerPixel(1, 26, 2), 0xff225588);
+      doc.undo();
+      expect(doc.videoPositionUs, 500000);
+      expect(doc.layerPixel(0, 1, 2), 0xff225588);
+      expect(doc.layerCount, 1);
+    },
+  );
+
+  test('trim idle time while preserving original samples and video sync', () {
+    for (final video in [true, false]) {
+      final track = MotionGuides()
+        ..begin(1000000, 0xffff3030)
+        ..seek(1400000)
+        ..contact(1, const Offset(2, 4), start: true)
+        ..seek(2000000)
+        ..contact(1, const Offset(2, 4), end: true)
+        ..seek(2800000);
+      final take = track.finish(trimIdle: true, syncVideo: video)!;
+      expect(take.at, video ? 1400000 : 1000000);
+      expect(take.position(take.at), const Offset(2, 4));
+      expect(take.length, 600000);
+      expect(take.duration, 1800000);
+      expect(take.edit(begin: 0, end: take.duration).length, 1800000);
+    }
+  });
+
+  test('path smoothing reduces jitter without bridging separate strokes', () {
+    final track = MotionGuides()
+      ..begin(0, 0xffff3030)
+      ..contact(1, Offset.zero, start: true)
+      ..seek(50000)
+      ..contact(1, const Offset(2, 8))
+      ..seek(100000)
+      ..contact(1, const Offset(4, 0), end: true)
+      ..seek(150000)
+      ..contact(2, const Offset(50, 50), start: true)
+      ..seek(200000);
+    final raw = track.finish()!;
+    final smooth = raw.smooth();
+    expect(smooth.position(50000)!.dy, lessThan(8));
+    expect(raw.position(50000)!.dy, 8);
+    expect(smooth.position(0), Offset.zero);
+    expect(smooth.position(125000), const Offset(4, 0));
+    expect(smooth.position(150000), const Offset(50, 50));
+    expect(smooth.samples.map((s) => s.us), raw.samples.map((s) => s.us));
+  });
+
+  test(
+    'preview counts existing drawings and matches uneven generated holds',
+    () {
+      final doc = Sketch()
+        ..setFps(24)
+        ..setExposure(3)
+        ..addFrame();
+      final take = capture(doc, duration: 1000000);
+      final times = doc.guideDrawingTimes(take, 5);
+      expect(times.length, 6);
+      expect(times[1], 125000);
+      expect(doc.makeGuideFrames(take, 5), isTrue);
+      expect([
+        for (var i = 0; i < doc.frameCount; i++)
+          doc.tickAtFrame(i) * 1000000 ~/ doc.fps,
+      ], times);
+    },
+  );
+
+  test(
+    'bulk video deletion leaves timestamps intact and restores the cursor',
+    () {
+      final asset = VideoAsset('film', 'Scene', 'video', 'scene.mp4', 3000000);
+      final doc = Sketch()
+        ..setFps(24)
+        ..setVideoEdit(
+          VideoEdit(
+            {'film': asset},
+            [VideoClip('part', 'film', 'Scene', 0, 3000000)],
+          ),
+        );
+      final take = capture(doc, start: 500000, duration: 1000000);
+      final times = doc.guideDrawingTimes(take, 4);
+      doc.makeGuideFrames(take, 4);
+      expect([
+        for (var i = 1; i < doc.frameCount; i++) doc.frameSourceTimeUs(i),
+      ], times);
+      doc.seekVideo(790000);
+      final before = doc.undoCount;
+      expect(
+        doc.deleteFrames({doc.frameId(1), doc.frameId(2), doc.frameId(4)}),
+        isTrue,
+      );
+      expect(doc.undoCount, before + 1);
+      expect(doc.videoPositionUs, 1000000);
+      expect(doc.frameSourceTimeUs(1), 1000000);
+      expect(doc.drawingFrameAtUs(790000), -1);
+      doc.undo();
+      expect(doc.videoPositionUs, 790000);
+      expect(doc.selectedFrame, 2);
+      expect(doc.frameCount, 5);
+      doc.redo();
+      expect(doc.videoPositionUs, 1000000);
+      expect(doc.frameCount, 2);
+    },
+  );
+
   testWidgets('slow recording follows media time and commits before closing', (
     t,
   ) async {
@@ -266,6 +503,13 @@ void main() {
       await tap('Stop guide recording');
       expect(doc.frameCount, 1);
       expect(doc.guides.takes.single.duration, 2000000);
+      final original = doc.guides.takes.single;
+      await tap('Guide actions');
+      await t.tap(find.text('Record again from start'));
+      await t.pump(const Duration(milliseconds: 400));
+      await t.tap(find.byTooltip('Stop guide recording'));
+      await t.pumpAndSettle();
+      expect(doc.guides.takes.single, same(original));
       final range = t.widget<RangeSlider>(find.byType(RangeSlider));
       const cut = RangeValues(500000, 1500000);
       range.onChanged!(cut);
@@ -288,10 +532,28 @@ void main() {
       await t.tap(find.text('Frames'));
       await t.pumpAndSettle();
       expect(find.text('6 drawings'), findsOneWidget);
+      expect(doc.guides.spacingTimes.length, 6);
+      await tap('Next guide drawing');
+      expect(doc.guides.previewSample, doc.guides.spacingTimes[1]);
+      await tap('Previous guide drawing');
+      expect(doc.guides.previewSample, doc.guides.spacingTimes.first);
+      await tap('Drawing rate');
+      await t.tap(find.text('4 fps'));
+      await t.pumpAndSettle();
+      expect(doc.guides.spacingTimes.length, 4);
+      expect(doc.frameCount, 1);
+      await tap('Drawing rate');
+      await t.tap(find.text('6 fps'));
+      await t.pumpAndSettle();
       await t.tap(find.text('Generate'));
       await t.pumpAndSettle();
       expect(doc.totalTicks, 48);
       expect(doc.frameCount, 7);
+      expect(doc.guides.spacingTimes, isEmpty);
+      await tap('Hide motion guides');
+      expect(doc.guides.muted, isTrue);
+      await tap('Show motion guides');
+      expect(doc.guides.muted, isFalse);
     },
   );
 

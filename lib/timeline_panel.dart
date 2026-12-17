@@ -50,6 +50,42 @@ class TimelinePanelState extends State<TimelinePanel>
   late final Ticker ticker = createTicker(onTick);
   int startTick = 0, videoStart = 0;
   bool expanded = false, scrubber = true, motion = false;
+  Set<String>? _marked;
+  int? _rangeAnchor;
+
+  void _beginSelection() {
+    _frameRequest = null;
+    _loadingFrame = null;
+    _nextDecode = null;
+    setState(() {
+      _marked = {};
+      _rangeAnchor = null;
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _revealFrame(doc.selectedFrame);
+    });
+  }
+
+  void _deleteMarked() {
+    if (!doc.deleteFrames(_marked!)) return;
+    _playhead.value = null;
+    setState(() => _marked = null);
+    widget.change();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _revealFrame(doc.selectedFrame);
+    });
+  }
+
+  @override
+  void didUpdateWidget(TimelinePanel oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.doc != doc) _marked = null;
+    if (_marked != null) {
+      _marked!.retainAll({for (var i = 0; i < doc.frameCount; i++) doc.frameId(i)});
+      if (_rangeAnchor != null && _rangeAnchor! >= doc.frameCount) _rangeAnchor = null;
+    }
+  }
+
   final _motionKey = GlobalKey<_MotionPanelState>();
 
   void finishMotion() {
@@ -394,6 +430,7 @@ class TimelinePanelState extends State<TimelinePanel>
       _frameRequest = null;
       _loadingFrame = null;
       _nextDecode = null;
+      doc.guides.mute(false);
       setState(() => motion = true);
     }
     if (motion) {
@@ -403,6 +440,9 @@ class TimelinePanelState extends State<TimelinePanel>
         close: () {
           _playhead.value = null;
           setState(() => motion = false);
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted) _revealFrame(doc.selectedFrame);
+          });
           widget.preview();
         },
       );
@@ -434,6 +474,7 @@ class TimelinePanelState extends State<TimelinePanel>
     );
     final coverage = doc.videoEdit == null ? null : doc.drawingCoverage;
     final nextUndrawn = coverage?.nextUndrawn(doc.videoPositionUs, doc.fps);
+    final marked = _marked;
     final frameList = SizedBox(
       height: 52,
       child: ListView.separated(
@@ -445,7 +486,8 @@ class TimelinePanelState extends State<TimelinePanel>
         itemBuilder: (context, i) {
           final id = doc.frameId(i);
           final hold = doc.frameHoldTicks(i);
-          final selected = doc.mediaDrawingActive && doc.selectedFrame == i;
+          final selected = marked?.contains(id) ??
+              (doc.mediaDrawingActive && doc.selectedFrame == i);
           final painted = coverage?.painted.contains(id);
           Widget preview() =>
               FrameThumbnail(doc: doc, index: i, cache: thumbnails, size: 38);
@@ -455,6 +497,14 @@ class TimelinePanelState extends State<TimelinePanel>
             child: Stack(
               children: [
                 Center(child: preview()),
+                if (marked != null && selected)
+                  const Positioned(
+                    top: 1, right: 1,
+                    child: CircleAvatar(
+                      radius: 9, backgroundColor: canvasAccent,
+                      child: Icon(Icons.check, color: Colors.white, size: 14),
+                    ),
+                  ),
                 if (painted != null)
                   PositionedDirectional(
                     start: 3,
@@ -510,6 +560,13 @@ class TimelinePanelState extends State<TimelinePanel>
             onSelected: running
                 ? null
                 : (_) {
+                    if (marked != null) {
+                      setState(() {
+                        if (!marked.remove(id)) marked.add(id);
+                        _rangeAnchor = i;
+                      });
+                      return;
+                    }
                     if (doc.videoEdit != null) {
                       doc.seekVideo(doc.frameSourceTimeUs(i) ?? 0);
                       widget.change();
@@ -519,6 +576,23 @@ class TimelinePanelState extends State<TimelinePanel>
                     }
                   },
           ));
+          if (marked != null) {
+            return GestureDetector(
+              key: ValueKey('select-frame-$i'),
+              onLongPress: () => setState(() {
+                final anchor = _rangeAnchor ?? i;
+                for (var j = math.min(i, anchor); j <= math.max(i, anchor); j++) {
+                  marked.add(doc.frameId(j));
+                }
+                _rangeAnchor = i;
+              }),
+              child: Semantics(
+                label: 'Frame ${i + 1}',
+                hint: 'Tap to toggle. Hold to select a range.',
+                child: content,
+              ),
+            );
+          }
           if (doc.videoEdit != null || doc.frameCount < 2 || running) {
             return content;
           }
@@ -577,6 +651,49 @@ class TimelinePanelState extends State<TimelinePanel>
         },
       ),
     );
+    if (marked != null) {
+      final all = marked.length == doc.frameCount;
+      return ChromeIsland(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          Row(children: [
+            IconButton(
+              tooltip: 'Cancel frame selection',
+              onPressed: () => setState(() => _marked = null),
+              icon: const TipIcon(Icons.close),
+            ),
+            Expanded(child: FittedBox(
+              fit: BoxFit.scaleDown, alignment: Alignment.centerLeft,
+              child: Text('${marked.length} selected'),
+            )),
+            IconButton(
+              tooltip: all ? 'Deselect all frames' : 'Select all frames',
+              onPressed: () => setState(() {
+                _rangeAnchor = null;
+                if (all) {
+                  marked.clear();
+                } else {
+                  marked.addAll(List.generate(doc.frameCount, doc.frameId));
+                }
+              }),
+              icon: TipIcon(all ? Icons.deselect : Icons.select_all),
+            ),
+            IconButton(
+              tooltip: 'Delete selected frames',
+              onPressed: all || marked.isEmpty ? null : _deleteMarked,
+              icon: const TipIcon(Icons.delete_outline),
+            ),
+          ]),
+          frameList,
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 4),
+            child: Text(
+              all ? 'Keep at least one frame.' : 'Tap frames or hold the last frame of a range.',
+              style: const TextStyle(fontSize: 12),
+            ),
+          ),
+        ]),
+      );
+    }
     final frames = Listener(
       onPointerCancel: (_) => endDrop(),
       child: DragTarget<_FrameChipId>(
@@ -615,6 +732,7 @@ class TimelinePanelState extends State<TimelinePanel>
       tooltip: 'Timeline options',
       icon: const UprightControl(child: TipIcon(Icons.more_vert)),
       onSelected: (choice) {
+        if (choice == 'select') _beginSelection();
         if (choice == 'motion') openMotion();
         if (choice == 'scrub') setState(() => scrubber = !scrubber);
         if (choice == 'edit') widget.editClips?.call(anchor);
@@ -622,6 +740,8 @@ class TimelinePanelState extends State<TimelinePanel>
         if (choice == 'close') widget.close?.call();
       },
       itemBuilder: (_) => [
+        if (!running && doc.frameCount > 1)
+          const PopupMenuItem(value: 'select', child: Text('Select frames')),
         if (!running) const PopupMenuItem(value: 'motion', child: Text('Motion guides')),
         if (coverage == null && doc.totalTicks > 1) PopupMenuItem(
           value: 'scrub',
@@ -679,6 +799,18 @@ class TimelinePanelState extends State<TimelinePanel>
                   color: const Color(0xffff8270),
                 )),
               ),
+              IconButton(
+                tooltip: 'Select frames',
+                onPressed: running || doc.frameCount <= 1 ? null : _beginSelection,
+                icon: const UprightControl(child: TipIcon(Icons.checklist)),
+              ),
+              if (doc.guides.takes.any((take) => take.visible))
+                IconButton(
+                  tooltip: doc.guides.muted ? 'Show motion guides' : 'Hide motion guides',
+                  onPressed: () => setState(() => doc.guides.mute(!doc.guides.muted)),
+                  icon: UprightControl(child: TipIcon(doc.guides.muted
+                      ? Icons.visibility_off_outlined : Icons.visibility_outlined)),
+                ),
               if (coverage != null)
                 for (final forward in [false, true])
                   IconButton(
@@ -737,6 +869,7 @@ class TimelinePanelState extends State<TimelinePanel>
                 icon: const UprightControl(child: TipIcon(Icons.more_vert)),
                 enabled: !running,
                 onSelected: (action) async {
+                  if (action == 'select') return _beginSelection();
                   if (action == 'liveInk') {
                     if (doc.startLiveRecording()) {
                       widget.playing(true);
@@ -790,6 +923,8 @@ class TimelinePanelState extends State<TimelinePanel>
                   }
                 },
                 itemBuilder: (_) => [
+                  if (doc.frameCount > 1)
+                    const PopupMenuItem(value: 'select', child: Text('Select frames')),
                   if (doc.layerPhoto(doc.activeLayer) == null) ...[
                     PopupMenuItem(
                       enabled:

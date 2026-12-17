@@ -22,6 +22,36 @@ class _TrackedTile extends EncodedCelTile {
 }
 
 void main() {
+  testWidgets('select frames by tap and range without moving the playhead', (t) async {
+    final doc = Sketch();
+    for (var i = 0; i < 5; i++) {
+      doc.addFrame();
+    }
+    final ids = List.generate(6, doc.frameId);
+    await t.pumpWidget(MaterialApp(home: Scaffold(body: TimelinePanel(
+      doc: doc, change: () {}, preview: () {}, playing: (_) {},
+    ))));
+    await t.tap(find.byTooltip('Timeline options'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Select frames'));
+    await t.pumpAndSettle();
+    Finder chip(int i) => find.byKey(ValueKey('select-frame-$i'));
+    await t.tap(chip(1));
+    await t.pump();
+    await t.longPress(chip(3));
+    await t.pumpAndSettle();
+    await t.tap(chip(5));
+    await t.pumpAndSettle();
+    expect(find.text('4 selected'), findsOneWidget);
+    expect(doc.selectedFrame, 5);
+    await t.tap(find.byTooltip('Delete selected frames'));
+    await t.pumpAndSettle();
+    expect(doc.frameCount, 2);
+    expect(List.generate(2, doc.frameId), [ids[0], ids[4]]);
+    doc.undo();
+    expect(doc.frameCount, 6);
+  });
+
   testWidgets('move and trim in place, cancel, step precisely and append a drawing', (t) async {
     final asset = VideoAsset('film','Scene','video','scene.mp4',2000000,
         nativeMetadata:{'frameRate':20});

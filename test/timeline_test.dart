@@ -16,6 +16,38 @@ void dot(Sketch s, int x, int color) {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  test('bulk deletion preserves paint, holds and selection in one undo', () {
+    final doc = Sketch(width: 128, height: 128);
+    for (var i = 0; i < 6; i++) {
+      if (i > 0) doc.addFrame();
+      doc.setExposure(i + 1);
+      dot(doc, 20, 0xff880010 + i);
+    }
+    doc.selectFrame(3);
+    final ids = List.generate(6, doc.frameId);
+    final count = doc.undoCount;
+    expect(doc.deleteFrames(ids.toSet()), isFalse);
+    expect(doc.deleteFrames({ids[0], 'missing'}), isFalse);
+    expect(doc.deleteFrames({ids[0], ids[2], ids[3], ids[5]}), isTrue);
+    expect(doc.undoCount, count + 1);
+    expect(doc.totalTicks, 7);
+    expect(doc.selectedFrame, 1);
+    expect(doc.read(20, 20), 0xff880014);
+    doc.undo();
+    expect(doc.selectedFrame, 3);
+    expect(List.generate(6, doc.frameId), ids);
+    expect(doc.totalTicks, 21);
+    for (var i = 0; i < 6; i++) {
+      doc.selectFrame(i);
+      expect(doc.read(20, 20), 0xff880010 + i);
+    }
+    doc.redo();
+    expect(doc.frameCount, 2);
+    expect(doc.selectedFrame, 1);
+    expect(doc.frameId(0), ids[1]);
+    expect(doc.frameId(1), ids[4]);
+  });
+
   test('stroke reveal keeps in-contact diameter changes', () {
     final doc = Sketch(width: 256, height: 128)
       ..tool = DrawingTool.pen

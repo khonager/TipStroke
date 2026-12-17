@@ -2501,7 +2501,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
             transform: _transform,
             preview: _previewOpen ? _canvasPreview : null,
             pageCamera:widget.pageCameras?[widget.book?.currentId],
-            canOnlyNavigate: () => vector?.play != null || _layersOpen || (animationPlaying && !doc.liveRecording) ||
+            canOnlyNavigate: () => vector?.play != null || _layersOpen || doc.guides.subject != null || (animationPlaying && !doc.liveRecording) ||
                 (_timelineKey.currentState?.loadingDrawing ?? false),
             edgeAxis: tablet || _controlsHidden ? null : landscapeRails ? Axis.horizontal : Axis.vertical,
             fitViewport: _strokeViewport,
@@ -5562,13 +5562,13 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
                   base * zoom,
                   View.of(context).devicePixelRatio,
                   rotation,
-                  widget.transform == null && _movePreview == null ? selectionOutline : null,
+                  widget.transform == null && _movePreview == null && doc.guides.subject == null ? selectionOutline : null,
                   List.of(polygonCorners),
                   widget.diagnostics,
                 ),
               ),
             ),
-            if (recording || doc.guides.takes.isNotEmpty)
+            if (recording || doc.guides.takes.isNotEmpty || doc.guides.subject != null)
               IgnorePointer(
                 child: RepaintBoundary(
                   child: CustomPaint(

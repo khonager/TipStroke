@@ -349,42 +349,76 @@ extension SketchTimeline on Sketch {
     return true;
   }
 
-  bool deleteFrame() {
-    if (frameCount <= 1) return false;
+  bool deleteFrame() => deleteFrames({frameId(_selectedFrame)});
+
+  /// Remove a set of drawings as one edit. Keep the timing of video drawings
+  /// absolute and let ordinary animation holds close up around the cut.
+  bool deleteFrames(Set<String> ids) {
+    if (ids.isEmpty || ids.length >= frameCount || liveRecording) return false;
+    final removed = <int, _Frame>{
+      for (final (i, frame) in _frames.indexed)
+        if (ids.contains(frame.id)) i: frame,
+    };
+    if (removed.length != ids.length) return false;
     cancel();
-    final index = _selectedFrame, frame = _frames[index];
-    final originalTimeUs = videoPositionUs;
-    final cels = <_Layer, Map<int, Uint32List>>{};
-    final poses = <_Layer, PhotoLayer>{};
+    final original = _selectedFrame, originalTimeUs = videoPositionUs;
+    var target = original;
+    while (removed.containsKey(target)) {
+      target++;
+    }
+    if (target == frameCount) {
+      target = original;
+      while (removed.containsKey(target)) {
+        target--;
+      }
+    }
+    final deleted = removed.values.map((f) => f.id).toSet();
+    final cels = <(_Layer, String), Map<int, Uint32List>>{};
+    final poses = <(_Layer, String), PhotoLayer>{};
     var present = true;
     void swap() {
-      _frameEndTicks = null;
+      if (_onionPreview) _invalidateNeighbors();
       if (present) {
-        final next = math.min(index + 1, frameCount - 1);
-        selectFrame(next == index ? index - 1 : next);
-        _frames.removeAt(index);
-        if (_selectedFrame > index) _selectedFrame--;
-        for (final l in _layers) {
-          final p = l.photoPoses.remove(frame.id);
-          if (p != null) poses[l] = p;
-          final prior = l.cels.remove(frame.id);
-          if (prior != null) cels[l] = prior;
+        selectFrame(target);
+        final keep = frameId(target);
+        _frames.removeWhere((f) => deleted.contains(f.id));
+        _selectedFrame = _frames.indexWhere((f) => f.id == keep);
+        for (final layer in _layers) {
+          for (final id in deleted) {
+            final pose = layer.photoPoses.remove(id);
+            if (pose != null) poses[(layer, id)] = pose;
+            final tiles = layer.cels.remove(id);
+            if (tiles != null) cels[(layer, id)] = tiles;
+          }
         }
       } else {
-        final nextId = frameId(_selectedFrame);
-        _frames.insert(index, frame);
-        _selectedFrame = _frames.indexWhere((f) => f.id == nextId);
-        for (final e in poses.entries) {
-          e.key.photoPoses[frame.id] = e.value;
+        final keep = frameId(_selectedFrame);
+        final remaining = _frames.iterator;
+        final restored = <_Frame>[];
+        final count = frameCount + removed.length;
+        for (var i = 0; i < count; i++) {
+          if (removed[i] case final frame?) {
+            restored.add(frame);
+          } else {
+            remaining.moveNext();
+            restored.add(remaining.current);
+          }
         }
-        for (final e in cels.entries) {
-          e.key.cels[frame.id] = e.value;
-        }
-        selectFrame(index);
+        _frames
+          ..clear()
+          ..addAll(restored);
+        _selectedFrame = _frames.indexWhere((f) => f.id == keep);
+        poses.forEach((key, pose) => key.$1.photoPoses[key.$2] = pose);
+        cels.forEach((key, tiles) => key.$1.cels[key.$2] = tiles);
+        selectFrame(original);
       }
+      _frameEndTicks = null;
+      if (_onionPreview) _invalidateNeighbors();
       _updateDrawingEnd();
       if (videoEdit case final edit?) {
-        final targetUs = present ? (_frames[_selectedFrame].sourceTimeUs ?? 0) : originalTimeUs;
+        final targetUs = present && target != original
+            ? (_frames[_selectedFrame].sourceTimeUs ?? 0)
+            : originalTimeUs;
         _videoPositionUs = targetUs.clamp(0, edit.durationUs - 1);
         _syncVideoCel();
       }
@@ -392,8 +426,6 @@ extension SketchTimeline on Sketch {
     }
 
     swap();
-    // Deleted cels retain their maps and unique paint buffers for undo. A
-    // uniform layer can reference the same buffer at thousands of positions.
     _remember(_retainedCelWeight(cels.values), swap);
     return true;
   }
