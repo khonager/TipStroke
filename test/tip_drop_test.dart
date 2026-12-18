@@ -131,6 +131,63 @@ void main() {
     expect(doc.allocatedTileCount, 0);
   });
   setUp(() => rootBundle.evict('assets/brushes/android_presets.json'));
+  test('live review only exposes reached rooms and cancel removes the whole preview', () async {
+    final doc = rooms();
+    final gap = doc.suggestedFillGap(3, 3);
+    expect(gap, lessThan(16));
+    final plan = doc.prepareFill(3, 3, ink, gap: gap)!;
+    var updates = 0, questions = 0;
+    plan.previewWhileReviewing(() => updates++);
+    int visible(int x) =>
+        doc.compositeTile(0, showPhotoPreview: true)![12 * 128 + x];
+    await plan.prepareDrop((fill, rect) async {
+      questions++;
+      expect(fill.reviewBridge, const Offset(0, 1));
+      expect(visible(5), ink);
+      expect(visible(24), questions == 2 ? ink : 0);
+      expect(visible(40), 0);
+      expect(doc.compositeTile(0)![12 * 128 + 5], 0);
+      expect(doc.read(5, 12), 0);
+      expect(doc.undoCount, 0);
+      return questions == 1 ? true : null;
+    });
+    expect(questions, 2);
+    expect(updates, greaterThanOrEqualTo(2));
+    expect(visible(5), 0);
+    expect(visible(24), 0);
+    expect(plan.commit(), false);
+    expect(doc.undoCount, 0);
+  });
+
+  test('eraser review removes paint on screen and preserves the original until commit', () async {
+    const floor = 0xff12a8af;
+    final doc = rooms(floor: floor);
+    var questions = 0;
+    expect(
+      await doc.dropTip(
+        4,
+        4,
+        erase: true,
+        gap: doc.suggestedFillGap(4, 4),
+        onPreparing: (plan) => plan.previewWhileReviewing(() {}),
+        review: (plan, rect) async {
+          questions++;
+          final tile = doc.compositeTile(0, showPhotoPreview: true)!;
+          expect(tile[5], 0);
+          expect(tile[25], floor);
+          expect(doc.read(5, 0), floor);
+          return false;
+        },
+      ),
+      true,
+    );
+    expect(questions, 1);
+    expect(doc.read(5, 0), 0);
+    expect(doc.undoCount, 1);
+    doc.undo();
+    expect(doc.read(5, 0), floor);
+  });
+
   testWidgets('bucket asks about each reachable opening on a phone', (t) async {
     final view = CanvasSnapshot(t);
     await view.open(rooms());
@@ -165,9 +222,10 @@ void main() {
     }
     await t.tap(find.byTooltip('Close outline gaps'));
     await t.pumpAndSettle();
-    await t.tap(find.text('Ask up to 8 px'));
+    expect(find.textContaining('Ask up to'), findsNothing);
+    await t.tap(find.widgetWithText(PopupMenuItem<int>, 'Ask about gaps'));
     await t.pumpAndSettle();
-    expect(find.text('Ask · 8 px'), findsOneWidget);
+    expect(find.text('Ask about gaps'), findsOneWidget);
     await t.tapAt(before);
     await t.pumpAndSettle();
     expect(find.byType(AlertDialog), findsNothing);
@@ -176,9 +234,22 @@ void main() {
     final focus = t.getCenter(marker);
     expect((view.screen(16.5, 9.5) - focus).distance, lessThan(.1));
     expect(focus.dy, lessThan(390));
+    final first = await t.startGesture(focus - const Offset(5, 0));
+    final second = await t.startGesture(focus + const Offset(5, 0));
+    await first.moveTo(focus - const Offset(140, 0));
+    await second.moveTo(focus + const Offset(140, 0));
+    await first.up();
+    await second.up();
+    await t.pumpAndSettle();
+    expect(t.getRect(marker).left, greaterThanOrEqualTo(0));
+    expect(t.getRect(marker).right, lessThanOrEqualTo(360));
     await t.dragFrom(focus, const Offset(45, 70));
     await t.pumpAndSettle();
     expect(t.getCenter(marker), isNot(focus));
+    await t.dragFrom(focus, const Offset(-700, -700));
+    await t.pumpAndSettle();
+    expect(t.getRect(marker).left, greaterThanOrEqualTo(0));
+    expect(t.getRect(marker).top, greaterThanOrEqualTo(0));
     await t.tap(find.byTooltip('Recenter gap'));
     await t.pumpAndSettle();
     expect((t.getCenter(marker) - focus).distance, lessThan(.1));

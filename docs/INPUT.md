@@ -103,23 +103,25 @@ at up to 384 px per side and scales it to the fill. Pencil uses side shading. Di
 apply, and eraser drops require unlocked alpha. Each drop undoes in one step.
 
 For uncertain outlines, choose **Tools → Bucket fill → Close outline gaps →
-Ask about gaps**. Review starts at 12 document pixels or your current
-width if larger. Open the menu again to change **Ask up to** from 1 to 64 px.
-The setting also applies to color, tip and eraser drops in this editor.
-Choose **Automatic** to return to closing 1 px breaks, or **Off** to
-disable gap handling.
+Ask about gaps**. Tap inside the area. TipStroke estimates the gap range
+from the size of the surrounding space and the thickness of nearby strokes.
+There is no width to choose in this mode. The same choice applies to color,
+tip and eraser drops in this editor. Pick **Off** to disable gap handling
+or choose **Close up to** for a fixed width without questions.
 
-The canvas pans and zooms to circle each reachable opening with unfilled
-space beyond it. When two loose ends can be joined safely, a dashed line
-shows where **Keep closed** will stop the paint. More complex openings
-keep the wider barrier. Paint follows intact curves even when the gap
-width is large. Drag or pinch to inspect the surrounding lines. Tap
-**Recenter gap** to return to the opening. The original view returns when
-you finish or cancel. Large widths can also catch intentional narrow passages.
-**Keep closed** treats the opening as a barrier for this fill only.
-**Fill through** continues into the next area and checks for further gaps.
-**Cancel fill** discards every decision. The review works on the active
-layer and does not draw permanent bridges. Wider breaks can still leak.
+Paint appears as the fill advances and pauses at each opening with unfilled
+space beyond it. The canvas zooms to a ring around the opening. The dashed
+line marks the proposed cut between loose tips or the direction of a narrow
+opening. Complex shapes may need a wider barrier. Pan or pinch to inspect
+the area. The ring stays in view. Tap **Recenter gap** to reset the zoom.
+**Keep closed** stops the paint there. **Fill through** continues into the
+next area and checks for further gaps. **Cancel fill** removes the entire
+preview. The original view returns when you finish or cancel.
+
+Review works on the active layer and does not draw permanent bridges.
+A fitted brush previews its color first and applies its texture once the
+final area is known. The completed fill undoes in one step. The detector
+can still miss wide breaks or flag intentional narrow passages.
 
 Settings → Fill animation controls the speed of the circular reveal. Drag right
 for 1× (no animation) or left for 0.01× (25 seconds). The default 0.5× takes

@@ -719,6 +719,7 @@ class Sketch {
   late List<int> revisions;
   // Concurrent fill preparations share this token until a displayed tile changes.
   Object? _preparedFillRevision;
+  PreparedFill? _fillPreview;
   // Bound the tile scan in sparse fitted views. Once a tile has contributed,
   // keep its column eligible through undo, erasure and pending texture uploads.
   late Uint8List _firstTouchedColumn, _pastTouchedColumn;
@@ -813,7 +814,7 @@ class Sketch {
   /// The stored pixels and export compositor continue to use straight ARGB.
   ({int index, double opacity})? get isolatedPaint {
     final preview = _layerPreview;
-    if (guides.subject != null || _hasOnionNeighbors || _videoEdit != null || _motionLayer != null ||
+    if (_fillPreview != null || guides.subject != null || _hasOnionNeighbors || _videoEdit != null || _motionLayer != null ||
         displayNeedsBackgroundInTiles) return null;
     final layer = preview?.layer ?? _layers[_active];
     if (_layers.length > 1 && layer.existingTiles.isEmpty) return null;
@@ -1436,7 +1437,7 @@ class Sketch {
     }
   }
 
-  void _touch(int key, {bool appearanceOnly = false}) {
+  void _touch(int key, {bool appearanceOnly = false, bool fillPreview = false}) {
     _previousSolidDab = null;
     _lastSpray = null;
     final x = key % _stride, y = key ~/ _stride;
@@ -1446,6 +1447,7 @@ class Sketch {
         if (x < _firstTouchedColumn[y]) _firstTouchedColumn[y] = x;
         if (x >= _pastTouchedColumn[y]) _pastTouchedColumn[y] = x + 1;
       }
+      if (fillPreview) return;
       _preparedFillRevision = null;
       if (!appearanceOnly) _contentRevisions[index]++;
     }
@@ -1595,6 +1597,10 @@ class Sketch {
   Map<int, Uint32List>? _motionTiles;
 
   Uint32List? _displayTile(_Layer layer, int key, bool preview) {
+    final fill = _fillPreview;
+    if (preview && fill != null && identical(layer, fill.layer) && layer.frameId == fill.frame) {
+      return fill._previewTile(key) ?? layer.existingTiles[key];
+    }
     if (preview && identical(layer, _motionLayer)) return _motionTiles![key];
     final subject = guides.subject;
     if (preview && subject != null && subject._image != null &&

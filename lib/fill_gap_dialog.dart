@@ -93,19 +93,53 @@ class GapBridgePainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    final length = delta.distance;
-    if (length < 1) return;
-    final step = delta / length;
-    final start = size.center(Offset.zero) - delta / 2;
-    final paint = Paint()
-      ..color = const Color(0xffff764d)
-      ..strokeCap = StrokeCap.round
-      ..strokeWidth = 2;
-    for (double d = 0; d < length; d += 10) {
+    final center = size.center(Offset.zero);
+    final radius = size.shortestSide / 2 - 4;
+    final ring = Paint()..style = PaintingStyle.stroke;
+    const accent = Color(0xffff673e);
+    for (final (color, width) in const [
+      (Color(0xbb16161c), 7.0),
+      (Colors.white, 5.0),
+      (accent, 3.0),
+    ]) {
+      canvas.drawCircle(
+        center,
+        radius,
+        ring
+          ..color = color
+          ..strokeWidth = width,
+      );
+    }
+    if (delta.distance == 0) return;
+    final direction = delta / delta.distance;
+    // Keep at least two dashes readable for single-pixel openings. Clip
+    // extreme zooms to the ring instead of painting across the controls.
+    final length = delta.distance.clamp(26.0, 2 * radius - 12);
+    final start = center - direction * (length / 2);
+    final count = (length / 16).round().clamp(2, 100);
+    final step = length / (count - .4);
+    final paint = Paint()..strokeCap = StrokeCap.round;
+    canvas.drawLine(
+      start,
+      start + direction * length,
+      paint
+        ..color = const Color(0xff17171e)
+        ..strokeWidth = 8,
+    );
+    canvas.drawLine(
+      start,
+      start + direction * length,
+      paint
+        ..color = Colors.white
+        ..strokeWidth = 6,
+    );
+    for (var i = 0; i < count; i++) {
       canvas.drawLine(
-        start + step * d,
-        start + step * (d + 5).clamp(0.0, length),
-        paint,
+        start + direction * (step * i),
+        start + direction * (step * (i + .6)),
+        paint
+          ..color = accent
+          ..strokeWidth = 4,
       );
     }
   }

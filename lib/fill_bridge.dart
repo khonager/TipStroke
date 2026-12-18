@@ -5,6 +5,38 @@ part of 'sketch.dart';
 /// Accept a narrower cut only if a local flood proves it still separates
 /// the reached side from the rest of the canvas.
 extension _FillBridge on PreparedFill {
+  // Thin and axis-aligned openings already have a cut in the mask.
+  // Infer its direction from the extent and the ink at either end.
+  Offset _cutDirection(List<int> cut, Rect bounds) {
+    if (cut.length == 1) {
+      final x = cut.first % width, y = cut.first ~/ width;
+      bool wall(int x, int y) =>
+          x >= 0 &&
+          y >= 0 &&
+          x < width &&
+          y < height &&
+          !boundary._matches(
+            layer.paintPixel(source[_key(x, y)]?[_bit(x, y)] ?? 0),
+          );
+      for (final (dx, dy) in const [(0, 1), (1, 0), (1, 1), (1, -1)]) {
+        if (wall(x - dx, y - dy) && wall(x + dx, y + dy))
+          return Offset(dx.toDouble(), dy.toDouble());
+      }
+    }
+    if (bounds.width >= bounds.height * 2) return Offset(bounds.width, 0);
+    if (bounds.height >= bounds.width * 2) return Offset(0, bounds.height);
+    var covariance = 0.0;
+    for (final p in cut) {
+      covariance +=
+          (p % width + .5 - bounds.center.dx) *
+          (p ~/ width + .5 - bounds.center.dy);
+    }
+    return Offset(
+      bounds.width,
+      covariance < 0 ? -bounds.height : bounds.height,
+    );
+  }
+
   List<int>? _bridge(
     List<int> component,
     List<int> entrances,

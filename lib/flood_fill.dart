@@ -5,6 +5,17 @@ const maxFillGap = 64;
 /// Return true to cross this opening, false to seal it, or null to abort.
 typedef ReviewGap = Future<bool?> Function(PreparedFill fill, Rect opening);
 
+bool _matchesFill(int value, int target, int tolerance) {
+  if (value == target) return true;
+  if (tolerance == 0) return false;
+  for (final shift in const [0, 8, 16, 24]) {
+    if ((((value >>> shift) & 255) - ((target >>> shift) & 255)).abs() >
+        tolerance)
+      return false;
+  }
+  return true;
+}
+
 extension FloodFill on Sketch {
   String? get colorDropUnavailableReason {
     final layer = _layers[_active];
@@ -15,6 +26,45 @@ extension FloodFill on Sketch {
     if (hasReferenceLayer)
       return 'Turn off Reference strokes to use ColorDrop.';
     return null;
+  }
+
+  /// Estimate the scale of the tapped area from opposing rays. Use the
+  /// median span so a ray escaping through the opening, or a tap close to
+  /// a wall, doesn't dominate. Thicker strokes allow wider breaks.
+  int suggestedFillGap(int x, int y, {int tolerance = 0}) {
+    final target = read(x, y);
+    bool matches(int value) => _matchesFill(value, target, tolerance);
+
+    final thickness = <int>[];
+    int ray(int dx, int dy) {
+      var n = 0;
+      for (; n < maxFillGap * 4; n++) {
+        final px = x + (n + 1) * dx, py = y + (n + 1) * dy;
+        if (px < 0 || py < 0 || px >= width || py >= height) break;
+        if (matches(read(px, py))) continue;
+        for (var i = 1; i <= 16; i++) {
+          final sx = px + i * dx, sy = py + i * dy;
+          if (sx < 0 || sy < 0 || sx >= width || sy >= height) break;
+          if (matches(read(sx, sy))) {
+            thickness.add(i);
+            break;
+          }
+        }
+        break;
+      }
+      return n;
+    }
+
+    final spans = [
+      for (final (dx, dy) in const [(1, 0), (0, 1), (1, 1), (1, -1)])
+        ray(dx, dy) + ray(-dx, -dy) + 1,
+    ]..sort();
+    thickness.sort();
+    final stroke = thickness.isEmpty ? 1 : thickness[thickness.length ~/ 2];
+    final span = (spans[1] + spans[2]) ~/ 2;
+    return math
+        .max(span ~/ 4, stroke * 6)
+        .clamp(1, math.max(1, math.min(maxFillGap, span ~/ 2)));
   }
 
   /// Speculative preparation reads the current cel without creating one or changing history.
@@ -482,6 +532,15 @@ class PreparedFill {
 
   void _markSpan(int row, int first, int end) {
     if (end <= first) return;
+    if (_repaint != null) {
+      for (
+        var col = first;
+        col < end;
+        col = (col ~/ Sketch.tileSize + 1) * Sketch.tileSize
+      ) {
+        _dirtyPreview.add(_key(col, row));
+      }
+    }
     if (corners != null) return corners!.add(row, first, end);
     if (_measuring) {
       _fitted!.include(row, first, end);
@@ -636,7 +695,72 @@ class PreparedFill {
   bool get complete => pending.isEmpty && _cleanup == null;
   bool get cancelled => _cancelled;
 
+  // Expose prepared pixels to the editor compositor only. The cel, undo
+  // history and export remain unchanged until the last decision.
+  VoidCallback? _repaint;
+  final _dirtyPreview = <int>{};
+  final _shownPreview = <int>{};
+  final _previewClock = Stopwatch();
+
+  void previewWhileReviewing(VoidCallback repaint) {
+    _repaint = repaint;
+    _previewClock.start();
+  }
+
+  Uint32List? _previewTile(int key) {
+    if (!_measuring) return _after[key];
+    // The fitted brush needs the final region before it can be sized.
+    // Show its pigment over the connected pixels during measurement.
+    final bits = visited[key];
+    if (bits == null) return null;
+    final original = source[key];
+    final result = original == null
+        ? Uint32List(Sketch.tilePixels)
+        : Uint32List.fromList(original);
+    for (var i = 0; i < bits.length; i++) {
+      var byte = bits[i];
+      while (byte != 0) {
+        final bit = i * 8 + byte.bitLength - 1;
+        final color = Sketch.blend(result[bit], ink, 1);
+        result[bit] = alphaLocked
+            ? Sketch._preserveAlpha(result[bit], color)
+            : color;
+        byte ^= 1 << (bit % 8);
+      }
+    }
+    return result;
+  }
+
+  void _publishPreview() {
+    if (_repaint == null ||
+        _dirtyPreview.isEmpty ||
+        cancelled ||
+        doc.generation != generation)
+      return;
+    doc._fillPreview = this;
+    for (final key in _dirtyPreview) {
+      doc._touch(key, fillPreview: true);
+    }
+    _shownPreview.addAll(_dirtyPreview);
+    _dirtyPreview.clear();
+    _previewClock.reset();
+    _repaint!();
+  }
+
+  void endPreview() {
+    _repaint = null;
+    if (!identical(doc._fillPreview, this)) return;
+    doc._fillPreview = null;
+    if (doc.generation == generation) {
+      for (final key in _shownPreview) {
+        doc._touch(key, fillPreview: true);
+      }
+    }
+    _shownPreview.clear();
+  }
+
   void cancel() {
+    endPreview();
     _cancelled = true;
     _cleanup = null;
     pending.clear();
@@ -706,6 +830,7 @@ class PreparedFill {
     final old = tile?[bit] ?? 0;
     if (alphaLocked) value = Sketch._preserveAlpha(old, value);
     if (old != value) {
+      if (_repaint != null) _dirtyPreview.add(key);
       (_after[key] ??= tile == null
               ? Uint32List(Sketch.tilePixels)
               : Uint32List.fromList(tile))[bit] =
@@ -937,52 +1062,62 @@ class PreparedFill {
           }
         }
       }
-      List<int>? bridge;
-      if (beyond) {
-        if (pending.isNotEmpty) await resume();
-        if (!active()) return;
-        bridge = _bridge(queue, entrances, left, top, right, bottom);
-        if (review != null) {
-          var opening = Rect.fromLTRB(
-            left.toDouble(),
-            top.toDouble(),
-            right + 1.0,
-            bottom + 1.0,
-          );
-          if (bridge != null) {
-            Offset center(int p) => Offset(p % width + .5, p ~/ width + .5);
-            final a = center(bridge.first), b = center(bridge.last);
-            opening = Rect.fromPoints(a, b).inflate(.5);
-            _reviewBridge = b - a;
-          }
-          final decision = await review(this, opening);
-          _reviewBridge = null;
-          if (decision == null || !matches(doc, ink, tolerance, gap)) {
-            cancel();
-            return;
-          }
-          if (decision) {
-            bridge = null;
-          } else if (bridge == null) {
-            continue;
-          }
-        } else if (bridge == null) {
-          continue;
+      void open(Iterable<int> pixels) {
+        for (final p in pixels) {
+          boundary._open(p % width, p ~/ width);
         }
       }
-      // Clear only the temporary barrier. The original scan still checks
-      // selection, color, texture and soft edges on every newly reached run.
-      for (final p in queue) {
-        boundary._open(p % width, p ~/ width);
+
+      if (!beyond) {
+        open(queue);
+        pending.addAll(entrances);
+        continue;
       }
+      if (pending.isNotEmpty) await resume();
+      if (!active()) return;
+      final bridge = _bridge(queue, entrances, left, top, right, bottom);
       if (bridge != null) {
+        // Fill up to the narrow cut before asking. Accepting it needs no
+        // second pass, crossing it resumes from the cut itself.
+        open(queue);
         handled.addAll(bridge);
         for (final p in bridge) {
           boundary._seal(p % width, p ~/ width);
         }
+        pending.addAll(entrances);
+        await resume();
+        if (!active()) return;
       }
-      pending.addAll(entrances);
-      if (beyond) await resume();
+      if (review == null) continue;
+      final cut = bridge ?? queue;
+      Offset center(int p) => Offset(p % width + .5, p ~/ width + .5);
+      var opening = Rect.fromLTRB(
+        left.toDouble(),
+        top.toDouble(),
+        right + 1.0,
+        bottom + 1.0,
+      );
+      if (bridge != null) {
+        opening = Rect.fromPoints(
+          center(bridge.first),
+          center(bridge.last),
+        ).inflate(.5);
+      }
+      _reviewBridge = bridge != null && bridge.length > 1
+          ? center(bridge.last) - center(bridge.first)
+          : _cutDirection(cut, opening);
+      _publishPreview();
+      final decision = await review(this, opening);
+      _reviewBridge = null;
+      if (decision == null || !matches(doc, ink, tolerance, gap)) {
+        cancel();
+        return;
+      }
+      if (decision) {
+        open(cut);
+        pending.addAll(bridge ?? entrances);
+        await resume();
+      }
     }
     _resolvingGaps = false;
     boundary._resolved = true;
@@ -1056,6 +1191,11 @@ class PreparedFill {
       cpuMicros += slice.elapsedMicroseconds;
       if (hover && cpuMicros >= 150000) return;
       if (!complete) {
+        if (_repaint != null &&
+            (_shownPreview.isEmpty ||
+                _previewClock.elapsedMilliseconds >= 32)) {
+          _publishPreview();
+        }
         if (onProgress != null && feedbackClock.elapsedMilliseconds >= 80) {
           onProgress(preparationMask());
           feedbackClock.reset();
@@ -1153,6 +1293,7 @@ class PreparedFill {
   bool commit() => _commitInk(doc.color);
 
   bool _commitInk(int color) {
+    endPreview();
     if (!complete || !matches(doc, color, tolerance, gap) || _after.isEmpty)
       return false;
     final before = {for (final key in _after.keys) key: source[key]};
@@ -1223,16 +1364,7 @@ class _FillBoundary {
   final closed = <int, Uint8List?>{};
   int closedTileCount = 0;
 
-  bool _matches(int value) {
-    if (value == target) return true;
-    if (tolerance == 0) return false;
-    for (final shift in const [0, 8, 16, 24]) {
-      if ((((value >>> shift) & 255) - ((target >>> shift) & 255)).abs() >
-          tolerance)
-        return false;
-    }
-    return true;
-  }
+  bool _matches(int value) => _matchesFill(value, target, tolerance);
 
   bool allows(
     int x,

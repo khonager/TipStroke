@@ -1286,6 +1286,15 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
   int tolerance = 0, fillGap = 1;
   bool askAboutGaps = false, _reviewingGaps = false;
 
+  void _prepareDrop(PreparedFill plan) {
+    _pendingFill = plan;
+    if (askAboutGaps) {
+      plan.previewWhileReviewing(() {
+        if (mounted) surface.currentState?._schedule();
+      });
+    }
+  }
+
   Future<bool?> _reviewGap(PreparedFill plan, Rect opening) async {
     if (!mounted || plan.cancelled) return null;
     final canvas = surface.currentState;
@@ -1426,8 +1435,9 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
         point.dx.floor(), point.dy.floor(),
         review: askAboutGaps ? _reviewGap : null,
         erase: tip.erase, brush: tip.brush, pixel: tip.pixel, drawingTool: tip.tool,
-        tolerance: tolerance, gap: fillGap,
-        onPreparing: (plan) => _pendingFill = plan,
+        tolerance: tolerance,
+        gap: askAboutGaps ? doc.suggestedFillGap(point.dx.floor(), point.dy.floor(), tolerance: tolerance) : fillGap,
+        onPreparing: _prepareDrop,
       );
       if (mounted && changed) {
         if (!tip.erase) colors.record(ink);
@@ -1438,6 +1448,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
         SnackBar(content: Text('Could not fill the area. $error')),
       );
     } finally {
+      _pendingFill?.endPreview();
       _pendingFill = null;
       _reviewingGaps = false;
       surface.currentState?._restoreGap();
@@ -1476,9 +1487,9 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       return;
     }
     final reviewed = askAboutGaps
-        ? doc.prepareFill(x, y, ink, tolerance: tolerance, gap: fillGap)
+        ? doc.prepareFill(x, y, ink, tolerance: tolerance, gap: doc.suggestedFillGap(x, y, tolerance: tolerance))
         : null;
-    _pendingFill = reviewed;
+    if (reviewed != null) _prepareDrop(reviewed);
     final editable = _editableFill = askAboutGaps ? null : doc.beginEditableFill(
       x,
       y,
@@ -1542,6 +1553,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
           SnackBar(content: Text('Could not fill the area. $error')),
         );
     } finally {
+      _pendingFill?.endPreview();
       _pendingFill = null;
       _reviewingGaps = false;
       surface.currentState?._restoreGap();
@@ -3178,19 +3190,19 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
                                     _clearFillHover();
                                     setState(() {
                                       askAboutGaps = gap < 0;
-                                      fillGap = gap.abs();
+                                      if (!askAboutGaps) fillGap = gap;
                                     });
                                   },
                                   itemBuilder: (_) => [
-                                    PopupMenuItem(
-                                      value: askAboutGaps ? 1 : -math.max(12, fillGap),
-                                      child: Text(askAboutGaps ? 'Automatic · 1 px' : 'Ask about gaps · ${math.max(12, fillGap)} px'),
+                                    const PopupMenuItem(
+                                      value: -1,
+                                      child: Text('Ask about gaps'),
                                     ),
                                     const PopupMenuDivider(),
                                     for (final gap in gapWidths)
                                       PopupMenuItem(
-                                        value: askAboutGaps ? -gap : gap,
-                                        child: Text(gap == 0 ? 'Off' : askAboutGaps ? 'Ask up to $gap px' : 'Close up to $gap px'),
+                                        value: gap,
+                                        child: Text(gap == 0 ? 'Off' : 'Close up to $gap px'),
                                       ),
                                   ],
                                   child: Padding(
@@ -3199,7 +3211,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
                                       vertical: 10,
                                     ),
                                     child: Text(
-                                      askAboutGaps ? 'Ask · $fillGap px' : fillGap == 0 ? 'Gaps off' : 'Gaps $fillGap px',
+                                      askAboutGaps ? 'Ask about gaps' : fillGap == 0 ? 'Gaps off' : 'Gaps $fillGap px',
                                     ),
                                   ),
                                 ),
@@ -4109,6 +4121,15 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
         rotation = math.atan2(math.sin(rotation), math.cos(rotation));
       }
       origin = endCenter - rotate(before * (base * zoom), rotation);
+      if (_gapOpening case final opening?) {
+        final center = origin + rotate(opening.center * (base * zoom), rotation);
+        final bounds = _reviewBounds;
+        // Keep the opening reachable even during an off-center pinch.
+        final margin = math.min(40.0, bounds.shortestSide * .25);
+        final safe = bounds.deflate(margin);
+        origin += Offset(center.dx.clamp(safe.left, safe.right),
+            center.dy.clamp(safe.top, safe.bottom)) - center;
+      }
       pan = origin + rotate(scaledCenter, rotation) - _fitViewport.center;
     });
   }
@@ -4964,6 +4985,33 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
     });
   });
 
+  Rect get _reviewBounds {
+    final turns = EditorDisplay.turnsOf(context);
+    final panel = math.min(140.0, (turns.isOdd ? area.width : area.height) * .45);
+    return switch (turns % 4) {
+      1 => Rect.fromLTWH(panel, 0, area.width - panel, area.height),
+      2 => Rect.fromLTWH(0, panel, area.width, area.height - panel),
+      3 => Rect.fromLTWH(0, 0, area.width - panel, area.height),
+      _ => Rect.fromLTWH(0, 0, area.width, area.height - panel),
+    };
+  }
+
+  Widget _gapMarker(Rect opening) {
+    final center = origin + rotate(opening.center * (base * zoom), rotation);
+    final delta = rotate((_gapBridge ?? Offset.zero) * (base * zoom), rotation);
+    final bounds = _reviewBounds;
+    final space = math.min(math.min(center.dx - bounds.left, bounds.right - center.dx),
+        math.min(center.dy - bounds.top, bounds.bottom - center.dy));
+    final radius = math.max(28.0, math.min(space - 6, delta.distance / 2 + 20));
+    return Positioned.fromRect(
+      rect: Rect.fromCircle(center: center, radius: radius),
+      child: IgnorePointer(child: CustomPaint(
+        key: const ValueKey('fill-gap-marker'),
+        painter: GapBridgePainter(delta),
+      )),
+    );
+  }
+
   void _focusGap(Rect opening, Offset? bridge) {
     _gapBridge = bridge;
     _interruptFit();
@@ -4974,8 +5022,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
     final scale = math.min(256 / View.of(context).devicePixelRatio,
         area.shortestSide / math.max(16.0, opening.size.longestSide * 3.5));
     _endZoom = scale / base;
-    final focus = area.center(Offset.zero) +
-        rotate(Offset(0, -math.min(64.0, area.shortestSide * .18)), EditorDisplay.turnsOf(context) * math.pi / 2);
+    final focus = _reviewBounds.center;
     _gapTo = focus - _fitViewport.center -
         rotate((opening.center - widget.doc.documentSize.center(Offset.zero)) * scale, rotation);
     if (MediaQuery.disableAnimationsOf(context)) {
@@ -5046,8 +5093,14 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
       },
       onPointerUp: finish,
       onPointerCancel: finish,
-      onPointerSignal: (e) => _scrollCamera(e.transformed(transform) as PointerSignalEvent),
-      onPointerPanZoomStart: (e) => _trackpadStart(e.transformed(transform)),
+      onPointerSignal: (e) {
+        if (review) _gapMotion.stop();
+        _scrollCamera(e.transformed(transform) as PointerSignalEvent);
+      },
+      onPointerPanZoomStart: (e) {
+        if (review) _gapMotion.stop();
+        _trackpadStart(e.transformed(transform));
+      },
       onPointerPanZoomUpdate: (e) => _trackpadUpdate(e.transformed(transform)),
       onPointerPanZoomEnd: _trackpadEnd,
     );
@@ -5795,23 +5848,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
                 ),
               ),
             ),
-            if (_gapOpening case final opening?)
-              Positioned.fromRect(
-                rect: Rect.fromCircle(
-                  center: origin + rotate(opening.center * (base * zoom), rotation),
-                  radius: math.max(21.0, opening.size.longestSide * base * zoom * .72 + 8),
-                ),
-                child: IgnorePointer(child: DecoratedBox(
-                  key: const ValueKey('fill-gap-marker'),
-                  child: _gapBridge == null ? null : CustomPaint(
-                    painter: GapBridgePainter(rotate(_gapBridge! * (base * zoom), rotation)),
-                  ),
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    border: Border.all(color: const Color(0xffff764d), width: 3),
-                  ),
-                )),
-              ),
+            if (_gapOpening case final opening?) _gapMarker(opening),
             if (recording || doc.guides.takes.isNotEmpty || doc.guides.subject != null)
               IgnorePointer(
                 child: RepaintBoundary(

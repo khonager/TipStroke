@@ -92,10 +92,17 @@ void main() {
     () async {
       final doc = oval(open: true, offset: 24);
       for (final cross in [false, true]) {
-        final plan = doc.prepareFill(192, 240, ink, gap: 64)!;
+        final gap = doc.suggestedFillGap(192, 240);
+        expect(gap, greaterThanOrEqualTo(44));
+        final plan = doc.prepareFill(192, 240, ink, gap: gap)!;
+        plan.previewWhileReviewing(() {});
         var count = 0;
         await plan.prepareDrop((fill, opening) async {
           count++;
+          final visible = doc.compositeTile(1, showPhotoPreview: true)!;
+          expect(visible[30 * 128 + 190 - 128], ink);
+          expect(visible[30 * 128 + 230 - 128], 0);
+          expect(doc.read(190, 30), 0);
           expect(opening.center.dx, closeTo(204, 6));
           expect(opening.center.dy, closeTo(28, 6));
           return cross;
