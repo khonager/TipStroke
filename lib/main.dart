@@ -1292,7 +1292,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     if (canvas == null) return null;
     setState(() => _reviewingGaps = true);
     void focus() {
-      if (canvas.mounted) canvas._focusGap(opening);
+      if (canvas.mounted) canvas._focusGap(opening, plan.reviewBridge);
     }
     focus();
     return reviewFillGap(context, (dialog) => canvas.panelNavigation(dialog, review: true), focus);
@@ -4951,6 +4951,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
 
   _PageCamera? _beforeGap;
   Rect? _gapOpening;
+  Offset? _gapBridge;
   late Offset _gapFrom, _gapTo;
   late double _startZoom, _endZoom;
   late final AnimationController _gapMotion = AnimationController(
@@ -4963,7 +4964,8 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
     });
   });
 
-  void _focusGap(Rect opening) {
+  void _focusGap(Rect opening, Offset? bridge) {
+    _gapBridge = bridge;
     _interruptFit();
     _beforeGap ??= (zoom: zoom, pan: pan, rotation: rotation, fittedTurns: fittedTurns);
     _gapOpening = opening;
@@ -4989,6 +4991,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
     _gapMotion.stop();
     setState(() {
       _gapOpening = null;
+      _gapBridge = null;
       _beforeGap = null;
       zoom = camera.zoom;
       pan = camera.pan;
@@ -5800,6 +5803,9 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
                 ),
                 child: IgnorePointer(child: DecoratedBox(
                   key: const ValueKey('fill-gap-marker'),
+                  child: _gapBridge == null ? null : CustomPaint(
+                    painter: GapBridgePainter(rotate(_gapBridge! * (base * zoom), rotation)),
+                  ),
                   decoration: BoxDecoration(
                     shape: BoxShape.circle,
                     border: Border.all(color: const Color(0xffff764d), width: 3),

@@ -643,6 +643,7 @@ class PreparedFill {
     _after.clear();
     _coverage = null;
     visited.clear();
+    boundary._questions.clear();
     boundary.closed.clear();
     boundary._expandedEdges.clear();
     boundary._repairSeeds.clear();
@@ -857,25 +858,50 @@ class PreparedFill {
     return ((visited[_key(x, y)]?[bit >> 3] ?? 0) & (1 << (bit & 7))) != 0;
   }
 
-  /// Stop at the same barriers as automatic gap closing. Only review a
-  /// connected opening if there is reachable, unfilled space beyond it.
-  /// Continuing the existing scan keeps all decisions in one transaction.
-  Future<void> prepareDrop(ReviewGap? review) async {
-    if (review == null || gap == 0 || cancelled) return finishPreparation();
-    final candidates = boundary._questions = <int>{};
+  bool _resolvingGaps = false;
+
+  /// Document-space vector of the proposed cut, centered in the review rect.
+  Offset? _reviewBridge;
+  Offset? get reviewBridge => _reviewBridge;
+
+  Future<void> prepareDrop(ReviewGap? review) =>
+      finishPreparation(review: review);
+
+  /// A wide closing also covers crescents along continuous curves. A
+  /// candidate is a barrier only when it leads to another unvisited region.
+  Future<void> _resolveGaps(
+    ReviewGap? review,
+    bool Function()? continueWork,
+    void Function(Map<int, Path>?)? onProgress,
+  ) async {
+    final candidates = boundary._questions;
     final handled = <int>{};
-    await finishPreparation();
-    while (candidates.isNotEmpty && !cancelled) {
+    _resolvingGaps = true;
+    bool active() => !cancelled && (continueWork?.call() ?? true);
+    Future<void> resume() => _advance(
+      hover: false,
+      continueWork: continueWork,
+      onProgress: onProgress,
+    );
+    final slice = Stopwatch()..start();
+    while (candidates.isNotEmpty && active()) {
+      // Many tiny pockets should yield just like one large component.
+      if (slice.elapsedMicroseconds >= 3500) {
+        await Future<void>.delayed(Duration.zero);
+        if (!active()) return;
+        slice.reset();
+      }
       final seed = candidates.first;
       candidates.remove(seed);
       if (!handled.add(seed)) continue;
       final queue = [seed];
+      final entrances = <int>[];
       var left = seed % width, right = left, top = seed ~/ width, bottom = top;
       var beyond = false;
       for (var i = 0; i < queue.length; i++) {
         if (i > 0 && i % 2048 == 0) {
           await Future<void>.delayed(Duration.zero);
-          if (cancelled) return;
+          if (!active()) return;
         }
         final p = queue[i], x = p % width, y = p ~/ width;
         left = math.min(left, x);
@@ -902,36 +928,75 @@ class PreparedFill {
             handled.add(n);
             candidates.remove(n);
             queue.add(n);
-          } else if ((nx == x || ny == y) && !reached(nx, ny)) {
-            beyond = true;
+          } else if (nx == x || ny == y) {
+            if (reached(nx, ny)) {
+              if (entrances.isEmpty || entrances.last != p) entrances.add(p);
+            } else {
+              beyond = true;
+            }
           }
         }
       }
-      if (!beyond) continue;
-      final decision = await review(
-        this,
-        Rect.fromLTRB(
-          left.toDouble(),
-          top.toDouble(),
-          right + 1.0,
-          bottom + 1.0,
-        ),
-      );
-      if (decision == null || !matches(doc, ink, tolerance, gap)) {
-        cancel();
-        return;
+      List<int>? bridge;
+      if (beyond) {
+        if (pending.isNotEmpty) await resume();
+        if (!active()) return;
+        bridge = _bridge(queue, entrances, left, top, right, bottom);
+        if (review != null) {
+          var opening = Rect.fromLTRB(
+            left.toDouble(),
+            top.toDouble(),
+            right + 1.0,
+            bottom + 1.0,
+          );
+          if (bridge != null) {
+            Offset center(int p) => Offset(p % width + .5, p ~/ width + .5);
+            final a = center(bridge.first), b = center(bridge.last);
+            opening = Rect.fromPoints(a, b).inflate(.5);
+            _reviewBridge = b - a;
+          }
+          final decision = await review(this, opening);
+          _reviewBridge = null;
+          if (decision == null || !matches(doc, ink, tolerance, gap)) {
+            cancel();
+            return;
+          }
+          if (decision) {
+            bridge = null;
+          } else if (bridge == null) {
+            continue;
+          }
+        } else if (bridge == null) {
+          continue;
+        }
       }
-      if (!decision) continue;
-      boundary._pass.addAll(queue);
-      pending.add(seed);
-      await finishPreparation();
+      // Clear only the temporary barrier. The original scan still checks
+      // selection, color, texture and soft edges on every newly reached run.
+      for (final p in queue) {
+        boundary._open(p % width, p ~/ width);
+      }
+      if (bridge != null) {
+        handled.addAll(bridge);
+        for (final p in bridge) {
+          boundary._seal(p % width, p ~/ width);
+        }
+      }
+      pending.addAll(entrances);
+      if (beyond) await resume();
     }
+    _resolvingGaps = false;
+    boundary._resolved = true;
+    if (pending.isEmpty && !_measuring && boundary._repairSeeds.isNotEmpty) {
+      _cleanup = _repairCorners().iterator;
+    }
+    if (!complete && active()) await resume();
   }
 
   /// Bound speculative time and storage. Preserve progress when either limit is
   /// reached, then finish the same scan after release.
   Future<void> warm() => _warming ??= _advance(hover: true);
   Future<void> finishPreparation({
+    ReviewGap? review,
     bool Function()? continueWork,
     void Function(Map<int, Path>?)? onProgress,
   }) async {
@@ -942,6 +1007,12 @@ class PreparedFill {
         continueWork: continueWork,
         onProgress: onProgress,
       );
+    if (complete &&
+        !cancelled &&
+        boundary._questions.isNotEmpty &&
+        !boundary._resolved) {
+      await _resolveGaps(review, continueWork, onProgress);
+    }
   }
 
   Future<void> _advance({
@@ -963,6 +1034,8 @@ class PreparedFill {
           _line();
           if (pending.isEmpty &&
               !_measuring &&
+              !_resolvingGaps &&
+              boundary._questions.isEmpty &&
               boundary._repairSeeds.isNotEmpty) {
             _cleanup = _repairCorners().iterator;
           }
@@ -1119,8 +1192,8 @@ class _FillBoundary {
     this.selecting = false,
     this.texture,
   });
-  Set<int>? _questions;
-  final _pass = <int>{};
+  final _questions = <int>{};
+  bool _resolved = false;
   final bool collectEdges, selecting;
   final int Function(int, int)? texture;
   final int? linkedColor;
@@ -1193,11 +1266,7 @@ class _FillBoundary {
     if (diagonal) return false;
     if (gap == 0 || _isGap(x, y) == _seedInGap) return true;
     if (!_seedInGap) {
-      if (_questions != null) {
-        final p = y * width + x;
-        if (_pass.contains(p)) return true;
-        _questions!.add(p);
-      }
+      if (!_resolved) _questions.add(y * width + x);
       _markEdge(key, bit);
     }
     return false;
@@ -1326,6 +1395,21 @@ class _FillBoundary {
     if (alpha == 0) return 0;
     int channel(int c) => (replaced(c) * 255 / alpha).round().clamp(0, 255);
     return alpha << 24 | channel(0) << 16 | channel(1) << 8 | channel(2);
+  }
+
+  void _seal(int x, int y) {
+    const side = Sketch.tileSize;
+    final key = y ~/ side * Sketch._stride + x ~/ side;
+    _gapMask(x ~/ side, y ~/ side);
+    final bit = y % side * side + x % side;
+    (closed[key] ??= Uint8List(Sketch.tilePixels ~/ 8))[bit >> 3] |=
+        1 << (bit & 7);
+  }
+
+  void _open(int x, int y) {
+    const side = Sketch.tileSize;
+    final bit = y % side * side + x % side;
+    _gapMask(x ~/ side, y ~/ side)![bit >> 3] &= ~(1 << (bit & 7));
   }
 
   bool _isGap(int x, int y) {

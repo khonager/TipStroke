@@ -110,7 +110,10 @@ Choose **Automatic** to return to closing 1 px breaks, or **Off** to
 disable gap handling.
 
 The canvas pans and zooms to circle each reachable opening with unfilled
-space beyond it. Drag or pinch to inspect the surrounding lines. Tap
+space beyond it. When two loose ends can be joined safely, a dashed line
+shows where **Keep closed** will stop the paint. More complex openings
+keep the wider barrier. Paint follows intact curves even when the gap
+width is large. Drag or pinch to inspect the surrounding lines. Tap
 **Recenter gap** to return to the opening. The original view returns when
 you finish or cancel. Large widths can also catch intentional narrow passages.
 **Keep closed** treats the opening as a barrier for this fill only.
