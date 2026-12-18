@@ -5,13 +5,15 @@ device=$1
 derived=$2
 result=$3
 shift 3
-xcrun simctl boot "$device"
-xcrun simctl bootstatus "$device" -b
 build_args=(-workspace ios/Runner.xcworkspace -scheme Runner -configuration Debug
   -destination "platform=iOS Simulator,id=$device" -parallel-testing-enabled NO
   -derivedDataPath "$derived"
   'OTHER_SWIFT_FLAGS=$(inherited) -D TIPSTROKE_FLUTTER_HOST' CODE_SIGNING_ALLOWED=NO)
-xcodebuild build-for-testing "${build_args[@]}"
+# Keep the cold simulator and its background services out of the compiler's
+# memory budget. Building for a destination only needs its device ID.
+xcodebuild build-for-testing -quiet "${build_args[@]}"
+echo "Booting the simulator for installation"
+xcrun simctl bootstatus "$device" -b
 app_id=de.khonager.tipstroke
 xcrun simctl install "$device" "$derived/Build/Products/Debug-iphonesimulator/TipStroke.app"
 container=$(xcrun simctl get_app_container "$device" "$app_id" data)

@@ -84,7 +84,7 @@ jobs:
       result-artifact: ${{ steps.result.outputs.artifact-id }}
     if: ${{ !cancelled() && !failure() }}
     runs-on: xcode-27
-    timeout-minutes: ${{ inputs.episode_export && 120 || 35 }}
+    timeout-minutes: ${{ inputs.episode_export && 120 || 60 }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4

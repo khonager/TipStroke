@@ -1,5 +1,7 @@
 # TipStroke work board
 
+**CI · Mobile builds** routes Flutter engine requests past Maven Central after a release build hit HTTP 429. The iPhone and iPad test jobs now build before booting the simulator. Check the [Android dev release](../.github/workflows/dev-release.yml), [simulator tests](../.github/workflows/flutter-lab-ios.yml) and [codec round trip](../.github/workflows/flutter-media-codecs.yml) on the next push for runner timings and results.
+
 **Animation · Portrait tablets** now reserve separate space for the timeline, tip dock and selection controls. [Tablet tests](../test/tablet_timeline_test.dart) cover both physical turns, portrait windows, safe insets, enlarged text, frame selection, scrubbing and Motion guides. Verify the layout with a pen on a landscape-locked Android tablet and an iPad.
 
 **Layers · Preview preferences** adds five backgrounds and a choice of whole canvas or artwork bounds. [Thumbnail tests](../test/layer_thumbnail_test.dart) cover rendered colors, sparse ink, rotation, cache reuse and saved preferences. [Panel tests](../test/layers_panel_test.dart) cover narrow layout and undo history. Check thumbnail contrast and scrolling on Android and iPad with densely painted layers.
