@@ -99,7 +99,9 @@ current color. Start across the strip to drag a tip or along it to scroll.
 Drag the eraser to clear the connected area on the active paint layer. These
 drops leave the equipped tool alone. Tip fills fit a single dab to the connected area, or a single stroke
 along its long axis for elongated regions. The brush engine renders the mark
-at up to 384 px per side and scales it to the fill. Pencil uses side shading. Dither keeps its checkerboard alignment. Selections and alpha lock
+at up to 384 px per side and scales it to the fill. Pencil uses side shading. Manga dots and hatching use the same
+size, spacing and canvas alignment as a drawn stroke, regardless of the
+fill area. Dither keeps its checkerboard alignment. Selections and alpha lock
 apply, and eraser drops require unlocked alpha. Each drop undoes in one step.
 
 For uncertain outlines, choose **Tools → Bucket fill → Close outline gaps →

@@ -1,6 +1,6 @@
 # Editable strokes
 
-**M4 · Tip drops** fit one temporary dab or stroke to the measured fill area for a single raster fill edit. The sample never enters the drawing’s editable stroke list. [Tests](../test/tip_drop_test.dart) cover pencil grain, shared texture buffers, pixel patterns, erasing and undo. The oval and horizontal/vertical strip fixtures check flat and soft tips. Next, check custom image stamps and magnified grain on large tablet canvases.
+**M4 · Tip drops** fit one temporary dab or stroke to the measured fill area for a single raster fill edit. Manga screens sample their original grain in document coordinates. Tests compare all six screens with hand-drawn strokes on blank canvases and offset selections wider than the swatch limit. The sample never enters the drawing’s editable stroke list. [Tests](../test/tip_drop_test.dart) cover pencil grain, shared texture buffers, pixel patterns, erasing and undo. The oval and horizontal/vertical strip fixtures check flat and soft tips. Next, check custom image stamps and magnified grain on large tablet canvases.
 
 **M4 live size** · Editable samples and sparse reveal changes retain mid-stroke diameter changes. Last-stroke and timeline tests exercise replay. Xiaomi hardware sizing works in contact. Next, check whether rapid repeated key presses retain the same taper after recoloring on device.
 

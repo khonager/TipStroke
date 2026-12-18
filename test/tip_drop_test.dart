@@ -131,6 +131,48 @@ void main() {
     expect(doc.allocatedTileCount, 0);
   });
   setUp(() => rootBundle.evict('assets/brushes/android_presets.json'));
+  for (final (pattern, scale) in [
+    ('dots-10', null),
+    ('dots-30', null),
+    ('dots-50', null),
+    ('dots-30', 21.0),
+    ('hatch', null),
+    ('crosshatch', null),
+    ('lines', null),
+  ]) {
+    test(
+      'Manga $pattern at ${scale ?? "default"} matches drawing across tiles',
+      () async {
+        final brush = await preset('manga-$pattern-v1');
+        if (scale != null) brush.grainScale = scale;
+        final drawn = Sketch(width: 615, height: 110)
+          ..tool = DrawingTool.pen
+          ..libraryBrush = brush
+          ..size = 96
+          ..color = ink;
+        drawn.start(const Offset(2, 55), 1, 0, 0);
+        drawn.extend(const Offset(613, 55), 1, 0, 0);
+        drawn.finish();
+        for (final area in [null, const Rect.fromLTWH(21, 17, 570, 74)]) {
+          final filled = Sketch(width: 615, height: 110)
+            ..selection = area
+            ..color = ink;
+          expect(await filled.dropTip(120, 55, brush: brush), isTrue);
+          var marks = 0;
+          for (var y = 40; y < 72; y++) {
+            for (var x = 25; x < 590; x++) {
+              final expected = drawn.read(x, y);
+              if (expected != 0) marks++;
+              if (filled.read(x, y) != expected)
+                fail('Mismatch at $x,$y in $area');
+            }
+          }
+          expect(marks, inExclusiveRange(0, 565 * 32));
+        }
+      },
+    );
+  }
+
   test('live review only exposes reached rooms and cancel removes the whole preview', () async {
     final doc = rooms();
     final gap = doc.suggestedFillGap(3, 3);

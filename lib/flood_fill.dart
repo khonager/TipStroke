@@ -137,6 +137,22 @@ extension FloodFill on Sketch {
         final pigment = Sketch.blend(0, ink, opacity);
         plan._texture = (x, y) =>
             mode == PixelTip.dither && (x + y).isOdd ? 0 : pigment;
+      } else if (brush != null &&
+          brush.grainOnCanvas &&
+          brush.grainType == 'IMAGE' &&
+          brush.shape == 'ROUND' &&
+          brush.edgeHardness == 1 &&
+          brush.stampGrain != null) {
+        // Manga screens repeat in document pixels. Fitting a swatch would
+        // change both the dot pitch and the origin of the pattern.
+        final grain = brush.stampGrain!;
+        final opacity = brush.opacityAt(1) * brush.flow;
+        plan._texture = (x, y) => Sketch.blend(
+          0,
+          ink,
+          opacity * grain.sample(x.toDouble(), y.toDouble()),
+        );
+        plan._repeatsOnTile = Sketch.tileSize % grain.period == 0;
       } else {
         plan._fitted = _FittedTip(this, drawingTool, brush, ink);
         plan._texture = plan._fitted!.sample;
@@ -502,6 +518,7 @@ class PreparedFill {
   final Object tileRevision;
   final Map<int, Uint32List> source;
   final _SelectionCorners? corners;
+  bool _repeatsOnTile = true;
   _FittedTip? _fitted;
   bool get _measuring => _fitted != null && _fitted!.pixels == null;
   int Function(int, int)? _texture;
@@ -655,8 +672,8 @@ class PreparedFill {
       final h = math.min(edge, height - y);
       for (var x = 0; x < width; x += edge) {
         final w = math.min(edge, width - x);
-        // Only solid colors and pixel patterns repeat on tile boundaries.
-        final unique = fitted != null && fitted.solid == null;
+        final unique =
+            !_repeatsOnTile || (fitted != null && fitted.solid == null);
         Uint32List paintTile() {
           final tile = Uint32List(Sketch.tilePixels);
           for (var row = 0; row < h; row++) {
