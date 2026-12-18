@@ -63,7 +63,7 @@ extension FloodFill on Sketch {
     final stroke = thickness.isEmpty ? 1 : thickness[thickness.length ~/ 2];
     final span = (spans[1] + spans[2]) ~/ 2;
     return math
-        .max(span ~/ 4, stroke * 6)
+        .max((span * .30).round(), stroke * 6)
         .clamp(1, math.max(1, math.min(maxFillGap, span ~/ 2)));
   }
 
@@ -769,6 +769,7 @@ class PreparedFill {
     visited.clear();
     boundary._questions.clear();
     boundary.closed.clear();
+    boundary._grain.clear();
     boundary._expandedEdges.clear();
     boundary._repairSeeds.clear();
     source.clear();
@@ -1050,6 +1051,7 @@ class PreparedFill {
           final value = source[_key(nx, ny)]?[_bit(nx, ny)] ?? 0;
           if (!boundary._matches(layer.paintPixel(value))) continue;
           if (boundary._isGap(nx, ny)) {
+            if (boundary._isGrain(nx, ny)) continue;
             handled.add(n);
             candidates.remove(n);
             queue.add(n);
@@ -1233,7 +1235,8 @@ class PreparedFill {
         final point = queue[i], cx = point % width, cy = point ~/ width;
         final a = alpha(cx, cy);
         if (a == 255 || !pocket.add(point)) continue;
-        if (pocket.length > 48 ||
+        if (boundary._isGrain(cx, cy) ||
+            pocket.length > 48 ||
             cx == 0 ||
             cy == 0 ||
             cx == width - 1 ||
@@ -1398,7 +1401,7 @@ class _FillBoundary {
     if (diagonal) return false;
     if (gap == 0 || _isGap(x, y) == _seedInGap) return true;
     if (!_seedInGap) {
-      if (!_resolved) _questions.add(y * width + x);
+      if (!_resolved && !_isGrain(x, y)) _questions.add(y * width + x);
       _markEdge(key, bit);
     }
     return false;
@@ -1544,6 +1547,17 @@ class _FillBoundary {
     _gapMask(x ~/ side, y ~/ side)![bit >> 3] &= ~(1 << (bit & 7));
   }
 
+  // These barriers join repeated texture marks for connectivity only.
+  // Never send them through the question queue or change the source ink.
+  final _grain = <int, Uint8List>{};
+  bool _isGrain(int x, int y) {
+    if (_grain.isEmpty) return false;
+    const side = Sketch.tileSize;
+    final bit = y % side * side + x % side;
+    final bits = _grain[y ~/ side * Sketch._stride + x ~/ side];
+    return bits != null && bits[bit >> 3] & (1 << (bit & 7)) != 0;
+  }
+
   bool _isGap(int x, int y) {
     const side = Sketch.tileSize;
     final tx = x ~/ side, ty = y ~/ side, bit = y % side * side + x % side;
@@ -1558,7 +1572,7 @@ class _FillBoundary {
     const side = Sketch.tileSize;
     // Include a halo so boundaries connect across sparse tile seams. Empty
     // neighborhoods have no contours to close.
-    final halo = gap + 1;
+    final halo = gap + 1 + _FillGrain.margin;
     final extent = side + 2 * halo;
     final left = tx * side - halo, top = ty * side - halo;
     Uint8List? input;
@@ -1599,7 +1613,13 @@ class _FillBoundary {
       }
     }
     if (input == null) return null;
+    final tileKey = ty * Sketch._stride + tx;
+    final grain = _FillGrain(input, extent).join(halo);
     Uint8List? mask;
+    if (grain != null) {
+      _grain[tileKey] = grain;
+      mask = Uint8List.fromList(grain);
+    }
     // At the default 1 px setting the square closing has a direct test:
     // all four 2×2 windows containing this pixel must touch a barrier.
     // Also close diagonal breaks with a continuation on either side.
@@ -1645,7 +1665,8 @@ class _FillBoundary {
     }
 
     // Visit each diagonal once, including the halo. A continuation on
-    // either side distinguishes a broken line from a right angle.
+    // either side must also face the break. Otherwise a wide scan can
+    // cut across the inside of a bend or the two sides of a corner.
     final pixels = input;
     for (final dx in [-1, 1]) {
       final step = extent + dx;
@@ -1659,6 +1680,9 @@ class _FillBoundary {
           if (last >= 0 &&
               y - last > 1 &&
               y - last <= gap + 1 &&
+              ((pixels[i - dx] == 0 && pixels[i - extent] == 0) ||
+                  (pixels[i - (y - last) * step + dx] == 0 &&
+                      pixels[i - (y - last) * step + extent] == 0)) &&
               (continued ||
                   (x + dx >= 0 &&
                       x + dx < extent &&

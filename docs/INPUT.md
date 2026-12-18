@@ -109,6 +109,13 @@ There is no width to choose in this mode. The same choice applies to color,
 tip and eraser drops in this editor. Pick **Off** to disable gap handling
 or choose **Close up to** for a fixed width without questions.
 
+With gap handling enabled, TipStroke treats repeating spaces in dots,
+hatching and pixel Dither as part of the outline, even at the default
+1 px setting. These spaces stay transparent. **Ask about gaps** looks
+for breaks in the pattern. A short break that matches the spacing can
+blend into the texture. **Off** follows the actual pixels, including
+open paths between dots.
+
 Paint appears as the fill advances and pauses at each opening with unfilled
 space beyond it. The canvas zooms to a ring around the opening. The dashed
 line marks the proposed cut between loose tips or the direction of a narrow

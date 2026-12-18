@@ -30,6 +30,7 @@ part 'character.dart';
 part 'shadow_pull.dart';
 part 'flood_fill.dart';
 part 'fill_bridge.dart';
+part 'fill_grain.dart';
 part 'smart_selection.dart';
 part 'color_push.dart';
 part 'pixel_tip.dart';

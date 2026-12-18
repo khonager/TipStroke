@@ -72,7 +72,9 @@ extension _FillBridge on PreparedFill {
     for (var y = top; y <= bottom; y++) {
       for (var x = left; x <= right; x++) {
         final value = source[_key(x, y)]?[_bit(x, y)] ?? 0;
-        cells[local(y * width + x)] = boundary._matches(layer.paintPixel(value))
+        cells[local(y * width + x)] =
+            boundary._matches(layer.paintPixel(value)) &&
+                !boundary._isGrain(x, y)
             ? open
             : wall;
       }
