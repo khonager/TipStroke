@@ -147,21 +147,90 @@ void main() {
       await t.tap(finder);
       await t.pumpAndSettle();
     }
-    await t.tapAt(view.screen(7, 12));
+    final before = view.screen(7, 12);
+    final zoom = view.paper.zoom as double;
+    await t.tapAt(before);
     await t.pumpAndSettle();
     expect(find.text('Fill through this gap?'), findsOneWidget);
-    await t.tap(find.byTooltip('Locate on layer'));
+    await t.tap(find.byTooltip('Cancel fill'));
     await t.pumpAndSettle();
-    expect(find.byTooltip('Magnify gap'), findsOneWidget);
+    expect(view.screen(7, 12), before);
+    expect(doc.undoCount, 0);
+    expect(doc.read(7, 12), 0);
+    if (find.byTooltip('Close outline gaps').evaluate().isEmpty) {
+      await t.tap(find.byKey(const ValueKey('dock-tools')));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Bucket fill'));
+      await t.pumpAndSettle();
+    }
+    await t.tap(find.byTooltip('Close outline gaps'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Ask up to 8 px'));
+    await t.pumpAndSettle();
+    expect(find.text('Ask · 8 px'), findsOneWidget);
+    await t.tapAt(before);
+    await t.pumpAndSettle();
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(view.paper.zoom, greaterThan(zoom));
+    final marker = find.byKey(const ValueKey('fill-gap-marker'));
+    final focus = t.getCenter(marker);
+    expect((view.screen(16.5, 9.5) - focus).distance, lessThan(.1));
+    expect(focus.dy, lessThan(390));
+    await t.dragFrom(focus, const Offset(45, 70));
+    await t.pumpAndSettle();
+    expect(t.getCenter(marker), isNot(focus));
+    await t.tap(find.byTooltip('Recenter gap'));
+    await t.pumpAndSettle();
+    expect((t.getCenter(marker) - focus).distance, lessThan(.1));
     await t.tap(find.text('Fill through'));
     await t.pumpAndSettle();
+    expect((view.screen(32.5, 20.5) - focus).distance, lessThan(.1));
     await t.tap(find.text('Keep closed'));
     await t.pumpAndSettle();
+    expect(marker, findsNothing);
+    expect(view.screen(7, 12), before);
     expect(doc.read(24, 12), ink);
     expect(doc.read(40, 12), 0);
     expect(doc.undoCount, 1);
     await view.close();
   });
+
+  for (final slope in [0, 1, 2, -2]) {
+    for (final count in [1, 12, 40, 64]) {
+      test(
+        'review one $count px break across tile seam, slope $slope/2',
+        () async {
+          final doc = Sketch(width: 256, height: 256)..color = ink;
+          final tiles = <int, Uint32List>{};
+          for (var y = 0; y < 256; y++) {
+            if (y >= 128 - count ~/ 2 && y < 128 - count ~/ 2 + count) continue;
+            final x = (128 + (y - 128) * slope ~/ 2).clamp(0, 255);
+            (tiles[y ~/ 128 * 2 + x ~/ 128] ??= Uint32List(
+              Sketch.tilePixels,
+            ))[y % 128 * 128 + x % 128] = 0xff000000;
+          }
+          doc.addImportedTiles(0, tiles);
+          final plan = doc.prepareFill(20, 128, ink, gap: count)!;
+          final gaps = <Rect>[];
+          await plan.prepareDrop((_, rect) async {
+            gaps.add(rect);
+            return false;
+          });
+          expect(gaps, hasLength(1));
+          expect(gaps.single.height, count);
+          expect(plan.commit(), true);
+          expect(doc.read(235, 128), 0);
+          doc.undo();
+          final open = doc.prepareFill(20, 128, ink, gap: count - 1)!;
+          await open.prepareDrop(
+            (_, rect) async => fail('unexpected gap $rect'),
+          );
+          expect(open.commit(), true);
+          expect(doc.read(235, 128), ink);
+        },
+      );
+    }
+  }
 
   test('review openings in reachable order and commit one edit', () async {
     final doc = rooms();

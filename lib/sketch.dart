@@ -29,6 +29,7 @@ part 'selection_edits.dart';
 part 'character.dart';
 part 'shadow_pull.dart';
 part 'flood_fill.dart';
+part 'smart_selection.dart';
 part 'color_push.dart';
 part 'pixel_tip.dart';
 part 'bubble_tip.dart';

@@ -1,5 +1,7 @@
 part of 'sketch.dart';
 
+const maxFillGap = 64;
+
 /// Return true to cross this opening, false to seal it, or null to abort.
 typedef ReviewGap = Future<bool?> Function(PreparedFill fill, Rect opening);
 
@@ -33,7 +35,15 @@ extension FloodFill on Sketch {
         y >= height ||
         !selectionContains(x, y))
       return null;
-    return PreparedFill._(this, layer, x, y, ink, tolerance, gap.clamp(0, 4));
+    return PreparedFill._(
+      this,
+      layer,
+      x,
+      y,
+      ink,
+      tolerance,
+      gap.clamp(0, maxFillGap),
+    );
   }
 
   EditableFill? beginEditableFill(
@@ -43,7 +53,7 @@ extension FloodFill on Sketch {
     int gap = 0,
     PreparedFill? prepared,
   }) {
-    gap = gap.clamp(0, 4);
+    gap = gap.clamp(0, maxFillGap);
     final first = prepared?.matches(this, color, tolerance, gap) == true
         ? prepared
         : prepareFill(x, y, color, tolerance: tolerance, gap: gap);
@@ -109,7 +119,7 @@ extension FloodFill on Sketch {
     PreparedFill? prepared,
     void Function(PreparedFill)? onPreparing,
   }) async {
-    gap = gap.clamp(0, 4);
+    gap = gap.clamp(0, maxFillGap);
     if (prepared != null && !prepared.matches(this, color, tolerance, gap)) {
       prepared.cancel();
       prepared = null;
@@ -414,20 +424,22 @@ class PreparedFill {
     this.y,
     this.ink,
     this.tolerance,
-    this.gap,
-  ) : source = Map.of(layer.existingTiles),
-      alphaLocked = layer.alphaLocked,
-      erasingLockedLayer = layer.alphaLocked && doc.tool == DrawingTool.eraser,
-      generation = doc.generation,
-      frame = layer.frameId,
-      selection = doc.region,
-      tileRevision = doc._preparedFillRevision ??= Object(),
-      width = doc.width,
-      height = doc.height,
-      target = doc.read(x, y) {
-    if ((target != ink || tolerance != 0) &&
-        !erasingLockedLayer &&
-        (!alphaLocked || source.isNotEmpty)) {
+    this.gap, {
+    this.corners,
+  }) : source = Map.of(layer.existingTiles),
+       alphaLocked = layer.alphaLocked,
+       erasingLockedLayer = layer.alphaLocked && doc.tool == DrawingTool.eraser,
+       generation = doc.generation,
+       frame = layer.frameId,
+       selection = corners == null ? doc.region : null,
+       tileRevision = doc._preparedFillRevision ??= Object(),
+       width = doc.width,
+       height = doc.height,
+       target = doc.read(x, y) {
+    if (corners != null ||
+        (target != ink || tolerance != 0) &&
+            !erasingLockedLayer &&
+            (!alphaLocked || source.isNotEmpty)) {
       pending.add(y * width + x);
     }
   }
@@ -439,6 +451,7 @@ class PreparedFill {
   final PixelSelection? selection;
   final Object tileRevision;
   final Map<int, Uint32List> source;
+  final _SelectionCorners? corners;
   _FittedTip? _fitted;
   bool get _measuring => _fitted != null && _fitted!.pixels == null;
   int Function(int, int)? _texture;
@@ -454,7 +467,8 @@ class PreparedFill {
     gap,
     selection,
     layer.linkedColor,
-    collectEdges: !alphaLocked,
+    collectEdges: corners == null && !alphaLocked,
+    selecting: corners != null,
     texture: _texture,
   );
   // Accumulate coarse coverage by scanline, once for each reached span.
@@ -468,6 +482,7 @@ class PreparedFill {
 
   void _markSpan(int row, int first, int end) {
     if (end <= first) return;
+    if (corners != null) return corners!.add(row, first, end);
     if (_measuring) {
       _fitted!.include(row, first, end);
       return;
@@ -685,7 +700,7 @@ class PreparedFill {
   }
 
   void _setPixel(int key, int bit, int value) {
-    if (_measuring) return;
+    if (_measuring || corners != null) return;
     final tile = source[key];
     final old = tile?[bit] ?? 0;
     if (alphaLocked) value = Sketch._preserveAlpha(old, value);
@@ -748,7 +763,7 @@ class PreparedFill {
     final bits = visited[key] ??= Uint8List(Sketch.tilePixels ~/ 8);
     final start = bit >> 3;
     bits[start] = bits[start + 1] = bits[start + 2] = bits[start + 3] = 255;
-    if (_measuring) return;
+    if (_measuring || corners != null) return;
     final tile = source[key];
     final output = _after[key] ??= tile == null
         ? Uint32List(Sketch.tilePixels)
@@ -872,6 +887,11 @@ class PreparedFill {
           if (x + 1 < width) p + 1,
           if (y > 0) p - width,
           if (y + 1 < height) p + width,
+          // An eight-connected stroke blocks four-connected paint.
+          if (x > 0 && y > 0) p - width - 1,
+          if (x + 1 < width && y > 0) p - width + 1,
+          if (x > 0 && y + 1 < height) p + width - 1,
+          if (x + 1 < width && y + 1 < height) p + width + 1,
         ]) {
           final nx = n % width, ny = n ~/ width;
           if (handled.contains(n) || selection?.contains(nx, ny) == false)
@@ -882,7 +902,7 @@ class PreparedFill {
             handled.add(n);
             candidates.remove(n);
             queue.add(n);
-          } else if (!reached(nx, ny)) {
+          } else if ((nx == x || ny == y) && !reached(nx, ny)) {
             beyond = true;
           }
         }
@@ -1096,11 +1116,12 @@ class _FillBoundary {
     this.selection,
     this.linkedColor, {
     this.collectEdges = false,
+    this.selecting = false,
     this.texture,
   });
   Set<int>? _questions;
   final _pass = <int>{};
-  final bool collectEdges;
+  final bool collectEdges, selecting;
   final int Function(int, int)? texture;
   final int? linkedColor;
   final PixelSelection? selection;
@@ -1151,6 +1172,7 @@ class _FillBoundary {
     final bit = y % side * side + x % side;
     final value = linkedPaintPixel(source[key]?[bit] ?? 0, linkedColor);
     if (!_matches(value)) {
+      if (selecting) return false;
       final replacement = _replaceEdge(x, y, value);
       if (replacement != null) {
         underpaint(x, y, replacement);
@@ -1333,8 +1355,22 @@ class _FillBoundary {
             x1 = math.min(math.min(left + extent, ox + side), width);
         final y0 = math.max(top, oy),
             y1 = math.min(math.min(top + extent, oy + side), height);
-        input ??= Uint8List(extent * extent)
-          ..fillRange(0, extent * extent, _matches(0) ? 0 : 1);
+        if (input == null) {
+          input = Uint8List(extent * extent);
+          // Transparent pixels can be barriers on painted layers. Pixels
+          // outside the document never form a continuation of an outline.
+          if (!_matches(0)) {
+            final start = math.max(0, -left),
+                end = math.min(extent, width - left);
+            for (
+              int row = math.max(0, -top);
+              row < math.min(extent, height - top);
+              row++
+            ) {
+              input.fillRange(row * extent + start, row * extent + end, 1);
+            }
+          }
+        }
         for (int y = y0; y < y1; y++) {
           var src = (y - oy) * side + x0 - ox,
               dst = (y - top) * extent + x0 - left;
@@ -1384,34 +1420,77 @@ class _FillBoundary {
       if (mask != null) closedTileCount++;
       return mask;
     }
-    // A diagonal one-pixel stroke is a valid four-connected fill barrier.
-    // Square morphology alone can leave a missing pixel in a thin diagonal.
-    // Require a continuation at one end to avoid bridging two sides of a
-    // normal right-angle corner.
-    final diagonals = [extent - 1, extent + 1];
-    for (int y = 0; y < side; y++) {
-      for (int x = 0; x < side; x++) {
-        final i = (y + halo) * extent + x + halo;
-        if (input[i] != 0) continue;
-        for (final step in diagonals) {
-          var back = 1;
-          while (back <= gap && input[i - back * step] == 0) {
-            back++;
+    void mark(int x, int y) {
+      x -= halo;
+      y -= halo;
+      if (x < 0 || y < 0 || x >= side || y >= side) return;
+      final bit = y * side + x;
+      (mask ??= Uint8List(Sketch.tilePixels ~/ 8))[bit >> 3] |= 1 << (bit & 7);
+    }
+
+    // Visit each diagonal once, including the halo. A continuation on
+    // either side distinguishes a broken line from a right angle.
+    final pixels = input;
+    for (final dx in [-1, 1]) {
+      final step = extent + dx;
+      for (var line = 0; line < 2 * extent - 1; line++) {
+        var x = line < extent ? line : (dx > 0 ? 0 : extent - 1);
+        var y = line < extent ? 0 : line - extent + 1;
+        var last = -1, continued = false;
+        for (; x >= 0 && x < extent && y < extent; x += dx, y++) {
+          final i = y * extent + x;
+          if (pixels[i] == 0) continue;
+          if (last >= 0 &&
+              y - last > 1 &&
+              y - last <= gap + 1 &&
+              (continued ||
+                  (x + dx >= 0 &&
+                      x + dx < extent &&
+                      y + 1 < extent &&
+                      pixels[i + step] != 0))) {
+            for (var d = 1; d < y - last; d++) {
+              mark(x - dx * d, y - d);
+            }
           }
-          if (back > gap) continue;
-          var forward = 1;
-          while (back + forward <= gap + 1 && input[i + forward * step] == 0) {
-            forward++;
-          }
-          if (back + forward <= gap + 1 &&
-              (input[i - (back + 1) * step] != 0 ||
-                  input[i + (forward + 1) * step] != 0)) {
-            final bit = y * side + x;
-            (mask ??= Uint8List(Sketch.tilePixels ~/ 8))[bit >> 3] |=
-                1 << (bit & 7);
-            break;
+          continued = last >= 0 && last == y - 1;
+          last = y;
+        }
+      }
+    }
+
+    // Thin sloping strokes can end on different rows AND diagonals.
+    // Join facing endpoints only. Bound the work on noisy, stippled tiles.
+    final tips = <({int x, int y, int dx, int dy})>[];
+    for (var y = 1; y < extent - 1; y++) {
+      for (var x = 1; x < extent - 1; x++) {
+        final i = y * extent + x;
+        if (pixels[i] == 0) continue;
+        var count = 0, dx = 0, dy = 0;
+        for (var v = -1; v <= 1; v++) {
+          for (var u = -1; u <= 1; u++) {
+            if ((u != 0 || v != 0) && pixels[i + v * extent + u] != 0) {
+              count++;
+              dx -= u;
+              dy -= v;
+            }
           }
         }
+        if (count != 1) continue;
+        for (var k = tips.length - 1; k >= 0 && k >= tips.length - 64; k--) {
+          final a = tips[k];
+          final w = x - a.x, h = y - a.y;
+          if (h > gap + 1) break;
+          final n = math.max(w.abs(), h);
+          if (n < 2 || n > gap + 1 || w == 0 || h == 0 || w.abs() == h)
+            continue;
+          if ((w * a.dy - h * a.dx).abs() > w * a.dx + h * a.dy ||
+              (w * dy - h * dx).abs() > -w * dx - h * dy)
+            continue;
+          for (var d = 1; d < n; d++) {
+            mark(a.x + (w * d / n).round(), a.y + (h * d / n).round());
+          }
+        }
+        tips.add((x: x, y: y, dx: dx, dy: dy));
       }
     }
     // Sliding binary windows keep each pass linear, independent of gap size.

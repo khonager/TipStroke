@@ -103,13 +103,16 @@ at up to 384 px per side and scales it to the fill. Pencil uses side shading. Di
 apply, and eraser drops require unlocked alpha. Each drop undoes in one step.
 
 For uncertain outlines, choose **Tools → Bucket fill → Close outline gaps →
-Ask about gaps**. This uses the current gap width (1–4 document pixels).
-Choose a width first to change the detection range. The choice lasts in the
-current editor and also applies to color, tip and eraser drops. Choose a
-numeric automatic setting or **Off** to stop asking.
+Ask about gaps**. Review starts at 12 document pixels or your current
+width if larger. Open the menu again to change **Ask up to** from 1 to 64 px.
+The setting also applies to color, tip and eraser drops in this editor.
+Choose **Automatic** to return to closing 1 px breaks, or **Off** to
+disable gap handling.
 
-The magnifier circles each reachable opening with unfilled space beyond it.
-Blue marks the area reached so far. Use **Locate on layer** for context.
+The canvas pans and zooms to circle each reachable opening with unfilled
+space beyond it. Drag or pinch to inspect the surrounding lines. Tap
+**Recenter gap** to return to the opening. The original view returns when
+you finish or cancel. Large widths can also catch intentional narrow passages.
 **Keep closed** treats the opening as a barrier for this fill only.
 **Fill through** continues into the next area and checks for further gaps.
 **Cancel fill** discards every decision. The review works on the active
@@ -203,7 +206,16 @@ palette, and history controls.
 
 ### Selection and Reference strokes
 
-Tap **Select** to open the compact panel. The first picker offers Rectangle, Lasso, Ellipse and Polygon. The second offers New, Add, Subtract and Intersect. **Select all** covers the whole canvas. For a polygon, tap three or more corners and tap the first dot to close it. During a stylus rectangle or ellipse drag, hold a finger on the canvas to constrain it to a square or circle.
+Tap **Select** to open the compact panel. The first picker offers Rectangle, Lasso, Ellipse, Polygon and Magic wand. The second offers New, Add, Subtract and Intersect. **Select all** covers the whole canvas. For a polygon, tap three or more corners and tap the first dot to close it. During a stylus rectangle or ellipse drag, hold a finger on the canvas to constrain it to a square or circle.
+
+Choose **Select → Selection shape → Magic wand** and tap a visible paint layer.
+The wand selects connected pixels matching the tapped color and opacity.
+Adjust **Tolerance** before or after tapping. Zero requires an exact match.
+Higher values allow larger differences in each color channel and alpha, up to 255.
+**Gaps** optionally closes small breaks up to 64 document pixels for selection only.
+Use **Modify** with Add, Subtract or Intersect to combine areas. Adjustments
+recalculate the last tap against the original selection and leave paint untouched.
+
 
 With a selection active, **Modify** brings back the two pickers. Use New to replace the selection, Add to join areas, Subtract to remove part of it, or Intersect to keep the overlap. You can start inside the current boundary. Completing the shape returns to the action row. **Done** leaves Modify without drawing another shape.
 

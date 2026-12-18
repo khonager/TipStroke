@@ -532,6 +532,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    _wandTimer?.cancel();
     doc.clearStrokeSession();
     _transform?.dispose();
     FileDrops.remove(context);
@@ -605,6 +606,75 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       _changed();
     } else {
       setState(() {});
+    }
+  }
+
+  int _wandTolerance = 16, _wandGap = 0, _wandRequest = 0;
+  Timer? _wandTimer;
+  Offset? _wandSeed;
+  PixelSelection? _wandBase, _wandResult;
+  SelectionOperation _wandOperation = SelectionOperation.replace;
+  int? _wandGeneration, _wandLayer;
+
+  bool get _canRefineWand => _wandSeed != null &&
+      doc.generation == _wandGeneration && doc.activeLayer == _wandLayer &&
+      identical(doc.region, _wandResult);
+
+  void _resetWand() {
+    _wandTimer?.cancel();
+    _wandRequest++;
+    _wandSeed = null;
+    _wandBase = _wandResult = null;
+  }
+
+  Future<void> _selectConnected(Offset point, {bool refine = false}) async {
+    _wandTimer?.cancel();
+    if (!refine) {
+      _wandSeed = point;
+      _wandBase = _wandResult = doc.region;
+      _wandOperation = selectionOperation;
+      _wandGeneration = doc.generation;
+      _wandLayer = doc.activeLayer;
+    }
+    final request = ++_wandRequest;
+    final sketch = doc;
+    bool valid() => mounted && request == _wandRequest && identical(doc, sketch) &&
+        doc.tool == DrawingTool.select && selectionShape == SelectionShape.wand &&
+        !doc.hasFloatingMove && _transform == null && _canRefineWand;
+    final region = await sketch.smartSelection(
+      point.dx.floor(), point.dy.floor(),
+      tolerance: _wandTolerance, gap: _wandGap, continueWork: valid,
+    );
+    if (!valid()) return;
+    if (region == null) {
+      _resetWand();
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Tap inside a visible paint layer.')),
+      );
+      return;
+    }
+    setState(() {
+      doc.region = _wandResult = _wandBase?.combined(region, _wandOperation) ?? region;
+      _finishModification();
+    });
+  }
+
+  void _adjustWand({int? tolerance, int? gap}) {
+    setState(() {
+      _wandTolerance = tolerance ?? _wandTolerance;
+      _wandGap = gap ?? _wandGap;
+    });
+    if (!_canRefineWand) return;
+    _wandTimer?.cancel();
+    _wandRequest++;
+    if (tolerance != null && doc.width * doc.height > 262144) {
+      _wandTimer = Timer(const Duration(milliseconds: 75), () {
+        if (mounted && _canRefineWand && doc.tool == DrawingTool.select) {
+          _selectConnected(_wandSeed!, refine: true);
+        }
+      });
+    } else {
+      _selectConnected(_wandSeed!, refine: true);
     }
   }
 
@@ -1214,11 +1284,18 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
 
   String? colorAction;
   int tolerance = 0, fillGap = 1;
-  bool askAboutGaps = false;
+  bool askAboutGaps = false, _reviewingGaps = false;
 
   Future<bool?> _reviewGap(PreparedFill plan, Rect opening) async {
     if (!mounted || plan.cancelled) return null;
-    return reviewFillGap(context, plan, opening);
+    final canvas = surface.currentState;
+    if (canvas == null) return null;
+    setState(() => _reviewingGaps = true);
+    void focus() {
+      if (canvas.mounted) canvas._focusGap(opening);
+    }
+    focus();
+    return reviewFillGap(context, (dialog) => canvas.panelNavigation(dialog, review: true), focus);
   }
   bool filling = false, _blockingFill = false, committingPhoto = false;
   EditableFill? _editableFill;
@@ -1362,6 +1439,8 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       );
     } finally {
       _pendingFill = null;
+      _reviewingGaps = false;
+      surface.currentState?._restoreGap();
       if (mounted) setState(() => filling = _blockingFill = false);
     }
   }
@@ -1407,7 +1486,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       gap: fillGap,
       prepared: prepared,
     );
-    final duration = MediaQuery.disableAnimationsOf(context)
+    final duration = askAboutGaps || MediaQuery.disableAnimationsOf(context)
         ? 0
         : (brushPrefs?.gestures ?? initialGestures).fillAnimationMs;
     if (duration == 0) {
@@ -1464,6 +1543,8 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
         );
     } finally {
       _pendingFill = null;
+      _reviewingGaps = false;
+      surface.currentState?._restoreGap();
       _editableFill = null;
       if (mounted) {
         if (canvas?.mounted == true)
@@ -2565,13 +2646,23 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
             onTransformPhoto: () => _transformPhotoLayer(doc.layerId(doc.activeLayer)),
             modifying: _modifyingSelection,
             onModify: () => setState(() {
+              _resetWand();
               if (_modifyingSelection) {
                 _finishModification();
               } else {
                 _modifyingRegion = doc.region;
               }
             }),
-            onShape: (value) => setState(() => selectionShape = value),
+            wandControls: selectionShape == SelectionShape.wand &&
+                (doc.region == null || _modifyingSelection || _canRefineWand)
+                ? WandControls(tolerance: _wandTolerance, gap: _wandGap,
+                    onTolerance: (v) => _adjustWand(tolerance: v),
+                    onGap: (v) => _adjustWand(gap: v))
+                : null,
+            onShape: (value) => setState(() {
+              _resetWand();
+              selectionShape = value;
+            }),
             onOperation: (value) => setState(() => selectionOperation = value),
             redraw: () => setState(_finishModification),
             edited: () {
@@ -2653,6 +2744,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
                 ? (vector.pan ? DrawingAction.hand : null)
                 : colorAction == null ? drawingAction : null,
             modifyingSelection: _modifyingSelection,
+            onWand: _selectConnected,
             onSelection: () => setState(() {
               if (!_modifyingSelection &&
                   (_modifyingRegion != null || doc.region != null)) {
@@ -2782,7 +2874,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
                 maxWidth: turns.isOdd && !tabletRails ? 192 : 384,
                 maxHeight: turns.isOdd
                     ? tabletRails ? math.min(320, screen.width * .3) : 320
-                    : screen.height * .4,
+                    : screen.height * (landscapeRails && selectionShape == SelectionShape.wand ? .8 : .4),
               ),
               child: SingleChildScrollView(
                 primary: false,
@@ -2815,7 +2907,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
         SafeArea(
           top: !besideCamera,
           minimum: EdgeInsets.only(top: topInset),
-          child: controls,
+          child: Offstage(offstage: _reviewingGaps, child: controls),
         ),
       ],
     );
@@ -2839,7 +2931,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
         if (Navigator.canPop(context)) _exitEditor();
       },
       child: _FillGuard(
-        filling: filling,
+        filling: filling && !_reviewingGaps,
         blockingFill: _blockingFill,
         committingPhoto: committingPhoto,
         cancel: () {
@@ -3082,25 +3174,23 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
                               if (colorAction == 'fill')
                                 PopupMenuButton<int>(
                                   tooltip: 'Close outline gaps',
-                                  initialValue: askAboutGaps ? -1 : fillGap,
                                   onSelected: (gap) {
                                     _clearFillHover();
                                     setState(() {
-                                      askAboutGaps = gap == -1;
-                                      fillGap = askAboutGaps ? math.max(1, fillGap) : gap;
+                                      askAboutGaps = gap < 0;
+                                      fillGap = gap.abs();
                                     });
                                   },
                                   itemBuilder: (_) => [
                                     PopupMenuItem(
-                                      value: -1,
-                                      child: Text('Ask about gaps (up to ${math.max(1, fillGap)} px)'),
+                                      value: askAboutGaps ? 1 : -math.max(12, fillGap),
+                                      child: Text(askAboutGaps ? 'Automatic · 1 px' : 'Ask about gaps · ${math.max(12, fillGap)} px'),
                                     ),
-                                    for (int gap = 0; gap <= 4; gap++)
+                                    const PopupMenuDivider(),
+                                    for (final gap in gapWidths)
                                       PopupMenuItem(
-                                        value: gap,
-                                        child: Text(
-                                          gap == 0 ? 'Off' : 'Close up to $gap px',
-                                        ),
+                                        value: askAboutGaps ? -gap : gap,
+                                        child: Text(gap == 0 ? 'Off' : askAboutGaps ? 'Ask up to $gap px' : 'Close up to $gap px'),
                                       ),
                                   ],
                                   child: Padding(
@@ -3289,6 +3379,7 @@ class _Paper extends StatefulWidget {
     required this.drawingAction,
     required this.modifyingSelection,
     required this.onSelection,
+    required this.onWand,
     this.onColorPoint,
   });
   final ValueGetter<bool> canOnlyNavigate;
@@ -3316,6 +3407,7 @@ class _Paper extends StatefulWidget {
   final void Function(PenShortcut, Offset) onShortcut;
   final bool originalImageColors;
   final VoidCallback onSelection;
+  final ValueChanged<Offset> onWand;
   final ValueChanged<Offset>? onColorPoint;
   final VoidCallback onChanged, onOrientationChanged;
   final void Function({bool? changed}) onEraseEnd;
@@ -3914,6 +4006,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
   }
 
   void saveOrientation() {
+    if (_beforeGap != null) return;
     final turns = (rotation / (math.pi / 2)).round() % 4;
     if (widget.doc.galleryRotationQuarterTurns == turns) return;
     widget.doc.galleryRotationQuarterTurns = turns;
@@ -4646,6 +4739,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
     _laser.dispose();
     fingerSample.dispose();
     fillFeedback.dispose();
+    _gapMotion.dispose();
     fitAnimation.dispose();
     if (_fitTileFrame case final frame?) {
       WidgetsBinding.instance.cancelFrameCallbackWithId(frame);
@@ -4855,15 +4949,63 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
     return widget.doc.nib == InkNib.stabilized ? 48 : 0;
   }
 
+  _PageCamera? _beforeGap;
+  Rect? _gapOpening;
+  late Offset _gapFrom, _gapTo;
+  late double _startZoom, _endZoom;
+  late final AnimationController _gapMotion = AnimationController(
+    vsync: this, duration: const Duration(milliseconds: 260),
+  )..addListener(() {
+    final t = Curves.easeInOutCubic.transform(_gapMotion.value);
+    setState(() {
+      zoom = _startZoom + (_endZoom - _startZoom) * t;
+      pan = Offset.lerp(_gapFrom, _gapTo, t)!;
+    });
+  });
+
+  void _focusGap(Rect opening) {
+    _interruptFit();
+    _beforeGap ??= (zoom: zoom, pan: pan, rotation: rotation, fittedTurns: fittedTurns);
+    _gapOpening = opening;
+    _gapFrom = pan;
+    _startZoom = zoom;
+    final scale = math.min(256 / View.of(context).devicePixelRatio,
+        area.shortestSide / math.max(16.0, opening.size.longestSide * 3.5));
+    _endZoom = scale / base;
+    final focus = area.center(Offset.zero) +
+        rotate(Offset(0, -math.min(64.0, area.shortestSide * .18)), EditorDisplay.turnsOf(context) * math.pi / 2);
+    _gapTo = focus - _fitViewport.center -
+        rotate((opening.center - widget.doc.documentSize.center(Offset.zero)) * scale, rotation);
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _gapMotion.value = 1;
+    } else {
+      _gapMotion.forward(from: 0);
+    }
+  }
+
+  void _restoreGap() {
+    final camera = _beforeGap;
+    if (camera == null) return;
+    _gapMotion.stop();
+    setState(() {
+      _gapOpening = null;
+      _beforeGap = null;
+      zoom = camera.zoom;
+      pan = camera.pan;
+      rotation = camera.rotation;
+      fittedTurns = camera.fittedTurns;
+    });
+  }
+
   // Only the uncovered backdrop receives these contacts. Keep its camera
   // gestures independent of drawing tools, shortcuts and selection edits.
-  Widget panelNavigation(BuildContext dialog) {
+  Widget panelNavigation(BuildContext dialog, {bool review = false}) {
     final box = context.findRenderObject() as RenderBox;
     final transform = box.getTransformTo(null)..invert();
     final contacts = <int, Offset>{};
     Offset? tap;
     void finish(PointerEvent event) {
-      if (contacts.remove(event.pointer) == null || contacts.isNotEmpty) return;
+      if (contacts.remove(event.pointer) == null || contacts.isNotEmpty || review) return;
       if (tap != null && event is PointerUpEvent && dialog.mounted) {
         Navigator.of(dialog).maybePop();
       } else if (mounted) {
@@ -4875,6 +5017,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
       behavior: HitTestBehavior.opaque,
       onPointerDown: (e) {
         if (!mounted) return;
+        if (review) _gapMotion.stop();
         _interruptFit();
         final p = box.globalToLocal(e.position);
         tap = contacts.isEmpty ? p : null;
@@ -4893,7 +5036,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
           final a = old - other, b = p - other;
           if (a.distance > 1 && b.distance > 1) {
             _navigate((old + other) / 2, (p + other) / 2, b.distance / a.distance,
-              b.direction - a.direction);
+              review ? 0 : b.direction - a.direction);
           }
         }
         contacts[e.pointer] = p;
@@ -5328,7 +5471,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
       if (widget.selectionShape == SelectionShape.freehand) {
         if (lasso.isEmpty || (p - lasso.last).distance * base * zoom >= 1)
           lasso.add(p);
-      } else if (widget.selectionShape != SelectionShape.polygon) {
+      } else if (widget.selectionShape != SelectionShape.polygon && widget.selectionShape != SelectionShape.wand) {
         updateMarquee(p);
       }
       setState(() {});
@@ -5487,7 +5630,9 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
             if (!moveDragged && pickedUpPreviously) placeMove();
           } else {
             final point = logical(e.localPosition);
-            if (widget.selectionShape == SelectionShape.polygon) {
+            if (widget.selectionShape == SelectionShape.wand) {
+              widget.onWand(point);
+            } else if (widget.selectionShape == SelectionShape.polygon) {
               polygonTap(point);
             } else if (widget.selectionShape == SelectionShape.freehand) {
               widget.doc.applySelection(
@@ -5647,6 +5792,20 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
                 ),
               ),
             ),
+            if (_gapOpening case final opening?)
+              Positioned.fromRect(
+                rect: Rect.fromCircle(
+                  center: origin + rotate(opening.center * (base * zoom), rotation),
+                  radius: math.max(21.0, opening.size.longestSide * base * zoom * .72 + 8),
+                ),
+                child: IgnorePointer(child: DecoratedBox(
+                  key: const ValueKey('fill-gap-marker'),
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    border: Border.all(color: const Color(0xffff764d), width: 3),
+                  ),
+                )),
+              ),
             if (recording || doc.guides.takes.isNotEmpty || doc.guides.subject != null)
               IgnorePointer(
                 child: RepaintBoundary(

@@ -7,7 +7,8 @@ enum SelectionShape {
   rectangle('Rectangle'),
   freehand('Freehand'),
   ellipse('Ellipse'),
-  polygon('Polygon');
+  polygon('Polygon'),
+  wand('Magic wand');
 
   const SelectionShape(this.label);
   final String label;
