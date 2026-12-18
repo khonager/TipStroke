@@ -472,24 +472,14 @@ extension SelectionEdits on Sketch {
           top = y.floor(),
           u = x - left,
           v = y - top;
-      double alpha = 0, red = 0, green = 0, blue = 0;
-      void add(int pixel, double weight) {
-        final a = (pixel >>> 24) * weight;
-        alpha += a;
-        red += (pixel >>> 16 & 255) * a;
-        green += (pixel >>> 8 & 255) * a;
-        blue += (pixel & 255) * a;
-      }
-
-      add(pixelAt(left, top), (1 - u) * (1 - v));
-      add(pixelAt(left + 1, top), u * (1 - v));
-      add(pixelAt(left, top + 1), (1 - u) * v);
-      add(pixelAt(left + 1, top + 1), u * v);
-      if (alpha.round() == 0) return 0;
-      return alpha.round() << 24 |
-          (red / alpha).round() << 16 |
-          (green / alpha).round() << 8 |
-          (blue / alpha).round();
+      return _bilinearInk(
+        pixelAt(left, top),
+        pixelAt(left + 1, top),
+        pixelAt(left, top + 1),
+        pixelAt(left + 1, top + 1),
+        u,
+        v,
+      );
     }
 
     if (!transformed.bounds.isEmpty) {
@@ -565,4 +555,25 @@ extension SelectionEdits on Sketch {
     );
     return true;
   }
+}
+
+int _bilinearInk(int tl, int tr, int bl, int br, double u, double v) {
+  double alpha = 0, red = 0, green = 0, blue = 0;
+  void add(int pixel, double weight) {
+    final a = (pixel >>> 24) * weight;
+    alpha += a;
+    red += (pixel >>> 16 & 255) * a;
+    green += (pixel >>> 8 & 255) * a;
+    blue += (pixel & 255) * a;
+  }
+
+  add(tl, (1 - u) * (1 - v));
+  add(tr, u * (1 - v));
+  add(bl, (1 - u) * v);
+  add(br, u * v);
+  if (alpha.round() == 0) return 0;
+  return alpha.round() << 24 |
+      (red / alpha).round() << 16 |
+      (green / alpha).round() << 8 |
+      (blue / alpha).round();
 }

@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ink_lab/brush_catalog.dart';
 import 'package:ink_lab/sketch.dart';
 
 import 'support/canvas_snapshot.dart';
@@ -23,7 +24,104 @@ Sketch rooms({int floor = 0}) {
 }
 
 void main() {
-  test('large textured drops share repeated tiles and undo cleanly', () async {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  Future<LibraryBrush> preset(String id) async {
+    final catalog = await rootBundle.loadString(
+      'assets/brushes/android_presets.json',
+    );
+    return LibraryBrush.parse(catalog).firstWhere((b) => b.id == id);
+  }
+
+  test(
+    'one fitted calligraphy mark covers the whole oval without bands',
+    () async {
+      final tip = await preset('calligraphy-v1')
+        ..size = 3;
+      final doc = Sketch(width: 350, height: 440)..color = ink;
+      final tiles = <int, Uint32List>{};
+      double radius(int x, int y) {
+        final dx = (x - 190) / 126, dy = (y - 206) / 171;
+        return dx * dx + dy * dy;
+      }
+
+      for (var y = 0; y < doc.height; y++) {
+        for (var x = 0; x < doc.width; x++) {
+          final r = radius(x, y);
+          if (r >= 1 && r <= 1.08) {
+            final tile = tiles[y ~/ 128 * doc.columns + x ~/ 128] ??=
+                Uint32List(Sketch.tilePixels);
+            tile[y % 128 * 128 + x % 128] = 0xff101010;
+          }
+        }
+      }
+      doc.addImportedTiles(0, tiles);
+      expect(await doc.dropTip(92, 206, brush: tip), isTrue);
+      for (var y = 0; y < doc.height; y++) {
+        for (var x = 0; x < doc.width; x++) {
+          final r = radius(x, y);
+          final expected = r < 1
+              ? ink
+              : r <= 1.08
+              ? 0xff101010
+              : 0;
+          if (doc.read(x, y) != expected) fail('Unexpected pixel at $x, $y');
+        }
+      }
+      expect(tip.size, 3);
+      expect(doc.undoCount, 1);
+      doc.undo();
+      expect(doc.read(190, 206), 0);
+    },
+  );
+
+  test(
+    'airbrush follows the selection with one soft profile across tile seams',
+    () async {
+      final tip = await preset('airbrush-v1');
+      for (final vertical in [true, false]) {
+        final doc = Sketch(width: 670, height: 670)..color = ink;
+        final area = const Rect.fromLTWH(49, 80, 560, 96);
+        doc.selection = vertical
+            ? Rect.fromLTWH(area.top, area.left, area.height, area.width)
+            : area;
+        int alpha(int x, int y) =>
+            (vertical ? doc.read(y, x) : doc.read(x, y)) >>> 24;
+        expect(await doc.dropTip(100, 100, brush: tip), isTrue);
+        for (final x in [49, 127, 128, 257, 512, 608]) {
+          expect(alpha(x, 79), 0);
+          expect(alpha(x, 176), 0);
+          expect(alpha(x, 80), greaterThan(0));
+          expect(alpha(x, 128), greaterThan(alpha(x, 80)));
+          for (var y = 81; y < 128; y++) {
+            expect(alpha(x, y), greaterThanOrEqualTo(alpha(x, y - 1)));
+            expect(alpha(x, 255 - y), closeTo(alpha(x, y), 1));
+          }
+        }
+      }
+    },
+  );
+
+  test('fitting incorporates accepted gaps without asking twice', () async {
+    final doc = rooms();
+    final tip = await preset('ink-v1');
+    var questions = 0;
+    expect(
+      await doc.dropTip(
+        2,
+        2,
+        brush: tip,
+        gap: 1,
+        review: (_, __) async => ++questions == 1,
+      ),
+      isTrue,
+    );
+    expect(questions, 2);
+    expect(doc.read(20, 12), ink);
+    expect(doc.read(40, 12), 0);
+    expect(doc.undoCount, 1);
+  });
+
+  test('large dither drops share repeated tiles and undo cleanly', () async {
     final doc = Sketch(width: 4096, height: 4096)..color = ink;
     expect(await doc.dropTip(5, 5, pixel: PixelTip.dither), isTrue);
     expect(doc.tiles.toSet().length, lessThanOrEqualTo(4));

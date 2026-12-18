@@ -71,53 +71,31 @@ extension FloodFill on Sketch {
     if (plan == null || (erase && plan.target == 0)) return false;
     onPreparing?.call(plan);
     if (!erase) {
-      final swatch = Sketch(width: 192, height: 192)
-        ..tool = drawingTool
-        ..nib = nib
-        ..libraryBrush = brush
-        ..pixelTip = pixel
-        ..tips = tips
-        .._pixelSize = _pixelSize
-        .._pixelOpacity = _pixelOpacity
-        ..color = ink;
-      swatch.size = swatch.preferredSize.clamp(1, 64);
-      final pixelMode = swatch.activePixelTip != null;
-      // Use side shading so repeated pencil passes retain the paper grain.
-      final pencil = drawingTool == DrawingTool.pencil || brush?.pencil == true;
-      final pressure = pencil ? .55 : 1.0, tilt = pencil ? 1.1 : 0.0;
-      final spacing = math.max(
-        1,
-        (swatch.size * (pixelMode ? 1 : .58)).floor(),
-      );
-      final clock = Stopwatch()..start();
-      for (var row = 0; row < 192; row += spacing) {
-        final y = row + .5;
-        swatch.start(Offset(.5, y), pressure, tilt, 0);
-        for (var x = 8; x < 192; x += 8) {
-          swatch.extend(Offset(x + .5, y), pressure, tilt, 0);
-        }
-        swatch.finish();
-        if (clock.elapsedMilliseconds >= 5) {
-          await Future<void>.delayed(Duration.zero);
-          if (plan.cancelled) return false;
-          clock.reset();
-        }
+      final mode = pixel ?? PixelTip.forBrush(brush);
+      if (mode != null) {
+        final opacity = pixel == null ? brush!.opacity : _pixelOpacity;
+        final pigment = Sketch.blend(0, ink, opacity);
+        plan._texture = (x, y) =>
+            mode == PixelTip.dither && (x + y).isOdd ? 0 : pigment;
+      } else {
+        plan._fitted = _FittedTip(this, drawingTool, brush, ink);
+        plan._texture = plan._fitted!.sample;
       }
-      // Reflect the center of the swatch at seams. Pixel patterns repeat
-      // directly so checkerboard parity is preserved across tile edges.
-      final texture = Uint32List(128 * 128);
-      for (var y = 0; y < 128; y++) {
-        for (var x = 0; x < 128; x++) {
-          texture[y * 128 + x] = swatch.read(x + 32, y + 32);
-        }
-      }
-      int sample(int n) =>
-          pixelMode || (n & 128) == 0 ? n & 127 : 127 - (n & 127);
-      plan._texture = (x, y) => texture[sample(y) * 128 + sample(x)];
       if (plan.pending.isEmpty && !plan.cancelled)
         plan.pending.add(y * width + x);
     }
     await plan.prepareDrop(review);
+    if (plan._fitted case final tip?
+        when !plan.cancelled && !plan._uniformCanvas) {
+      if (!tip.hasArea) return false;
+      tip.render();
+      // Reuse the same boundary and the artist's gap decisions. Only the
+      // second scan writes pixels, including antialiased outline coverage.
+      plan.visited.clear();
+      plan.boundary._expandedEdges.clear();
+      plan.pending.add(y * width + x);
+      await plan.finishPreparation();
+    }
     return plan._commitInk(ink);
   }
 
@@ -338,6 +316,94 @@ class EditableFill {
   }
 }
 
+/// A single mark fitted to the final connected region. The temporary raster
+/// stays bounded even when a small tip is dropped on an 8K canvas.
+class _FittedTip {
+  _FittedTip(this.doc, this.tool, this.brush, this.ink);
+  final Sketch doc;
+  final DrawingTool tool;
+  final LibraryBrush? brush;
+  final int ink;
+  int left = Sketch.maxDimension,
+      top = Sketch.maxDimension,
+      right = 0,
+      bottom = 0;
+  bool get hasArea => right > left && bottom > top;
+  Uint32List? pixels;
+  late int w, h;
+  int? solid;
+
+  void include(int y, int start, int end) {
+    left = math.min(left, start);
+    right = math.max(right, end);
+    top = math.min(top, y);
+    bottom = math.max(bottom, y + 1);
+  }
+
+  void render() {
+    final scale = math.min(1.0, 384 / math.max(right - left, bottom - top));
+    w = ((right - left) * scale).round().clamp(16, 384);
+    h = ((bottom - top) * scale).round().clamp(16, 384);
+    final swatch = Sketch(width: w, height: h)
+      ..tool = tool
+      ..nib = doc.nib
+      ..libraryBrush = brush
+      ..tips = doc.tips
+      ..color = ink;
+    final pencil = tool == DrawingTool.pencil || brush?.pencil == true;
+    final pressure = pencil ? .55 : 1.0, tilt = pencil ? 1.1 : 0.0;
+    final center = Offset(w / 2, h / 2);
+    final longest = math.max(w, h), shortest = math.min(w, h);
+    // Size against the narrow axis of a flat nib. Include the corners of
+    // the selection so a hard tip leaves no unpainted crescents.
+    final aspect = brush?.aspect ?? (doc.nib == InkNib.chisel ? .32 : 1.0);
+    final thickness = aspect * (brush?.shape == 'OVAL' ? .5 : 1);
+    final line = longest >= 2 * shortest && brush?.shape != 'IMAGE';
+    final diameter = line ? shortest.toDouble() : math.sqrt(w * w + h * h);
+    // Place the transparent outer halo of a soft tip outside the mask.
+    final halo = brush?.soft == true ? 1.35 : 1.0;
+    swatch.size = (diameter * halo + 3) / thickness;
+    final delta = !line
+        ? Offset.zero
+        : w > h
+        ? Offset(w / 2, 0)
+        : Offset(0, h / 2);
+    swatch.start(center - delta, pressure, tilt, 0);
+    if (line) swatch.extend(center + delta, pressure, tilt, 0);
+    swatch.finish();
+    final data = pixels = Uint32List(w * h);
+    for (var y = 0; y < h; y++) {
+      for (var x = 0; x < w; x++) {
+        data[y * w + x] = swatch.read(x, y);
+      }
+    }
+    if (data.every((p) => p == data.first)) solid = data.first;
+  }
+
+  int sample(int x, int y) {
+    // The boundary also probes fringe pixels while measuring.
+    if (pixels == null) return ink;
+    if (solid != null) return solid!;
+    final sx = ((x - left + .5) * w / (right - left) - .5).clamp(0.0, w - 1.0);
+    final sy = ((y - top + .5) * h / (bottom - top) - .5).clamp(0.0, h - 1.0);
+    final col = sx.floor(), row = sy.floor(), index = row * w + col;
+    final data = pixels!;
+    if (sx == col && sy == row) return data[index];
+    // Interpolate coverage in premultiplied color so magnified grain has
+    // neither square steps nor dark fringes at transparent pixels.
+    final next = col + 1 < w ? index + 1 : index;
+    final below = row + 1 < h ? w : 0;
+    return _bilinearInk(
+      data[index],
+      data[next],
+      data[index + below],
+      data[next + below],
+      sx - col,
+      sy - row,
+    );
+  }
+}
+
 /// Copy-on-write scanline fill. Hover and drop advance the same resumable work;
 /// the sketch only sees complete, validated tiles when the drop commits.
 class PreparedFill {
@@ -373,6 +439,8 @@ class PreparedFill {
   final PixelSelection? selection;
   final Object tileRevision;
   final Map<int, Uint32List> source;
+  _FittedTip? _fitted;
+  bool get _measuring => _fitted != null && _fitted!.pixels == null;
   int Function(int, int)? _texture;
   late final boundary = _FillBoundary(
     source,
@@ -400,6 +468,10 @@ class PreparedFill {
 
   void _markSpan(int row, int first, int end) {
     if (end <= first) return;
+    if (_measuring) {
+      _fitted!.include(row, first, end);
+      return;
+    }
     final dx = math.max((first - x).abs(), (end - 1 - x).abs());
     final dy = row - y;
     _reachSquared = math.max(_reachSquared, dx * dx + dy * dy);
@@ -494,23 +566,24 @@ class PreparedFill {
     return true;
   }
 
-  void _prepareUniformCanvas() {
+  Future<void> _prepareUniformCanvas() async {
+    final fitted = _fitted;
+    if (fitted != null) {
+      fitted.include(0, 0, width);
+      fitted.include(height - 1, 0, width);
+      fitted.render();
+    }
+    final clock = Stopwatch()..start();
     final texture = _texture;
-    final shapes = <(int, int, int, int), Uint32List>{};
+    final shapes = <(int, int), Uint32List>{};
     const edge = Sketch.tileSize;
     for (var y = 0; y < height; y += edge) {
       final h = math.min(edge, height - y);
       for (var x = 0; x < width; x += edge) {
         final w = math.min(edge, width - x);
-        // On clear paper each reflected orientation shares one immutable
-        // buffer. Edits copy a touched tile just like ordinary solid fills.
-        final shape = (
-          w,
-          h,
-          texture == null ? 0 : x % 256,
-          texture == null ? 0 : y % 256,
-        );
-        final output = shapes.putIfAbsent(shape, () {
+        // Only solid colors and pixel patterns repeat on tile boundaries.
+        final unique = fitted != null && fitted.solid == null;
+        Uint32List paintTile() {
           final tile = Uint32List(Sketch.tilePixels);
           for (var row = 0; row < h; row++) {
             if (texture == null) {
@@ -523,8 +596,17 @@ class PreparedFill {
           }
           if (texture != null && !tile.any((p) => p != 0)) return Uint32List(0);
           return tile.asUnmodifiableView();
-        });
+        }
+
+        final output = unique
+            ? paintTile()
+            : shapes.putIfAbsent((w, h), paintTile);
         if (output.isNotEmpty) _after[_key(x, y)] = output;
+        if (unique && clock.elapsedMilliseconds >= 4) {
+          await Future<void>.delayed(Duration.zero);
+          if (cancelled) return;
+          clock.reset();
+        }
       }
     }
     pending.clear();
@@ -603,6 +685,7 @@ class PreparedFill {
   }
 
   void _setPixel(int key, int bit, int value) {
+    if (_measuring) return;
     final tile = source[key];
     final old = tile?[bit] ?? 0;
     if (alphaLocked) value = Sketch._preserveAlpha(old, value);
@@ -617,8 +700,8 @@ class PreparedFill {
   // Scan aligned runs in batches. A mixed run must take the pixel path so
   // antialiased edges, narrow gaps and disconnected runs still get examined.
   static const _run = 32;
-  late final bool _batch =
-      _texture == null &&
+  bool get _batch => _canBatch && (_texture == null || _measuring);
+  late final bool _canBatch =
       selection == null &&
       !alphaLocked &&
       layer.linkedColor == null &&
@@ -665,6 +748,7 @@ class PreparedFill {
     final bits = visited[key] ??= Uint8List(Sketch.tilePixels ~/ 8);
     final start = bit >> 3;
     bits[start] = bits[start + 1] = bits[start + 2] = bits[start + 3] = 255;
+    if (_measuring) return;
     final tile = source[key];
     final output = _after[key] ??= tile == null
         ? Uint32List(Sketch.tilePixels)
@@ -847,7 +931,7 @@ class PreparedFill {
   }) async {
     if (_uniformCanvas) {
       if (!hover && !_cancelled && (continueWork?.call() ?? true))
-        _prepareUniformCanvas();
+        await _prepareUniformCanvas();
       return;
     }
     final feedbackClock = Stopwatch()..start();
@@ -857,7 +941,9 @@ class PreparedFill {
       do {
         if (pending.isNotEmpty) {
           _line();
-          if (pending.isEmpty && boundary._repairSeeds.isNotEmpty) {
+          if (pending.isEmpty &&
+              !_measuring &&
+              boundary._repairSeeds.isNotEmpty) {
             _cleanup = _repairCorners().iterator;
           }
         } else if (!_cleanup!.moveNext()) {

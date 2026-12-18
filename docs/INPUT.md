@@ -97,9 +97,9 @@ layer instead. Color alpha is respected; tip size and tip opacity do not apply.
 Drag a tip from the dock toward the canvas to fill with that tip in the
 current color. Start across the strip to drag a tip or along it to scroll.
 Drag the eraser to clear the connected area on the active paint layer. These
-drops leave the equipped tool alone. Tip fills use a repeating sample rendered
-with the brush engine, with pencil side shading and a sample size capped at
-64 px. Dither keeps its checkerboard alignment. Selections and alpha lock
+drops leave the equipped tool alone. Tip fills fit a single dab to the connected area, or a single stroke
+along its long axis for elongated regions. The brush engine renders the mark
+at up to 384 px per side and scales it to the fill. Pencil uses side shading. Dither keeps its checkerboard alignment. Selections and alpha lock
 apply, and eraser drops require unlocked alpha. Each drop undoes in one step.
 
 For uncertain outlines, choose **Tools → Bucket fill → Close outline gaps →
