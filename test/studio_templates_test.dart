@@ -59,90 +59,56 @@ void main() {
     },
   );
 
-  final packBytes = File('packs/Fluids.tipbrushpack').readAsBytesSync();
-  const names = ['Blood', 'Sweat', 'Urine', 'Semen'];
-
-  test(
-    'Fluids are opt-in, editable, and independent of the factory shelf',
-    () async {
-      final glass = shelf.brushes.singleWhere((b) => b.name == 'Glass');
-      expect(configurations(glass).keys, [
-        'Clear glass',
-        'Soap',
-        'Water',
-        'Chrome',
-        'Gel',
-      ]);
-      expect(shelf.brushes.where((b) => names.contains(b.name)), isEmpty);
-      final tips = shelf.importFile(packBytes);
-      expect(tips.map((b) => b.name), names);
+  test('upgrades remove retired tips and keep independent copies', () async {
+    final glass = shelf.brushes.singleWhere((b) => b.name == 'Glass');
+    expect(configurations(glass).keys, [
+      'Clear glass',
+      'Soap',
+      'Water',
+      'Chrome',
+      'Gel',
+    ]);
+    const ids = [
+      'experimental-blood-v1',
+      'experimental-sweat-v1',
+      'experimental-urine-v1',
+      'experimental-semen-v1',
+    ];
+    final copy = shelf.create('My drop', glass);
+    await shelf.save();
+    final saved = jsonDecode(shelf.file.readAsStringSync());
+    for (final id in ids) {
+      saved['presets'][id] = glass.preferences();
+    }
+    final imported = {...glass.package(), 'id': ids.last};
+    saved['custom'].add(imported);
+    saved['pins'][0] = ids.first;
+    saved['penId'] = ids[1];
+    saved['eraserId'] = ids[2];
+    saved['favorites'].add(ids.last);
+    saved['categories']['Fluids'] = ids;
+    saved['categories']['Mine'] = [ids.last, copy.id];
+    shelf.file.writeAsStringSync(jsonEncode(saved));
+    var upgraded = await BrushPreferences.load(dir);
+    for (var pass = 0; pass < 2; pass++) {
+      expect(upgraded.custom, {copy.id});
+      expect(upgraded.categories['Mine'], {copy.id});
+      expect(upgraded.categories.containsKey('Fluids'), isFalse);
+      expect(upgraded.penId, isNull);
+      expect(upgraded.eraserId, isNull);
+      expect(upgraded.favorites.intersection(ids.toSet()), isEmpty);
+      expect(upgraded.brushes.any((b) => ids.contains(b.id)), isFalse);
+      expect(upgraded.pinnedTips.any((b) => ids.contains(b.id)), isFalse);
       expect(
-        tips.every(
-          (b) => b.style == TipStyle.glass && shelf.custom.contains(b.id),
+        () => upgraded.importFile(
+          encodeBrushFile([LibraryBrush.fromPackage(imported)]),
         ),
-        isTrue,
-      );
-      expect(shelf.categories['Fluids'], tips.map((b) => b.id).toSet());
-      expect(
-        (await shelf.factoryShelf()).brushes.where(
-          (b) => names.contains(b.name),
-        ),
-        isEmpty,
-      );
-      tips.first.finish!.shine = .33;
-      await shelf.save();
-      final restored = await BrushPreferences.load(dir);
-      expect(restored.importFile(packBytes).first.finish!.shine, .33);
-      expect(restored.custom, hasLength(4));
-      for (final tip in tips) {
-        expect(restored.deleteCustom(tip.id), isTrue);
-      }
-      await restored.save();
-      expect(
-        (await BrushPreferences.load(dir)).brushes
-            .where((b) => names.contains(b.name)),
-        isEmpty,
-      );
-    },
-  );
-
-  test(
-    'upgrade keeps intentional choices and restores dormant tuning on import',
-    () async {
-      final tips = decodeBrushFile(packBytes).brushes;
-      tips[0].size = 29;
-      tips[1].size = 33;
-      final copy = shelf.create('My drop', tips.last);
-      await shelf.save();
-      final saved = jsonDecode(shelf.file.readAsStringSync());
-      for (final b in tips) {
-        saved['presets'][b.id] = b.preferences();
-      }
-      saved['pins'][0] = tips.first.id;
-      saved['favorites'].add(tips.last.id);
-      shelf.file.writeAsStringSync(jsonEncode(saved));
-      final upgraded = await BrushPreferences.load(dir);
-      expect(upgraded.pinnedTips.first.id, tips.first.id);
-      expect(upgraded.pinnedTips.first.size, 29);
-      expect(
-        upgraded.brushesIn('/stars').map((b) => b.id),
-        contains(tips.last.id),
-      );
-      expect(upgraded.custom, contains(copy.id));
-      expect(
-        upgraded.brushes.where((b) => names.contains(b.name)),
-        hasLength(2),
+        throwsFormatException,
       );
       await upgraded.save();
-      final reopened = await BrushPreferences.load(dir);
-      expect(reopened.importFile(packBytes)[1].size, 33);
-      expect(
-        reopened.brushes.where((b) => names.contains(b.name)),
-        hasLength(4),
-      );
-      expect(reopened.custom, hasLength(5));
-    },
-  );
+      upgraded = await BrushPreferences.load(dir);
+    }
+  });
 
   test(
     'independent pixel tips match built-in pixels and keep their own settings',

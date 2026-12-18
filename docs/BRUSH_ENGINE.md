@@ -20,7 +20,7 @@ A local Flutter debug run at 96 px measured paint p95 of 15.46 ms original and 2
 
 ## Glass finish
 
-An optional material map on a ribbon stores body opacity, rim, shine, reflection width, light angle in degrees, curvature and optional opaque tint. Without a tint the renderer uses current ink. The ribbon depth mask evaluates the nearest segment against the original pixels, avoiding internal caps. Older ribbons and soap bubbles keep their shading paths. [Round-trip tests](../test/brush_configurations_test.dart) cover five bundled finishes, copying and reopening. The [optional Fluids pack](BRUSH_LIBRARY.md#optional-packs) uses the same fields. Run `python3 tool/build_experimental_brushes.py` to rebuild both files. Only Experimental is a Flutter asset.
+An optional material map on a ribbon stores body opacity, rim, shine, reflection width, light angle in degrees, curvature and optional opaque tint. Without a tint the renderer uses current ink. The ribbon depth mask evaluates the nearest segment against the original pixels, avoiding internal caps. Older ribbons and soap bubbles keep their shading paths. [Round-trip tests](../test/brush_configurations_test.dart) cover five bundled finishes, copying and reopening. Run `python3 tool/build_experimental_brushes.py` to rebuild the Experimental asset.
 
 ## Shared editor (Flutter)
 

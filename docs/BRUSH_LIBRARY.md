@@ -9,12 +9,6 @@ Find **Fur** and **Fire** in Experimental, or choose either stroke style in Crea
 
 The **All** view groups related factory tips under Pencil, Ink, Airbrush, Calligraphy, Manga dots, Manga hatching, Glass and Fire. Open the main tip and swipe through Configurations to load a variant's factory settings. These can change the stroke style. Search by the original name for an independently tuned version. Saved pins, favorites, custom groups and custom tips remain independent. New docks use Stamp in the former Hard airbrush slot.
 
-## Optional packs
-
-[Fluids.tipbrushpack](../packs/Fluids.tipbrushpack) adds Blood, Sweat, Urine and Semen. Save the file to your device and choose **Library actions → Import tip or pack**. The tips appear in **Fluids** and **Custom**. They also work as custom Glass configurations. Edit, share or delete them individually. Importing the original pack again fills in missing tips and keeps existing tuning.
-
-Previous versions bundled these tips. An upgrade keeps tips you pinned, selected, favorited or grouped, including pin history, as custom tips. Other saved tuning returns when you import the pack. Existing drawings and custom copies stay intact.
-
 ## Configurations
 
 In Tip Studio, swipe the configuration row and tap a recipe. The test pad replays with the new settings while visible sliders animate to their values. Adjust a slider to customize, select Original to return to the opening settings or Cancel to discard edits. Done applies to the current tip. Save as new tip keeps the original and creates an independent copy in Custom that you can pin and share. Other custom tips of the same stroke style appear after Original and apply their full settings.

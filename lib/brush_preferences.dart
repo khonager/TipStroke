@@ -455,46 +455,13 @@ class BrushPreferences {
       ..addAll(ordered);
   }
 
-  // Older saves contain settings for every factory brush, even unused ones.
-  // Keep the four retired IDs available for migration without bundling the pack.
-  static const _retiredFluids = {
-    'experimental-blood-v1': 'Blood',
-    'experimental-sweat-v1': 'Sweat',
-    'experimental-urine-v1': 'Urine',
-    'experimental-semen-v1': 'Semen',
+  // Match only the original IDs. Independently saved copies have new IDs.
+  static const _retiredIds = {
+    'experimental-blood-v1',
+    'experimental-sweat-v1',
+    'experimental-urine-v1',
+    'experimental-semen-v1',
   };
-  final _inactivePresets = <String, Map<String, dynamic>>{};
-
-  void _restoreRetiredTips(Map<String, dynamic> prefs) {
-    final presets = prefs['presets'];
-    if (presets is! Map) return;
-    final retained = {
-      prefs['penId'], prefs['eraserId'],
-      ...?prefs['pins'] as List?,
-      ...?prefs['favorites'] as List?,
-      for (final group in (prefs['categories'] as Map? ?? {}).values)
-        if (group is List) ...group,
-      for (final history in prefs['pinHistory'] as List? ?? [])
-        if (history is List) ...history,
-    };
-    for (final entry in _retiredFluids.entries) {
-      final id = entry.key;
-      final values = presets[id];
-      if (values is! Map<String, dynamic> || custom.contains(id)) continue;
-      if (!retained.contains(id)) {
-        // Reapply tuning only if the artist imports the optional pack later.
-        _inactivePresets[id] = values;
-        continue;
-      }
-      final glass = brushes.firstWhere((b) => b.id == 'experimental-glass-v1');
-      final tip = LibraryBrush.fromPackage({
-        ...glass.source, 'name': entry.value, 'id': id, 'description': '',
-      })..restore(values);
-      tip.saveDefault();
-      brushes.add(tip);
-      custom.add(id);
-    }
-  }
 
   List<LibraryBrush> importFile(Uint8List bytes) =>
       installPack(decodeBrushFile(bytes));
@@ -504,10 +471,10 @@ class BrushPreferences {
     final installed = <LibraryBrush>[];
     final members = <LibraryBrush>[];
     for (final brush in incoming.brushes) {
+      if (_retiredIds.contains(brush.id))
+        throw const FormatException('This pack contains retired tips.');
       final previous = existing[brush.id];
-      if (previous != null && (pixelTool(previous) != null ||
-          (incoming.group == 'Fluids' && _retiredFluids[brush.id] == brush.name &&
-           previous.name == brush.name))) {
+      if (previous != null && pixelTool(previous) != null) {
         members.add(previous);
       } else {
         final copy = previous == null
@@ -528,11 +495,6 @@ class BrushPreferences {
         );
       }
       category(group);
-    }
-    for (final tip in installed) {
-      if (_inactivePresets.remove(tip.id) case final settings?) {
-        tip.restore(settings);
-      }
     }
     brushes.addAll(installed);
     custom.addAll(installed.map((brush) => brush.id));
@@ -748,11 +710,13 @@ class BrushPreferences {
         result.tips.restore(saved);
       }
       final entries = prefs['custom'] as List? ?? [];
-      // An upgrade may retain pinned tips alongside an already full library.
-      if (entries.length > 200 + _retiredFluids.length ||
-          entries.where((e) => e is! Map || !_retiredFluids.containsKey(e['id'])).length > 200)
+      // Older versions could migrate four retired presets into a full library.
+      if (entries.length > 200 + _retiredIds.length)
         throw const FormatException('Too many saved tips.');
       for (final item in entries.cast<Map<String, dynamic>>()) {
+        if (_retiredIds.contains(item['id'])) continue;
+        if (result.custom.length >= 200)
+          throw const FormatException('Too many saved tips.');
         final brush = LibraryBrush.fromPackage(item);
         if (result.brushes.any((b) => b.id == brush.id))
           throw const FormatException('Duplicate saved tip.');
@@ -778,14 +742,21 @@ class BrushPreferences {
       result.favorites.addAll(
         (prefs['favorites'] as List? ?? []).whereType<String>(),
       );
-      result._restoreRetiredTips(prefs);
+      result.favorites.removeAll(_retiredIds);
+      result._libraryOrder.removeWhere(_retiredIds.contains);
+      for (final id in _retiredIds) {
+        result._hiddenTips.remove('draw:brush:$id');
+        result._nibSlots.remove(id);
+      }
       result._restorePins(prefs['pins'], prefs['pinHistory']);
       for (final entry
           in (prefs['categories'] as Map<String, dynamic>? ?? {}).entries) {
+        final members = (entry.value as List).whereType<String>().toSet()
+          ..removeAll(_retiredIds);
+        if (entry.key == 'Fluids' && members.isEmpty &&
+            (entry.value as List).isNotEmpty) continue;
         result.category(entry.key);
-        result.categories[entry.key]!.addAll(
-          (entry.value as List).whereType<String>(),
-        );
+        result.categories[entry.key]!.addAll(members);
       }
       result.hiddenDockCategories.addAll(
         (prefs['hiddenDockCategories'] as List? ?? [])
@@ -794,6 +765,8 @@ class BrushPreferences {
       );
       result.penId = prefs['penId'] as String?;
       result.eraserId = prefs['eraserId'] as String?;
+      if (_retiredIds.contains(result.penId)) result.penId = null;
+      if (_retiredIds.contains(result.eraserId)) result.eraserId = null;
       result.penNib = prefs['penNib'] as String? ?? 'direct';
       final erasers = prefs['eraserTips'] as Map<String, dynamic>? ?? {};
       final saved = prefs['presets'] as Map<String, dynamic>? ?? {};
@@ -999,7 +972,6 @@ class BrushPreferences {
         for (final e in categories.entries) e.key: e.value.toList(),
       },
       'presets': {
-        ..._inactivePresets,
         for (final brush in brushes) brush.id: brush.preferences(),
       },
     };
