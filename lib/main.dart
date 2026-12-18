@@ -2373,6 +2373,8 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     final tabletRails = tablet && screen.width > screen.height &&
         (screen.width >= 900 || portraitTablet);
     final landscapeRails = !tablet && screen.width > screen.height;
+    // The dock stays on the glass. Its visible axis changes on a quarter turn.
+    final horizontalTabletDock = tablet && (tabletRails == turns.isOdd);
     final gestures = brushPrefs?.gestures ?? initialGestures;
     Widget dropSource(Widget child, _TipDrop tip) => Draggable<_TipDrop>(
       data: tip,
@@ -2457,8 +2459,8 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
             onLongPressCancel: _tipDrag.finish,
             child: Container(
               // Keep the outline inside the clipped dock, including the first slot.
-              width: portraitTablet && !tabletRails ? 50 : 42,
-              height: portraitTablet && tabletRails ? 50 : 40,
+              width: tablet ? 40 : 42,
+              height: 40,
               margin: const EdgeInsets.all(2),
               padding: const EdgeInsets.all(3),
               foregroundDecoration: BoxDecoration(
@@ -2469,24 +2471,26 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
               ),
               alignment: Alignment.center,
               child: ExcludeSemantics(
-                // A quarter turn swaps the rail's wide and narrow axes.
-                // Lay out the sample inside its turned slot before painting.
                 child: UprightControl(
-                  rotateLayout: portraitTablet,
+                  rotateLayout: tablet,
                   child: TipDockReadout(
                     value: _tipValue,
                     selected: selected,
-                    child: pixel != null
-                        ? PixelTipPreview(pixel, settings: doc.pixelPreviewSettings())
-                        : brush == null
-                        ? PenNibSample(doc.nib)
-                        : BrushSpecimen(
-                            brush: brush,
-                            revision:
-                                _tunedTipRevisions[brush.id] ??
-                                _libraryPreviewRevision,
-                            height: 24,
-                          ),
+                    // Keep the stroke across the strip and the numbers upright.
+                    child: RotatedBox(
+                      quarterTurns: horizontalTabletDock ? 3 : 0,
+                      child: pixel != null
+                          ? PixelTipPreview(pixel, settings: doc.pixelPreviewSettings())
+                          : brush == null
+                          ? PenNibSample(doc.nib)
+                          : BrushSpecimen(
+                              brush: brush,
+                              revision:
+                                  _tunedTipRevisions[brush.id] ??
+                                  _libraryPreviewRevision,
+                              height: 24,
+                            ),
+                    ),
                   ),
                 ),
               ),
