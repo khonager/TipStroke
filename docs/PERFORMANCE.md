@@ -869,6 +869,14 @@ writing. When adding a snapshot would exceed the 128 MiB queue estimate,
 one replaceable latest snapshot waits for the queue to drain. One oversized
 write is allowed. These copy-on-write references are separate from undo.
 
+The replay writer compresses each step independently and compares identical
+encoded tiles on the tile worker, including across sessions. Against 7c5e82c,
+the 1024 × 1024 fixtures in `test/progress_storage_test.dart` used 73,596 vs
+118,682 bytes for 65 brush steps and 5,351 vs 28,558 bytes for 11 alternating
+solid-fill steps. Counts include completed steps and their tiles, excluding
+filesystem allocation overhead and the separate working checkpoint. Results
+depend on the artwork. Older steps stay readable in place.
+
 The shared editor targets 32 MiB or 30,000 local steps per recording. A worker
 keeps the first and latest steps and doubles the spacing of intermediate
 checkpoints until the remaining edits fit with headroom. The endpoints can

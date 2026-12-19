@@ -194,7 +194,12 @@ void _addNativeDrawing(
   }
   if (progress != null) {
     for (final entry in progressPackageFiles(progress)) {
-      addReplayFile('$packagedProgressFolder/${entry.name}', entry.file);
+      final path = '$packagedProgressFolder/${entry.name}';
+      if (entry.json case final json?) {
+        bytes('$root/$path', json);
+      } else {
+        addReplayFile(path, entry.file);
+      }
     }
   }
 

@@ -1,4 +1,4 @@
-import 'dart:convert';
+import 'progress_manifest.dart';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -51,7 +51,7 @@ _recordingInventory(String path) {
         width = int.parse(dimensions[1]!);
         height = int.parse(dimensions[2]!);
       } else {
-        final manifest = jsonDecode(last.readAsStringSync());
+        final manifest = decodeProgressManifest(last.readAsBytesSync());
         if (manifest case {'width': final int w, 'height': final int h}
             when w > 0 && h > 0) {
           width = w;

@@ -1,3 +1,5 @@
+import 'progress_manifest.dart';
+
 import 'dart:convert';
 import 'dart:io';
 
@@ -56,8 +58,7 @@ typedef ArchiveCut = ({String path, List<int> ids, int budget, int limit});
     for (final id in steps) {
       final file = File('${dir.path}/${progressFrameName(id)}');
       bytes += file.lengthSync();
-      final manifest =
-          jsonDecode(file.readAsStringSync()) as Map<String, dynamic>;
+      final manifest = decodeProgressManifest(file.readAsBytesSync());
       for (final name in SketchStore.manifestReferences(manifest)) {
         if (used.add(name)) {
           final size = sizes[name];

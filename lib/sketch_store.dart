@@ -3,7 +3,11 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
-import 'package:flutter/foundation.dart' show compute;
+
+import 'package:flutter/foundation.dart' show compute, listEquals;
+import 'package:crypto/crypto.dart' show sha256;
+
+import 'progress_manifest.dart';
 import 'sketch.dart';
 import 'page_orientation.dart';
 import 'native_replay_files.dart';
@@ -25,6 +29,31 @@ Future<void> _writeTiles(List<_Blob> batch) async {
       flush: true,
     );
   }
+}
+
+// The archive lock serializes publishers. A digest only locates a candidate:
+// compare the complete encoded tile before reusing it, including after reopen.
+typedef _StoredTile = ({String name, int added});
+List<_StoredTile> _writeProgressTiles(List<_Blob> batch) {
+  final saved = <_StoredTile>[];
+  for (final tile in batch) {
+    final packed = zlib.encode(Uint8List.sublistView(tile.pixels));
+    final digest = sha256.convert(packed).toString().substring(0, 24);
+    final fallback = File(tile.path);
+    var file = File('${fallback.parent.path}/$digest-0.z');
+    if (file.existsSync()) {
+      if (listEquals(file.readAsBytesSync(), packed)) {
+        saved.add((name: file.uri.pathSegments.last, added: 0));
+        continue;
+      }
+      file = fallback;
+    }
+    File('${file.path}.tmp')
+      ..writeAsBytesSync(packed, flush: true)
+      ..renameSync(file.path);
+    saved.add((name: file.uri.pathSegments.last, added: packed.length));
+  }
+  return saved;
 }
 
 // This callback runs on a worker isolate. Read one compressed file at a time
@@ -117,6 +146,12 @@ class SketchStore {
     } finally {
       await input.close();
     }
+    if (tag == 0x78 && retainVersions) {
+      final data = await source.readAsBytes();
+      return data.length > 16384
+          ? compute(decodeProgressManifest, data)
+          : decodeProgressManifest(data);
+    }
     if (tag == 0x78) return null; // zlib header used by lab format 1 and 2
     if (tag != 0x7b) throw const FormatException('Unknown sketch format');
     final text = await source.readAsString();
@@ -159,7 +194,10 @@ class SketchStore {
     return 'legacy-${stat.size}-${stat.modified.microsecondsSinceEpoch}';
   }
 
-  static Set<String> manifestReferences(Map<String, dynamic>? index, {bool preview = false}) {
+  static Set<String> manifestReferences(
+    Map<String, dynamic>? index, {
+    bool preview = false,
+  }) {
     if (index == null) return {};
     final names = <String>{};
     void add(Object? value) {
@@ -205,7 +243,9 @@ class SketchStore {
   }) async {
     doc.progressDirectory = Directory('${file.path}.progress');
     doc.videoDirectory = file.parent;
-    doc.nativeReplayDirectory = Directory('${file.parent.path}/$nativeReplayFolder');
+    doc.nativeReplayDirectory = Directory(
+      '${file.parent.path}/$nativeReplayFolder',
+    );
     var index = manifest ?? await _manifest(source);
     if (index == null) {
       doc.load(await compute(_readLegacy, await source.readAsBytes()));
@@ -249,9 +289,16 @@ class SketchStore {
     final dormant = <String, EncodedCelTile>{};
     if (openingForChanges && timeline != null) {
       final activeNames = manifestReferences(index, preview: true);
-      final dormantNames = names.where((n) => !activeNames.contains(n)).toList();
+      final dormantNames = names
+          .where((n) => !activeNames.contains(n))
+          .toList();
       if (dormantNames.isNotEmpty) {
-        dormant.addAll(await compute(_readDormantTiles, (directory: _blobs.path, names: dormantNames)));
+        dormant.addAll(
+          await compute(_readDormantTiles, (
+            directory: _blobs.path,
+            names: dormantNames,
+          )),
+        );
         for (final tile in dormant.entries) {
           _stored[tile.value.bytes] = tile.key;
         }
@@ -338,13 +385,16 @@ class SketchStore {
           if (dormant.isEmpty || !refs.values.any(dormant.containsKey)) {
             result.cels[cel.key] = readMap(refs);
           } else {
-            result.cels[cel.key] = CelTiles({
-              for (final e in refs.entries)
-                if (dormant[e.value] case final tile?) int.parse(e.key): tile,
-            }, {
-              for (final e in refs.entries)
-                if (tiles[e.value] case final tile?) int.parse(e.key): tile,
-            });
+            result.cels[cel.key] = CelTiles(
+              {
+                for (final e in refs.entries)
+                  if (dormant[e.value] case final tile?) int.parse(e.key): tile,
+              },
+              {
+                for (final e in refs.entries)
+                  if (tiles[e.value] case final tile?) int.parse(e.key): tile,
+              },
+            );
           }
         }
       }
@@ -357,7 +407,9 @@ class SketchStore {
         index['active'] as int,
         layers,
         timeline: artworkFrame == null ? timeline : null,
-        vectorFrames: preview ? null : (index['vectorFrames'] as List?)?.cast<String>(),
+        vectorFrames: preview
+            ? null
+            : (index['vectorFrames'] as List?)?.cast<String>(),
         galleryRotationQuarterTurns:
             index['galleryRotationQuarterTurns'] as int? ?? 0,
         backgroundColor: (index['backgroundColor'] ?? 0xffffffff) as int,
@@ -537,7 +589,10 @@ class SketchStore {
       final old = _stored[bytes];
       final name = known(old)
           ? old!
-          : verbatim.putIfAbsent(bytes, () => '$revision-${serial++}.$extension');
+          : verbatim.putIfAbsent(
+              bytes,
+              () => '$revision-${serial++}.$extension',
+            );
       references.add(name);
       return name;
     }
@@ -577,42 +632,68 @@ class SketchStore {
           'cels': {for (final e in layer.cels.entries) e.key: tileMap(e.value)},
       });
     }
+    final addedTiles = <String>{};
     try {
       for (final blob in verbatim.entries) {
-        await File(
-          '${_blobs.path}/${blob.value}',
-        ).writeAsBytes(blob.key, flush: true);
+        await File('${_blobs.path}/${blob.value}')
+            .writeAsBytes(blob.key, flush: true);
       }
       final pending = fresh.entries.toList();
+      final aliases = <String, String>{};
       for (int i = 0; i < pending.length; i += _batchSize) {
         final batch = [
           for (final e in pending.skip(i).take(_batchSize))
             (path: '${_blobs.path}/${e.value}', pixels: e.key),
         ];
-        await compute(_writeTiles, batch);
-      }
-      await _staging.writeAsString(
-        jsonEncode({
-          'format': 'tipstroke.tiles',
-          'version': 1,
-          'revision': revision,
-          'width': image.width,
-          'height': image.height,
-          'active': image.active,
-          'layers': layers,
-          'timeline': image.timeline,
-          if (image.vectorFrames != null) 'vectorFrames': image.vectorFrames,
-          'galleryRotationQuarterTurns': image.galleryRotationQuarterTurns,
-          'backgroundColor': image.backgroundColor,
-          'backgroundOpacity': image.backgroundOpacity,
-        }),
-        flush: true,
-      );
-      if (countBytes) {
-        archiveBytes = await _staging.length();
-        for (final name in [...fresh.values, ...verbatim.values]) {
-          archiveBytes += await File('${_blobs.path}/$name').length();
+        if (!countBytes) {
+          await compute(_writeTiles, batch);
+          continue;
         }
+        final saved = await compute(_writeProgressTiles, batch);
+        for (var j = 0; j < saved.length; j++) {
+          final tile = saved[j], entry = pending[i + j];
+          aliases[entry.value] = tile.name;
+          fresh[entry.key] = tile.name;
+          references.remove(entry.value);
+          references.add(tile.name);
+          if (tile.added > 0) addedTiles.add(tile.name);
+          archiveBytes += tile.added;
+        }
+      }
+      if (aliases.isNotEmpty) {
+        void remap(Map<String, String> tiles) =>
+            tiles.updateAll((_, name) => aliases[name] ?? name);
+        for (final layer in layers) {
+          remap(layer['tiles']);
+          if (layer['cels'] case final Map cels) {
+            for (final tiles in cels.values) remap(tiles);
+          }
+        }
+      }
+      final json = jsonEncode({
+        'format': 'tipstroke.tiles',
+        'version': 1,
+        'revision': revision,
+        'width': image.width,
+        'height': image.height,
+        'active': image.active,
+        'layers': layers,
+        'timeline': image.timeline,
+        if (image.vectorFrames != null) 'vectorFrames': image.vectorFrames,
+        'galleryRotationQuarterTurns': image.galleryRotationQuarterTurns,
+        'backgroundColor': image.backgroundColor,
+        'backgroundOpacity': image.backgroundOpacity,
+      });
+      if (countBytes) {
+        final data = utf8.encode(json);
+        final packed = data.length > 16384
+            ? await compute(packProgressManifest, data)
+            : packProgressManifest(data);
+        await _staging.writeAsBytes(packed, flush: true);
+        archiveBytes += packed.length;
+        for (final bytes in verbatim.keys) archiveBytes += bytes.length;
+      } else {
+        await _staging.writeAsString(json, flush: true);
       }
       if (!retainVersions && await file.exists()) {
         final backup = await file.copy('${_previous.path}.tmp');
@@ -622,7 +703,10 @@ class SketchStore {
     } catch (_) {
       _needsSweep = true;
       if (retainVersions) {
-        for (final name in [...fresh.values, ...verbatim.values]) {
+        for (final name in [
+          ...(countBytes ? addedTiles : fresh.values),
+          ...verbatim.values,
+        ]) {
           final orphan = File('${_blobs.path}/$name');
           if (await orphan.exists()) await orphan.delete();
         }

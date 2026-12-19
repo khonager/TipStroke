@@ -158,7 +158,7 @@ void main() {
       }
       await first.drained;
       final later = File('${dir.path}/frame-000002.json');
-      final original = await later.readAsString();
+      final original = await later.readAsBytes();
       await File('${dir.path}/frame-000001.json').delete();
       final recorder = ProgressRecording(dir);
       await recorder.open(doc);
@@ -168,7 +168,7 @@ void main() {
       dab(doc, 0xff229977);
       recorder.capture(doc);
       await recorder.drained;
-      expect(await later.readAsString(), original);
+      expect(await later.readAsBytes(), original);
       expect(doc.read(8, 8), 0xff229977);
     },
   );

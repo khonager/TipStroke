@@ -1,3 +1,7 @@
+import 'dart:typed_data';
+
+import 'progress_manifest.dart';
+
 import 'dart:convert';
 import 'dart:io';
 
@@ -9,7 +13,9 @@ import 'progress_archive.dart';
 const packagedProgressFolder = 'flutter-progress-v1';
 
 /// Completed step manifests and the blobs they reference are immutable.
-Iterable<({String name, File file})> progressPackageFiles(Directory dir) sync* {
+Iterable<({String name, File file, Uint8List? json})> progressPackageFiles(
+  Directory dir,
+) sync* {
   if (!dir.existsSync()) return;
   final files = <int>{};
   for (final f in dir.listSync(followLinks: false).whereType<File>()) {
@@ -32,7 +38,9 @@ Iterable<({String name, File file})> progressPackageFiles(Directory dir) sync* {
     if (frame.lengthSync() > 32 * 1024 * 1024) {
       throw const FormatException('Invalid drawing progress step.');
     }
-    final manifest = jsonDecode(frame.readAsStringSync());
+    final data = frame.readAsBytesSync();
+    final json = progressJson(data);
+    final manifest = jsonDecode(utf8.decode(json));
     if (manifest is! Map<String, dynamic> ||
         manifest['format'] != 'tipstroke.tiles' ||
         manifest['version'] != 1 ||
@@ -47,13 +55,13 @@ Iterable<({String name, File file})> progressPackageFiles(Directory dir) sync* {
           FileSystemEntityType.file) {
         throw const FormatException('Missing drawing progress pixels.');
       }
-      yield (name: path, file: file);
+      yield (name: path, file: file, json: null);
     }
-    yield (name: name, file: frame);
+    yield (name: name, file: frame, json: json);
   }
   final stopped = File('${dir.path}/stopped.txt');
   if (stopped.existsSync() && stopped.lengthSync() <= 4096) {
-    yield (name: 'stopped.txt', file: stopped);
+    yield (name: 'stopped.txt', file: stopped, json: null);
   }
 }
 
@@ -68,8 +76,12 @@ void _install(({String source, String project}) paths) {
     for (final entry in progressPackageFiles(Directory(paths.source))) {
       final target = File('${dir.path}/${entry.name}');
       target.parent.createSync(recursive: true);
-      entry.file.copySync(target.path);
-      if (entry.name.startsWith('frame-')) last = target;
+      if (entry.json case final json?) {
+        target.writeAsBytesSync(packProgressManifest(json));
+        last = target;
+      } else {
+        entry.file.copySync(target.path);
+      }
     }
     last?.copySync('${dir.path}/current');
     dir.renameSync('${project.path}/sketch.bin.progress');
