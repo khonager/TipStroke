@@ -334,6 +334,54 @@ void main() {
     },
   );
 
+  testWidgets('color drags stay on the field and the surrounding panel scrolls', (t) async {
+    await t.binding.setSurfaceSize(const Size(360, 640));
+    addTearDown(() => t.binding.setSurfaceSize(null));
+    final shelf = ArtistColors();
+    await t.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: Builder(
+          builder: (context) => TextButton(
+            onPressed: () => chooseArtistColor(context, 0xffff0000, shelf),
+            child: const Text('Open picker'),
+          ),
+        ),
+      ),
+    ));
+    await t.tap(find.text('Open picker'));
+    await t.pumpAndSettle();
+    final surface = find.byType(HsvSurface);
+    for (final mode in ['Wheel', 'Harmony', 'Classic']) {
+      if (mode != shelf.mode) {
+        await t.ensureVisible(find.byType(ColorModeButtons));
+        await t.tap(find.byTooltip(mode));
+        await t.pumpAndSettle();
+      }
+      await t.ensureVisible(surface);
+      await t.pumpAndSettle();
+      final box = t.getRect(surface);
+      final scroll = Scrollable.of(t.element(surface)).position;
+      final initial = scroll.pixels;
+      final drag = await t.startGesture(box.center);
+      await t.pump();
+      for (var i = 0; i < 10; i++) {
+        await drag.moveBy(const Offset(0, -12));
+        await t.pump();
+      }
+      expect(scroll.pixels, initial, reason: mode);
+      expect(t.widget<HsvSurface>(surface).color.value, closeTo(1, .001));
+      await drag.moveTo(box.bottomCenter + const Offset(0, 30));
+      await t.pump();
+      expect(t.widget<HsvSurface>(surface).color.value, closeTo(0, .001));
+      await drag.up();
+      await t.pumpAndSettle();
+      expect(scroll.pixels, initial);
+      await t.dragFrom(box.centerLeft - const Offset(12, 0), const Offset(0, -100));
+      await t.pumpAndSettle();
+      expect(scroll.pixels, greaterThan(initial));
+    }
+  });
+
   for (final size in [const Size(360, 640), const Size(640, 360)]) {
     testWidgets(
       'wheel and classic edit the returned color on ${size.width} wide view',

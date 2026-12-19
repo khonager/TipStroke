@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 import 'dart:ui' as ui;
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
 Offset _squareToDisc(Offset s) => Offset(
@@ -79,8 +80,16 @@ class _HsvSurfaceState extends State<HsvSurface> {
             onPointerCancel: (e) {
               if (active == e.pointer) active = null;
             },
-            child: GestureDetector(
-              onPanUpdate: (_) {},
+            // Claim the pointer before a surrounding sheet or list can
+            // interpret a vertical color adjustment as a scroll.
+            child: RawGestureDetector(
+              gestures: {
+                EagerGestureRecognizer:
+                    GestureRecognizerFactoryWithHandlers<EagerGestureRecognizer>(
+                      EagerGestureRecognizer.new,
+                      (_) {},
+                    ),
+              },
               child: CustomPaint(
                 size: Size.square(diameter),
                 painter: _SurfacePainter(widget.color, widget.wheel),

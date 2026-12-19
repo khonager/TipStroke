@@ -221,6 +221,10 @@ The header announces the pending action, and a compact floating name label leave
 the thumbnail targets visible. Crossing gaps in the thumbnail column never
 creates an insertion guide or reorders on release.
 
+Drags that start on a color wheel or Classic square keep adjusting the color
+until release, even outside the field. Swipe beside, above or below the field
+to scroll the picker.
+
 Canvas background color opens the same Wheel, Sliders, and Values editor as tip
 color. Changes appear live; Values includes hex, RGB, and HSV fields. Background
 opacity stays in this editor. The editor hides tip-specific image sampling,
