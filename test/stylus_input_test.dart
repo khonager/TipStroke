@@ -546,6 +546,8 @@ void main() {
       final center = t.getCenter(surface);
       await t.tap(find.bySemanticsIdentifier('editor-current-tip'));
       await t.pumpAndSettle();
+      await t.tap(find.byTooltip('Open tip library'));
+      await t.pumpAndSettle();
       await t.tap(find.byKey(const ValueKey('pencil-v1')));
       await t.pumpAndSettle();
       await t.pump();
@@ -569,7 +571,8 @@ void main() {
       await t.tap(find.bySemanticsIdentifier('editor-current-tip'));
       await t.pump();
       expect(doc.activeBrush?.id, 'pencil-v1');
-      await t.tap(find.bySemanticsIdentifier('editor-current-tip'));
+      await t.pumpAndSettle();
+      await t.tap(find.byTooltip('Open tip library'));
       await t.pumpAndSettle();
       await t.tap(find.byKey(const ValueKey('ink-v1')));
       await t.pumpAndSettle();

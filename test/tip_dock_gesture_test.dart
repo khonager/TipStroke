@@ -434,7 +434,7 @@ void main() {
     await view.close();
   });
 
-  testWidgets('a tap equips an inactive pin and the next tap replaces it', (
+  testWidgets('a tap equips a pin and its chevron opens the expanded library', (
     t,
   ) async {
     final view = CanvasSnapshot(t);
@@ -483,8 +483,10 @@ void main() {
       expect(t.getRect(sample), bounds[index]);
     }
 
-    await t.tap(pencil);
     await t.pumpAndSettle();
+    await t.tap(find.byTooltip('Open tip library'));
+    await t.pumpAndSettle();
+    expect(find.text('Brush library'), findsOneWidget);
     final library = t.widget<BrushShelf>(find.byType(BrushShelf));
     expect(library.forPin, isTrue);
     expect(library.active?.id, 'pencil-v1');
@@ -492,13 +494,17 @@ void main() {
     // Reorder directly in the chooser, then replace the moved pin.
     await t.tap(find.widgetWithText(ChoiceChip, 'Pinned'));
     await t.pumpAndSettle();
-    final source = t.getCenter(find.byKey(const ValueKey('pin-pencil-v1')));
-    final target = t.getCenter(find.byKey(const ValueKey('pin-ink-v1')));
+    final source = t.getCenter(find.byKey(const ValueKey('pencil-v1')));
+    final target = t.getCenter(find.byKey(const ValueKey('ink-v1')));
     final drag = await t.startGesture(source);
     await t.pump(const Duration(milliseconds: 600));
     await drag.moveTo(target);
     await t.pump();
     await drag.up();
+    await t.pump(const Duration(milliseconds: 350));
+    for (var i = 0; i < 80 && find.byType(LinearProgressIndicator).evaluate().isNotEmpty; i++) {
+      await view.cycle();
+    }
     await t.pumpAndSettle();
     expect(find.byType(BrushShelf), findsOneWidget);
     expect(t.getCenter(pencil).dx, lessThan(t.getCenter(ink).dx));
@@ -627,7 +633,7 @@ void main() {
     expect(size, findsNothing);
     await t.tap(tip);
     await t.pumpAndSettle();
-    expect(find.byType(BrushShelf), findsOneWidget);
+    expect(find.byTooltip('Open tip library'), findsOneWidget);
     await view.close();
   });
 }

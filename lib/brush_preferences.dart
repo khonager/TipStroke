@@ -167,6 +167,14 @@ class BrushPreferences {
         if (!isHidden(tip)) tip,
   ];
   final categories = <String, Set<String>>{};
+  final categoryDefaults = <String, String>{};
+  LibraryBrush? categoryPreview(String name, Map<String, LibraryBrush> visible) {
+    final ids = categories[name]!;
+    final id = categoryDefaults[name];
+    if (ids.contains(id) && visible.containsKey(id)) return visible[id];
+    return ids.map((key) => visible[key]).nonNulls.firstOrNull;
+  }
+
   final hiddenDockCategories = <String>{};
   Iterable<String> get dockCategories => categories.keys.where(
     (name) =>
@@ -434,6 +442,8 @@ class BrushPreferences {
         'Use a unique category name of 1–80 characters.',
       );
     }
+    final preview = categoryDefaults.remove(previous);
+    if (preview != null) categoryDefaults[next] = preview;
     if (hiddenDockCategories.remove(previous)) hiddenDockCategories.add(next);
     final entries = {
       for (final e in categories.entries)
@@ -758,6 +768,13 @@ class BrushPreferences {
         result.category(entry.key);
         result.categories[entry.key]!.addAll(members);
       }
+      final defaults = prefs['categoryDefaults'];
+      if (defaults is Map) {
+        for (final entry in result.categories.entries) {
+          final id = defaults[entry.key];
+          if (id is String && entry.value.contains(id)) result.categoryDefaults[entry.key] = id;
+        }
+      }
       result.hiddenDockCategories.addAll(
         (prefs['hiddenDockCategories'] as List? ?? [])
             .whereType<String>()
@@ -967,6 +984,10 @@ class BrushPreferences {
       'nibSlots': Map.of(_nibSlots),
       'pins': List.of(_pins),
       'pinHistory': [for (final entries in _pinHistory) List.of(entries)],
+      'categoryDefaults': {
+        for (final e in categoryDefaults.entries)
+          if (categories[e.key]?.contains(e.value) == true) e.key: e.value,
+      },
       'hiddenDockCategories': hiddenDockCategories.toList(),
       'categories': {
         for (final e in categories.entries) e.key: e.value.toList(),

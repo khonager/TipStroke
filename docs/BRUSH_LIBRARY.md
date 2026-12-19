@@ -41,13 +41,15 @@ Round replaces Direct round and Stabilized round as the default. Use Tip Studio 
 
 ### Sort and hide tips on this device
 
-In the quick chooser, select **All** and tap **Arrange drawing tips**. Drag the handles and confirm with the checkmark. Only library drawing tips appear in the chooser, Brush Lab and factory tests. Filter with search before arranging to change only the matching slots. You can also hold and drag a tip directly in the chooser. Pinned tips, favorites and custom groups keep their own orders.
+Tap a dock preview to equip its tip and open the group beside it. The group shows six slots per page. Swipe left or right to browse. Each group starts on page one when the drawing opens and remembers its page until you leave the editor. Tap a tip to make it the group’s default and dock preview. The picker stays open.
+
+Use the chevron to open the full library. Hold and drag tips within a category to put your six favorites on the first page. Choosing a default leaves the order intact. Pinned tips, favorites and categories keep separate orders. Factory pins show their existing family variants. A standalone pin shows a single tip.
 
 Open a tip’s **…** menu and choose **Hide tip**. Use **Hidden → … → Show tip** to bring it back with its settings, favorites, group memberships and pin intact. The current tool stays usable until you switch. Factory benchmarks still include every preset.
 
 ### Experimental
 
-Choose **Experimental** in the full library or quick chooser. These 28
+Choose **Experimental** in the full library. These 28
 presets are editable in Tip Studio. They also appear in All and leave
 custom slots, pins and user categories intact. If a user already has an
 Experimental category, the built-in section reads **Experimental (built-in)**.
@@ -200,7 +202,7 @@ In Flutter Brush Studio, stamp tips have separate shape and grain controls. Impo
 
 In the shared brush library, open a tip’s options and choose **Share tip** to send its editable `.tipbrush` file through the system share sheet. **Export tip** saves the same file to Files. **Delete tip** removes a custom brush after confirmation. If it occupied a pin, the shortcut restores an available previous tip. Painted artwork stays in its drawing.
 
-The shared Flutter editor starts with five pen shortcuts. An existing native dock retains its assigned tips, order and replacement history. Brush categories can be shown or hidden in the dock from the category menu. Tap a dock tip to equip it. Tap the selected tip to open its library. Choosing a replacement equips it and updates the slot. Hold a tip to equip it and show side-by-side Size and Opacity sliders along the dock. The current value briefly replaces the selected stroke sample during adjustment. Hold the same tip again or tap the workspace outside the paper to hide its sliders. Drawing leaves them pinned. Drag tips within Pinned to reorder the dock. Each slot remembers its previous tips independently from Favorites.
+The shared Flutter editor starts with five pen shortcuts. An existing native dock retains its assigned tips, order and replacement history. Brush categories can be shown or hidden in the dock from the category menu. Tap a dock preview again to close its group. A single finger tap outside also closes it. Pen strokes and navigation gestures leave it open. Hold a tip to equip it and show side-by-side Size and Opacity sliders along the dock. The current value briefly replaces the selected stroke sample during adjustment. Hold the same tip again or tap the workspace outside the paper to hide its sliders. Drawing leaves them pinned. Drag tips within Pinned to reorder the dock. Each slot remembers its previous tips independently from Favorites.
 
 On portrait tablets, tip slots span 54 logical pixels along the dock. The preview fits inside the rotated button, leaving a gap between adjacent marks. Phone and landscape slot sizes stay unchanged.
 
@@ -212,9 +214,7 @@ Airbrush (soft), Hard airbrush and Calligraphy. Existing pins keep their order.
 Tap Eraser to erase. Tap the active eraser to pick its independently remembered tip.
 Hold Eraser to open its Size and Opacity sliders and see the current value in
 the Eraser button. Pixel erasers remember their own adjustments once tuned.
-Picking a drawing shortcut returns to painting. Each picker starts in Favorites and remembers
-its filter and scroll position while the editor stays open. **Library** opens creation,
-import, export and advanced editing.
+Picking a drawing shortcut returns to painting. The chevron opens search, creation, import, export and advanced editing.
 
 ## Visual controls and endpoint previews
 

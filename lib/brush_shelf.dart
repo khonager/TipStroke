@@ -44,6 +44,7 @@ class BrushShelf extends StatefulWidget {
     required this.active,
     this.erasing = false,
     this.forPin = false,
+    this.expanded = false,
     this.centered = false,
     this.color = defaultSpecimenColor,
     this.pixelSettings = (size: 1.0, opacity: 1.0),
@@ -59,7 +60,7 @@ class BrushShelf extends StatefulWidget {
   final int color;
   final ({double size, double opacity}) pixelSettings;
   final bool erasing;
-  final bool forPin;
+  final bool forPin, expanded;
   final bool centered;
   final String? initialCategory;
   final TipChooserPosition? position;
@@ -79,12 +80,12 @@ class _BrushShelfState extends State<BrushShelf> {
       ? (shelf.favorites.isEmpty ? '/pins' : '/stars')
       : null;
   final _scroll = ScrollController();
-  final _activeRank = GlobalKey();
+  final _activeSection = GlobalKey();
 
-  void _revealRank() {
-    if (!_ranked) return;
+  void _revealSection() {
+    if (!_ranked && !widget.expanded) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      final chip = _activeRank.currentContext;
+      final chip = _activeSection.currentContext;
       if (chip != null) {
         Scrollable.of(chip).position.ensureVisible(chip.findRenderObject()!, alignment: .5);
       }
@@ -107,7 +108,7 @@ class _BrushShelfState extends State<BrushShelf> {
         position.offset = 0;
       }
       group = position.section;
-      _revealRank();
+      _revealSection();
       query = position.search.trim().toLowerCase();
     }
   }
@@ -585,6 +586,7 @@ class _BrushShelfState extends State<BrushShelf> {
         );
         if (remove == true) {
           shelf.categories.remove(category);
+          shelf.categoryDefaults.remove(category);
           shelf.hiddenDockCategories.remove(category);
           if (selectedCategory == category) group = null;
         }
@@ -724,7 +726,7 @@ class _BrushShelfState extends State<BrushShelf> {
     );
   }
 
-  late bool quick = widget.position != null || widget.forPin || widget.erasing;
+  late bool quick = !widget.expanded && (widget.position != null || widget.forPin || widget.erasing);
 
   Future<void> openLab([LibraryBrush? initial, LabMode? mode]) async {
     final defaults = await shelf.factoryShelf();
@@ -967,7 +969,7 @@ class _BrushShelfState extends State<BrushShelf> {
                       if (group == BrushPreferences.eraserSection) group = null;
                       _arranging = false;
                       quick = false;
-                      _revealRank();
+                      _revealSection();
                     }),
                     child: const Text('Library'),
                   ),
@@ -986,7 +988,7 @@ class _BrushShelfState extends State<BrushShelf> {
                       Padding(
                         padding: const EdgeInsets.symmetric(horizontal: 2),
                         child: ChoiceChip(
-                          key: _ranked && group == section.key ? _activeRank : null,
+                          key: _ranked && group == section.key ? _activeSection : null,
                           label: Text(section.value),
                           selected: section.key == group,
                           onSelected: (_) => _quickSection(section.key),
@@ -1115,6 +1117,9 @@ class _BrushShelfState extends State<BrushShelf> {
             ? familyShelf(members, shelf.custom) : members)
         : members.where((brush) => matches(brush, query)).toList();
     final content = quick ? _tipChooser(visible) : _fullShelf(all, visible);
+    if (widget.expanded && !quick) {
+      return Material(color: const Color(0xf52c2d32), child: content);
+    }
     if (!widget.centered) return content;
     return Dialog(
       constraints: BoxConstraints(maxWidth: quick ? 640 : 1200),
@@ -1126,7 +1131,7 @@ class _BrushShelfState extends State<BrushShelf> {
   Widget _fullShelf(List<LibraryBrush> all, List<LibraryBrush> visible) {
     return SafeArea(
       child: FractionallySizedBox(
-        heightFactor: .8,
+        heightFactor: widget.expanded ? 1 : .8,
         child: Column(
           children: [
             Row(
@@ -1135,7 +1140,7 @@ class _BrushShelfState extends State<BrushShelf> {
                 Expanded(
                   child: Text(
                     widget.erasing ? 'Eraser tips' : 'Brush library',
-                    style: Theme.of(context).textTheme.titleLarge,
+                    style: Theme.of(context).textTheme.titleMedium,
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                   ),
@@ -1318,13 +1323,16 @@ class _BrushShelfState extends State<BrushShelf> {
                                       horizontal: 3,
                                     ),
                                     child: ChoiceChip(
-                                      key: _ranked && group == e.$1
-                                          ? _activeRank
+                                      key: (widget.expanded || _ranked) && group == e.$1
+                                          ? _activeSection
                                           : null,
                                       label: Text(e.$2),
                                       selected: group == e.$1,
                                       onSelected: (_) =>
-                                          setState(() => group = e.$1),
+                                          setState(() {
+                                            group = e.$1;
+                                            widget.position?.section = group;
+                                          }),
                                     ),
                                   ),
                               ],
@@ -1342,6 +1350,7 @@ class _BrushShelfState extends State<BrushShelf> {
                         controller: _search,
                         focusNode: _searchFocus,
                         decoration: const InputDecoration(
+                          isDense: true,
                           labelText: 'Search brushes',
                           prefixIcon: TipIcon(Icons.search),
                         ),
@@ -1392,17 +1401,31 @@ class _BrushShelfState extends State<BrushShelf> {
                   final author = authorOf(b);
                   final pixel = shelf.pixelTool(b);
                   final specimen = pixel != null
-                      ? _pixelPreview(pixel, height: wide ? 80 : 28)
+                      ? _pixelPreview(pixel, height: wide ? 52 : 28)
                       : BrushSpecimen(
                           brush: b,
                           revision: _sampleRevisions[b] ?? 0,
                           color: widget.color,
-                          height: wide ? 80 : 28,
+                          height: wide ? 52 : 28,
                           sample: b.pixelMode == null ? _shelfSample : null,
                         );
+                  final inline = !wide && MediaQuery.textScalerOf(context).scale(14) <= 18;
                   final tile = ListTile(
+                    dense: true,
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 8),
+                    horizontalTitleGap: 6,
                     key: ValueKey(b.id),
-                    title: Text(b.name),
+                    title: LayoutBuilder(builder: (_, bounds) =>
+                      inline && bounds.maxWidth >= 200
+                        ? Row(children: [
+                            Expanded(child: Text(b.name, maxLines: 2, overflow: TextOverflow.ellipsis)),
+                            const SizedBox(width: 8),
+                            SizedBox(width: 104, child: specimen),
+                          ])
+                        : Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                            Text(b.name),
+                            if (!wide) specimen,
+                          ])),
                     subtitle: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       mainAxisSize: MainAxisSize.min,
@@ -1413,7 +1436,6 @@ class _BrushShelfState extends State<BrushShelf> {
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                           ),
-                        if (!wide) specimen,
                       ],
                     ),
                     selected: b.id == current.id,
@@ -1513,7 +1535,7 @@ class _BrushShelfState extends State<BrushShelf> {
                                 ? null
                                 : () => Navigator.pop(context, b),
                             child: SizedBox(
-                              height: 80,
+                              height: 52,
                               width: double.infinity,
                               child: specimen,
                             ),

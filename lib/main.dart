@@ -43,6 +43,8 @@ import 'stroke_filter.dart';
 import 'shape_hold.dart';
 import 'brush_library_panel.dart';
 import 'brush_shelf.dart';
+import 'tip_group_picker.dart';
+import 'brush_configurations.dart' show tipFamilies;
 import 'gesture_options.dart';
 import 'stylus_input.dart';
 import 'tablet_buttons.dart';
@@ -364,9 +366,20 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
   final _deskKey = GlobalKey();
   final _colorsButton = GlobalKey();
   final _tipButtons = <String, GlobalKey>{};
-  BuildContext? get _currentTipAnchor =>
-      _tipButtons[_drawingTipId ?? 'current-tip']?.currentContext;
+  BuildContext? get _currentTipAnchor {
+    final category = _activeCategory;
+    if (category != null && brushPrefs?.categoryDefaults[category] == _drawingTipId) {
+      final anchor = _tipButtons[BrushPreferences.categorySection(category)]?.currentContext;
+      if (anchor != null) return anchor;
+    }
+    return _tipButtons[_drawingTipId ?? 'current-tip']?.currentContext;
+  }
   final _folderAnchor = GlobalKey();
+  final _groupPanel = GlobalKey();
+  final _groupPages = <String, int>{};
+  final _shortcutScroll = ScrollController();
+  String? _openGroup, _activeCategory;
+  void _dismissGroup() => setState(() => _openGroup = null);
   final _eraserButton = GlobalKey();
   final _toolsButton = GlobalKey();
   final _canvasActionsButton = GlobalKey();
@@ -547,6 +560,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    _shortcutScroll.dispose();
     _wandTimer?.cancel();
     doc.clearStrokeSession();
     _transform?.dispose();
@@ -585,7 +599,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
   BrushPreferences? brushPrefs;
   late final Future<void> _brushesLoaded;
   final _drawingChooser = TipChooserPosition(null);
-  TipChooserPosition? _pinChooser;
+  final _pinChooser = TipChooserPosition(null);
   final _eraserChooser = TipChooserPosition(BrushPreferences.eraserSection);
   bool finger = true;
   bool _selectionPanelOpen = true;
@@ -920,11 +934,10 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     String? pinId = pin == null ? null : prefs.pinnedTips[pin].id;
     Future<void> equip(LibraryBrush brush) async {
       final slot = prefs.pinnedTips.indexWhere((tip) => tip.id == pinId);
-      await _equipBrush(brush, erasing: erasing, pin: slot < 0 ? null : slot);
+      await _equipBrush(brush, erasing: erasing, pin: slot < 0 ? null : slot, category: category);
       if (slot >= 0) pinId = brush.id;
     }
-    final position = erasing ? _eraserChooser : pin == null ? _drawingChooser :
-        (_pinChooser ??= TipChooserPosition(prefs.favorites.isEmpty ? '/pins' : '/stars'));
+    final position = erasing ? _eraserChooser : pin == null ? _drawingChooser : _pinChooser;
     if (category != null) {
       position.section = BrushPreferences.categorySection(category);
       position.search = '';
@@ -955,6 +968,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
         active: active,
         erasing: erasing,
         forPin: pin != null,
+        expanded: !erasing,
         onTipSaved: equip,
         onPinsChanged: () {
           if (mounted) setState(() {});
@@ -1002,15 +1016,27 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     }
   }
 
-  Future<void> _equipBrush(LibraryBrush brush, {required bool erasing, int? pin}) async {
+  Future<void> _equipBrush(LibraryBrush brush, {required bool erasing, int? pin, String? category}) async {
     if (doc.hasFloatingMove && await surface.currentState?.placeMove() != true) return;
     if (!mounted) return;
     final prefs = brushPrefs;
     if (prefs == null) return;
+    if (!erasing) {
+      _activeCategory = null;
+      // The temporary current-tip slot disappears when its new tip is pinned.
+      if (_openGroup == 'current') {
+        final existing = prefs.pinnedTips.indexWhere((b) => b.id == brush.id);
+        if (existing >= 0) _openGroup = 'pin:$existing';
+      }
+      if (category != null && prefs.categories[category]?.contains(brush.id) == true) {
+        prefs.categoryDefaults[category] = brush.id;
+        _activeCategory = category;
+      }
+    }
     if (pin != null) prefs.assignPin(pin, brush.id);
     if (prefs.pixelTool(brush) case final pixel?) {
       await _selectPixelTip(pixel);
-      if (pin != null) await _saveBrushPreferences();
+      if (pin != null || category != null) await _saveBrushPreferences();
       return;
     }
     surface.currentState?.abort();
@@ -2418,9 +2444,28 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       child: child,
     );
 
-    Widget pinnedButton(int? index, LibraryBrush? brush) {
+    Widget? picker;
+    final prefs = brushPrefs;
+    final pins = prefs?.pinnedTips ?? <LibraryBrush>[];
+    final visible = <String, LibraryBrush>{
+      if (prefs != null)
+        for (final b in prefs.brushes)
+          if (!prefs.isHidden(b)) b.id: b,
+    };
+    final groups = <String, LibraryBrush>{
+      if (prefs != null)
+        for (final name in prefs.dockCategories)
+          if (prefs.categoryPreview(name, visible) case final preview?) name: preview,
+    };
+    final activeCategory = _drawingTipId != null && groups[_activeCategory]?.id == _drawingTipId
+        ? _activeCategory : null;
+    Widget pinnedButton(int? index, LibraryBrush? brush, {String? category}) {
       final id = brush?.id ?? _drawingTipId ?? 'current-tip';
-      final current = index == null || _drawingTipId == id;
+      final slot = category == null ? (index == null ? 'current' : 'pin:$index')
+          : BrushPreferences.categorySection(category);
+      final buttonId = category == null ? id : slot;
+      final anchor = _tipButtons.putIfAbsent(buttonId, GlobalKey.new);
+      final current = category == activeCategory && (index == null || _drawingTipId == id);
       final selected = current && _drawingTipSelected;
       final pixel = brush == null ? doc.pixelTip : brushPrefs?.pixelTool(brush);
       final name =
@@ -2429,40 +2474,70 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
           (lastDrawingTip == DrawingTool.pencil
               ? 'Sketch pencil'
               : penNibLabels[doc.nib]!);
-      final label = current ? 'Brushes · $name' : 'Pinned brush: $name';
+      final label = current ? 'Brushes · $name' : category == null ? 'Pinned brush: $name' : '$category · $name';
 
       Future<void> select() async {
         if (brush == null) {
           await _select(lastDrawingTip);
         } else {
-          await _equipBrush(brush, erasing: false);
+          await _equipBrush(brush, erasing: false, category: category);
+        }
+      }
+
+      void library() {
+        _clearTipPreview();
+        _clearTipName();
+        _dismissGroup();
+        _pickLibraryBrush(pin: index, category: category, anchor: anchor.currentContext);
+      }
+
+      // Resolve members only for the open slot. Named groups keep their own
+      // order even when their preview also belongs to a factory family.
+      if (_openGroup == slot && prefs != null) {
+        final family = tipFamilies.entries.where((e) => e.key == id || e.value.contains(id)).firstOrNull;
+        final ids = category != null ? prefs.categories[category]! :
+            family != null ? [family.key, ...family.value] :
+            brush?.pixelMode != null || pixel != null
+                ? visible.values.where((b) => b.pixelMode != null).map((b) => b.id)
+                : [id];
+        final tips = [for (final key in ids) if (visible[key] case final b?) b];
+        final groupKey = category != null ? slot : family?.key ?? (pixel != null ? 'pixels' : id);
+        if (tips.isNotEmpty) {
+          picker = TipGroupPicker(
+            key: ValueKey(groupKey), anchor: anchor, panel: _groupPanel,
+            strip: _folderAnchor, scroll: _shortcutScroll,
+            vertical: landscapeRails || tabletRails, turns: turns,
+            name: category ?? visible[family?.key]?.name ?? (pixel != null ? 'Pixel' : name),
+            tips: tips, active: id, revision: _brushPreviewRevision,
+            page: _groupPages[groupKey] ?? 0,
+            onPage: (page) => _groupPages[groupKey] = page,
+            onSelect: (b) => _equipBrush(b, erasing: false, pin: index, category: category),
+            onLibrary: library,
+          );
         }
       }
 
       final button = Tooltip(
-        key: ValueKey('slot-$id'),
+        key: ValueKey('slot-$buttonId'),
         message: label,
         excludeFromSemantics: true,
         triggerMode: TooltipTriggerMode.manual,
         child: Semantics(
-          key: _tipButtons.putIfAbsent(id, GlobalKey.new),
+          key: anchor,
           button: true,
           selected: selected,
           identifier: current ? 'editor-current-tip' : null,
           label: label,
-          hint: selected
-              ? 'Tap for tip library. Hold for size and opacity. Drag onto canvas to fill.'
-              : 'Tap to select. Hold for size and opacity. Drag onto canvas to fill.',
+          hint: 'Tap to toggle tip group. Hold for size and opacity. Drag onto canvas to fill.',
           child: GestureDetector(
-            key: ValueKey('tip-button-$id'),
+            key: ValueKey('tip-button-$buttonId'),
             behavior: HitTestBehavior.opaque,
             onTap: () {
-              if (selected) {
-                _clearTipPreview();
-                _pickLibraryBrush(pin: index);
-              } else {
-                select();
-              }
+              if (_openGroup == slot) return _dismissGroup();
+              if (prefs == null || !visible.containsKey(id)) return library();
+              _clearTipPreview();
+              setState(() => _openGroup = slot);
+              if (!selected) select();
             },
             onLongPressStart: (_) => _holdTip(
               id,
@@ -2525,31 +2600,17 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
         lastDrawingTip == DrawingTool.pencil || doc.pixelTip != null
         ? null
         : doc.libraryBrush;
-    final pins = brushPrefs?.pinnedTips ?? <LibraryBrush>[];
     final shortcuts = <Widget>[
-      if (!pins.any((b) => b.id == _drawingTipId))
+      if (activeCategory == null && !pins.any((b) => b.id == _drawingTipId))
         pinnedButton(null, currentBrush),
       for (final (index, brush) in pins.indexed) pinnedButton(index, brush),
-      for (final category in brushPrefs?.dockCategories ?? const <String>[])
-        TextButton(
-          onPressed: () => _pickLibraryBrush(
-            category: category,
-            anchor: _folderAnchor.currentContext,
-          ),
-          style: TextButton.styleFrom(padding: const EdgeInsets.all(8)),
-          child: RotatedBox(
-            quarterTurns: landscapeRails || tabletRails
-                ? (turns == 1 ? 1 : 3)
-                : (turns == 2 ? 2 : 0),
-            child: Text(category, maxLines: 1, softWrap: false),
-          ),
-        ),
+      for (final e in groups.entries) pinnedButton(null, e.value, category: e.key),
     ];
-    // Anchor every folder to the same strip, even after scrolling to the end.
     final brushShortcuts = KeyedSubtree(
       key: _folderAnchor,
       child: ListView(
         key: const ValueKey('brush-shortcuts'),
+        controller: _shortcutScroll,
         padding: landscapeRails || tabletRails
             ? const EdgeInsets.symmetric(vertical: 3)
             : const EdgeInsets.symmetric(horizontal: 3),
@@ -2931,24 +2992,32 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     final edges = DisplayEdges.from(media.copyWith(
       padding: media.padding.copyWith(top: topInset),
     ));
-    Widget workspace(Widget controls) => Stack(
-      key: _deskKey,
-      fit: StackFit.expand,
-      children: [
-        if (widget.book case final book?)
-          PageDesk(key: _pages, book: book, paper: paper, onTurn: _turnPage)
-        else if (vector == null) paper,
-        SafeArea(
-          top: !besideCamera,
-          minimum: EdgeInsets.only(top: topInset),
-          child: Offstage(offstage: _reviewingGaps, child: controls),
-        ),
-      ],
+    final visiblePicker = _controlsHidden || _reviewingGaps || _transformingPhoto || vector != null
+        ? null : picker;
+    Widget workspace(Widget controls) => TipTapObserver(
+      excluded: [_folderAnchor, _groupPanel],
+      dismiss: visiblePicker == null ? null : _dismissGroup,
+      child: Stack(
+        key: _deskKey,
+        fit: StackFit.expand,
+        children: [
+          if (widget.book case final book?)
+            PageDesk(key: _pages, book: book, paper: paper, onTurn: _turnPage)
+          else if (vector == null) paper,
+          SafeArea(
+            top: !besideCamera,
+            minimum: EdgeInsets.only(top: topInset),
+            child: Offstage(offstage: _reviewingGaps, child: controls),
+          ),
+          if (visiblePicker != null) visiblePicker,
+        ],
+      ),
     );
     final editor = PopScope<void>(
       canPop: false,
       onPopInvokedWithResult: (didPop, _) {
         if (didPop || committingPhoto || turningPage) return;
+        if (visiblePicker != null) return _dismissGroup();
         if (vector != null) return vector.close();
         if (_transform != null) { _finishTransform(cancel: true); return; }
         if (surface.currentState?.finishClipPlacement(null) == true) return;
@@ -5749,6 +5818,10 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
       return;
     }
     if (active == e.pointer) {
+      if (e is PointerUpEvent && e.kind == PointerDeviceKind.touch &&
+          TipTapObserver.dismisses(context, e)) {
+        cancel = true;
+      }
       _finishStrokeEdge();
       if (!cancel) _processing.finish();
       if (cancel) {

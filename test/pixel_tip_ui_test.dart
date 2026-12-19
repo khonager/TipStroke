@@ -45,7 +45,7 @@ void main() {
         await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 15)));
         await tester.pump();
       }
-      final group = find.widgetWithText(TextButton, 'Pixel art');
+      final group = find.byKey(const ValueKey('tip-button-category:Pixel art'));
       await tester.scrollUntilVisible(group, 120, scrollable: find.descendant(
         of: find.byKey(const ValueKey('brush-shortcuts')),
         matching: find.byType(Scrollable),
@@ -53,11 +53,13 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(group);
       await tester.pumpAndSettle();
-      expect(tester.widget<ChoiceChip>(find.widgetWithText(ChoiceChip, 'Pixel art')).selected, isTrue);
+      expect(find.text('Pixel art'), findsOneWidget);
       expect(find.byKey(const ValueKey('pixel-dither-v1')), findsNothing);
-      await tester.tap(find.byKey(const ValueKey('pixel-line-v1')));
+      await tester.tap(find.byKey(const ValueKey('group-tip-pixel-line-v1')));
       await tester.pumpAndSettle();
-      await tester.tap(library);
+      await tester.tap(find.byTooltip('Open tip library'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.widgetWithText(ChoiceChip, 'All'));
       await tester.pumpAndSettle();
       await tester.tap(find.widgetWithText(ChoiceChip, 'All'));
       await tester.enterText(find.byType(TextField), 'dither');
@@ -66,6 +68,8 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byTooltip('Brushes · Dither'), findsOneWidget);
       await tester.tap(library);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Open tip library'));
       await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('Back to canvas'));
       await tester.pumpAndSettle();
@@ -95,6 +99,8 @@ void main() {
       expect(find.byTooltip('Pixel tips'), findsNothing);
       expect(find.byTooltip('Brushes · Dither'), findsOneWidget);
       await tester.tap(library);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Open tip library'));
       await tester.pumpAndSettle();
       await tester.enterText(find.byType(TextField), 'pixel pencil');
       await tester.pump();

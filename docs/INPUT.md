@@ -46,7 +46,7 @@ When ordinary freehand painting runs behind, a fine blue trail connects the last
 - To animate existing paint, select pixels on one unlocked, unmasked drawing layer. Open **Motion guides → Move selection** and tap **Record**. Drag from inside the selection to keep your grip point. Starting elsewhere centers the artwork on the path. You can also use an existing take. Stop and step through the preview in **Frames**. **Apply** lifts the selection from the affected part of its original hold, creates an editable motion layer and hides that guide. Undo restores the original artwork and timing together. Closing without applying keeps the recorded path and leaves the artwork alone. This moves paint by translation. Photo layers have separate image motion controls.
 - **Frame actions → Record permanent ink at project FPS** keeps the original cumulative recording behavior for paint projects. Image motion uses the existing drag, pinch and twist controls and requires at least two frames.
 - Canvas navigation supports up to 256× view scale so 16 px pixel-art canvases can fit the screen and still zoom further without a jump when pinching or using a wheel.
-- Pixel pencil, Pixel line, and Dither appear in the drawing tip list at every zoom. Their previews show the integer-cell stroke. Tap Brushes to choose a drawing tip. The same searchable chooser contains Sketch pencil, ink nibs, pixel tips and library brushes. Small canvases open with the 1 px Pixel pencil. Pixel tips support sizes from 1 to 32 px. Pixel line connects the first contact to the current contact, and Dither paints an anchored checkerboard. Eraser uses the same integer grid when a pixel tip is active.
+- Pixel pencil, Pixel line, and Dither appear in the drawing tip list at every zoom. Their previews show the integer-cell stroke. Open the chevron in a tip group to search all drawing tips. Small canvases open with the 1 px Pixel pencil. Pixel tips support sizes from 1 to 32 px. Pixel line connects the first contact to the current contact, and Dither paints an anchored checkerboard. Eraser uses the same integer grid when a pixel tip is active.
 - Primary mouse drag paints through the same native stroke pipeline at full pressure. Secondary or middle drag pans the canvas. Wheel or two-finger trackpad scroll pans; holding Ctrl/Meta zooms around the pointer, and Shift converts a vertical wheel to horizontal pan.
 - The Android Emulator presents an ordinary host click as a touchscreen contact. On emulator builds, a single such contact is treated as a full-pressure mouse stroke; adding a second simulated contact cancels the provisional stroke and switches to normal multi-touch navigation.
 - Pen tablets use full pressure, tilt, orientation, eraser, and side-button data whenever Android reports `TOOL_TYPE_STYLUS`/`TOOL_TYPE_ERASER`. A host or emulator that reduces the tablet to mouse events can still draw, but only at full pressure.
@@ -787,11 +787,11 @@ same spot produced a visible Jetpack Round circumference at 515, 516 and
 measured mean edge contrast changes of 109, 120 and 118 grayscale levels
 out of 255 at the strongest sampled radius.
 
-Within one drawing, reopening the quick tip chooser restores the search, section
-and grid position for the drawing pen or eraser. Switching sections clears the
-search and returns the grid to the top. The two tools keep separate positions.
+Tap a dock preview to select its default and open the group. Swipe horizontally through six slots per page. Each group remembers its page for the current drawing session. Switching groups moves the picker to the new slot. Selecting a tip updates that group’s default and dock preview without closing the picker. The chevron opens the searchable library.
 
-In the shared editor, tap a pinned swatch to equip it or a visible brush group to open its brushes. Tap Brushes from any tool to open the chooser. Screen readers announce the current tip as a Brushes button with the tip name and each pinned tip as a separate button. Tap Eraser to erase, then tap it again to choose an eraser tip. Open Library inside the chooser to manage brushes. Tools opens the drawing tools tray, including Smudge. A configured stylus shortcut opens the same tray.
+Tap the same dock preview or tap outside with one finger to close the picker. A dismissal tap on the paper leaves no mark. Pen input, dragging, pinching and rotating keep the picker open.
+
+Screen readers announce the current tip as a Brushes button with the tip name and each pinned tip as a separate button. Tap Eraser to erase, then tap it again to choose an eraser tip. Tools opens the drawing tools tray, including Smudge. A configured stylus shortcut opens the same tray.
 
 Hold the current tip to open the rail. **Adjust tip** sits between Size and Opacity. Size changes affect the next samples of a wet stroke. Android volume keys also step through sizes while the rail is open and the pen is hovering or drawing. The non-alphabetic Xiaomi Smart Pen Keyboard sends Page Up and Page Down for its two buttons.
 
@@ -819,8 +819,7 @@ Tap a stroke sample to select that tip. Its name appears for 900 ms. Without
 pen hover, the canvas also shows a temporary dab at the current zoom with
 its size and opacity. Touch the canvas to dismiss it and start drawing
 immediately. The preview leaves the artwork and undo history unchanged.
-Tap the selected sample to open the
-library and replace it. Hold a sample to select it and show Size and Opacity
+Hold a sample to select it and show Size and Opacity
 side by side along the length of the dock. Drag either slider, or continue the
 original hold into a slider and release. The dock sample briefly shows the
 adjusted size or opacity, and the canvas shows the tip footprint. Hold the

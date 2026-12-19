@@ -71,6 +71,8 @@ void main() {
       expect(find.byKey(const ValueKey('drawing-surface')), findsOneWidget);
       await tester.tap(find.bySemanticsIdentifier('editor-current-tip'));
       await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Open tip library'));
+      await tester.pumpAndSettle();
       expect(tester.widget<BrushShelf>(find.byType(BrushShelf)).builtIns, isEmpty);
       for (final name in ['Sketch pencil', ...penNibLabels.values]) {
         expect(find.text(name), findsNothing);
