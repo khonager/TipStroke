@@ -1,6 +1,7 @@
 package dev.tipstroke.media;
 
 import android.content.Intent;
+import android.graphics.Rect;
 import android.content.pm.ActivityInfo;
 import android.content.SharedPreferences;
 import android.os.Build;
@@ -20,7 +21,9 @@ import androidx.annotation.NonNull;
 import io.flutter.embedding.android.FlutterActivity;
 import io.flutter.embedding.engine.FlutterEngine;
 import io.flutter.plugin.common.MethodChannel;
+import java.util.Collections;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 /** Android key events expose device identity that Flutter's KeyEvent discards. */
@@ -80,6 +83,12 @@ public class StylusActivity extends FlutterActivity {
         stylus = new MethodChannel(engine.getDartExecutor().getBinaryMessenger(), "dev.tipstroke/stylus");
         stylus.setMethodCallHandler((call, result) -> {
             switch (call.method) {
+                case "setPreviewHandle":
+                    List<Integer> bounds = call.arguments();
+                    setPreviewHandle(editorActive && bounds != null ? new Rect(
+                            bounds.get(0), bounds.get(1), bounds.get(2), bounds.get(3)) : null);
+                    result.success(null);
+                    break;
                 case "setSizeRailVisible":
                     sizeRailVisible = Boolean.TRUE.equals(call.arguments);
                     result.success(null);
@@ -87,6 +96,7 @@ public class StylusActivity extends FlutterActivity {
                 case "setEditorActive":
                     editorActive = Boolean.TRUE.equals(call.arguments);
                     hover.discard();
+                    if (!editorActive) setPreviewHandle(null);
                     if (!editorActive) { sizeRailVisible = penInRange = false; penButtons.reset(); penDevice = -1; penTime = -1; restoreRefreshRate(); }
                     result.success(null);
                     break;
@@ -125,6 +135,15 @@ public class StylusActivity extends FlutterActivity {
         });
     }
 
+    // Flutter supplies physical pixels relative to the activity content.
+    private void setPreviewHandle(Rect rect) {
+        View content = findViewById(android.R.id.content);
+        if (content != null) {
+            content.setSystemGestureExclusionRects(rect == null
+                    ? Collections.emptyList() : Collections.singletonList(rect));
+        }
+    }
+
     private void stopOrientationListener() {
         if (orientationListener == null) return;
         orientationListener.disable();
@@ -140,6 +159,7 @@ public class StylusActivity extends FlutterActivity {
         if (stylus != null) stylus.setMethodCallHandler(null);
         stylus = null;
         editorActive = false;
+        setPreviewHandle(null);
         hover.contact(false);
         setDrawingFocus(null);
         restoreRefreshRate();

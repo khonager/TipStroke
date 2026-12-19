@@ -203,6 +203,100 @@ void main() {
     expect(doc.undoCount, 0);
   });
 
+  testWidgets('a tucked handle follows the palette without capturing the canvas', (t) async {
+    final doc = _CountingSketch();
+    final changes = ValueNotifier(0);
+    final palette = ValueNotifier([0xfff01010]);
+    addTearDown(changes.dispose);
+    addTearDown(palette.dispose);
+    Rect? reserved;
+    await t.pumpWidget(MaterialApp(home: Scaffold(body:
+      CanvasPreview(doc: doc, changes: changes, palette: palette,
+        onHandleBounds: (rect) => reserved = rect, onRemove: () {}),
+    )));
+    final window = find.byKey(const ValueKey('canvas-preview-window'));
+    final bead = find.byKey(const ValueKey('canvas-preview-paint'));
+    Future<Color> sample(bool right) async {
+      final painter = t.widget<CustomPaint>(find.descendant(
+        of: bead, matching: find.byType(CustomPaint),
+      )).painter!;
+      final recorder = ui.PictureRecorder();
+      painter.paint(Canvas(recorder), const Size(64, 60));
+      final picture = recorder.endRecording();
+      final data = await t.runAsync(() async {
+        final image = await picture.toImage(64, 60);
+        final bytes = await image.toByteData();
+        image.dispose();
+        return bytes!;
+      });
+      picture.dispose();
+      final i = (30 * 64 + (right ? 44 : 20)) * 4;
+      return Color.fromARGB(data!.getUint8(i + 3), data.getUint8(i),
+          data.getUint8(i + 1), data.getUint8(i + 2));
+    }
+
+    for (final right in [false, true]) {
+      await t.drag(window, Offset(right ? 820 : -820, 0));
+      await t.pumpAndSettle();
+      final rect = t.getRect(window);
+      expect(rect.size, const Size(64, 60));
+      final ratio = t.view.devicePixelRatio;
+      expect(reserved, Rect.fromPoints(rect.topLeft * ratio, rect.bottomRight * ratio));
+      final captures = doc.captures;
+      palette.value = [0xfff01010];
+      await t.pumpAndSettle();
+      final red = await sample(right);
+      expect(red.r, greaterThan(red.b));
+      palette.value = [0xff1010f0];
+      changes.value++;
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 150));
+      final mid = await sample(right);
+      await t.pumpAndSettle();
+      final blue = await sample(right);
+      expect(blue.b, greaterThan(blue.r));
+      expect(mid.b, inExclusiveRange(red.b, blue.b));
+      expect(doc.captures, captures);
+      expect(t.binding.hasScheduledFrame, isFalse);
+      await t.tap(window);
+      await t.pumpAndSettle();
+      expect(reserved, isNull);
+    }
+  });
+
+  testWidgets('trash pulls the preview in but only release closes it', (t) async {
+    final changes = ValueNotifier(0);
+    addTearDown(changes.dispose);
+    var removed = 0;
+    await t.pumpWidget(MaterialApp(home: Scaffold(body: CanvasPreview(
+      doc: Sketch(width: 128, height: 128), changes: changes, onRemove: () => removed++,
+    ))));
+    final window = find.byKey(const ValueKey('canvas-preview-window'));
+    final art = find.byKey(const ValueKey('canvas-preview-artwork'));
+    const target = Offset(400, 564);
+    final drag = await t.startGesture(t.getCenter(window));
+    await drag.moveTo(target);
+    await t.pumpAndSettle();
+    expect(t.getRect(art).width, closeTo(42, .1));
+    expect(t.getCenter(art).dx, closeTo(target.dx, .1));
+    await t.pump(const Duration(seconds: 1));
+    expect(removed, 0);
+    await drag.moveTo(const Offset(290, 300));
+    await t.pumpAndSettle();
+    expect(t.getRect(art).width, closeTo(180, .1));
+    await drag.up();
+    expect(removed, 0);
+    await t.pumpAndSettle();
+    final cancelled = await t.startGesture(t.getCenter(window));
+    await cancelled.moveTo(target);
+    await t.pumpAndSettle();
+    await cancelled.cancel();
+    await t.pumpAndSettle();
+    expect(removed, 0);
+    await t.dragFrom(t.getCenter(window), target - t.getCenter(window));
+    expect(removed, 1);
+  });
+
   testWidgets('canvas preview updates on artwork changes', (tester) async {
     final doc = _CountingSketch();
     final changes = ValueNotifier(0);

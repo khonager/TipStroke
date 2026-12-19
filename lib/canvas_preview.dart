@@ -3,8 +3,10 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+
 import 'tip_icon.dart';
 
 import 'gallery_resample.dart';
@@ -18,11 +20,15 @@ class CanvasPreview extends StatefulWidget {
     super.key,
     required this.doc,
     required this.changes,
+    this.palette,
+    this.onHandleBounds,
     required this.onRemove,
   });
 
   final Sketch doc;
   final Listenable changes;
+  final ValueChanged<Rect?>? onHandleBounds;
+  final ValueListenable<List<int>>? palette;
   final VoidCallback onRemove;
 
   @override
@@ -44,7 +50,7 @@ class CanvasPreviewState extends State<CanvasPreview>
   bool _moving = false;
   bool _overTrash = false;
   bool? _dropEdge;
-  double _pull = 0;
+  Offset _pull = Offset.zero;
 
   final _stroke = ValueNotifier<ui.Picture?>(null);
   Timer? _throttle;
@@ -54,8 +60,10 @@ class CanvasPreviewState extends State<CanvasPreview>
   // Paint callbacks arrive after the canvas has used its texture cache.
   // Coalesce them outside paint so only this small boundary needs repainting.
   void paperPainted(void Function(Canvas) draw) {
-    if (_rightEdge != null || _queued ||
-        (!widget.doc.wetStroke && _stroke.value == null)) return;
+    if (_rightEdge != null ||
+        _queued ||
+        (!widget.doc.wetStroke && _stroke.value == null))
+      return;
     if (_throttle != null) {
       _dirty = true;
       return;
@@ -82,6 +90,7 @@ class CanvasPreviewState extends State<CanvasPreview>
           if (_dirty) update();
         });
       }
+
       update();
     });
   }
@@ -200,8 +209,29 @@ class CanvasPreviewState extends State<CanvasPreview>
     _releaseSources();
   }
 
+  void _reportHandle(Rect? handle) {
+    final report = widget.onHandleBounds;
+    if (report == null) return;
+    if (handle == null) {
+      report(null);
+      return;
+    }
+    final ratio = View.of(context).devicePixelRatio;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _rightEdge == null) return;
+      final box = context.findRenderObject() as RenderBox;
+      report(
+        Rect.fromPoints(
+          box.localToGlobal(handle.topLeft) * ratio,
+          box.localToGlobal(handle.bottomRight) * ratio,
+        ),
+      );
+    });
+  }
+
   @override
   void dispose() {
+    widget.onHandleBounds?.call(null);
     _clearStroke();
     _stroke.dispose();
     WidgetsBinding.instance.removeObserver(this);
@@ -218,11 +248,12 @@ class CanvasPreviewState extends State<CanvasPreview>
   }
 
   void _finish({bool cancelled = false}) {
+    if (_drag == null) return;
     final remove = !cancelled && _moving && _overTrash;
     final edge = cancelled ? null : _dropEdge;
     setState(() {
       _drag = null;
-      _pull = 0;
+      _pull = Offset.zero;
       _moving = _overTrash = false;
       _dropEdge = null;
       if (edge != null) _rightEdge = edge;
@@ -239,8 +270,14 @@ class CanvasPreviewState extends State<CanvasPreview>
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, constraints) {
       final area = constraints.biggest;
-      if (area.width < 48 || area.height < 48) return const SizedBox.shrink();
-      final ratio = (widget.doc.pageWidth / widget.doc.pageHeight).clamp(.4, 2.5);
+      if (area.width < 48 || area.height < 48) {
+        _reportHandle(null);
+        return const SizedBox.shrink();
+      }
+      final ratio = (widget.doc.pageWidth / widget.doc.pageHeight).clamp(
+        .4,
+        2.5,
+      );
       final limit = math.min(420.0, math.min(area.width, area.height * ratio));
       final minWidth = math.min(limit, math.max(64.0, 56 * ratio));
       final width =
@@ -251,12 +288,18 @@ class CanvasPreviewState extends State<CanvasPreview>
       final top = _origin.dy.clamp(0.0, area.height - height);
       final frame = Rect.fromLTWH(left, top, width, height);
       final tucked = _rightEdge != null;
+      // Some Android launchers still intercept the outer edge even when
+      // the host requests a Back exclusion. Leave room to grab farther in.
+      final android = widget.onHandleBounds != null;
+      final grabWidth = math.min(area.width, android ? 64.0 : 44.0);
+      final grabHeight = math.min(area.height, android ? 60.0 : 48.0);
       final handle = Rect.fromLTWH(
-        _rightEdge == true ? area.width - 44 : 0,
-        (frame.center.dy - 24).clamp(0.0, area.height - 48),
-        44,
-        48,
+        _rightEdge == true ? area.width - grabWidth : 0,
+        (frame.center.dy - grabHeight / 2).clamp(0.0, area.height - grabHeight),
+        grabWidth,
+        grabHeight,
       );
+      _reportHandle(tucked ? handle : null);
       final target = Offset(area.width / 2, area.height - 36);
       final bounds = tucked ? handle : frame;
       final duration = _drag == null && !MediaQuery.disableAnimationsOf(context)
@@ -264,25 +307,6 @@ class CanvasPreviewState extends State<CanvasPreview>
           : Duration.zero;
       return Stack(
         children: [
-          if (_moving)
-            Positioned(
-              left: target.dx - 26,
-              top: target.dy - 26,
-              child: IgnorePointer(
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: _overTrash
-                        ? const Color(0xffd54b40)
-                        : const Color(0xee353538),
-                    shape: BoxShape.circle,
-                  ),
-                  child: const SizedBox.square(
-                    dimension: 52,
-                    child: TipIcon(Icons.delete_outline, color: Colors.white),
-                  ),
-                ),
-              ),
-            ),
           AnimatedPositioned(
             duration: duration,
             curve: Curves.easeOutCubic,
@@ -293,152 +317,353 @@ class CanvasPreviewState extends State<CanvasPreview>
             child: Semantics(
               label: tucked ? 'Tucked canvas preview' : 'Canvas preview',
               onTap: tucked ? _restore : null,
-              child: GestureDetector(
-                key: const ValueKey('canvas-preview-window'),
-                behavior: HitTestBehavior.opaque,
-                excludeFromSemantics: true,
-                dragStartBehavior: DragStartBehavior.down,
-                onTap: tucked ? _restore : null,
-                onPanStart: (details) {
-                  final p = details.localPosition;
-                  final corner = math.min(18.0, math.min(width, height) / 4);
-                  final fromLeft = p.dx < corner;
-                  final fromTop = p.dy < corner;
-                  _drag = _PreviewDrag(
-                    pointer: details.globalPosition,
-                    local: p,
-                    frame: frame,
-                    handle: handle,
-                    edge: _rightEdge,
-                    horizontal: fromLeft ? -1 : (p.dx > width - corner ? 1 : 0),
-                    vertical: fromTop ? -1 : (p.dy > height - corner ? 1 : 0),
-                  );
+              // After a pan is accepted, a raw cancel can also trigger
+              // onPanEnd. Disarm the bin before that callback runs.
+              child: Listener(
+                onPointerCancel: (_) {
+                  if (_drag != null) _finish(cancelled: true);
                 },
-                onPanUpdate: (details) {
-                  final drag = _drag;
-                  if (drag == null) return;
-                  final delta = details.globalPosition - drag.pointer;
-                  final original = drag.frame;
-                  if (drag.resizing) {
-                    final roomX = drag.horizontal < 0
-                        ? original.right
-                        : area.width - original.left;
-                    final roomY = drag.vertical < 0
-                        ? original.bottom
-                        : area.height - original.top;
-                    final max = math.max(
-                      minWidth,
-                      math.min(limit, math.min(roomX, roomY * ratio)),
+                child: GestureDetector(
+                  key: const ValueKey('canvas-preview-window'),
+                  behavior: HitTestBehavior.opaque,
+                  excludeFromSemantics: true,
+                  dragStartBehavior: DragStartBehavior.down,
+                  onTap: tucked ? _restore : null,
+                  onPanStart: (details) {
+                    final p = details.localPosition;
+                    final corner = math.min(18.0, math.min(width, height) / 4);
+                    final fromLeft = p.dx < corner;
+                    final fromTop = p.dy < corner;
+                    _drag = _PreviewDrag(
+                      pointer: details.globalPosition,
+                      local: p,
+                      frame: frame,
+                      handle: handle,
+                      edge: _rightEdge,
+                      horizontal: fromLeft
+                          ? -1
+                          : (p.dx > width - corner ? 1 : 0),
+                      vertical: fromTop ? -1 : (p.dy > height - corner ? 1 : 0),
                     );
-                    final growth =
-                        (delta.dx * drag.horizontal +
-                            delta.dy * drag.vertical / ratio) /
-                        (1 + 1 / (ratio * ratio));
-                    final next = (original.width + growth).clamp(minWidth, max);
-                    setState(() {
-                      _width = next;
-                      _origin = Offset(
-                        drag.horizontal < 0
-                            ? original.right - next
-                            : original.left,
-                        drag.vertical < 0
-                            ? original.bottom - next / ratio
-                            : original.top,
+                  },
+                  onPanUpdate: (details) {
+                    final drag = _drag;
+                    if (drag == null) return;
+                    final delta = details.globalPosition - drag.pointer;
+                    final original = drag.frame;
+                    if (drag.resizing) {
+                      final roomX = drag.horizontal < 0
+                          ? original.right
+                          : area.width - original.left;
+                      final roomY = drag.vertical < 0
+                          ? original.bottom
+                          : area.height - original.top;
+                      final max = math.max(
+                        minWidth,
+                        math.min(limit, math.min(roomX, roomY * ratio)),
                       );
-                    });
-                    return;
-                  }
-                  final edge = drag.edge;
-                  if (_rightEdge != null) {
-                    final inward = edge == true ? -delta.dx : delta.dx;
-                    if (inward < 36) {
-                      final pull = (inward / 36).clamp(0.0, 1.0);
-                      if (pull != _pull) setState(() => _pull = pull);
+                      final growth =
+                          (delta.dx * drag.horizontal +
+                              delta.dy * drag.vertical / ratio) /
+                          (1 + 1 / (ratio * ratio));
+                      final next = (original.width + growth).clamp(
+                        minWidth,
+                        max,
+                      );
+                      setState(() {
+                        _width = next;
+                        _origin = Offset(
+                          drag.horizontal < 0
+                              ? original.right - next
+                              : original.left,
+                          drag.vertical < 0
+                              ? original.bottom - next / ratio
+                              : original.top,
+                        );
+                      });
                       return;
                     }
-                    _restore();
-                  }
-                  final finger =
-                      (edge == null ? original : drag.handle).topLeft +
-                      drag.local +
-                      delta;
-                  final rawX = edge == null
-                      ? original.left + delta.dx
-                      : finger.dx - width / 2;
-                  setState(() {
-                    _moving = true;
-                    _overTrash = (finger - target).distance <= 34;
-                    _origin = Offset(
-                      rawX.clamp(0.0, area.width - width),
-                      (original.top + delta.dy).clamp(
-                        0.0,
-                        area.height - height,
+                    final edge = drag.edge;
+                    if (_rightEdge != null) {
+                      final inward = edge == true ? -delta.dx : delta.dx;
+                      if (inward < 36) {
+                        final pull = Offset(
+                          (inward / 36).clamp(0.0, 1.0),
+                          (delta.dy * .58).clamp(-12.0, 10.0),
+                        );
+                        if (pull != _pull) setState(() => _pull = pull);
+                        return;
+                      }
+                      _restore();
+                    }
+                    final finger =
+                        (edge == null ? original : drag.handle).topLeft +
+                        drag.local +
+                        delta;
+                    final rawX = edge == null
+                        ? original.left + delta.dx
+                        : finger.dx - width / 2;
+                    setState(() {
+                      _moving = true;
+                      _overTrash = (finger - target).distance <= 34;
+                      _origin = Offset(
+                        rawX.clamp(0.0, area.width - width),
+                        (original.top + delta.dy).clamp(
+                          0.0,
+                          area.height - height,
+                        ),
+                      );
+                      _dropEdge = rawX < -10 && delta.dx < 0
+                          ? false
+                          : rawX + width > area.width + 10 && delta.dx > 0
+                          ? true
+                          : null;
+                    });
+                  },
+                  onPanEnd: (_) => _finish(),
+                  onPanCancel: () => _finish(cancelled: true),
+                  child: _TrashPull(
+                    active: _overTrash,
+                    target: target - bounds.center,
+                    child: AnimatedSwitcher(
+                      duration: duration,
+                      layoutBuilder: (current, previous) => Stack(
+                        fit: StackFit.expand,
+                        children: [...previous, ?current],
                       ),
-                    );
-                    _dropEdge = rawX < -10 && delta.dx < 0
-                        ? false
-                        : rawX + width > area.width + 10 && delta.dx > 0
-                        ? true
-                        : null;
-                  });
-                },
-                onPanEnd: (_) => _finish(),
-                onPanCancel: () => _finish(cancelled: true),
-                child: AnimatedSwitcher(
-                  duration: duration,
-                  layoutBuilder: (current, previous) => Stack(
-                    fit: StackFit.expand,
-                    children: [...previous, ?current],
-                  ),
-                  child: tucked
-                      ? TweenAnimationBuilder<double>(
-                          key: const ValueKey('canvas-preview-paint'),
-                          duration: duration,
-                          tween: Tween(begin: 1, end: _pull),
-                          curve: Curves.easeOutBack,
-                          builder: (_, pull, _) => CustomPaint(
-                            painter: _EdgePaint(_rightEdge!, pull),
-                          ),
-                        )
-                      : Material(
-                          key: const ValueKey('canvas-preview-artwork'),
-                          color: const Color(0xff45464a),
-                          elevation: 3,
-                          borderRadius: BorderRadius.circular(7),
-                          clipBehavior: Clip.antiAlias,
-                          child: RotatedBox(
-                            quarterTurns: widget.doc.galleryRotationQuarterTurns,
-                            child: Center(
-                              child: AspectRatio(
-                                aspectRatio: widget.doc.width / widget.doc.height,
-                                child: RepaintBoundary(
-                                  child: CustomPaint(
-                                    foregroundPainter: _LiveInk(_stroke, widget.doc),
-                                    child: _image == null
-                                        ? ColoredBox(color: Color(widget.doc.effectiveBackground))
-                                        : RawImage(image: _image, fit: BoxFit.fill),
+                      child: tucked
+                          ? _LiquidHandle(
+                              key: const ValueKey('canvas-preview-paint'),
+                              right: _rightEdge!,
+                              pull: _pull,
+                              animate: duration != Duration.zero,
+                              palette: widget.palette,
+                              paper: Color(widget.doc.effectiveBackground),
+                              ink: Color(widget.doc.color),
+                            )
+                          : Material(
+                              key: const ValueKey('canvas-preview-artwork'),
+                              color: const Color(0xff45464a),
+                              elevation: 3,
+                              borderRadius: BorderRadius.circular(7),
+                              clipBehavior: Clip.antiAlias,
+                              child: RotatedBox(
+                                quarterTurns:
+                                    widget.doc.galleryRotationQuarterTurns,
+                                child: Center(
+                                  child: AspectRatio(
+                                    aspectRatio:
+                                        widget.doc.width / widget.doc.height,
+                                    child: RepaintBoundary(
+                                      child: CustomPaint(
+                                        foregroundPainter: _LiveInk(
+                                          _stroke,
+                                          widget.doc,
+                                        ),
+                                        child: _image == null
+                                            ? ColoredBox(
+                                                color: Color(
+                                                  widget
+                                                      .doc
+                                                      .effectiveBackground,
+                                                ),
+                                              )
+                                            : RawImage(
+                                                image: _image,
+                                                fit: BoxFit.fill,
+                                              ),
+                                      ),
+                                    ),
                                   ),
                                 ),
                               ),
                             ),
-                          ),
-                        ),
+                    ),
+                  ),
                 ),
               ),
             ),
           ),
+          if (_moving)
+            Positioned(
+              left: target.dx - 26,
+              top: target.dy - 26,
+              child: IgnorePointer(
+                child: AnimatedScale(
+                  scale: _overTrash ? 1.12 : 1,
+                  duration: MediaQuery.disableAnimationsOf(context)
+                      ? Duration.zero
+                      : const Duration(milliseconds: 150),
+                  child: DecoratedBox(
+                    key: const ValueKey('canvas-preview-trash'),
+                    decoration: BoxDecoration(
+                      color: _overTrash
+                          ? const Color(0xffd54b40)
+                          : const Color(0xee353538),
+                      shape: BoxShape.circle,
+                    ),
+                    child: const SizedBox.square(
+                      dimension: 52,
+                      child: TipIcon(Icons.delete_outline, color: Colors.white),
+                    ),
+                  ),
+                ),
+              ),
+            ),
         ],
       );
     },
   );
 }
 
-/// The contact line stays on the glass as the rounded end pulls away.
-/// Only the existing dock transition and direct pointer input move the paint.
+/// Keep the pointer's original coordinate system while the artwork flows
+/// toward the bin. Leaving the target reverses the same transition.
+class _TrashPull extends StatelessWidget {
+  const _TrashPull({
+    required this.active,
+    required this.target,
+    required this.child,
+  });
+  final bool active;
+  final Offset target;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => TweenAnimationBuilder<double>(
+    duration: MediaQuery.disableAnimationsOf(context)
+        ? Duration.zero
+        : const Duration(milliseconds: 230),
+    curve: Curves.easeOutCubic,
+    tween: Tween(begin: 0, end: active ? 1 : 0),
+    child: child,
+    builder: (_, t, content) => LayoutBuilder(
+      builder: (_, bounds) {
+        final size = bounds.biggest;
+        final scaleX = 1 + (42 / size.width - 1) * t;
+        final scaleY = 1 + (68 / size.height - 1) * t;
+        return Transform.translate(
+          offset: (target - const Offset(0, 57)) * t,
+          transformHitTests: false,
+          child: Transform.scale(
+            scaleX: scaleX,
+            scaleY: scaleY,
+            child: ClipPath(
+              clipper: _DropClip(t),
+              clipBehavior: t == 0 ? Clip.none : Clip.antiAlias,
+              child: content,
+            ),
+          ),
+        );
+      },
+    ),
+  );
+}
+
+class _DropClip extends CustomClipper<Path> {
+  const _DropClip(this.t);
+  final double t;
+
+  @override
+  Path getClip(Size size) {
+    final w = size.width, h = size.height;
+    // The bottom corners narrow into a stream behind the bin's rim.
+    return Path()
+      ..moveTo(w * .5, 0)
+      ..cubicTo(w * .22 * t, 0, 0, h * .14 * t, 0, h * .34)
+      ..cubicTo(0, h * .65, w * .44 * t, h * (1 - .45 * t), w * .44 * t, h)
+      ..lineTo(w * (1 - .44 * t), h)
+      ..cubicTo(w * (1 - .44 * t), h * (1 - .45 * t), w, h * .65, w, h * .34)
+      ..cubicTo(w, h * .14 * t, w * (1 - .22 * t), 0, w * .5, 0)
+      ..close();
+  }
+
+  @override
+  bool shouldReclip(_DropClip old) => t != old.t;
+}
+
+/// Damped surface motion. Stops after the dock or release transition.
+class _LiquidReturn extends Curve {
+  const _LiquidReturn();
+
+  @override
+  double transformInternal(double t) =>
+      1 - math.exp(-5.4 * t) * (math.cos(10 * t) + .54 * math.sin(10 * t));
+}
+
+class _LiquidHandle extends StatelessWidget {
+  const _LiquidHandle({
+    required super.key,
+    required this.right,
+    required this.pull,
+    required this.animate,
+    required this.palette,
+    required this.paper,
+    required this.ink,
+  });
+
+  final bool right, animate;
+  final Offset pull;
+  final ValueListenable<List<int>>? palette;
+  final Color paper, ink;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = palette;
+    return colors == null
+        ? _paint(context, const [])
+        : ValueListenableBuilder<List<int>>(
+            valueListenable: colors,
+            builder: (context, samples, _) => _paint(context, samples),
+          );
+  }
+
+  Widget _paint(BuildContext context, List<int> samples) {
+    final main = samples.isEmpty ? ink.withAlpha(255) : Color(samples.first);
+    final base = Color.alphaBlend(paper, const Color(0xff808080));
+    final dark = main.computeLuminance() < .35;
+    final contrast = dark ? Colors.white : Colors.black;
+    final secondary = samples.length > 1
+        ? Color(samples[1])
+        : Color.lerp(main, base, .38)!;
+    final pigments = (
+      body: main,
+      tip: samples.length > 2 ? Color(samples[2]) : secondary,
+      root: Color.lerp(secondary, contrast, .24)!,
+    );
+    return TweenAnimationBuilder<_Pigments>(
+      duration: MediaQuery.disableAnimationsOf(context)
+          ? Duration.zero
+          : const Duration(milliseconds: 300),
+      tween: _PigmentTween(pigments),
+      builder: (_, colors, _) => TweenAnimationBuilder<Offset>(
+        duration: animate ? const Duration(milliseconds: 490) : Duration.zero,
+        tween: Tween(begin: const Offset(.92, -9), end: pull),
+        curve: const _LiquidReturn(),
+        builder: (_, offset, _) =>
+            CustomPaint(painter: _EdgePaint(right, offset, colors)),
+      ),
+    );
+  }
+}
+
+typedef _Pigments = ({Color body, Color tip, Color root});
+
+class _PigmentTween extends Tween<_Pigments> {
+  _PigmentTween(_Pigments colors) : super(begin: colors, end: colors);
+
+  @override
+  _Pigments lerp(double t) => (
+    body: Color.lerp(begin!.body, end!.body, t)!,
+    tip: Color.lerp(begin!.tip, end!.tip, t)!,
+    root: Color.lerp(begin!.root, end!.root, t)!,
+  );
+}
+
 class _EdgePaint extends CustomPainter {
-  const _EdgePaint(this.right, this.pull);
+  const _EdgePaint(this.right, this.pull, this.colors);
   final bool right;
-  final double pull;
+  final Offset pull;
+  final _Pigments colors;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -446,42 +671,58 @@ class _EdgePaint extends CustomPainter {
     canvas.clipRect(Offset.zero & size);
     canvas.translate(right ? size.width : 0, size.height / 2);
     if (right) canvas.scale(-1, 1);
-    final x = 12 + 23 * pull;
-    final y = 2 + 2 * pull;
-    final neck = 6 - 4 * pull;
-    final mid = 3 + 13 * pull;
-    final paint = Path()
-      ..moveTo(-1, -24)
-      ..cubicTo(3, -21, 0, y - neck, mid, y - neck)
-      ..cubicTo(mid + x * .16, y - neck, x - 6, y - 7, x - 5, y - 7)
-      ..cubicTo(x - 1, y - 7, x, y - 4, x, y)
-      ..cubicTo(x, y + 5, x - 2, y + 7, x - 6, y + 7)
-      ..cubicTo(x - 7, y + 7, mid + x * .12, y + neck, mid, y + neck)
-      ..cubicTo(1, y + neck, 4, 22, -1, 24)
+
+    final stretch = pull.dx.clamp(0.0, 1.0);
+    final squash = (-pull.dx * 5).clamp(0.0, 1.0);
+    final extra = (size.width - 44).clamp(0.0, 20.0);
+    final x = 7 + extra * .65 + 27 * stretch - 3 * squash;
+    final y =
+        (pull.dy + 2 * stretch).clamp(-12.0, 12.0) * (.63 + .37 * stretch);
+    final rx = 8.5 + extra * .25 * (1 - stretch) - 1.5 * stretch - 2 * squash;
+    final ry = 10 + extra * .16 * (1 - stretch) - 2.8 * stretch + 2 * squash;
+    final neck = x * .43;
+    final sag = y * .53 + 2.5 * stretch;
+    final width = 1.05 + 10.35 * math.pow(1 - stretch, 2) + 2 * squash;
+
+    // Both ends meet the edge tangentially. Blend from a single round
+    // lobe into a narrow neck as the handle pulls away from the glass.
+    final bend = stretch * stretch * (3 - 2 * stretch);
+    final slope = (1 - bend) * 1.6;
+    final reach = math.min(rx * .65, (x - neck) * .48);
+    final path = Path()
+      ..moveTo(0, -22)
+      ..cubicTo(0, -14, neck * .45, sag - width - slope, neck, sag - width)
+      ..cubicTo(neck * 1.55, sag - width + slope, x - reach, y - ry, x, y - ry)
+      ..cubicTo(x + rx * .56, y - ry, x + rx, y - ry * .56, x + rx, y)
+      ..cubicTo(x + rx, y + ry * .56, x + rx * .56, y + ry, x, y + ry)
+      ..cubicTo(
+        x - reach,
+        y + ry,
+        neck * 1.55,
+        sag + width - slope,
+        neck,
+        sag + width,
+      )
+      ..cubicTo(neck * .45, sag + width + slope, 0, 14, 0, 22)
       ..close();
-    canvas.drawShadow(paint, const Color(0xbb090b11), 2, false);
-    canvas.drawPath(paint, Paint()..shader = ui.Gradient.radial(
-      Offset(x * .7, y - 3), x * .65 + 4,
-      const [Color(0xff93959f), Color(0xff656771), Color(0xff363841)],
-      const [0, .54, 1],
-    ));
-    canvas.drawPath(paint, Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = .8
-      ..color = const Color(0x99dddfe7));
+    canvas.drawShadow(path, const Color(0x80000000), 1.5, false);
+    // The color pool follows the moving bulb while the base stays pinned.
     canvas.drawPath(
-      Path()..moveTo(x - 5, y - 5)..quadraticBezierTo(x - 2, y - 5, x - 2, y - 1),
+      path,
       Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeCap = StrokeCap.round
-        ..strokeWidth = 1.3
-        ..color = const Color(0xcfffffff),
+        ..shader = ui.Gradient.radial(
+          Offset(x + rx * .58, y - ry * .52),
+          15 + extra * .6 + stretch * 21,
+          [colors.tip, colors.body, colors.root],
+          const [0, .52, 1],
+        ),
     );
     canvas.restore();
   }
 
   @override
-  bool shouldRepaint(_EdgePaint old) => old.right != right || old.pull != pull;
+  bool shouldRepaint(_EdgePaint old) =>
+      old.right != right || old.pull != pull || old.colors != colors;
 }
 
 class _PreviewDrag {
@@ -502,7 +743,6 @@ class _PreviewDrag {
 
   bool get resizing => edge == null && horizontal != 0 && vertical != 0;
 }
-
 
 class _LiveInk extends CustomPainter {
   _LiveInk(this.stroke, this.doc) : super(repaint: stroke);

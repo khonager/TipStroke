@@ -26,6 +26,25 @@ class StylusHost {
       _sizeRail = false;
     }
     _enable(active);
+    if (active && _handle != null) _sendHandle(_handle);
+  }
+
+  Rect? _handle;
+  void setPreviewHandle(Rect? pixels) {
+    if (_handle == pixels) return;
+    _handle = pixels;
+    if (identical(_owner, this)) _sendHandle(pixels);
+  }
+
+  static Future<void> _sendHandle(Rect? pixels) async {
+    try {
+      await channel.invokeMethod<void>('setPreviewHandle', pixels == null ? null : [
+        pixels.left.floor(), pixels.top.floor(),
+        pixels.right.ceil(), pixels.bottom.ceil(),
+      ]);
+    } on MissingPluginException {
+      // Only Android supports per-view Back gesture exclusions.
+    }
   }
 
   bool _sizeRail = false;

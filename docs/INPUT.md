@@ -30,7 +30,7 @@ When ordinary freehand painting runs behind, a fine blue trail connects the last
 - Selecting a layer keeps the layer list compact. Its chevron expands settings below the row, with icon actions and inline opacity/image-scale sliders. Tap the chevron again or select another layer to collapse. Back/Front buttons are removed; long-press drag reorders layers.
 - In the Layers panel, hold a layer row to drag it. Rows stay in place until release. Over the name/control side, a blue line marks the nearest legal gap and a label says which layer or group it is above/below. Drop on a thumbnail to group two layers. To join an existing group, drop on its heading, a member thumbnail or the middle of a member row. A blue outline marks the target. The panel scrolls when a dragged layer nears its top or bottom edge, gradually speeding up toward the edge. A right swipe still adds a layer to the multi-layer selection.
 - In the shared editor, erasing with multiple layers selected previews the erase on all eligible layers. Lifting commits the paint and editable photo masks in one undo step. Cancel restores the original tiles. Hidden, locked and transparency-locked layers are skipped. Image masks retain their original source pixels.
-- **Canvas actions → Canvas preview** shows the full drawing independently of the canvas zoom. Drag the window to move it, pull a corner to resize it, and drag the window past either side to tuck it. The tucked handle looks like a bead of liquid paint. Tap to restore or pull it inward 36 logical pixels. A shorter pull settles back against the edge. The 44 × 48 touch target stays fixed during the stretch. To remove the preview, drag it to the trash target or choose **Hide canvas preview**.
+- **Canvas actions → Canvas preview** shows the full drawing independently of the canvas zoom. Drag the window to move it, pull a corner to resize it, and drag the window past either side to tuck it. The tucked handle looks like a bead of liquid paint. Tap to restore or pull it inward 36 logical pixels. A shorter pull settles back against the edge. The touch target stays fixed during the stretch. To remove the preview, release it over the trash target or choose **Hide canvas preview**.
 - **Canvas actions → Hide controls** keeps the drawing active and expands the workspace. Tap **Show drawing controls** or press Android Back to restore the controls.
 - To reorder a frame in the shared timeline, hold its chip, drag to another frame, and release at the shown insertion line. The selected frame stays selected after it moves. Source-timed video cels keep their original time order.
 - **Tools → Hand** pans with a finger, pen or mouse. **Tools → Laser pointer** shows a red dot on contact and a trail that fades over 750 ms. The overlay never enters a layer, undo history, recording or export. Both tools temporarily override one-finger drawing and hold shortcuts. Select a brush to resume the configured gestures.
@@ -722,13 +722,21 @@ iOS tools are grouped into Paint tools, Shapes and Select an area.
 Shadow pull and point placement show a temporary cancellable prompt. Perspective
 settings also accept document-coordinate vanishing points outside the canvas.
 
-## Floating canvas preview (Android)
+## Floating canvas preview
 
 Choose **Canvas preview** from **More canvas actions** to see the whole drawing
 while keeping the main canvas zoomed in. Drag the artwork to move the preview, or drag any corner
 to resize it while preserving its proportions. Push it past either side and
 release to tuck it into a small drop. Pull the drop inward to restore the preview.
-During a move, a trash target appears at the bottom. Release there to dismiss the
+The drop blends colors from the drawing color shelf without rendering another
+thumbnail. Its touch area is 44 × 48 logical pixels. On Android the app requests
+a Back gesture exclusion over the tucked handle only while the editor is active.
+The drop extends farther inward with a 64 × 60 target so it can also be grabbed
+away from the edge on devices that still intercept Back.
+
+During a move, a trash target appears at the bottom. The preview stretches into
+the bin while the pointer is over it. Dragging away reverses the effect and
+a cancelled gesture keeps the preview open. Release over the bin to dismiss the
 preview, or choose **Hide canvas preview** in the menu. Both actions affect only
 the editor overlay. While drawing, the visible preview reuses the main canvas's
 cached stroke tiles at up to 20 updates per second. It skips work when tucked.

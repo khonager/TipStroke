@@ -3029,6 +3029,10 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
         if (_previewOpen && !_transformingPhoto && !_replacing)
           CanvasPreview(
             key: _canvasPreview,
+            palette: _drawingColors,
+            onHandleBounds: defaultTargetPlatform == TargetPlatform.android
+                ? stylusHost.setPreviewHandle
+                : null,
             doc: doc,
             changes: _previewRevision,
             onRemove: () => setState(() => _previewOpen = false),

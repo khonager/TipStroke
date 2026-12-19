@@ -51,6 +51,29 @@ void main() {
     messenger.setMockMethodCallHandler(StylusHost.channel, null);
     dir.deleteSync(recursive: true);
   });
+  test('preview exclusion follows editor focus and rounds outwards', () {
+    final handles = <Object?>[];
+    messenger.setMockMethodCallHandler(StylusHost.channel, (call) async {
+      if (call.method == 'setPreviewHandle') handles.add(call.arguments);
+      return null;
+    });
+    final host = StylusHost((_, _) {});
+    const bounds = Rect.fromLTRB(0, 25.5, 88, 121.5);
+    host.setPreviewHandle(bounds);
+    expect(handles, isEmpty);
+    host.setActive(true);
+    host.setPreviewHandle(bounds);
+    host.setActive(false);
+    host.setActive(true);
+    host.setPreviewHandle(null);
+    host.setActive(false);
+    expect(handles, [
+      [0, 25, 88, 122],
+      [0, 25, 88, 122],
+      null,
+    ]);
+  });
+
   Future<void> send(WidgetTester t, String value, {String method = 'shortcut'}) async {
     await messenger.handlePlatformMessage(
       StylusHost.channel.name,
