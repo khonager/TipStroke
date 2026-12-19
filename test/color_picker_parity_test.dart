@@ -7,6 +7,8 @@ import 'package:ink_lab/photo_layer.dart';
 import 'package:ink_lab/color_tools.dart';
 import 'package:ink_lab/drawing_palette.dart';
 import 'package:ink_lab/hsv_surface.dart';
+import 'package:ink_lab/gesture_options.dart';
+import 'package:ink_lab/tool_dock.dart';
 import 'package:ink_lab/main.dart';
 import 'package:ink_lab/sketch_store.dart';
 import 'package:ink_lab/sketch.dart';
@@ -15,6 +17,77 @@ import 'support/pending_io.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  testWidgets('choosing ink while erasing restores the last ink tool', (t) async {
+    final view = CanvasSnapshot(t);
+    await view.open(Sketch(width: 256, height: 256));
+    final Sketch doc = view.paper.widget.doc;
+    final eraser = find.byKey(const ValueKey('dock-eraser'));
+    Future<void> erase() async {
+      await t.tap(eraser);
+      await t.pumpAndSettle();
+      expect(doc.tool, DrawingTool.eraser);
+    }
+
+    Future<void> choose(String name) async {
+      await t.tap(find.byKey(const ValueKey('dock-tools')));
+      await t.pumpAndSettle();
+      await t.ensureVisible(find.text(name));
+      await t.tap(find.text(name));
+      await t.pumpAndSettle();
+    }
+
+    final pencil = find.byKey(const ValueKey('tip-button-pencil-v1'));
+    for (var i = 0; i < 80 && pencil.hitTestable().evaluate().isEmpty; i++) {
+      await view.cycle();
+    }
+    await t.tap(pencil);
+    await t.pumpAndSettle();
+    expect(doc.libraryBrush?.id, 'pencil-v1');
+    await erase();
+    await t.tap(find.byTooltip('Colors'));
+    await t.pumpAndSettle();
+    await t.tap(find.byTooltip('Close colors'));
+    await t.pumpAndSettle();
+    expect(doc.tool, DrawingTool.eraser);
+    view.paper.widget.onShortcut(PenShortcut.pick, const Offset(12, 12));
+    await t.pumpAndSettle();
+    expect(doc.tool, DrawingTool.pen);
+    expect(doc.libraryBrush?.id, 'pencil-v1');
+
+    await choose('Lasso fill');
+    await choose('Blur');
+    await erase();
+    await t.tap(find.byTooltip('Colors'));
+    await t.pumpAndSettle();
+    await t.enterText(find.byWidgetPredicate(
+      (w) => w is TextField && w.decoration?.labelText == 'Hex',
+    ), 'CA5030');
+    t.testTextInput.hide();
+    await t.tap(find.byTooltip('Close colors'));
+    await t.pumpAndSettle();
+    expect(doc.color, 0xffca5030);
+    expect(view.paper.widget.drawingAction, DrawingAction.lassoFill);
+
+    await choose('Bucket fill');
+    await erase();
+    final shelf = t.widget<QuickColorShelf>(find.byType(QuickColorShelf));
+    shelf.onSelected(0xff00cc99);
+    await t.pumpAndSettle();
+    expect(doc.color, 0xff00cc99);
+    expect(view.paper.widget.onColorPoint, isNotNull);
+    expect(doc.tool, DrawingTool.pen);
+
+    await t.tap(find.byTooltip('Cancel'));
+    await t.pumpAndSettle();
+    await erase();
+    shelf.onSelected(0xff001122);
+    await t.pumpAndSettle();
+    expect(doc.tool, DrawingTool.pen);
+    expect(view.paper.widget.onColorPoint, isNull);
+    expect(doc.libraryBrush?.id, 'pencil-v1');
+    await view.close();
+  });
+
   testWidgets('Colors creates a linked layer and recolors visible paint through the editor', (t) async {
     final view = CanvasSnapshot(t);
     await view.open(Sketch(width: 48, height: 48));

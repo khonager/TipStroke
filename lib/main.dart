@@ -412,6 +412,8 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       doc.tool == DrawingTool.eraser;
 
   _ToolChoice? previousTool, _beforeEraser;
+  // Null means Draw. Navigation and retouch tools don't consume the ink.
+  TrayTool? _lastInkTool;
   _ToolChoice get _toolChoice => (
     tool: doc.tool,
     nib: doc.nib,
@@ -440,7 +442,11 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
         doc.tool = before.tool;
         doc.size = doc.preferredSize;
       }
-      if (_activeTrayTool != null) _lastTrayTool = _activeTrayTool;
+      final active = _activeTrayTool;
+      if (active != null) _lastTrayTool = active;
+      if (_drawingTipSelected || active == TrayTool.lassoFill || active == TrayTool.fill) {
+        _lastInkTool = active;
+      }
     });
     if (_eraserSelected && (before.tool != DrawingTool.eraser ||
         before.action != null || before.colorAction != null)) {
@@ -1291,6 +1297,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Unlock this layer to change its linked color.')),
       );
+      return;
     } else if (widget.book case final book? when doc.pageColorId(doc.activeLayer) != null) {
       final id = doc.pageColorId(doc.activeLayer)!;
       final ink = book.colors[id]!;
@@ -1301,6 +1308,13 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       }
     } else if (doc.changeLinkedColor(doc.activeLayer, color)) {
       _changed();
+    }
+    if (_eraserSelected) {
+      if (_lastInkTool case final tool?) {
+        _chooseDrawingTool(tool.name);
+      } else {
+        _select(lastDrawingTip);
+      }
     }
   }
 
@@ -1922,7 +1936,10 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     }
     if (choice == 'fill') {
       if (filling || !await _select(lastDrawingTip) || !mounted) return;
-      setState(() => colorAction = 'fill');
+      setState(() {
+        colorAction = 'fill';
+        _lastInkTool = TrayTool.fill;
+      });
       return;
     }
     if (choice == 'colorize') {
@@ -3379,7 +3396,10 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
                                 ),
                               IconButton(
                                 tooltip: 'Cancel',
-                                onPressed: () => setState(() => colorAction = null),
+                                onPressed: () => setState(() {
+                                  colorAction = null;
+                                  _lastInkTool = null;
+                                }),
                                 icon: const TipIcon(Icons.close),
                               ),
                             ],
