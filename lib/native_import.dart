@@ -598,11 +598,27 @@ Future<PhotoLayer> _withMaskFolder(
       original.add(data);
     }
   }
+  final edits = Directory('${maskFolder.path}-retouch');
+  final patches = <int, Uint8List>{};
+  if (await edits.exists()) {
+    const side = PhotoLayer.patchSize;
+    final limit = source.patchColumns * ((source.height + side - 1) ~/ side);
+    await for (final file in edits.list(followLinks: false)) {
+      final match = RegExp(r'^(\d+)\.rgba$').firstMatch(file.uri.pathSegments.last);
+      final key = match == null ? null : int.tryParse(match[1]!);
+      if (key == null || key >= limit || file is! File ||
+          await file.length() != side * side * 4) {
+        throw const FormatException('Invalid image retouch tile.');
+      }
+      patches[key] = await file.readAsBytes();
+    }
+  }
+  source = source.withRetouch(patches.isEmpty ? const {} : Map.unmodifiable(patches));
   if (masks.isEmpty && source.masks.isEmpty) return source;
   return PhotoLayer.fromMetadata({
     ...source.metadata,
     'masks': masks,
-  }, original.takeBytes());
+  }, original.takeBytes()).withRetouch(source.retouch);
 }
 
 Map<String, dynamic> _pose(Map<String, dynamic> layer) {

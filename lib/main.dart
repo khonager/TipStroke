@@ -6188,7 +6188,7 @@ class _CanvasPainter extends CustomPainter {
       final photo = motion.pose;
       // A mesh already contains its source mask. Flat masked pictures still
       // need an isolated destination so their eraser preserves the artwork below.
-      final isolate = motion.opacity != 1 || (photo.warp == null && photo.masks.isNotEmpty);
+      final isolate = motion.opacity != 1 || (photo.warp == null && (photo.masks.isNotEmpty || photo.retouch.isNotEmpty));
       if (isolate) {
         canvas.saveLayer(
           photo.documentBounds.inflate(1 / (scale * devicePixelRatio)).intersect(paper),

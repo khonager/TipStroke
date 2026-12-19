@@ -164,6 +164,9 @@ void _addNativeDrawing(
   }
 
   void writeMasks(String folder, PhotoLayer source) {
+    for (final entry in source.retouch.entries) {
+      bytes('$folder-retouch/${entry.key}.rgba', entry.value);
+    }
     var pos = source.encodedLength;
     for (final m in source.masks) {
       bytes(
@@ -203,6 +206,7 @@ void _addNativeDrawing(
   final separateMasks = image.layers.any(
     (l) =>
         l.metadata.containsKey('photoMaskSets') ||
+        l.metadata.containsKey('photoRetouches') ||
         (l.metadata['timelineBackground'] == true &&
             l.metadata.containsKey('photoPoses')),
   );
@@ -219,6 +223,7 @@ void _addNativeDrawing(
     final photo = raw.remove('photo');
     raw.remove('photoPoses');
     raw.remove('photoMaskSets');
+    raw.remove('photoRetouches');
     raw.remove('timelineBackground');
     raw['iosAlphaLocked'] = raw.remove('alphaLocked') ?? false;
     raw['iosLocked'] = raw.remove('locked') ?? false;
@@ -242,7 +247,7 @@ void _addNativeDrawing(
       final sources = PhotoFrameSources(base, layer.metadata, layer.maskBytes);
       final shared = layer.metadata['timelineBackground'] == true;
       final p = selectedFrame == null || shared
-          ? base
+          ? sources.base
           : sources.forFrame(selectedFrame);
       raw.addAll({
         'kind': 'image',

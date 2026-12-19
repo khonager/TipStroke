@@ -9,8 +9,18 @@ PhotoMaskCoverage sourceMaskFromCanvas(
   PhotoLayer photo,
   PhotoMaskCoverage documentMask,
 ) {
+  final result = PhotoMaskCoverage(photo.width, photo.height);
+  visitPhotoPixels(photo, documentMask.touchedBounds, (x, y, dx, dy) {
+    final alpha = documentMask.alphaAt(dx, dy);
+    if (alpha != 0) result.deposit(x, y, alpha / 255, accumulate: false);
+  });
+  return result;
+}
+
+/// Visit only source pixels mapped into the affected canvas rectangles.
+void visitPhotoPixels(PhotoLayer photo, Iterable<Rect> boundsInCanvas,
+    void Function(int, int, int, int) visit) {
   final width = photo.width, height = photo.height;
-  final result = PhotoMaskCoverage(width, height);
   final mesh = photo.warp == null
       ? null
       : WarpMesh.fromCoordinates(photo.warp!);
@@ -36,7 +46,7 @@ PhotoMaskCoverage sourceMaskFromCanvas(
     return Offset(p.dx / width, p.dy / height);
   }
 
-  for (final touched in documentMask.touchedBounds) {
+  for (final touched in boundsInCanvas) {
     final target =
         Rect.fromPoints(
           unpose(touched.topLeft),
@@ -62,11 +72,9 @@ PhotoMaskCoverage sourceMaskFromCanvas(
             Offset(mapped.dx * width, mapped.dy * height),
           );
           if (!touched.contains(p)) continue;
-          final alpha = documentMask.alphaAt(p.dx.floor(), p.dy.floor());
-          if (alpha != 0) result.deposit(x, y, alpha / 255, accumulate: false);
+          visit(x, y, p.dx.floor(), p.dy.floor());
         }
       }
     }
   }
-  return result;
 }

@@ -8,7 +8,8 @@ extension ColorPushStroke on Sketch {
         !layer.shown ||
         layer.locked ||
         layer.strength <= 0 ||
-        layer.activePhoto != null ||
+        (layer.photo != null &&
+            photoAtFrame(_active, _selectedFrame)?.coverageOnly != false) ||
         !_hasActiveCel)
       return false;
     _pushPoint = point;
@@ -90,7 +91,7 @@ extension ColorPushStroke on Sketch {
     }
 
     if (!hasSource) return false;
-    final keepAlpha = _layers[_active].alphaLocked;
+    final keepAlpha = _layers[_active].alphaLocked || _layers[_active].photo != null;
     final displacement =
         delta * (strength.clamp(0, 1) * math.min(1.0, radius * .5 / distance));
     final radiusSquared = radius * radius;

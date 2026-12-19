@@ -261,6 +261,8 @@ Flutter editable packages can include `flutter-progress-v1/` in each drawing. It
 
 The standard image-layer mask represents the current frame when exporting an iOS drawing. Optional `ios-photo-masks/` retains distinct native masks by layer and frame. Android saves preserve these files and `ios-layer-settings.json` for subsequent transfer. Shared Android masks initialize the corresponding native frame masks during import.
 
+Smudge and Color Push store sparse 64 × 64 RGBA color tiles in source coordinates. Each painted entry replaces RGB while keeping the original alpha, before masking, warping and cropping. The shared editor uses optional `photoRetouches` sets with a base entry and per-pose `retouchRef` references. Tiles share the attachment store with masks. Portable projects keep the unchanged source and add a sibling `mask-retouch/<index>.rgba` directory beside the layer mask folder. For frame overrides the directory is `ios-photo-masks/<layer>/<frame>-retouch`. Older readers can omit these edits.
+
 Cropped photos use package schema 13 and native iOS schema 8. A photo pose can carry four crop corners in normalized coordinates after mesh deformation and before affine placement. Import places the entire image. Crop image takes the bounds of a canvas selection and replaces the crop window in one undoable edit. The original bytes, mesh and source-space erase mask remain editable. Uncropped documents continue to use their previous schemas.
 
 After a save failure, both editors keep unsaved edits open, pause automatic save attempts and expose retry and explicit exit without saving. The last published revision remains available in the gallery.

@@ -172,7 +172,7 @@ class _EditorState extends State<_Editor> {
         ...widget.photo.metadata,
         'crop': crop,
         'warp': warp,
-      }, widget.photo.original);
+      }, widget.photo.original).withRetouch(widget.photo.retouch);
       next = await next.editedMask(strokes);
       if (mounted) Navigator.pop(context, next);
     } catch (e) {

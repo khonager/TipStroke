@@ -324,7 +324,21 @@ the mark for navigation. An extra finger never ends an active stylus stroke.
 
 When the phone turns sideways, the Layers button shows a shortened active layer name beside the icon. Open Layers for the full name.
 
-To draw directly on an imported photo, expand the image layer and choose **Options → Convert to paint**. Confirm to keep the canvas pixels on every frame, including the current crop, transform and mask. Opacity and blend mode remain adjustable. Undo restores the editable image during the session. The converted layer reuses the rendered tiles. The encoded source and masks can leave memory once undo history and other layers release them.
+### Smudge or push colors on an image
+
+Tap **Layers** and select the **Image** row, even if a blank paint layer sits above it. Close Layers, open the toolbox and choose **Smudge** or **Color push**. Drag across the image. These tools change colors within the image while preserving its transparency, masks and original file.
+
+| 1. Open Layers | 2. Select the image | 3. Open Tools |
+| --- | --- | --- |
+| ![Layers](smudge/layers.png) | ![Image row](smudge/image.png) | ![Toolbox](smudge/tools.png) |
+| **4. Choose Smudge** | **5. Drag on the image** | **6. Reset if needed** |
+| ![Smudge and Color push](smudge/smudge.png) | ![Smudged image](smudge/result.png) | ![Reset edits](smudge/reset.png) |
+
+Undo removes individual strokes. To remove all color edits on the current image cel, expand its layer settings and tap **Reset Smudge and Color Push**. This works after reopening and preserves the crop and placement.
+
+### Painting on an imported image
+
+To draw directly on an imported photo with ordinary brushes, expand the image layer and choose **Options → Convert to paint**. Confirm to keep the canvas pixels on every frame, including the current crop, transform and mask. Opacity and blend mode remain adjustable. Undo restores the editable image during the session. The converted layer reuses the rendered tiles. The encoded source and masks can leave memory once undo history and other layers release them.
 
 The Layers **＋ Layer** button immediately creates a paint layer; **Import image** creates an image layer. On Android and iOS, **Gallery → Settings → Image import picker** saves your choice of Photos (default) or Files for layer images and brush shape/grain images. Android uses the system document picker on devices without a photo picker. Expand the image layer and choose **Move, resize or rotate image**, or **Options → Transform image**. For numeric placement and mask controls, use **Options → Edit image values and mask**.
 

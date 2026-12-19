@@ -313,6 +313,7 @@ class SketchStore {
             ? null
             : poses?[selected] as Map?;
         metadata.remove('photoMaskSets');
+        metadata.remove('photoRetouches');
         if ((pose?['coverageOnly'] ?? source?['coverageOnly']) == true) {
           metadata['visible'] = false;
         }

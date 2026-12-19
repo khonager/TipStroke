@@ -920,6 +920,13 @@ class _LayerControlsState extends State<_LayerControls>
                   onPreview: widget.onPreview,
                   onChanged: widget.onChanged,
                 ),
+              if (photo != null && photo.retouch.isNotEmpty)
+                TextButton.icon(
+                  onPressed: importing || doc.isLayerLocked(i)
+                      ? null : () => _restoreImageColors(i),
+                  icon: const TipIcon(Icons.restore, size: 18),
+                  label: const Text('Reset Smudge and Color Push'),
+                ),
               if (photo != null)
                 Row(
                   children: [
@@ -1078,6 +1085,21 @@ class _LayerControlsState extends State<_LayerControls>
     final id = doc.layerId(index);
     Navigator.pop(context);
     await transform(id);
+  }
+
+  Future<void> _restoreImageColors(int index) async {
+    final photo = doc.layerPhoto(index);
+    if (photo == null || photo.retouch.isEmpty || importing) return;
+    setState(() => importing = true);
+    try {
+      if (await doc.placePhoto(index, photo.withRetouch(const {})) && mounted) {
+        update(true);
+      }
+    } catch (error) {
+      if (mounted) setState(() => importError = 'Could not restore image colors. $error');
+    } finally {
+      if (mounted) setState(() => importing = false);
+    }
   }
 
   Future<void> _resizePhoto(int index, {required bool fit}) async {

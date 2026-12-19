@@ -1,5 +1,7 @@
 # TipStroke work board
 
+**Image retouching** · [Smudge and Color Push](INPUT.md#smudge-or-push-colors-on-an-image) preserve the original source. [Tests](../test/photo_retouch_test.dart) cover undo, reopening, portable exchange, moving and resetting. Check stroke latency on large, heavily reduced images on mobile.
+
 **Image transforms** · Move and crop reuse the image picture and a foreground picture for normal stacks with up to 512 foreground tiles. Clipping, complex blending and larger foregrounds keep the tile compositor. [Tests](../test/photo_motion_preview_test.dart) cover live opacity, cancellation, a single undo and foreground order. Next, measure drag latency on device with large imports.
 
 **CI · Mobile builds** routes Flutter engine requests past Maven Central after a release build hit HTTP 429. The iPhone and iPad test jobs now build before booting the simulator. Check the [Android dev release](../.github/workflows/dev-release.yml), [simulator tests](../.github/workflows/flutter-lab-ios.yml) and [codec round trip](../.github/workflows/flutter-media-codecs.yml) on the next push for runner timings and results.

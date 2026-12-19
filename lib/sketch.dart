@@ -100,11 +100,29 @@ class _Layer {
     Map<String, Uint8List>? maskBytes,
     bool rasterPreview = false,
   }) {
+    final edits = <String, Map<String, String>>{};
+    final refs = Map<Map<int, Uint8List>, String>.identity();
+    final blobs = Map<Uint8List, String>.identity();
+    void retain(String ref, PhotoLayer p) {
+      if (p.retouch.isEmpty || refs.containsKey(p.retouch)) return;
+      refs[p.retouch] = ref;
+      final tiles = edits[ref] = {};
+      for (final e in p.retouch.entries) {
+        tiles['${e.key}'] = blobs.putIfAbsent(e.value, () {
+          if (maskBytes == null) return base64Encode(e.value);
+          final name = 'retouch-${blobs.length}';
+          maskBytes[name] = e.value;
+          return name;
+        });
+      }
+    }
+    if (!rasterPreview && photo != null) retain('base', photo!);
     final maskRefs = Map<Uint8List, String>.identity();
     final sets = <String, dynamic>{};
     if (!rasterPreview)
       for (final entry in photoPoses.entries) {
         final p = entry.value;
+        retain(entry.key, p);
         if (identical(p.original, photo?.original) ||
             (p.masks.isEmpty && photo?.masks.isEmpty == true) ||
             maskRefs.containsKey(p.original))
@@ -118,6 +136,7 @@ class _Layer {
         };
       }
     return {
+      if (edits.isNotEmpty) 'photoRetouches': edits,
       if (sets.isNotEmpty) 'photoMaskSets': sets,
       'name': name,
       if (linkedColor != null) 'linkedColor': linkedColor,
@@ -151,6 +170,7 @@ class _Layer {
             e.key: {
               if (maskRefs[e.value.original] != null)
                 'maskRef': maskRefs[e.value.original],
+              if (e.value.retouch.isNotEmpty) 'retouchRef': refs[e.value.retouch],
               ...e.value.poseMetadata,
             },
         },
@@ -217,6 +237,7 @@ class _Layer {
     if (photo != null) {
       final poses = (values['photoPoses'] as Map<String, dynamic>?) ?? {};
       final sources = PhotoFrameSources(photo!, values, maskBytes);
+      photo = sources.base;
       for (final frame in poses.keys) {
         photoPoses[frame] = sources.forFrame(frame);
       }
@@ -659,6 +680,7 @@ class Sketch {
     // than every empty tile position of a large canvas.
     var remaining = allowance * 6 - 32 * mib - math.min(tileCount * tileBytes, 16 * mib);
     final countedPhotos = Set<Uint8List>.identity();
+    final retouches = Set<Map<int, Uint8List>>.identity();
     var references = 0;
     for (final layer in _layers) {
       references += layer.backgroundTiles?.length ?? 0;
@@ -666,6 +688,11 @@ class Sketch {
         references += cel.length;
       }
       void chargePhoto(PhotoLayer? photo) {
+        if (photo != null && retouches.add(photo.retouch)) {
+          for (final bytes in photo.retouch.values) {
+            if (countedPhotos.add(bytes)) remaining -= bytes.length;
+          }
+        }
         if (photo != null && countedPhotos.add(photo.original)) {
           remaining -= photo.original.length;
         }
@@ -2085,14 +2112,14 @@ class Sketch {
       return;
     } else if (layer.photo != null) {
       final photo = photoAtFrame(_active, _selectedFrame);
-      if (tool != DrawingTool.eraser ||
-          photo == null ||
-          layer.alphaLocked ||
-          hasReferenceLayer ||
-          !_hasActiveCel)
-        return;
-      _imageErase = photo;
-      _photoMask = PhotoMaskCoverage(width, height);
+      if (photo == null || !_hasActiveCel) return;
+      if (tool == DrawingTool.smudge) {
+        if (photo.coverageOnly || layer.strength <= 0) return;
+      } else {
+        if (tool != DrawingTool.eraser || layer.alphaLocked || hasReferenceLayer) return;
+        _imageErase = photo;
+        _photoMask = PhotoMaskCoverage(width, height);
+      }
     } else if (!_ensureWritableVideoCel()) {
       return;
     }
@@ -2520,6 +2547,7 @@ class Sketch {
         !_inside &&
         !layer.locked &&
         !layer.alphaLocked &&
+        layer.photo == null &&
         !_layers.any((l) => l.reference);
     final flatPen =
         tool == DrawingTool.pen &&
@@ -2890,6 +2918,7 @@ class Sketch {
             // Mix premultiplied colors so wet pigment can also be lifted off paper.
             final t = smudgeMix * edge * (1 - math.min(1.0, d * d));
             value = _mixPixels(old, picked, t);
+            if (layer.photo != null) value = _preserveAlpha(old, value);
           } else {
             var amount = edge * baseOpacity * stampOpacity;
             if (brush != null) {
@@ -3553,6 +3582,7 @@ class Sketch {
       return false;
     }
     if (_eraseTargets != null) return _commitMultiErase(const {});
+    final retouching = _pushPoint != null || tool == DrawingTool.smudge;
     _pushPoint = null;
     _pushBuffer = null;
     _pixelAnchor = null;
@@ -3587,6 +3617,9 @@ class Sketch {
       final tile = layer.tiles[key];
       if (tile != null && !tile.any((v) => v != 0)) layer.tiles.remove(key);
     }
+    if (retouching && layer.activePhoto != null) {
+      return _commitRetouch(layer, before);
+    }
     _rememberTileChanges(
       layer, before, before.length,
       selectedBefore: selectedBefore,
@@ -3601,6 +3634,71 @@ class Sketch {
       _strokes.add(gesture..commit(this, before));
       _trimStrokes();
     }
+    return true;
+  }
+
+  // Keep the live stroke on the ordinary canvas tiles. Only its changed
+  // colors are projected into source space, where they follow later poses.
+  bool _commitRetouch(_Layer layer, _TileState before) {
+    final original = layer.activePhoto!;
+    const side = PhotoLayer.patchSize;
+    final changes = <int, Uint8List>{};
+    final touched = <Rect>[];
+    for (final key in before.keys) {
+      final tile = layer.tiles[key], old = before[key];
+      if (tile == null) continue;
+      int left = tileSize, top = tileSize, right = 0, bottom = 0;
+      for (int i = 0; i < tilePixels; i++) {
+        if (tile[i] == (old?[i] ?? 0)) continue;
+        final x = i % tileSize, y = i ~/ tileSize;
+        left = math.min(left, x);
+        right = math.max(right, x + 1);
+        top = math.min(top, y);
+        bottom = math.max(bottom, y + 1);
+      }
+      if (right <= left) continue;
+      final x = key % _stride * tileSize, y = key ~/ _stride * tileSize;
+      touched.add(Rect.fromLTRB((x + left).toDouble(), (y + top).toDouble(),
+          (x + right).toDouble(), (y + bottom).toDouble()));
+    }
+    visitPhotoPixels(original, touched, (x, y, dx, dy) {
+      final key = dy ~/ tileSize * _stride + dx ~/ tileSize;
+      final offset = dy % tileSize * tileSize + dx % tileSize;
+      final color = layer.tiles[key]![offset];
+      if (color == before[key]?[offset] || color >>> 24 == 0) return;
+      final index = y ~/ side * original.patchColumns + x ~/ side;
+      final bytes = changes.putIfAbsent(index, () {
+        final old = original.retouch[index];
+        return old == null ? Uint8List(side * side * 4) : Uint8List.fromList(old);
+      });
+      final i = 4 * (y % side * side + x % side);
+      bytes[i] = color >>> 16;
+      bytes[i + 1] = color >>> 8;
+      bytes[i + 2] = color;
+      bytes[i + 3] = 255;
+    });
+    if (changes.isEmpty) {
+      _swapTiles(layer, before);
+      return false;
+    }
+    final id = layer.frameId;
+    final next = original.withRetouch(Map.unmodifiable({...original.retouch, ...changes}));
+    PhotoLayer? other = layer.photo, pose = layer.photoPoses[id];
+    layer.photo = next;
+    if (layer.backgroundTiles == null) layer.photoPoses[id] = next;
+    _remember(before.length + (changes.length + 3) ~/ 4, () {
+      final frame = _frames.indexWhere((f) => f.id == id);
+      if (frame >= 0) selectFrame(frame);
+      _swapTiles(layer, before);
+      final previous = layer.photo;
+      layer.photo = other;
+      other = previous;
+      if (layer.backgroundTiles == null) {
+        final previousPose = layer.photoPoses.remove(id);
+        if (pose != null) layer.photoPoses[id] = pose!;
+        pose = previousPose;
+      }
+    });
     return true;
   }
 

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
 import 'dart:typed_data';
@@ -25,8 +26,20 @@ class PhotoLayer {
     this.filtered,
     this.crop,
     this.warp,
-    this.coverageOnly,
-  );
+    this.coverageOnly, [
+    this.retouch = const {},
+  ]);
+
+  // Sparse RGBA color replacements on the original image grid. Transparent
+  // entries leave the source alone. The photo's alpha and masks stay intact.
+  static const patchSize = 64;
+  final Map<int, Uint8List> retouch;
+  int get patchColumns => (width + patchSize - 1) ~/ patchSize;
+  PhotoLayer withRetouch(Map<int, Uint8List> patches) {
+    if (identical(patches, retouch)) return this;
+    return PhotoLayer._(original, width, height, encodedLength, masks,
+      x, y, scale, angle, stretchX, stretchY, filtered, crop, warp, coverageOnly, patches);
+  }
 
   final Uint8List original;
   static final _maskViews = Expando<Uint8List>();
@@ -158,7 +171,7 @@ class PhotoLayer {
   }
   PhotoLayer withPoseMetadata(Map<String, dynamic> pose) => PhotoLayer._fromPose(
     original, width, height, encodedLength, masks, {...poseMetadata, ...pose},
-  );
+  ).withRetouch(retouch);
 
   PhotoLayer positioned(double x, double y, double scale, double angle) {
     if (!x.isFinite ||
@@ -183,7 +196,7 @@ class PhotoLayer {
       filtered,
       crop,
       warp,
-      coverageOnly,
+      coverageOnly, retouch,
     );
   }
 
@@ -207,7 +220,7 @@ class PhotoLayer {
       lerpDouble(x, next.x, t)!, lerpDouble(y, next.y, t)!,
       lerpDouble(scale, next.scale, t)!, lerpDouble(angle, next.angle, t)!,
       stretch(stretchX, next.stretchX), stretch(stretchY, next.stretchY),
-      nearest.filtered, nearest.crop, mesh, nearest.coverageOnly,
+      nearest.filtered, nearest.crop, mesh, nearest.coverageOnly, nearest.retouch,
     );
   }
 
@@ -248,7 +261,7 @@ class PhotoLayer {
       filtered,
       crop,
       null,
-      coverageOnly,
+      coverageOnly, retouch,
     );
   }
 
@@ -269,7 +282,7 @@ class PhotoLayer {
     [
       for (final point in mesh.points) ...[point.dx, point.dy],
     ],
-    coverageOnly,
+    coverageOnly, retouch,
   );
 
   PhotoLayer stretchFrom(Offset anchor, Offset previous, Offset current) {
@@ -298,7 +311,7 @@ class PhotoLayer {
     return PhotoLayer._fromPose(original, width, height, encodedLength, masks, {
       ...poseMetadata,
       'crop': points,
-    });
+    }).withRetouch(retouch);
   }
 
   /// Normalized coordinates after warping, before positioning the image.
@@ -309,7 +322,7 @@ class PhotoLayer {
       rect.left, rect.top, rect.right, rect.top,
       rect.right, rect.bottom, rect.left, rect.bottom,
     ]),
-    warp, coverageOnly,
+    warp, coverageOnly, retouch,
   );
 
   PhotoLayer withTransformOptions({
@@ -333,12 +346,12 @@ class PhotoLayer {
     filtered ?? this.filtered,
     crop,
     warp,
-    coverageOnly,
+    coverageOnly, retouch,
   );
 
   bool rendersSamePose(PhotoLayer other) =>
       identical(this, other) ||
-      (identical(original, other.original) && identical(masks, other.masks) &&
+      (identical(original, other.original) && identical(masks, other.masks) && identical(retouch, other.retouch) &&
        width == other.width && height == other.height && encodedLength == other.encodedLength &&
        x == other.x && y == other.y && scale == other.scale && angle == other.angle &&
        stretchX == other.stretchX && stretchY == other.stretchY &&
@@ -347,7 +360,7 @@ class PhotoLayer {
 
   bool hasSameArtwork(PhotoLayer other) =>
       identical(original, other.original) &&
-      identical(masks, other.masks) &&
+      identical(masks, other.masks) && identical(retouch, other.retouch) &&
       identical(warp, other.warp) &&
       width == other.width &&
       height == other.height &&
@@ -394,7 +407,7 @@ class PhotoLayer {
   /// Masks belong to the original pixels. Retain these pixels through a mesh
   /// gesture and apply the crop to the deformed result on each preview.
   Future<Image> prepareWarpSource() async {
-    if (masks.isEmpty) {
+    if (masks.isEmpty && retouch.isEmpty) {
       return _decode(
         Uint8List.sublistView(original, 0, encodedLength),
         width,
@@ -433,6 +446,20 @@ class PhotoLayer {
           : FilterQuality.none;
     try {
       canvas.drawImage(source, Offset.zero, paint);
+      if (retouch.isNotEmpty) {
+        final patchPaint = Paint()..blendMode = BlendMode.srcATop;
+        for (final entry in retouch.entries) {
+          final result = Completer<Image>();
+          decodeImageFromPixels(entry.value, patchSize, patchSize,
+              PixelFormat.rgba8888, result.complete);
+          final patch = await result.future;
+          canvas.drawImage(patch, Offset(
+            (entry.key % patchColumns * patchSize).toDouble(),
+            (entry.key ~/ patchColumns * patchSize).toDouble(),
+          ), patchPaint);
+          patch.dispose();
+        }
+      }
       paint.blendMode = BlendMode.dstOut;
       var pos = encodedLength;
       for (final mask in masks) {
@@ -592,10 +619,27 @@ class PhotoLayer {
 /// data is stored per variant; the original photo is written once per layer.
 class PhotoFrameSources {
   PhotoFrameSources(
-    this.base,
+    PhotoLayer sourcePhoto,
     Map<String, dynamic> metadata,
     Map<String, Uint8List> attachments,
   ) {
+    final patches = metadata['photoRetouches'] as Map? ?? {};
+    for (final entry in patches.entries) {
+      final tiles = <int, Uint8List>{};
+      final limit = sourcePhoto.patchColumns *
+          ((sourcePhoto.height + PhotoLayer.patchSize - 1) ~/ PhotoLayer.patchSize);
+      for (final tile in (entry.value as Map).entries) {
+        final key = int.parse(tile.key as String);
+        final data = attachments[tile.value] ?? base64Decode(tile.value as String);
+        if (key < 0 || key >= limit ||
+            data.length != PhotoLayer.patchSize * PhotoLayer.patchSize * 4) {
+          throw const FormatException('Invalid photo retouch tile.');
+        }
+        tiles[key] = data;
+      }
+      _retouches[entry.key as String] = Map.unmodifiable(tiles);
+    }
+    base = sourcePhoto.withRetouch(_retouches['base'] ?? sourcePhoto.retouch);
     final sets = metadata['photoMaskSets'] as Map<String, dynamic>? ?? {};
     for (final entry in sets.entries) {
       final set = entry.value as Map<String, dynamic>;
@@ -624,7 +668,8 @@ class PhotoFrameSources {
     _poses = metadata['photoPoses'] as Map<String, dynamic>? ?? {};
   }
 
-  final PhotoLayer base;
+  late final PhotoLayer base;
+  final _retouches = <String, Map<int, Uint8List>>{};
   final _variants = <String, PhotoLayer>{};
   late final Map<String, dynamic> _poses;
 
@@ -632,7 +677,8 @@ class PhotoFrameSources {
     final pose = _poses[id] as Map<String, dynamic>?;
     if (pose == null) return base;
     final ref = pose['maskRef'];
-    final source = ref == null ? base : _variants[ref];
+    final source = (ref == null ? base : _variants[ref])
+        ?.withRetouch(_retouches[pose['retouchRef']] ?? const {});
     if (source == null) throw const FormatException('Unknown frame masks.');
     // Older imports can include attachment fields in a frame entry. Validate
     // those independently. Normal poses share their already-validated mask list.
@@ -643,7 +689,7 @@ class PhotoFrameSources {
       return PhotoLayer.fromMetadata({
         ...source.metadata,
         ...pose,
-      }, source.original);
+      }, source.original).withRetouch(source.retouch);
     }
     return source.withPoseMetadata(pose);
   }
@@ -773,6 +819,6 @@ extension PhotoMaskEditing on PhotoLayer {
     return PhotoLayer.fromMetadata({
       ...metadata,
       'masks': sizes,
-    }, bytes.takeBytes());
+    }, bytes.takeBytes()).withRetouch(retouch);
   }
 }
