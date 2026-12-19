@@ -1,13 +1,15 @@
 import 'progress_manifest.dart';
+
 import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart'
-    show compute, defaultTargetPlatform, TargetPlatform;
+    show compute, defaultTargetPlatform, TargetPlatform, ValueNotifier;
 import 'package:flutter/services.dart' show MethodChannel;
 
 import 'sketch.dart';
 import 'progress_archive.dart';
+import 'progress_settings.dart';
 import 'apple_progress.dart';
 import 'android_progress.dart';
 import 'native_replay_files.dart';
@@ -74,14 +76,61 @@ class ProgressRecording {
   static const framesPerSecond = 12;
   ProgressRecording(
     this.directory, {
-    this.budget = 32 * 1024 * 1024,
+    this.settingsRoot,
+    int? budget,
     this.queueBudget = 128 * 1024 * 1024,
-    this.actionLimit = 30000,
-  }) : store = SketchStore(
+    int? actionLimit,
+  }) : _sample = budget != null || actionLimit != null,
+       budget = budget ?? 32 * 1024 * 1024,
+       actionLimit = actionLimit ?? 30000,
+       store = SketchStore(
          File('${directory.path}/current'),
          retainVersions: true,
        );
   final Directory directory;
+  final Directory? settingsRoot;
+  // Only callers explicitly requesting the old sampling algorithm use it.
+  final bool _sample;
+  final warning = ValueNotifier(false);
+  ProgressSettings defaults = const ProgressSettings();
+  ProgressSettings settings = const ProgressSettings();
+  int get limitMB => settings.limitMB ?? defaults.limitMB ?? 0;
+  int get warnMB =>
+      settings.warnMB ?? defaults.warnMB ?? ProgressSettings.defaultWarning;
+  bool get disabled => limitMB == ProgressSettings.off;
+  bool get atLimit =>
+      limitMB > 0 && replayBytes >= limitMB * ProgressSettings.mb;
+  bool get paused => disabled || atLimit;
+
+  void _updateWarning() {
+    warning.value =
+        !disabled &&
+        (atLimit ||
+            (replayBytes >= warnMB * ProgressSettings.mb &&
+                replayBytes >= settings.remindAt));
+  }
+
+  Future<void> reloadSettings() async {
+    if (settingsRoot case final root?)
+      defaults = await ProgressSettings.read(root);
+    settings = await ProgressSettings.read(directory, drawing: true);
+    _updateWarning();
+  }
+
+  Future<void> configure(ProgressSettings value) async {
+    await value.save(directory);
+    settings = value;
+    _updateWarning();
+  }
+
+  Future<void> dismissWarning() => configure(
+    ProgressSettings(
+      limitMB: settings.limitMB,
+      warnMB: settings.warnMB,
+      remindAt: replayBytes * 2,
+    ),
+  );
+
   final SketchStore store;
   final int budget, queueBudget, actionLimit;
   int _width = 0, _height = 0, bytes = 0, _queued = 0, _pendingBytes = 0;
@@ -111,9 +160,14 @@ class ProgressRecording {
   File _frame(int id) => File('${directory.path}/${progressFrameName(id)}');
   File get _setting => File('${directory.path}/unlimited');
   bool _unlimited = false;
-  bool get unlimited => _unlimited;
+  bool get unlimited => _sample ? _unlimited : limitMB == 0;
 
   Future<void> setUnlimited(bool value) async {
+    if (!_sample) {
+      return configure(
+        ProgressSettings(limitMB: value ? 0 : warnMB, warnMB: settings.warnMB),
+      );
+    }
     if (value == _unlimited) return;
     if (value) {
       await _setting.create(recursive: true);
@@ -139,9 +193,8 @@ class ProgressRecording {
     }.contains(stopped);
     if (resume) {
       stopped = null;
-      // Preserve every old step until the artist edits the drawing. This
-      // gives them time to choose unlimited recording after an import.
-      _queue(doc.snapshotForDisk(currentFrameOnly: true), resuming: true);
+      _resumePending = true;
+      capture(doc);
       return;
     }
     if (stopped == null &&
@@ -155,7 +208,10 @@ class ProgressRecording {
     if (await directory.exists()) await _readInventory();
   }
 
-  Future<void> prepareOriginalPlayback() => _openOriginal(convertAndroid: true);
+  Future<void> prepareOriginalPlayback() async {
+    await _openOriginal(convertAndroid: true);
+    _updateWarning();
+  }
 
   Future<void> _openOriginal({bool convertAndroid = false}) async {
     try {
@@ -210,6 +266,7 @@ class ProgressRecording {
     _ids = inventory.ids;
     _unlimited = await _setting.exists();
     bytes = inventory.bytes;
+    await reloadSettings();
     _width = inventory.width ?? _width;
     _height = inventory.height ?? _height;
     if (inventory.issue == null || stopped == inventory.issue) return false;
@@ -223,9 +280,10 @@ class ProgressRecording {
   }
 
   SketchDiskImage? _latest;
+  bool _resumePending = false;
 
   void capture(Sketch doc) {
-    if (stopped != null) return;
+    if (stopped != null || paused) return;
     final image = doc.snapshotForDisk(currentFrameOnly: true);
     if (_latest != null) {
       _latest = image;
@@ -234,7 +292,7 @@ class ProgressRecording {
     }
   }
 
-  void _queue(SketchDiskImage image, {bool resuming = false}) {
+  void _queue(SketchDiskImage image) {
     // Stroke snapshots share unchanged copy-on-write tile buffers. Charge a
     // buffer once until the last queued frame that references it is written.
     final buffers = Set<TypedData>.identity();
@@ -263,7 +321,7 @@ class ProgressRecording {
     _pendingBytes += addedBytes;
     _tail = _tail
         .then((_) async {
-          if (_encodeFailed) return;
+          if (_encodeFailed || paused) return;
           try {
             await store.saveCaptured(image, (added) async {
               final id = _ids.isEmpty ? 0 : _ids.last + 1;
@@ -274,12 +332,15 @@ class ProgressRecording {
               _height = image.height;
               _ids.add(id);
               bytes += added;
-              if (resuming) {
+              _updateWarning();
+              if (_resumePending) {
                 // A failed or interrupted write must remain eligible to retry.
                 await File('${directory.path}/stopped.txt').delete();
+                _resumePending = false;
                 return false;
               }
-              if (_unlimited ||
+              if (!_sample ||
+                  _unlimited ||
                   _ids.length <= 2 ||
                   (bytes <= budget && _ids.length <= actionLimit))
                 return false;
@@ -299,7 +360,7 @@ class ProgressRecording {
                 ? e.message
                 : 'Recording stopped because it could not be saved.';
             try {
-              if (!resuming) await _persistReason();
+              if (!_resumePending) await _persistReason();
             } on FileSystemException {
               /* Artwork remains independently saved. */
             }

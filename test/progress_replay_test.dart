@@ -13,11 +13,6 @@ class _Recording extends ProgressRecording {
   }
   @override
   Future<void> prepareOriginalPlayback() async {}
-  bool enabled = false;
-  @override
-  bool get unlimited => enabled;
-  @override
-  Future<void> setUnlimited(bool value) async => enabled = value;
   final frames = List.generate(3, (_) => Completer<Sketch>());
   @override
   int get count => frames.length;
@@ -26,7 +21,7 @@ class _Recording extends ProgressRecording {
 }
 
 void main() {
-  testWidgets('unlimited recording is reachable with large text on a phone', (
+  testWidgets('recording options are reachable with large text on a phone', (
     t,
   ) async {
     await t.binding.setSurfaceSize(const Size(360, 720));
@@ -50,13 +45,16 @@ void main() {
     await t.tap(find.text('Open'));
     await t.pump();
     await t.pump(const Duration(milliseconds: 350));
-    final control = find.byType(Switch);
+    final control = find.text('Recording settings');
     await t.ensureVisible(control);
     await t.pump();
     await t.tap(control);
     await t.pump();
-    expect(recording.unlimited, isTrue);
-    expect(t.widget<Switch>(control).value, isTrue);
+    await t.pump(const Duration(milliseconds: 350));
+    expect(find.text('Recording'), findsOneWidget);
+    expect(find.text('Warn at'), findsOneWidget);
+    expect(find.text('Default · 100 MB'), findsOneWidget);
+    expect(find.text('Save'), findsOneWidget);
     expect(t.takeException(), isNull);
   });
 
@@ -117,4 +115,41 @@ void main() {
       expect(t.takeException(), isNull);
     },
   );
+
+  testWidgets('warning marks both the canvas actions icon and menu row', (
+    t,
+  ) async {
+    final recording = _Recording();
+    for (final size in [const Size(320, 640), const Size(1024, 768)]) {
+      await t.binding.setSurfaceSize(size);
+      addTearDown(() => t.binding.setSurfaceSize(null));
+      await t.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Column(
+              children: [
+                ProgressWarning(
+                  recording: recording,
+                  child: const Icon(Icons.more_horiz),
+                ),
+                ProgressWarning(
+                  recording: recording,
+                  menu: true,
+                  child: const Text('Replay drawing progress'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      expect(find.byIcon(Icons.warning_rounded), findsNothing);
+      recording.warning.value = true;
+      await t.pump();
+      expect(find.byIcon(Icons.warning_rounded), findsNWidgets(2));
+      recording.warning.value = false;
+      await t.pump();
+      expect(find.byIcon(Icons.warning_rounded), findsNothing);
+      expect(t.takeException(), isNull);
+    }
+  });
 }

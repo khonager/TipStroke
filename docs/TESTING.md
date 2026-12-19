@@ -184,7 +184,7 @@ Automated coverage: `EditorPersistenceTest` verifies painted pixels and a positi
 
 ## Drawing-progress recording
 
-Run `flutter test test/replay_compatibility_test.dart test/progress_export_test.dart test/progress_replay_test.dart`
+Run `flutter test test/replay_compatibility_test.dart test/progress_export_test.dart test/progress_replay_test.dart test/progress_storage_test.dart`
 for the shared recorder. The fixture `test/fixtures/replay-5f660d92.tipstroke`
 was exported by commit `5f660d92` with a three-step limit. It contains a blank
 step and two recorded pen marks. The third mark exists only in the artwork.
@@ -193,9 +193,10 @@ any sampling. The test continues drawing and transfers the project again.
 
 On device, reopen a drawing stopped at its old limit,
 check the last replay frame, then draw, smudge, erase and undo. Compare the
-last frame again after reopening and exporting. Toggle Unlimited recording
-in Replay drawing progress, reopen and check its size and saved setting.
-Disable it and make another edit to reapply sampling.
+last frame again after reopening and exporting. Verify both amber warnings at 100 MB.
+Dismiss, reopen and check the warning stays hidden until size doubles.
+Test a global pause limit, a drawing override and Off. Verify old steps remain
+playable and lifting a limit allows capture again.
 
 Run `legacy/gradlew -p legacy :drawing-android:testDebugUnitTest --tests '*ProcessRecordingTest'` for exact raster replay across tile boundaries, Pencil segment replay, eraser transactions, undo branches, save/reopen/continue, seeking, layer changes, corrupt-file isolation, the storage cap, GIF output, complete settings round-trip, and frozen v1 fixtures. Native Ink and MP4 require `legacy/gradlew -p legacy :drawing-android:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=dev.tipstroke.drawing.android.ProcessRecordingInstrumentedTest` on Android. The native test checks exact final Ink pixels, compact sample storage, and an MP4 that the platform decoder can open.
 

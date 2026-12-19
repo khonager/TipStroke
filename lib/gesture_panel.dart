@@ -1,3 +1,5 @@
+import 'dart:io' show Directory;
+import 'progress_settings_panel.dart';
 import 'editor_panel.dart';
 import 'file_drag.dart';
 
@@ -46,8 +48,9 @@ Future<bool?> chooseBrushSizeUnit(BuildContext context, bool current) =>
 Future<void> showGestureSettings(
   BuildContext context,
   GestureOptions g,
-  TipAdjustments tips,
-) => showEditorSheet<void>(
+  TipAdjustments tips, {
+  Directory? progressRoot,
+}) => showEditorSheet<void>(
   context: context,
   builder: (context) => StatefulBuilder(
     builder: (context, setState) {
@@ -86,6 +89,13 @@ Future<void> showGestureSettings(
                   }
                 },
               ),
+              if (progressRoot != null)
+                ListTile(
+                  leading: const TipIcon(Icons.history),
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Drawing progress defaults'),
+                  onTap: () => showProgressSettings(context, root: progressRoot),
+                ),
               if (defaultTargetPlatform != TargetPlatform.linux)
                 ListTile(
                   leading: const TipIcon(Icons.save_alt),

@@ -1,12 +1,65 @@
 import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
+
 import 'gallery_resample.dart';
+
 import 'package:flutter/material.dart';
+
 import 'fine_slider.dart';
 import 'tip_icon.dart';
 import 'progress_recording.dart';
+import 'progress_settings_panel.dart';
+
 import 'motion_export.dart';
+
+class ProgressWarning extends StatelessWidget {
+  const ProgressWarning({
+    super.key,
+    required this.recording,
+    required this.child,
+    this.menu = false,
+  });
+  final ProgressRecording? recording;
+  final Widget child;
+  final bool menu;
+
+  @override
+  Widget build(BuildContext context) {
+    final history = recording;
+    if (history == null) return child;
+    return ValueListenableBuilder<bool>(
+      valueListenable: history.warning,
+      builder: (context, visible, _) {
+        if (!visible) return child;
+        final icon = TipIcon(
+          Icons.warning_rounded,
+          semanticLabel: history.atLimit
+              ? 'Recording paused'
+              : 'Drawing progress storage warning',
+          color: Colors.amber,
+          size: menu ? 20 : 15,
+        );
+        return menu
+            ? Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Flexible(child: child),
+                  const SizedBox(width: 8),
+                  icon,
+                ],
+              )
+            : Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  child,
+                  Positioned(top: -6, right: -7, child: icon),
+                ],
+              );
+      },
+    );
+  }
+}
 
 Future<void> showDrawingProgress(
   BuildContext context,
@@ -153,13 +206,13 @@ class _ReplayState extends State<_Replay> {
   bool saving = false;
   String? settingError;
 
-  Future<void> changeLimit(bool value) async {
+  Future<void> dismissWarning() async {
     setState(() {
       saving = true;
       settingError = null;
     });
     try {
-      await widget.recording.setUnlimited(value);
+      await widget.recording.dismissWarning();
     } on Exception {
       settingError = 'Could not save this recording setting.';
     } finally {
@@ -206,9 +259,23 @@ class _ReplayState extends State<_Replay> {
             if (error != null) Text(error!),
             if (r.originalIssue != null) Text(r.originalIssue!),
             if (r.stopped != null) Text(r.stopped!),
+            if (r.atLimit)
+              const Text('Recording paused at the storage limit.')
+            else if (r.disabled)
+              const Text('Recording is off for this drawing.')
+            else if (r.warning.value) ...[
+              const TipIcon(Icons.warning_rounded, color: Colors.amber),
+              Text(
+                'Drawing progress has reached ${r.warnMB} MB. Recording continues.',
+              ),
+              TextButton(
+                onPressed: saving ? null : dismissWarning,
+                child: const Text('Dismiss until size doubles'),
+              ),
+            ],
             Text(
               '${displayed + 1} / $n steps · '
-              '${r.replayBytes < 1048576 ? "${(r.replayBytes / 1024).toStringAsFixed(1)} KiB" : "${(r.replayBytes / 1048576).toStringAsFixed(2)} MiB"}',
+              '${r.replayBytes < 1000000 ? "${(r.replayBytes / 1024).toStringAsFixed(1)} KiB" : "${(r.replayBytes / 1000000).toStringAsFixed(2)} MB"}',
             ),
             if (n > 1)
               FineSlider(
@@ -242,15 +309,17 @@ class _ReplayState extends State<_Replay> {
             ),
             if (r.sampled)
               const Text('Some middle steps were skipped to save space.'),
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              title: const Text('Unlimited recording'),
-              subtitle: Text(r.unlimited
-                  ? 'This drawing can use all available storage. Rapid edits may still be combined.'
-                  : 'After 32 MiB or 30,000 steps, keep the first and latest steps and thin out the middle.'),
-              value: r.unlimited,
-              onChanged: saving ? null : changeLimit,
+            TextButton.icon(
+              icon: const TipIcon(Icons.tune),
+              label: const Text('Recording settings'),
+              onPressed: saving
+                  ? null
+                  : () async {
+                      await showProgressSettings(context, recording: r);
+                      if (mounted) setState(() {});
+                    },
             ),
+            Text(recordingLabel(r.limitMB)),
             if (settingError != null) Text(settingError!),
           ],
         ),

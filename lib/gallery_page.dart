@@ -657,7 +657,7 @@ class _GalleryPageState extends State<GalleryPage> with TickerProviderStateMixin
   Future<void> _openSettings() => _perform(() async {
     final prefs = await BrushPreferences.load(store.root);
     if (!mounted) return;
-    await showGestureSettings(context, prefs.gestures, prefs.tips);
+    await showGestureSettings(context, prefs.gestures, prefs.tips, progressRoot: store.root);
     await prefs.save();
   });
 

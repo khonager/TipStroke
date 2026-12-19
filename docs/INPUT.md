@@ -177,6 +177,13 @@ artwork. Saving/exporting during the reveal includes the complete fill and later
 strokes. A drop outside the canvas, a transparent color, or an identical seed color
 changes nothing.
 
+**Drawing progress** records by default. An amber warning at 100 MB appears
+beside Canvas actions and on Replay drawing progress. Open the replay to
+dismiss it until the size doubles or change Recording settings for this drawing.
+Gestures and pen → Drawing progress defaults sets the warning and recording
+policy across drawings. Choose Keep all steps, Off, or a pause limit. Saved
+steps remain available in all modes.
+
 Drawing-progress recording stores the applied image transform as a single edit. Intermediate poses and canvas navigation create no replay steps.
 
 In **Layers**, tap the stacked pictures beside **Arrange layers** to open **Layer previews**. The sample shows the active layer. Choose **Whole canvas** to see where marks sit on the page or **Artwork only** to fit each layer’s painted pixels. Empty layers keep the page shape. **Canvas color** follows the drawing’s paper color and opacity. **None** lets the panel show through. **Checkerboard**, **Black** and **White** provide fixed alternatives. The defaults are **Whole canvas** and **Canvas color**. These preferences apply across drawings and leave artwork, undo history and exports unchanged.

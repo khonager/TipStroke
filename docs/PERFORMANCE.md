@@ -877,19 +877,15 @@ solid-fill steps. Counts include completed steps and their tiles, excluding
 filesystem allocation overhead and the separate working checkpoint. Results
 depend on the artwork. Older steps stay readable in place.
 
-The shared editor targets 32 MiB or 30,000 local steps per recording. A worker
-keeps the first and latest steps and doubles the spacing of intermediate
-checkpoints until the remaining edits fit with headroom. The endpoints can
-exceed the target. Shared blobs count once. The worker publishes the retained
-frame IDs in `retained.json` before removing discarded manifests and unused
-blobs. Later frames append in sequence. Editable export renumbers the steps
-contiguously for compatibility. Original imported replays stay separate.
-
-**Unlimited recording** is a local per-drawing setting in Replay drawing
-progress. It disables disk and step targets, while queue pressure can still
-combine rapid edits. Switching it off reapplies the targets on the next edit.
-Recordings stopped under the former limits resume with the current artwork
-when opened. Missed steps cannot be recovered.
+The shared editor keeps recorded steps by default. Storage warnings begin at
+100 MB (100,000,000 bytes) per drawing and never delete data. Dismissing a
+warning defers it until twice the current size. An explicit size cap pauses
+capture after the step that crosses it. Shared pixels count once. The existing
+128 MiB memory queue can still combine rapid edits. Older recordings with a
+`retained.json` index keep their original sequence and append new steps.
+Editable export renumbers those steps contiguously for compatibility.
+Recordings stopped under former limits resume when enabled.
+Missed steps cannot be recovered.
 
 ## Dense Smudge with repeated and changing pen contact
 

@@ -1220,7 +1220,10 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       timelinePreference = await opened.readTimelinePreference();
       doc.setOnionPreview(timelineVisible);
       try {
-        final history = ProgressRecording(Directory('${file.path}.progress'));
+        final history = ProgressRecording(
+          Directory('${file.path}.progress'),
+          settingsRoot: widget.brushDirectory ?? file.parent,
+        );
         await history.open(doc);
         doc.progressDirectory = history.directory;
         recording = history;
@@ -2417,7 +2420,9 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     } else if (v == 'export-settings') {
       await showExportSettings(context);
     } else if (v == 'gestures' && brushPrefs != null) {
-      await showGestureSettings(surface.currentContext ?? context, brushPrefs!.gestures, doc.tips);
+      await showGestureSettings(surface.currentContext ?? context, brushPrefs!.gestures, doc.tips,
+          progressRoot: recording?.settingsRoot);
+      await recording?.reloadSettings();
       if (!mounted) return;
       setState(() {
         finger = brushPrefs!.finger;
@@ -3288,7 +3293,9 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
                       child: CanvasMenuButton<String>(
                       key: _canvasActionsButton,
                       tooltip: 'Canvas actions',
-                      icon: const UprightControl(child: TipIcon(Icons.more_horiz)),
+                      icon: UprightControl(child: ProgressWarning(
+                        recording: recording, child: const TipIcon(Icons.more_horiz),
+                      )),
                       onSelected: (value) {
                         if (value == 'legend') {
                           _showIcons(context);
@@ -3344,9 +3351,12 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
                           value: 'video',
                           child: Text('Video clips'),
                         ),
-                        const PopupMenuItem(
+                        PopupMenuItem(
                           value: 'progress',
-                          child: Text('Replay drawing progress'),
+                          child: ProgressWarning(
+                            recording: recording, menu: true,
+                            child: const Text('Replay drawing progress'),
+                          ),
                         ),
                         const PopupMenuDivider(),
                         const PopupMenuItem(
