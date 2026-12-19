@@ -47,7 +47,7 @@ An upgrade adds missing groups once and keeps existing groups in their original 
 
 ### Sort and hide tips on this device
 
-Tap a dock preview to equip its tip and open the group beside it. The group shows six slots per page. Swipe left or right to browse. Each group starts on page one when the drawing opens and remembers its page until you leave the editor. Tap a tip to make it the group’s default and dock preview. The picker stays open.
+Tap a dock preview to equip its tip. Tap the active preview again to open its group. While the picker is open, tapping another preview switches groups immediately. The group shows six slots per page. Swipe left or right to browse. Each group starts on page one when the drawing opens and remembers its page until you leave the editor. Tap a tip to make it the group’s default and dock preview. The picker stays open.
 
 Use the chevron to open the full library. Hold and drag tips within a category to put your six favorites on the first page. Choosing a default leaves the order intact. Pinned tips, favorites and categories keep separate orders. Factory pins show their existing family variants. A standalone pin shows a single tip.
 

@@ -782,7 +782,7 @@ same spot produced a visible Jetpack Round circumference at 515, 516 and
 measured mean edge contrast changes of 109, 120 and 118 grayscale levels
 out of 255 at the strongest sampled radius.
 
-Tap a dock preview to select its default and open the group. Swipe horizontally through six slots per page. Each group remembers its page for the current drawing session. Switching groups moves the picker to the new slot. Selecting a tip updates that group’s default and dock preview without closing the picker. The chevron opens the searchable library.
+Tap a dock preview to select its default. Tap the active preview again to open the group. Swipe horizontally through six slots per page. Each group remembers its page for the current drawing session. Switching groups moves the picker to the new slot. Selecting a tip updates that group’s default and dock preview without closing the picker. The chevron opens the searchable library.
 
 Tap the same dock preview or tap outside with one finger to close the picker. A dismissal tap on the paper leaves no mark. Pen input, dragging, pinching and rotating keep the picker open.
 

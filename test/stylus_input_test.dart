@@ -571,6 +571,8 @@ void main() {
       await t.tap(find.bySemanticsIdentifier('editor-current-tip'));
       await t.pump();
       expect(doc.activeBrush?.id, 'pencil-v1');
+      expect(find.byTooltip('Open tip library'), findsNothing);
+      await t.tap(find.bySemanticsIdentifier('editor-current-tip'));
       await t.pumpAndSettle();
       await t.tap(find.byTooltip('Open tip library'));
       await t.pumpAndSettle();

@@ -484,6 +484,9 @@ void main() {
     }
 
     await t.pumpAndSettle();
+    expect(find.byTooltip('Open tip library'), findsNothing);
+    await t.tap(pencil);
+    await t.pumpAndSettle();
     await t.tap(find.byTooltip('Open tip library'));
     await t.pumpAndSettle();
     expect(find.text('Brush library'), findsOneWidget);

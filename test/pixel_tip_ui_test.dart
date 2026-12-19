@@ -53,6 +53,9 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(group);
       await tester.pumpAndSettle();
+      expect(find.byTooltip('Open tip library'), findsNothing);
+      await tester.tap(group);
+      await tester.pumpAndSettle();
       expect(find.text('Pixel art'), findsOneWidget);
       expect(find.byKey(const ValueKey('pixel-dither-v1')), findsNothing);
       await tester.tap(find.byKey(const ValueKey('group-tip-pixel-line-v1')));

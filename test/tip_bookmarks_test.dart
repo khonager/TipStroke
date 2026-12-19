@@ -126,7 +126,7 @@ void main() {
       expect(doc.read(128, 128), 0);
       expect(doc.undoToken, same(history));
       await t.pump(const Duration(milliseconds: 901));
-      expect(find.text('Ink'), findsOneWidget); // The group title remains.
+      expect(find.text('Ink'), findsNothing);
       expect(find.byType(TipAdjustmentStamp), findsNothing);
 
       await t.tap(find.byKey(const ValueKey('tip-button-pencil-v1')));
@@ -134,11 +134,11 @@ void main() {
       await t.tap(ink);
       await t.pump(const Duration(milliseconds: 450));
       await t.pump();
-      expect(find.text('Ink'), findsNWidgets(2));
+      expect(find.text('Ink'), findsOneWidget);
       expect(find.byType(TipAdjustmentStamp), findsOneWidget);
       final touch = await t.startGesture(center);
       await t.pump();
-      expect(find.text('Ink'), findsOneWidget); // The group title remains.
+      expect(find.text('Ink'), findsNothing);
       expect(find.byType(TipAdjustmentStamp), findsNothing);
       await touch.up();
       await t.pump();

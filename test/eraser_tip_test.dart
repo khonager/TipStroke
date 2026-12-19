@@ -392,6 +392,9 @@ void main() {
       expect(doc.read(48, 48), 0xffffffff);
       await tester.tap(find.bySemanticsIdentifier('editor-current-tip'));
       await tester.pumpAndSettle();
+      expect(find.byTooltip('Open tip library'), findsNothing);
+      await tester.tap(find.bySemanticsIdentifier('editor-current-tip'));
+      await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('Open tip library'));
       await tester.pumpAndSettle();
       await tester.enterText(find.byType(TextField), 'Pixel pencil');

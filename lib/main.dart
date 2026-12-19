@@ -2560,13 +2560,19 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
           selected: selected,
           identifier: current ? 'editor-current-tip' : null,
           label: label,
-          hint: 'Tap to toggle tip group. Hold for size and opacity. Drag onto canvas to fill.',
+          hint: selected || _openGroup != null
+              ? 'Tap to toggle tip group. Hold for size and opacity. Drag onto canvas to fill.'
+              : 'Tap to select. Tap again to open the group. Hold for size and opacity. Drag onto canvas to fill.',
           child: GestureDetector(
             key: ValueKey('tip-button-$buttonId'),
             behavior: HitTestBehavior.opaque,
             onTap: () async {
               if (_photoSession != null && !await _finishPhotoTransform()) return;
               if (_openGroup == slot) return _dismissGroup();
+              if (!selected && _openGroup == null) {
+                await select();
+                return;
+              }
               if (prefs == null || !visible.containsKey(id)) return library();
               _clearTipPreview();
               setState(() => _openGroup = slot);

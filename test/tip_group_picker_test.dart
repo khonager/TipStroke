@@ -89,6 +89,9 @@ void main() {
       await t.ensureVisible(group);
       await t.pumpAndSettle();
       await tap(group);
+      expect(editor.doc.activeBrush.id, members.first.id);
+      expect(picker, findsNothing);
+      await tap(group);
       expect(find.text('Study'), findsOneWidget);
       expect(t.getCenter(pages).dy - 22, closeTo(t.getCenter(group).dy, 1));
       expect(cell(0).hitTestable(), findsOneWidget);
