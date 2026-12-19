@@ -56,6 +56,7 @@ void main() {
     await tap.up();
     await t.pumpAndSettle();
     expect(doc.activeBrush?.id, 'pencil-v1');
+    expect(find.byType(TipAdjustmentStamp), findsNothing);
     final before = doc.size;
     final rail = t.getRect(find.byKey(const ValueKey('tip-Size')));
     final finger = await t.startGesture(rail.center);

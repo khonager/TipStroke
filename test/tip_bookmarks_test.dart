@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ink_lab/brush_preferences.dart';
 import 'package:ink_lab/sketch.dart';
+import 'package:ink_lab/tip_adjustment_stamp.dart';
 import 'package:ink_lab/tip_controls.dart';
 
 import 'support/canvas_snapshot.dart';
@@ -100,18 +101,47 @@ void main() {
       },
     );
   }
-  testWidgets('selecting a pinned tip briefly names it', (t) async {
-    final view = CanvasSnapshot(t);
-    await view.open(Sketch(width: 256, height: 256));
-    final ink = find.byKey(const ValueKey('tip-button-ink-v1'));
-    for (var i = 0; i < 80 && ink.hitTestable().evaluate().isEmpty; i++) {
-      await view.cycle();
-    }
-    await t.tap(ink);
-    await t.pump();
-    expect(find.text('Ink'), findsOneWidget);
-    await t.pump(const Duration(milliseconds: 901));
-    expect(find.text('Ink'), findsNothing);
-    await view.close();
-  });
+  testWidgets(
+    'switching tips shows a temporary full-size dab until timeout or touch',
+    (t) async {
+      final view = CanvasSnapshot(t);
+      await view.open(Sketch(width: 256, height: 256));
+      final ink = find.byKey(const ValueKey('tip-button-ink-v1'));
+      for (var i = 0; i < 80 && ink.hitTestable().evaluate().isEmpty; i++) {
+        await view.cycle();
+      }
+      await t.binding.setSurfaceSize(const Size(360, 780));
+      await t.pump();
+      final doc = view.paper.widget.doc as Sketch;
+      doc.color = 0xffee1010;
+      final history = doc.undoToken;
+      await t.tap(ink);
+      await t.pump();
+      expect(find.text('Ink'), findsOneWidget);
+      expect(find.byType(TipAdjustmentStamp), findsOneWidget);
+      expect(find.textContaining('${doc.size.round()} px  ·'), findsOneWidget);
+      final center = t.getCenter(view.canvas);
+      final pixels = await view.pixels();
+      expect(pixels(center.dx.floor(), center.dy.floor()), 0xee1010ff);
+      expect(doc.read(128, 128), 0);
+      expect(doc.undoToken, same(history));
+      await t.pump(const Duration(milliseconds: 901));
+      expect(find.text('Ink'), findsNothing);
+      expect(find.byType(TipAdjustmentStamp), findsNothing);
+
+      await t.tap(find.byKey(const ValueKey('tip-button-pencil-v1')));
+      await t.pump(const Duration(milliseconds: 500));
+      await t.tap(ink);
+      await t.pump(const Duration(milliseconds: 450));
+      expect(find.text('Ink'), findsOneWidget);
+      expect(find.byType(TipAdjustmentStamp), findsOneWidget);
+      final touch = await t.startGesture(center);
+      await t.pump();
+      expect(find.text('Ink'), findsNothing);
+      expect(find.byType(TipAdjustmentStamp), findsNothing);
+      await touch.up();
+      await t.pump();
+      await view.close();
+    },
+  );
 }

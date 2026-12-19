@@ -2740,6 +2740,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
             diagnostics: _measurements,
             shadowOpacity: _lastBrushOpacity,
             tipValue: _tipValue,
+            tipName: _tipName,
             onChanged: () {
               brushPrefs?.activity.record(_usageKeys());
               if (doc.tool == DrawingTool.pen || doc.tool == DrawingTool.pencil)
@@ -3386,6 +3387,7 @@ class _Paper extends StatefulWidget {
     required this.diagnostics,
     required this.shadowOpacity,
     required this.tipValue,
+    required this.tipName,
     required this.tiltDegrees,
     required this.gestures,
     required this.onShortcut,
@@ -3417,7 +3419,7 @@ class _Paper extends StatefulWidget {
   final bool modifyingSelection;
   final DrawingAction? drawingAction;
   final double shadowOpacity;
-  final ValueNotifier<String?> tipValue;
+  final ValueNotifier<String?> tipValue, tipName;
   final GestureOptions gestures;
   final Future<void> Function() saveGestures;
   final void Function(PenShortcut, Offset) onShortcut;
@@ -5893,17 +5895,29 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
                 );
               },
             ),
-            ValueListenableBuilder<String?>(
-              valueListenable: widget.tipValue,
-              builder: (_, value, _) => value == null || active != null || hoverPoint.value != null
-                  ? const SizedBox.shrink()
-                  : TipAdjustmentPreview(
-                      doc: doc,
-                      center: logical(area.center(Offset.zero)),
-                      canvasScale: base * zoom,
-                      viewport: area,
-                      angle: rotation,
-                    ),
+            ListenableBuilder(
+              listenable: Listenable.merge([widget.tipValue, widget.tipName]),
+              builder: (_, _) {
+                final name = widget.tipName.value;
+                if ((widget.tipValue.value == null && name == null) ||
+                    active != null || widget.vector != null) {
+                  return const SizedBox.shrink();
+                }
+                // A hovering pen already shows the footprint at its pointer.
+                return ValueListenableBuilder<Offset?>(
+                  valueListenable: hoverPoint,
+                  builder: (_, hover, _) => hover != null
+                      ? const SizedBox.shrink()
+                      : TipAdjustmentPreview(
+                          key: ValueKey((name, doc.activeBrush?.id, doc.activePixelTip)),
+                          doc: doc,
+                          center: logical(area.center(Offset.zero)),
+                          canvasScale: base * zoom,
+                          viewport: area,
+                          angle: rotation,
+                        ),
+                );
+              },
             ),
           ],
         ),

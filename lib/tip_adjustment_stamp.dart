@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import 'brush_catalog.dart';
+import 'display_rotation.dart';
 import 'editor_chrome.dart' show canvasDesk;
 import 'gallery_resample.dart';
 import 'sketch.dart';
@@ -475,6 +476,9 @@ class TipAdjustmentPreview extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final radius = doc.diameterAtScale(canvasScale) * canvasScale / 2;
+    final height = EditorDisplay.turnsOf(context).isOdd
+        ? viewport.width
+        : viewport.height;
     final unit = doc.supportsScreenSize && doc.tips.useScreenSize
         ? (Theme.of(context).platform == TargetPlatform.iOS ? 'pt' : 'dp')
         : 'px';
@@ -490,30 +494,32 @@ class TipAdjustmentPreview extends StatelessWidget {
             angle: angle,
           ),
           Center(
-            child: Transform.translate(
-              offset: Offset(
-                0,
-                -(radius + 27).clamp(
-                  35.0,
-                  math.max(35.0, viewport.height * .28),
-                ).toDouble(),
-              ),
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  color: const Color(0xd9222228),
-                  borderRadius: BorderRadius.circular(12),
+            child: UprightControl(
+              rotateLayout: true,
+              child: Transform.translate(
+                offset: Offset(
+                  0,
+                  -(radius + 27)
+                      .clamp(35.0, math.max(35.0, height * .31 - 42))
+                      .toDouble(),
                 ),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 4,
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: const Color(0xd9222228),
+                    borderRadius: BorderRadius.circular(12),
                   ),
-                  child: Text(
-                    '${doc.size.round()} $unit  ·  ${(doc.tipOpacity * 100).round()}%',
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 4,
+                    ),
+                    child: Text(
+                      '${doc.size.round()} $unit  ·  ${(doc.tipOpacity * 100).round()}%',
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
                   ),
                 ),

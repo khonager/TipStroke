@@ -785,7 +785,11 @@ The shared editor uses translucent charcoal control surfaces so artwork shows th
 
 ### Brush tip dock
 
-Tap a stroke sample to select that tip. Tap the selected sample to open the
+Tap a stroke sample to select that tip. Its name appears for 900 ms. Without
+pen hover, the canvas also shows a temporary dab at the current zoom with
+its size and opacity. Touch the canvas to dismiss it and start drawing
+immediately. The preview leaves the artwork and undo history unchanged.
+Tap the selected sample to open the
 library and replace it. Hold a sample to select it and show Size and Opacity
 side by side along the length of the dock. Drag either slider, or continue the
 original hold into a slider and release. The dock sample briefly shows the
