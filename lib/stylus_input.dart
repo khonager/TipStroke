@@ -75,6 +75,14 @@ class StylusHost {
     }
   }
 
+  static Future<bool> hasWindowHandle() async {
+    try {
+      return await channel.invokeMethod<bool>('hasWindowHandle') ?? false;
+    } on MissingPluginException {
+      return false;
+    }
+  }
+
   // The drawing page keeps system bars independent of pen shortcuts, which
   // are temporarily suspended while a layer palette or settings panel is open.
   static StylusHost? _focusOwner;

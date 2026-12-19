@@ -16,6 +16,14 @@ void main() {
     ],
   );
 
+  test('a landscape camera must clear the open tablet rail as well', () {
+    MediaQueryData tablet(double x) =>
+        display(Rect.fromLTWH(x, 0, 20, 36)).copyWith(size: const Size(1024, 720));
+    expect(CanvasHeader.canSpanCamera(tablet(502)), isTrue);
+    expect(CanvasHeader.canSpanCamera(tablet(220)), isFalse);
+    expect(CanvasHeader.canSpanCamera(tablet(875)), isFalse);
+  });
+
   testWidgets(
     'phone controls flank the camera instead of losing the top strip',
     (t) async {

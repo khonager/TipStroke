@@ -743,7 +743,9 @@ In an open gallery preview, press and hold the artwork to replay the recorded dr
 
 Pinch inward anywhere in the gallery or spread across different drawings to resize cards. The gallery remembers the result. Select and Reorder keep the same card positions. As you drag, drawings resize and move between columns to fill the width while keeping their saved order. Pinch outward on a drawing to inspect it. Release below half the fitted preview size to return to the grid. At or above that threshold the artwork takes over the screen in place and accepts further zoom. Pinching below half size again or closing the preview returns to the same gallery position.
 
-On portrait phones with enough space beside a reported camera cutout, the header places Layers to the left of the camera and color and history controls to its right. Wider notches and floating cutouts retain the safe inset. The editor keeps the larger of that inset and the bottom of a reported central obstruction. It never infers room beside a camera from a phone model.
+On wide landscape tablets, Back and Export sit beside the tip rail. The rail has its own top and bottom margins. When a fullscreen window reports a caption and both control groups fit beside the handle, the header leaves the center clear.
+
+On screens with enough space beside a reported camera cutout, the header places Layers to the left of the camera and color and history controls to its right. Wider notches and floating cutouts retain the safe inset. The editor keeps the larger of that inset and the bottom of a reported central obstruction. It never infers room beside a camera from a phone model.
 
 On Android 12 and newer, the editor uses Flutter’s per-corner display radii in logical pixels when available. Only the outside ends of the header and dock follow the display curve. The layout targets 3 logical pixels of clearance and moves controls inward only if rounding alone cannot fit. Gallery actions, the end of the grid and floating editor panels also account for the curve. The paper stays edge to edge. On iPhones with a home indicator, the safe insets provide a conservative estimate. The physical radii stay with the paper while rotated overlays remap them with the cutouts.
 
@@ -805,7 +807,7 @@ Tap the same dock preview or tap outside with one finger to close the picker. A 
 
 Screen readers announce the current tip as a Brushes button with the tip name and each pinned tip as a separate button. Tap Eraser to erase, then tap it again to choose an eraser tip. Tools opens the drawing tools tray, including Smudge. A configured stylus shortcut opens the same tray.
 
-Picking a tip keeps the current drawing tool active. Choose **Tools → Draw** to paint with that tip. Smudge, Color push, Blur and Pixelate keep their own settings. Bucket fill stays active for repeated taps until cancelled or another tool is chosen. Dragging a color still fills once.
+Tap any drawing tip to return to Draw, including the tip used before switching tools. Only Draw highlights a tip. Tap the highlighted tip again to open its group. Smudge, Color push, Blur and Pixelate keep their own settings. Bucket fill stays active for repeated taps until cancelled or another tool is chosen. Dragging a color still fills once.
 
 Choosing ink from the palette, color picker or eyedropper while erasing returns to the last tool that uses ink (Draw, Lasso fill or Bucket fill). Closing the picker without choosing a color leaves the eraser active.
 

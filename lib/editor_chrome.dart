@@ -108,10 +108,22 @@ class CanvasHeader extends StatelessWidget {
     this.besideCamera = false,
     this.edges,
     this.colors,
+    this.spanHandle = false,
     required this.zoomPercent,
   }) : assert(openLayers != null || layerControl != null);
-  final bool besideCamera;
+  final bool besideCamera, spanHandle;
   final DisplayEdges? edges;
+
+  // Reserve the center for the window handle. The compact groups each
+  // need 169 dp, plus room at the left for an expanded tablet dock.
+  static bool canSpanHandle(MediaQueryData media, {
+    required bool rail, required int turns,
+  }) {
+    final half = media.size.width / 2;
+    return turns == 0 && media.padding.horizontal == 0 &&
+        media.padding.top <= 32 && media.displayFeatures.isEmpty &&
+        half >= 169 + 40 + (rail ? 124 : 0);
+  }
 
   static double topInset(MediaQueryData media) {
     if (canSpanCamera(media)) return 0;
@@ -132,9 +144,7 @@ class CanvasHeader extends StatelessWidget {
   static bool canSpanCamera(MediaQueryData media) {
     final width = media.size.width;
     if (width < 360 ||
-        width >= 550 ||
-        media.padding.horizontal != 0 ||
-        media.size.height <= width)
+        media.padding.horizontal != 0)
       return false;
     final cameras = media.displayFeatures.where(
       (f) => f.type == DisplayFeatureType.cutout && f.bounds.top < 48,
@@ -142,7 +152,10 @@ class CanvasHeader extends StatelessWidget {
     if (cameras.length != 1) return false;
     final hole = cameras.single.bounds;
     const clearance = 162 + 4 + 3;
-    return hole.top <= 0 && !hole.isEmpty && hole.left >= clearance &&
+    final rail = media.size.shortestSide >= 600 && width >= 900 &&
+        width > media.size.height;
+    return hole.top <= 0 && !hole.isEmpty &&
+        hole.left >= clearance + (rail ? 124 : 0) &&
         width - hole.right >= clearance &&
         hole.bottom <= 46 &&
         media.padding.top <= hole.bottom + 1;
@@ -203,26 +216,35 @@ class CanvasHeader extends StatelessWidget {
                         key: ValueKey(width),
                         duration: const Duration(milliseconds: 180),
                         curve: Curves.easeOut,
-                        width: width < 550 || compact || turns.isOdd ? side : 78,
-                        child: exportMenu(width >= 550 && !compact && turns.isEven),
+                        width: besideCamera || width < 550 || compact || turns.isOdd ? side : 78,
+                        child: exportMenu(!besideCamera && width >= 550 && !compact && turns.isEven),
                       ),
                   ],
                 ),
               ),
-              if (width >= 760 && turns.isEven) ...[
+              if (!besideCamera && width >= 760 && turns.isEven) ...[
                 const SizedBox(width: 14),
                 Expanded(
                   child: IgnorePointer(
-                    child: UprightControl(
-                      child: Text(
-                        title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          color: _text,
-                          fontSize: 14,
-                          fontWeight: FontWeight.w600,
-                          shadows: [Shadow(blurRadius: 3, color: Colors.black)],
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      heightFactor: 1,
+                      child: ConstrainedBox(
+                        constraints: BoxConstraints(
+                          maxWidth: spanHandle ? viewport.width / 2 - 320 : width,
+                        ),
+                        child: UprightControl(
+                          child: Text(
+                            title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              color: _text,
+                              fontSize: 14,
+                              fontWeight: FontWeight.w600,
+                              shadows: [Shadow(blurRadius: 3, color: Colors.black)],
+                            ),
+                          ),
                         ),
                       ),
                     ),
@@ -333,10 +355,12 @@ class CanvasHeader extends StatelessWidget {
                 SizedBox(width: width < 360 ? 4 : 7),
               if (colors != null) ...[
                 ChromeIsland(
-                  child: width < 700
+                  child: besideCamera || width < 700
                       ? SizedBox(width: 38, child: colors)
                       : ConstrainedBox(
-                          constraints: BoxConstraints(maxWidth: width >= 760
+                          constraints: BoxConstraints(maxWidth: spanHandle
+                              ? (viewport.width / 2 - 390).clamp(100.0, 230.0)
+                              : width >= 760
                               ? (width - 570).clamp(150.0, 230.0) : 230),
                           child: colors,
                         ),
@@ -364,7 +388,7 @@ class CanvasHeader extends StatelessWidget {
                         ),
                       ),
                     ),
-                    if (width >= 760 && !compact)
+                    if (!besideCamera && width >= 760 && !compact)
                       SizedBox(
                         width: 48,
                         child: Center(
@@ -518,65 +542,77 @@ class CanvasFooter extends StatelessWidget {
 
 /// Keep the rails on their physical edges. In portrait, lay out the timeline
 /// inward from the measured dock, including any open sliders or selection.
+class TabletToolRail extends StatelessWidget {
+  const TabletToolRail({
+    super.key,
+    required this.brush,
+    required this.tools,
+    this.adjustments,
+    this.adjustmentStatus,
+  });
+
+  final Widget brush, tools;
+  final Widget? adjustments, adjustmentStatus;
+
+  @override
+  Widget build(BuildContext context) {
+    const rail = 72.0;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(8, 7, 0, 7),
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxWidth: rail + (adjustments == null ? 0 : CanvasDock.adjustmentWidth),
+        ),
+        child: CanvasDock(
+          vertical: true,
+          adjustments: adjustments,
+          status: adjustmentStatus == null
+              ? null
+              : UprightControl(
+                  rotateLayout: true,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(
+                      maxWidth: rail + CanvasDock.adjustmentWidth,
+                    ),
+                    child: adjustmentStatus!,
+                  ),
+                ),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: rail),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Flexible(child: brush),
+                tools,
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class TabletCanvasWorkspace extends StatelessWidget {
   const TabletCanvasWorkspace({
     super.key,
     required this.canvas,
     required this.timeline,
     required this.showTools,
-    required this.brush,
-    required this.tools,
-    this.adjustments,
-    this.adjustmentStatus,
     this.selection,
     this.deselect,
   });
 
-  final Widget canvas, brush, tools;
-  final Widget? timeline, adjustments, adjustmentStatus, selection, deselect;
+  final Widget canvas;
+  final Widget? timeline, selection, deselect;
   final bool showTools;
 
   @override
   Widget build(BuildContext context) {
     final turns = EditorDisplay.turnsOf(context);
-    const rail = 72.0;
     return Row(
       textDirection: TextDirection.ltr,
       children: [
-        if (showTools)
-          Padding(
-            padding: const EdgeInsets.only(left: 8),
-            child: ConstrainedBox(
-              constraints: BoxConstraints(
-                maxWidth: rail + (adjustments == null ? 0 : CanvasDock.adjustmentWidth),
-              ),
-              child: CanvasDock(
-                vertical: true,
-                adjustments: adjustments,
-                status: adjustmentStatus == null
-                    ? null
-                    : UprightControl(
-                        rotateLayout: true,
-                        child: ConstrainedBox(
-                          constraints: const BoxConstraints(
-                            maxWidth: rail + CanvasDock.adjustmentWidth,
-                          ),
-                          child: adjustmentStatus!,
-                        ),
-                      ),
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: rail),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Flexible(child: brush),
-                      tools,
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ),
         if (turns == 1 && timeline != null) timeline!,
         Expanded(child: canvas),
         if (turns == 3 && timeline != null) timeline!,

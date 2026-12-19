@@ -90,6 +90,17 @@ public class StylusActivity extends FlutterActivity {
                     if (!editorActive) { sizeRailVisible = penInRange = false; penButtons.reset(); penDevice = -1; penTime = -1; restoreRefreshRate(); }
                     result.success(null);
                     break;
+                case "hasWindowHandle":
+                    // Keep standard title bars and split-screen windows inset.
+                    boolean handle = false;
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
+                            && !isInMultiWindowMode()) {
+                        WindowInsets insets = getWindow().getDecorView().getRootWindowInsets();
+                        handle = insets != null && insets.getDisplayCutout() == null
+                                && insets.getInsets(WindowInsets.Type.captionBar()).top > 0;
+                    }
+                    result.success(handle);
+                    break;
                 case "setDrawingFocus":
                     setDrawingFocus((Boolean) call.arguments);
                     result.success(null);

@@ -9,7 +9,6 @@ import 'package:ink_lab/sketch.dart';
 import 'package:ink_lab/main.dart';
 import 'package:ink_lab/studio_icon.dart';
 import 'package:ink_lab/tip_adjustment_stamp.dart';
-import 'package:ink_lab/tool_dock.dart';
 
 import 'support/canvas_snapshot.dart';
 
@@ -151,7 +150,7 @@ void main() {
     await view.close();
   });
 
-  testWidgets('tip changes keep the tray tool until Draw is chosen', (t) async {
+  testWidgets('tapping the previous or a different tip returns from Tools to Draw', (t) async {
     final view = CanvasSnapshot(t);
     await view.open(Sketch(width: 256, height: 256));
     final doc = view.paper.widget.doc as Sketch;
@@ -169,28 +168,33 @@ void main() {
       expect(doc.libraryBrush?.id, id);
     }
 
+    await tip('pencil-v1');
+    await choose('Smudge');
+    expect(doc.tool, DrawingTool.smudge);
+    final pencil = find.byKey(const ValueKey('tip-button-pencil-v1'));
+    bool selected() => t.widget<Semantics>(
+      find.ancestor(of: pencil, matching: find.byType(Semantics)).first,
+    ).properties.selected == true;
+    expect(selected(), isFalse);
+    await tip('pencil-v1');
+    expect(selected(), isTrue);
+    expect(doc.tool, DrawingTool.pen);
     await choose('Color push');
     doc.changeTipSize(42);
     doc.tipOpacity = .86;
-    await tip('pencil-v1');
-    expect(doc.tool, DrawingTool.smudge);
-    expect(doc.colorPushTip, isTrue);
+    await tip('ink-v1');
+    expect(doc.tool, DrawingTool.pen);
+    expect(doc.colorPushTip, isFalse);
+    await choose('Color push');
     expect(doc.size, 42);
     expect(doc.tipOpacity, .86);
     await choose('Hand');
     await tip('ink-v1');
-    expect(view.paper.widget.drawingAction, DrawingAction.hand);
+    expect(view.paper.widget.drawingAction, isNull);
     await choose('Bucket fill');
     await tip('pencil-v1');
-    expect(view.paper.widget.onColorPoint, isNotNull);
-    await t.tapAt(view.screen(128, 128));
-    await t.pumpAndSettle();
-    expect(view.paper.widget.onColorPoint, isNotNull);
-    await choose('Draw');
     expect(view.paper.widget.onColorPoint, isNull);
-    expect(view.paper.widget.drawingAction, isNull);
     expect(doc.tool, DrawingTool.pen);
-    expect(doc.libraryBrush?.id, 'pencil-v1');
     await view.close();
   });
 

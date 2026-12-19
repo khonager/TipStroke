@@ -417,7 +417,6 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       _transform == null && colorAction == null &&
       drawingAction == null &&
       (doc.tool == DrawingTool.pen || doc.tool == DrawingTool.pencil);
-  bool get _drawingTipActive => _drawingTipSelected || _activeTrayTool != null;
   bool get _eraserSelected =>
       _transform == null && colorAction == null &&
       drawingAction == null &&
@@ -436,24 +435,16 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     action: drawingAction,
     colorAction: colorAction,
   );
-  void _changeTool(VoidCallback change, {bool tipOnly = false}) {
-    final keepTool = tipOnly && _activeTrayTool != null;
+  void _changeTool(VoidCallback change) {
     _resetWand();
-    if (!keepTool) _finishTransform();
+    _finishTransform();
     final before = _toolChoice;
     _clearTipPreview();
     setState(() {
-      if (!keepTool) {
-        colorAction = null;
-        doc.colorPushTip = false;
-        drawingAction = null;
-      }
+      colorAction = null;
+      doc.colorPushTip = false;
+      drawingAction = null;
       change();
-      // Retouch tools keep their own size and strength while Draw gets the new tip.
-      if (keepTool && before.tool.retouches) {
-        doc.tool = before.tool;
-        doc.size = doc.preferredSize;
-      }
       final active = _activeTrayTool;
       if (active != null) _lastTrayTool = active;
       if (_drawingTipSelected || active == TrayTool.lassoFill || active == TrayTool.fill) {
@@ -786,7 +777,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       case PenShortcut.nextTip:
         final pins = brushPrefs?.pinnedTips;
         if (pins == null || pins.isEmpty || doc.hasFloatingMove) return;
-        final current = _drawingTipActive
+        final current = _drawingTipSelected
             ? pins.indexWhere((tip) => tip.id == _drawingTipId)
             : -1;
         _equipBrush(pins[(current + 1) % pins.length], erasing: false);
@@ -1094,7 +1085,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
         doc.libraryBrush = brush;
       }
       doc.size = doc.preferredSize;
-    }, tipOnly: !erasing);
+    });
     _saveBrushPreferences();
   }
 
@@ -1140,6 +1131,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     if (widget.iconDraft) _prepareIconTip();
     FileDrops.register(context, _receiveFiles);
     WidgetsBinding.instance.addObserver(this);
+    _refreshWindowHandle();
     _load();
     _brushesLoaded = _readBrushPreferences();
     colors
@@ -1150,6 +1142,17 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
           if (ready) _queueDrawingPalette();
         })
         .catchError((Object e) => debugPrint('Opening palette failed: $e'));
+  }
+
+  bool _windowHandle = false;
+
+  @override
+  void didChangeMetrics() => _refreshWindowHandle();
+
+  Future<void> _refreshWindowHandle() async {
+    if (defaultTargetPlatform != TargetPlatform.android) return;
+    final handle = await StylusHost.hasWindowHandle();
+    if (mounted && handle != _windowHandle) setState(() => _windowHandle = handle);
   }
 
   bool get _canDrop => mounted && ready && !exiting && !turningPage &&
@@ -1862,7 +1865,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       } else {
         doc.choosePixelTip(tip);
       }
-    }, tipOnly: true);
+    });
   }
 
   Future<void> _openDrawingTools() async {
@@ -2553,7 +2556,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       final buttonId = category == null ? id : slot;
       final anchor = _tipButtons.putIfAbsent(buttonId, GlobalKey.new);
       final current = category == activeCategory && (index == null || _drawingTipId == id);
-      final selected = current && _drawingTipActive;
+      final selected = current && _drawingTipSelected;
       final pixel = brush == null ? doc.pixelTip : brushPrefs?.pixelTool(brush);
       final name =
           pixel?.label ??
@@ -2565,7 +2568,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
 
       Future<void> select() async {
         if (brush == null) {
-          if (_activeTrayTool == null) await _select(lastDrawingTip);
+          await _select(lastDrawingTip);
         } else {
           await _equipBrush(brush, erasing: false, category: category);
         }
@@ -2634,13 +2637,13 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
               if (!selected) select();
             },
             onLongPressStart: (_) => _holdTip(
-              selected ? _activeTrayTool ?? id : id,
+              id,
               isSelected: () =>
-                  _drawingTipActive && (_drawingTipId ?? 'current-tip') == id,
+                  _drawingTipSelected && (_drawingTipId ?? 'current-tip') == id,
               select: select,
             ),
             onLongPressMoveUpdate: (event) =>
-                _moveTipAdjustment(_activeTrayTool ?? id, event.globalPosition),
+                _moveTipAdjustment(id, event.globalPosition),
             onLongPressEnd: (_) => _tipDrag.finish(),
             onLongPressCancel: _tipDrag.finish,
             child: Container(
@@ -2772,11 +2775,20 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       },
       onTools: _openDrawingTools,
     );
+    final media = MediaQuery.of(context);
+    final showTabletTools = tabletRails && vector == null && !_controlsHidden &&
+        !_hidePhotoChrome && (_photoSession == null || turns.isEven);
+    final spanHandle = _windowHandle && vector == null &&
+        CanvasHeader.canSpanHandle(media, rail: tabletRails, turns: turns);
+    final besideCamera = CanvasHeader.canSpanCamera(media) ||
+        (spanHandle && screen.width < 1024);
+    final topInset = spanHandle ? 0.0 : CanvasHeader.topInset(media);
     final inkControls = ValueListenableBuilder<List<int>>(
       valueListenable: _drawingColors,
       builder: (_, drawn, _) => QuickColorShelf(
         pickerKey: _colorsButton,
-        compact: screen.width < 700,
+        compact: besideCamera || screen.width < 700 ||
+            (tabletRails && screen.width < 824),
         colors: colors,
         drawn: drawn,
         selected: doc.color,
@@ -3110,14 +3122,27 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
                   ),
           )
         : null;
-    final media = MediaQuery.of(context);
-    final besideCamera = CanvasHeader.canSpanCamera(media);
-    final topInset = CanvasHeader.topInset(media);
     final edges = DisplayEdges.from(media.copyWith(
       padding: media.padding.copyWith(top: topInset),
     ));
     final visiblePicker = _controlsHidden || _reviewingGaps || _transformingPhoto || vector != null
         ? null : picker;
+    Widget layoutControls(Widget controls) {
+      if (!tabletRails || vector != null) return controls;
+      return Row(
+        textDirection: TextDirection.ltr,
+        children: [
+          if (showTabletTools)
+            TabletToolRail(
+              brush: AbsorbPointer(absorbing: _replacing, child: brushShortcuts),
+              tools: AbsorbPointer(absorbing: _replacing, child: tools),
+              adjustments: tipControls,
+              adjustmentStatus: tiltStatus,
+            ),
+          Expanded(child: controls),
+        ],
+      );
+    }
     Widget workspace(Widget controls) => TipTapObserver(
       excluded: [_folderAnchor, _groupPanel],
       dismiss: visiblePicker == null ? null : _dismissGroup,
@@ -3130,9 +3155,9 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
           else if (vector == null) paper,
           if (_photoSession case final session?) session.child,
           SafeArea(
-            top: !besideCamera,
+            top: !besideCamera && !spanHandle,
             minimum: EdgeInsets.only(top: topInset),
-            child: Offstage(offstage: _reviewingGaps, child: controls),
+            child: Offstage(offstage: _reviewingGaps, child: layoutControls(controls)),
           ),
           if (visiblePicker != null) visiblePicker,
         ],
@@ -3214,6 +3239,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
                     edges: edges,
                     besideCamera: besideCamera,
                     title: widget.title,
+                    spanHandle: spanHandle,
                     colors: inkControls,
                     exit: Navigator.canPop(context) ? _exitEditor : null,
                     layerName: doc.layerName(doc.activeLayer),
@@ -3482,11 +3508,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
                     child: TabletCanvasWorkspace(
                       canvas: canvasOverlays,
                       timeline: timelineVisible && turns.isOdd ? timelineDock : null,
-                      showTools: !_controlsHidden && !_hidePhotoChrome && (_photoSession == null || turns.isEven),
-                      brush: AbsorbPointer(absorbing: _replacing, child: brushShortcuts),
-                      tools: AbsorbPointer(absorbing: _replacing, child: tools),
-                      adjustments: tipControls,
-                      adjustmentStatus: tiltStatus,
+                      showTools: showTabletTools,
                       selection: selection,
                       deselect: deselect,
                     ),

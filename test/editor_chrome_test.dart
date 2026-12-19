@@ -10,6 +10,7 @@ import 'package:ink_lab/display_rotation.dart';
 import 'package:ink_lab/editor_chrome.dart';
 import 'package:ink_lab/main.dart';
 import 'package:ink_lab/studio_icon.dart';
+import 'package:ink_lab/stylus_input.dart';
 import 'package:ink_lab/laser_pointer.dart';
 import 'package:ink_lab/selection_geometry.dart';
 import 'package:ink_lab/timeline_panel.dart';
@@ -532,6 +533,7 @@ void main() {
     (const Size(736, 360), 1.0),
     (const Size(768, 1024), 1.0),
     (const Size(1024, 768), 1.0),
+    (const Size(1152, 720), 1.6),
     (const Size(320, 568), 2.0),
     (const Size(640, 320), 2.0),
   ]) {
@@ -545,6 +547,17 @@ void main() {
       tester.view.physicalSize = size;
       addTearDown(tester.view.resetDevicePixelRatio);
       addTearDown(tester.view.resetPhysicalSize);
+      final handle = size == const Size(1152, 720);
+      if (handle) {
+        tester.view.padding = const FakeViewPadding(top: 24);
+        addTearDown(tester.view.resetPadding);
+        final messenger = tester.binding.defaultBinaryMessenger;
+        messenger.setMockMethodCallHandler(
+          StylusHost.channel,
+          (call) async => call.method == 'hasWindowHandle' ? true : null,
+        );
+        addTearDown(() => messenger.setMockMethodCallHandler(StylusHost.channel, null));
+      }
       final directory = Directory.systemTemp.createTempSync('tipstroke-chrome');
       addTearDown(() => directory.deleteSync(recursive: true));
       final file = File('${directory.path}/sketch');
@@ -595,6 +608,17 @@ void main() {
       }
       if (size.shortestSide >= 600 && size.width >= 900 && size.width > size.height) {
         final eraser = tester.getCenter(find.byKey(const ValueKey('dock-eraser')));
+        final dock = tester.getRect(find.byType(CanvasDock));
+        expect(dock.right, lessThan(tester.getRect(find.byTooltip('Back')).left));
+        if (handle) {
+          expect(dock.center.dy, closeTo(size.height / 2, 1));
+          expect(tester.getRect(find.byTooltip('Back')).top, lessThan(24));
+          final center = Rect.fromLTWH(size.width / 2 - 40, 0, 80, 24);
+          for (final island in find.byType(ChromeIsland).evaluate()) {
+            expect(tester.getRect(find.byWidget(island.widget)).overlaps(center), isFalse);
+          }
+        }
+        expect(dock.bottom, lessThan(size.height));
         expect(eraser.dx, penPosition.dx);
         expect(eraser.dy, greaterThan(penPosition.dy));
         expect(tester.getCenter(find.byTooltip('Colors')).dy, closeTo(undo.dy, 4));
