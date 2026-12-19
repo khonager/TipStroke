@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 import 'gallery_resample.dart';
 import 'package:flutter/material.dart';
+import 'fine_slider.dart';
 import 'tip_icon.dart';
 import 'progress_recording.dart';
 import 'motion_export.dart';
@@ -210,7 +211,7 @@ class _ReplayState extends State<_Replay> {
               '${r.replayBytes < 1048576 ? "${(r.replayBytes / 1024).toStringAsFixed(1)} KiB" : "${(r.replayBytes / 1048576).toStringAsFixed(2)} MiB"}',
             ),
             if (n > 1)
-              Slider(
+              FineSlider(
                 min: 0,
                 max: (n - 1).toDouble(),
                 value: desired.toDouble(),

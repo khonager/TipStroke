@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import 'fine_slider.dart';
 import 'tip_icon.dart';
 
 import 'gallery_resample.dart';
@@ -309,7 +310,7 @@ class _ValueSlider extends StatelessWidget {
             Flexible(child: Text('$title  $formatted')),
           ],
         ),
-      Slider(
+      FineSlider(
         value: value,
         min: min,
         max: max,

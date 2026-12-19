@@ -3,6 +3,7 @@ import 'file_drag.dart';
 
 import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/material.dart';
+import 'fine_slider.dart';
 
 import 'tip_icon.dart';
 import 'gesture_options.dart';
@@ -149,7 +150,7 @@ Future<void> showGestureSettings(
               action('Two-finger tap', g.two, (v) => g.two = v),
               action('Three-finger tap', g.three, (v) => g.three = v),
               Text('Hold delay ${g.holdMs} ms'),
-              Slider(
+              FineSlider(
                 min: 150,
                 max: 1500,
                 divisions: 135,
@@ -225,7 +226,7 @@ Future<void> showGestureSettings(
                 onChanged: (v) => setState(() => g.hover = v),
               ),
               Text('Fill animation ${_fillSpeedLabel(g.fillSpeed)}×'),
-              Slider(
+              FineSlider(
                 min: .01,
                 divisions: 99,
                 value: g.fillSpeed,
@@ -233,7 +234,7 @@ Future<void> showGestureSettings(
                 onChanged: (v) => setState(() => g.fillSpeed = v),
               ),
               Text('Smudge strength ${(g.smudge * 100).round()}%'),
-              Slider(
+              FineSlider(
                 value: g.smudge,
                 onChanged: (v) => setState(() => g.smudge = v),
               ),

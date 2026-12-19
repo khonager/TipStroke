@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'fine_slider.dart';
 
 import 'tip_icon.dart';
 
@@ -413,8 +414,8 @@ class WandControls extends StatelessWidget {
             ),
           ],
         ),
-        Slider(
-          key: const ValueKey('wand-tolerance'),
+        FineSlider(
+          sliderKey: const ValueKey('wand-tolerance'),
           value: tolerance.toDouble(),
           max: 255,
           divisions: 255,

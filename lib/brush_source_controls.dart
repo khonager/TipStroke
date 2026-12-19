@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import 'fine_slider.dart';
 import 'tip_icon.dart';
 import 'package:flutter/gestures.dart';
 
@@ -347,7 +348,7 @@ class _DrawSourceState extends State<_DrawSource> {
                 ),
               ],
             ),
-            Slider(
+            FineSlider(
               value: width,
               min: 2,
               max: 128,

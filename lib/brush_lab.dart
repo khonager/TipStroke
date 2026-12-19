@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import 'fine_slider.dart';
 import 'package:flutter/services.dart';
 
 import 'brush_lab_render.dart';
@@ -403,7 +404,7 @@ class _BrushLabState extends State<BrushLab> {
                     children: [
                       const Text('A'),
                       Expanded(
-                        child: Slider(
+                        child: FineSlider(
                           value: split,
                           onChanged: (v) => setState(() => split = v),
                         ),

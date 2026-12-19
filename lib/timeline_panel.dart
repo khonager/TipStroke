@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:flutter/gestures.dart' show HitTestResult;
 import 'package:flutter/rendering.dart' show BoxHitTestEntry, RenderMetaData;
 import 'package:flutter/material.dart';
+import 'fine_slider.dart';
 import 'tip_icon.dart';
 import 'display_rotation.dart';
 import 'editor_chrome.dart';
@@ -259,7 +260,7 @@ class TimelinePanelState extends State<TimelinePanel>
                     children: [
                       const Text('Opacity'),
                       Expanded(
-                        child: Slider(
+                        child: FineSlider(
                           value: doc.onionOpacity,
                           semanticFormatterCallback: (v) =>
                               '${(v * 100).round()}%',
@@ -1078,7 +1079,7 @@ class TimelinePanelState extends State<TimelinePanel>
                 children: [
                   Semantics(
                     label: 'Scrub video',
-                    child: Slider(
+                    child: FineSlider(
                       min: 0,
                       max: (coverage.durationUs - 1)
                           .clamp(1, 1 << 52)
@@ -1177,8 +1178,8 @@ class TimelinePanelState extends State<TimelinePanel>
 
     Widget timeSlider() => ValueListenableBuilder<int?>(
           valueListenable: _playhead,
-          builder: (_, __, ___) => Slider(
-            key: const ValueKey('animation-time-scrubber'),
+          builder: (_, __, ___) => FineSlider(
+            sliderKey: const ValueKey('animation-time-scrubber'),
             value: _scrubberPosition.clamp(0, doc.totalTicks - 1).toDouble(),
             max: (doc.totalTicks - 1).toDouble(),
             divisions: running || scrubTick != null ? null : doc.totalTicks - 1,

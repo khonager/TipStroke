@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'dart:ui' as ui;
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'fine_slider.dart';
 import 'package:path_parsing/path_parsing.dart';
 import 'editor_chrome.dart';
 import 'export_destination.dart';
@@ -621,7 +622,7 @@ class VectorToolsState extends State<VectorTools> with WidgetsBindingObserver {
         children: [
           const SizedBox(width: 12),
           Expanded(
-            child: Slider(
+            child: FineSlider(
               value: width,
               min: .25,
               max: 64,

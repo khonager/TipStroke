@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'fine_slider.dart';
 import 'tip_icon.dart';
 import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
@@ -455,7 +456,7 @@ class _ColorPanelState extends State<_ColorPanel> {
     children: [
       SizedBox(width: 27, child: Text(label)),
       Expanded(
-        child: Slider(
+        child: FineSlider(
           value: value.clamp(0, max),
           max: max,
           onChanged: change,

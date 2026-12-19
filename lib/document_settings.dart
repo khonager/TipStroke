@@ -2,6 +2,7 @@ import 'arrange.dart';
 import 'dart:math' as math;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'fine_slider.dart';
 import 'tip_icon.dart';
 import 'editor_chrome.dart';
 import 'editor_panel.dart';
@@ -350,7 +351,7 @@ class _LayerSettingsState extends State<_LayerSettings> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Text('Opacity ${(value * 100).round()}%'),
-                Slider(
+                FineSlider(
                   value: value,
                   onChanged: (v) {
                     opacity.value = v;
@@ -637,7 +638,7 @@ class _PaperSettingsState extends State<_PaperSettings> {
             ),
           ],
           if (mode == 'Classic')
-            Slider(
+            FineSlider(
               value: hsv.hue,
               max: 360,
               semanticFormatterCallback: (v) => 'Hue ${v.round()} degrees',
@@ -663,7 +664,7 @@ class _PaperSettingsState extends State<_PaperSettings> {
           ),
           const SizedBox(height: 12),
           Text('Background opacity ${(opacity * 100).round()}%'),
-          Slider(
+          FineSlider(
             value: opacity,
             onChanged: (v) {
               setState(() => opacity = v);

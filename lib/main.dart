@@ -16,6 +16,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart'
     show MethodChannel, Clipboard, ClipboardData, HardwareKeyboard, HapticFeedback, KeyUpEvent, KeyRepeatEvent, LogicalKeyboardKey;
 import 'package:flutter/material.dart';
+import 'fine_slider.dart';
 import 'tip_icon.dart';
 import 'package:path_provider/path_provider.dart';
 
@@ -3179,7 +3180,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
                               ),
                               if (colorAction == 'fill')
                                 Expanded(
-                                  child: Slider(
+                                  child: FineSlider(
                                     value: tolerance.toDouble(),
                                     max: 255,
                                     divisions: 255,

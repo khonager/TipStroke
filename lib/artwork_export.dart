@@ -6,6 +6,7 @@ import 'dart:typed_data';
 import 'package:archive/archive.dart' show getCrc32;
 import 'package:flutter/foundation.dart' show compute;
 import 'package:flutter/material.dart';
+import 'fine_slider.dart';
 import 'tip_icon.dart';
 import 'package:image/image.dart' as img;
 
@@ -281,7 +282,7 @@ class _ExportDialogState extends State<_ExportDialog> {
               alignment: Alignment.centerLeft,
               child: Text('Quality · $quality%'),
             ),
-            Slider(
+            FineSlider(
               min: 20,
               max: 100,
               divisions: 80,

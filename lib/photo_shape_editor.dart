@@ -5,6 +5,7 @@ import 'brush_catalog.dart';
 import 'sketch.dart';
 import 'stroke_filter.dart';
 import 'package:flutter/material.dart';
+import 'fine_slider.dart';
 import 'photo_layer.dart';
 
 enum _Mode { crop, warp, erase, restore }
@@ -266,7 +267,7 @@ class _EditorState extends State<_Editor> {
             ),
             if (masking) Text(widget.eraser?.name ?? 'Round eraser'),
             if (masking)
-              Slider(
+              FineSlider(
                 value: diameter,
                 min: 1,
                 max: math.max(160.0, widget.eraser?.size ?? widget.eraserSize),

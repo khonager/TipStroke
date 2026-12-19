@@ -1,5 +1,11 @@
 # Input
 
+## Fine adjustments
+
+Start dragging a slider along its track, then pull your finger or pen away from the track without lifting. Slide parallel to the track to make smaller changes. Move closer to speed up again. Lift to keep the value. On a vertical slider, pull sideways. In a scrolling panel, start along the track so the panel stays still.
+
+This works with both handles of a range slider and while trimming or moving a video clip on its strip. At 120 logical pixels beyond the control, standard sliders move at one tenth of their usual speed. Stepped controls accumulate small movements until they reach the next step. Tip size and opacity keep their existing fine increments.
+
 ## Routing
 
 Drag with a pen, pencil, primary mouse button or a finger configured to Draw from the desk into the paper. Leave and re-enter as often as needed. A temporary guide follows the stroke outside the paper. It follows the changing brush footprint, including pressure, speed taper and tilt. Round airbrushes and soft ink preview their feathering, pressure and flow. Airbrushes keep the strongest overlapping dab while soft ink builds up. Other outlines can lighten very dark ink for visibility. Surface textures and lighting remain approximate. On lift, the editor finishes queued and stabilized samples, commits the painted parts together and clears the entire guide, including the last dab. A tap outside still dismisses controls. Selection, erasing, fill, navigation and color sampling keep their previous routing.

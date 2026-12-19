@@ -4,6 +4,7 @@ import 'brush_configurations.dart';
 import 'editor_panel.dart';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
+import 'fine_slider.dart';
 import 'tip_icon.dart';
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'brush_catalog.dart';
@@ -119,7 +120,7 @@ Future<bool> tuneLibraryBrush(
                   ),
                 ],
               ),
-              Slider(
+              FineSlider(
                 min: logarithmic ? 0 : low,
                 max: logarithmic ? 1 : high,
                 value: logarithmic

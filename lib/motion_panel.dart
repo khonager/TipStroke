@@ -539,7 +539,7 @@ class _MotionPanelState extends State<_MotionPanel>
                   if (video != null || doc.totalTicks > 1)
                     slider(
                       'Start ${seconds(now)}',
-                      Slider(
+                      FineSlider(
                         value: now.clamp(0, maxTime).toDouble(),
                         max: maxTime.toDouble(),
                         onChanged: (v) => seek(v.round()),
@@ -596,7 +596,7 @@ class _MotionPanelState extends State<_MotionPanel>
                                     activeTrackColor: Colors.transparent,
                                     inactiveTrackColor: Colors.transparent,
                                   ),
-                                  child: Slider(
+                                  child: FineSlider(
                                     value: now
                                         .clamp(minTime, maxTime)
                                         .toDouble(),
@@ -716,7 +716,7 @@ class _MotionPanelState extends State<_MotionPanel>
                     if (tab == _GuideTab.trim)
                       slider(
                         'Keep ${seconds(take.length)}',
-                        RangeSlider(
+                        FineSlider.range(
                           values: RangeValues(
                             take.begin.toDouble(),
                             take.end.toDouble(),
@@ -750,7 +750,7 @@ class _MotionPanelState extends State<_MotionPanel>
                     if (tab == _GuideTab.place)
                       slider(
                         'Start ${seconds(take.at)}',
-                        Slider(
+                        FineSlider(
                           value: take.at.clamp(0, maxAt).toDouble(),
                           max: math.max(1, maxAt).toDouble(),
                           onChanged: maxAt == 0
@@ -785,7 +785,7 @@ class _MotionPanelState extends State<_MotionPanel>
                           Expanded(
                             child: Semantics(
                               label: 'Guide opacity',
-                              child: Slider(
+                              child: FineSlider(
                                 value: take.opacity,
                                 onChanged: (v) =>
                                     preview(take.edit(opacity: v), now),

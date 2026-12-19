@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
 
 import 'package:flutter/material.dart';
+import 'fine_slider.dart';
 
 import 'tip_icon.dart';
 import 'display_rotation.dart';
@@ -465,9 +466,7 @@ class _PrecisionSliderState extends State<_PrecisionSlider> {
               0.0,
               (cross - breadth / 2).abs() - breadth / 2,
             );
-            final coarse = math
-                .pow((1 - distance / 120).clamp(0.0, 1.0), 3)
-                .toDouble();
+            final coarse = sliderCoarseWeight(distance);
             previous = next;
             moved |= (next - down).distance > 2;
             if (delta == 0) return;

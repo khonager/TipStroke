@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
+import 'fine_slider.dart';
 import 'photo_layer.dart';
 import 'sketch.dart';
 
@@ -161,7 +162,7 @@ class _PhotoScaleSliderState extends State<PhotoScaleSlider> {
                 onPointerCancel: (_) {
                   if (!saving && draft != null) cancel();
                 },
-                child: Slider(
+                child: FineSlider(
                   min: .0001,
                   max: maximum,
                   value: value.clamp(.0001, maximum),

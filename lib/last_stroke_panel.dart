@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
+import 'fine_slider.dart';
 import 'color_tools.dart';
 import 'sketch.dart';
 
@@ -150,7 +151,7 @@ class _LastStrokePanelState extends State<LastStrokePanel> {
     children: [
       SizedBox(width: 76, child: Text(name)),
       Expanded(
-        child: Slider(
+        child: FineSlider(
           min: min,
           max: max,
           value: value,

@@ -1246,7 +1246,7 @@ class _LayerControlsState extends State<_LayerControls>
           label: label,
           child: Listener(
             onPointerCancel: (_) => clearOpacity(),
-            child: Slider(
+            child: FineSlider(
               value: opacity,
               activeColor: accent,
               inactiveColor: const Color(0xff49484e),

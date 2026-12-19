@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import 'fine_slider.dart';
 import 'tip_icon.dart';
 
 import 'selection_geometry.dart';
@@ -674,7 +675,7 @@ class TransformControls extends StatelessWidget {
               onChanged: (v) => update(() => tool.divisions = v!),
             ),
           if (tool.local)
-            Slider(
+            FineSlider(
               value: tool.radius,
               min: .08,
               max: 1,
@@ -768,7 +769,7 @@ class _ExactTransformState extends State<_ExactTransform> {
                 : 'Enter a size from 1% to 800%.',
           ),
           Text('Rotation ${angle.round()}°'),
-          Slider(
+          FineSlider(
             value: angle,
             min: -180,
             max: 180,

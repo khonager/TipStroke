@@ -3,6 +3,8 @@ import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart' show DragStartBehavior;
 import 'package:flutter/material.dart';
+
+import 'fine_slider.dart';
 import 'tip_icon.dart';
 
 import 'sketch.dart';
@@ -31,6 +33,7 @@ class ClipStrip extends StatefulWidget {
 }
 
 class _ClipStripState extends State<ClipStrip> {
+  static const stripHeight = 48.0;
   VideoEdit? source;
   Timer? pause;
   _Grip? grip;
@@ -215,7 +218,11 @@ class _ClipStripState extends State<ClipStrip> {
               ? (_) => _begin(side, width)
               : null,
           onHorizontalDragUpdate: widget.enabled
-              ? (d) => _update(side, d.delta.dx)
+              ? (d) {
+                  final y = d.localPosition.dy;
+                  final distance = math.max(-y, y - (stripHeight - 4));
+                  _update(side, d.delta.dx * sliderSpeed(distance));
+                }
               : null,
           onHorizontalDragEnd: widget.enabled
               ? (_) => _finish(side, true)
@@ -260,7 +267,7 @@ class _ClipStripState extends State<ClipStrip> {
           ? clip.name
           : '${precise ? "± " : ""}${time(_value(current))}';
       return SizedBox(
-        height: 48,
+        height: stripHeight,
         child: Stack(
           fit: StackFit.expand,
           children: [

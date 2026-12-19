@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart';
 import 'color_pick_loupe.dart';
 import 'package:flutter/material.dart';
+import 'fine_slider.dart';
 import 'color_tools.dart';
 import 'selection_geometry.dart';
 import 'sketch.dart';
@@ -482,7 +483,7 @@ class _ReplaceColorState extends State<ReplaceColorPanel> {
         icon: const TipIcon(Icons.chevron_left),
       ),
       Expanded(
-        child: Slider(
+        child: FineSlider(
           min: first.toDouble(),
           max: last.toDouble(),
           value: frame.toDouble(),
@@ -541,7 +542,7 @@ class _ReplaceColorState extends State<ReplaceColorPanel> {
       Text(
         tolerance == 0 ? 'Tolerance 0 · Exact match' : 'Tolerance $tolerance',
       ),
-      Slider(
+      FineSlider(
         value: tolerance.toDouble(),
         max: 255,
         label: '$tolerance',
@@ -606,7 +607,7 @@ class _ReplaceColorState extends State<ReplaceColorPanel> {
           ],
         ),
         Text('Frames ${first + 1} – ${last + 1}'),
-        RangeSlider(
+        FineSlider.range(
           max: (doc.frameCount - 1).toDouble(),
           divisions: doc.frameCount - 1,
           values: RangeValues(first.toDouble(), last.toDouble()),

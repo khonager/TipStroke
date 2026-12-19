@@ -6,6 +6,7 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import 'fine_slider.dart';
 import 'tip_icon.dart';
 import 'undo_button.dart';
 import 'package:flutter/scheduler.dart';
@@ -698,7 +699,7 @@ class _VideoPanelState extends State<_VideoPanel> with SingleTickerProviderState
                 icon: TipIcon(!_ticker.isActive ? Icons.play_arrow : Icons.pause),
               ),
               Expanded(
-                child: Slider(
+                child: FineSlider(
                   value: doc.videoPositionUs.toDouble(),
                   min: 0,
                   max: math.max(1, edit.durationUs - 1).toDouble(),
@@ -970,7 +971,7 @@ class _FadeState extends State<_FadeSlider> {
             widget.change(value);
         },
       ),
-      Slider(
+      FineSlider(
         value: (draft ?? widget.duration.toDouble()).clamp(
           0.0,
           widget.maximum.toDouble(),
@@ -1404,7 +1405,7 @@ class _PoseState extends State<_PoseDialog> {
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
       Text('$name  ${v.toStringAsFixed(2)}'),
-      Slider(
+      FineSlider(
         value: v,
         min: lo,
         max: hi,

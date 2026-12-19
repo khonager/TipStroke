@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'fine_slider.dart';
 
 import 'tip_icon.dart';
 import 'photo_layer.dart';
@@ -497,7 +498,7 @@ class _PhotoMotionState extends State<_PhotoMotion>
                 Text(
                   'Snap strength ${(settings.imageSnapStrength * 100).round()}%',
                 ),
-                Slider(
+                FineSlider(
                   value: settings.imageSnapStrength,
                   onChanged: (v) =>
                       change(() => settings.imageSnapStrength = v),
@@ -642,8 +643,8 @@ class _PhotoMotionState extends State<_PhotoMotion>
                           const SizedBox(width: 12),
                           Text('Opacity ${(opacity * 100).round()}%'),
                           Expanded(
-                            child: Slider(
-                              key: const ValueKey('transform-photo-opacity'),
+                            child: FineSlider(
+                              sliderKey: const ValueKey('transform-photo-opacity'),
                               value: opacity,
                               onChanged: applying
                                   ? null
@@ -675,7 +676,7 @@ class _PhotoMotionState extends State<_PhotoMotion>
                         children: [
                           Text('Area ${(radius * 100).round()}%'),
                           Expanded(
-                            child: Slider(
+                            child: FineSlider(
                               value: radius,
                               min: .08,
                               max: 1,

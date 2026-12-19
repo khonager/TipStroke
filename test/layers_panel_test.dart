@@ -815,11 +815,16 @@ void main() {
       expect(doc.compositeTile(0)![0], 0xffff0000);
       expect(doc.snapshotForDisk().layers.first.metadata['opacity'], 1);
       expect(doc.undoCount, steps);
-      await gesture.moveBy(const Offset(14, 0));
+      final initial = t.widget<Slider>(slider).value;
+      await gesture.moveBy(const Offset(0, -160));
+      await gesture.moveBy(const Offset(50, 0));
       await gesture.up();
       await t.pumpAndSettle();
       expect(find.byTooltip('Close layers').hitTestable(), findsOneWidget);
-      expect(doc.layerOpacity(0), lessThan(1));
+      expect(
+        doc.layerOpacity(0) - initial,
+        closeTo(5 / (trackBefore.width - kMinInteractiveDimension), .001),
+      );
       expect(doc.undoCount, steps + 1);
       expect(
         previews,

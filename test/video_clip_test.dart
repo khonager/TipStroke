@@ -9,6 +9,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/services.dart';
 import 'package:flutter/material.dart';
 import 'package:ink_lab/video_panel.dart';
+import 'package:ink_lab/clip_strip.dart';
 import 'package:ink_lab/video_playback.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ink_lab/sketch.dart';
@@ -61,6 +62,40 @@ Future<Uint8List> solid(int color) async {
 }
 
 void main() {
+  testWidgets('pull away while trimming a clip slows the handle', (t) async {
+    final doc = Sketch(width: 16, height: 16)..setVideoEdit(fixture());
+    VideoEdit? result;
+    await t.pumpWidget(
+      MaterialApp(
+        home: Material(
+          child: Center(
+            child: SizedBox(
+              width: 300,
+              child: ClipStrip(
+                doc: doc,
+                index: 0,
+                enabled: true,
+                preview: () {},
+                commit: (edit, _) => result = edit,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    final handle = find.byKey(const ValueKey('clip-end-clip-A'));
+    final g = await t.startGesture(t.getCenter(handle));
+    await g.moveBy(const Offset(30, 0));
+    await t.pump();
+    final coarse = doc.clipDraft!.edit.clips.first.durationUs;
+    await g.moveBy(const Offset(0, -160));
+    await g.moveBy(const Offset(60, 0));
+    await g.up();
+    await t.pumpAndSettle();
+    expect(result!.clips.first.durationUs - coarse, closeTo(300000, 110000));
+    expect(doc.clipDraft, isNull);
+  });
+
   test('variable GIF frame steps survive saving and clamp to the source', () {
     final gif = VideoAsset('g', 'GIF', 'gif', 'g.gif', 800000,
         nativeMetadata: {'gifEndsUs': [20000, 700000, 800000]});
