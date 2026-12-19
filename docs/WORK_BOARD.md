@@ -2,7 +2,7 @@
 
 **Tip groups** · The [dock picker](BRUSH_LIBRARY.md#sort-and-hide-tips-on-this-device) remembers pages during editing and saves each category’s selected tip. [Tests](../test/tip_group_picker_test.dart) cover selection, paging, input and persistence. Check pen and finger interaction on a physical tablet.
 
-**Image retouching** · [Smudge and Color Push](INPUT.md#smudge-or-push-colors-on-an-image) preserve the original source. [Tests](../test/photo_retouch_test.dart) cover undo, reopening, portable exchange, moving and resetting. Check stroke latency on large, heavily reduced images on mobile.
+**Image retouching** · [Blur and Pixelate](INPUT.md#blur-and-pixelate) work on paint and images with separate size and strength settings. [Filter tests](../test/retouch_filter_test.dart) cover selection boundaries, transparency, cancellation and photo recovery.  [Smudge and Color Push](INPUT.md#smudge-or-push-colors-on-an-image) preserve the original source. [Tests](../test/photo_retouch_test.dart) cover undo, reopening, portable exchange, moving and resetting. Check stroke latency on large, heavily reduced images on mobile.
 
 **Image transforms** · Move and crop reuse the image picture and a foreground picture for normal stacks with up to 512 foreground tiles. Clipping, complex blending and larger foregrounds keep the tile compositor. [Tests](../test/photo_motion_preview_test.dart) cover live opacity, cancellation, a single undo and foreground order. Next, measure drag latency on device with large imports.
 

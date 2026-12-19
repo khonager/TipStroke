@@ -330,6 +330,12 @@ the mark for navigation. An extra finger never ends an active stylus stroke.
 
 When the phone turns sideways, the Layers button shows a shortened active layer name beside the icon. Open Layers for the full name.
 
+### Blur and Pixelate
+
+Select the paint or image layer you want to edit. In **Tools**, choose **Blur** to soften detail or **Pixelate** to average colors into square blocks. Tap or drag over the area. A selection limits where the tool writes. Hold the tool button for **Size** and **Strength**. Larger tips also increase the blur radius or block size. Each tool remembers its settings.
+
+One stroke samples the original pixels across its entire path. Lift and paint again to apply another pass. Undo removes one stroke. On an image layer, **Reset image retouching** removes all Blur, Pixelate, Smudge and Color push edits on that image cel. The editable project keeps the original photo.
+
 ### Smudge or push colors on an image
 
 Tap **Layers** and select the **Image** row, even if a blank paint layer sits above it. Close Layers, open the toolbox and choose **Smudge** or **Color push**. Drag across the image. These tools change colors within the image while preserving its transparency, masks and original file.
@@ -340,7 +346,7 @@ Tap **Layers** and select the **Image** row, even if a blank paint layer sits ab
 | **4. Choose Smudge** | **5. Drag on the image** | **6. Reset if needed** |
 | ![Smudge and Color push](smudge/smudge.png) | ![Smudged image](smudge/result.png) | ![Reset edits](smudge/reset.png) |
 
-Undo removes individual strokes. To remove all color edits on the current image cel, expand its layer settings and tap **Reset Smudge and Color Push**. This works after reopening and preserves the crop and placement.
+Undo removes individual strokes. To remove all color edits on the current image cel, expand its layer settings and tap **Reset image retouching**. This works after reopening and preserves the crop and placement.
 
 ### Painting on an imported image
 

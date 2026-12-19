@@ -24,6 +24,8 @@ enum TrayTool {
   fill('Bucket fill', TipIcon(Icons.format_color_fill_outlined)),
   colorize('Colorize mask', StudioIcon(StudioGlyph.mask)),
   smudge('Smudge', StudioIcon(StudioGlyph.smudge)),
+  blur('Blur', TipIcon(Icons.blur_circular)),
+  pixelate('Pixelate', TipIcon(Icons.grid_view_rounded)),
   hand('Hand', TipIcon(Icons.pan_tool_outlined)),
   laser('Laser pointer', StudioIcon(StudioGlyph.laser)),
   lassoFill('Lasso fill', LassoFillGlyph()),
@@ -36,7 +38,7 @@ enum TrayTool {
   final String label;
   final Widget icon;
   bool get adjustsTip =>
-      this == smudge || this == colorPush || this == lassoFill;
+      this == smudge || this == blur || this == pixelate || this == colorPush || this == lassoFill;
 }
 
 const _toolLabels = {
@@ -44,6 +46,8 @@ const _toolLabels = {
   DrawingTool.pen: 'Brushes',
   DrawingTool.eraser: 'Eraser',
   DrawingTool.smudge: 'Smudge',
+  DrawingTool.blur: 'Blur',
+  DrawingTool.pixelate: 'Pixelate',
   DrawingTool.select: 'Select',
 };
 const _coral = Color(0xffed6a5a);
@@ -123,8 +127,8 @@ class ToolDock extends StatelessWidget {
         ? TrayTool.fill
         : action != null
         ? TrayTool.values.byName(action!.name)
-        : currentTool == DrawingTool.smudge
-        ? TrayTool.smudge
+        : currentTool.retouches
+        ? TrayTool.values.byName(currentTool.name)
         : null;
     final visible = shortcut ?? active;
     final entries = [
@@ -379,6 +383,8 @@ class ToolGlyph extends StatelessWidget implements ReplaceableIcon {
   Widget build(BuildContext context) => switch (tool) {
     DrawingTool.pencil => const TipIcon(Icons.edit_outlined),
     DrawingTool.smudge => const StudioIcon(StudioGlyph.smudge),
+    DrawingTool.blur => TrayTool.blur.icon,
+    DrawingTool.pixelate => TrayTool.pixelate.icon,
     DrawingTool.select => const TipIcon(Icons.select_all),
     DrawingTool.eraser || DrawingTool.pen => iconArtwork(
       context,
@@ -444,11 +450,12 @@ Future<String?> showDrawingToolsTray(
   DrawingAction? action,
   bool transforming = false,
   bool smudging = false,
+  DrawingTool? filter,
   bool filling = false,
 }) => showEditorPanel<String>(
   context,
   anchor: anchor,
-  size: const Size(400, 440),
+  size: const Size(400, 496),
   builder: (context) {
     Widget choice(
       String label,
@@ -524,6 +531,8 @@ Future<String?> showDrawingToolsTray(
                             ? item == TrayTool.transform
                             : filling
                             ? item == TrayTool.fill
+                            : filter != null
+                            ? item.name == filter.name
                             : smudging
                             ? item == TrayTool.smudge
                             : action?.name == item.name,

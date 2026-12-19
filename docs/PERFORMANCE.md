@@ -740,7 +740,7 @@ image tools. An untouched photo has no retouch pixel buffers. Each modified
 earlier versions retained by Undo. The editor displays the existing canvas
 tiles between edits. There is no background restore task.
 
-**Reset Smudge and Color Push** follows the current photo's edits back through
+**Reset image retouching** follows the current photo's edits back through
 Undo and reuses the original tile buffers when the entire chain is available.
 The reset itself is one undoable edit. With incomplete history, flat photos
 at native size or smaller can decode the original once and render only tiles

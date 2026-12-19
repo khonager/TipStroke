@@ -925,7 +925,7 @@ class _LayerControlsState extends State<_LayerControls>
                   onPressed: importing || doc.isLayerLocked(i)
                       ? null : () => _restoreImageColors(i),
                   icon: const TipIcon(Icons.restore, size: 18),
-                  label: const Text('Reset Smudge and Color Push'),
+                  label: const Text('Reset image retouching'),
                 ),
               if (photo != null)
                 Row(

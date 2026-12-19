@@ -41,6 +41,8 @@ const legendIcons = <(String, ReplaceableIcon, String)>[
   ('Drawing', StudioIcon(StudioGlyph.mask), 'Colorize mask'),
   ('Drawing', TipIcon(Icons.blur_on), 'Average colors'),
   ('Drawing', StudioIcon(StudioGlyph.smudge), 'Smudge'),
+  ('Drawing', TipIcon(Icons.blur_circular), 'Blur'),
+  ('Drawing', TipIcon(Icons.grid_view_rounded), 'Pixelate'),
   ('Drawing', TipIcon(Icons.flare), 'Blur and bloom filters'),
   ('Drawing', TipIcon(Icons.tune), 'Adjust tip or settings'),
   ('Drawing', StudioIcon(StudioGlyph.push), 'Color push'),

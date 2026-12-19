@@ -266,8 +266,8 @@ class _PrecisionControls extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final smudge = doc.tool == DrawingTool.smudge;
-    final minSize = smudge ? 2.0 : 1.0;
+    final retouch = doc.tool.retouches;
+    final minSize = retouch ? 2.0 : 1.0;
     final diagonal = Offset(
       doc.width.toDouble(),
       doc.height.toDouble(),
@@ -276,7 +276,7 @@ class _PrecisionControls extends StatelessWidget {
       doc.size,
       doc.activePixelTip != null
           ? 32.0
-          : smudge
+          : retouch
           ? 192.0
           : (2 * diagonal).clamp(4096.0, 65536.0),
     );

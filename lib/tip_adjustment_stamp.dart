@@ -52,7 +52,7 @@ _StampRequest _requestFor(
   Size viewport,
   double angle,
 ) {
-  final motion = doc.tool == DrawingTool.smudge;
+  final motion = doc.tool.retouches;
   final diameter = motion
       ? doc.size.clamp(2.0, 192.0)
       : doc.diameterAtScale(canvasScale);
@@ -135,7 +135,7 @@ Uint8List _rasterize(_StampInput input) {
           width: width,
           height: height,
           documentPixelsPerSample: step,
-          documentOrigin: erase ? input.origin : null,
+          documentOrigin: erase || tool.filtersPixels ? input.origin : null,
         )
         ..tool = tool
         ..colorPushTip = push
@@ -158,8 +158,9 @@ Uint8List _rasterize(_StampInput input) {
   if (input.paint case final paint?) {
     sample.addImportedTiles(0, paint);
     if (input.alphaLocked) sample.setAlphaLocked(0, true);
-    // One ordinary canvas sample. Both tools need a previous position.
-    if (push) {
+    if (tool.filtersPixels) {
+      sample.start(end, 1, 0, 0);
+    } else if (push) {
       sample.beginColorPush(end - Offset(diameter * .25, 0));
       sample.updateColorPush(end, diameter: diameter, strength: opacity);
     } else {
@@ -244,12 +245,12 @@ Future<void> _revealUnderInk(
 ) async {
   final watch = Stopwatch()..start();
   final width = request.width, height = request.height;
-  final motion = request.tool == DrawingTool.smudge;
+  final motion = request.tool.retouches;
   final layer = doc.activeLayer;
   final blocked =
       doc.isLayerLocked(layer) ||
       !doc.isLayerShown(layer) ||
-      doc.layerPhoto(layer) != null;
+      (doc.layerPhoto(layer) != null && !request.tool.filtersPixels);
   for (var y = 0; y < height; y++) {
     final sy = (center.dy + (y + .5 - height / 2) * request.step).floor();
     for (var x = 0; x < width; x++) {
@@ -305,7 +306,7 @@ class _TipAdjustmentStampState extends State<TipAdjustmentStamp> {
     if (widget._request != old._request ||
         widget.doc != old.doc ||
         ((widget._request.tool == DrawingTool.eraser ||
-                widget._request.tool == DrawingTool.smudge) &&
+                widget._request.tool.retouches) &&
             widget.center != old.center)) {
       schedule();
     }
@@ -321,7 +322,7 @@ class _TipAdjustmentStampState extends State<TipAdjustmentStamp> {
       final request = widget._request;
       final doc = widget.doc, center = widget.center;
       try {
-        final motion = request.tool == DrawingTool.smudge;
+        final motion = request.tool.retouches;
         final origin =
             Offset(center.dx.roundToDouble(), center.dy.roundToDouble()) -
             Offset(request.width / 2, request.height / 2) *
@@ -387,7 +388,7 @@ class _TipAdjustmentStampState extends State<TipAdjustmentStamp> {
                   scale,
                   widget.angle,
                   widget._request.tool == DrawingTool.eraser ||
-                          widget._request.tool == DrawingTool.smudge
+                          widget._request.tool.retouches
                       ? widget._request.diameter * widget.canvasScale / 2
                       : null,
                   current.pixel ||

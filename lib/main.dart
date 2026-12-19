@@ -1367,6 +1367,8 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
         DrawingTool.pencil => "Pencil",
         DrawingTool.eraser => "Eraser",
         DrawingTool.smudge => "Smudge",
+        DrawingTool.blur => "Blur",
+        DrawingTool.pixelate => "Pixelate",
         DrawingTool.select => "Select",
       }}',
       if (tip != null) tipKey(tip, erasing),
@@ -1761,7 +1763,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
   TrayTool? get _activeTrayTool => _transform != null ? TrayTool.transform
       : colorAction == 'fill' ? TrayTool.fill
       : drawingAction != null ? TrayTool.values.byName(drawingAction!.name)
-      : doc.tool == DrawingTool.smudge ? TrayTool.smudge : null;
+      : doc.tool.retouches ? TrayTool.values.byName(doc.tool.name) : null;
 
   Future<void> _holdTools(TrayTool tool) async {
     if (!tool.adjustsTip) {
@@ -1799,6 +1801,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       transforming: _transform != null,
       filling: colorAction == 'fill',
       smudging: drawingAction == null && doc.tool == DrawingTool.smudge,
+      filter: doc.tool.filtersPixels ? doc.tool : null,
     );
     if (mounted && choice != null) await _chooseDrawingTool(choice);
   }
@@ -1818,7 +1821,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     } else if (doc.tool != DrawingTool.select) {
       await TipControls.showSheet(context, doc: doc,
           anchor: doc.tool == DrawingTool.eraser ? _eraserButton.currentContext : _currentTipAnchor,
-          colorPush: drawingAction == DrawingAction.colorPush,
+          colorPush: drawingAction == DrawingAction.colorPush || doc.tool.filtersPixels,
           onPreview: _previewTipValue,
           onChanged: _tipAdjusted, onFinished: _finishTipAdjustment);
     }
@@ -2698,7 +2701,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
             doc: doc,
             vertical: landscapeRails || tabletRails,
             drag: _tipDrag,
-            colorPush: doc.tool == DrawingTool.smudge,
+            colorPush: doc.tool.retouches,
             onPreview: _previewTipValue,
             onChanged: _tipAdjusted,
             onFinished: _finishTipAdjustment,
@@ -5513,7 +5516,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
           !doc.erasingPhoto &&
           !doc.liveRecording &&
           !doc.aids.hasRuler &&
-          doc.tool != DrawingTool.smudge &&
+          !doc.tool.retouches &&
           doc.activePixelTip != PixelTip.line &&
           (doc.activeBrush?.dynamics == null || doc.aids.elasticLine)) {
         shapeStart = e.timeStamp;
@@ -5679,7 +5682,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
     _lastDirection = angles.direction - rotation;
     final p = filter.sample(raw, e.timeStamp, milliseconds: smoothMs);
     widget.doc.strokeSpeed = filter.speed;
-    if (widget.doc.tool == DrawingTool.smudge) {
+    if (widget.doc.tool.retouches) {
       queueSmudge(p);
       return;
     }
@@ -5871,7 +5874,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
         } else {
           if (shapeHold.fitted != null) {
             renderShapeAt(logical(e.localPosition));
-          } else if (widget.doc.tool == DrawingTool.smudge) {
+          } else if (widget.doc.tool.retouches) {
             clearSmudgeFrame();
             widget.doc.extend(logical(e.localPosition), _lastPressure, _lastTilt, _lastDirection);
           } else if (smoothMs > 0 || widget.doc.activePixelTip != null) {

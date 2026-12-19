@@ -33,6 +33,7 @@ part 'fill_bridge.dart';
 part 'fill_grain.dart';
 part 'smart_selection.dart';
 part 'color_push.dart';
+part 'retouch_filter.dart';
 part 'pixel_tip.dart';
 part 'bubble_tip.dart';
 part 'plume_tip.dart';
@@ -57,7 +58,12 @@ int? _readLinkedColor(Object? value) {
   return value;
 }
 
-enum DrawingTool { pencil, pen, eraser, smudge, select }
+enum DrawingTool {
+  pencil, pen, eraser, smudge, select, blur, pixelate;
+
+  bool get filtersPixels => this == blur || this == pixelate;
+  bool get retouches => this == smudge || filtersPixels;
+}
 
 enum InkNib { pressure, direct, chisel, stabilized, tiltShading }
 
@@ -1174,6 +1180,7 @@ class Sketch {
   Map<int, Uint16List>? _glassDepth;
   List<Offset>? _bubbleOutline;
   Map<int, Uint8List>? _inkCoverage;
+  Uint32List? _filterSums;
   Uint32List? _smudgePickup;
   (int, int, double, double, double, double, double)? _smudgeFootprint;
   Float64List? _smudgeWeights;
@@ -1374,6 +1381,7 @@ class Sketch {
             switch (tool) {
               DrawingTool.pencil => 9,
               DrawingTool.eraser || DrawingTool.smudge => 34,
+              DrawingTool.blur || DrawingTool.pixelate => 64,
               _ => 10,
             };
   void changeTipSize(double value) {
@@ -2120,7 +2128,7 @@ class Sketch {
     } else if (layer.photo != null) {
       final photo = photoAtFrame(_active, _selectedFrame);
       if (photo == null || !_hasActiveCel) return;
-      if (tool == DrawingTool.smudge) {
+      if (tool.retouches) {
         if (photo.coverageOnly || layer.strength <= 0) return;
       } else {
         if (tool != DrawingTool.eraser || layer.alphaLocked || hasReferenceLayer) return;
@@ -2146,7 +2154,8 @@ class Sketch {
         : brush?.singleCoverageTip == true;
     _inkCoverage = tool == DrawingTool.pen && singleCoverage ? {} : null;
     _strokeBase = tipOpacity < 1 || singleCoverage ? _before : null;
-    if (tool != DrawingTool.smudge && _imageErase == null) {
+    if (tool.filtersPixels) _strokeBase = _before;
+    if (!tool.retouches && _imageErase == null) {
       beginPaintInside();
       if (aids.hasRuler) {
         _magnet = MagneticRuler(
@@ -2247,7 +2256,7 @@ class Sketch {
     var spacing = math.max(
       .65,
       brush?.continuousSpacing(_strokeDiameter, math.min(pressure, _pressure)) ??
-          _strokeDiameter * (tool == DrawingTool.smudge ? .16 : .11),
+          _strokeDiameter * (tool.filtersPixels ? .25 : tool == DrawingTool.smudge ? .16 : .11),
     );
     if (brush != null && brush.pencil && tool == DrawingTool.pen) {
       // The short axis limits spacing at any bearing. Use the narrower
@@ -2349,6 +2358,10 @@ class Sketch {
           strokeColor: strokeColor,
         ),
       );
+      return;
+    }
+    if (tool.filtersPixels) {
+      _filterDab(center, pressure);
       return;
     }
     final count = tool == DrawingTool.smudge || _imageErase != null
@@ -3576,6 +3589,7 @@ class Sketch {
     if (_capture == null) _closeBubble();
     _glassDepth = null;
     _bubbleOutline = null;
+    _filterSums = null;
     _smudgePickup = null;
     _smudgeWeights = null;
     _smudgeFootprint = null;
@@ -3591,7 +3605,7 @@ class Sketch {
       return false;
     }
     if (_eraseTargets != null) return _commitMultiErase(const {});
-    final retouching = _pushPoint != null || tool == DrawingTool.smudge;
+    final retouching = _pushPoint != null || tool.retouches;
     _pushPoint = null;
     _pushBuffer = null;
     _pixelAnchor = null;
@@ -3785,6 +3799,7 @@ class Sketch {
     _previewOwner = null;
     _glassDepth = null;
     _bubbleOutline = null;
+    _filterSums = null;
     _smudgePickup = null;
     _smudgeWeights = null;
     _smudgeFootprint = null;
