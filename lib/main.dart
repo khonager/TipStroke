@@ -980,6 +980,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     }
     Widget buildShelf(BuildContext _) => BrushShelf(
         color: erasing ? 0xffffffff : doc.color,
+        artistColors: colors,
         onInkSelected: erasing || pin != null ? null : _tipInkSelection,
         library: prefs,
         pixelSettings: doc.pixelPreviewSettings(erasing: erasing),
@@ -1100,6 +1101,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
         });
       },
       color: doc.tool == DrawingTool.eraser ? 0xffffffff : doc.color,
+      artistColors: colors,
       onInkSelected: doc.tool == DrawingTool.eraser ? null : _tipInkSelection,
       library: brushPrefs,
       canReplaceDefault: doc.tool != DrawingTool.eraser && brushPrefs!.ownsDefault(brush),

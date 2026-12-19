@@ -1,3 +1,4 @@
+import 'color_tools.dart';
 import 'starter_tip_groups.dart';
 import 'brush_configurations.dart';
 import 'brush_lab.dart';
@@ -49,6 +50,7 @@ class BrushShelf extends StatefulWidget {
     this.centered = false,
     this.color = defaultSpecimenColor,
     this.onInkSelected,
+    this.artistColors,
     this.pixelSettings = (size: 1.0, opacity: 1.0),
     this.initialCategory,
     this.position,
@@ -61,6 +63,7 @@ class BrushShelf extends StatefulWidget {
   final Object? selectedBuiltIn;
   final int color;
   final ValueChanged<int>? onInkSelected;
+  final ArtistColors? artistColors;
   final ({double size, double opacity}) pixelSettings;
   final bool erasing;
   final bool forPin, expanded;
@@ -327,6 +330,7 @@ class _BrushShelfState extends State<BrushShelf> {
       (value) => shelf.finger = value,
       () {},
       editMetadata: true,
+      artistColors: widget.artistColors,
       onInkSelected: widget.onInkSelected == null ? null : (ink) {
         if (!mounted) return;
         _selectedInk = ink;

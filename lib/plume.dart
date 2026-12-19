@@ -14,6 +14,13 @@ class Plume {
   final bool fire;
   double length, density, bend, width, variation;
   int? tint;
+  int? glowColor, coreColor, sparkColor;
+
+  Map<String, int> get accents => {
+    if (glowColor != null) 'glowColor': glowColor!,
+    if (coreColor != null) 'coreColor': coreColor!,
+    if (sparkColor != null) 'sparkColor': sparkColor!,
+  };
 
   Map<String, dynamic> get fields => {
     'kind': fire ? 'fire' : 'fur',
@@ -22,6 +29,7 @@ class Plume {
     'bend': bend,
     'width': width,
     'variation': variation,
+    ...accents,
     if (tint != null) 'tint': tint,
   };
 
@@ -42,15 +50,25 @@ class Plume {
         (tint is! int || tint < 0xff000000 || tint > 0xffffffff)) {
       throw const FormatException('Invalid flame color.');
     }
+    int? accent(String key) {
+      final value = data[key];
+      return value is int && value >= 0xff000000 && value <= 0xffffffff
+          ? value
+          : null;
+    }
+
     return Plume(
-      data['kind'] == 'fire',
-      field('length', .2, 2),
-      field('density'),
-      field('bend'),
-      field('width'),
-      field('variation'),
-      tint,
-    );
+        data['kind'] == 'fire',
+        field('length', .2, 2),
+        field('density'),
+        field('bend'),
+        field('width'),
+        field('variation'),
+        tint,
+      )
+      ..glowColor = accent('glowColor')
+      ..coreColor = accent('coreColor')
+      ..sparkColor = accent('sparkColor');
   }
 
   static final furRecipes = {

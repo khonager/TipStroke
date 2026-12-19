@@ -42,6 +42,20 @@ void main() {
         }
         expect(suggestedInks(tip), contains(0xff956b73));
         expect(paint(0xff00ff00), green);
+        tip.plume?.glowColor = 0xffef132c;
+        tip.plume?.coreColor = 0xff801122;
+        tip.plume?.sparkColor = 0xff933211;
+        tip.finish?.highlightColor = 0xffc42c18;
+        tip.finish?.rimColor = 0xff008aff;
+        final accented = paint(0xff00ff00);
+        expect(accented, isNot(equals(green)));
+        final copy = decodeBrushFile(encodeBrushFile([tip])).brushes.single;
+        copy.restore({
+          ...copy.preferences(),
+          ...configurations(copy).values.first,
+        });
+        expect(copy.plume?.accents, tip.plume?.accents);
+        expect(copy.finish?.accents, tip.finish?.accents);
       }
     });
     testWidgets('$id previews ink and applies only on Done', (tester) async {
@@ -62,6 +76,36 @@ void main() {
           onInkSelected: selected.add,
         );
         await tester.pumpAndSettle();
+        final accent = find.text(
+          brush.plume != null ? 'Glow · Auto' : 'Rim · Auto',
+        );
+        await tester.ensureVisible(accent);
+        await tester.pumpAndSettle();
+        await tester.tap(accent);
+        await tester.pumpAndSettle();
+        await tester.enterText(find.widgetWithText(TextField, 'Hex'), '7821DA');
+        await tester.testTextInput.receiveAction(TextInputAction.done);
+        await tester.pumpAndSettle();
+        expect(brush.plume?.glowColor ?? brush.finish?.rimColor, 0xff7821da);
+        if (action == 'Cancel') {
+          final reset = find.byTooltip(
+            brush.plume != null ? 'Auto Glow' : 'Auto Rim',
+          );
+          await tester.ensureVisible(reset);
+          await tester.pumpAndSettle();
+          await tester.tap(reset);
+          await tester.pumpAndSettle();
+          expect(brush.plume?.glowColor ?? brush.finish?.rimColor, isNull);
+          expect(accent, findsOneWidget);
+          await tester.tap(accent);
+          await tester.pumpAndSettle();
+          await tester.enterText(
+            find.widgetWithText(TextField, 'Hex'),
+            '7821DA',
+          );
+          await tester.testTextInput.receiveAction(TextInputAction.done);
+          await tester.pumpAndSettle();
+        }
         final chip = find.widgetWithText(ChoiceChip, swatch.value);
         await tester.ensureVisible(chip);
         await tester.pumpAndSettle();
@@ -75,6 +119,10 @@ void main() {
         await tester.tap(find.text(action));
         await tester.pumpAndSettle();
         expect(await done, action == 'Done');
+        expect(
+          brush.plume?.glowColor ?? brush.finish?.rimColor,
+          action == 'Done' ? 0xff7821da : null,
+        );
       }
       expect(selected, [swatch.key]);
     });

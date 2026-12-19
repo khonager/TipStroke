@@ -15,7 +15,9 @@ In Tip Studio, swipe the configuration row and tap a recipe. The test pad replay
 
 Pencil, Airbrush, shape and grain, line and ink tips have starting recipes. Experimental → Glass offers Clear glass, Soap, Water, Chrome and Gel. Change body opacity, rim, highlights, reflection width, lighting and curvature independently.
 
-Fire and Glass finishes use your current ink. In Tip Studio, tap a **Suggested ink colors** swatch to preview it on the test pad. Done applies it as your drawing color, and Cancel keeps the previous ink. Saved tints from older tips appear as suggestions. Swatches are hidden for erasers, pin assignment and linked-color layers.
+Fire and Glass finishes use your current ink. Tap **Main ink** to open the picker. Fire lets you color the glow, core and sparks separately. Glass lets you color the rim and highlight. Each accent starts on **Auto**. Choose a color to override it for this tip, or tap the reset arrow to restore Auto. Custom accents travel with shared tips and stay in place when switching between recipes of the same style.
+
+In Tip Studio, tap a **Suggested ink colors** swatch to preview it on the test pad. Done applies it as your drawing color, and Cancel keeps the previous ink. Saved tints from older tips appear as suggestions. Swatches are hidden for erasers, pin assignment and linked-color layers.
 
 **Library → Experimental** has three Soft Spray experiments. Original runs the tiled painter, CPU coverage accumulates opacity in a separate plane, and Shader runs the fragment program. Each opens a separate practice pad inside Brush Lab. Switch versions to draw independently. Each keeps its last gesture until you leave. The editing canvas still uses the original renderer.
 

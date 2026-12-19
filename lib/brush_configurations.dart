@@ -30,7 +30,7 @@ Map<String, Map<String, dynamic>> configurations(LibraryBrush brush) {
     return {
       for (final entry in variants.entries)
         entry.key: {
-          'plume': entry.value.fields,
+          'plume': {...entry.value.fields, ...p.accents},
           'spacing': p.fire ? .16 : (.22 * entry.value.length).clamp(.085, .24),
         },
     };
@@ -52,7 +52,10 @@ Map<String, Map<String, dynamic>> configurations(LibraryBrush brush) {
     };
     return {
       for (final entry in finishes.entries)
-        entry.key: {'material': entry.value.fields, 'minWidth': .54},
+        entry.key: {
+          'material': {...entry.value.fields, ...?brush.finish?.accents},
+          'minWidth': .54,
+        },
     };
   }
   if (brush.pencil)

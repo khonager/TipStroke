@@ -97,7 +97,9 @@ extension _BubbleStroke on Sketch {
     final soap = brush.style == TipStyle.soap;
     final rotation = _lightRotation + (finish?.angle ?? 0) * math.pi / 180;
     final c = math.cos(rotation), s = math.sin(rotation);
-    final dark = finish == null ? pigment : Sketch.blend(pigment, 0xff081025, .6);
+    final dark = finish == null
+        ? pigment
+        : finish.rimColor ?? Sketch.blend(pigment, 0xff081025, .6);
     final centerLight = .48 + .39 * (finish?.curve ?? 0);
     final falloff = 1 / (.035 + .36 * (finish?.width ?? 0));
     final lightX = .86 * c - .51 * s, lightY = .86 * s + .51 * c;
@@ -224,7 +226,7 @@ extension _BubbleStroke on Sketch {
               final body = _inkOver(old, shade == 0 ? pigment : Sketch.blend(pigment, dark, shade),
                   edge * opacity * (finish.body + (1 - finish.body) * shade));
               final light = stripe * stripe * keyLight + glint * backLight;
-              result = light == 0 ? body : _inkOver(body, 0xffffffff,
+              result = light == 0 ? body : _inkOver(body, finish.highlightColor ?? 0xffffffff,
                   light * finish.shine * edge * opacity);
             } else if (soap) {
               final border = (1 - (radial - .953).abs() * 12).clamp(0.0, 1.0);

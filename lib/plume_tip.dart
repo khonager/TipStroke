@@ -27,8 +27,8 @@ extension _PlumeStroke on Sketch {
 
     final axis = p.fire ? const Offset(0, -1) : Offset.fromDirection(bearing);
     final across = Offset(-axis.dy, axis.dx);
-    final hot = Sketch.blend(pigment, 0xffffffff, .96);
-    final light = Sketch.blend(pigment, 0xffffffff, .38);
+    final hot = p.coreColor ?? Sketch.blend(pigment, 0xffffffff, .96);
+    final light = p.glowColor ?? Sketch.blend(pigment, 0xffffffff, .38);
     final selection = region;
     final copies = aids.mirrorCopies;
     // A lock usually stays in one tile for many adjacent samples. Reuse
@@ -155,6 +155,12 @@ extension _PlumeStroke on Sketch {
       }
     }
 
+    int sparkInk() {
+      // Consume the same noise sample even when the color is overridden.
+      final amount = noise() * .6;
+      return p.sparkColor ?? Sketch.blend(pigment, 0xffffffff, amount);
+    }
+
     if (p.fire) {
       sweep(
         center - axis * size * .18,
@@ -198,7 +204,7 @@ extension _PlumeStroke on Sketch {
             0,
             0,
             0,
-            Sketch.blend(pigment, 0xffffffff, noise() * .6),
+            sparkInk(),
             alpha * .88,
             soft: true,
           );

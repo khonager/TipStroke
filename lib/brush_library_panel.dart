@@ -1,3 +1,5 @@
+import 'color_tools.dart';
+import 'sketch.dart' show Sketch;
 import 'brush_preferences.dart';
 import 'brush_template_picker.dart';
 import 'brush_configurations.dart';
@@ -23,11 +25,13 @@ Future<bool> tuneLibraryBrush(
   VoidCallback changed, {
   int color = defaultSpecimenColor,
   ValueChanged<int>? onInkSelected,
+  ArtistColors? artistColors,
   BrushPreferences? library,
   BrushPreferences? templates,
   bool editMetadata = false,
   bool canReplaceDefault = false,
 }) async {
+  final palette = artistColors ?? ArtistColors();
   var previewInk = color;
   final previous = brush.preferences(), previousFinger = finger;
   final shelf = library ?? templates;
@@ -91,6 +95,22 @@ Future<bool> tuneLibraryBrush(
             revision++;
           });
           changed();
+        }
+
+        Widget inkButton(String name, int? custom, int automatic,
+            ValueChanged<int?> assign, {bool main = false}) {
+          final current = custom ?? automatic;
+          return InputChip(
+            avatar: CircleAvatar(backgroundColor: Color(current)),
+            label: Text(custom == null && !main ? '$name · Auto' : name),
+            onDeleted: custom == null ? null : () => update(() => assign(null)),
+            deleteIcon: const TipIcon(Icons.refresh, size: 18),
+            deleteButtonTooltipMessage: main ? 'Restore ink' : 'Auto $name',
+            onPressed: () async {
+              final picked = await chooseArtistColor(context, current, palette);
+              if (context.mounted && picked != null) update(() => assign(picked));
+            },
+          );
         }
 
         Widget slider(
@@ -332,6 +352,24 @@ Future<bool> tuneLibraryBrush(
                         ),
                       ],
                       if (onInkSelected != null && inks.isNotEmpty) ...[
+                        Wrap(spacing: 8, children: [
+                          inkButton('Main ink', previewInk == color ? null : previewInk,
+                              color, (v) => previewInk = v ?? color, main: true),
+                          if (brush.plume case final p? when p.fire) ...[
+                            inkButton('Glow', p.glowColor, Sketch.blend(previewInk, 0xffffffff, .38),
+                                (v) => p.glowColor = v),
+                            inkButton('Core', p.coreColor, Sketch.blend(previewInk, 0xffffffff, .96),
+                                (v) => p.coreColor = v),
+                            inkButton('Sparks', p.sparkColor, Sketch.blend(previewInk, 0xffffffff, .3),
+                                (v) => p.sparkColor = v),
+                          ],
+                          if (brush.finish case final f?) ...[
+                            inkButton('Rim', f.rimColor, Sketch.blend(previewInk, 0xff081025, .6),
+                                (v) => f.rimColor = v),
+                            inkButton('Highlight', f.highlightColor, 0xffffffff,
+                                (v) => f.highlightColor = v),
+                          ],
+                        ]),
                         const Text('Suggested ink colors'),
                         Wrap(spacing: 8, children: [
                           for (final ink in inks.entries)
