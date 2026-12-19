@@ -243,7 +243,7 @@ With a selection active, **Modify** brings back the two pickers. Use New to repl
 
 **Transform** opens the transform editor. **Copy** copies selected paint to new layers. **Deselect** clears only the boundary. **More** (•••) includes Invert selection, Cut to layer, Shadow pull, Erase selected pixels and Reference strokes when available. Use **More → Reselect previous area** after deselecting. For an image layer, open **More → Transform image** before selecting or **More → Crop image** after selecting.
 
-Tap **Select** again to hide or reopen the panel. You can still select and move artwork while it is hidden. The panel and move controls rotate with the phone.
+Tap **Select** again to hide or reopen the panel. On phones, **Deselect** stays above the bottom dock when the panel is closed or you switch to a brush or eraser. You can still select and move artwork while it is hidden. The panel and move controls rotate with the phone.
 
 Choose a paint layer under Select → More → Reference strokes, or choose Use as Reference
 strokes in its layer settings. Its painted coverage constrains tip and eraser

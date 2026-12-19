@@ -3017,11 +3017,32 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
           )
         : null;
 
-    final deselect = _photoSession == null && _transform == null && doc.region != null && doc.tool != DrawingTool.select
-        ? IconButton(
-            tooltip: 'Deselect',
-            icon: const UprightControl(child: TipIcon(Icons.deselect)),
-            onPressed: () => setState(() => doc.region = null),
+    void clearSelection() {
+      surface.currentState?.abort();
+      _resetWand();
+      setState(() {
+        _finishModification();
+        doc.region = null;
+      });
+    }
+    final deselect = _photoSession == null && selection == null &&
+            doc.region != null && !doc.hasFloatingMove
+        ? Tooltip(
+            message: 'Deselect',
+            child: landscapeRails || tabletRails
+                ? IconButton(
+                    icon: const UprightControl(child: TipIcon(Icons.deselect)),
+                    onPressed: clearSelection,
+                  )
+                : UprightControl(
+                    rotateLayout: true,
+                    child: TextButton.icon(
+                      onPressed: clearSelection,
+                      style: TextButton.styleFrom(foregroundColor: Colors.white),
+                      icon: const TipIcon(Icons.close),
+                      label: const Text('Deselect'),
+                    ),
+                  ),
           )
         : null;
     final media = MediaQuery.of(context);

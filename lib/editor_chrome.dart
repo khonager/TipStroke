@@ -476,10 +476,10 @@ class CanvasFooter extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            if (selection != null) ...[
+            if (selection != null || deselect != null) ...[
               Align(
                 alignment: Alignment.centerRight,
-                child: ChromeIsland(child: selection!),
+                child: ChromeIsland(child: selection ?? deselect!),
               ),
               const SizedBox(height: 8),
             ],
@@ -503,7 +503,6 @@ class CanvasFooter extends StatelessWidget {
                         child: SizedBox(height: 48, child: brush),
                       ),
                     ),
-                  if (deselect != null) deselect!,
                   tools,
                 ],
               ),

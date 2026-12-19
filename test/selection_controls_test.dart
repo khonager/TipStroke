@@ -5,7 +5,33 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ink_lab/main.dart';
 import 'package:ink_lab/sketch.dart';
 
+import 'support/canvas_snapshot.dart';
+
 void main() {
+  testWidgets('phone keeps Deselect available outside the selection panel', (t) async {
+    final view = CanvasSnapshot(t);
+    await view.open(Sketch(width: 64, height: 64));
+    await t.binding.setSurfaceSize(const Size(360, 780));
+    await t.pumpAndSettle();
+    final doc = view.paper.widget.doc as Sketch;
+    final select = find.byKey(const ValueKey('dock-select'));
+    await t.tap(select);
+    await t.pumpAndSettle();
+    await t.tap(find.text('Select all'));
+    await t.pumpAndSettle();
+    await t.tap(select);
+    await t.pumpAndSettle();
+    expect(find.text('Deselect').hitTestable(), findsOneWidget);
+    await t.tap(find.byKey(const ValueKey('dock-eraser')));
+    await t.pumpAndSettle();
+    expect(doc.region, isNotNull);
+    await t.tap(find.text('Deselect'));
+    await t.pumpAndSettle();
+    expect(doc.region, isNull);
+    expect(doc.tool, DrawingTool.eraser);
+    await view.close();
+  });
+
   testWidgets(
     'selection tools combine gestures, cancel a draft, constrain an ellipse and close a polygon',
     (tester) async {
