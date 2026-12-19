@@ -755,10 +755,15 @@ opening a dialog or losing window focus also clears the outline. If the driver
 stops reporting hover without an exit, the outline expires after 1.2 seconds
 of silence and returns on the next hover movement.
 
-On Android, a finger gesture temporarily holds the hover cursor in place.
-Tap a pinned tip or drag Size with a finger while the pen stays above the
-drawing. The outline can resize in place and follows the next pen movement
-after the last finger lifts. Pen contact and button changes still go through.
+Android forwards the latest pen hover position once per display frame.
+Touch takes priority across the editor, dialogs and gallery. A touch discards
+any queued pen movement. While a finger operates a control, the outline can
+resize in place. The next hover movement after the last finger lifts resumes
+tracking. Canvas navigation hides the outline. Pen contact, exit and button
+changes still go through immediately. A pen leaving the size or opacity rail
+clears its hint without interrupting an active finger adjustment.
+
+For missed touches, see the [Android input check](TESTING.md#android-pen-and-touch).
 
 Some tablets suppress finger touches before the app receives them. In
 **Gestures and pen**, assign **Next pinned tip** to one pen button and

@@ -268,9 +268,16 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       _adjustTip(fromRail: true);
     },
     beforeResize: () => surface.currentState?.prepareResize(),
+    onPenHover: () {
+      if (defaultTargetPlatform != TargetPlatform.android) return;
+      _penOverRail = true;
+      _hideTipPreview?.cancel();
+      _hideTipPreview = Timer(_hoverTimeout, _clearTipPreview);
+    },
   );
   final _tipValue = ValueNotifier<String?>(null);
   Timer? _hideTipPreview, _hideTipName;
+  bool _penOverRail = false;
   final _tipName = ValueNotifier<String?>(null);
   static const _deskTapSlop = 8.0;
   PointerDownEvent? _emptyTap;
@@ -368,7 +375,11 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
 
   late final stylusHost = StylusHost(
     _hostShortcut,
-    onHoverExit: () => surface.currentState?._clearStylusHover(),
+    onHoverExit: () {
+      if (_penOverRail) _clearTipPreview();
+      surface.currentState?._clearStylusHover();
+    },
+    onHoverAlive: () => surface.currentState?._refreshHoverExpiry(),
     useSystemPencilActions: () => (brushPrefs?.gestures ?? initialGestures).systemPencilActions,
   );
   DrawingTool lastDrawingTip = DrawingTool.pen;
@@ -831,6 +842,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
 
   void _previewTipValue(String? value) {
     if (!mounted) return;
+    _penOverRail = false;
     _hideTipPreview?.cancel();
     if (value == null) {
       if (_tipValue.value != null) {
@@ -846,6 +858,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
   }
 
   void _clearTipPreview() {
+    _penOverRail = false;
     _hideTipPreview?.cancel();
     _tipValue.value = null;
   }
@@ -3452,6 +3465,8 @@ class _OpacityTextures {
   }
 }
 
+const _hoverTimeout = Duration(milliseconds: 1200);
+
 class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBindingObserver {
   String? initialPaintLayer;
   late final fillFeedback = FillFeedback(this);
@@ -3621,7 +3636,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
       _clearStylusHover();
     } else if (event is PointerHoverEvent && pen(event) &&
         !identical(event.original ?? event, _canvasHover)) {
-      // The global route runs after hit testing. An overlay (for example
+      // The pointer route runs after hit testing. An overlay (for example
       // the tip dock) may cover a point still inside the paper's bounds.
       _clearStylusHover();
     }
@@ -3630,7 +3645,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
   void _hoverStylus(PointerHoverEvent event) {
     if (!widget.navigationOnly) barrelAction(event);
     if (!pen(event)) return;
-    if (!_showBrushHover || active != null) {
+    if (!_showBrushHover || active != null || pointers.isNotEmpty) {
       _clearStylusHover();
       return;
     }
@@ -3646,10 +3661,15 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
       return;
     }
     hoverPoint.value = point;
+    _refreshHoverExpiry();
+  }
+
+  void _refreshHoverExpiry() {
+    if (hoverPoint.value == null) return;
     // Some Android drivers go silent instead of sending HOVER_EXIT.
     if (defaultTargetPlatform == TargetPlatform.android) {
       _hoverExpiry?.cancel();
-      _hoverExpiry = Timer(const Duration(milliseconds: 1200), _clearStylusHover);
+      _hoverExpiry = Timer(_hoverTimeout, _clearStylusHover);
     }
   }
   DrawingTool? temporaryOriginal;

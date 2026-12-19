@@ -5,6 +5,7 @@ import android.content.pm.ActivityInfo;
 import android.content.SharedPreferences;
 import android.os.Build;
 import android.os.PowerManager;
+import android.util.Log;
 import android.view.Display;
 import android.view.OrientationEventListener;
 import android.view.WindowManager;
@@ -36,8 +37,11 @@ public class StylusActivity extends FlutterActivity {
     private OrientationEventListener orientationListener;
     private boolean editorActive, sizeRailVisible, penInRange;
     private final StylusKeyPolicy penButtons = new StylusKeyPolicy();
-    private boolean fingerDown;
-    private int lastHoverButtons;
+    private static final String INPUT_TAG = "TipStrokeInput";
+    private final StylusHoverQueue<MotionEvent> hover = new StylusHoverQueue<>(
+        task -> getWindow().getDecorView().postOnAnimation(task),
+        MotionEvent::obtainNoHistory, MotionEvent::recycle,
+        event -> super.dispatchGenericMotionEvent(event));
     private int penDevice = -1;
     private long penTime = -1;
 
@@ -82,7 +86,8 @@ public class StylusActivity extends FlutterActivity {
                     break;
                 case "setEditorActive":
                     editorActive = Boolean.TRUE.equals(call.arguments);
-                    if (!editorActive) { sizeRailVisible = penInRange = fingerDown = false; penButtons.reset(); penDevice = -1; penTime = -1; restoreRefreshRate(); }
+                    hover.discard();
+                    if (!editorActive) { sizeRailVisible = penInRange = false; penButtons.reset(); penDevice = -1; penTime = -1; restoreRefreshRate(); }
                     result.success(null);
                     break;
                 case "setDrawingFocus":
@@ -123,7 +128,8 @@ public class StylusActivity extends FlutterActivity {
         rotationChannel = null;
         if (stylus != null) stylus.setMethodCallHandler(null);
         stylus = null;
-        editorActive = fingerDown = false;
+        editorActive = false;
+        hover.contact(false);
         setDrawingFocus(null);
         restoreRefreshRate();
         penButtons.clearKeys();
@@ -241,11 +247,15 @@ public class StylusActivity extends FlutterActivity {
         requestedRefreshRate = 0;
     }
 
-    private void observePen(MotionEvent event) {
-        if (!editorActive || stylus == null || event.getPointerCount() == 0) return;
+    private static boolean isPen(MotionEvent event) {
+        if (event.getPointerCount() == 0) return false;
         int type = event.getToolType(event.getActionIndex());
-        if (type != MotionEvent.TOOL_TYPE_STYLUS && type != MotionEvent.TOOL_TYPE_ERASER &&
-                !(type == MotionEvent.TOOL_TYPE_UNKNOWN && event.isFromSource(InputDevice.SOURCE_STYLUS))) return;
+        return type == MotionEvent.TOOL_TYPE_STYLUS || type == MotionEvent.TOOL_TYPE_ERASER ||
+            (type == MotionEvent.TOOL_TYPE_UNKNOWN && event.isFromSource(InputDevice.SOURCE_STYLUS));
+    }
+
+    private void observePen(MotionEvent event) {
+        if (!editorActive || stylus == null || !isPen(event)) return;
         switch (event.getActionMasked()) {
             case MotionEvent.ACTION_HOVER_ENTER:
             case MotionEvent.ACTION_HOVER_MOVE:
@@ -273,21 +283,24 @@ public class StylusActivity extends FlutterActivity {
         if ((fresh & 2) != 0) shortcut("motionSecondary", penTime);
     }
 
-    private static boolean hasFingerContact(MotionEvent event) {
-        int action = event.getActionMasked();
-        if (action == MotionEvent.ACTION_CANCEL || action == MotionEvent.ACTION_UP) return false;
-        for (int i = 0; i < event.getPointerCount(); i++) {
-            if (action == MotionEvent.ACTION_POINTER_UP && i == event.getActionIndex()) continue;
-            if (event.getToolType(i) == MotionEvent.TOOL_TYPE_FINGER) return true;
-        }
-        return false;
+    // Opt-in ADB diagnostics. No coordinates, content or device identifiers.
+    private void traceInput(MotionEvent event) {
+        if (event.getPointerCount() == 0 || !Log.isLoggable(INPUT_TAG, Log.DEBUG)) return;
+        Log.d(INPUT_TAG, MotionEvent.actionToString(event.getAction()) +
+            " tool=" + event.getToolType(event.getActionIndex()) +
+            " count=" + event.getPointerCount() + " penInRange=" + penInRange);
     }
 
     @Override public boolean dispatchTouchEvent(MotionEvent event) {
+        int action = event.getActionMasked();
+        // Track the entire contact sequence, even across route changes, mixed
+        // tools and drivers reporting UNKNOWN. Always forward the touch itself.
+        if (action != MotionEvent.ACTION_MOVE) {
+            hover.contact(action != MotionEvent.ACTION_UP && action != MotionEvent.ACTION_CANCEL);
+            traceInput(event);
+        }
         observePen(event);
         if (editorActive) {
-            int action = event.getActionMasked();
-            if (action != MotionEvent.ACTION_MOVE) fingerDown = hasFingerContact(event);
             if (action == MotionEvent.ACTION_DOWN) {
                 requestInteractiveRefreshRate();
             } else if ((action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL)
@@ -300,16 +313,19 @@ public class StylusActivity extends FlutterActivity {
     }
 
     @Override public boolean dispatchGenericMotionEvent(MotionEvent event) {
-        observePen(event);
-        // Keep the preview at its last position during a finger gesture. Let
-        // Flutter process the touch stream without interleaved pen motion,
-        // but always deliver button transitions, hover exit and pen contact.
-        if (editorActive && event.getActionMasked() == MotionEvent.ACTION_HOVER_MOVE) {
-            int tool = event.getToolType(0);
-            if (tool == MotionEvent.TOOL_TYPE_STYLUS || tool == MotionEvent.TOOL_TYPE_ERASER) {
-                int buttons = event.getButtonState();
-                if (fingerDown && buttons == lastHoverButtons) return true;
-                lastHoverButtons = buttons;
+        if (isPen(event)) {
+            observePen(event);
+            if (event.getActionMasked() == MotionEvent.ACTION_HOVER_MOVE) {
+                if (hover.consume(event, event.getButtonState())) {
+                    if (editorActive && stylus != null && hover.needsHeartbeat(event.getEventTime())) {
+                        stylus.invokeMethod("hoverAlive", null);
+                    }
+                    return true;
+                }
+            } else {
+                // In particular, never replay a pending move after HOVER_EXIT.
+                hover.discard();
+                traceInput(event);
             }
         }
         return super.dispatchGenericMotionEvent(event);
@@ -326,7 +342,7 @@ public class StylusActivity extends FlutterActivity {
         super.onWindowFocusChanged(hasFocus);
         if (hasFocus && drawingFocus != null) setDrawingFocus(drawingFocus);
         if (!hasFocus && editorActive && stylus != null) stylus.invokeMethod("hoverExit", null);
-        if (!hasFocus) { penInRange = fingerDown = false; penButtons.clearKeys(); penButtons.reset(); penDevice = -1; penTime = -1; restoreRefreshRate(); }
+        if (!hasFocus) { hover.contact(false); penInRange = false; penButtons.clearKeys(); penButtons.reset(); penDevice = -1; penTime = -1; restoreRefreshRate(); }
     }
 
     @Override public boolean dispatchKeyEvent(KeyEvent event) {

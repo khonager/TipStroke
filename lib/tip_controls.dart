@@ -62,7 +62,8 @@ class TipDockReadout extends StatelessWidget {
 
 /// Routes a continuous press-and-slide from the dock to the mounted sliders.
 class TipPanelDrag {
-  TipPanelDrag({this.onAdjust, this.beforeResize});
+  TipPanelDrag({this.onAdjust, this.beforeResize, this.onPenHover});
+  final VoidCallback? onPenHover;
   final VoidCallback? onAdjust, beforeResize;
 
   void stepSize(bool larger) {
@@ -305,6 +306,7 @@ class _PrecisionControls extends StatelessWidget {
       label: 'Size',
       preview: () => onPreview(sizeValue()),
       endPreview: () => onPreview(null),
+      onPenHover: drag?.onPenHover,
       position:
           math.log(doc.size.clamp(minSize, maxSize) / minSize) / sizeRange,
       format: (v) => '${sizeAt(v).round()} $unit',
@@ -334,6 +336,7 @@ class _PrecisionControls extends StatelessWidget {
       label: colorPush ? 'Strength' : 'Opacity',
       preview: () => onPreview(opacityValue()),
       endPreview: () => onPreview(null),
+      onPenHover: drag?.onPenHover,
       position: ((doc.tipOpacity - .05) / .95).clamp(0, 1),
       format: (v) => '${(5 + 95 * v).round()} percent',
       fineDelta: (_, units) => units / 95,
@@ -387,6 +390,7 @@ class _PrecisionSlider extends StatefulWidget {
     required this.label,
     required this.preview,
     required this.endPreview,
+    this.onPenHover,
     required this.position,
     required this.format,
     required this.fineDelta,
@@ -412,6 +416,7 @@ class _PrecisionSlider extends StatefulWidget {
 
   final String label;
   final VoidCallback preview, endPreview;
+  final VoidCallback? onPenHover;
   final double position;
   final String Function(double) format;
   final double Function(double, double) fineDelta;
@@ -436,8 +441,13 @@ class _PrecisionSliderState extends State<_PrecisionSlider> {
       final travel = _trackTravel(length);
       final size = bounds.biggest;
       return MouseRegion(
-        onHover: (_) {
-          if (pointer == null) widget.preview();
+        onHover: (event) {
+          if (pointer != null) return;
+          widget.preview();
+          if (event.kind == PointerDeviceKind.stylus ||
+              event.kind == PointerDeviceKind.invertedStylus) {
+            widget.onPenHover?.call();
+          }
         },
         onExit: (_) {
           if (pointer == null) widget.endPreview();

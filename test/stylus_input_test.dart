@@ -176,7 +176,12 @@ void main() {
     await pen.moveTo(center + const Offset(2, 0));
     await t.pump();
     expect(paper.hoverPoint.value, isNotNull);
+    await t.pump(const Duration(milliseconds: 800));
+    await send(t, '', method: 'hoverAlive');
+    await t.pump(const Duration(milliseconds: 800));
+    expect(paper.hoverPoint.value, isNotNull);
     await send(t, '', method: 'hoverExit');
+    await send(t, '', method: 'hoverAlive');
     expect(paper.hoverPoint.value, isNull);
     await pen.moveTo(center);
     await t.pump(const Duration(milliseconds: 800));
@@ -192,6 +197,33 @@ void main() {
     await t.pump();
     expect(paper.hoverPoint.value, isNull);
     expect(doc.undoCount, 0);
+    await pen.removePointer();
+    await close(t);
+  });
+
+  testWidgets('Android pen exit clears a slider hint but leaves a finger drag active', (t) async {
+    final doc = await open(t);
+    await t.longPress(find.byKey(const ValueKey('tip-button-ink-v1')));
+    await t.pumpAndSettle();
+    final rail = t.getRect(find.byKey(const ValueKey('tip-Size')));
+    final dynamic editor = t.state(find.byType(DrawingPage));
+    final value = editor.surface.currentState.widget.tipValue;
+    final pen = await t.createGesture(kind: PointerDeviceKind.stylus);
+    await pen.addPointer(location: rail.center);
+    await pen.moveTo(rail.center + const Offset(2, 0));
+    await t.pump();
+    expect(value.value, isNotNull);
+    await send(t, '', method: 'hoverExit');
+    expect(value.value, isNull);
+    await pen.moveTo(rail.center);
+    final finger = await t.startGesture(rail.center);
+    await send(t, '', method: 'hoverExit');
+    expect(value.value, isNotNull);
+    final before = doc.size;
+    await finger.moveBy(rail.width > rail.height ? const Offset(24, 0) : const Offset(0, -24));
+    await finger.up();
+    await t.pumpAndSettle();
+    expect(doc.size, greaterThan(before));
     await pen.removePointer();
     await close(t);
   });

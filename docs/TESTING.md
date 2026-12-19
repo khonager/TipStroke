@@ -339,6 +339,29 @@ both apps remain installed and the release library is intact; the debug app has
 its own library. To launch debug from adb, use
 `adb shell am start -n dev.tipstroke.app.debug/dev.tipstroke.app.MainActivity`.
 
+## Android pen and touch
+
+With the pen above the canvas, tap a pinned tip, drag Size and Opacity, open
+Tools, select a tool and pinch the canvas. Repeat without the pen nearby.
+Check that moving out of range clears the outline, including during a drag.
+
+If touches go missing, connect the tablet to a laptop with USB debugging
+enabled. On the updated build, run these commands while a drawing is open.
+
+```sh
+adb shell setprop log.tag.TipStrokeInput DEBUG
+adb logcat -T 1 -s TipStrokeInput:D
+```
+
+Try a finger tap with the pen away, then repeat with the pen hovering.
+A single tap should show ACTION_DOWN and ACTION_UP with tool=1 (finger).
+ACTION_CANCEL means Android cancelled a delivered gesture. If the first tap
+appears and the second has no ACTION_DOWN, the app received no second touch.
+If both taps have down and up, investigate handling in the editor. The log
+contains event types, tool numbers, pointer counts and pen proximity only.
+Press Ctrl+C and run `adb shell setprop log.tag.TipStrokeInput INFO` to stop
+logging.
+
 ## Android brush creator
 
 `StampPathTest` checks batch-independent spacing/randomness, stamp count, and source

@@ -75,6 +75,45 @@ void main() {
     await view.close();
   });
 
+  testWidgets('hover cannot take over a pinch, toolbox tap or tool choice', (t) async {
+    final view = CanvasSnapshot(t);
+    await view.open(Sketch(width: 256, height: 256));
+    final doc = view.paper.widget.doc as Sketch;
+    final pen = await t.createGesture(pointer: 31, kind: PointerDeviceKind.stylus);
+    final center = t.getCenter(view.canvas);
+    await pen.addPointer(location: center);
+    await pen.moveTo(center + const Offset(4, 0));
+    await t.pump();
+    expect(view.paper.hoverPoint.value, isNotNull);
+    final zoom = view.paper.zoom as double;
+    final a = await t.startGesture(center - const Offset(60, 0));
+    final b = await t.startGesture(center + const Offset(60, 0));
+    await pen.moveTo(center);
+    await b.moveBy(const Offset(60, 0));
+    await t.pump();
+    expect(view.paper.hoverPoint.value, isNull);
+    expect(view.paper.zoom, greaterThan(zoom));
+    await a.up();
+    await b.up();
+    await t.pumpAndSettle();
+    await pen.moveTo(center + const Offset(10, 0));
+    await t.pump();
+    expect(view.paper.hoverPoint.value, isNotNull);
+    final tools = await t.startGesture(t.getCenter(find.byKey(const ValueKey('dock-tools'))));
+    await pen.moveTo(center);
+    await tools.up();
+    await t.pumpAndSettle();
+    expect(view.paper.hoverPoint.value, isNull);
+    final smudge = await t.startGesture(t.getCenter(find.text('Smudge')));
+    await pen.moveTo(center + const Offset(8, 0));
+    await smudge.up();
+    await t.pumpAndSettle();
+    expect(doc.tool, DrawingTool.smudge);
+    expect(doc.undoCount, 0);
+    await pen.removePointer();
+    await view.close();
+  });
+
   testWidgets('a finger on Size can resize hover and a wet pen without lifting it', (t) async {
     final view = CanvasSnapshot(t);
     await view.open(Sketch(width: 256, height: 256));
