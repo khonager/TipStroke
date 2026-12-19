@@ -100,13 +100,13 @@ class _Layer {
     Map<String, Uint8List>? maskBytes,
     bool rasterPreview = false,
   }) {
-    final edits = <String, Map<String, String>>{};
-    final refs = Map<Map<int, Uint8List>, String>.identity();
-    final blobs = Map<Uint8List, String>.identity();
+    Map<String, Map<String, String>>? edits;
+    late final refs = Map<Map<int, Uint8List>, String>.identity();
+    late final blobs = Map<Uint8List, String>.identity();
     void retain(String ref, PhotoLayer p) {
       if (p.retouch.isEmpty || refs.containsKey(p.retouch)) return;
       refs[p.retouch] = ref;
-      final tiles = edits[ref] = {};
+      final tiles = (edits ??= {})[ref] = <String, String>{};
       for (final e in p.retouch.entries) {
         tiles['${e.key}'] = blobs.putIfAbsent(e.value, () {
           if (maskBytes == null) return base64Encode(e.value);
@@ -136,7 +136,7 @@ class _Layer {
         };
       }
     return {
-      if (edits.isNotEmpty) 'photoRetouches': edits,
+      if (edits != null) 'photoRetouches': edits,
       if (sets.isNotEmpty) 'photoMaskSets': sets,
       'name': name,
       if (linkedColor != null) 'linkedColor': linkedColor,
@@ -285,7 +285,8 @@ class _Layer {
 
 // Swapping moves tile ownership between history and the document, on both undo and redo.
 class _Edit {
-  _Edit(this.weight, this.swap, {this.selectedBefore, this.selectedAfter, this.videoEdit = false});
+  _Edit(this.weight, this.swap, {this.selectedBefore, this.selectedAfter, this.videoEdit = false, this.retouch});
+  final _RetouchStep? retouch;
   final Object token = Object();
   final bool videoEdit;
   final PixelSelection? selectedBefore, selectedAfter;
@@ -294,6 +295,12 @@ class _Edit {
 }
 
 typedef _TileState = Map<int, Uint32List?>;
+
+// The same copy-on-write buffers used by Undo. While an edit is on _undo,
+// its swap map contains the pixels immediately before that stroke.
+typedef _RetouchStep = ({
+  PhotoLayer source, PhotoLayer result, _TileState pixels, int geometry,
+});
 
 // A committed tile buffer remains immutable while a background save is in flight.
 class SketchDiskLayer {
@@ -680,7 +687,7 @@ class Sketch {
     // than every empty tile position of a large canvas.
     var remaining = allowance * 6 - 32 * mib - math.min(tileCount * tileBytes, 16 * mib);
     final countedPhotos = Set<Uint8List>.identity();
-    final retouches = Set<Map<int, Uint8List>>.identity();
+    late final retouches = Set<Map<int, Uint8List>>.identity();
     var references = 0;
     for (final layer in _layers) {
       references += layer.backgroundTiles?.length ?? 0;
@@ -688,7 +695,7 @@ class Sketch {
         references += cel.length;
       }
       void chargePhoto(PhotoLayer? photo) {
-        if (photo != null && retouches.add(photo.retouch)) {
+        if (photo != null && photo.retouch.isNotEmpty && retouches.add(photo.retouch)) {
           for (final bytes in photo.retouch.values) {
             if (countedPhotos.add(bytes)) remaining -= bytes.length;
           }
@@ -3476,6 +3483,7 @@ class Sketch {
     int weight,
     void Function() swap, {
     bool videoEdit = false,
+    _RetouchStep? retouch,
     PixelSelection? selectedBefore,
     PixelSelection? selectedAfter,
   }) {
@@ -3486,6 +3494,7 @@ class Sketch {
       math.max(1, weight),
       swap,
       videoEdit: videoEdit,
+      retouch: retouch,
       selectedBefore: selectedBefore,
       selectedAfter: selectedAfter,
     );
@@ -3681,12 +3690,20 @@ class Sketch {
       _swapTiles(layer, before);
       return false;
     }
-    final id = layer.frameId;
     final next = original.withRetouch(Map.unmodifiable({...original.retouch, ...changes}));
+    _rememberRetouch(layer, next, before, changes.length, step: (
+      source: original, result: next, pixels: before, geometry: generation,
+    ));
+    return true;
+  }
+
+  void _rememberRetouch(_Layer layer, PhotoLayer next, _TileState before,
+      int patches, {_RetouchStep? step}) {
+    final id = layer.frameId;
     PhotoLayer? other = layer.photo, pose = layer.photoPoses[id];
     layer.photo = next;
     if (layer.backgroundTiles == null) layer.photoPoses[id] = next;
-    _remember(before.length + (changes.length + 3) ~/ 4, () {
+    _remember(before.length + (patches + 3) ~/ 4, () {
       final frame = _frames.indexWhere((f) => f.id == id);
       if (frame >= 0) selectFrame(frame);
       _swapTiles(layer, before);
@@ -3698,7 +3715,49 @@ class Sketch {
         if (pose != null) layer.photoPoses[id] = pose!;
         pose = previousPose;
       }
-    });
+    }, retouch: step);
+  }
+
+  Future<bool> resetPhotoRetouch(int index) async {
+    if (!_validLayer(index) || _before != null) return false;
+    final layer = _layers[index];
+    final photo = photoAtFrame(index, _selectedFrame);
+    if (photo == null || photo.retouch.isEmpty || layer.locked ||
+        (!mediaDrawingActive && layer.backgroundTiles == null)) return false;
+
+    // Follow this exact photo's stroke chain. Older entries overwrite newer
+    // ones for overlapping tiles. Do not rewind unrelated edits or frames.
+    final restore = <int, Uint32List?>{};
+    var source = photo;
+    for (final edit in _undo.reversed) {
+      final step = edit.retouch;
+      if (step == null || !identical(step.result, source)) continue;
+      if (step.geometry != generation) break;
+      restore.addAll(step.pixels);
+      source = step.source;
+      if (source.retouch.isEmpty) break;
+    }
+    final clean = photo.withRetouch(const {});
+    if (source.retouch.isNotEmpty) {
+      // History may have expired, or the document was reopened or transformed.
+      final indices = photo.retouchTileIndices(width, height, tileSize);
+      if (indices == null) {
+        final revision = artworkRevision;
+        return placePhoto(index, clean, prepareCommit: () =>
+            revision == artworkRevision && _before == null && identical(layer.activePhoto, photo));
+      }
+      final geometry = generation, frame = layer.frameId, revision = artworkRevision;
+      final rendered = await clean.render(width, height, tileSize, onlyTiles: indices);
+      if (geometry != generation || revision != artworkRevision ||
+          _before != null || !_validLayer(index) || !identical(layer, _layers[index]) ||
+          layer.frameId != frame || layer.locked || !identical(layer.activePhoto, photo) ||
+          (!mediaDrawingActive && layer.backgroundTiles == null)) return false;
+      for (final i in indices) {
+        restore[i ~/ columns * _stride + i % columns] = rendered[i];
+      }
+    }
+    _swapTiles(layer, restore);
+    _rememberRetouch(layer, clean, restore, photo.retouch.length);
     return true;
   }
 

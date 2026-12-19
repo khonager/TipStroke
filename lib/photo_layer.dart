@@ -548,6 +548,33 @@ class PhotoLayer {
     canvas.restore();
   }
 
+  /// Without stroke history we can still bound the changed pixels for flat
+  /// photos at native size or smaller. Every canvas pixel includes a source
+  /// sample. A magnified, clipped or warped stroke may miss the source grid.
+  Set<int>? retouchTileIndices(int canvasWidth, int canvasHeight, int tileSize) {
+    final sx = scale * stretchX, sy = scale * stretchY;
+    if (warp != null || crop != null || angle != 0 ||
+        sx.abs() > 1 || sy.abs() > 1) return null;
+    final result = <int>{};
+    final columns = (canvasWidth + tileSize - 1) ~/ tileSize;
+    final area = Rect.fromLTWH(0, 0, canvasWidth.toDouble(), canvasHeight.toDouble());
+    for (final key in retouch.keys) {
+      final u = key % patchColumns * patchSize - width / 2;
+      final v = key ~/ patchColumns * patchSize - height / 2;
+      final bounds = Rect.fromPoints(
+        Offset(x + u * sx, y + v * sy),
+        Offset(x + (u + patchSize) * sx, y + (v + patchSize) * sy),
+      ).inflate(1).intersect(area);
+      if (bounds.isEmpty) continue;
+      for (var ty = bounds.top.floor() ~/ tileSize; ty * tileSize < bounds.bottom; ty++) {
+        for (var tx = bounds.left.floor() ~/ tileSize; tx * tileSize < bounds.right; tx++) {
+          result.add(ty * columns + tx);
+        }
+      }
+    }
+    return result;
+  }
+
   /// Materialize only tiles intersecting this pose and the visible document area.
   Future<Map<int, Uint32List>> render(
     int canvasWidth,
@@ -555,6 +582,7 @@ class PhotoLayer {
     int tileSize, {
     Picture? artwork,
     Rect? clip,
+    Set<int>? onlyTiles,
   }) async {
     final picture = artwork ?? await recordArtwork();
     try {
@@ -573,6 +601,7 @@ class PhotoLayer {
       final cols = (canvasWidth + tileSize - 1) ~/ tileSize;
       for (var ty = top; ty * tileSize < bottom; ty++) {
         for (var tx = left; tx * tileSize < right; tx++) {
+          if (onlyTiles != null && !onlyTiles.contains(ty * cols + tx)) continue;
           final rec = PictureRecorder();
           final c = Canvas(rec);
           c.clipRect(

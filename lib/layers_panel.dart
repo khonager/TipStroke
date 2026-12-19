@@ -1092,7 +1092,7 @@ class _LayerControlsState extends State<_LayerControls>
     if (photo == null || photo.retouch.isEmpty || importing) return;
     setState(() => importing = true);
     try {
-      if (await doc.placePhoto(index, photo.withRetouch(const {})) && mounted) {
+      if (await doc.resetPhotoRetouch(index) && mounted) {
         update(true);
       }
     } catch (error) {

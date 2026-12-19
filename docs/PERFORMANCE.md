@@ -732,6 +732,28 @@ per-frame reconstruction. The benchmark alternated the two implementations for
 11 measured iterations after three warmups. It covers in-memory transform and
 mask metadata. Document I/O, tile inflation and painting are additional costs.
 
+## Resetting photo colors
+
+Smudge and Color Push share the original image attachment with the other
+image tools. An untouched photo has no retouch pixel buffers. Each modified
+64 × 64 source patch uses 16 KiB of RGBA data, plus bookkeeping and any
+earlier versions retained by Undo. The editor displays the existing canvas
+tiles between edits. There is no background restore task.
+
+**Reset Smudge and Color Push** follows the current photo's edits back through
+Undo and reuses the original tile buffers when the entire chain is available.
+The reset itself is one undoable edit. With incomplete history, flat photos
+at native size or smaller can decode the original once and render only tiles
+overlapping edited patches. Rotated, magnified, cropped or warped photos
+use the full render if the original tiles are unavailable.
+
+A local Linux Flutter test used a 2048 × 2048 two-color PNG with three short
+smudges across the color boundary. Median reset times over five runs after
+one warmup were 255 ms for full placement, 0.065 ms with complete history and
+63 ms after reopening. These timings cover the document operation only.
+Opening the file, painting the screen, autosave and the Undo between runs
+were outside the timer. Device performance and image contents will vary.
+
 ## New drawing size
 
 The Max one-layer square uses up to two viewport areas of pixels, rounded down to
