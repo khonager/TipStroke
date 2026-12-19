@@ -3,6 +3,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ink_lab/main.dart' show DrawingPage;
 import 'package:ink_lab/pixel_tip_preview.dart';
 import 'package:ink_lab/sketch.dart';
 
@@ -14,6 +15,12 @@ void main() {
   ) async {
     final view = CanvasSnapshot(tester);
     await view.open(Sketch(width: 32, height: 32));
+    // The canvas and tip groups load independently.
+    final dynamic editor = tester.state(find.byType(DrawingPage));
+    for (var i = 0; i < 100 && editor.brushPrefs == null; i++) {
+      await view.cycle();
+    }
+    expect(editor.brushPrefs, isNotNull);
     final button = find.bySemanticsIdentifier('editor-current-tip');
     final dock = find.descendant(
       of: button,
@@ -34,6 +41,8 @@ void main() {
     expect(adjusted.size, greaterThan(1));
     expect(adjusted.opacity, lessThan(1));
     await tester.tap(button);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Open tip library'));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField), 'dither');
     await tester.pump();
