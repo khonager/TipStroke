@@ -1,5 +1,7 @@
 # TipStroke work board
 
+**Image transforms** · Move and crop reuse the image picture and a foreground picture for normal stacks with up to 512 foreground tiles. Clipping, complex blending and larger foregrounds keep the tile compositor. [Tests](../test/photo_motion_preview_test.dart) cover live opacity, cancellation, a single undo and foreground order. Next, measure drag latency on device with large imports.
+
 **CI · Mobile builds** routes Flutter engine requests past Maven Central after a release build hit HTTP 429. The iPhone and iPad test jobs now build before booting the simulator. Check the [Android dev release](../.github/workflows/dev-release.yml), [simulator tests](../.github/workflows/flutter-lab-ios.yml) and [codec round trip](../.github/workflows/flutter-media-codecs.yml) on the next push for runner timings and results.
 
 **Animation · Portrait tablets** now reserve separate space for the timeline, tip dock and selection controls. [Tablet tests](../test/tablet_timeline_test.dart) cover both physical turns, portrait windows, safe insets, enlarged text, frame selection, scrubbing and Motion guides. Verify the layout with a pen on a landscape-locked Android tablet and an iPad.

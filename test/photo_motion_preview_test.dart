@@ -71,6 +71,63 @@ Future<Sketch> scene({required bool foreground}) async {
 }
 
 void main() {
+  testWidgets('phone transform retains both pictures and commits crop, drag and opacity together', (t) async {
+    final view = CanvasSnapshot(t);
+    await view.open((await t.runAsync(() => scene(foreground: true)))!);
+    await t.binding.setSurfaceSize(const Size(390, 844));
+    await t.pumpAndSettle();
+    final live = view.paper.widget.doc as Sketch;
+    live.selectLayer(1);
+    live.setOnionPreview(false);
+    final original = live.layerPhoto(1)!;
+    final undo = live.undoCount;
+    for (final apply in [false, true]) {
+      final result = view.paper.transformPhoto() as Future<bool>;
+      for (var i = 0; i < 80 && view.paper.motionOverlay == null; i++) {
+        await view.cycle();
+      }
+      final image = view.paper.motionOverlay.image;
+      final front = view.paper.motionOverlay.foreground;
+      expect(front, isNotNull);
+      await t.dragFrom(view.screen(28, 56), view.screen(40, 56) - view.screen(28, 56));
+      await t.pump();
+      expect(view.paper.motionOverlay.pose.x, closeTo(40, .01));
+      await t.tap(find.byTooltip('Crop image'));
+      await t.pumpAndSettle();
+      await t.tap(find.byTooltip('Clear crop'));
+      await t.pumpAndSettle();
+      await t.dragFrom(view.screen(31, 49), view.screen(49, 63) - view.screen(31, 49));
+      await t.pump();
+      final crop = view.paper.motionOverlay.pose.crop as List<double>;
+      expect(crop[0], closeTo(7 / 32, .01));
+      expect(crop[5], closeTo(19 / 24, .01));
+      await t.tap(find.byTooltip('Image opacity'));
+      await t.pumpAndSettle();
+      await t.tap(find.byKey(const ValueKey('transform-photo-opacity')));
+      await t.pumpAndSettle();
+      expect(view.paper.motionOverlay.opacity, closeTo(.5, .02));
+      expect(view.paper.motionOverlay.image, same(image));
+      expect(view.paper.motionOverlay.foreground, same(front));
+      expect(live.layerOpacity(1), 1);
+      expect(live.layerPhoto(1), same(original));
+      await t.tap(find.text(apply ? 'Apply transform' : 'Cancel'));
+      for (var i = 0; i < 80 && view.paper.motionOverlay != null; i++) {
+        await view.cycle();
+      }
+      expect(await result, apply);
+      if (apply) {
+        expect(live.layerOpacity(1), closeTo(.5, .02));
+        expect(live.layerPhoto(1)!.crop, crop);
+        expect(live.undoCount, undo + 1);
+        live.undo();
+      }
+      expect(live.layerPhoto(1), same(original));
+      expect(live.layerOpacity(1), 1);
+      expect(live.undoCount, undo);
+    }
+    await view.close();
+  });
+
   test('long moving photos keep late cels compressed and editable', () async {
     final doc = Sketch(width: 640, height: 640);
     final src = img.Image(width: 32, height: 32, numChannels: 4)

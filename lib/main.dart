@@ -4409,7 +4409,34 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
     });
   }
 
-  ({PhotoLayer pose, ui.Picture image, double opacity})? motionOverlay;
+  ({PhotoLayer pose, ui.Picture image, double opacity, ui.Picture? foreground})? motionOverlay;
+
+  Future<ui.Picture> _recordPhotoForeground(int layer, Set<int> keys, bool Function() open) async {
+    final doc = widget.doc;
+    const edge = Sketch.tileSize;
+    final recorder = ui.PictureRecorder();
+    final canvas = Canvas(recorder);
+    final paint = Paint()..isAntiAlias = false;
+    try {
+      for (final key in keys) {
+        if (!open()) break;
+        final pixels = doc.photoForegroundTile(key, layer);
+        if (pixels == null) continue;
+        final result = Completer<ui.Image>();
+        ui.decodeImageFromPixels(tileBgra(pixels, edge, 1), edge, edge,
+            ui.PixelFormat.bgra8888, result.complete);
+        final image = await result.future;
+        canvas.drawImage(image, Offset(
+          (key % doc.columns * edge).toDouble(),
+          (key ~/ doc.columns * edge).toDouble(),
+        ), paint);
+        image.dispose();
+      }
+      return recorder.endRecording();
+    } finally {
+      if (recorder.isRecording) recorder.endRecording().dispose();
+    }
+  }
 
   Future<bool> recordMotion(int end, RecordingTiming timing) =>
       _photoGesture(end, timing);
@@ -4450,15 +4477,17 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
     PhotoLayer? meshPose;
     var open = true;
     Future<void>? lastRender;
-    final onTop =
-        doc.activeLayerOnTop &&
+    ui.Picture? foreground;
+    final keys = doc.activeLayerOnTop ? <int>{} : doc.photoForegroundKeys(layer);
+    final retained =
+        keys != null && doc.activeLayerVisible &&
         doc.layerClip(layer) == null &&
         !Iterable<int>.generate(
           doc.layerCount,
         ).any((i) => doc.layerClip(i) == layer) &&
         doc.layerBlendMode(layer) == LayerBlendMode.normal &&
         !original.coverageOnly;
-    Future<void> preview(PhotoLayer pose) async {
+    Future<void> preview(PhotoLayer pose, double opacity) async {
       if (!open || !mounted) return;
       final ui.Picture source;
       if (identical(pose.warp, original.warp)) {
@@ -4473,17 +4502,21 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
         meshPose = pose;
       }
       if (!open || !mounted) return;
-      if (onTop) {
-        // A single retained source picture tracks the pointer immediately. Its
-        // usual position is removed from the cached stack for this preview.
-        if (motionOverlay == null) doc.previewPhotoTiles(layer, {});
-        setState(
-          () => motionOverlay = (
-            pose: pose,
-            image: source,
-            opacity: doc.effectiveLayerOpacity(layer),
-          ),
+      if (retained) {
+        if (motionOverlay == null) {
+          if (keys.isNotEmpty) {
+            foreground = await _recordPhotoForeground(layer, keys, () => mounted && open);
+            if (!open || !mounted) return;
+          }
+          doc.previewPhotoTiles(layer, {}, separateForeground: foreground != null);
+        }
+        motionOverlay = (
+          pose: pose,
+          image: source,
+          opacity: opacity * doc.groupOpacity(layer),
+          foreground: foreground,
         );
+        _schedule();
       } else {
         final tiles = await pose.render(
           doc.width,
@@ -4493,6 +4526,9 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
           clip: _visibleDocumentRect(),
         );
         if (!open || !mounted) return;
+        if (end == null) {
+          doc.previewLayerAppearance(layer, opacity, doc.layerBlendMode(layer));
+        }
         doc.previewPhotoTiles(layer, tiles);
         _schedule();
       }
@@ -4517,18 +4553,21 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
           if (starting && !(Offset.zero & area).contains(local)) return null;
           return logical(local);
         },
-        preview: (pose) => lastRender = preview(pose),
+        preview: (pose, opacity) => lastRender = preview(pose, opacity),
       );
     } finally {
       open = false;
       doc.previewPhotoTiles(layer, null);
-      if (mounted) setState(() => motionOverlay = null);
+      if (!retained && end == null) doc.clearLayerAppearancePreview();
+      motionOverlay = null;
+      if (mounted) _schedule();
       // The control surface already reported rendering errors. Release the
       // picture after any outstanding tile rasterization has stopped using it.
       await lastRender?.then<void>(
         (_) {},
         onError: (Object _, StackTrace _) {},
       );
+      foreground?.dispose();
       warpSource?.dispose();
       meshPicture?.dispose();
       for (final picture in artworkByFilter.values) {
@@ -5835,7 +5874,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
                   _processing,
                   mediaImage,
                   nativeVideo,
-                  motionOverlay,
+                  () => motionOverlay,
                   filterOverlay,
                   imageFor,
                   _opacityTexturesFor,
@@ -5976,7 +6015,7 @@ class _CanvasPainter extends CustomPainter {
   ) : super(repaint: repaint);
   final ui.Image? mediaImage;
   final bool nativeVideo;
-  final ({PhotoLayer pose, ui.Picture image, double opacity})? motionOverlay;
+  final ({PhotoLayer pose, ui.Picture image, double opacity, ui.Picture? foreground})? Function() motionOverlay;
   final ({ui.Image image, double opacity})? filterOverlay;
   final FillFeedback fillFeedback;
   final Sketch doc;
@@ -6144,7 +6183,7 @@ class _CanvasPainter extends CustomPainter {
           ..color = Colors.white.withValues(alpha: draft.opacity),
       );
     }
-    final motion = motionOverlay;
+    final motion = motionOverlay();
     if (motion != null) {
       final photo = motion.pose;
       // A mesh already contains its source mask. Flat masked pictures still
@@ -6158,6 +6197,7 @@ class _CanvasPainter extends CustomPainter {
       }
       photo.drawArtwork(canvas, motion.image);
       if (isolate) canvas.restore();
+      if (motion.foreground case final front?) canvas.drawPicture(front);
     }
     processing.paint(canvas, scale);
     fillFeedback.drawPreparation(canvas, scale);

@@ -301,6 +301,17 @@ class PhotoLayer {
     });
   }
 
+  /// Normalized coordinates after warping, before positioning the image.
+  PhotoLayer withCrop(Rect? rect) => PhotoLayer._(
+    original, width, height, encodedLength, masks,
+    x, y, scale, angle, stretchX, stretchY, filtered,
+    rect == null ? null : List.unmodifiable([
+      rect.left, rect.top, rect.right, rect.top,
+      rect.right, rect.bottom, rect.left, rect.bottom,
+    ]),
+    warp, coverageOnly,
+  );
+
   PhotoLayer withTransformOptions({
     bool flipX = false,
     bool flipY = false,
@@ -337,7 +348,6 @@ class PhotoLayer {
   bool hasSameArtwork(PhotoLayer other) =>
       identical(original, other.original) &&
       identical(masks, other.masks) &&
-      identical(crop, other.crop) &&
       identical(warp, other.warp) &&
       width == other.width &&
       height == other.height &&
@@ -369,10 +379,10 @@ class PhotoLayer {
     }
   }
 
-  /// Draws the cropped, warped and masked source in its own coordinate system.
+  /// Records the warped and masked source in its own coordinate system.
   /// Motion previews can reuse this picture for every pose without decoding again.
   Future<Picture> recordArtwork({Image? warpSource}) async {
-    if (warp == null) return _recordFlatArtwork(clipCrop: true);
+    if (warp == null) return _recordFlatArtwork(smooth: filtered);
     final source = warpSource ?? await prepareWarpSource();
     try {
       return _recordMesh(source);
@@ -391,7 +401,7 @@ class PhotoLayer {
         height,
       );
     }
-    final picture = await _recordFlatArtwork(clipCrop: false);
+    final picture = await _recordFlatArtwork(smooth: false);
     try {
       return await picture.toImage(width, height);
     } finally {
@@ -409,7 +419,7 @@ class PhotoLayer {
     canvas.clipPath(path..close());
   }
 
-  Future<Picture> _recordFlatArtwork({required bool clipCrop}) async {
+  Future<Picture> _recordFlatArtwork({required bool smooth}) async {
     final source = await _decode(
       Uint8List.sublistView(original, 0, encodedLength),
       width,
@@ -418,11 +428,10 @@ class PhotoLayer {
     final recorder = PictureRecorder();
     final canvas = Canvas(recorder);
     final paint = Paint()
-      ..filterQuality = clipCrop && filtered
+      ..filterQuality = smooth
           ? FilterQuality.low
           : FilterQuality.none;
     try {
-      if (clipCrop) _clipCrop(canvas);
       canvas.drawImage(source, Offset.zero, paint);
       paint.blendMode = BlendMode.dstOut;
       var pos = encodedLength;
@@ -474,7 +483,6 @@ class PhotoLayer {
     try {
       final recorder = PictureRecorder();
       final canvas = Canvas(recorder);
-      _clipCrop(canvas);
       canvas.drawVertices(mesh, BlendMode.src, Paint()..shader = shader);
       return recorder.endRecording();
     } finally {
@@ -507,6 +515,8 @@ class PhotoLayer {
     canvas.rotate(angle * math.pi / 180);
     canvas.scale(scale * stretchX, scale * stretchY);
     canvas.translate(-width / 2, -height / 2);
+    // Crop is pose state. Reuse the same picture as its edges move.
+    _clipCrop(canvas);
     canvas.drawPicture(artwork);
     canvas.restore();
   }

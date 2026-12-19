@@ -1,5 +1,7 @@
 import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
+
 import 'tip_icon.dart';
 import 'photo_layer.dart';
 import 'gesture_options.dart';
@@ -9,6 +11,7 @@ import 'warp_mesh.dart';
 
 enum _PhotoTool {
   move('Move', Icons.open_with),
+  crop('Crop', Icons.crop),
   stretch('Stretch', Icons.aspect_ratio),
   distort('Distort', Icons.crop_free),
   warp('Warp', Icons.grid_4x4),
@@ -35,7 +38,7 @@ Future<bool> recordPhotoGesture(
   required double Function() viewScale,
   required Offset Function(Offset document) toGlobal,
   required Offset? Function(Offset global, {required bool starting}) toDocument,
-  required Future<void> Function(PhotoLayer pose) preview,
+  required Future<void> Function(PhotoLayer pose, double opacity) preview,
 }) async =>
     await showGeneralDialog<bool>(
       context: context,
@@ -75,7 +78,7 @@ class _PhotoMotion extends StatefulWidget {
   final RecordingTiming timing;
   final Offset? Function(Offset global, {required bool starting}) toDocument;
   final Offset Function(Offset document) toGlobal;
-  final Future<void> Function(PhotoLayer pose) preview;
+  final Future<void> Function(PhotoLayer pose, double opacity) preview;
   @override
   State<_PhotoMotion> createState() => _PhotoMotionState();
 }
@@ -85,8 +88,74 @@ class _PhotoMotionState extends State<_PhotoMotion>
   late final start = widget.doc.selectedFrame;
   late final original = widget.doc.layerPhoto(widget.doc.activeLayer)!;
   late PhotoLayer pose = original;
-  bool get changed =>
-      widget.end == null ? !identical(pose, original) : samples.length >= 2;
+  late final initialOpacity = widget.doc.layerOpacity(widget.doc.activeLayer);
+  late double opacity = initialOpacity;
+  bool showOpacity = false;
+  Offset? cropAnchor;
+  Rect? movingCrop;
+  Rect cropBox(PhotoLayer photo) {
+    final points = photo.crop;
+    if (points == null) return const Rect.fromLTWH(0, 0, 1, 1);
+    var bounds = Rect.fromPoints(
+      Offset(points[0], points[1]),
+      Offset(points[2], points[3]),
+    );
+    for (var i = 4; i < 8; i += 2) {
+      final pt = Offset(points[i], points[i + 1]);
+      bounds = bounds.expandToInclude(Rect.fromPoints(pt, pt));
+    }
+    final clipped = bounds.intersect(const Rect.fromLTWH(0, 0, 1, 1));
+    return clipped.isEmpty ? const Rect.fromLTWH(0, 0, 1, 1) : clipped;
+  }
+
+  void beginCrop(Offset global) {
+    final rect = cropBox(initial);
+    movingCrop = null;
+    cropAnchor = anchorUV;
+    var nearest = 23.0;
+    for (final corner in [
+      rect.topLeft,
+      rect.topRight,
+      rect.bottomRight,
+      rect.bottomLeft,
+    ]) {
+      final distance =
+          (widget.toGlobal(initial.documentCoordinates(corner)) - global)
+              .distance;
+      if (distance < nearest) {
+        nearest = distance;
+        cropAnchor = rect.center * 2 - corner;
+      }
+    }
+    if (nearest == 23 && initial.crop != null && rect.contains(anchorUV!)) {
+      movingCrop = rect;
+    }
+  }
+
+  void cropTo(Offset focal) {
+    final uv = initial.imageCoordinates(focal);
+    final rect = movingCrop;
+    final Rect next;
+    if (rect != null) {
+      final delta = uv - anchorUV!;
+      next = rect.shift(
+        Offset(
+          delta.dx.clamp(-rect.left, 1 - rect.right),
+          delta.dy.clamp(-rect.top, 1 - rect.bottom),
+        ),
+      );
+    } else {
+      final box = Rect.fromPoints(cropAnchor!, uv);
+      next = box.intersect(const Rect.fromLTWH(0, 0, 1, 1));
+      if (next.width * initial.width < 1 || next.height * initial.height < 1)
+        return;
+    }
+    previewAction(initial.withCrop(next));
+  }
+
+  bool get changed => widget.end == null
+      ? !identical(pose, original) || opacity != initialOpacity
+      : samples.length >= 2;
   late final targets = PhotoSnapping(
     Rect.fromLTWH(
       0,
@@ -140,7 +209,8 @@ class _PhotoMotionState extends State<_PhotoMotion>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    if (widget.doc.photoAtFrame(widget.doc.activeLayer, start) == null) {
+    if (widget.end == null ||
+        widget.doc.photoAtFrame(widget.doc.activeLayer, start) == null) {
       refreshAfterLayout();
     }
   }
@@ -181,7 +251,7 @@ class _PhotoMotionState extends State<_PhotoMotion>
       while (mounted && queued != null) {
         final next = queued!;
         queued = null;
-        await widget.preview(next);
+        await widget.preview(next, opacity);
       }
     } catch (_) {
       if (mounted)
@@ -191,19 +261,36 @@ class _PhotoMotionState extends State<_PhotoMotion>
     }
   }
 
+  Offset? contact;
   void begin(ScaleStartDetails details) {
-    down = widget.toDocument(details.focalPoint, starting: true);
+    // ScaleStartDetails reports the position after touch slop. Keep the
+    // initial contact for handle hit testing and the first movement.
+    final start = details.pointerCount == 1 && widget.end == null
+        ? contact ?? details.focalPoint
+        : details.focalPoint;
+    contact = null;
+    down = widget.toDocument(start, starting: true);
     if (down == null) return;
     initial = unsnapped = pose;
     anchorUV = pose.imageCoordinates(down!);
     lastPoint = down;
     control = null;
+    if (tool == _PhotoTool.crop) beginCrop(start);
     if (widget.end == null && (tool.grid || tool == _PhotoTool.move)) {
-      var nearest = 36.0;
+      // Leave the center of small images available for dragging.
+      var nearest = tool.grid
+          ? 36.0
+          : math.min(
+              22.0,
+              math.min(
+                    (screenPoint(1, 0) - screenPoint(0, 0)).distance,
+                    (screenPoint(0, 1) - screenPoint(0, 0)).distance,
+                  ) *
+                  .28,
+            );
       for (var row = 0; row <= divisions; row++) {
         for (var col = 0; col <= divisions; col++) {
-          final distance =
-              (screenPoint(col, row) - details.focalPoint).distance;
+          final distance = (screenPoint(col, row) - start).distance;
           if (distance < nearest) {
             control = (col, row);
             nearest = distance;
@@ -258,7 +345,9 @@ class _PhotoMotionState extends State<_PhotoMotion>
       final previous = lastPoint;
       lastPoint = focal;
       if (previous == null || previous == focal) return;
-      if (tool == _PhotoTool.stretch) {
+      if (tool == _PhotoTool.crop) {
+        cropTo(focal);
+      } else if (tool == _PhotoTool.stretch) {
         previewAction(pose.stretchFrom(anchorUV!, previous, focal));
       } else {
         final from = pose.imageCoordinates(previous);
@@ -331,16 +420,29 @@ class _PhotoMotionState extends State<_PhotoMotion>
   }
 
   void previewAction(PhotoLayer next) {
-    setState(() {
-      if (!identical(next.warp, pose.warp) &&
-          (identical(next, original) || next.warp == null)) {
-        mesh = next.warp == null
-            ? WarpMesh.identity()
-            : WarpMesh.fromCoordinates(next.warp!);
-      }
-      pose = next;
-      error = null;
-    });
+    final rebuild =
+        !changed ||
+        identical(next, original) ||
+        error != null ||
+        tool.brush ||
+        tool.grid ||
+        next.filtered != pose.filtered ||
+        (pose.crop == null) != (next.crop == null) ||
+        (pose.stretchX == 1) != (next.stretchX == 1) ||
+        (pose.stretchY == 1) != (next.stretchY == 1);
+    if (!identical(next.warp, pose.warp) &&
+        (identical(next, original) || next.warp == null)) {
+      mesh = next.warp == null
+          ? WarpMesh.identity()
+          : WarpMesh.fromCoordinates(next.warp!);
+    }
+    pose = next;
+    error = null;
+    if (rebuild) {
+      setState(() {});
+    } else {
+      guideRevision.value++;
+    }
     queued = pose;
     showLatest();
   }
@@ -421,7 +523,11 @@ class _PhotoMotionState extends State<_PhotoMotion>
     try {
       final end = widget.end;
       final result = end == null
-          ? await widget.doc.placePhoto(widget.doc.activeLayer, pose)
+          ? await widget.doc.placePhoto(
+              widget.doc.activeLayer,
+              pose,
+              opacity: opacity,
+            )
           : await widget.doc.recordImageMotion(
               samples,
               start,
@@ -449,24 +555,48 @@ class _PhotoMotionState extends State<_PhotoMotion>
     child: Stack(
       children: [
         Positioned.fill(
-          child: GestureDetector(
-            key: ValueKey(
-              widget.end == null
-                  ? 'transform-photo-on-canvas'
-                  : 'record-photo-on-canvas',
+          child: Listener(
+            onPointerDown: (event) => contact = event.position,
+            onPointerUp: (_) => contact = null,
+            onPointerCancel: (_) => contact = null,
+            child: GestureDetector(
+              key: ValueKey(
+                widget.end == null
+                    ? 'transform-photo-on-canvas'
+                    : 'record-photo-on-canvas',
+              ),
+              behavior: HitTestBehavior.opaque,
+              onScaleStart: applying ? null : begin,
+              onScaleUpdate: applying ? null : update,
+              onScaleEnd: applying
+                  ? null
+                  : (_) {
+                      clock.stop();
+                      down = null;
+                      if (tool.brush) setState(() => lastPoint = null);
+                    },
             ),
-            behavior: HitTestBehavior.opaque,
-            onScaleStart: applying ? null : begin,
-            onScaleUpdate: applying ? null : update,
-            onScaleEnd: applying
-                ? null
-                : (_) {
-                    clock.stop();
-                    down = null;
-                    if (tool.brush) setState(() => lastPoint = null);
-                  },
           ),
         ),
+        if (tool == _PhotoTool.crop)
+          Positioned.fill(
+            child: IgnorePointer(
+              child: CustomPaint(
+                painter: _CropGuides(guideRevision, () {
+                  final rect = cropBox(pose);
+                  return [
+                    for (final corner in [
+                      rect.topLeft,
+                      rect.topRight,
+                      rect.bottomRight,
+                      rect.bottomLeft,
+                    ])
+                      overlayPoint(pose.documentCoordinates(corner)),
+                  ];
+                }),
+              ),
+            ),
+          ),
         if (widget.end == null &&
             (tool.grid ||
                 tool == _PhotoTool.move ||
@@ -506,6 +636,26 @@ class _PhotoMotionState extends State<_PhotoMotion>
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
+                    if (showOpacity)
+                      Row(
+                        children: [
+                          const SizedBox(width: 12),
+                          Text('Opacity ${(opacity * 100).round()}%'),
+                          Expanded(
+                            child: Slider(
+                              key: const ValueKey('transform-photo-opacity'),
+                              value: opacity,
+                              onChanged: applying
+                                  ? null
+                                  : (value) {
+                                      setState(() => opacity = value);
+                                      queued = pose;
+                                      showLatest();
+                                    },
+                            ),
+                          ),
+                        ],
+                      ),
                     if (tool == _PhotoTool.warp)
                       Wrap(
                         spacing: 4,
@@ -584,6 +734,8 @@ class _PhotoMotionState extends State<_PhotoMotion>
                     Text(
                       error ??
                           switch (tool) {
+                            _PhotoTool.crop =>
+                              'Drag to crop. Move the box or pull its corners.',
                             _PhotoTool.stretch =>
                               'Drag a side or corner to stretch the image.',
                             _PhotoTool.distort || _PhotoTool.warp =>
@@ -600,6 +752,24 @@ class _PhotoMotionState extends State<_PhotoMotion>
                       Wrap(
                         alignment: WrapAlignment.center,
                         children: [
+                          IconButton(
+                            tooltip: 'Image opacity',
+                            isSelected: showOpacity,
+                            icon: const TipIcon(Icons.opacity),
+                            onPressed: applying
+                                ? null
+                                : () => setState(
+                                    () => showOpacity = !showOpacity,
+                                  ),
+                          ),
+                          if (tool == _PhotoTool.crop)
+                            IconButton(
+                              tooltip: 'Clear crop',
+                              icon: const TipIcon(Icons.crop_original),
+                              onPressed: applying || pose.crop == null
+                                  ? null
+                                  : () => previewAction(pose.withCrop(null)),
+                            ),
                           IconButton(
                             tooltip: pose.filtered
                                 ? 'Bilinear sampling'
@@ -658,7 +828,10 @@ class _PhotoMotionState extends State<_PhotoMotion>
                                 (
                                   Icons.restore,
                                   'Reset image transform',
-                                  () => previewAction(original),
+                                  () {
+                                    opacity = initialOpacity;
+                                    previewAction(original);
+                                  },
                                 ),
                               ])
                             IconButton(
@@ -668,8 +841,9 @@ class _PhotoMotionState extends State<_PhotoMotion>
                             ),
                         ],
                       ),
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
+                    Wrap(
+                      alignment: WrapAlignment.center,
+                      crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
                         if (widget.end == null)
                           IconButton(
@@ -782,4 +956,43 @@ class _PhotoGuides extends CustomPainter {
 
   @override
   bool shouldRepaint(_PhotoGuides oldDelegate) => true;
+}
+
+class _CropGuides extends CustomPainter {
+  _CropGuides(Listenable changes, this.corners) : super(repaint: changes);
+  final List<Offset> Function() corners;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final points = corners();
+    final path = Path()..addPolygon(points, true);
+    canvas.drawPath(
+      Path.combine(
+        PathOperation.difference,
+        Path()..addRect(Offset.zero & size),
+        path,
+      ),
+      Paint()..color = Colors.black38,
+    );
+    final edge = Paint()..style = PaintingStyle.stroke;
+    canvas.drawPath(
+      path,
+      edge
+        ..color = Colors.black87
+        ..strokeWidth = 3,
+    );
+    canvas.drawPath(
+      path,
+      edge
+        ..color = Colors.white
+        ..strokeWidth = 1.5,
+    );
+    for (final point in points) {
+      canvas.drawCircle(point, 6, Paint()..color = Colors.white);
+      canvas.drawCircle(point, 6, edge..color = Colors.black87);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_CropGuides oldDelegate) => true;
 }

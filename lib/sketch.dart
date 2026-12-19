@@ -1594,6 +1594,27 @@ class Sketch {
     return result;
   }
 
+  // Ordinary source-over paint above a moving photo can be composited
+  // once and drawn above the retained picture for the entire gesture.
+  // Bound the extra texture memory. Complex stacks use normal tile rendering.
+  Set<int>? photoForegroundKeys(int index) {
+    if (_hasOnionNeighbors || _videoEdit != null || previewMediaAbove.isNotEmpty) return null;
+    final keys = <int>{};
+    for (final layer in _layers.skip(index + 1)) {
+      if (!layer.shown) continue;
+      if (layer.blendMode != LayerBlendMode.normal || layer.clipSourceId != null) return null;
+      for (final key in layer.existingTiles.keys) {
+        keys.add(key ~/ _stride * columns + key % _stride);
+        if (keys.length > 512) return null;
+      }
+    }
+    return keys;
+  }
+
+  Uint32List? photoForegroundTile(int tile, int index) =>
+      _compositeTile(tile, fromLayer: index + 1);
+
+  int? _motionEnd;
   _Layer? _motionLayer;
   Map<int, Uint32List>? _motionTiles;
 
@@ -1617,6 +1638,10 @@ class Sketch {
     if (layer == null || layer.id != layerId) return false;
     _motionTiles?.keys.forEach(_touch);
     layer.tiles.keys.forEach(_touch);
+    if (_motionEnd != null) {
+      _motionEnd = null;
+      _touchDisplay();
+    }
     _motionTiles = null;
     _motionLayer = null;
     return true;
@@ -1624,7 +1649,7 @@ class Sketch {
 
   /// Only the on-screen compositor opts into this draft. Saves, exports and
   /// history continue to read the original cel until the recording is applied.
-  void previewPhotoTiles(int layerIndex, Map<int, Uint32List>? tiles) {
+  void previewPhotoTiles(int layerIndex, Map<int, Uint32List>? tiles, {bool separateForeground = false}) {
     final layer = _layers[layerIndex];
     if (tiles == null) {
       clearPhotoPreview(layer.id);
@@ -1634,6 +1659,11 @@ class Sketch {
       _motionLayer!.tiles.keys.forEach(_touch);
     }
     (_motionTiles ?? layer.tiles).keys.forEach(_touch);
+    final end = separateForeground ? layerIndex : null;
+    if (_motionEnd != end) {
+      _motionEnd = end;
+      _touchDisplay();
+    }
     _motionLayer = layer;
     _motionTiles = {
       for (final e in tiles.entries)
@@ -1677,6 +1707,7 @@ class Sketch {
     bool showPhotoPreview = false,
     bool showAppearancePreview = false,
     int? beforeLayer,
+    int fromLayer = 0,
     (int, double)? opacityOverride,
   }) {
     final key = (index ~/ columns) * _stride + index % columns;
@@ -1707,14 +1738,14 @@ class Sketch {
           tile[y * tileSize + x] = media(ox + x, oy + y);
     }
 
-    var start = 0;
+    var start = fromLayer;
     if (opacityLayer > 0 && _opacityPrefix.containsKey(key)) {
       start = opacityLayer;
       result = _opacityPrefix[key];
       hasPainted = result != null;
     }
 
-    final end = beforeLayer ?? _layers.length;
+    final end = beforeLayer ?? (showPhotoPreview ? _motionEnd : null) ?? _layers.length;
     final layeredMedia = includeBackground && previewMediaAbove.isNotEmpty;
     for (var index = start; index <= end; index++) {
       if (layeredMedia && index > 0) {
@@ -4630,9 +4661,11 @@ class Sketch {
     bool importing = false,
     AnimationCelBudget? importBudget,
     bool backgroundCel = false,
+    double? opacity,
     bool Function()? prepareCommit,
   }) async {
     final layer = _layers[index], prior = layer.photo;
+    if (opacity != null && (!opacity.isFinite || importing)) return false;
     final sharedBackground = layer.backgroundTiles != null;
     bool canEdit() => importing ||
         (!layer.locked && (mediaDrawingActive || sharedBackground));
@@ -4675,7 +4708,15 @@ class Sketch {
       return true;
     }
     final undoTiles = math.max(layer.tiles.length, painted.length);
-    final swap = _swapPhotoPlacement(layer, frame, next, painted);
+    final placement = _swapPhotoPlacement(layer, frame, next, painted);
+    var alternateOpacity = opacity?.clamp(0.0, 1.0);
+    void swap() {
+      placement();
+      if (alternateOpacity case final value?) {
+        alternateOpacity = layer.opacity;
+        layer.opacity = value;
+      }
+    }
     swap();
     _mediaCoverage = null;
     if (!importing) _remember(undoTiles, swap);
