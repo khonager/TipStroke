@@ -22,7 +22,7 @@ When ordinary freehand painting runs behind, a fine blue trail connects the last
 - Finger behavior comes from local `GestureSettings`. Defaults are one-finger drag to navigate, one-finger hold to pick color, two-finger tap to undo, and three-finger tap to redo. One-finger drag can instead be set to **Draw**, which treats a finger or passive capacitive pen as a full-pressure drawing pointer. Android reports both as touch, so they intentionally share this mode. Adding a second finger cancels the provisional touch mark and immediately hands the gesture to two-finger navigation.
 - Scroll the gesture's action list in Settings to reach every choice, including **Disabled** below **Redo** for one-finger drag.
 - One-finger drag can instead smudge the selected paint layer. Smudge exchanges premultiplied color and alpha between pickup and destination: fully painted areas blend without losing coverage, while transparent edges transport existing pigment instead of creating more. It snapshots only affected tiles and groups the whole finger gesture into one undo transaction.
-- Image transform mode temporarily takes priority over configured finger actions. One-finger drag moves the selected image; two-finger translation, pinch, and twist move, resize, and rotate it. When one finger of a two-finger transform lifts, the gesture rebases to the remaining finger so continued movement is smooth and does not jump. Leaving transform mode restores the configured actions.
+- While transforming an image, use the pen or one finger to edit it. Two fingers pan, pinch and rotate the canvas even if they land on the image. When one finger lifts the other stays idle until release. The next contact edits the image again. Motion recording retains its separate image gestures.
 - Resize canvas mode places native drag handles at all four corners and edge midpoints. Dragging a handle changes the corresponding document edges in whole pixels, with each side clamped to 16–8192 px. The preview shows added paper and shades cropped pixels; Cancel leaves the document untouched, and Apply commits the previewed bounds.
 - Two or more fingers continue to pan, zoom, and rotate the camera simultaneously; rotation can be locked. Scaling and rotation are anchored at the gesture centroid, so the document point between the fingers remains beneath that point while pinching. After a moved multi-finger gesture loses a pointer, navigation rebases to the remaining finger so a configured one-finger drag can continue without a jump.
 - In the shared editor, quickly pinch inward with two fingers and release to fit the canvas to its saved orientation. When rotation ends, the nearest 90° turn becomes that page’s default. A slight tilt stays in the current view until Fit or reopen. Rotate back to change the default again. The ordinary pinch still zooms continuously while both fingers are down. A slow pinch, a substantial rebound, a third finger, or a canceled gesture leaves the manual camera position in place.
@@ -177,7 +177,7 @@ artwork. Saving/exporting during the reveal includes the complete fill and later
 strokes. A drop outside the canvas, a transparent color, or an identical seed color
 changes nothing.
 
-Drawing-progress recording stores an image transform only when the last finger releases it (or a cancelled gesture retains its final position). Drag/pinch/twist intermediate positions remain visible live but do not create replay steps.
+Drawing-progress recording stores the applied image transform as a single edit. Intermediate poses and canvas navigation create no replay steps.
 
 In **Layers**, tap the stacked pictures beside **Arrange layers** to open **Layer previews**. The sample shows the active layer. Choose **Whole canvas** to see where marks sit on the page or **Artwork only** to fit each layer’s painted pixels. Empty layers keep the page shape. **Canvas color** follows the drawing’s paper color and opacity. **None** lets the panel show through. **Checkerboard**, **Black** and **White** provide fixed alternatives. The defaults are **Whole canvas** and **Canvas color**. These preferences apply across drawings and leave artwork, undo history and exports unchanged.
 
@@ -354,9 +354,13 @@ To draw directly on an imported photo with ordinary brushes, expand the image la
 
 The Layers **＋ Layer** button immediately creates a paint layer; **Import image** creates an image layer. On Android and iOS, **Gallery → Settings → Image import picker** saves your choice of Photos (default) or Files for layer images and brush shape/grain images. Android uses the system document picker on devices without a photo picker. Expand the image layer and choose **Move, resize or rotate image**, or **Options → Transform image**. For numeric placement and mask controls, use **Options → Edit image values and mask**.
 
-**Move** drags the image. Pull a corner for proportional scaling, or use two fingers to move, pinch and rotate. **Crop** lets you drag out a rectangle, move it or resize its corners. **Clear crop** reveals the full image again. Tap the droplet in the top bar for live layer opacity. Opacity affects every frame of the layer. The crop and position follow the current image cel. **Apply transform** saves these changes as one undo step. **Cancel** discards the preview. **Stretch** scales along the image axes. Distort moves a corner with perspective; Warp moves control points on a selectable 2×2, 4×4, or 8×8 cell grid. Push moves a local area; Bulge enlarges features and creates spherical bulges; Pinch shrinks features. Adjust **Area size** to control the affected radius (relative to image height); the circle appears while dragging. Two fingers always move/scale/rotate the image regardless of the selected photo tool.
+**Move** drags the image. Pull a white corner dot to scale proportionally. Drag the circular handle below the image to rotate. Two fingers control the canvas in every image tool. You can zoom out to reach a handle that's off screen, and the canvas keeps your view when you finish.
 
-Optional **Snap** aligns image bounds to canvas/visible photo edges and centers within 10 screen dp, and rotation to 15-degree increments or another visible photo's angle within 3 degrees. Unsnapped gesture coordinates are retained so magnets release smoothly. Snapping applies in Move and two-finger navigation. Reset restores the initial pose, crop, opacity and sampling. Flip horizontal, Flip vertical, Rotate 45° and Fit to canvas share the pending edit. Fit preserves the current proportions, rotation and deformation and centers the resulting bounds within the canvas. Bilinear switches to Nearest neighbor when disabled; it is saved with each image transform.
+**Crop** lets you drag out a rectangle, move it or resize its corners. **Clear crop** reveals the full image again. Adjust opacity on the bottom toolbar or tap the droplet to show the slider on compact screens. Opacity affects every frame of the layer. The crop and position follow the current image cel. The checkmark applies the changes as one undo step. Switching tools or opening Layers also finishes the edit. The X, Back or Undo discards the preview.
+
+**Warp** moves control points on a 1×1, 2×2, 4×4 or 8×8 grid. Open **More image actions** for the other tools. **Stretch** scales along the image axes. **Distort** moves a corner with perspective. **Push** moves a local area, **Bulge** enlarges features and **Pinch** shrinks them. **Area** adjusts the radius relative to image height. A circle shows the radius while dragging.
+
+Optional **Image snapping** aligns image bounds to canvas/visible photo edges and centers within 10 screen dp, and rotation to 15-degree increments or another visible photo's angle within 3 degrees. Unsnapped gesture coordinates are retained so magnets release smoothly. Snapping applies to image edits in Move. The canvas follows its own rotation lock. Reset restores the initial pose, crop, opacity and sampling. Flip horizontal, Flip vertical, Rotate 45° and Fit to canvas share the pending edit. Fit preserves the current proportions, rotation and deformation and centers the resulting bounds within the canvas. Bilinear switches to Nearest neighbor when disabled; it is saved with each image transform.
 
 For composites, import the source photos as separate layers, lower opacity to align landmarks, reshape with Push/Bulge/Pinch, finish editing, and erase unwanted image regions. Draw the reference on a paint layer above. This is manual compositing; it does not generate missing anatomy or blend two subjects automatically.
 
@@ -478,18 +482,9 @@ Colors embedded in the top toolbar share its surface, without a second pill or b
 
 ### Transform toolbar icons
 
-Image and raster-selection transforms share an icon toolbar with short captions,
-accessible action names, and hold-to-show hints. Freeform, Uniform, Distort, and
-Warp occupy the first row; Push/Bulge/Pinch live under More tools. The second row
-contains flip, rotate, fit, interpolation, and reset icons. Interpolation opens
-an explicit Nearest neighbor/Bilinear menu. Warp reveals the existing mesh-size
-choices. Image Snapping opens settings with an enable switch, angle spacing,
-and strength. Check finishes/applies; the selection's close icon cancels. Exact
-size and arbitrary selection rotation are expandable so the canvas stays visible.
-Both panels cap their width at 528 dp and use compact 64 dp-wide buttons with
-at least 48 dp touch targets. Landscape image transforms sit 8 dp above the
-bottom safe area (plus any open timeline); portrait retains clearance for the
-bottom drawing controls. Tool rows scroll horizontally on narrower screens.
+The image toolbar floats above the bottom safe area. It replaces the bottom drawing controls and temporarily hides the timeline. Wide layouts display tool names and the opacity slider. In landscape the side rail remains available when space permits.
+
+The raster-selection transform toolbar shows Freeform, Uniform, Distort and Warp in the first row. Push, Bulge and Pinch live under More tools. The second row contains flip, rotate, fit, interpolation and reset icons. Interpolation opens a Nearest neighbor/Bilinear menu. Exact size and arbitrary selection rotation are expandable. Tool rows scroll horizontally on narrow screens.
 
 Media timeline playback keeps drawing coverage cached across raster cel decoding and
 eviction: only artwork edits change the content revision. Hardware-video scrubbing

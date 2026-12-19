@@ -70,7 +70,97 @@ Future<Sketch> scene({required bool foreground}) async {
   return doc;
 }
 
+Future<void> extra(WidgetTester tester, String label) async {
+  await tester.tap(find.byTooltip('More image actions'));
+  await tester.pumpAndSettle();
+  final action = find.text(label);
+  await tester.ensureVisible(action);
+  await tester.pumpAndSettle();
+  await tester.tap(action);
+  await tester.pumpAndSettle();
+}
+
 void main() {
+  testWidgets('bottom rotation and two-finger camera are independent on a tablet', (t) async {
+    final view = CanvasSnapshot(t);
+    final seed = (await t.runAsync(() async {
+      final doc = await scene(foreground: false);
+      await doc.placePhoto(1, doc.layerPhoto(1)!.resetShape().withCrop(null));
+      return doc;
+    }))!;
+    await view.open(seed);
+    await t.binding.setSurfaceSize(const Size(1100, 700));
+    await t.pumpAndSettle();
+    final live = view.paper.widget.doc as Sketch;
+    final original = live.layerPhoto(1)!;
+    final undo = live.undoCount;
+    final result = view.paper.transformPhoto() as Future<bool>;
+    for (var i = 0; i < 80 && view.paper.motionOverlay == null; i++) {
+      await view.cycle();
+    }
+    expect(find.byKey(const ValueKey('dock-select')).hitTestable(), findsOneWidget);
+    expect(find.text('Layers').hitTestable(), findsOneWidget);
+    expect(find.byKey(const ValueKey('transform-photo-opacity')).hitTestable(), findsOneWidget);
+    final center = view.screen(28, 56);
+    final bottom = view.screen(28, 68) + const Offset(0, 36);
+    final handle = await t.startGesture(bottom);
+    await handle.moveTo(center + Offset(-(bottom - center).dy, 0));
+    await t.pump();
+    await handle.up();
+    await view.cycle();
+    final turned = view.paper.motionOverlay.pose as PhotoLayer;
+    expect(turned.angle, closeTo(90, .01));
+    expect(turned.x, closeTo(original.x, .001));
+    expect(turned.y, closeTo(original.y, .001));
+    expect(turned.scale, original.scale);
+    expect(view.paper.rotation, 0);
+
+    for (final mode in ['Move', 'Crop', 'Warp']) {
+      await t.tap(find.byTooltip('$mode image'));
+      await t.pumpAndSettle();
+      final before = view.screen(28, 56);
+      final zoom = view.paper.zoom as double;
+      final rotation = view.paper.rotation as double;
+      final a = await t.startGesture(before - const Offset(40, 0));
+      final b = await t.startGesture(before + const Offset(40, 0));
+      await a.moveTo(before + const Offset(-35, -8));
+      await b.moveTo(before + const Offset(55, 8));
+      await t.pump();
+      await a.up();
+      await b.moveBy(const Offset(35, 40));
+      await b.up();
+      await view.cycle();
+      expect(view.paper.zoom, greaterThan(zoom));
+      expect(view.paper.rotation, greaterThan(rotation));
+      expect((view.screen(28, 56) - before - const Offset(10, 0)).distance, lessThan(.01));
+      expect(view.paper.motionOverlay.pose, same(turned));
+    }
+    final camera = view.screen(28, 56);
+    await t.binding.handlePopRoute();
+    await view.cycle();
+    expect(await result, isFalse);
+    expect(view.screen(28, 56), camera);
+    expect(live.layerPhoto(1), same(original));
+    expect(live.undoCount, undo);
+
+    final next = view.paper.transformPhoto() as Future<bool>;
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const ValueKey('transform-photo-opacity')));
+    await t.pump();
+    await t.tap(find.bySemanticsIdentifier('editor-layers'));
+    for (var i = 0; i < 80 && find.byKey(const ValueKey('transform-photo-on-canvas')).evaluate().isNotEmpty; i++) {
+      await view.cycle();
+    }
+    await t.pumpAndSettle();
+    expect(await next, isTrue);
+    expect(live.layerOpacity(1), closeTo(.5, .02));
+    expect(live.undoCount, undo + 1);
+    expect(find.byTooltip('Expand settings for ${live.layerName(1)}'), findsOneWidget);
+    await t.binding.handlePopRoute();
+    await t.pumpAndSettle();
+    await view.close();
+  });
+
   testWidgets('phone transform retains both pictures and commits crop, drag and opacity together', (t) async {
     final view = CanvasSnapshot(t);
     await view.open((await t.runAsync(() => scene(foreground: true)))!);
@@ -110,7 +200,7 @@ void main() {
       expect(view.paper.motionOverlay.foreground, same(front));
       expect(live.layerOpacity(1), 1);
       expect(live.layerPhoto(1), same(original));
-      await t.tap(find.text(apply ? 'Apply transform' : 'Cancel'));
+      await t.tap(find.byTooltip(apply ? 'Apply transform' : 'Cancel'));
       for (var i = 0; i < 80 && view.paper.motionOverlay != null; i++) {
         await view.cycle();
       }
@@ -332,9 +422,11 @@ void main() {
       }
 
       Future<void> deform(String mode, double x, double y) async {
-        final button = find.byTooltip('$mode image');
-        await t.ensureVisible(button);
-        await t.tap(button);
+        if (mode == 'Warp') {
+          await t.tap(find.byTooltip('Warp image'));
+        } else {
+          await extra(t, mode);
+        }
         await t.pump();
         final gesture = await t.startGesture(view.screen(x, y));
         await gesture.moveTo(view.screen(x + 3, y));
@@ -353,7 +445,8 @@ void main() {
 
       final before = live.undoCount;
       await open();
-      final resize = await t.startGesture(view.screen(16, 44));
+      // A fingertip can land beside the smaller dot and still scale.
+      final resize = await t.startGesture(view.screen(16, 44) + const Offset(12, 8));
       await resize.moveTo(view.screen(13, 41));
       await t.pump();
       await resize.moveTo(view.screen(9, 38));
@@ -363,14 +456,23 @@ void main() {
       final scaled = view.paper.motionOverlay.pose as PhotoLayer;
       expect(scaled.scale, greaterThan(original.scale));
       expect([scaled.x, scaled.y], [original.x, original.y]);
-      await t.tap(find.byTooltip('Reset image shape'));
+      await extra(t, 'Reset image transform');
+      final center = view.screen(26.8, 56);
+      final bottom = view.screen(26.8, 68) + const Offset(0, 36);
+      await t.dragFrom(bottom, center + Offset((bottom - center).dy, 0) - bottom);
+      await view.cycle();
+      final turned = view.paper.motionOverlay.pose as PhotoLayer;
+      expect(turned.angle, closeTo(-90, .01));
+      final pivot = turned.documentCoordinates(const Offset(.4625, .5));
+      expect((pivot - const Offset(26.8, 56)).distance, lessThan(.01));
+      await extra(t, 'Reset image shape');
       for (var i = 0; i < 20; i++) await view.cycle();
       final reset = view.paper.motionOverlay.pose as PhotoLayer;
       expect(reset.warp, isNull);
       expect(reset.original, same(original.original));
       expect(reset.crop, original.crop);
-      expect(reset.scale, scaled.scale);
-      await t.tap(find.text('Cancel'));
+      expect(reset.scale, turned.scale);
+      await t.tap(find.byTooltip('Cancel'));
       await view.cycle();
       expect(live.layerPhoto(1), same(original));
       expect(live.undoCount, before);
@@ -378,10 +480,10 @@ void main() {
         await open();
         final corner = mode == 'Distort';
         await deform(mode, corner ? 16 : 32, corner ? 44 : 56);
-        await t.tap(find.text(mode == 'Pinch' ? 'Apply transform' : 'Cancel'));
+        await t.tap(find.byTooltip(mode == 'Pinch' ? 'Apply transform' : 'Cancel'));
         for (
           var i = 0;
-          i < 80 && find.text('Apply transform').evaluate().isNotEmpty;
+          i < 80 && find.byKey(const ValueKey('transform-photo-on-canvas')).evaluate().isNotEmpty;
           i++
         ) {
           await view.cycle();
@@ -422,7 +524,7 @@ void main() {
       find.byKey(const ValueKey('transform-photo-on-canvas')),
       findsOneWidget,
     );
-    await tester.tap(find.byTooltip('Image snapping'));
+    await extra(tester, 'Image snapping');
     await tester.pumpAndSettle();
     await tester.tap(find.text('Snap to canvas and images'));
     await tester.tap(find.text('45°'));
@@ -448,15 +550,15 @@ void main() {
     expect(repaints, greaterThan(0));
     expect(live.layerPhoto(1)!.x, original.x);
     expect(live.undoCount, before);
-    await tester.tap(find.text('Apply transform'));
+    await tester.tap(find.byTooltip('Apply transform'));
     for (
       var i = 0;
-      i < 80 && find.text('Apply transform').evaluate().isNotEmpty;
+      i < 80 && find.byKey(const ValueKey('transform-photo-on-canvas')).evaluate().isNotEmpty;
       i++
     ) {
       await view.cycle();
     }
-    expect(find.text('Apply transform'), findsNothing);
+    expect(find.byTooltip('Apply transform'), findsNothing);
     expect(live.layerPhoto(1)!.x, greaterThan(40));
     expect(live.layerPhoto(1)!.original, original.original);
     expect(live.undoCount, before + 1);
@@ -480,19 +582,18 @@ void main() {
       'Rotate image 45°',
       'Reset image transform',
     ]) {
-      expect(find.byTooltip(action), findsOneWidget, reason: action);
-      await tester.tap(find.byTooltip(action));
+      await extra(tester, action);
       await view.cycle();
     }
-    expect(
-      tester
-          .widget<FilledButton>(
-            find.widgetWithText(FilledButton, 'Apply transform'),
-          )
-          .onPressed,
-      isNull,
-    );
-    await tester.tap(find.byTooltip('Stretch image'));
+    await tester.tap(find.byTooltip('Apply transform'));
+    await tester.pumpAndSettle();
+    expect(live.layerPhoto(1), same(original));
+    expect(live.undoCount, before);
+    await tester.tap(find.byTooltip('More selection actions'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Transform image'));
+    await tester.pumpAndSettle();
+    await extra(tester, 'Stretch');
     await tester.pump();
     final stretch = await tester.startGesture(view.screen(32, 56));
     await stretch.moveTo(view.screen(39, 56));
@@ -502,18 +603,17 @@ void main() {
     await stretch.up();
     await view.cycle();
     expect(live.layerPhoto(1), same(original));
-    await tester.tap(find.byTooltip('Nearest pixel sampling'));
+    await extra(tester, 'Nearest pixel sampling');
     await view.cycle();
-    expect(find.byTooltip('Bilinear sampling'), findsOneWidget);
-    await tester.tap(find.byTooltip('Flip image horizontally'));
-    await tester.tap(find.byTooltip('Rotate image 45°'));
-    await tester.tap(find.byTooltip('Fit image to canvas'));
+    await extra(tester, 'Flip image horizontally');
+    await extra(tester, 'Rotate image 45°');
+    await extra(tester, 'Fit image to canvas');
     await view.cycle();
     expect(live.layerPhoto(1), same(original));
-    await tester.tap(find.text('Apply transform'));
+    await tester.tap(find.byTooltip('Apply transform'));
     for (
       var i = 0;
-      i < 80 && find.text('Apply transform').evaluate().isNotEmpty;
+      i < 80 && find.byKey(const ValueKey('transform-photo-on-canvas')).evaluate().isNotEmpty;
       i++
     ) {
       await view.cycle();

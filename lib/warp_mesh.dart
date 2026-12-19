@@ -58,6 +58,7 @@ class WarpMesh {
   }
 
   static double _cross(Offset a, Offset b) => a.dx * b.dy - a.dy * b.dx;
+  Rect get bounds => _bounds;
   late final Rect _bounds = Rect.fromLTRB(
     points.map((p) => p.dx).reduce(math.min),
     points.map((p) => p.dy).reduce(math.min),

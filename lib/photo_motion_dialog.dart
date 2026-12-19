@@ -1,8 +1,12 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
-import 'fine_slider.dart';
 
+import 'display_rotation.dart';
+import 'editor_chrome.dart';
+import 'editor_panel.dart';
+import 'fine_slider.dart';
 import 'tip_icon.dart';
 import 'photo_layer.dart';
 import 'gesture_options.dart';
@@ -27,8 +31,42 @@ enum _PhotoTool {
   bool get grid => this == distort || this == warp;
 }
 
-/// Record over the existing canvas. It retains its pan, zoom, rotation and
-/// selected frame, and the route intercepts tools while the pose is provisional.
+/// Mounted in the workspace between the paper and the editor controls.
+/// The paper owns the camera and the lifetime of the retained preview.
+class PhotoTransformSession {
+  final _key = GlobalKey<_PhotoMotionState>();
+  final _result = Completer<bool>();
+  Future<bool> get result => _result.future;
+  late final Widget child;
+  final contacts = <int, Offset>{};
+  bool navigating = false;
+
+  void cancel() {
+    if (_key.currentState?.applying != true && !_result.isCompleted) {
+      _result.complete(false);
+    }
+  }
+
+  Future<bool> finish() async {
+    final state = _key.currentState;
+    if (state == null || state.applying || _result.isCompleted) return false;
+    await state.apply();
+    if (!_result.isCompleted) return false;
+    await result;
+    return true;
+  }
+
+  void cameraChanged({required bool refreshTiles}) {
+    final state = _key.currentState;
+    if (state == null || state.applying) return;
+    state.guideRevision.value++;
+    if (refreshTiles) {
+      state.queued = state.pose;
+      state.showLatest();
+    }
+  }
+}
+
 Future<bool> recordPhotoGesture(
   BuildContext context,
   Sketch doc,
@@ -40,24 +78,36 @@ Future<bool> recordPhotoGesture(
   required Offset Function(Offset document) toGlobal,
   required Offset? Function(Offset global, {required bool starting}) toDocument,
   required Future<void> Function(PhotoLayer pose, double opacity) preview,
-}) async =>
-    await showGeneralDialog<bool>(
-      context: context,
-      barrierColor: Colors.transparent,
-      transitionDuration: Duration.zero,
-      pageBuilder: (_, _, _) => _PhotoMotion(
-        doc,
-        end,
-        timing,
-        toDocument,
-        toGlobal,
-        preview,
-        gestures,
-        saveGestures,
-        viewScale,
-      ),
-    ) ??
-    false;
+  required Future<bool> Function(PhotoTransformSession) showInline,
+  required Widget Function(Widget, PhotoTransformSession) camera,
+}) async {
+  final session = end == null ? PhotoTransformSession() : null;
+  final editor = _PhotoMotion(
+    doc,
+    end,
+    timing,
+    toDocument,
+    toGlobal,
+    preview,
+    gestures,
+    saveGestures,
+    viewScale,
+    session,
+    camera,
+    key: session?._key,
+  );
+  if (session != null) {
+    session.child = editor;
+    return showInline(session);
+  }
+  return await showGeneralDialog<bool>(
+        context: context,
+        barrierColor: Colors.transparent,
+        transitionDuration: Duration.zero,
+        pageBuilder: (_, _, _) => editor,
+      ) ??
+      false;
+}
 
 class _PhotoMotion extends StatefulWidget {
   const _PhotoMotion(
@@ -70,7 +120,12 @@ class _PhotoMotion extends StatefulWidget {
     this.gestures,
     this.saveGestures,
     this.viewScale,
-  );
+    this.session,
+    this.camera, {
+    super.key,
+  });
+  final PhotoTransformSession? session;
+  final Widget Function(Widget, PhotoTransformSession) camera;
   final GestureOptions gestures;
   final Future<void> Function() saveGestures;
   final double Function() viewScale;
@@ -170,7 +225,27 @@ class _PhotoMotionState extends State<_PhotoMotion>
           if (widget.doc.photoAtFrame(i, start) case final photo?) photo,
     ],
   );
-  late PhotoLayer initial, unsnapped;
+  late PhotoLayer initial;
+  bool rotating = false, scaling = false;
+  late Offset rotationCenter;
+
+  // Paint and hit-test the very same frame in screen coordinates. A flip
+  // changes the artwork inside the frame, never the side with the handle.
+  _MoveFrame frame(Offset Function(Offset) project) {
+    var rect = mesh.bounds;
+    if (pose.crop != null) {
+      final clipped = rect.intersect(cropBox(pose));
+      if (!clipped.isEmpty) rect = clipped;
+    }
+    final top = pose.stretchY < 0 ? rect.bottom : rect.top;
+    final bottom = pose.stretchY < 0 ? rect.top : rect.bottom;
+    return _MoveFrame([
+      for (final y in [top, bottom])
+        for (final x in [rect.left, rect.right])
+          project(pose.documentCoordinates(Offset(x, y))),
+    ]);
+  }
+
   Offset? down;
   _PhotoTool tool = _PhotoTool.move;
   int grid = 4;
@@ -241,7 +316,7 @@ class _PhotoMotionState extends State<_PhotoMotion>
         (state == AppLifecycleState.inactive ||
             state == AppLifecycleState.paused) &&
         ModalRoute.of(context)?.isCurrent == true) {
-      Navigator.pop(context);
+      cancel();
     }
   }
 
@@ -262,8 +337,19 @@ class _PhotoMotionState extends State<_PhotoMotion>
     }
   }
 
+  void cancel() {
+    if (widget.session case final session?) {
+      session.cancel();
+    } else {
+      Navigator.pop(context);
+    }
+  }
+
+  bool get navigating => widget.session?.navigating ?? false;
   Offset? contact;
   void begin(ScaleStartDetails details) {
+    if (widget.session != null && (navigating || details.pointerCount != 1))
+      return;
     // ScaleStartDetails reports the position after touch slop. Keep the
     // initial contact for handle hit testing and the first movement.
     final start = details.pointerCount == 1 && widget.end == null
@@ -272,23 +358,29 @@ class _PhotoMotionState extends State<_PhotoMotion>
     contact = null;
     down = widget.toDocument(start, starting: true);
     if (down == null) return;
-    initial = unsnapped = pose;
+    initial = pose;
     anchorUV = pose.imageCoordinates(down!);
     lastPoint = down;
     control = null;
     if (tool == _PhotoTool.crop) beginCrop(start);
-    if (widget.end == null && (tool.grid || tool == _PhotoTool.move)) {
+    rotating = scaling = false;
+    if (widget.session != null && tool == _PhotoTool.move) {
+      final box = frame(widget.toGlobal);
+      rotating = (start - box.rotate).distance <= 22;
+      if (rotating) {
+        rotationCenter =
+            widget.toDocument(box.center, starting: false) ??
+            Offset(initial.x, initial.y);
+      }
       // Leave the center of small images available for dragging.
-      var nearest = tool.grid
-          ? 36.0
-          : math.min(
-              22.0,
-              math.min(
-                    (screenPoint(1, 0) - screenPoint(0, 0)).distance,
-                    (screenPoint(0, 1) - screenPoint(0, 0)).distance,
-                  ) *
-                  .28,
-            );
+      final hit = math.min(
+        22.0,
+        (box.points.first - box.center).distance * .55,
+      );
+      scaling = !rotating && box.points.any((p) => (start - p).distance < hit);
+    }
+    if (tool.grid) {
+      var nearest = 36.0;
       for (var row = 0; row <= divisions; row++) {
         for (var col = 0; col <= divisions; col++) {
           final distance = (screenPoint(col, row) - start).distance;
@@ -306,37 +398,48 @@ class _PhotoMotionState extends State<_PhotoMotion>
   }
 
   void update(ScaleUpdateDetails details) {
+    if (widget.session != null && (navigating || details.pointerCount != 1))
+      return;
     final anchor = down,
         focal = widget.toDocument(details.focalPoint, starting: false);
     if (anchor == null || focal == null) return;
-    if (widget.end == null &&
-        tool == _PhotoTool.move &&
-        details.pointerCount == 1 &&
-        control != null) {
-      final previous = lastPoint!;
-      lastPoint = focal;
-      if (previous == focal) return;
-      final delta =
-          unsnapped.imageCoordinates(focal) -
-          unsnapped.imageCoordinates(previous);
-      final factor = math.exp(
-        delta.dx.abs() > delta.dy.abs()
-            ? delta.dx * (control!.$1 == 0 ? -2 : 2)
-            : delta.dy * (control!.$2 == 0 ? -2 : 2),
+    if (rotating || scaling) {
+      final center = rotating ? rotationCenter : Offset(initial.x, initial.y);
+      final from = anchor - center, to = focal - center;
+      if (from.distance < 1e-6 || to.distance < 1e-6) return;
+      final degrees = (to.direction - from.direction) * 180 / math.pi;
+      final raw = initial.angle + degrees;
+      final angle = raw + ((pose.angle - raw) / 360).round() * 360;
+      final scale = (initial.scale * to.distance / from.distance).clamp(
+        .001,
+        1000.0,
       );
-      unsnapped = unsnapped.positioned(
-        unsnapped.x,
-        unsnapped.y,
-        (unsnapped.scale * factor).clamp(.001, 1000),
-        unsnapped.angle,
+      var next = initial.positioned(
+        initial.x,
+        initial.y,
+        scaling ? scale : initial.scale,
+        rotating ? angle : initial.angle,
       );
-      var next = unsnapped;
       if (widget.gestures.imageSnapping) {
-        next = targets.align(
+        final aligned = targets.align(
           next,
           widget.gestures.imageSnapAngle,
           widget.gestures.imageSnapStrength,
           widget.viewScale(),
+        );
+        next = rotating
+            ? next.positioned(next.x, next.y, next.scale, aligned.angle)
+            : aligned;
+      }
+      if (rotating) {
+        // Keep the visible center fixed even for an off-center crop or mesh.
+        final pivot = initial.imageCoordinates(center);
+        final shift = center - next.documentCoordinates(pivot);
+        next = next.positioned(
+          next.x + shift.dx,
+          next.y + shift.dy,
+          next.scale,
+          next.angle,
         );
       }
       previewAction(next);
@@ -520,6 +623,9 @@ class _PhotoMotionState extends State<_PhotoMotion>
   }
 
   Future<void> apply() async {
+    if (applying || error != null) return;
+    final session = widget.session;
+    if (!changed) return cancel();
     setState(() => applying = true);
     try {
       final end = widget.end;
@@ -538,349 +644,528 @@ class _PhotoMotionState extends State<_PhotoMotion>
       if (!result) {
         throw StateError('The recording range changed.');
       }
-      if (mounted) Navigator.pop(context, true);
+      if (session != null) {
+        session._result.complete(true);
+      } else if (mounted) {
+        Navigator.pop(context, true);
+      }
     } catch (_) {
-      if (mounted)
-        setState(() {
-          applying = false;
-          error = widget.end == null
-              ? 'The image transform could not be applied.'
-              : 'Motion could not be recorded.';
-        });
+      if (!mounted) {
+        session?.cancel();
+        return;
+      }
+      setState(() {
+        applying = false;
+        error = widget.end == null
+            ? 'The image transform could not be applied.'
+            : 'Motion could not be recorded.';
+      });
     }
   }
 
   @override
-  Widget build(BuildContext context) => PopScope(
-    canPop: !applying,
-    child: Stack(
-      children: [
-        Positioned.fill(
-          child: Listener(
-            onPointerDown: (event) => contact = event.position,
-            onPointerUp: (_) => contact = null,
-            onPointerCancel: (_) => contact = null,
-            child: GestureDetector(
-              key: ValueKey(
-                widget.end == null
-                    ? 'transform-photo-on-canvas'
-                    : 'record-photo-on-canvas',
-              ),
-              behavior: HitTestBehavior.opaque,
-              onScaleStart: applying ? null : begin,
-              onScaleUpdate: applying ? null : update,
-              onScaleEnd: applying
-                  ? null
-                  : (_) {
-                      clock.stop();
-                      down = null;
-                      if (tool.brush) setState(() => lastPoint = null);
-                    },
-            ),
-          ),
+  Widget build(BuildContext context) {
+    final session = widget.session;
+    final gestures = Listener(
+      onPointerDown: (event) => contact = event.position,
+      onPointerUp: (_) => contact = null,
+      onPointerCancel: (_) => contact = null,
+      child: GestureDetector(
+        key: ValueKey(
+          session == null
+              ? 'record-photo-on-canvas'
+              : 'transform-photo-on-canvas',
         ),
-        if (tool == _PhotoTool.crop)
-          Positioned.fill(
-            child: IgnorePointer(
-              child: CustomPaint(
-                painter: _CropGuides(guideRevision, () {
-                  final rect = cropBox(pose);
-                  return [
-                    for (final corner in [
-                      rect.topLeft,
-                      rect.topRight,
-                      rect.bottomRight,
-                      rect.bottomLeft,
-                    ])
-                      overlayPoint(pose.documentCoordinates(corner)),
-                  ];
-                }),
-              ),
-            ),
-          ),
-        if (widget.end == null &&
-            (tool.grid ||
-                tool == _PhotoTool.move ||
-                (tool.brush && lastPoint != null)))
-          Positioned.fill(
-            child: IgnorePointer(
+        behavior: HitTestBehavior.opaque,
+        onScaleStart: applying ? null : begin,
+        onScaleUpdate: applying ? null : update,
+        onScaleEnd: applying
+            ? null
+            : (_) {
+                clock.stop();
+                down = null;
+                if (tool.brush) setState(() => lastPoint = null);
+              },
+      ),
+    );
+    return PopScope(
+      canPop: !applying,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          if (session == null) gestures else widget.camera(gestures, session),
+          if (session != null &&
+              (tool == _PhotoTool.move || tool == _PhotoTool.stretch))
+            IgnorePointer(
               child: CustomPaint(
                 key: const ValueKey('photo-transform-guides'),
-                painter: _PhotoGuides(
+                painter: _MoveGuides(
                   guideRevision,
-                  mesh,
-                  divisions,
-                  tool.grid || tool == _PhotoTool.move,
-                  (uv) => overlayPoint(pose.documentCoordinates(uv)),
-                  tool == _PhotoTool.push
-                      ? lastPoint
-                      : (anchorUV == null
-                            ? null
-                            : pose.documentCoordinates(anchorUV!)),
-                  overlayPoint,
-                  radius *
-                      pose.height *
-                      pose.scale *
-                      pose.stretchY.abs() *
-                      widget.viewScale(),
+                  () => frame(overlayPoint),
+                  tool == _PhotoTool.move,
                 ),
               ),
             ),
-          ),
-        if (widget.end == null)
-          SafeArea(
-            child: Align(
-              alignment: Alignment.bottomCenter,
-              child: Material(
-                color: Theme.of(context).colorScheme.surface,
-                borderRadius: BorderRadius.circular(12),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    if (showOpacity)
-                      Row(
-                        children: [
-                          const SizedBox(width: 12),
-                          Text('Opacity ${(opacity * 100).round()}%'),
-                          Expanded(
-                            child: FineSlider(
-                              sliderKey: const ValueKey('transform-photo-opacity'),
-                              value: opacity,
-                              onChanged: applying
-                                  ? null
-                                  : (value) {
-                                      setState(() => opacity = value);
-                                      queued = pose;
-                                      showLatest();
-                                    },
-                            ),
-                          ),
-                        ],
-                      ),
-                    if (tool == _PhotoTool.warp)
-                      Wrap(
-                        spacing: 4,
-                        children: [
-                          for (final count in [1, 2, 4, 8])
-                            ChoiceChip(
-                              label: Text('${count}×$count'),
-                              selected: grid == count,
-                              onSelected: applying
-                                  ? null
-                                  : (_) => setState(() => grid = count),
-                            ),
-                        ],
-                      ),
-                    if (tool.brush)
-                      Row(
-                        children: [
-                          Text('Area ${(radius * 100).round()}%'),
-                          Expanded(
-                            child: FineSlider(
-                              value: radius,
-                              min: .08,
-                              max: 1,
-                              onChanged: applying
-                                  ? null
-                                  : (v) => setState(() => radius = v),
-                            ),
-                          ),
-                        ],
-                      ),
-                    SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
-                      child: Row(
-                        children: [
-                          for (final item in _PhotoTool.values)
-                            Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 2,
-                              ),
-                              child: Tooltip(
-                                message: '${item.label} image',
-                                child: ChoiceChip(
-                                  avatar: TipIcon(item.icon, size: 18),
-                                  label: Text(item.label),
-                                  selected: item == tool,
-                                  showCheckmark: false,
-                                  onSelected: applying
-                                      ? null
-                                      : (_) => chooseTool(item),
-                                ),
-                              ),
-                            ),
-                        ],
-                      ),
-                    ),
-                  ],
+          if (tool == _PhotoTool.crop)
+            Positioned.fill(
+              child: IgnorePointer(
+                child: CustomPaint(
+                  painter: _CropGuides(guideRevision, () {
+                    final rect = cropBox(pose);
+                    return [
+                      for (final corner in [
+                        rect.topLeft,
+                        rect.topRight,
+                        rect.bottomRight,
+                        rect.bottomLeft,
+                      ])
+                        overlayPoint(pose.documentCoordinates(corner)),
+                    ];
+                  }),
                 ),
               ),
             ),
-          ),
-        SafeArea(
-          child: Align(
-            alignment: Alignment.topCenter,
-            child: Material(
-              elevation: 3,
-              borderRadius: BorderRadius.circular(12),
-              color: Theme.of(context).colorScheme.surface,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 4,
+          if (widget.end == null &&
+              (tool.grid || (tool.brush && lastPoint != null)))
+            Positioned.fill(
+              child: IgnorePointer(
+                child: CustomPaint(
+                  key: const ValueKey('photo-transform-guides'),
+                  painter: _PhotoGuides(
+                    guideRevision,
+                    mesh,
+                    divisions,
+                    tool.grid,
+                    (uv) => overlayPoint(pose.documentCoordinates(uv)),
+                    tool == _PhotoTool.push
+                        ? lastPoint
+                        : (anchorUV == null
+                              ? null
+                              : pose.documentCoordinates(anchorUV!)),
+                    overlayPoint,
+                    () =>
+                        radius *
+                        pose.height *
+                        pose.scale *
+                        pose.stretchY.abs() *
+                        widget.viewScale(),
+                  ),
                 ),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      error ??
-                          switch (tool) {
-                            _PhotoTool.crop =>
-                              'Drag to crop. Move the box or pull its corners.',
-                            _PhotoTool.stretch =>
-                              'Drag a side or corner to stretch the image.',
-                            _PhotoTool.distort || _PhotoTool.warp =>
-                              'Drag a grid handle to reshape the image.',
-                            _PhotoTool.push ||
-                            _PhotoTool.bulge ||
-                            _PhotoTool.pinch =>
-                              'Drag over the image to reshape it.',
-                            _ => 'Drag, pinch or turn the image on the canvas.',
-                          },
+              ),
+            ),
+          if (session != null)
+            dock(context)
+          else
+            SafeArea(
+              child: Align(
+                alignment: Alignment.topCenter,
+                child: ChromeIsland(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 4,
                     ),
-                    if (applying) const LinearProgressIndicator(),
-                    if (widget.end == null)
-                      Wrap(
-                        alignment: WrapAlignment.center,
-                        children: [
-                          IconButton(
-                            tooltip: 'Image opacity',
-                            isSelected: showOpacity,
-                            icon: const TipIcon(Icons.opacity),
-                            onPressed: applying
-                                ? null
-                                : () => setState(
-                                    () => showOpacity = !showOpacity,
-                                  ),
-                          ),
-                          if (tool == _PhotoTool.crop)
-                            IconButton(
-                              tooltip: 'Clear crop',
-                              icon: const TipIcon(Icons.crop_original),
-                              onPressed: applying || pose.crop == null
-                                  ? null
-                                  : () => previewAction(pose.withCrop(null)),
-                            ),
-                          IconButton(
-                            tooltip: pose.filtered
-                                ? 'Bilinear sampling'
-                                : 'Nearest pixel sampling',
-                            isSelected: pose.filtered,
-                            icon: const TipIcon(Icons.texture),
-                            onPressed: applying
-                                ? null
-                                : () => previewAction(
-                                    pose.withTransformOptions(
-                                      filtered: !pose.filtered,
-                                    ),
-                                  ),
-                          ),
-                          for (final (icon, label, action)
-                              in <(IconData, String, VoidCallback)>[
-                                (
-                                  Icons.flip,
-                                  'Flip image horizontally',
-                                  () => previewAction(
-                                    pose.withTransformOptions(flipX: true),
-                                  ),
-                                ),
-                                (
-                                  Icons.swap_vert,
-                                  'Flip image vertically',
-                                  () => previewAction(
-                                    pose.withTransformOptions(flipY: true),
-                                  ),
-                                ),
-                                (
-                                  Icons.rotate_right,
-                                  'Rotate image 45°',
-                                  () => previewAction(
-                                    pose.positioned(
-                                      pose.x,
-                                      pose.y,
-                                      pose.scale,
-                                      pose.angle + 45,
-                                    ),
-                                  ),
-                                ),
-                                (
-                                  Icons.fit_screen_outlined,
-                                  'Fit image to canvas',
-                                  fitToCanvas,
-                                ),
-                                if (pose.warp != null ||
-                                    pose.stretchX != 1 ||
-                                    pose.stretchY != 1)
-                                  (
-                                    Icons.grid_off,
-                                    'Reset image shape',
-                                    () => previewAction(pose.resetShape()),
-                                  ),
-                                (
-                                  Icons.restore,
-                                  'Reset image transform',
-                                  () {
-                                    opacity = initialOpacity;
-                                    previewAction(original);
-                                  },
-                                ),
-                              ])
-                            IconButton(
-                              tooltip: label,
-                              icon: TipIcon(icon),
-                              onPressed: applying ? null : action,
-                            ),
-                        ],
-                      ),
-                    Wrap(
-                      alignment: WrapAlignment.center,
-                      crossAxisAlignment: WrapCrossAlignment.center,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
                       children: [
-                        if (widget.end == null)
-                          IconButton(
-                            tooltip: 'Image snapping',
-                            isSelected: widget.gestures.imageSnapping,
-                            icon: const TipIcon(Icons.grid_off),
-                            selectedIcon: const TipIcon(Icons.grid_on),
-                            onPressed: applying ? null : snappingSettings,
-                          ),
-                        TextButton(
-                          onPressed: applying
-                              ? null
-                              : () => Navigator.pop(context),
-                          child: const Text('Cancel'),
+                        Text(
+                          error ??
+                              'Drag, pinch or turn the image on the canvas.',
                         ),
-                        FilledButton(
-                          onPressed: applying || !changed || error != null
-                              ? null
-                              : apply,
-                          child: Text(
-                            widget.end == null
-                                ? 'Apply transform'
-                                : 'Apply motion',
-                          ),
+                        if (applying) const LinearProgressIndicator(),
+                        Wrap(
+                          children: [
+                            TextButton(
+                              onPressed: applying ? null : cancel,
+                              child: const Text('Cancel'),
+                            ),
+                            FilledButton(
+                              onPressed: applying || !changed || error != null
+                                  ? null
+                                  : apply,
+                              child: const Text('Apply motion'),
+                            ),
+                          ],
                         ),
                       ],
                     ),
-                  ],
+                  ),
                 ),
               ),
             ),
+        ],
+      ),
+    );
+  }
+
+  Widget moreActions() => CanvasMenuButton<VoidCallback>(
+    tooltip: 'More image actions',
+    icon: const TipIcon(Icons.more_horiz),
+    onSelected: (action) => action(),
+    itemBuilder: (_) => [
+      for (final (icon, label, action) in <(IconData, String, VoidCallback)>[
+        for (final mode in [
+          if (tool.brush ||
+              tool == _PhotoTool.stretch ||
+              tool == _PhotoTool.distort)
+            _PhotoTool.warp,
+          _PhotoTool.stretch,
+          _PhotoTool.distort,
+          _PhotoTool.push,
+          _PhotoTool.bulge,
+          _PhotoTool.pinch,
+        ])
+          (mode.icon, mode.label, () => chooseTool(mode)),
+        (
+          widget.gestures.imageSnapping ? Icons.grid_on : Icons.grid_off,
+          'Image snapping',
+          snappingSettings,
+        ),
+        (
+          Icons.flip,
+          'Flip image horizontally',
+          () => previewAction(pose.withTransformOptions(flipX: true)),
+        ),
+        (
+          Icons.swap_vert,
+          'Flip image vertically',
+          () => previewAction(pose.withTransformOptions(flipY: true)),
+        ),
+        (
+          Icons.rotate_right,
+          'Rotate image 45°',
+          () => previewAction(
+            pose.positioned(pose.x, pose.y, pose.scale, pose.angle + 45),
           ),
         ),
-      ],
+        (Icons.fit_screen_outlined, 'Fit image to canvas', fitToCanvas),
+        (
+          Icons.texture,
+          pose.filtered ? 'Bilinear sampling' : 'Nearest pixel sampling',
+          () => previewAction(
+            pose.withTransformOptions(filtered: !pose.filtered),
+          ),
+        ),
+        if (pose.warp != null || pose.stretchX != 1 || pose.stretchY != 1)
+          (
+            Icons.grid_off,
+            'Reset image shape',
+            () => previewAction(pose.resetShape()),
+          ),
+        (
+          Icons.restore,
+          'Reset image transform',
+          () {
+            opacity = initialOpacity;
+            previewAction(original);
+          },
+        ),
+      ])
+        PopupMenuItem(
+          value: action,
+          child: Row(
+            children: [
+              TipIcon(icon, size: 18),
+              const SizedBox(width: 10),
+              Expanded(child: Text(label)),
+            ],
+          ),
+        ),
+    ],
+  );
+
+  Widget opacityControl() => Row(
+    children: [
+      const TipIcon(Icons.opacity),
+      Expanded(
+        child: SliderTheme(
+          data: SliderTheme.of(context).copyWith(
+            trackHeight: 4,
+            activeTrackColor: canvasAccent,
+            thumbColor: Colors.white,
+            thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 7),
+          ),
+          child: FineSlider(
+            sliderKey: const ValueKey('transform-photo-opacity'),
+            value: opacity,
+            inactiveColor: Colors.white24,
+            onChanged: (v) {
+              setState(() => opacity = v);
+              queued = pose;
+              showLatest();
+            },
+          ),
+        ),
+      ),
+      Text(
+        '${(opacity * 100).round()}%',
+        style: const TextStyle(fontFeatures: [FontFeature.tabularFigures()]),
+      ),
+    ],
+  );
+
+  Widget modeButton(_PhotoTool item, bool labels) {
+    final active = tool == item;
+    return Tooltip(
+      message: '${item.label} image',
+      child: Semantics(
+        button: true,
+        selected: active,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(12),
+          onTap: () => chooseTool(item),
+          child: Container(
+            height: 44,
+            constraints: const BoxConstraints(minWidth: 44),
+            padding: EdgeInsets.symmetric(horizontal: labels ? 12 : 4),
+            decoration: BoxDecoration(
+              color: active ? canvasAccent.withValues(alpha: .28) : null,
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                TipIcon(
+                  item.icon,
+                  color: active ? const Color(0xffffaa9d) : Colors.white,
+                ),
+                if (labels) ...[const SizedBox(width: 6), Text(item.label)],
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget actionBar({
+    required bool wide,
+    required bool labels,
+    required bool compactOpacity,
+  }) {
+    final third = tool == _PhotoTool.move || tool == _PhotoTool.crop
+        ? _PhotoTool.warp
+        : tool;
+    const divider = SizedBox(
+      height: 24,
+      child: VerticalDivider(width: 14, color: Colors.white24),
+    );
+    return ChromeIsland(
+      child: Padding(
+        padding: const EdgeInsets.all(4),
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              IconButton(
+                tooltip: 'Cancel',
+                icon: const TipIcon(Icons.close),
+                onPressed: cancel,
+              ),
+              if (wide) divider,
+              for (final item in [_PhotoTool.move, _PhotoTool.crop, third])
+                modeButton(item, labels),
+              if (wide) divider,
+              if (compactOpacity)
+                IconButton(
+                  tooltip: 'Image opacity',
+                  icon: const TipIcon(Icons.opacity),
+                  isSelected: showOpacity,
+                  onPressed: () => setState(() => showOpacity = !showOpacity),
+                )
+              else
+                SizedBox(width: 220, child: opacityControl()),
+              moreActions(),
+              if (applying)
+                const Padding(
+                  padding: EdgeInsets.all(8),
+                  child: SizedBox.square(
+                    dimension: 32,
+                    child: CircularProgressIndicator(),
+                  ),
+                )
+              else
+                IconButton.filled(
+                  tooltip: 'Apply transform',
+                  style: IconButton.styleFrom(
+                    backgroundColor: canvasAccent,
+                    foregroundColor: Colors.white,
+                  ),
+                  onPressed: error != null ? null : apply,
+                  icon: const TipIcon(Icons.check),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget dock(BuildContext context) => Padding(
+    // The editor header stays on the same edge of the glass.
+    padding: EdgeInsets.only(top: EditorDisplay.turnsOf(context) == 0 ? 0 : 68),
+    child: UprightPanel(
+      child: SafeArea(
+        minimum: const EdgeInsets.fromLTRB(6, 0, 6, 10),
+        child: LayoutBuilder(
+          builder: (context, box) {
+            final textSize = MediaQuery.textScalerOf(context).scale(13);
+            final wide = box.maxWidth >= 700;
+            final labels = box.maxWidth >= 800 && textSize <= 16;
+            final compactOpacity = !wide || textSize > 21;
+            return Align(
+              alignment: Alignment.bottomCenter,
+              child: AbsorbPointer(
+                absorbing: applying,
+                child: SingleChildScrollView(
+                  reverse: true,
+                  primary: false,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (error != null)
+                        ChromeIsland(
+                          child: Padding(
+                            padding: const EdgeInsets.all(10),
+                            child: Text(error!),
+                          ),
+                        ),
+                      if (tool == _PhotoTool.crop && pose.crop != null)
+                        ChromeIsland(
+                          child: IconButton(
+                            tooltip: 'Clear crop',
+                            icon: const TipIcon(Icons.crop_original),
+                            onPressed: () => previewAction(pose.withCrop(null)),
+                          ),
+                        ),
+                      if (tool == _PhotoTool.warp)
+                        ChromeIsland(
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              for (final count in [1, 2, 4, 8])
+                                TextButton(
+                                  onPressed: () => setState(() => grid = count),
+                                  style: TextButton.styleFrom(
+                                    foregroundColor: grid == count
+                                        ? canvasAccent
+                                        : Colors.white,
+                                  ),
+                                  child: Text('$count×$count'),
+                                ),
+                            ],
+                          ),
+                        ),
+                      if (tool.brush)
+                        ChromeIsland(
+                          child: SizedBox(
+                            width: 300,
+                            child: Row(
+                              children: [
+                                const SizedBox(width: 12),
+                                Text('Area ${(radius * 100).round()}%'),
+                                Expanded(
+                                  child: FineSlider(
+                                    value: radius,
+                                    min: .08,
+                                    max: 1,
+                                    onChanged: (v) =>
+                                        setState(() => radius = v),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      if (showOpacity && compactOpacity)
+                        ChromeIsland(
+                          child: Container(
+                            width: 300,
+                            padding: const EdgeInsets.symmetric(horizontal: 12),
+                            child: opacityControl(),
+                          ),
+                        ),
+                      const SizedBox(height: 6),
+                      actionBar(
+                        wide: wide,
+                        labels: labels,
+                        compactOpacity: compactOpacity,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            );
+          },
+        ),
+      ),
     ),
   );
+}
+
+class _MoveFrame {
+  _MoveFrame(this.points);
+  // Top left, top right, bottom left, bottom right in image space.
+  final List<Offset> points;
+  Offset get center => (points.first + points.last) / 2;
+  Offset get bottom => (points[2] + points[3]) / 2;
+  Offset get rotate {
+    final arm = bottom - center;
+    return bottom + arm * (36 / math.max(arm.distance, 1e-6));
+  }
+}
+
+class _MoveGuides extends CustomPainter {
+  _MoveGuides(Listenable changes, this.frame, this.rotate)
+    : super(repaint: changes);
+  final _MoveFrame Function() frame;
+  final bool rotate;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final box = frame(), p = box.points;
+    final line = Paint()
+      ..style = PaintingStyle.stroke
+      ..color = canvasAccent
+      ..strokeWidth = 1.5;
+    final white = Paint()..color = Colors.white;
+    final edge = Paint()
+      ..style = PaintingStyle.stroke
+      ..color = Colors.black87
+      ..strokeWidth = 1;
+    canvas.drawPath(Path()..addPolygon([p[0], p[1], p[3], p[2]], true), line);
+    for (final point in p) {
+      canvas.drawCircle(point, 3, white);
+      canvas.drawCircle(point, 3, edge);
+    }
+    if (!rotate) return;
+    final handle = box.rotate;
+    canvas.drawLine(box.bottom, handle, line);
+    canvas.drawCircle(handle, 12, white);
+    canvas.drawCircle(handle, 12, edge);
+    canvas.drawArc(
+      Rect.fromCircle(center: handle, radius: 5.8),
+      0,
+      math.pi * 1.6,
+      false,
+      edge
+        ..strokeWidth = 1.8
+        ..strokeCap = StrokeCap.round,
+    );
+    canvas.drawPath(
+      Path()..addPolygon([
+        handle + const Offset(0, -9),
+        handle + const Offset(5, -5),
+        handle + const Offset(0, -2),
+      ], true),
+      Paint()..color = Colors.black87,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_MoveGuides oldDelegate) => true;
 }
 
 class _PhotoGuides extends CustomPainter {
@@ -899,7 +1184,7 @@ class _PhotoGuides extends CustomPainter {
   final bool grid;
   final Offset Function(Offset) screen, toGlobal;
   final Offset? brushCenter;
-  final double radius;
+  final double Function() radius;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -913,8 +1198,8 @@ class _PhotoGuides extends CustomPainter {
       ..strokeWidth = 3;
     if (!grid) {
       if (brushCenter case final center?) {
-        canvas.drawCircle(toGlobal(center), radius, outline);
-        canvas.drawCircle(toGlobal(center), radius, line);
+        canvas.drawCircle(toGlobal(center), radius(), outline);
+        canvas.drawCircle(toGlobal(center), radius(), line);
       }
       return;
     }
@@ -989,8 +1274,8 @@ class _CropGuides extends CustomPainter {
         ..strokeWidth = 1.5,
     );
     for (final point in points) {
-      canvas.drawCircle(point, 6, Paint()..color = Colors.white);
-      canvas.drawCircle(point, 6, edge..color = Colors.black87);
+      canvas.drawCircle(point, 3, Paint()..color = Colors.white);
+      canvas.drawCircle(point, 3, edge..color = Colors.black87);
     }
   }
 
