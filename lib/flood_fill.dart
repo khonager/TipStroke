@@ -535,7 +535,7 @@ class PreparedFill {
     selection,
     layer.linkedColor,
     collectEdges: corners == null && !alphaLocked,
-    selecting: corners != null,
+    selecting: corners != null && !corners!.cleanEdges,
     texture: _texture,
   );
   // Accumulate coarse coverage by scanline, once for each reached span.
@@ -839,6 +839,16 @@ class PreparedFill {
   }
 
   void _underpaint(int x, int y, int value) {
+    // Reuse the fill's antialias classification for the automatic wand.
+    // Include each fringe pixel once without growing the flood through it.
+    if (corners case final outline?) {
+      if (reached(x, y)) return;
+      final bit = _bit(x, y);
+      (visited[_key(x, y)] ??= Uint8List(Sketch.tilePixels ~/ 8))[bit >> 3] |=
+          1 << (bit & 7);
+      outline.add(y, x, x + 1);
+      return;
+    }
     _setPixel(_key(x, y), _bit(x, y), value);
   }
 

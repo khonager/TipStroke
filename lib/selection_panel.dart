@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'fine_slider.dart';
 
 import 'tip_icon.dart';
 
@@ -23,7 +22,6 @@ class SelectionControls extends StatelessWidget {
     super.key,
     required this.doc,
     required this.selectionShape,
-    this.wandControls,
     required this.selectionOperation,
     required this.modifying,
     required this.onModify,
@@ -40,7 +38,6 @@ class SelectionControls extends StatelessWidget {
   final VoidCallback onTransform;
   final Sketch doc;
   final SelectionShape selectionShape;
-  final Widget? wandControls;
   final SelectionOperation selectionOperation;
   final bool modifying;
   final VoidCallback closeDraft, onShadow, redraw, edited, onModify;
@@ -239,17 +236,18 @@ class SelectionControls extends StatelessWidget {
                   onShape(shape);
                 },
               ),
-              _Picker<SelectionOperation>(
-                tooltip: 'Selection operation',
-                values: SelectionOperation.values,
-                selected: selectionOperation,
-                label: (op) =>
-                    op == SelectionOperation.replace ? 'New' : op.label,
-                choose: (op) {
-                  closeDraft();
-                  onOperation(op);
-                },
-              ),
+              if (selectionShape != SelectionShape.wand)
+                _Picker<SelectionOperation>(
+                  tooltip: 'Selection operation',
+                  values: SelectionOperation.values,
+                  selected: selectionOperation,
+                  label: (op) =>
+                      op == SelectionOperation.replace ? 'New' : op.label,
+                  choose: (op) {
+                    closeDraft();
+                    onOperation(op);
+                  },
+                ),
               if (selected)
                 action('Done', 'Finish modifying selection', () {
                   closeDraft();
@@ -300,7 +298,6 @@ class SelectionControls extends StatelessWidget {
               ),
           ],
         ),
-        if (wandControls != null) wandControls!,
         if (picking && selectionShape == SelectionShape.polygon)
           const Padding(
             padding: EdgeInsets.fromLTRB(8, 0, 8, 6),
@@ -364,65 +361,3 @@ class _Picker<T> extends StatelessWidget {
 }
 
 const gapWidths = [0, 1, 2, 3, 4, 8, 12, 16, 24, 32, 48, maxFillGap];
-
-class WandControls extends StatelessWidget {
-  const WandControls({
-    super.key,
-    required this.tolerance,
-    required this.gap,
-    required this.onTolerance,
-    required this.onGap,
-  });
-  final int tolerance, gap;
-  final ValueChanged<int> onTolerance, onGap;
-
-  @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.symmetric(horizontal: 10),
-    child: Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Wrap(
-          alignment: WrapAlignment.center,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          spacing: 16,
-          children: [
-            Text('Tolerance $tolerance'),
-            PopupMenuButton<int>(
-              tooltip: 'Wand gap closing',
-              onSelected: onGap,
-              itemBuilder: (_) => [
-                for (final width in gapWidths)
-                  CheckedPopupMenuItem(
-                    value: width,
-                    checked: gap == width,
-                    child: Text(width == 0 ? 'Off' : 'Close up to $width px'),
-                  ),
-              ],
-              child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 10),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Flexible(
-                      child: Text(gap == 0 ? 'Gaps off' : 'Gaps $gap px'),
-                    ),
-                    const TipIcon(Icons.expand_more, size: 16),
-                  ],
-                ),
-              ),
-            ),
-          ],
-        ),
-        FineSlider(
-          sliderKey: const ValueKey('wand-tolerance'),
-          value: tolerance.toDouble(),
-          max: 255,
-          divisions: 255,
-          label: 'Tolerance $tolerance',
-          onChanged: (v) => onTolerance(v.round()),
-        ),
-      ],
-    ),
-  );
-}

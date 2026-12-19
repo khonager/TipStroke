@@ -228,16 +228,10 @@ palette, and history controls.
 
 ### Selection and Reference strokes
 
-Tap **Select** to open the compact panel. The first picker offers Rectangle, Lasso, Ellipse, Polygon and Magic wand. The second offers New, Add, Subtract and Intersect. **Select all** covers the whole canvas. For a polygon, tap three or more corners and tap the first dot to close it. During a stylus rectangle or ellipse drag, hold a finger on the canvas to constrain it to a square or circle.
+Tap **Select** to open the compact panel. The first picker offers Rectangle, Lasso, Ellipse, Polygon and Magic wand. For shapes other than Magic wand, the second offers New, Add, Subtract and Intersect. **Select all** covers the whole canvas. For a polygon, tap three or more corners and tap the first dot to close it. During a stylus rectangle or ellipse drag, hold a finger on the canvas to constrain it to a square or circle.
 
 Choose **Select → Selection shape → Magic wand** and tap a visible paint layer.
-The wand selects connected pixels matching the tapped color and opacity.
-Adjust **Tolerance** before or after tapping. Zero requires an exact match.
-Higher values allow larger differences in each color channel and alpha, up to 255.
-**Gaps** optionally closes small breaks up to 64 document pixels for selection only.
-Use **Modify** with Add, Subtract or Intersect to combine areas. Adjustments
-recalculate the last tap against the original selection and leave paint untouched.
-
+Tap to add a connected area. Tap it again to remove just that area. Drag inside the selection to move it. The wand estimates color tolerance from nearby pixels, includes antialiased edges and cleans up small enclosed white or transparent slivers. With a pixel tip active it uses exact color matching and keeps single-pixel holes. The wand leaves the layer pixels untouched.
 
 With a selection active, **Modify** brings back the two pickers. Use New to replace the selection, Add to join areas, Subtract to remove part of it, or Intersect to keep the overlap. You can start inside the current boundary. Completing the shape returns to the action row. **Done** leaves Modify without drawing another shape.
 

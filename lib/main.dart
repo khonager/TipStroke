@@ -422,6 +422,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     colorAction: colorAction,
   );
   void _changeTool(VoidCallback change) {
+    _resetWand();
     _finishTransform();
     final before = _toolChoice;
     _clearTipPreview();
@@ -564,7 +565,6 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
   void dispose() {
     _shortcutScroll.dispose();
     _photoSession?.cancel();
-    _wandTimer?.cancel();
     doc.clearStrokeSession();
     _transform?.dispose();
     FileDrops.remove(context);
@@ -641,73 +641,70 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     }
   }
 
-  int _wandTolerance = 16, _wandGap = 0, _wandRequest = 0;
-  Timer? _wandTimer;
-  Offset? _wandSeed;
-  PixelSelection? _wandBase, _wandResult;
-  SelectionOperation _wandOperation = SelectionOperation.replace;
-  int? _wandGeneration, _wandLayer;
+  int _wandRequest = 0;
+  Future<void> _wandQueue = Future.value();
 
-  bool get _canRefineWand => _wandSeed != null &&
-      doc.generation == _wandGeneration && doc.activeLayer == _wandLayer &&
-      identical(doc.region, _wandResult);
+  final _wandParts = <PixelSelection>[];
+  PixelSelection? _wandCombined;
 
   void _resetWand() {
-    _wandTimer?.cancel();
     _wandRequest++;
-    _wandSeed = null;
-    _wandBase = _wandResult = null;
+    _wandParts.clear();
+    _wandCombined = null;
   }
 
-  Future<void> _selectConnected(Offset point, {bool refine = false}) async {
-    _wandTimer?.cancel();
-    if (!refine) {
-      _wandSeed = point;
-      _wandBase = _wandResult = doc.region;
-      _wandOperation = selectionOperation;
-      _wandGeneration = doc.generation;
-      _wandLayer = doc.activeLayer;
-    }
-    final request = ++_wandRequest;
-    final sketch = doc;
+  // Finish earlier taps before testing membership for the next one.
+  void _selectConnected(Offset point) {
+    final request = _wandRequest, sketch = doc, generation = doc.generation;
+    final layer = sketch.activeLayer, frame = sketch.selectedFrame;
     bool valid() => mounted && request == _wandRequest && identical(doc, sketch) &&
-        doc.tool == DrawingTool.select && selectionShape == SelectionShape.wand &&
-        !doc.hasFloatingMove && _transform == null && _canRefineWand;
-    final region = await sketch.smartSelection(
-      point.dx.floor(), point.dy.floor(),
-      tolerance: _wandTolerance, gap: _wandGap, continueWork: valid,
-    );
-    if (!valid()) return;
-    if (region == null) {
-      _resetWand();
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Tap inside a visible paint layer.')),
-      );
-      return;
-    }
-    setState(() {
-      doc.region = _wandResult = _wandBase?.combined(region, _wandOperation) ?? region;
-      _finishModification();
-    });
-  }
-
-  void _adjustWand({int? tolerance, int? gap}) {
-    setState(() {
-      _wandTolerance = tolerance ?? _wandTolerance;
-      _wandGap = gap ?? _wandGap;
-    });
-    if (!_canRefineWand) return;
-    _wandTimer?.cancel();
-    _wandRequest++;
-    if (tolerance != null && doc.width * doc.height > 262144) {
-      _wandTimer = Timer(const Duration(milliseconds: 75), () {
-        if (mounted && _canRefineWand && doc.tool == DrawingTool.select) {
-          _selectConnected(_wandSeed!, refine: true);
+        sketch.generation == generation && sketch.activeLayer == layer &&
+        sketch.selectedFrame == frame && sketch.tool == DrawingTool.select &&
+        selectionShape == SelectionShape.wand && !sketch.hasFloatingMove && _transform == null;
+    _wandQueue = _wandQueue.then((_) async {
+      if (!valid()) return;
+      final base = sketch.region;
+      final x = point.dx.floor(), y = point.dy.floor();
+      // Tapping a soft edge or repaired speck must remove the same region
+      // as tapping its center. Sampling that pixel again could select a
+      // different color or even the entire background.
+      if (!identical(_wandCombined, base)) {
+        _wandCombined = null;
+        _wandParts.clear();
+      }
+      final hit = _wandParts.lastIndexWhere((part) => part.contains(x, y));
+      if (hit >= 0) {
+        _wandParts.removeAt(hit);
+        PixelSelection? remaining;
+        for (final part in _wandParts) {
+          remaining = remaining?.combined(part, SelectionOperation.add) ?? part;
         }
+        setState(() {
+          sketch.region = _wandCombined = remaining;
+          _finishModification();
+        });
+        return;
+      }
+      final region = await sketch.smartSelection(x, y, automatic: true,
+          continueWork: () => valid() && identical(sketch.region, base));
+      if (!valid() || !identical(sketch.region, base)) return;
+      if (region == null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Tap inside a visible paint layer.')),
+        );
+        return;
+      }
+      final next = base == null ? region : base.combined(region,
+          base.contains(x, y) ? SelectionOperation.subtract : SelectionOperation.add);
+      setState(() {
+        if (base == null || _wandCombined != null) {
+          _wandParts.add(region);
+          _wandCombined = next;
+        }
+        sketch.region = next.bounds.isEmpty ? null : next;
+        _finishModification();
       });
-    } else {
-      _selectConnected(_wandSeed!, refine: true);
-    }
+    });
   }
 
   PixelSelection? _modifyingRegion;
@@ -2784,18 +2781,15 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
                 _modifyingRegion = doc.region;
               }
             }),
-            wandControls: selectionShape == SelectionShape.wand &&
-                (doc.region == null || _modifyingSelection || _canRefineWand)
-                ? WandControls(tolerance: _wandTolerance, gap: _wandGap,
-                    onTolerance: (v) => _adjustWand(tolerance: v),
-                    onGap: (v) => _adjustWand(gap: v))
-                : null,
             onShape: (value) => setState(() {
               _resetWand();
               selectionShape = value;
             }),
             onOperation: (value) => setState(() => selectionOperation = value),
-            redraw: () => setState(_finishModification),
+            redraw: () {
+              _resetWand();
+              setState(_finishModification);
+            },
             edited: () {
               _finishModification();
               _changed();
@@ -3986,7 +3980,8 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
     if (start == null) return;
     final delta = point - start;
     if (!moveDragged) {
-      if (delta.distance * base * zoom < 3) return;
+      final slop = widget.selectionShape == SelectionShape.wand ? kTouchSlop : 3.0;
+      if (delta.distance * base * zoom < slop) return;
       if (!widget.doc.hasFloatingMove && !widget.doc.beginFloatingMove())
         return;
       _movePreview ??= SelectionTransform(widget.doc, floating: true);
@@ -5944,7 +5939,11 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
         } else if (widget.doc.tool == DrawingTool.select) {
           if (moving) {
             dragMove(logical(e.localPosition));
-            if (!moveDragged && pickedUpPreviously) placeMove();
+            if (!moveDragged && pickedUpPreviously) {
+              placeMove();
+            } else if (!moveDragged && widget.selectionShape == SelectionShape.wand) {
+              widget.onWand(anchor ?? logical(e.localPosition));
+            }
           } else {
             final point = logical(e.localPosition);
             if (widget.selectionShape == SelectionShape.wand) {
