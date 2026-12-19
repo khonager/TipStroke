@@ -92,7 +92,7 @@ The iOS commands use Xcode, CocoaPods and `ios/Runner.xcworkspace` on macOS. [Sh
 
 ### GitHub releases
 
-Pull requests and pushes to `stable` are tested by GitHub Actions, with a debug APK attached to each successful CI run. Every push to `unstable` also tests, lints, and publishes a signed `TipStroke-dev.apk` to the rolling [dev prerelease](https://github.com/khonager/TipStroke/releases/tag/dev). Dev builds need no version edit or tag. They use the same signing key and package ID as stable builds, with an automatically increasing internal Android version code.
+Android CI runs Flutter and legacy tests separately from the debug APK build on pull requests and pushes to `stable` and `unstable`. Numbered stable releases require both test suites to pass. Development builds can ship with failing tests. Check Android CI for results. Each push to `unstable` independently builds, lints, verifies and publishes a signed `TipStroke-dev.apk` to the rolling [dev prerelease](https://github.com/khonager/TipStroke/releases/tag/dev). Dev builds need no version edit or tag. They use the same signing key and package ID as stable builds, with an automatically increasing internal Android version code.
 
 To publish a numbered stable release from `stable`:
 

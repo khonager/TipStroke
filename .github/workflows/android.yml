@@ -16,6 +16,11 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  tests:
+    uses: ./.github/workflows/android-tests.yml
+    permissions:
+      contents: read
+
   build:
     runs-on: ubuntu-latest
     steps:
@@ -32,10 +37,8 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
 
       - uses: ./.github/actions/setup-flutter
-      - name: Test Flutter and legacy formats and verify the shared debug APK
+      - name: Build, lint and verify the shared debug APK
         run: |
-          ./tipstroke test
-          ./tipstroke legacy-test
           legacy/gradlew -p legacy :drawing-android:lintDebug :core:compileCommonMainKotlinMetadata
           flutter build apk --debug --no-pub
           android/gradlew -p android :app:lintDebug

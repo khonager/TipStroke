@@ -51,15 +51,13 @@ jobs:
 
       - uses: ./.github/actions/setup-flutter
 
-      - name: Test and build signed dev APK
+      - name: Build and lint signed dev APK
         run: |
           export TIPSTROKE_VERSION_CODE=$(( $(date -u +%s) - 1577836800 ))
           base=$(awk -F '[ +]' '/^version: / {print $2}' pubspec.yaml)
           [[ "$base" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]
           export TIPSTROKE_VERSION_NAME="${BASH_REMATCH[1]}.${BASH_REMATCH[2]}.$((BASH_REMATCH[3]+1))-dev.$TIPSTROKE_VERSION_CODE"
           echo "TIPSTROKE_VERSION_NAME=$TIPSTROKE_VERSION_NAME" >> "$GITHUB_ENV"
-          flutter test --no-pub --concurrency=2
-          ./tipstroke legacy-test
           flutter build apk --release --no-pub
           android/gradlew -p android :app:lintRelease
 

@@ -60,6 +60,7 @@ jobs:
       - name: Build signed channel APK
         if: steps.source.outputs.exists != 'true'
         env:
+          CHANNEL: ${{ matrix.channel }}
           EMBEDDED_EDITOR: ${{ steps.source.outputs.embedded }}
           TIPSTROKE_SIGNING_KEY: ${{ secrets.TIPSTROKE_SIGNING_KEY }}
           TIPSTROKE_KEYSTORE_PASSWORD: ${{ secrets.TIPSTROKE_KEYSTORE_PASSWORD }}
@@ -75,17 +76,19 @@ jobs:
           export TIPSTROKE_VERSION_CODE=$(( $(date -u +%s) - 1577836800 ))
           apk=app/build/outputs/apk/release/app-release.apk
           if [[ -f android/settings.gradle.kts && -f pubspec.yaml ]]; then
-            flutter test --no-pub
+            if [[ "$CHANNEL" == stable ]]; then flutter test --no-pub; fi
             flutter build apk --release --no-pub
             android/gradlew -p android :app:lintRelease
             apk=build/app/outputs/flutter-apk/app-release.apk
             python3 tools/check-flutter-apk.py "$apk"
           elif [[ "$EMBEDDED_EDITOR" == true ]]; then
-            ./gradlew test lint
+            if [[ "$CHANNEL" == stable ]]; then ./gradlew test; fi
+            ./gradlew lint
             ./gradlew -Ptipstroke.flutterLab=true :app:assembleRelease
             python3 tools/check-flutter-apk.py app/build/outputs/apk/release/app-release.apk
           else
-            ./gradlew test lint :app:assembleRelease
+            if [[ "$CHANNEL" == stable ]]; then ./gradlew test; fi
+            ./gradlew lint :app:assembleRelease
           fi
           apksigner=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -n 1)
           "$apksigner" verify --verbose "$apk"

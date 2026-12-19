@@ -9,7 +9,13 @@ permissions:
   contents: write
 
 jobs:
+  tests:
+    uses: ./.github/workflows/android-tests.yml
+    permissions:
+      contents: read
+
   release:
+    needs: tests
     runs-on: ubuntu-latest
     env:
       TIPSTROKE_KEYSTORE_PASSWORD: ${{ secrets.TIPSTROKE_KEYSTORE_PASSWORD }}
@@ -61,13 +67,11 @@ jobs:
 
       - uses: ./.github/actions/setup-flutter
 
-      - name: Test and build signed APK
+      - name: Build and lint signed APK
         # CI APKs use a build-time code so stable and dev installs can update each other.
         # Keep the human-facing stable version in pubspec.yaml.
         run: |
           export TIPSTROKE_VERSION_CODE=$(( $(date -u +%s) - 1577836800 ))
-          flutter test --no-pub
-          ./tipstroke legacy-test
           flutter build apk --release --no-pub
           android/gradlew -p android :app:lintRelease
 
