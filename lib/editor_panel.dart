@@ -13,8 +13,10 @@ class CanvasPanelScope extends InheritedWidget {
   const CanvasPanelScope({
     super.key,
     required this.navigation,
+    required this.panelSpace,
     required super.child,
   });
+  final GlobalKey panelSpace;
   final WidgetBuilder navigation;
   @override
   bool updateShouldNotify(CanvasPanelScope oldWidget) => false;
@@ -173,14 +175,21 @@ class EditorPanel extends StatefulWidget {
 }
 
 class _EditorPanelState extends State<EditorPanel> {
-  Rect? _anchor;
+  ({Rect? button, Rect? space})? _placement;
   bool _checkingAnchor = false;
 
-  Rect? _readAnchor(RenderObject? overlay) {
-    final context = widget.anchor;
-    final target = context?.mounted == true
-        ? context!.findRenderObject()
-        : null;
+  ({Rect? button, Rect? space}) _readPlacement(RenderObject? overlay) {
+    final button = widget.anchor;
+    if (button == null || !button.mounted) return (button: null, space: null);
+    final scope = button.getInheritedWidgetOfExactType<CanvasPanelScope>();
+    return (
+      button: _bounds(button, overlay),
+      space: _bounds(scope?.panelSpace.currentContext, overlay),
+    );
+  }
+
+  Rect? _bounds(BuildContext? context, RenderObject? overlay) {
+    final target = context?.findRenderObject();
     if (target is! RenderBox ||
         !target.attached ||
         !target.hasSize ||
@@ -200,8 +209,8 @@ class _EditorPanelState extends State<EditorPanel> {
       _checkingAnchor = false;
       if (!mounted) return;
       // The overlay can lay out before the drawing route has applied its turn.
-      final next = _readAnchor(context.findRenderObject());
-      if (next != _anchor) setState(() => _anchor = next);
+      final next = _readPlacement(context.findRenderObject());
+      if (next != _placement) setState(() => _placement = next);
     });
   }
 
@@ -229,10 +238,25 @@ class _EditorPanelState extends State<EditorPanel> {
       );
       if (viewport.isEmpty) return const SizedBox.shrink();
       _checkAnchorAfterLayout();
-      final point = _anchor ?? _readAnchor(context.findRenderObject());
+      final placement = _placement ?? _readPlacement(context.findRenderObject());
+      final point = placement.button;
+      // The canvas overlay already excludes the header, dock, open sliders
+      // and timeline. Keep each axis clear independently on small windows.
+      var area = viewport;
+      if (placement.space case final space?) {
+        final free = viewport.intersect(space.deflate(6));
+        final fitsWidth = free.width >= math.min(widget.size.width, 320);
+        final fitsHeight = free.height >= math.min(widget.size.height, 240);
+        area = Rect.fromLTRB(
+          fitsWidth ? free.left : viewport.left,
+          fitsHeight ? free.top : viewport.top,
+          fitsWidth ? free.right : viewport.right,
+          fitsHeight ? free.bottom : viewport.bottom,
+        );
+      }
       return CustomSingleChildLayout(
         delegate: _PanelLayout(
-          viewport,
+          area,
           point != null && viewport.inflate(gap).overlaps(point) ? point : null,
           widget.size,
         ),
@@ -261,7 +285,8 @@ class _PanelLayout extends SingleChildLayoutDelegate {
   bool get _opensSideways =>
       anchor != null &&
       math.max(_right, _left) >= width &&
-      math.max(_below, _above) < height;
+      (anchor!.right <= area.left || anchor!.left >= area.right ||
+          math.max(_below, _above) < height);
   bool get _opensVertically =>
       anchor != null &&
       !_opensSideways &&

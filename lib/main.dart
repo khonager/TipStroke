@@ -378,6 +378,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
   bool get _transformingPhoto => _hidePhotoChrome || _photoSession != null;
   bool _previewOpen = false, _controlsHidden = false, _hidePhotoChrome = false;
   final _deskKey = GlobalKey();
+  final _panelSpace = GlobalKey();
   final _colorsButton = GlobalKey();
   final _tipButtons = <String, GlobalKey>{};
   BuildContext? get _currentTipAnchor {
@@ -3022,6 +3023,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
       )),
     );
     final canvasOverlays = Stack(
+      key: _panelSpace,
       fit: StackFit.expand,
       children: [
         if (_previewOpen && !_transformingPhoto && !_replacing)
@@ -3570,6 +3572,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
               ? KeyEventResult.handled : KeyEventResult.ignored;
         } : null,
         child: CanvasPanelScope(
+          panelSpace: _panelSpace,
           navigation: (dialog) => surface.currentState?.panelNavigation(dialog) ?? const SizedBox.shrink(),
           child: AbsorbPointer(absorbing: turningPage, child: editor),
         ),

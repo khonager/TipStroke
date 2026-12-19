@@ -745,6 +745,8 @@ Pinch inward anywhere in the gallery or spread across different drawings to resi
 
 On wide landscape tablets, Back and Export sit beside the tip rail. The rail has its own top and bottom margins. When a fullscreen window reports a caption and both control groups fit beside the handle, the header leaves the center clear.
 
+Toolbar panels such as Drawing tools, Layers, Colors, Export and Canvas actions open in the space between controls. Placement follows the current dock, including open sliders, and the timeline through rotation. On small windows the panel can use more of the screen when the available width or height would make its controls hard to use.
+
 On screens with enough space beside a reported camera cutout, the header places Layers to the left of the camera and color and history controls to its right. Wider notches and floating cutouts retain the safe inset. The editor keeps the larger of that inset and the bottom of a reported central obstruction. It never infers room beside a camera from a phone model.
 
 On Android 12 and newer, the editor uses Flutter’s per-corner display radii in logical pixels when available. Only the outside ends of the header and dock follow the display curve. The layout targets 3 logical pixels of clearance and moves controls inward only if rounding alone cannot fit. Gallery actions, the end of the grid and floating editor panels also account for the curve. The paper stays edge to edge. On iPhones with a home indicator, the safe insets provide a conservative estimate. The physical radii stay with the paper while rotated overlays remap them with the cutouts.

@@ -8,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ink_lab/canvas_diagnostics.dart';
 import 'package:ink_lab/display_rotation.dart';
 import 'package:ink_lab/editor_chrome.dart';
+import 'package:ink_lab/editor_panel.dart';
 import 'package:ink_lab/main.dart';
 import 'package:ink_lab/studio_icon.dart';
 import 'package:ink_lab/stylus_input.dart';
@@ -20,6 +21,41 @@ import 'package:ink_lab/sketch_store.dart';
 import 'support/canvas_snapshot.dart';
 
 void main() {
+  testWidgets('anchored panels clear the full dock and header', (t) async {
+    final view = CanvasSnapshot(t);
+    await view.open(Sketch(width: 256, height: 256));
+    for (final size in [const Size(1152, 720), const Size(390, 844)]) {
+      await t.binding.setSurfaceSize(size);
+      await t.pumpAndSettle();
+      final tools = find.byKey(const ValueKey('dock-tools'));
+      final tip = find.byKey(const ValueKey('tip-button-ink-v1'));
+      if (find.byKey(const ValueKey('tip-Size')).evaluate().isEmpty) {
+        await t.longPress(tip);
+        await t.pumpAndSettle();
+      }
+      expect(find.byKey(const ValueKey('tip-Size')), findsOneWidget);
+      for (final button in [tools, find.byTooltip('Colors'), find.byTooltip('Canvas actions')]) {
+        await t.tap(button);
+        await t.pumpAndSettle();
+        final layout = find.descendant(
+          of: find.byType(EditorPanel),
+          matching: find.byType(CustomSingleChildLayout),
+        ).first;
+        final child = t.widget<CustomSingleChildLayout>(layout).child!;
+        final panel = t.getRect(find.byWidget(child));
+        final dock = t.getRect(find.byType(CanvasDock));
+        expect(panel.overlaps(dock), isFalse, reason: '$size $button');
+        expect(panel.overlaps(t.getRect(find.byType(CanvasHeader))), isFalse);
+        if (button == tools && size.width > size.height) {
+          expect(panel.left, greaterThan(dock.right));
+        }
+        await t.tapAt(const Offset(2, 2));
+        await t.pumpAndSettle();
+      }
+    }
+    await view.close();
+  });
+
   testWidgets('edit the latest stylus stroke from Canvas actions', (tester) async {
     final view = CanvasSnapshot(tester);
     await view.open(Sketch(width: 630, height: 1130));
@@ -286,7 +322,8 @@ void main() {
     await tester.tap(color);
     await tester.pumpAndSettle();
     final colorPanel = find.byKey(const ValueKey('color-palette'));
-    expect(bounds(colorPanel).inflate(8).overlaps(colorBounds), isTrue);
+    expect(bounds(colorPanel).overlaps(bounds(header)), isFalse);
+    expect(bounds(colorPanel).inflate(20).overlaps(colorBounds), isTrue);
     await tester.tap(find.byTooltip('Close colors'));
     await tester.pumpAndSettle();
     await tester.tap(find.bySemanticsIdentifier('editor-layers'));
@@ -295,7 +332,8 @@ void main() {
     await tester.pumpAndSettle();
     final layersBounds = bounds(find.bySemanticsIdentifier('editor-layers'));
     final layersPanel = find.byKey(const ValueKey('layers-palette'));
-    expect(bounds(layersPanel).inflate(8).overlaps(layersBounds), isTrue);
+    expect(bounds(layersPanel).overlaps(bounds(header)), isFalse);
+    expect(bounds(layersPanel).inflate(20).overlaps(layersBounds), isTrue);
     expect(find.byTooltip('Close layers').hitTestable(), findsOneWidget);
     await tester.tap(find.byTooltip('Close layers'));
     await tester.pumpAndSettle();
