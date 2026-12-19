@@ -7,8 +7,6 @@ import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
-import 'tip_icon.dart';
-
 import 'gallery_resample.dart';
 import 'sketch.dart';
 import 'video_renderer.dart';
@@ -51,6 +49,8 @@ class CanvasPreviewState extends State<CanvasPreview>
   bool _overTrash = false;
   bool? _dropEdge;
   Offset _pull = Offset.zero;
+  Rect? _pullFrame;
+  int _completedPulls = 0;
 
   final _stroke = ValueNotifier<ui.Picture?>(null);
   Timer? _throttle;
@@ -305,6 +305,22 @@ class CanvasPreviewState extends State<CanvasPreview>
       final duration = _drag == null && !MediaQuery.disableAnimationsOf(context)
           ? const Duration(milliseconds: 210)
           : Duration.zero;
+      final artwork = RotatedBox(
+        quarterTurns: widget.doc.galleryRotationQuarterTurns,
+        child: Center(
+          child: AspectRatio(
+            aspectRatio: widget.doc.width / widget.doc.height,
+            child: RepaintBoundary(
+              child: CustomPaint(
+                foregroundPainter: _LiveInk(_stroke, widget.doc),
+                child: _image == null
+                    ? ColoredBox(color: Color(widget.doc.effectiveBackground))
+                    : RawImage(image: _image, fit: BoxFit.fill),
+              ),
+            ),
+          ),
+        ),
+      );
       return Stack(
         children: [
           AnimatedPositioned(
@@ -384,18 +400,6 @@ class CanvasPreviewState extends State<CanvasPreview>
                       return;
                     }
                     final edge = drag.edge;
-                    if (_rightEdge != null) {
-                      final inward = edge == true ? -delta.dx : delta.dx;
-                      if (inward < 36) {
-                        final pull = Offset(
-                          (inward / 36).clamp(0.0, 1.0),
-                          (delta.dy * .58).clamp(-12.0, 10.0),
-                        );
-                        if (pull != _pull) setState(() => _pull = pull);
-                        return;
-                      }
-                      _restore();
-                    }
                     final finger =
                         (edge == null ? original : drag.handle).topLeft +
                         drag.local +
@@ -403,16 +407,35 @@ class CanvasPreviewState extends State<CanvasPreview>
                     final rawX = edge == null
                         ? original.left + delta.dx
                         : finger.dx - width / 2;
+                    final next = Offset(
+                      rawX.clamp(0.0, area.width - width),
+                      (original.top + delta.dy).clamp(
+                        0.0,
+                        area.height - height,
+                      ),
+                    );
+                    if (_rightEdge != null) {
+                      final inward = edge == true ? -delta.dx : delta.dx;
+                      final distance = math.min(112.0, area.width * .38);
+                      if (inward < distance) {
+                        setState(() {
+                          _pull = Offset(
+                            (inward / distance).clamp(0.0, 1.0),
+                            (delta.dy * .58).clamp(-12.0, 10.0),
+                          );
+                          _pullFrame = (next - handle.topLeft) & frame.size;
+                        });
+                        return;
+                      }
+                      // The pull has already formed the entire window. A
+                      // crossfade would paint a second copy at the new origin.
+                      _completedPulls++;
+                      _restore();
+                    }
                     setState(() {
                       _moving = true;
                       _overTrash = (finger - target).distance <= 34;
-                      _origin = Offset(
-                        rawX.clamp(0.0, area.width - width),
-                        (original.top + delta.dy).clamp(
-                          0.0,
-                          area.height - height,
-                        ),
-                      );
+                      _origin = next;
                       _dropEdge = rawX < -10 && delta.dx < 0
                           ? false
                           : rawX + width > area.width + 10 && delta.dx > 0
@@ -426,6 +449,7 @@ class CanvasPreviewState extends State<CanvasPreview>
                     active: _overTrash,
                     target: target - bounds.center,
                     child: AnimatedSwitcher(
+                      key: ValueKey(_completedPulls),
                       duration: duration,
                       layoutBuilder: (current, previous) => Stack(
                         fit: StackFit.expand,
@@ -436,6 +460,8 @@ class CanvasPreviewState extends State<CanvasPreview>
                               key: const ValueKey('canvas-preview-paint'),
                               right: _rightEdge!,
                               pull: _pull,
+                              destination: _pullFrame,
+                              artwork: artwork,
                               animate: duration != Duration.zero,
                               palette: widget.palette,
                               paper: Color(widget.doc.effectiveBackground),
@@ -447,36 +473,7 @@ class CanvasPreviewState extends State<CanvasPreview>
                               elevation: 3,
                               borderRadius: BorderRadius.circular(7),
                               clipBehavior: Clip.antiAlias,
-                              child: RotatedBox(
-                                quarterTurns:
-                                    widget.doc.galleryRotationQuarterTurns,
-                                child: Center(
-                                  child: AspectRatio(
-                                    aspectRatio:
-                                        widget.doc.width / widget.doc.height,
-                                    child: RepaintBoundary(
-                                      child: CustomPaint(
-                                        foregroundPainter: _LiveInk(
-                                          _stroke,
-                                          widget.doc,
-                                        ),
-                                        child: _image == null
-                                            ? ColoredBox(
-                                                color: Color(
-                                                  widget
-                                                      .doc
-                                                      .effectiveBackground,
-                                                ),
-                                              )
-                                            : RawImage(
-                                                image: _image,
-                                                fit: BoxFit.fill,
-                                              ),
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ),
+                              child: artwork,
                             ),
                     ),
                   ),
@@ -488,27 +485,7 @@ class CanvasPreviewState extends State<CanvasPreview>
             Positioned(
               left: target.dx - 26,
               top: target.dy - 26,
-              child: IgnorePointer(
-                child: AnimatedScale(
-                  scale: _overTrash ? 1.12 : 1,
-                  duration: MediaQuery.disableAnimationsOf(context)
-                      ? Duration.zero
-                      : const Duration(milliseconds: 150),
-                  child: DecoratedBox(
-                    key: const ValueKey('canvas-preview-trash'),
-                    decoration: BoxDecoration(
-                      color: _overTrash
-                          ? const Color(0xffd54b40)
-                          : const Color(0xee353538),
-                      shape: BoxShape.circle,
-                    ),
-                    child: const SizedBox.square(
-                      dimension: 52,
-                      child: TipIcon(Icons.delete_outline, color: Colors.white),
-                    ),
-                  ),
-                ),
-              ),
+              child: IgnorePointer(child: _TrashTarget(active: _overTrash)),
             ),
         ],
       );
@@ -536,49 +513,106 @@ class _TrashPull extends StatelessWidget {
     curve: Curves.easeOutCubic,
     tween: Tween(begin: 0, end: active ? 1 : 0),
     child: child,
-    builder: (_, t, content) => LayoutBuilder(
-      builder: (_, bounds) {
-        final size = bounds.biggest;
-        final scaleX = 1 + (42 / size.width - 1) * t;
-        final scaleY = 1 + (68 / size.height - 1) * t;
-        return Transform.translate(
-          offset: (target - const Offset(0, 57)) * t,
-          transformHitTests: false,
-          child: Transform.scale(
-            scaleX: scaleX,
-            scaleY: scaleY,
-            child: ClipPath(
-              clipper: _DropClip(t),
-              clipBehavior: t == 0 ? Clip.none : Clip.antiAlias,
-              child: content,
+    builder: (_, t, content) {
+      if (t == 0) return content!;
+      return LayoutBuilder(
+        builder: (_, bounds) {
+          final size = bounds.biggest;
+          return Transform.translate(
+            offset: target * t,
+            transformHitTests: false,
+            child: Transform.scale(
+              scaleX: 1 + (52 / size.width - 1) * t,
+              scaleY: 1 + (52 / size.height - 1) * t,
+              child: ClipRRect(
+                borderRadius: BorderRadius.all(
+                  Radius.elliptical(size.width * t / 2, size.height * t / 2),
+                ),
+                child: content,
+              ),
             ),
-          ),
-        );
-      },
+          );
+        },
+      );
+    },
+  );
+}
+
+/// The preview itself fills the circle. A light scrim keeps the white
+/// icon legible over paper, and the lid hinges around its left edge.
+class _TrashTarget extends StatelessWidget {
+  const _TrashTarget({required this.active});
+  final bool active;
+
+  @override
+  Widget build(BuildContext context) => TweenAnimationBuilder<double>(
+    duration: MediaQuery.disableAnimationsOf(context)
+        ? Duration.zero
+        : const Duration(milliseconds: 230),
+    curve: Curves.easeOutCubic,
+    tween: Tween(begin: 0, end: active ? 1 : 0),
+    builder: (_, t, _) => DecoratedBox(
+      key: const ValueKey('canvas-preview-trash'),
+      decoration: BoxDecoration(
+        color: Color.lerp(const Color(0xee353538), const Color(0x60000000), t),
+        shape: BoxShape.circle,
+        border: Border.all(
+          color: Colors.white.withValues(alpha: .75 * t),
+          width: 1.5,
+        ),
+      ),
+      child: SizedBox.square(
+        dimension: 52,
+        child: Center(
+          child: CustomPaint(size: const Size.square(24), painter: _BinIcon(t)),
+        ),
+      ),
     ),
   );
 }
 
-class _DropClip extends CustomClipper<Path> {
-  const _DropClip(this.t);
-  final double t;
+class _BinIcon extends CustomPainter {
+  const _BinIcon(this.open);
+  final double open;
 
   @override
-  Path getClip(Size size) {
-    final w = size.width, h = size.height;
-    // The bottom corners narrow into a stream behind the bin's rim.
-    return Path()
-      ..moveTo(w * .5, 0)
-      ..cubicTo(w * .22 * t, 0, 0, h * .14 * t, 0, h * .34)
-      ..cubicTo(0, h * .65, w * .44 * t, h * (1 - .45 * t), w * .44 * t, h)
-      ..lineTo(w * (1 - .44 * t), h)
-      ..cubicTo(w * (1 - .44 * t), h * (1 - .45 * t), w, h * .65, w, h * .34)
-      ..cubicTo(w, h * .14 * t, w * (1 - .22 * t), 0, w * .5, 0)
-      ..close();
+  void paint(Canvas canvas, Size size) {
+    final stroke = Paint()
+      ..color = Colors.white
+      ..style = PaintingStyle.stroke
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round
+      ..strokeWidth = 2;
+    canvas.drawPath(
+      Path()
+        ..moveTo(5, 8)
+        ..lineTo(6, 20)
+        ..quadraticBezierTo(6, 21, 8, 21)
+        ..lineTo(16, 21)
+        ..quadraticBezierTo(18, 21, 18, 20)
+        ..lineTo(19, 8),
+      stroke,
+    );
+    canvas.drawLine(const Offset(10, 11), const Offset(10, 17), stroke);
+    canvas.drawLine(const Offset(14, 11), const Offset(14, 17), stroke);
+    canvas.save();
+    canvas.translate(4, 5 - 1.5 * open);
+    canvas.rotate(-.53 * open);
+    canvas.drawPath(
+      Path()
+        ..moveTo(-1, 0)
+        ..lineTo(17, 0)
+        ..moveTo(5, 0)
+        ..lineTo(6, -2.5)
+        ..lineTo(10, -2.5)
+        ..lineTo(11, 0),
+      stroke,
+    );
+    canvas.restore();
   }
 
   @override
-  bool shouldReclip(_DropClip old) => t != old.t;
+  bool shouldRepaint(_BinIcon old) => open != old.open;
 }
 
 /// Damped surface motion. Stops after the dock or release transition.
@@ -595,6 +629,8 @@ class _LiquidHandle extends StatelessWidget {
     required super.key,
     required this.right,
     required this.pull,
+    required this.destination,
+    required this.artwork,
     required this.animate,
     required this.palette,
     required this.paper,
@@ -602,6 +638,8 @@ class _LiquidHandle extends StatelessWidget {
   });
 
   final bool right, animate;
+  final Rect? destination;
+  final Widget artwork;
   final Offset pull;
   final ValueListenable<List<int>>? palette;
   final Color paper, ink;
@@ -637,10 +675,58 @@ class _LiquidHandle extends StatelessWidget {
       tween: _PigmentTween(pigments),
       builder: (_, colors, _) => TweenAnimationBuilder<Offset>(
         duration: animate ? const Duration(milliseconds: 490) : Duration.zero,
-        tween: Tween(begin: const Offset(.92, -9), end: pull),
+        tween: Tween(begin: const Offset(.29, -9), end: pull),
         curve: const _LiquidReturn(),
-        builder: (_, offset, _) =>
-            CustomPaint(painter: _EdgePaint(right, offset, colors)),
+        builder: (_, offset, _) => LayoutBuilder(
+          builder: (_, constraints) {
+            final size = constraints.biggest;
+            final progress = offset.dx.clamp(0.0, 1.0);
+            final stretch = (offset.dx / .33).clamp(-.2, 1.0);
+            final form = Curves.easeInOut.transform(
+              ((progress - .33) / .67).clamp(0.0, 1.0),
+            );
+            final end = destination;
+            final bead = CustomPaint(
+              painter: _EdgePaint(right, Offset(stretch, offset.dy), colors),
+            );
+            if (end == null || form == 0) return bead;
+            // Start inside the stretched bulb. Its center and outline become
+            // the exact frame that takes over when the gesture detaches.
+            final x = 34 + (size.width - 44).clamp(0.0, 20.0) * .65;
+            final start = Rect.fromCircle(
+              center: Offset(
+                right ? size.width - x : x,
+                size.height / 2 + offset.dy + 2,
+              ),
+              radius: 7,
+            );
+            final rect = Rect.lerp(start, end, form)!;
+            final radius = 7 + math.sin(math.pi * form) * 24;
+            return Stack(
+              clipBehavior: Clip.none,
+              fit: StackFit.expand,
+              children: [
+                Opacity(opacity: 1 - form, child: bead),
+                Positioned.fromRect(
+                  rect: rect,
+                  child: Material(
+                    key: const ValueKey('canvas-preview-forming'),
+                    animationDuration: Duration.zero,
+                    elevation: 3 * form,
+                    borderRadius: BorderRadius.circular(radius),
+                    clipBehavior: Clip.antiAlias,
+                    color: Color.lerp(
+                      colors.body,
+                      const Color(0xff45464a),
+                      form,
+                    ),
+                    child: Opacity(opacity: form, child: artwork),
+                  ),
+                ),
+              ],
+            );
+          },
+        ),
       ),
     );
   }

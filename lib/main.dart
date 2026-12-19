@@ -3192,7 +3192,9 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
           setState(() => doc.region = null);
           return;
         }
-        if (Navigator.canPop(context)) _exitEditor();
+        // Some Android devices deliver Back even inside gesture exclusions.
+        // Keep the canvas open until the artist uses the editor arrow.
+        if (!Platform.isAndroid && Navigator.canPop(context)) _exitEditor();
       },
       child: _FillGuard(
         filling: filling && !_reviewingGaps,

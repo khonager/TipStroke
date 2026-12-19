@@ -96,7 +96,7 @@ public class StylusActivity extends FlutterActivity {
                 case "setEditorActive":
                     editorActive = Boolean.TRUE.equals(call.arguments);
                     hover.discard();
-                    if (!editorActive) setPreviewHandle(null);
+                    setPreviewHandle(null);
                     if (!editorActive) { sizeRailVisible = penInRange = false; penButtons.reset(); penDevice = -1; penTime = -1; restoreRefreshRate(); }
                     result.success(null);
                     break;
@@ -138,10 +138,26 @@ public class StylusActivity extends FlutterActivity {
     // Flutter supplies physical pixels relative to the activity content.
     private void setPreviewHandle(Rect rect) {
         View content = findViewById(android.R.id.content);
-        if (content != null) {
-            content.setSystemGestureExclusionRects(rect == null
-                    ? Collections.emptyList() : Collections.singletonList(rect));
+        if (content == null) return;
+        content.removeOnLayoutChangeListener(canvasLayout);
+        if (!editorActive) {
+            content.setSystemGestureExclusionRects(Collections.emptyList());
+        } else if (rect != null) {
+            // Android can limit the height of exclusions. Prioritize the
+            // tucked handle so it cannot fall outside the granted region.
+            content.setSystemGestureExclusionRects(Collections.singletonList(rect));
+        } else {
+            content.addOnLayoutChangeListener(canvasLayout);
+            excludeCanvasEdges(content);
         }
+    }
+
+    private final View.OnLayoutChangeListener canvasLayout =
+            (view, l, t, r, b, oldL, oldT, oldR, oldB) -> excludeCanvasEdges(view);
+
+    private void excludeCanvasEdges(View content) {
+        content.setSystemGestureExclusionRects(Collections.singletonList(
+                new Rect(0, 0, content.getWidth(), content.getHeight())));
     }
 
     private void stopOrientationListener() {
