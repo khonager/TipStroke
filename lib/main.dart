@@ -368,6 +368,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
 
   late final stylusHost = StylusHost(
     _hostShortcut,
+    onHoverExit: () => surface.currentState?._clearStylusHover(),
     useSystemPencilActions: () => (brushPrefs?.gestures ?? initialGestures).systemPencilActions,
   );
   DrawingTool lastDrawingTip = DrawingTool.pen;
@@ -458,7 +459,9 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    stylusHost.setActive(ModalRoute.isCurrentOf(context) == true);
+    final current = ModalRoute.isCurrentOf(context) == true;
+    stylusHost.setActive(current);
+    if (!current) surface.currentState?._clearStylusHover();
   }
 
   void _hostShortcut(String shortcut, int? timeMs) {
@@ -3593,8 +3596,18 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
   bool get _showBrushHover => widget.vector == null && !_hand && !_pointing && widget.gestures.hover && !widget.navigationOnly &&
       widget.doc.tool != DrawingTool.select && widget.drawingAction != DrawingAction.lassoFill;
   int? _hoverPointer;
+  Timer? _hoverExpiry;
+  PointerEvent? _canvasHover;
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed) _clearStylusHover();
+  }
 
   void _clearStylusHover() {
+    _hoverExpiry?.cancel();
+    _hoverExpiry = null;
+    _canvasHover = null;
     final pointer = _hoverPointer;
     if (pointer != null) {
       WidgetsBinding.instance.pointerRouter.removeRoute(pointer, _trackStylusExit);
@@ -3606,11 +3619,11 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
   void _trackStylusExit(PointerEvent event) {
     if (event is PointerRemovedEvent || event is PointerCancelEvent || event is PointerDownEvent) {
       _clearStylusHover();
-    } else if (event is PointerHoverEvent) {
-      final box = context.findRenderObject() as RenderBox?;
-      if (box == null || !(Offset.zero & box.size).contains(box.globalToLocal(event.position))) {
-        _clearStylusHover();
-      }
+    } else if (event is PointerHoverEvent && pen(event) &&
+        !identical(event.original ?? event, _canvasHover)) {
+      // The global route runs after hit testing. An overlay (for example
+      // the tip dock) may cover a point still inside the paper's bounds.
+      _clearStylusHover();
     }
   }
 
@@ -3626,8 +3639,18 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
       _hoverPointer = event.pointer;
       WidgetsBinding.instance.pointerRouter.addRoute(event.pointer, _trackStylusExit);
     }
+    _canvasHover = event.original ?? event;
     final point = logical(event.localPosition);
-    hoverPoint.value = canvasBounds.contains(point) ? point : null;
+    if (!canvasBounds.contains(point)) {
+      _clearStylusHover();
+      return;
+    }
+    hoverPoint.value = point;
+    // Some Android drivers go silent instead of sending HOVER_EXIT.
+    if (defaultTargetPlatform == TargetPlatform.android) {
+      _hoverExpiry?.cancel();
+      _hoverExpiry = Timer(const Duration(milliseconds: 1200), _clearStylusHover);
+    }
   }
   DrawingTool? temporaryOriginal;
   double? temporarySize;
@@ -4793,6 +4816,7 @@ class _PaperState extends State<_Paper> with TickerProviderStateMixin, WidgetsBi
   void dispose() {
     _releaseMovePreview();
     _clipResult?.complete(null);
+    _hoverExpiry?.cancel();
     if (_hoverPointer case final pointer?) {
       WidgetsBinding.instance.pointerRouter.removeRoute(pointer, _trackStylusExit);
     }

@@ -5,7 +5,8 @@ import 'package:flutter/services.dart';
 class StylusHost {
   static const channel = MethodChannel('dev.tipstroke/stylus');
   static StylusHost? _owner;
-  StylusHost(this.onShortcut, {this.useSystemPencilActions});
+  StylusHost(this.onShortcut, {this.useSystemPencilActions, this.onHoverExit});
+  final void Function()? onHoverExit;
   final bool Function()? useSystemPencilActions;
   final void Function(String, int?) onShortcut;
 
@@ -37,6 +38,10 @@ class StylusHost {
   static Future<void> _shortcut(MethodCall call) async {
     final owner = _owner;
     if (owner == null) return;
+    if (call.method == 'hoverExit') {
+      owner.onHoverExit?.call();
+      return;
+    }
     final data = call.arguments;
     if (call.method == 'pencilTap' || call.method == 'pencilSqueeze') {
       if (data is! String) return;

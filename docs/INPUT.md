@@ -750,6 +750,11 @@ outline uses a dark outer stroke and a light inner stroke at fixed display-pixel
 widths. Leaving the paper or lowering the pen clears it. Selection, Lasso fill
 and navigation-only modes suppress the brush cursor.
 
+Android reports pen exit directly to the editor. Moving over a control,
+opening a dialog or losing window focus also clears the outline. If the driver
+stops reporting hover without an exit, the outline expires after 1.2 seconds
+of silence and returns on the next hover movement.
+
 On Android, a finger gesture temporarily holds the hover cursor in place.
 Tap a pinned tip or drag Size with a finger while the pen stays above the
 drawing. The outline can resize in place and follows the next pen movement

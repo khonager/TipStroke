@@ -255,6 +255,10 @@ public class StylusActivity extends FlutterActivity {
                 penInRange = true;
                 break;
             case MotionEvent.ACTION_HOVER_EXIT:
+                // AndroidTouchProcessor only forwards HOVER_MOVE, never EXIT.
+                stylus.invokeMethod("hoverExit", null);
+                penInRange = false;
+                break;
             case MotionEvent.ACTION_CANCEL:
             case MotionEvent.ACTION_POINTER_UP:
             case MotionEvent.ACTION_UP:
@@ -321,6 +325,7 @@ public class StylusActivity extends FlutterActivity {
     @Override public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
         if (hasFocus && drawingFocus != null) setDrawingFocus(drawingFocus);
+        if (!hasFocus && editorActive && stylus != null) stylus.invokeMethod("hoverExit", null);
         if (!hasFocus) { penInRange = fingerDown = false; penButtons.clearKeys(); penButtons.reset(); penDevice = -1; penTime = -1; restoreRefreshRate(); }
     }
 

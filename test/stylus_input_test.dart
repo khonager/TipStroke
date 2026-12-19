@@ -166,6 +166,36 @@ void main() {
     },
   );
 
+  testWidgets('Android exit, lost proximity and moving onto UI clear the rim', (t) async {
+    final doc = await open(t);
+    final dynamic editor = t.state(find.byType(DrawingPage));
+    final paper = editor.surface.currentState;
+    final center = t.getCenter(find.byKey(const ValueKey('drawing-surface')));
+    final pen = await t.createGesture(kind: PointerDeviceKind.stylus);
+    await pen.addPointer(location: center);
+    await pen.moveTo(center + const Offset(2, 0));
+    await t.pump();
+    expect(paper.hoverPoint.value, isNotNull);
+    await send(t, '', method: 'hoverExit');
+    expect(paper.hoverPoint.value, isNull);
+    await pen.moveTo(center);
+    await t.pump(const Duration(milliseconds: 800));
+    await pen.moveTo(center + const Offset(5, 0));
+    await t.pump(const Duration(milliseconds: 800));
+    expect(paper.hoverPoint.value, isNotNull);
+    await t.pump(const Duration(milliseconds: 500));
+    expect(paper.hoverPoint.value, isNull);
+    await pen.moveTo(center);
+    await t.pump();
+    expect(paper.hoverPoint.value, isNotNull);
+    await pen.moveTo(t.getCenter(find.byKey(const ValueKey('dock-tools'))));
+    await t.pump();
+    expect(paper.hoverPoint.value, isNull);
+    expect(doc.undoCount, 0);
+    await pen.removePointer();
+    await close(t);
+  });
+
   testWidgets('hover shortcuts switch pins and resize without finger input', (t) async {
     await t.runAsync(() async {
       final prefs = await BrushPreferences.load(dir);
