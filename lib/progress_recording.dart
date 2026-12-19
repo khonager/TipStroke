@@ -138,8 +138,18 @@ class ProgressRecording {
   AndroidProgress? _android;
   AndroidProgress? androidSource(int index) =>
       index >= 0 && index < (_android?.count ?? 0) ? _android : null;
+  // Closing the replay dialog must not close an in-flight native frame reader.
+  int _exportReaders = 0;
+  bool _closeRequested = false;
+  void holdForExport() => _exportReaders++;
+  Future<void> releaseExport() async {
+    _exportReaders--;
+    if (_closeRequested) await closePlayback();
+  }
+
   Future<void> closePlayback() async {
-    await _android?.close();
+    _closeRequested = true;
+    if (_exportReaders == 0) await _android?.close();
   }
 
   String? originalIssue;
@@ -209,6 +219,7 @@ class ProgressRecording {
   }
 
   Future<void> prepareOriginalPlayback() async {
+    _closeRequested = false;
     await _openOriginal(convertAndroid: true);
     _updateWarning();
   }

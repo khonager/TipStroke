@@ -18,6 +18,8 @@
 
 **Animation · Motion guides and frame selection** supports recording a path, moving selected paint on an editable layer, previewing drawing positions at the chosen rate and deleting multiple frames in one undo. [Motion tests](../test/motion_guides_test.dart) cover preview pixels, timing, video, held drawings, undo and persistence. [Timeline tests](../test/timeline_ui_test.dart) cover range selection and frame gestures. Next, check pen alignment and video synchronization at each speed on Android and iPad and profile large selections. Selection motion currently translates one paint layer. Rotation, scaling and multi-layer moves remain open.
 
+**Drawing progress · Background export.** The editor releases the canvas while encoding a fixed range of recorded steps. A widget test draws during a delayed GIF export and decodes the result. Private session exit cancels a pending private export. Verify concurrent drawing, MP4 performance and system pickers on Android and iOS. The OS can suspend the app when it leaves the foreground.
+
 **Drawing progress · Custom duration** covers replay and gallery exports. Tests decode a 30-second GIF, inspect a 5-second PNG sequence and check both endpoints of compressed recordings. Local FFmpeg exports measured 5.000 and 30.000 seconds. Mobile codec checks now include a five-second export.
 
 **Gestures and pen · One-stroke eraser** is optional. Tests cover restoring the previous tip, cancellation and keeping the preference across sessions.

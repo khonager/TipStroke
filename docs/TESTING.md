@@ -198,6 +198,11 @@ Dismiss, reopen and check the warning stays hidden until size doubles.
 Test a global pause limit, a drawing override and Off. Verify old steps remain
 playable and lifting a limit allows capture again.
 
+Run `test/export_destination_test.dart` for concurrent drawing during a GIF
+export and cleanup on private session exit. On each host, repeat with MP4 and a
+PNG sequence. Draw while encoding and verify the exported last frame predates
+the extra strokes. Exercise cancellation, Files, sharing and library delivery.
+
 Run `legacy/gradlew -p legacy :drawing-android:testDebugUnitTest --tests '*ProcessRecordingTest'` for exact raster replay across tile boundaries, Pencil segment replay, eraser transactions, undo branches, save/reopen/continue, seeking, layer changes, corrupt-file isolation, the storage cap, GIF output, complete settings round-trip, and frozen v1 fixtures. Native Ink and MP4 require `legacy/gradlew -p legacy :drawing-android:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=dev.tipstroke.drawing.android.ProcessRecordingInstrumentedTest` on Android. The native test checks exact final Ink pixels, compact sample storage, and an MP4 that the platform decoder can open.
 
 Manual first-version test:

@@ -1,3 +1,4 @@
+import 'background_export.dart';
 import 'package:flutter/foundation.dart' show TargetPlatform, defaultTargetPlatform;
 import 'dart:async';
 import 'package:flutter/material.dart';
@@ -101,6 +102,7 @@ class VaultShieldState extends State<VaultShield> with WidgetsBindingObserver {
   }
 
   Future<void> finish() async {
+    BackgroundExport.cancelPrivate();
     try {
       if (defaultTargetPlatform != TargetPlatform.linux) {
         await const MethodChannel('dev.tipstroke/media').invokeMethod<void>('setVaultActive', false);

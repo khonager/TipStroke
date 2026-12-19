@@ -1,3 +1,5 @@
+import 'background_export.dart';
+import 'gallery_vault.dart' show VaultShield;
 import 'export_destination.dart';
 import 'dart:convert';
 import 'dart:io';
@@ -928,6 +930,7 @@ Future<void> showClipExport(
   ClipSource source,
   String title, {
   ClipSource Function(ProgressExportSpeed)? progressAtSpeed,
+  ProgressRecording? backgroundRecording,
   Future<void> Function()? exportCurrentFrame,
   ClipSource Function(VideoExportTiming, ClipFormat)? videoSource,
 }) async {
@@ -937,12 +940,16 @@ Future<void> showClipExport(
       source: source,
       title: title,
       progressAtSpeed: progressAtSpeed,
+      backgroundRecording: backgroundRecording,
       allowStill: exportCurrentFrame != null,
       videoSource: videoSource,
     ),
     barrierDismissible: false,
   );
   if (still == true && context.mounted) await exportCurrentFrame?.call();
+  if (still == false && backgroundRecording != null && context.mounted) {
+    Navigator.pop(context);
+  }
 }
 
 class _ClipDialog extends StatefulWidget {
@@ -951,12 +958,14 @@ class _ClipDialog extends StatefulWidget {
     required this.title,
     required this.allowStill,
     this.progressAtSpeed,
+    this.backgroundRecording,
     this.videoSource,
   });
   final ClipSource source;
   final String title;
   final bool allowStill;
   final ClipSource Function(ProgressExportSpeed)? progressAtSpeed;
+  final ProgressRecording? backgroundRecording;
   final ClipSource Function(VideoExportTiming, ClipFormat)? videoSource;
   @override
   State<_ClipDialog> createState() => _ClipDialogState();
@@ -1004,6 +1013,45 @@ class _ClipDialogState extends State<_ClipDialog> {
         total = source.count;
       });
       final name = '${exportBaseName(fileName)}.${format.extension}';
+      final recording = widget.backgroundRecording;
+      if (recording != null) {
+        final selected = format;
+        final fraction = scale;
+        BackgroundExport.start(
+          context,
+          destination: destination,
+          name: name,
+          mime: selected.mime,
+          private: VaultShield.of(context)?.active ?? false,
+          release: recording.releaseExport,
+          write: (file, progress) async {
+            if (selected == ClipFormat.gif) {
+              await file.writeAsBytes(
+                await encodeClip(
+                  source,
+                  selected,
+                  0,
+                  scaleFraction: fraction,
+                  progress: progress,
+                ),
+              );
+            } else {
+              final write = selected == ClipFormat.mp4
+                  ? writeClipMp4
+                  : writeClipSequence;
+              await write(
+                file,
+                source,
+                scaleFraction: fraction,
+                progress: progress,
+              );
+            }
+          },
+        );
+        recording.holdForExport();
+        Navigator.pop(context, false);
+        return;
+      }
       void progress(int i, int _) {
         if (mounted) setState(() => complete = i);
       }

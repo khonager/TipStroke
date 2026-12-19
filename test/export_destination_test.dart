@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 import 'package:archive/archive.dart';
 import 'package:ink_lab/brush_catalog.dart';
+import 'package:ink_lab/background_export.dart';
 import 'package:ink_lab/brush_exchange.dart';
 import 'package:ink_lab/brush_preferences.dart';
 import 'package:ink_lab/brush_shelf.dart';
@@ -17,6 +18,9 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ink_lab/export_destination.dart';
 import 'package:ink_lab/motion_export.dart';
+import 'package:ink_lab/progress_recording.dart';
+import 'package:ink_lab/progress_replay.dart';
+import 'package:image/image.dart' as img;
 import 'package:ink_lab/photo_import.dart';
 import 'package:ink_lab/sketch.dart';
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
@@ -69,7 +73,172 @@ class _Files extends FilePickerPlatform {
   }
 }
 
+class _SlowRecording extends ProgressRecording {
+  _SlowRecording() : super(Directory.systemTemp);
+  final gate = Completer<void>();
+  final frames = [
+    Sketch(width: 32, height: 32),
+    Sketch(width: 32, height: 32)
+      ..tool = DrawingTool.pen
+      ..color = 0xff000000
+      ..size = 10
+      ..start(const Offset(8, 8), 1, 0, 0)
+      ..finish(),
+  ];
+  @override
+  int get count => frames.length;
+  @override
+  int get width => 32;
+  @override
+  int get height => 32;
+  @override
+  Future<void> prepareOriginalPlayback() async {}
+  @override
+  Future<Sketch> frame(int index) async {
+    if (index == 1) await gate.future;
+    return frames[index];
+  }
+}
+
 void main() {
+  testWidgets(
+    'private export cancellation releases the reader and deletes temporary output',
+    (t) async {
+      final gate = Completer<void>();
+      File? output;
+      var released = 0;
+      await t.pumpWidget(
+        MaterialApp(
+          home: Builder(
+            builder: (context) => Scaffold(
+              body: TextButton(
+                onPressed: () => BackgroundExport.start(
+                  context,
+                  destination: ExportDestination.files,
+                  name: 'test.gif',
+                  mime: 'image/gif',
+                  private: true,
+                  release: () async {
+                    released++;
+                  },
+                  write: (file, progress) async {
+                    file.writeAsBytesSync([1, 2, 3]);
+                    output = file;
+                    await gate.future;
+                    progress(1, 1);
+                  },
+                ),
+                child: const Text('Start'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await t.tap(find.text('Start'));
+      Future<void> waitUntil(bool Function() check) async {
+        for (var i = 0; i < 100 && !check(); i++) {
+          await t.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 10)),
+          );
+          await t.pump(const Duration(milliseconds: 100));
+        }
+        expect(check(), isTrue);
+      }
+
+      await waitUntil(() => output != null);
+      expect(find.byTooltip('Cancel export'), findsOneWidget);
+      BackgroundExport.cancelPrivate();
+      gate.complete();
+      await waitUntil(() => !output!.parent.existsSync());
+      expect(released, 1);
+      expect(find.byTooltip('Cancel export'), findsNothing);
+      expect(find.text('Export ready'), findsNothing);
+      expect(t.takeException(), isNull);
+    },
+  );
+  testWidgets(
+    'progress export returns to drawing and freezes the chosen steps',
+    (t) async {
+      final files = _Files();
+      final previous = FilePickerPlatform.instance;
+      FilePickerPlatform.instance = files;
+      addTearDown(() => FilePickerPlatform.instance = previous);
+      final recording = _SlowRecording();
+      await t.pumpWidget(
+        MaterialApp(
+          home: Builder(
+            builder: (context) => Scaffold(
+              body: Center(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    TextButton(
+                      onPressed: () =>
+                          showDrawingProgress(context, recording, 'Test'),
+                      child: const Text('Replay'),
+                    ),
+                    TextButton(
+                      onPressed: () {
+                        recording.frames.add(
+                          Sketch(width: 32, height: 32)
+                            ..tool = DrawingTool.pen
+                            ..color = 0xff000000
+                            ..size = 10
+                            ..start(const Offset(24, 24), 1, 0, 0)
+                            ..finish(),
+                        );
+                      },
+                      child: const Text('Draw'),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      Future<void> waitFor(String label) async {
+        for (var i = 0; i < 200 && find.text(label).evaluate().isEmpty; i++) {
+          await t.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 10)),
+          );
+          await t.pump(const Duration(milliseconds: 100));
+        }
+        expect(find.text(label), findsOneWidget);
+      }
+
+      await t.tap(find.text('Replay'));
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 350));
+      await waitFor('Export');
+      await t.tap(find.text('Export'));
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 350));
+      await t.tap(find.text('Save'));
+      await waitFor('Exporting 50%');
+      await t.pump(const Duration(milliseconds: 500));
+      expect(find.byType(AlertDialog), findsNothing);
+      await t.tap(find.text('Draw'));
+      expect(recording.count, 3);
+      recording.gate.complete();
+      await waitFor('Export ready');
+      expect(files.saved, isNull);
+      await t.tap(find.text('Save'));
+      for (var i = 0; i < 100 && files.saved == null; i++) {
+        await t.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 10)),
+        );
+        await t.pump(const Duration(milliseconds: 100));
+      }
+      final gif = img.decodeGif(files.saved!)!;
+      expect(gif.numFrames, 2);
+      expect(gif.frames.last.getPixel(8, 8).r, lessThan(80));
+      expect(gif.frames.last.getPixel(24, 24).r, greaterThan(200));
+      expect(t.takeException(), isNull);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.linux),
+  );
+
   testWidgets(
     'category pack exports every member in shelf order during search',
     (tester) async {

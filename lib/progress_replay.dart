@@ -339,6 +339,7 @@ class _ReplayState extends State<_Replay> {
                     context,
                     progressSource(r, r.width, r.height, turns: widget.turns),
                     '${widget.name} progress',
+                    backgroundRecording: r,
                     progressAtSpeed: (speed) => progressSource(
                       r,
                       r.width,

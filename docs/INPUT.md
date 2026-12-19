@@ -184,6 +184,12 @@ Gestures and pen → Drawing progress defaults sets the warning and recording
 policy across drawings. Choose Keep all steps, Off, or a pause limit. Saved
 steps remain available in all modes.
 
+**Replay drawing progress → Export** returns to the canvas when rendering
+starts. Continue drawing while the export runs. Only steps saved at the start
+appear in the movie or sequence. Use the small export indicator to cancel.
+Photos and Gallery save automatically. Tap Save or Share on the ready notice
+to open the corresponding system picker. Keep TipStroke running until done.
+
 Drawing-progress recording stores the applied image transform as a single edit. Intermediate poses and canvas navigation create no replay steps.
 
 In **Layers**, tap the stacked pictures beside **Arrange layers** to open **Layer previews**. The sample shows the active layer. Choose **Whole canvas** to see where marks sit on the page or **Artwork only** to fit each layer’s painted pixels. Empty layers keep the page shape. **Canvas color** follows the drawing’s paper color and opacity. **None** lets the panel show through. **Checkerboard**, **Black** and **White** provide fixed alternatives. The defaults are **Whole canvas** and **Canvas color**. These preferences apply across drawings and leave artwork, undo history and exports unchanged.
