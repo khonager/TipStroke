@@ -39,6 +39,12 @@ Choose **Pixel** and select Pixel pencil, Pixel line or Dither under Configurati
 
 Round replaces Direct round and Stabilized round as the default. Use Tip Studio to adjust stabilization. Older saved nib choices use Ink for Pressure pen, Calligraphy for Chisel and Pencil for Tilt shader. Use Pencil for sketching and tilt shading. Existing library selections and their tuning take precedence. Historical stroke data and the dedicated icon editor can still use the original rendering modes.
 
+### Editable starter groups
+
+Open **Library actions → Manage tip groups** to create and rename groups, choose their brushes, arrange groups, or hide pinned shortcuts. The starting collection includes Pens & Pencils, Light & Fire, Airbrushes, Digital, Manga, Textures & Stamps, Nature & Weather, and Glass & Bubbles. Each uses the same controls as a group you create.
+
+An upgrade adds missing groups once and keeps existing groups in their original order. Removing a group leaves its brushes in the library. **Add a default group** restores a fresh copy without replacing your edits.
+
 ### Sort and hide tips on this device
 
 Tap a dock preview to equip its tip and open the group beside it. The group shows six slots per page. Swipe left or right to browse. Each group starts on page one when the drawing opens and remembers its page until you leave the editor. Tap a tip to make it the group’s default and dock preview. The picker stays open.

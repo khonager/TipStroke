@@ -374,15 +374,17 @@ void main() {
       );
       addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
       final prefs = await BrushPreferences.load(dir);
-      expect(prefs.categories.keys, ['Inking', 'Study']);
-      expect(prefs.dockCategories, ['Inking']);
+      expect(prefs.categories.keys.take(2), ['Inking', 'Study']);
+      expect(prefs.dockCategories.first, 'Inking');
+      expect(prefs.dockCategories, isNot(contains('Study')));
       prefs.renameCategory('Study', 'Graphite');
       expect(prefs.hiddenDockCategories, contains('Graphite'));
       prefs.moveCategory('Graphite', -1);
       await prefs.save();
       final restored = await BrushPreferences.load(dir);
-      expect(restored.categories.keys, ['Graphite', 'Inking']);
-      expect(restored.dockCategories, ['Inking']);
+      expect(restored.categories.keys.take(2), ['Graphite', 'Inking']);
+      expect(restored.dockCategories.first, 'Inking');
+      expect(restored.dockCategories, isNot(contains('Graphite')));
       expect(
         restored
             .brushesIn(BrushPreferences.categorySection('Graphite'))

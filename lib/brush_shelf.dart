@@ -1,3 +1,4 @@
+import 'starter_tip_groups.dart';
 import 'brush_configurations.dart';
 import 'brush_lab.dart';
 import 'brush_lab_render.dart';
@@ -341,9 +342,7 @@ class _BrushShelfState extends State<BrushShelf> {
   Future<void> createCategory({bool open = false}) async {
     final title = await name('New category', '', 80);
     if (title == null) return;
-    if (shelf.categories.keys.any(
-      (key) => key.toLowerCase() == title.toLowerCase(),
-    )) {
+    if (shelf.hasCategory(title)) {
       throw const FormatException('A category already uses this name.');
     }
     shelf.category(title);
@@ -431,6 +430,24 @@ class _BrushShelfState extends State<BrushShelf> {
     }
   }
 
+  Future<void> addStarterGroup() async {
+    final template = await showDialog<String>(
+      context: context,
+      builder: (ctx) => SimpleDialog(
+        title: const Text('Add a default group'),
+        children: [
+          for (final entry in starterTipGroups.entries)
+            SimpleDialogOption(
+              onPressed: () => Navigator.pop(ctx, entry.key),
+              child: Text(shelf.hasCategory(entry.key)
+                  ? '${entry.key} (copy)' : entry.key),
+            ),
+        ],
+      ),
+    );
+    if (template != null) shelf.addStarterGroup(template);
+  }
+
   Future<void> manageCategories() => showDialog<void>(
     context: context,
     builder: (ctx) => StatefulBuilder(
@@ -474,6 +491,24 @@ class _BrushShelfState extends State<BrushShelf> {
                       ),
                     ],
                   ),
+                ),
+                Wrap(
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    TextButton.icon(
+                      icon: const TipIcon(Icons.add),
+                      label: const Text('Add a default group'),
+                      onPressed: busy || names.length >= 64
+                          ? null : () => change(addStarterGroup),
+                    ),
+                    FilterChip(
+                      label: const Text('Show pinned shortcuts'),
+                      selected: shelf.showDockPins,
+                      onSelected: busy ? null : (show) => change(() async {
+                        shelf.showDockPins = show;
+                      }),
+                    ),
+                  ],
                 ),
                 if (error != null) Text(error!),
                 if (names.isEmpty)
@@ -1174,7 +1209,8 @@ class _BrushShelfState extends State<BrushShelf> {
                 PopupMenuButton<String>(
                   enabled: !busy,
                   tooltip: 'Library actions',
-                  onSelected: (key) => key == 'lab' ? openLab() : key == 'defaults'
+                  onSelected: (key) => key == 'groups' ? manageCategories()
+                      : key == 'lab' ? openLab() : key == 'defaults'
                       ? testDefaults()
                       : key == 'visible'
                       ? showBrushPerformance(context, [
@@ -1209,6 +1245,10 @@ class _BrushShelfState extends State<BrushShelf> {
                     const PopupMenuItem(
                       value: 'new',
                       child: Text('Create from selected brush'),
+                    ),
+                    const PopupMenuItem(
+                      value: 'groups',
+                      child: Text('Manage tip groups'),
                     ),
                     const PopupMenuItem(
                       value: 'category',

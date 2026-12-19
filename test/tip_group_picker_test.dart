@@ -6,12 +6,39 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ink_lab/brush_preferences.dart';
 import 'package:ink_lab/main.dart';
 import 'package:ink_lab/sketch.dart';
+import 'package:ink_lab/starter_tip_groups.dart';
 import 'package:ink_lab/tip_group_picker.dart';
 
 import 'support/canvas_snapshot.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  test(
+    'starter groups cover every factory tip once and stay editable',
+    () async {
+      final dir = Directory.systemTemp.createTempSync('starter-groups');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final prefs = await BrushPreferences.load(dir);
+      expect(prefs.categories.keys, orderedEquals(starterTipGroups.keys));
+      expect(
+        prefs.categories.values.expand((ids) => ids),
+        unorderedEquals(prefs.brushes.map((b) => b.id)),
+      );
+      prefs.categories.remove('Digital');
+      prefs.renameCategory('Airbrushes', 'Soft');
+      prefs.categories['Soft']!.remove('airbrush-v1');
+      prefs.addStarterGroup('Manga');
+      prefs.showDockPins = false;
+      await prefs.save();
+      final restored = await BrushPreferences.load(dir);
+      expect(restored.categories.keys, isNot(contains('Airbrushes')));
+      expect(restored.categories.keys, isNot(contains('Digital')));
+      expect(restored.categories['Soft'], isNot(contains('airbrush-v1')));
+      expect(restored.categories['Manga 2'], restored.categories['Manga']);
+      expect(restored.showDockPins, isFalse);
+    },
+  );
+
   test(
     'choosing a default survives renaming and reloading without reordering',
     () async {
@@ -44,7 +71,7 @@ void main() {
       final prefs = editor.brushPrefs as BrushPreferences;
       final members = prefs.brushesIn(null).take(8).toList();
       prefs.categories['Study'] = members.map((b) => b.id).toSet();
-      await t.binding.setSurfaceSize(const Size(1180, 820));
+      await t.binding.setSurfaceSize(const Size(1280, 1000));
       await t.pumpAndSettle();
       final group = find.byKey(const ValueKey('tip-button-category:Study'));
       final ink = find.byKey(const ValueKey('tip-button-ink-v1'));
@@ -59,6 +86,8 @@ void main() {
         await t.pumpAndSettle();
       }
 
+      await t.ensureVisible(group);
+      await t.pumpAndSettle();
       await tap(group);
       expect(find.text('Study'), findsOneWidget);
       expect(t.getCenter(pages).dy - 22, closeTo(t.getCenter(group).dy, 1));
@@ -88,6 +117,14 @@ void main() {
       expect(cell(7).hitTestable(), findsOneWidget);
       final center = t.getCenter(view.canvas);
       await t.tapAt(center, kind: PointerDeviceKind.stylus);
+      await t.pump();
+      expect(picker, findsOneWidget);
+      final hold = await t.createGesture();
+      await hold.down(
+        center,
+        timeStamp: const Duration(seconds: 2),
+      );
+      await hold.up(timeStamp: const Duration(milliseconds: 2370));
       await t.pump();
       expect(picker, findsOneWidget);
       final finger = await t.startGesture(center);

@@ -1024,7 +1024,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     if (!erasing) {
       _activeCategory = null;
       // The temporary current-tip slot disappears when its new tip is pinned.
-      if (_openGroup == 'current') {
+      if (_openGroup == 'current' && prefs.showDockPins) {
         final existing = prefs.pinnedTips.indexWhere((b) => b.id == brush.id);
         if (existing >= 0) _openGroup = 'pin:$existing';
       }
@@ -2446,7 +2446,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
 
     Widget? picker;
     final prefs = brushPrefs;
-    final pins = prefs?.pinnedTips ?? <LibraryBrush>[];
+    final pins = prefs != null && prefs.showDockPins ? prefs.pinnedTips : <LibraryBrush>[];
     final visible = <String, LibraryBrush>{
       if (prefs != null)
         for (final b in prefs.brushes)
@@ -2458,7 +2458,8 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
           if (prefs.categoryPreview(name, visible) case final preview?) name: preview,
     };
     final activeCategory = _drawingTipId != null && groups[_activeCategory]?.id == _drawingTipId
-        ? _activeCategory : null;
+        ? _activeCategory
+        : pins.isEmpty ? groups.entries.where((e) => e.value.id == _drawingTipId).firstOrNull?.key : null;
     Widget pinnedButton(int? index, LibraryBrush? brush, {String? category}) {
       final id = brush?.id ?? _drawingTipId ?? 'current-tip';
       final slot = category == null ? (index == null ? 'current' : 'pin:$index')

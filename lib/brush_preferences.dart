@@ -1,3 +1,4 @@
+import 'starter_tip_groups.dart';
 import 'studio_activity.dart';
 import 'stylus_input.dart';
 import 'dart:convert';
@@ -418,6 +419,26 @@ class BrushPreferences {
       }
     }
     return true;
+  }
+
+  bool showDockPins = true;
+
+  bool hasCategory(String name) => categories.keys.any(
+    (existing) => existing.toLowerCase() == name.trim().toLowerCase(),
+  );
+
+  // Restoring a starter is additive, including when the artist has edited
+  // a group under its original name.
+  void addStarterGroup(String template) {
+    final available = brushes.map((brush) => brush.id).toSet();
+    final ids = starterTipGroups[template]!.where(available.contains).toSet();
+    if (ids.isEmpty) return;
+    var name = template;
+    for (var n = 2; hasCategory(name); n++) {
+      name = '$template $n';
+    }
+    category(name);
+    categories[name]!.addAll(ids);
   }
 
   void category(String name) {
@@ -870,22 +891,6 @@ class BrushPreferences {
               result.hiddenDockCategories.add(name.trim());
           }
         }
-        if (legacy?['defaultGroupsAdded'] != true) {
-          for (final name in ['Manga', 'Jetpack Ink']) {
-            if (result.categories.length >= 64 ||
-                result.categories.keys.any(
-                  (key) => key.toLowerCase() == name.toLowerCase(),
-                ))
-              continue;
-            result.categories[name] = {
-              for (final tip in result.brushes)
-                if (name == 'Manga'
-                    ? tip.id.startsWith('manga-')
-                    : tip.configurableInk && !result._experimental.contains(tip.id))
-                  tip.id,
-            };
-          }
-        }
       }
       Iterable<String> ids(String key) {
         final value = _nativeList(legacy?[key]);
@@ -904,6 +909,14 @@ class BrushPreferences {
       }
       if (!prefs.containsKey('libraryOrder'))
         result._libraryOrder.addAll(ids('libraryOrder'));
+    }
+    result.showDockPins = prefs['showDockPins'] != false;
+    if (prefs['starterTipGroupsAdded'] != true) {
+      // Existing names, membership, visibility and order belong to the artist.
+      for (final name in starterTipGroups.keys) {
+        if (result.categories.length >= 64) break;
+        if (!result.hasCategory(name)) result.addStarterGroup(name);
+      }
     }
     if (!savedGestures.containsKey('primary') ||
         !savedGestures.containsKey('secondary')) {
@@ -982,6 +995,8 @@ class BrushPreferences {
       'libraryOrder': List.of(_libraryOrder),
       'hiddenTips': _hiddenTips.toList(),
       'nibSlots': Map.of(_nibSlots),
+      'starterTipGroupsAdded': true,
+      'showDockPins': showDockPins,
       'pins': List.of(_pins),
       'pinHistory': [for (final entries in _pinHistory) List.of(entries)],
       'categoryDefaults': {

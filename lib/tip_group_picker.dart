@@ -37,8 +37,9 @@ class _TipTapObserverState extends State<TipTapObserver> {
     return start != null &&
         widget.dismiss != null &&
         event.pointer == start.pointer &&
-        event.timeStamp - start.timeStamp < kLongPressTimeout &&
-        (event.position - start.position).distance <= kTouchSlop;
+        event.timeStamp - start.timeStamp <=
+            const Duration(milliseconds: 300) &&
+        (event.position - start.position).distance <= kTouchSlop / 2;
   }
 
   bool inside(GlobalKey key, Offset position) {
@@ -62,7 +63,7 @@ class _TipTapObserverState extends State<TipTapObserver> {
     },
     onPointerMove: (e) {
       if (e.pointer == tap?.pointer &&
-          (e.position - tap!.position).distance > kTouchSlop) {
+          (e.position - tap!.position).distance > kTouchSlop / 2) {
         tap = null;
       }
     },
