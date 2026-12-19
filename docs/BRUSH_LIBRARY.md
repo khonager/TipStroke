@@ -5,7 +5,7 @@
 Find **Fur** and **Fire** in Experimental, or choose either stroke style in Create tip. [Compare the tablet strokes](fur-fire-tablet.webp) on light and dark paper. The final row shows the older Fire stamp.
 
 - Start with **Fox** and stroke in the direction the hair grows. Press to widen the coat. Layer **Velvet** for dense short fur, **Silk** for long guard hairs or **Wool** for curls. Tune length, density, curl, thickness and tone variation. A tap leaves an upright tuft.
-- Draw the base of **Bonfire** across the page. Fire rises toward the top of the document. **Blue gas** burns low and **Wildfire** reaches higher. Change height, density, turbulence, width and sparks. Select **Use current ink instead** to follow your drawing color. Lock it to keep a custom flame tint.
+- Draw the base of **Bonfire** across the page. Fire rises toward the top of the document. **Blue gas** burns low and **Wildfire** reaches higher. Change height, density, turbulence, width and sparks. All three recipes follow the color picker, including their glow.
 
 The **All** view groups related factory tips under Pencil, Ink, Airbrush, Calligraphy, Manga dots, Manga hatching, Glass and Fire. Open the main tip and swipe through Configurations to load a variant's factory settings. These can change the stroke style. Search by the original name for an independently tuned version. Saved pins, favorites, custom groups and custom tips remain independent. New docks use Stamp in the former Hard airbrush slot.
 
@@ -13,7 +13,9 @@ The **All** view groups related factory tips under Pencil, Ink, Airbrush, Callig
 
 In Tip Studio, swipe the configuration row and tap a recipe. The test pad replays with the new settings while visible sliders animate to their values. Adjust a slider to customize, select Original to return to the opening settings or Cancel to discard edits. Done applies to the current tip. Save as new tip keeps the original and creates an independent copy in Custom that you can pin and share. Other custom tips of the same stroke style appear after Original and apply their full settings.
 
-Pencil, Airbrush, shape and grain, line and ink tips have starting recipes. Experimental → Glass offers Clear glass, Soap, Water, Chrome and Gel. **Lock current ink as tint** saves your drawing color in the finish. **Use current ink instead** makes the finish follow your color changes. Change body opacity, rim, highlights, reflection width, lighting and curvature independently.
+Pencil, Airbrush, shape and grain, line and ink tips have starting recipes. Experimental → Glass offers Clear glass, Soap, Water, Chrome and Gel. Change body opacity, rim, highlights, reflection width, lighting and curvature independently.
+
+Fire and Glass finishes use your current ink. In Tip Studio, tap a **Suggested ink colors** swatch to preview it on the test pad. Done applies it as your drawing color, and Cancel keeps the previous ink. Saved tints from older tips appear as suggestions. Swatches are hidden for erasers, pin assignment and linked-color layers.
 
 **Library → Experimental** has three Soft Spray experiments. Original runs the tiled painter, CPU coverage accumulates opacity in a separate plane, and Shader runs the fragment program. Each opens a separate practice pad inside Brush Lab. Switch versions to draw independently. Each keeps its last gesture until you leave. The editing canvas still uses the original renderer.
 

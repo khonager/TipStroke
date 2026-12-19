@@ -22,11 +22,13 @@ Future<bool> tuneLibraryBrush(
   void Function(bool) setFinger,
   VoidCallback changed, {
   int color = defaultSpecimenColor,
+  ValueChanged<int>? onInkSelected,
   BrushPreferences? library,
   BrushPreferences? templates,
   bool editMetadata = false,
   bool canReplaceDefault = false,
 }) async {
+  var previewInk = color;
   final previous = brush.preferences(), previousFinger = finger;
   final shelf = library ?? templates;
   final variants = tipFamilies[brush.id];
@@ -79,6 +81,7 @@ Future<bool> tuneLibraryBrush(
     builder: (context) => StatefulBuilder(
       builder: (context, setState) {
         final pixel = brush.style == TipStyle.pixel;
+        final inks = suggestedInks(brush);
         final recipes = configurations(brush);
         void update(VoidCallback change, {String? recipe}) {
           setState(() {
@@ -191,7 +194,7 @@ Future<bool> tuneLibraryBrush(
                         child: BrushTestPad(
                           brush: brush,
                           revision: revision,
-                          color: color,
+                          color: previewInk,
                         ),
                       ),
                       FilledButton(
@@ -328,18 +331,27 @@ Future<bool> tuneLibraryBrush(
                           ]),
                         ),
                       ],
+                      if (onInkSelected != null && inks.isNotEmpty) ...[
+                        const Text('Suggested ink colors'),
+                        Wrap(spacing: 8, children: [
+                          for (final ink in inks.entries)
+                            ChoiceChip(
+                              avatar: TipIcon(Icons.circle, color: Color(ink.key)),
+                              label: Text(ink.value),
+                              selected: previewInk == ink.key,
+                              onSelected: (selected) => setState(() {
+                                previewInk = selected ? ink.key : color;
+                                revision++;
+                              }),
+                            ),
+                        ]),
+                      ],
                       if (brush.plume case final p?) ...[
                         slider(p.fire ? 'Flame height' : 'Hair length', p.length, .2, 2, (v) => p.length = v),
                         slider('Density', p.density, 0, 1, (v) => p.density = v),
                         slider(p.fire ? 'Turbulence' : 'Curl', p.bend, 0, 1, (v) => p.bend = v),
                         slider(p.fire ? 'Flame width' : 'Strand thickness', p.width, 0, 1, (v) => p.width = v),
                         slider(p.fire ? 'Sparks' : 'Tone variation', p.variation, 0, 1, (v) => p.variation = v),
-                        if (p.fire)
-                          TextButton.icon(
-                            icon: TipIcon(Icons.circle, color: Color(p.tint ?? color)),
-                            label: Text(p.tint == null ? 'Lock current flame color' : 'Use current ink instead'),
-                            onPressed: () => update(() => p.tint = p.tint == null ? color | 0xff000000 : null),
-                          ),
                       ],
                       if (brush.finish case final f?) ...[
                         slider('Body opacity', f.body, 0, 1, (v) => f.body = v),
@@ -348,18 +360,6 @@ Future<bool> tuneLibraryBrush(
                         slider('Reflection width', f.width, 0, 1, (v) => f.width = v),
                         slider('Light angle', f.angle, 0, 360, (v) => f.angle = v, unit: '°', digits: 0),
                         slider('Curvature', f.curve, 0, 1, (v) => f.curve = v),
-                        if (f.tint != (color | 0xff000000))
-                          TextButton.icon(
-                            icon: TipIcon(Icons.circle, color: Color(color)),
-                            label: const Text('Lock current ink as tint'),
-                            onPressed: () => update(() => f.tint = color | 0xff000000),
-                          ),
-                        if (f.tint != null)
-                          TextButton.icon(
-                            icon: TipIcon(Icons.circle, color: Color(f.tint!)),
-                            label: const Text('Use current ink instead'),
-                            onPressed: () => update(() => f.tint = null),
-                          ),
                       ],
                       slider(
                         'Size',
@@ -739,6 +739,7 @@ Future<bool> tuneLibraryBrush(
       },
     ),
   );
+  if (done == true && previewInk != color) onInkSelected?.call(previewInk);
   if (variation != null && done == true) {
     library!.create(variation!, brush);
     brush.restore(previous);

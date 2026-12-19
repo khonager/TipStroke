@@ -980,6 +980,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     }
     Widget buildShelf(BuildContext _) => BrushShelf(
         color: erasing ? 0xffffffff : doc.color,
+        onInkSelected: erasing || pin != null ? null : _tipInkSelection,
         library: prefs,
         pixelSettings: doc.pixelPreviewSettings(erasing: erasing),
         position: position,
@@ -1079,6 +1080,10 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
     _saveBrushPreferences();
   }
 
+  // A suggested swatch should never recolor an entire linked layer.
+  ValueChanged<int>? get _tipInkSelection =>
+      doc.layerLinkedColor(doc.activeLayer) == null ? _selectInk : null;
+
   Future<void> _tuneBrush() async {
     final brush = doc.activeBrush;
     if (brush == null || brushPrefs == null) return;
@@ -1095,6 +1100,7 @@ class _DrawingPageState extends State<DrawingPage> with WidgetsBindingObserver {
         });
       },
       color: doc.tool == DrawingTool.eraser ? 0xffffffff : doc.color,
+      onInkSelected: doc.tool == DrawingTool.eraser ? null : _tipInkSelection,
       library: brushPrefs,
       canReplaceDefault: doc.tool != DrawingTool.eraser && brushPrefs!.ownsDefault(brush),
     );

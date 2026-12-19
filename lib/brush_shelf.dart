@@ -48,6 +48,7 @@ class BrushShelf extends StatefulWidget {
     this.expanded = false,
     this.centered = false,
     this.color = defaultSpecimenColor,
+    this.onInkSelected,
     this.pixelSettings = (size: 1.0, opacity: 1.0),
     this.initialCategory,
     this.position,
@@ -59,6 +60,7 @@ class BrushShelf extends StatefulWidget {
   final Map<Object, String> builtIns;
   final Object? selectedBuiltIn;
   final int color;
+  final ValueChanged<int>? onInkSelected;
   final ({double size, double opacity}) pixelSettings;
   final bool erasing;
   final bool forPin, expanded;
@@ -138,6 +140,9 @@ class _BrushShelfState extends State<BrushShelf> {
     super.dispose();
   }
 
+  int? _selectedInk;
+  int get _ink => _selectedInk ?? widget.color;
+
   final _sampleRevisions = <LibraryBrush, int>{};
   final _samples = <LibraryBrush, Future<Uint8List>>{};
   Future<void> _sampleQueue = Future.value();
@@ -145,7 +150,10 @@ class _BrushShelfState extends State<BrushShelf> {
   @override
   void didUpdateWidget(BrushShelf oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.color != oldWidget.color) _samples.clear();
+    if (widget.color != oldWidget.color) {
+      _selectedInk = null;
+      _samples.clear();
+    }
   }
 
   Future<Uint8List> _shelfSample(LibraryBrush brush) {
@@ -154,7 +162,7 @@ class _BrushShelfState extends State<BrushShelf> {
     if (_samples.length >= 32) _samples.remove(_samples.keys.first);
     final result = _sampleQueue.then((_) async {
       if (!mounted || !_samples.containsKey(brush)) return Uint8List(0);
-      return renderBrushSample(brush, color: widget.color);
+      return renderBrushSample(brush, color: _ink);
     });
     _samples[brush] = result;
     _sampleQueue = result.then<void>(
@@ -180,7 +188,7 @@ class _BrushShelfState extends State<BrushShelf> {
   Widget _pixelPreview(PixelTip tip, {double height = 28}) => PixelTipPreview(
     tip,
     settings: widget.pixelSettings,
-    color: widget.color,
+    color: _ink,
     height: height,
     erasing: widget.erasing,
   );
@@ -319,7 +327,13 @@ class _BrushShelfState extends State<BrushShelf> {
       (value) => shelf.finger = value,
       () {},
       editMetadata: true,
-      color: widget.color,
+      onInkSelected: widget.onInkSelected == null ? null : (ink) {
+        if (!mounted) return;
+        _selectedInk = ink;
+        _samples.clear();
+        widget.onInkSelected!(ink);
+      },
+      color: _ink,
       library: duplicate ? null : shelf,
       templates: duplicate ? shelf : null,
       canReplaceDefault: !duplicate && shelf.ownsDefault(brush),
@@ -906,7 +920,7 @@ class _BrushShelfState extends State<BrushShelf> {
                     : BrushSpecimen(
                         brush: b,
                         revision: _sampleRevisions[b] ?? 0,
-                        color: widget.color,
+                        color: _ink,
                         height: 28,
                         sample: b.pixelMode == null ? _shelfSample : null,
                       ),
@@ -1105,7 +1119,7 @@ class _BrushShelfState extends State<BrushShelf> {
                                           brush: brush,
                                           revision:
                                               _sampleRevisions[brush] ?? 0,
-                                          color: widget.color,
+                                          color: _ink,
                                           height: 28,
                                           sample: brush.pixelMode == null ? _shelfSample : null,
                                         )
@@ -1445,7 +1459,7 @@ class _BrushShelfState extends State<BrushShelf> {
                       : BrushSpecimen(
                           brush: b,
                           revision: _sampleRevisions[b] ?? 0,
-                          color: widget.color,
+                          color: _ink,
                           height: wide ? 52 : 28,
                           sample: b.pixelMode == null ? _shelfSample : null,
                         );

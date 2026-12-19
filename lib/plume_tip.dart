@@ -17,7 +17,7 @@ extension _PlumeStroke on Sketch {
           brush.widthAtSpeed(strokeSpeed, _strokeDiameter),
     );
     final alpha = brush.opacityAt(pressure);
-    final pigment = _paintingLayer.linkedColor ?? p.tint ?? color;
+    final pigment = color;
     // Stable through Undo, replay, changes of ink and changes of sample rate.
     var seed = (index + 1) * 0x45d9f3b;
     double noise() {
@@ -28,11 +28,7 @@ extension _PlumeStroke on Sketch {
     final axis = p.fire ? const Offset(0, -1) : Offset.fromDirection(bearing);
     final across = Offset(-axis.dy, axis.dx);
     final hot = Sketch.blend(pigment, 0xffffffff, .96);
-    final light = Sketch.blend(
-      pigment,
-      (pigment >> 16 & 255) > (pigment & 255) ? 0xffffdc32 : 0xff68faff,
-      .86,
-    );
+    final light = Sketch.blend(pigment, 0xffffffff, .38);
     final selection = region;
     final copies = aids.mirrorCopies;
     // A lock usually stays in one tile for many adjacent samples. Reuse

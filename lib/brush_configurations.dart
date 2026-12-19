@@ -2,6 +2,26 @@ import 'plume.dart';
 import 'brush_catalog.dart';
 import 'glass_finish.dart';
 
+// Keep the tint field for older saved tips and shared packs. It is a
+// suggestion in Tip Studio and never overrides the drawing ink.
+Map<int, String> suggestedInks(LibraryBrush brush) {
+  final saved = brush.plume?.tint ?? brush.finish?.tint;
+  final colors = <int, String>{
+    if (brush.plume?.fire == true) ...{
+      0xffff5110: 'Orange',
+      0xff167aff: 'Blue',
+      0xfff52908: 'Scarlet',
+    },
+    if (brush.finish != null) ...{
+      0xff6497cc: 'Sky',
+      0xff3789be: 'Ocean',
+      0xff697583: 'Steel',
+    },
+  };
+  if (saved != null) colors.putIfAbsent(saved, () => 'Saved tint');
+  return colors;
+}
+
 // A recipe changes just the controls relevant to that family. Preserve the
 // artist's textures and dynamics when switching between recipes.
 Map<String, Map<String, dynamic>> configurations(LibraryBrush brush) {

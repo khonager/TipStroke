@@ -93,7 +93,7 @@ extension _BubbleStroke on Sketch {
     final padding = math.max(r0, r1) + .5;
     final selection = region;
     final finish = brush.finish;
-    final pigment = finish?.tint ?? color;
+    final pigment = color;
     final soap = brush.style == TipStyle.soap;
     final rotation = _lightRotation + (finish?.angle ?? 0) * math.pi / 180;
     final c = math.cos(rotation), s = math.sin(rotation);
